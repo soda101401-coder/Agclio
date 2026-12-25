@@ -2,7 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.ui.designsystem.DsNotificationSnackbarRenderer
 import ai.antigem.ui.designsystem.DsWindowNotificationOverlay
-import ai.antigem.ui.designsystem.showAppToast
+import ai.antigem.ui.designsystem.collectAppToasts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.flow.collectLatest
 
 /** One notification queue per foreground activity, shared by all routes and their action notices. */
 @Composable
@@ -37,9 +36,7 @@ fun AppNotificationHost(content: @Composable () -> Unit) {
     LaunchedEffect(state, lifecycle, isTopHost) {
         if (!isTopHost) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            AppToastHelper.toastFlow.collectLatest { toast ->
-                state.showAppToast(toast)
-            }
+            state.collectAppToasts()
         }
     }
 

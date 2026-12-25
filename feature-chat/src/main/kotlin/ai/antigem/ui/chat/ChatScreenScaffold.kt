@@ -25,6 +25,8 @@ import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.ui.designsystem.dsScreenCanvasBackground
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsOverlayVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -321,8 +323,13 @@ internal fun ChatScreenScaffold(
                         )
                 ) {
                     if (hasPaseoError) {
-                        Text(conversationError.orEmpty(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        DsHintBanner(
+                            text = conversationError.orEmpty(),
+                            tone = DsStatusTone.DANGER,
+                            actionLabel = stringResource(R.string.chat_screen_reconnect),
+                            onAction = { viewModel.retryConnections() },
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                        )
                     }
                     // Keep the timeline's bottom contentPadding anchored to the expanded dock height
                     // while the composer is scroll-collapsed so folding the input bar on upward scroll

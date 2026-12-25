@@ -86,15 +86,21 @@ internal fun ChatComposerAgentBanners(
             }.distinctUntilChanged()
         }
         val childInteractions by focusedInteractions.collectAsStateWithLifecycle(initialValue = emptyList())
-        childInteractions.forEach { request ->
+        childInteractions.firstOrNull()?.let { first ->
+            val waitingLabel = listOfNotNull(
+                stringResource(R.string.agclio_execution_state_waiting_approval).takeIf { first.needsApproval },
+                stringResource(R.string.agclio_execution_state_waiting_input).takeIf { first.needsInput }
+            ).joinToString(" / ")
+            val bannerText = if (childInteractions.size == 1) {
+                "${first.title} · $waitingLabel"
+            } else {
+                stringResource(R.string.composer_children_waiting, "${first.title} · $waitingLabel", childInteractions.size - 1)
+            }
             DsHintBanner(
-                text = request.title + " · " + listOfNotNull(
-                    stringResource(R.string.agclio_execution_state_waiting_approval).takeIf { request.needsApproval },
-                    stringResource(R.string.agclio_execution_state_waiting_input).takeIf { request.needsInput }
-                ).joinToString(" / "),
+                text = bannerText,
                 tone = DsStatusTone.WARNING,
                 actionLabel = stringResource(R.string.composer_open_child),
-                onAction = { viewModel.selectConversation(request.sessionId) },
+                onAction = { viewModel.selectConversation(first.sessionId) },
                 modifier = Modifier.padding(
                     horizontal = AgclioDesign.spacing.md,
                     vertical = AgclioDesign.spacing.xs
@@ -163,8 +169,14 @@ internal fun ChatComposerAgentBanners(
                 acpProviderName = currentConv?.acpProviderName?.takeIf { isCustomAcp },
                 onOpenAcpSettings = if (currentConv?.acpProvider != null) callbacks.onOpenAcpSettings else null,
             )
-        } else if(hasAcpError && convError!=null) {
-            DsHintBanner(text=convError,tone=DsStatusTone.DANGER)
+        } else if (hasAcpError && convError != null) {
+            DsHintBanner(
+                text = convError,
+                tone = DsStatusTone.DANGER,
+                actionLabel = stringResource(R.string.chat_screen_reconnect),
+                onAction = viewModel::reconnectChatControls,
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)
+            )
         }
     }
 
@@ -194,6 +206,17 @@ internal fun ChatComposerAgentBanners(
     }
 }
 
+private sealed interface ComposerPriorityStrip {
+    data class Banner(
+        val text: String,
+        val tone: DsStatusTone,
+        val actionLabel: String? = null,
+        val onAction: (() -> Unit)? = null,
+    ) : ComposerPriorityStrip
+
+    data object PlanMode : ComposerPriorityStrip
+}
+
 @Composable
 internal fun ChatComposerLiveStrips(
     viewModel: ChatViewModel,
@@ -201,6 +224,7 @@ internal fun ChatComposerLiveStrips(
     collapseLightStrips: Boolean = false,
     serverQueuedCount: Int = 0,
     onSelectPromptSuggestion: ((String) -> Unit)? = null,
+    onSwitchModel: (() -> Unit)? = null,
 ) {
     val isReadOnlyChat = state.isReadOnlyChat
 
@@ -239,11 +263,6 @@ internal fun ChatComposerLiveStrips(
         )
     }
 
-    val isPlanModeActive by viewModel.isFocusedPlanModeActive.collectAsStateWithLifecycle()
-    DsExpandableContent(expanded = isPlanModeActive && !collapseLightStrips) {
-        PlanModeStatusBar(onExit = viewModel::exitFocusedPlanMode)
-    }
-
     val pendingThreadContexts by viewModel.pendingThreadContexts.collectAsStateWithLifecycle()
     DsExpandableContent(expanded = !isReadOnlyChat && pendingThreadContexts.isNotEmpty()) {
         PendingThreadContextStrip(
@@ -252,126 +271,80 @@ internal fun ChatComposerLiveStrips(
         )
     }
 
+    val isPlanModeActive by viewModel.isFocusedPlanModeActive.collectAsStateWithLifecycle()
     val activeConnection = state.routedControls
         ?.takeIf { it.conversationId == state.currentConv?.id }
         ?.connection
     val livePhase = state.activeRunState
         .takeIf { it.conversationId == state.currentConv?.id }
         ?.phase
-    val livePhaseNotice: Pair<Int, DsStatusTone>? = when (livePhase) {
-        AgentRunPhase.COMPACTING -> R.string.composer_live_phase_compacting to DsStatusTone.NEUTRAL
-        AgentRunPhase.RECONNECTING -> if (activeConnection == AgentConnection.CONNECTING) null
-            else R.string.composer_live_phase_reconnecting to DsStatusTone.WARNING
-        AgentRunPhase.RETRYING -> R.string.composer_live_phase_retrying to DsStatusTone.WARNING
-        AgentRunPhase.RATE_LIMITED -> R.string.composer_live_phase_rate_limited to DsStatusTone.WARNING
-        else -> null
-    }
-    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && livePhaseNotice != null) {
-        livePhaseNotice?.let { (resId, tone) ->
-            DsHintBanner(
-                text = stringResource(resId),
-                tone = tone,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-            )
-        }
-    }
-
     val observedChrome by viewModel.focusedChatChrome.collectAsStateWithLifecycle()
     val chrome = observedChrome.forSession(viewModel.chatSessionKeyFor(state.currentConv))
-    val activeMcpProgress = chrome.mcpProgress
-    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeMcpProgress != null) {
-        activeMcpProgress?.let { msg ->
-            DsHintBanner(
-                text = stringResource(R.string.composer_mcp_progress_prefix, msg),
-                tone = DsStatusTone.NEUTRAL,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-            )
-        }
-    }
 
-    val activeQuotaExhausted = chrome.quotaExhausted
-    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeQuotaExhausted) {
-        DsHintBanner(
+    // Single priority-ranked status slot above the composer (at most 1 visible strip at a time).
+    // Low-value internal telemetry (MCP progress, Claude hooks, OpenCode shell, Paseo bg/disposition)
+    // stays out of the composer stack so only actionable blockers or user-facing modes surface.
+    val priorityStrip: ComposerPriorityStrip? = if (isReadOnlyChat || collapseLightStrips) {
+        null
+    } else when {
+        chrome.quotaExhausted -> ComposerPriorityStrip.Banner(
             text = stringResource(R.string.composer_live_quota_exhausted),
             tone = DsStatusTone.WARNING,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+            actionLabel = onSwitchModel?.let { stringResource(R.string.composer_switch_model) },
+            onAction = onSwitchModel,
         )
-    }
-
-    val activeClaudeHook = chrome.claudeHook
-    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeClaudeHook != null) {
-        activeClaudeHook?.let { hook ->
-            DsHintBanner(
-                text = stringResource(R.string.composer_claude_hook_running_prefix, hook),
-                tone = DsStatusTone.NEUTRAL,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+        livePhase == AgentRunPhase.RATE_LIMITED -> ComposerPriorityStrip.Banner(
+            text = stringResource(R.string.composer_live_phase_rate_limited),
+            tone = DsStatusTone.WARNING,
+            actionLabel = onSwitchModel?.let { stringResource(R.string.composer_switch_model) },
+            onAction = onSwitchModel,
+        )
+        livePhase == AgentRunPhase.RECONNECTING && activeConnection != AgentConnection.CONNECTING ->
+            ComposerPriorityStrip.Banner(
+                text = stringResource(R.string.composer_live_phase_reconnecting),
+                tone = DsStatusTone.WARNING,
+                actionLabel = stringResource(R.string.chat_screen_reconnect),
+                onAction = viewModel::reconnectChatControls,
             )
-        }
-    }
-
-    val activeOpenCodeShell = chrome.shellActive
-    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeOpenCodeShell) {
-        DsHintBanner(
-            text = stringResource(R.string.composer_opencode_shell_running),
-            tone = DsStatusTone.NEUTRAL,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+        livePhase == AgentRunPhase.RETRYING -> ComposerPriorityStrip.Banner(
+            text = stringResource(R.string.composer_live_phase_retrying),
+            tone = DsStatusTone.WARNING,
         )
-    }
-
-    val activeOpenCodeRevertStaged = chrome.revertStaged
-    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeOpenCodeRevertStaged) {
-        DsHintBanner(
+        chrome.waitingOn != null -> ComposerPriorityStrip.Banner(
+            text = stringResource(R.string.composer_paseo_waiting_on_prefix, chrome.waitingOn.orEmpty()),
+            tone = DsStatusTone.WARNING,
+        )
+        chrome.revertStaged -> ComposerPriorityStrip.Banner(
             text = stringResource(R.string.composer_opencode_revert_staged),
             tone = DsStatusTone.WARNING,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
         )
-    }
-
-    val activeAcpNotice = chrome.acpNotice
-    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activeAcpNotice != null) {
-        activeAcpNotice?.let { notice ->
-            DsHintBanner(
-                text = notice,
-                tone = DsStatusTone.NEUTRAL,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-            )
-        }
-    }
-
-    val activePaseoWaitingOn = chrome.waitingOn
-    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activePaseoWaitingOn != null) {
-        activePaseoWaitingOn?.let { waiting ->
-            DsHintBanner(
-                text = stringResource(R.string.composer_paseo_waiting_on_prefix, waiting),
-                tone = DsStatusTone.WARNING,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-            )
-        }
-    }
-
-    val activePaseoBgCount = chrome.backgroundWorkCount
-    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && activePaseoBgCount > 0) {
-        DsHintBanner(
-            text = stringResource(R.string.composer_paseo_background_work_count, activePaseoBgCount),
+        livePhase == AgentRunPhase.COMPACTING -> ComposerPriorityStrip.Banner(
+            text = stringResource(R.string.composer_live_phase_compacting),
             tone = DsStatusTone.NEUTRAL,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
         )
-    }
-
-    val activePaseoDisposition = chrome.sendDisposition
-    val paseoDispositionRes = when (activePaseoDisposition?.lowercase()) {
-        "queued" -> R.string.composer_paseo_disposition_queued
-        "steered" -> R.string.composer_paseo_disposition_steered
-        "interrupted" -> R.string.composer_paseo_disposition_interrupted
+        chrome.acpNotice != null -> ComposerPriorityStrip.Banner(
+            text = chrome.acpNotice.orEmpty(),
+            tone = DsStatusTone.NEUTRAL,
+        )
+        isPlanModeActive -> ComposerPriorityStrip.PlanMode
+        serverQueuedCount > 0 -> ComposerPriorityStrip.Banner(
+            text = stringResource(R.string.composer_scroll_pill_queued, serverQueuedCount),
+            tone = DsStatusTone.NEUTRAL,
+        )
         else -> null
     }
-    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && paseoDispositionRes != null) {
-        paseoDispositionRes?.let { resId ->
-            DsHintBanner(
-                text = stringResource(resId),
-                tone = DsStatusTone.NEUTRAL,
+
+    DsExpandableContent(expanded = priorityStrip != null) {
+        when (val strip = priorityStrip) {
+            is ComposerPriorityStrip.Banner -> DsHintBanner(
+                text = strip.text,
+                tone = strip.tone,
+                actionLabel = strip.actionLabel,
+                onAction = strip.onAction,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
             )
+            ComposerPriorityStrip.PlanMode -> PlanModeStatusBar(onExit = viewModel::exitFocusedPlanMode)
+            null -> Unit
         }
     }
 
@@ -385,14 +358,6 @@ internal fun ChatComposerLiveStrips(
                 onSelect = onSelectPromptSuggestion,
             )
         }
-    }
-
-    DsExpandableContent(expanded = !isReadOnlyChat && !collapseLightStrips && serverQueuedCount > 0) {
-        DsHintBanner(
-            text = stringResource(R.string.composer_scroll_pill_queued, serverQueuedCount),
-            tone = DsStatusTone.NEUTRAL,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-        )
     }
 }
 

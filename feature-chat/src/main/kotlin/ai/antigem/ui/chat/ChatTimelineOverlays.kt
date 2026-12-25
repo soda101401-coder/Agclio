@@ -370,15 +370,7 @@ internal fun BoxScope.TimelineMentionSuggestions(
                                         threadId = thread.id,
                                         title = thread.title,
                                         sourceAgent = thread.primaryAgent,
-                                    ).onSuccess {
-                                        ai.antigem.ui.components.AppToastHelper.showToast(
-                                            context.getString(
-                                                R.string.thread_history_reference_attached,
-                                                thread.title.ifBlank { context.getString(R.string.thread_history_fallback) },
-                                            ),
-                                            ai.antigem.ui.components.ChatToastType.SUCCESS
-                                        )
-                                    }.onFailure { err ->
+                                    ).onFailure { err ->
                                         ai.antigem.ui.components.AppToastHelper.showToast(
                                             err.message ?: context.getString(R.string.thread_history_reference_failed),
                                             ai.antigem.ui.components.ChatToastType.ERROR

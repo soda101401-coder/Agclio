@@ -406,10 +406,7 @@ internal fun rememberChatAgentStatuses(
             serverRestarting = serverRestarting || (localEndpoint && rustRestarting),
             onSignIn = { viewModel.loginToAgyHub() },
             onCheckAuth = { viewModel.checkAgyAuthStatus(userInitiated = true) },
-            onRetry = {
-                AppToastHelper.showToast(context.getString(R.string.main_ui_reconnecting_to_antigravity), ChatToastType.INFO)
-                viewModel.retryConnections()
-            },
+            onRetry = { viewModel.retryConnections() },
             onRestartServer = if (localEndpoint) {
                 { ai.antigem.data.local.LocalServerManager.startRustHost(context, restart = true) }
             } else null,
@@ -456,10 +453,7 @@ internal fun rememberChatAgentStatuses(
             onSignIn = onShowClaudeLogin,
             onSetup = { openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) },
             onRestartServer = localRestartHost,
-            onRetry = {
-                AppToastHelper.showToast(context.getString(R.string.main_ui_checking_claude_code), ChatToastType.INFO)
-                viewModel.refreshClaudeAccountStatus()
-            },
+            onRetry = { viewModel.refreshClaudeAccountStatus() },
             authStatus = claudeRustAuth,
         )
     } else null

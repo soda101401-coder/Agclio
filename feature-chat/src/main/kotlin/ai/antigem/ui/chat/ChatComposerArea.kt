@@ -457,6 +457,7 @@ internal fun ChatComposerArea(
         onSelectPromptSuggestion = { suggestion ->
             inputState.edit { replace(0, length, suggestion) }
         },
+        onSwitchModel = { callbacks.onSetModelPopoverOpen(true) },
     )
 
     if(!isReadOnlyChat && offlineBackend!=null) {
@@ -527,6 +528,16 @@ internal fun ChatComposerArea(
         isOnline = availability.isOnline || allowAcpConnectionWait || offlineBackend!=null,
         isAuth = availability.isAuth,
         offlineMessage = availability.offlineMessage(context),
+        onAuthBlockedAction = state.setupEntry?.action?.onClick ?: when {
+            isClaudeChat -> callbacks.onOpenClaudeLogin
+            currentConv?.acpProvider != null -> callbacks.onOpenAcpSettings
+            state.isAgyChat -> { { viewModel.loginToAgyHub() } }
+            else -> null
+        },
+        onOfflineBlockedAction = {
+            viewModel.onAppForegrounded()
+            viewModel.retryConnections()
+        },
         selectedModel = state.currentModel,
         quota = if (state.showModelQuota) state.currentQuota else null,
         showModelSelector = true,
@@ -593,8 +604,17 @@ internal fun ChatComposerArea(
                 !text.trimStart().startsWith("/") && !state.isDictating && effectiveDeliveryMode!="steer" &&
                 (localHostStatus !is ai.antigem.data.local.LocalServerStatus.Running ||
                     !availability.isOnline || offlineRows.any{it.phase!=ai.antigem.data.session.OutboxPhase.ACCEPTED})
-            if(!queueLocal && !availability.isOnline && !allowAcpConnectionWait) {
-                AppToastHelper.showToast(availability.offlineMessage(context),ChatToastType.ERROR)
+            if (!queueLocal && !availability.isOnline && !allowAcpConnectionWait) {
+                AppToastHelper.showNotice(
+                    message = availability.offlineMessage(context),
+                    type = ChatToastType.ERROR,
+                    actionLabel = context.getString(R.string.chat_screen_reconnect),
+                    onAction = {
+                        viewModel.onAppForegrounded()
+                        viewModel.retryConnections()
+                    },
+                    dedupeKey = "composer:offline_blocked",
+                )
                 return@ChatInputBar
             }
             if ((!queueLocal && liveComposerControls?.canSend == false) || (isActivelyRunning && !canSendWhileRunning)) {
@@ -609,7 +629,13 @@ internal fun ChatComposerArea(
             val appCmd = if (isClaudeChat && attachments.isEmpty()) viewModel.claudeAppCommand(text) else null
             val codexCmd = if (isCodexChat && attachments.isEmpty()) viewModel.codexAppCommand(text) else null
             if (codexCmd != null) {
-                val ok = runCatching { handleCodexCommand(codexCmd) }.isSuccess
+                val ok = runCatching { handleCodexCommand(codexCmd) }
+                    .onFailure { err ->
+                        AppToastHelper.showToast(
+                            err.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.composer_command_failed),
+                            ChatToastType.ERROR
+                        )
+                    }.isSuccess
                 if (ok) {
                     viewModel.clearDraft(activeConversationKey)
                     inputState.clearText()
@@ -632,7 +658,13 @@ internal fun ChatComposerArea(
             // not a second trim that could swallow edits made while uploads are pending.
             val submittedDraft = inputState.text.toString()
             if (appCmd != null) {
-                val ok = runCatching { handleClaudeCommand(appCmd) }.isSuccess
+                val ok = runCatching { handleClaudeCommand(appCmd) }
+                    .onFailure { err ->
+                        AppToastHelper.showToast(
+                            err.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.composer_command_failed),
+                            ChatToastType.ERROR
+                        )
+                    }.isSuccess
                 if (ok) {
                     viewModel.clearDraft(originKey, originStorageScope)
                     if (latestConversationKey == originKey && latestStorageScope == originStorageScope && inputState.text.toString() == submittedDraft) {

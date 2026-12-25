@@ -56,8 +56,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 class DsNoticeVisuals(
@@ -115,8 +117,47 @@ fun DsToastCollector(
     val isTopHost = activeHost === hostToken
     LaunchedEffect(state, hostToken, isTopHost) {
         if (isTopHost) {
-            AppToastHelper.toastFlow.collectLatest { toast ->
-                state.showAppToast(toast)
+            state.collectAppToasts()
+        }
+    }
+}
+
+/**
+ * Collects [AppToastHelper.toastFlow] without letting low-priority INFO/SUCCESS toasts
+ * preempt an active ERROR or actionable notice.
+ */
+suspend fun SnackbarHostState.collectAppToasts() {
+    coroutineScope {
+        var activeJob: Job? = null
+        var activeProtected = false
+        AppToastHelper.toastFlow.collect { toast ->
+            val activeVisuals = currentSnackbarData?.visuals as? DsNoticeVisuals
+            if (!toast.dedupeKey.isNullOrBlank() &&
+                activeVisuals?.dedupeKey == toast.dedupeKey &&
+                activeVisuals.message == toast.message &&
+                activeVisuals.detail == toast.detail
+            ) {
+                return@collect
+            }
+            val incomingProtected = toast.type == ChatToastType.ERROR ||
+                (toast.actionLabel != null && toast.onAction != null)
+            val currentRunning = activeJob?.isActive == true
+            if (currentRunning && activeProtected && !incomingProtected) {
+                return@collect
+            }
+            if (currentRunning) {
+                activeJob?.cancel()
+                currentSnackbarData?.dismiss()
+            }
+            activeProtected = incomingProtected
+            activeJob = launch {
+                try {
+                    showAppToast(toast)
+                } finally {
+                    if (activeJob === coroutineContext[Job]) {
+                        activeProtected = false
+                    }
+                }
             }
         }
     }

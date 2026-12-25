@@ -239,7 +239,25 @@ internal fun TeamDotConversation(
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted) launchCameraCapture()
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            AppToastHelper.showNotice(
+                message = context.getString(R.string.team_dot_camera_permission_denied),
+                type = ChatToastType.ERROR,
+                actionLabel = context.getString(R.string.team_dot_open_app_settings),
+                onAction = {
+                    runCatching {
+                        val intent = android.content.Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null),
+                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    }
+                },
+                dedupeKey = "team_dot:camera_permission",
+            )
+        }
     }
 
     val onTakePhotoClick: () -> Unit = {

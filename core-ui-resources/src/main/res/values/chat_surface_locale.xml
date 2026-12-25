@@ -95,4 +95,11 @@
     <string name="codex_cloud_saved_note">Saved for reference. Sending to Codex Cloud is not available here.</string>
     <string name="codex_cloud_saved_id">Environment ID: %1$s</string>
     <string name="chat_send_codex_cloud_unavailable">Codex Cloud sending is unavailable here. Choose a local workspace for a draft or start a new local chat.</string>
+    <string name="composer_switch_model">Switch model</string>
+    <string name="composer_action_sign_in">Sign in</string>
+    <string name="composer_command_failed">Command failed. Try again.</string>
+    <string name="composer_children_waiting">%1$s · +%2$d more waiting</string>
+    <string name="chat_runtime_technical_details">Technical details</string>
+    <string name="team_dot_camera_permission_denied">Camera permission is required to take a photo.</string>
+    <string name="team_dot_open_app_settings">Open settings</string>
 </resources>

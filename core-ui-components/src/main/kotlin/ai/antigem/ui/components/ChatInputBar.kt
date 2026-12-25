@@ -135,6 +135,8 @@ fun ChatInputBar(
     isAuth: Boolean = true,
     /** Shown when sending is blocked because [isOnline] is false. */
     offlineMessage: String = stringResource(R.string.main_ui_server_is_offline_start_the_server_to),
+    onAuthBlockedAction: (() -> Unit)? = null,
+    onOfflineBlockedAction: (() -> Unit)? = null,
     focusRequester: FocusRequester = remember { FocusRequester() },
     /** Messages sent while the agent was working, waiting to be delivered (card above the box). */
     queuedMessages: List<ai.antigem.domain.model.QueuedMessage> = emptyList(),
@@ -740,7 +742,13 @@ fun ChatInputBar(
                                 onClick = {
                                     if (!canSend) return@DsCircleIconButton
                                     if (!isAuth) {
-                                        AppToastHelper.showToast(context.getString(R.string.main_ui_please_sign_in_first_to_send_messages))
+                                        AppToastHelper.showNotice(
+                                            message = context.getString(R.string.main_ui_please_sign_in_first_to_send_messages),
+                                            type = ChatToastType.ERROR,
+                                            actionLabel = onAuthBlockedAction?.let { context.getString(R.string.composer_action_sign_in) },
+                                            onAction = onAuthBlockedAction,
+                                            dedupeKey = "composer:auth_blocked",
+                                        )
                                         return@DsCircleIconButton
                                     }
                                     if (attachmentsBusy) {
@@ -748,7 +756,13 @@ fun ChatInputBar(
                                         return@DsCircleIconButton
                                     }
                                     if (!isOnline) {
-                                        AppToastHelper.showToast(offlineMessage, ChatToastType.ERROR)
+                                        AppToastHelper.showNotice(
+                                            message = offlineMessage,
+                                            type = ChatToastType.ERROR,
+                                            actionLabel = onOfflineBlockedAction?.let { context.getString(R.string.chat_screen_reconnect) },
+                                            onAction = onOfflineBlockedAction,
+                                            dedupeKey = "composer:offline_blocked",
+                                        )
                                         return@DsCircleIconButton
                                     }
                                     // Single-owner clearing: caller clears draft & textFieldState only after validation and submission succeed.
