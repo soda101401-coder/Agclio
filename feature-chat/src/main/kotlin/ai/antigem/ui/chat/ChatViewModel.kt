@@ -483,16 +483,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     val availableModels = routed(::chatModels, acpFallback = emptyList(), acpControls = { it.models })
-    val enabledModels = routed({ backend ->
-        if (backend.kind == AgentKind.AGY) {
-            combine(chatModels(backend), authPrefs.enabledModelIds) { models, enabled ->
-                if (enabled.isNullOrEmpty()) models
-                else models.filter { it.id in enabled || it.key in enabled }.ifEmpty { models }
-            }.distinctUntilChanged()
-        } else {
-            chatModels(backend)
-        }
-    }, acpFallback = emptyList(), acpControls = { it.models }, started = SharingStarted.WhileSubscribed(5_000))
+    val enabledModels = routed({ if (it.kind == AgentKind.AGY) agyBackend.enabledModels else chatModels(it) },
+        acpFallback = emptyList(), acpControls = { it.models }, started = SharingStarted.WhileSubscribed(5_000))
     val isRefreshingModels = routed({ when (it.kind) {
         AgentKind.OPENCODE -> openCodeBackend.chatIsRefreshingModels
         AgentKind.DSH -> dshBackend.isRefreshingModels

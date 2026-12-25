@@ -433,7 +433,6 @@ internal fun rememberChatAgentStatuses(
                 hasCsrfToken = true,
             )
         agyRustAuth?.phase == AuthPhase.SIGNED_IN ||
-            agyRustPreflight?.canRun == true ||
             agyRustPreflight?.binaryInstalled == true ||
             agyAuthInfo.isLoggedIn ||
             agyAuthInfo.email.isNotBlank() ||
@@ -451,7 +450,7 @@ internal fun rememberChatAgentStatuses(
             claudeRustPreflight?.binaryInstalled == false -> ai.antigem.data.agent.claude.ClaudeStatus.NOT_INSTALLED
             claudeRustAuth?.phase == AuthPhase.SIGNED_OUT || claudeRustPreflight?.authPhase == AuthPhase.SIGNED_OUT ->
                 ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT
-            claudeRustPreflight?.binaryInstalled == true || claudeRustPreflight?.canRun == true ||
+            claudeRustPreflight?.binaryInstalled == true ||
                 claudeRustAuth?.phase == AuthPhase.SIGNED_IN -> ai.antigem.data.agent.claude.ClaudeStatus.READY
             else -> state
         }
@@ -460,7 +459,7 @@ internal fun rememberChatAgentStatuses(
         openCodeChatState
     } else when {
         openCodeRustPreflight?.binaryInstalled == false -> ai.antigem.data.agent.opencode.OpenCodeState.NOT_INSTALLED
-        openCodeRustPreflight?.binaryInstalled == true || openCodeRustPreflight?.canRun == true ->
+        openCodeRustPreflight?.binaryInstalled == true ->
             ai.antigem.data.agent.opencode.OpenCodeState.INACTIVE
         else -> openCodeChatState
     }
@@ -470,7 +469,7 @@ internal fun rememberChatAgentStatuses(
         codexRustPreflight?.binaryInstalled == false -> ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED
         codexRustAuth?.phase == AuthPhase.SIGNED_OUT || codexRustPreflight?.authPhase == AuthPhase.SIGNED_OUT ->
             ai.antigem.data.agent.codex.CodexState.SIGNED_OUT
-        codexRustPreflight?.binaryInstalled == true || codexRustPreflight?.canRun == true ||
+        codexRustPreflight?.binaryInstalled == true ||
             codexRustAuth?.phase == AuthPhase.SIGNED_IN -> ai.antigem.data.agent.codex.CodexState.INACTIVE
         else -> selectedCodexState
     }
