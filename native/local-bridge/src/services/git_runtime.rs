@@ -10,6 +10,7 @@ use axum::{
     Json,
 };
 use serde::Deserialize;
+use crate::session_runtime::host_requests::HostRequests;
 use serde_json::json;
 use super::fs_actions::{event_line, ProgressSender};
 use std::{
@@ -35,6 +36,19 @@ pub struct GitPlan {
     guest_root: String,
     #[serde(default)]
     persistence: Option<PersistencePlan>,
+    #[serde(default)]
+    lease_environment: Option<String>,
+    #[serde(default)]
+    lease_identity: Option<String>,
+}
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct CloneSelection {
+    profile: String,
+    runtime_id: String,
+    install_identity: String,
+    executor_revision: u64,
+    owner_generation: String,
 }
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 struct PersistencePlan {
@@ -46,6 +60,9 @@ struct PersistencePlan {
 pub(super) struct Binding {
     generation: u64,
     current: Weak<RwLock<Option<Arc<Binding>>>>,
+    host_requests: Option<HostRequests>,
+    lease_paths: Option<(PathBuf,PathBuf)>,
+    work: Arc<std::sync::atomic::AtomicUsize>,
     core: PathBuf,
     root: PathBuf,
     plan: GitPlan,
@@ -56,6 +73,9 @@ pub struct GitRuntime {
     core: Option<PathBuf>,
     root: PathBuf,
     current: Arc<RwLock<Option<Arc<Binding>>>>,
+    host_requests: Option<HostRequests>,
+    lease_root: Option<PathBuf>,
+    work: Arc<std::sync::atomic::AtomicUsize>,
     next: Arc<AtomicU64>,
 }
 
@@ -70,8 +90,21 @@ impl GitRuntime {
             core: crate::bootstrap::runtime_core(),
             root,
             current: Arc::new(RwLock::new(None)),
+            host_requests: None,
+            lease_root: crate::bootstrap::persistence_lease_root(),
+            work: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             next: Arc::new(AtomicU64::new(1)),
         }
+    }
+
+    pub(super) fn with_host_requests(mut self, host_requests: Option<HostRequests>) -> Self {
+        self.host_requests = host_requests;
+        self
+    }
+
+    pub(super) fn with_work_counter(mut self, work: Arc<std::sync::atomic::AtomicUsize>) -> Self {
+        self.work = work;
+        self
     }
 
     /// Maintenance uses the same captured runtime binding as a request.
@@ -129,13 +162,36 @@ impl GitRuntime {
                 !Path::new(&p.git).is_absolute() || p.git.contains('\0')) {
             return failure(StatusCode::BAD_REQUEST, "Invalid Git runtime plan");
         }
+        let lease_paths = match (state.lease_root.as_ref(), plan.persistence.as_ref()) {
+            (None, _) | (_, Some(_)) => None, // checkpoints already have their own scoped transaction lease
+            (Some(_), None) if plan.lease_environment.is_none() &&
+                !state.host_requests.as_ref().is_some_and(|h|h.has_android_binding()) => None,
+            (Some(root), None) => {
+                let env = plan.lease_environment.as_deref().or_else(|| plan.persistence.as_ref().map(|p|p.environment.as_str()));
+                let Some(env) = env.filter(|name| valid_environment(name)) else {
+                    return failure(StatusCode::BAD_REQUEST, "Missing Git environment lease identity");
+                };
+                if state.host_requests.as_ref().is_some_and(|host|host.has_android_binding()) &&
+                    plan.lease_identity.as_ref().is_none_or(|id|!valid_install_identity(id)) {
+                    return failure(StatusCode::BAD_REQUEST,"Missing Git installed environment identity");
+                }
+                let Some(no_backup) = root.parent() else {return failure(StatusCode::INTERNAL_SERVER_ERROR, "Git lease root invalid");};
+                let directory = root.join(env);
+                if root.file_name().and_then(|n|n.to_str()) != Some("linux-environment-leases-v1")
+                    || directory.canonicalize().ok().as_ref() != Some(&directory) || !directory.is_dir() {
+                    return failure(StatusCode::CONFLICT, "Git environment lease unavailable");
+                }
+                Some((no_backup.join("linux-environment-admission-v1.lock"),directory.join("use.lock")))
+            }
+        };
         let mut current = state.current.write().await;
         if let Some(binding) = current.as_ref().filter(|b| b.plan == plan) {
             return Json(json!({"success": true, "generation": binding.generation.to_string()})).into_response();
         }
         let generation = state.next.fetch_add(1, Ordering::Relaxed);
         *current = Some(Arc::new(Binding {
-            generation, current: Arc::downgrade(&state.current), core: core.clone(), root: state.root.clone(), plan,
+            generation, current: Arc::downgrade(&state.current), host_requests: state.host_requests.clone(),
+            lease_paths, work: state.work.clone(), core: core.clone(), root: state.root.clone(), plan,
         }));
         Json(json!({"success": true, "generation": generation.to_string()})).into_response()
     }
@@ -168,14 +224,57 @@ impl GitRuntime {
 /// checkpoint binding is independent from ordinary Git UI operations.
 pub(super) fn captured()->Option<Arc<Binding>>{BINDING.try_with(Arc::clone).ok()}
 impl Binding{
+    pub(super) fn reserve_work(&self)->WorkLease { WorkLease::new(self.work.clone()) }
+    pub(super) fn lock_environment(&self)->io::Result<Option<(std::fs::File,std::fs::File)>> {
+        let Some((global,env))=&self.lease_paths else{return Ok(None);};
+        let held=(shared_git_lock(global)?,shared_git_lock(env)?);
+        // The rootfs may have been atomically replaced by maintenance before
+        // we acquired the shared use.lock, even if Android's heartbeat has
+        // not yet sampled the new directory. Verify the actual pinned inode.
+        if let Some(expected)=&self.plan.lease_identity {
+            let app=global.parent().and_then(Path::parent).ok_or_else(||io::Error::other("Git application lease root invalid"))?;
+            let environment=self.plan.lease_environment.as_deref().ok_or_else(||io::Error::other("Git environment lease missing"))?;
+            let installed=if environment=="termux"{app.join("files/home")}else{app.join("files/linux-runtimes").join(environment)};
+            if install_identity(&installed)?!=*expected {
+                return Err(io::Error::new(io::ErrorKind::WouldBlock,"Git installed environment changed"));
+            }
+        }
+        Ok(Some(held))
+    }
+    // Capture clone's selected Android identity from this authenticated
+    // request, not from mutable Git binding state shared with ordinary reads.
+    pub(super) async fn capture_clone_stamp(&self, headers: &axum::http::HeaderMap)->io::Result<Option<serde_json::Value>> {
+        let Some(host)=self.host_requests.as_ref().filter(|h|h.has_android_binding()) else {return Ok(None);};
+        let selection:CloneSelection=serde_json::from_str(headers.get("x-agclio-git-clone-selection")
+            .and_then(|v|v.to_str().ok()).ok_or_else(||io::Error::new(io::ErrorKind::WouldBlock,"Android clone selection required"))?)
+            .map_err(io::Error::other)?;
+        let environment=self.plan.lease_environment.as_deref().ok_or_else(||io::Error::other("Git environment lease unavailable"))?;
+        let runtime=if environment=="termux"{"app:termux".to_owned()}else{format!("app:linux:{environment}")};
+        if runtime!=selection.runtime_id || self.plan.lease_identity.as_deref()!=Some(selection.install_identity.as_str()) {
+            return Err(io::Error::other("Git clone environment changed"));
+        }
+        let stamp=host.selected_runtime_stamp(&selection.profile,&selection.runtime_id).await
+            .map_err(|error|io::Error::other(error.message))?;
+        if stamp["installIdentity"]!=selection.install_identity ||
+            stamp["executorRevision"].as_u64()!=Some(selection.executor_revision) ||
+            stamp["ownerGeneration"]!=selection.owner_generation {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock,"Android clone runtime selection changed"));
+        }
+        Ok(Some(stamp))
+    }
     // Serialize only the final atomic publication with binding replacement.
-    pub(super) async fn while_current<T>(&self, action: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+    pub(super) async fn while_current<T>(&self, stamp: Option<&serde_json::Value>, action: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
         let owner = self.current.upgrade().ok_or_else(|| io::Error::other("Git runtime owner stopped"))?;
         let current = owner.read().await;
         if !current.as_ref().is_some_and(|b| b.generation == self.generation) {
             return Err(io::Error::new(io::ErrorKind::Interrupted, "Git runtime changed during clone"));
         }
-        action()
+        if let Some(host) = self.host_requests.as_ref().filter(|h| h.has_android_binding()) {
+            let stamp = stamp.ok_or_else(|| io::Error::new(io::ErrorKind::WouldBlock, "Android clone selection not confirmed"))?;
+            // The broker holds the same mutex as heartbeat publication across
+            // this synchronous closure, including the final no-replace rename.
+            host.with_selected_runtime_stamp(stamp, action)
+        } else { action() }
     }
     pub(super) fn persistence_identity(&self)->Option<(&str,&str)>{
         self.plan.persistence.as_ref().map(|p|(p.environment.as_str(),p.home_identity.as_str()))
@@ -208,6 +307,55 @@ impl Binding{
         if !ok{return Err(io::Error::other(format!("checkpoint Git failed: {}",String::from_utf8_lossy(&err[..err.len().min(600)]))));}
         Ok(out)
     }
+}
+
+fn valid_install_identity(id:&str)->bool {
+    id.len()<=64 && id.split_once(':').is_some_and(|(dev,ino)|dev.parse::<u64>().is_ok()&&ino.parse::<u64>().is_ok())
+}
+fn install_identity(path:&Path)->io::Result<String>{
+    use std::os::unix::fs::MetadataExt;
+    let meta=std::fs::symlink_metadata(path)?;
+    if !meta.is_dir()||path.canonicalize()?!=path {
+        return Err(io::Error::new(io::ErrorKind::WouldBlock,"Git installed environment path changed"));
+    }
+    Ok(format!("{}:{}",meta.dev(),meta.ino()))
+}
+
+fn valid_environment(name: &str)->bool {
+    (name=="termux"||name.starts_with("agclio-")) && name.len()<=80 &&
+        name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b==b'-')
+}
+
+pub(super) struct WorkLease(Arc<std::sync::atomic::AtomicUsize>);
+impl WorkLease {
+    fn new(work:Arc<std::sync::atomic::AtomicUsize>)->Self {
+        work.fetch_add(1,Ordering::AcqRel);Self(work)
+    }
+}
+impl Drop for WorkLease {
+    fn drop(&mut self) { self.0.fetch_sub(1,Ordering::AcqRel); }
+}
+
+// The parent and target inode are both anchored before taking an OFD read
+// lock. Runtime Core takes its own lock before the handshake as well.
+fn shared_git_lock(path:&Path)->io::Result<std::fs::File> {
+    use std::os::{fd::AsRawFd,unix::fs::{OpenOptionsExt,MetadataExt}};
+    let parent=path.parent().ok_or_else(||io::Error::other("Missing Git lease parent"))?;
+    if parent.canonicalize()? != parent {return Err(io::Error::other("Invalid Git lease parent"));}
+    let file=std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(path)?;
+    let metadata=file.metadata()?;
+    if !metadata.is_file()||metadata.uid()!=unsafe{libc::geteuid()}||metadata.nlink()!=1||path.canonicalize()?!=path
+        || (path.file_name().and_then(|n|n.to_str())==Some("linux-environment-admission-v1.lock") && metadata.mode()&0o022!=0) {
+        return Err(io::Error::other("Invalid Git lease inode"));
+    }
+    let mut request:libc::flock=unsafe{std::mem::zeroed()};
+    request.l_type=libc::F_RDLCK as _;
+    request.l_whence=libc::SEEK_SET as _;
+    if unsafe{libc::fcntl(file.as_raw_fd(),libc::F_OFD_SETLK,&request)}<0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(file)
 }
 
 fn failure(status: StatusCode, message: &str) -> Response {
@@ -273,7 +421,9 @@ pub(super) async fn run_owned_live(binding: Arc<Binding>, dir: &str, args: &[&st
     let deadline = if args.iter().any(|arg| matches!(*arg, "push" | "pull" | "fetch" | "clone")) { 600 } else { 90 };
     // Let the supervised Git process finish independently of the HTTP caller.
     let sender=sender.cloned();
+    let work=binding.reserve_work();
     tokio::spawn(async move {
+        let _work=work;
         let (ok,stdout,stderr)=run_raw(&binding,argv,b"",deadline,16*1024*1024,sender.as_ref()).await?;
         Ok((ok,String::from_utf8_lossy(&stdout).into_owned(),String::from_utf8_lossy(&stderr).into_owned()))
     }).await.map_err(|e|io::Error::other(format!("Git runtime owner stopped: {e}")))?
@@ -284,6 +434,8 @@ pub(super) async fn run_owned_live(binding: Arc<Binding>, dir: &str, args: &[&st
 async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u64, limit:u64,
     sender: Option<&ProgressSender>)
     -> io::Result<(bool,Vec<u8>,Vec<u8>)> {
+    let _native_work=binding.reserve_work();
+    let _lease=binding.lock_environment()?;
     let launch = serde_json::to_vec(&json!({
         "argv": argv, "env": binding.plan.env, "owned_tree": true,
     }))?;
@@ -293,6 +445,10 @@ async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u6
     let mut command = Command::new(&binding.core);
     command.args(["stdio-v1", &nonce, &parent.to_string()])
         .current_dir(&binding.plan.cwd).env_clear();
+    if let Some((global,env))=&binding.lease_paths {
+        command.env("AGCLIO_SHARED_ADMISSION_LOCK",global)
+            .env("AGCLIO_ENVIRONMENT_USE_LOCK",env);
+    }
     let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .kill_on_drop(true).spawn()?;
     let mut writer = child.stdin.take().ok_or_else(|| io::Error::other("Git startup pipe missing"))?;
@@ -374,8 +530,8 @@ checkout.mkdir()
 operation = argv[-2].split("/")[-1]
 (checkout / "from-selected-runtime").write_text(request["env"]["MARKER"])
 print("Receiving objects: 45% (45/100)", file=sys.stderr, flush=True)
-if operation in ("switch.git", "cancel.git"):
-    time.sleep(1.5 if operation == "switch.git" else 30)
+if operation in ("switch.git", "same.git", "late.git", "cancel.git"):
+    time.sleep(30 if operation == "cancel.git" else 1.5)
 elif operation == "conflict.git":
     (base.parent / "conflict").mkdir()
     (base.parent / "conflict" / "original").write_text("keep")
@@ -403,21 +559,45 @@ elif operation == "fail.git":
         let core = fixture.path().join("runtime-core");
         fs::write(&core, CORE).unwrap();
         fs::set_permissions(&core, fs::Permissions::from_mode(0o700)).unwrap();
+        let broker = HostRequests::new_android("f".repeat(64), "owner".into()).unwrap();
         let runtime = GitRuntime {
             core: Some(core), root: root.clone(), current: Arc::new(RwLock::new(None)),
-            next: Arc::new(AtomicU64::new(1)),
+            host_requests: Some(broker.clone()), lease_root: Some(fixture.path().join("no_backup/linux-environment-leases-v1")),
+            work: Arc::new(std::sync::atomic::AtomicUsize::new(0)), next: Arc::new(AtomicU64::new(1)),
         };
-        let router = Router::new().route("/api/git/clone", post(super::super::git_clone::route))
+        let file = tempfile::NamedTempFile::new().unwrap();
+        fs::write(file.path(), "123456789abc").unwrap();
+        let auth = crate::auth::Auth::from_file(file.path()).unwrap();
+        let lease_root=runtime.lease_root.clone().unwrap();
+        fs::create_dir_all(lease_root.join("agclio-debian-test")).unwrap();
+        let installed=fixture.path().join("files/linux-runtimes/agclio-debian-test");
+        fs::create_dir_all(&installed).unwrap();
+        let identity=install_identity(&installed).unwrap();
+        let work=runtime.work.clone();
+        let router: Router<()> = Router::new().route("/api/git/clone", post(super::super::git_clone::route))
             .route_layer(axum::middleware::from_fn_with_state(runtime.clone(), GitRuntime::route))
-            .route("/api/local/git/bind", post(GitRuntime::bind)).with_state(runtime);
+            .route("/api/local/git/bind", post(GitRuntime::bind)).with_state(runtime)
+            .merge(broker.routes())
+            .layer(axum::middleware::from_fn_with_state(auth, crate::auth::require_auth));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap(); });
         let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(10)).build().unwrap();
+        let heartbeat = |id: &str, revision: u64| {
+            let request = http.post(format!("{base}/api/local/session-host/activity"))
+                .header("x-ag123456789abc_9qx", "1").header("x-agclio-host-control", "f".repeat(64))
+                .json(&json!({"profile":"work","foreground":true,"pressure":false,"focus":null,
+                    "backgroundAgeMs":null,"startupRemainingMs":null,"externalWork":false,
+                    "runtimeBinding":{"ownerGeneration":"owner","revision":revision,"profile":"work","runtimeId":id,
+                    "installIdentity":identity,"installed":true,"executorRevision":0}}));
+            async move { assert_eq!(request.send().await.unwrap().status(), StatusCode::OK); }
+        };
+        heartbeat("app:linux:agclio-debian-test", 1).await;
         let bind = |marker: &'static str| {
-            let request = http.post(format!("{base}/api/local/git/bind")).json(&json!({
+            let request = http.post(format!("{base}/api/local/git/bind")).header("x-ag123456789abc_9qx", "1").json(&json!({
                 "argv":["/usr/bin/git"], "cwd":root, "guest_root":root,
                 "env":{"GIT_TERMINAL_PROMPT":"0", "MARKER":marker},
+                "lease_environment":"agclio-debian-test","lease_identity":identity
             }));
             async move {
                 let value: serde_json::Value = request.send().await.unwrap().json().await.unwrap();
@@ -426,7 +606,10 @@ elif operation == "fail.git":
         };
         let use_clone = |generation: &str, name: &str| {
             http.post(format!("{base}/api/git/clone"))
+                .header("x-ag123456789abc_9qx", "1")
                 .header("x-agclio-git-generation", generation)
+                .header("x-agclio-git-clone-selection",json!({"profile":"work","runtime_id":"app:linux:agclio-debian-test",
+                    "install_identity":identity,"executor_revision":0,"owner_generation":"owner"}).to_string())
                 .header("accept","application/x-ndjson")
                 .json(&json!({"url":format!("https://example.invalid/{name}.git"),"name":name}))
         };
@@ -451,11 +634,47 @@ elif operation == "fail.git":
         assert!(!root.join("switch").exists());
         cleanup(&root).await;
         assert_eq!(use_clone(&old,"stale").send().await.unwrap().status(), StatusCode::CONFLICT);
+        let mut same = use_clone(&new,"same").send().await.unwrap();
+        assert!(same.chunk().await.unwrap().is_some());
+        assert_eq!(bind("second").await,new,"ordinary read rebind must not supersede an identical Git plan");
+        let output = same.text().await.unwrap();
+        assert!(output.contains("\"success\":true"), "{output}");
+        assert!(root.join("same").is_dir());
+        cleanup(&root).await;
         let mut cancelled = use_clone(&new,"cancel").send().await.unwrap();
         assert!(cancelled.chunk().await.unwrap().is_some());
         drop(cancelled);
         cleanup(&root).await;
         assert!(!root.join("cancel").exists());
+        // This changes the real Android owner via its authenticated activity
+        // endpoint, not via Git bind. Previously the late clone published.
+        let mut late = use_clone(&new,"late").send().await.unwrap();
+        assert!(late.chunk().await.unwrap().is_some());
+        assert!(work.load(Ordering::Acquire)>0, "native clone must retain host work");
+        use std::os::fd::AsRawFd;
+        let writer=std::fs::OpenOptions::new().read(true).write(true).open(lease_root.join("agclio-debian-test/use.lock")).unwrap();
+        let mut exclusive:libc::flock=unsafe{std::mem::zeroed()};
+        exclusive.l_type=libc::F_WRLCK as _;
+        exclusive.l_whence=libc::SEEK_SET as _;
+        assert_eq!(unsafe{libc::fcntl(writer.as_raw_fd(),libc::F_OFD_SETLK,&exclusive)},-1,
+            "maintenance must not replace the active Git environment");
+        heartbeat("app:linux:ubuntu", 2).await;
+        let output = late.text().await.unwrap();
+        assert!(output.contains("\"success\":false"), "{output}");
+        assert!(!root.join("late").exists());
+        cleanup(&root).await;
+        assert_eq!(work.load(Ordering::Acquire),0);
+        assert_eq!(unsafe{libc::fcntl(writer.as_raw_fd(),libc::F_OFD_SETLK,&exclusive)},0,
+            "maintenance can resume after clone cleanup");
+        // Same environment ID, stale heartbeat and otherwise stable Git plan:
+        // simulate the real rootfs replacement performed under the write lock.
+        fs::rename(&installed,installed.with_extension("old")).unwrap();
+        fs::create_dir(&installed).unwrap();
+        drop(writer);
+        heartbeat("app:linux:agclio-debian-test", 3).await;
+        let output=use_clone(&new,"replaced").send().await.unwrap().text().await.unwrap();
+        assert!(output.contains("Git installed environment changed"),"{output}");
+        assert!(!root.join("replaced").exists());
         server.abort();
     }
 }

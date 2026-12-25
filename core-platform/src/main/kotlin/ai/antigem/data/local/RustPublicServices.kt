@@ -1004,6 +1004,22 @@ object RustPublicServices {
                 val runtime = selected()
                 check(runtime.isInstalled && runtime.supportsStdio)
                 val identity = runtime.identity
+                fun installedIdentity(): String = checkNotNull(when (runtime) {
+                    is RuntimeEnvironment.IndependentLinux -> LinuxMaintenanceTransaction.environmentIdentity(context, runtime.distro)
+                    is RuntimeEnvironment.Termux -> android.system.Os.stat(runtime.homePath).let { "${it.st_dev}:${it.st_ino}" }
+                    else -> null
+                }) { "Git 运行环境已变更。" }
+                val capturedInstallIdentity = installedIdentity()
+                fun cloneSelection(): JSONObject {
+                    check(requested == null && RuntimeEnvironments.current(context).identity == identity) {
+                        "Git 克隆所属运行环境已切换。"
+                    }
+                    return JSONObject().put("profile", AgentPersistentStorage.configuredProfile(context))
+                        .put("runtime_id", runtime.id)
+                        .put("install_identity", installedIdentity())
+                        .put("executor_revision", LinuxEnvironmentManager.executorChanges.value)
+                }
+                val capturedCloneSelection = if (operation == "clone") cloneSelection() else null
                 val executable = runtime.resolveExecutable("git", runtime.homePath)
                 val overrides = mapOf("GIT_TERMINAL_PROMPT" to "0", "LC_ALL" to "C")
                 val payload = when (runtime) {
@@ -1026,12 +1042,24 @@ object RustPublicServices {
                     }
                     else -> throw IOException("当前环境不能运行 Git。")
                 }
+                val leaseEnvironment = when (runtime) {
+                    is RuntimeEnvironment.IndependentLinux -> LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro).name
+                    is RuntimeEnvironment.Termux -> LinuxEnvironmentLease.prepareTermuxPersistenceLease(context).name
+                    else -> error("当前环境不能运行 Git。")
+                }
+                check(capturedInstallIdentity == installedIdentity()) { "Git 运行环境已变更。" }
+                payload.put("lease_environment", leaseEnvironment).put("lease_identity", capturedInstallIdentity)
                 val session = LocalServerManager.ensureRustHost(context)
                 check("git-runtime-binding" in session.capabilities) { "Rust 宿主缺少 Git 运行绑定能力。" }
                 check(!AuthPreferences.isRemoteEndpoint() && localServicesAvailable(context, runtime) && selected().identity == identity) {
                     "运行环境已切换，请重试。"
                 }
                 validateGitConnection(request)
+                if (capturedCloneSelection != null) {
+                    check(capturedCloneSelection.toString() == cloneSelection().toString()) { "克隆所属环境已切换。" }
+                    builder.header("X-Agclio-Git-Clone-Selection",
+                        capturedCloneSelection.put("owner_generation", session.generation).toString())
+                }
                 val generation = session.call("/api/local/git/bind", payload).getString("generation")
                 validateGitConnection(request)
                 session to generation

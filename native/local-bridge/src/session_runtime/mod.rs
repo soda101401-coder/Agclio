@@ -155,6 +155,7 @@ impl SessionRuntime {
             runtime_status: None,
             park_provider: None,
             host_requests: None,workspace_root:None,team_workspace_leases:None,host_work:None,
+            active_commands:Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         }
     }
 
@@ -169,6 +170,7 @@ impl SessionRuntime {
             runtime_status: None,
             park_provider: None,
             host_requests: None,workspace_root:None,team_workspace_leases:None,host_work:None,
+            active_commands:Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         }
     }
 
@@ -300,6 +302,7 @@ impl SessionRuntime {
 }
 
 pub struct SessionRuntimeBuilder {
+    active_commands:Arc<std::sync::atomic::AtomicUsize>,
     workspace_root:Option<std::path::PathBuf>,
     team_workspace_leases:Option<Arc<dyn Fn(Option<&str>,&str)->bool+Send+Sync>>,
     store: SessionStore,
@@ -316,6 +319,7 @@ pub struct SessionRuntimeBuilder {
 }
 
 impl SessionRuntimeBuilder {
+    pub(crate) fn native_work_counter(&self)->Arc<std::sync::atomic::AtomicUsize>{self.active_commands.clone()}
     pub(crate) fn with_host_work(mut self,check:Arc<dyn Fn()->bool+Send+Sync>)->Self{self.host_work=Some(check);self}
     pub fn with_workspace_root(mut self,root:std::path::PathBuf)->Self{self.workspace_root=Some(root);self}
     pub(crate) fn with_team_workspace_leases(mut self,leases:Arc<dyn Fn(Option<&str>,&str)->bool+Send+Sync>)->Self{self.team_workspace_leases=Some(leases);self}
@@ -368,7 +372,7 @@ impl SessionRuntimeBuilder {
             prewarm_sweep_lock: Arc::new(tokio::sync::Mutex::new(())),
             typing_prewarm_inflight: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
             turn_receipts: Arc::new(receipts),
-            active_commands:Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            active_commands:self.active_commands,
             voice: crate::voice_service::VoiceService::default(),
         }
     }

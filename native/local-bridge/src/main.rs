@@ -549,7 +549,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             .route("/api/server/info", any(server_info::info))
             .route("/api/status", any(status))
             .merge(auth_callback::routes());
-        let services = services::PublicServices::new(home_dir.clone(), workspace_dir, projects_dir.clone());
+        let mut services = services::PublicServices::new(home_dir.clone(), workspace_dir, projects_dir.clone());
         let mut native_mcp_work=None;
         let native_team = if host_core.is_some() && address.ip().is_loopback() && !server_managed {
             let (model_routes, app_routes, state) = services.team_routes();
@@ -571,7 +571,6 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         if let (Some(host),Some((state,addr)))=(&local_opencode_cleanup,&native_team){host.attach_team_state(state.clone(),*addr);}
         let managed_profiles = host_core.is_some() && address.ip().is_loopback() && !server_managed
             && bootstrap::persistence_lease_root().is_some();
-        protected = protected.merge(services.routes(managed_profiles));
         if let Some((core,binary,hub_port))=agy_hub_arg {
             if hub_port==address.port() {return Err("Hub port cannot be bridge port".into());}
             let (routes,cleanup)=agy_hub_host::remote_routes(PathBuf::from(core),PathBuf::from(binary),
@@ -589,9 +588,12 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 Some(config) => session_runtime::host_requests::HostRequests::new_android(secret, config.owner_generation.clone())?,
                 None => session_runtime::host_requests::HostRequests::new(secret)?,
             };
+            services.host_requests = Some(broker.clone());
             session_builder = session_builder.with_host_requests(broker);
             capabilities.push("session-host-requests-v1");
         }
+        services.git_work = session_builder.native_work_counter();
+        protected = protected.merge(services.routes(managed_profiles));
         if let Some((core, binary)) = claude_stdio_arg {
             let (routes, host, cleanup) = claude_stdio::remote_routes_with_handle(
                 PathBuf::from(core), PathBuf::from(binary), home_dir.clone(), projects_dir.clone(), shutdown.clone(),

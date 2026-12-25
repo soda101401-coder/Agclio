@@ -171,6 +171,7 @@ fn run() -> io::Result<i32> {
     } else {
         None
     };
+    let _selected_environment = if mode=="stdio-v1" {session::environment_use_from_env()?} else {None};
     install_signals()?;
     let mut registration = rest
         .first()

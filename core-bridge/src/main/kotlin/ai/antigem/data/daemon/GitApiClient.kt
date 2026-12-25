@@ -505,6 +505,10 @@ object GitApiClient {
             .url("$baseUrl/api/git/$operation")
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
+        val captured = checkNotNull(request.tag(GitConnection::class.java))
+        fun current() = runCatching {
+            captured.scope == ai.antigem.data.local.RustPublicServices.gitConnectionScope(captured.runtimeId)
+        }.getOrDefault(false)
         val call = (if (onOutput != null) liveClient else client).newCall(request)
         return suspendCancellableCoroutine { cont ->
             cont.invokeOnCancellation { call.cancel() }
@@ -522,6 +526,10 @@ object GitApiClient {
                                 var result: JSONObject? = null
                                 while (cont.isActive) {
                                     val line = source.readUtf8Line() ?: break
+                                    if (!current()) {
+                                        call.cancel()
+                                        throw java.io.IOException("Git 所属连接已切换，结果需在原工作区确认。")
+                                    }
                                     val event = JSONObject(line)
                                     when (event.optString("type")) {
                                         "output" -> onOutput(event.getString("text"))
@@ -538,7 +546,8 @@ object GitApiClient {
                     } catch (e: Exception) {
                         GitActionResult(success = false, error = e.message ?: "Invalid Git response")
                     }
-                    if (cont.isActive) cont.resume(result)
+                    if (cont.isActive) cont.resume(if (current()) result else
+                        GitActionResult(false, error = "Git 所属连接已切换，结果需在原工作区确认。"))
                 }
             })
         }

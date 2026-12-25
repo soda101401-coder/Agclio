@@ -60,9 +60,11 @@ fn disconnected() -> io::Error {
 }
 
 async fn clone_bound(
-    binding: Arc<Binding>, root: &Path, url: &str, name: &str, tx: &ProgressSender,
+    binding: Arc<Binding>, stamp: Option<&Value>, root: &Path, url: &str, name: &str, tx: &ProgressSender,
 ) -> io::Result<Value> {
     if tx.is_closed() { return Err(disconnected()); }
+    let _environment = binding.lock_environment()?;
+    binding.while_current(stamp, || Ok(())).await?;
     let target = root.join(name);
     match fs::symlink_metadata(&target) {
         Ok(_) => return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Destination already exists")),
@@ -82,7 +84,7 @@ async fn clone_bound(
         return Ok(json!({"success":false,"output":out,
             "error": if err.is_empty() { "Git clone failed" } else { &err }}));
     }
-    binding.while_current(|| {
+    binding.while_current(stamp, || {
         if tx.is_closed() { return Err(disconnected()); }
         let checkout = open_at(&stage.dir, OsStr::new("checkout"), libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
         open_at(&checkout, OsStr::new(".git"), libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
@@ -98,6 +100,10 @@ pub(super) async fn route(headers: HeaderMap, Json(req): Json<CloneRequest>) -> 
     let Some(binding) = captured() else {
         return standalone(req).await;
     };
+    let stamp = match binding.capture_clone_stamp(&headers).await {
+        Ok(stamp) => stamp,
+        Err(error) => return (StatusCode::CONFLICT, Json(json!({"success":false,"error":error.to_string()}))).into_response(),
+    };
     let root = match binding.shared_root().canonicalize() {
         Ok(root) => root,
         Err(e) => return action_response(Err(e.to_string())),
@@ -108,9 +114,12 @@ pub(super) async fn route(headers: HeaderMap, Json(req): Json<CloneRequest>) -> 
     };
     let streaming = headers.get(header::ACCEPT).and_then(|v| v.to_str().ok()) == Some("application/x-ndjson");
     let (tx, mut rx) = mpsc::channel(32);
+    let work = binding.reserve_work();
     tokio::spawn(async move {
-        let result = clone_bound(binding, &root, &url, &name, &tx).await
+        let _work = work;
+        let result = clone_bound(binding, stamp.as_ref(), &root, &url, &name, &tx).await
             .unwrap_or_else(|error| json!({"success":false,"error":error.to_string()}));
+        drop(_work);
         let _ = tx.send(event_line(json!({"type":"result","result":result}))).await;
     });
     if !streaming {

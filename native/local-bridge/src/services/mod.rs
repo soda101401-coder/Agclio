@@ -47,6 +47,8 @@ pub struct PublicServices {
     pub workspace_dir: PathBuf,
     pub projects_dir: PathBuf,
     pub ws_hub: ws_hub::WsHub,
+    pub(crate) host_requests: Option<crate::session_runtime::host_requests::HostRequests>,
+    pub(crate) git_work: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl PublicServices {
@@ -56,6 +58,8 @@ impl PublicServices {
             workspace_dir,
             projects_dir,
             ws_hub: ws_hub::WsHub::new(),
+            host_requests: None,
+            git_work: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         }
     }
 
@@ -130,7 +134,7 @@ impl PublicServices {
             .route("/artifacts/{*path}", get(fs::serve_artifact))
             .with_state(fs_state);
 
-        let git_runtime = git_runtime::GitRuntime::new(self.projects_dir.clone());
+        let git_runtime = git_runtime::GitRuntime::new(self.projects_dir.clone()).with_host_requests(self.host_requests.clone()).with_work_counter(self.git_work.clone());
         let git_router = Router::new()
             .route("/api/git/status", get(git::git_status))
             .route("/api/git/init", post(git::git_init))
@@ -160,7 +164,7 @@ impl PublicServices {
             .route("/api/local/git/bind", post(git_runtime::GitRuntime::bind))
             .with_state(git_runtime);
 
-        let checkpoint_runtime=git_runtime::GitRuntime::new(self.projects_dir.clone());
+        let checkpoint_runtime=git_runtime::GitRuntime::new(self.projects_dir.clone()).with_work_counter(self.git_work.clone());
         checkpoint_runtime.start_checkpoint_maintenance(shared_state.clone());
         let checkpoint_router=Router::new()
             .route("/api/checkpoints/{*route}",any(mcp_memory::checkpoints_dispatch))

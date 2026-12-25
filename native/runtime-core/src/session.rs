@@ -108,10 +108,14 @@ fn environment_use(directory: &Path) -> io::Result<Option<File>> {
     let app = canonical_record.ancestors().nth(3)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing app root"))?;
     let root = app.join("no_backup/linux-environment-leases-v1");
+    environment_use_lock(path, &root).map(Some)
+}
+
+fn environment_use_lock(path: &Path, root: &Path) -> io::Result<File> {
     let parent = path.parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing environment lease directory"))?;
     if path.file_name().and_then(|v| v.to_str()) != Some("use.lock")
-        || parent.parent() != Some(root.as_path())
+        || parent.parent() != Some(root)
         || path.canonicalize()? != path
         || path.as_os_str().len() > 4096
     {
@@ -131,7 +135,24 @@ fn environment_use(directory: &Path) -> io::Result<Option<File>> {
     if unsafe { libc::fcntl(held.as_raw_fd(), libc::F_OFD_SETLK, &lock) } < 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(Some(held))
+    Ok(held)
+}
+
+/// A Git command has no Android execution record. Admit its existing
+/// environment lease under the same trusted no_backup root as the
+/// supervisor's shared-worktree file, before accepting the launch frame.
+pub fn environment_use_from_env() -> io::Result<Option<File>> {
+    let Some(path) = std::env::var_os("AGCLIO_ENVIRONMENT_USE_LOCK") else {return Ok(None);};
+    let global=std::env::var_os("AGCLIO_SHARED_ADMISSION_LOCK")
+        .ok_or_else(||io::Error::new(io::ErrorKind::PermissionDenied,"Missing shared admission lock"))?;
+    let global=Path::new(&global);
+    let parent=global.parent().ok_or_else(||io::Error::other("Missing admission parent"))?;
+    if global.file_name().and_then(|n|n.to_str())!=Some("linux-environment-admission-v1.lock")
+        || parent.file_name().and_then(|n|n.to_str())!=Some("no_backup") ||
+        parent.canonicalize()?!=parent {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied,"Invalid admission parent"));
+    }
+    environment_use_lock(Path::new(&path), &parent.join("linux-environment-leases-v1")).map(Some)
 }
 
 /// Hold the Android-hosted shared-worktree admission lock for the entire
@@ -157,7 +178,7 @@ fn shared_admission_lock(path: &Path) -> io::Result<File> {
     if !meta.is_file()
         || meta.uid() != unsafe { libc::geteuid() }
         || meta.nlink() != 1
-        || meta.mode() & 0o077 != 0
+        || meta.mode() & 0o022 != 0 // existing app-private lock inode may be 0644; never writable by another UID
         || path.canonicalize()? != path
     {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, "invalid shared admission inode"));
@@ -529,6 +550,9 @@ mod tests {
         let parent = f.base.join("no_backup");
         fs::create_dir(&parent).unwrap();
         let path = parent.join("linux-environment-admission-v1.lock");
+        use std::os::unix::fs::PermissionsExt;
+        fs::write(&path,b"").unwrap();
+        fs::set_permissions(&path,fs::Permissions::from_mode(0o644)).unwrap();
         let shared = shared_admission_lock(&path).unwrap();
         let writer = OpenOptions::new().read(true).write(true).open(&path).unwrap();
         let mut request: libc::flock = unsafe { std::mem::zeroed() };
@@ -538,6 +562,26 @@ mod tests {
         assert!(matches!(io::Error::last_os_error().raw_os_error(), Some(libc::EAGAIN) | Some(libc::EACCES)));
         drop(shared);
         assert_eq!(unsafe { libc::fcntl(writer.as_raw_fd(), libc::F_OFD_SETLK, &request) }, 0);
+    }
+
+    #[test]
+    fn selected_environment_lease_blocks_maintenance_and_rejects_escape() {
+        let f=Fixture::new();
+        let root=f.base.join("no_backup/linux-environment-leases-v1");
+        let dir=root.join("agclio-debian-test");
+        fs::create_dir_all(&dir).unwrap();
+        let path=dir.join("use.lock");
+        fs::write(&path,b"").unwrap();
+        let shared=environment_use_lock(&path,&root).unwrap();
+        let writer=OpenOptions::new().read(true).write(true).open(&path).unwrap();
+        let mut request:libc::flock=unsafe{std::mem::zeroed()};
+        request.l_type=libc::F_WRLCK as _;
+        request.l_whence=libc::SEEK_SET as _;
+        assert_eq!(unsafe{libc::fcntl(writer.as_raw_fd(),libc::F_OFD_SETLK,&request)},-1);
+        assert!(environment_use_lock(&path,&root.join("other")).is_err());
+        drop(shared);
+        assert_eq!(unsafe{libc::fcntl(writer.as_raw_fd(),libc::F_OFD_SETLK,&request)},0);
+        assert!(environment_use_lock(&path,&root).is_err(),"an active maintenance writer must reject Git admission");
     }
 
     #[test]
