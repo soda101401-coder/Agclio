@@ -20,18 +20,6 @@ enum class OpenCodeState(val label: String) {
     val isBlocking get() = this == NOT_INSTALLED || this == DISABLED || this == OUTDATED || this == OFFLINE
 }
 
-/** One agent of OpenCode (build, plan, or the user's own). */
-data class OpenCodeAgent(
-    val id: String,
-    val name: String,
-    val description: String,
-    val modelId: String? = null,
-    val modelVariant: String? = null,
-)
-
-/** A provider OpenCode knows (built-in integration or a custom one). */
-data class OpenCodeProviderInfo(val id: String, val name: String)
-
 /** Minimal namespace preserving `OpenCodeTranscript.Permission`, `Form`, and ID helpers after transcript purge. */
 object OpenCodeTranscript {
     data class Permission(

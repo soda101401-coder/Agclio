@@ -111,30 +111,6 @@ internal fun CodexSessionFacade.invalidateNativeChildren(parentId: String?) {
         _nativeChildrenRevision.update { it + 1 }
 }
 
-internal fun CodexSessionFacade.observeNativeChildEvent(method: String, p: JsonObject, tid: String?) {
-    val parent = wantedId ?: return
-    if (method == "thread/started") {
-        val thread = p.o("thread")
-        val id = thread.str("id")
-        val owner = nativeParentId(thread)
-        if (id != null && owner == parent) {
-            rememberNativeChild(id, parent)
-            invalidateNativeChildren(parent)
-        }
-    }
-    if (tid == parent && method in setOf("item/started", "item/completed")) {
-        val item = p.o("item")
-        if (item.str("type") in setOf("collabAgentToolCall", "subAgentActivity")) {
-            invalidateNativeChildren(parent)
-        }
-    }
-    if (tid != null && nativeChildParents[tid] == parent &&
-        method in setOf("thread/status/changed", "thread/archived", "thread/unarchived",
-            "thread/deleted", "thread/name/updated", "turn/started", "turn/completed", "item/completed")) {
-        invalidateNativeChildren(parent)
-    }
-}
-
 internal suspend fun CodexSessionFacade.nativeChildrenImpl(parentId: String) : Result<NativeChildInventory> = runCatching {
     requireCurrentCodexThread(parentId)
     if (parentId !in created) return@runCatching NativeChildInventory(emptyList(), false)

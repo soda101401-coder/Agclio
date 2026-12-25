@@ -1,16 +1,11 @@
 package ai.antigem.data.agent.dsh
 
-import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.data.agent.extensions.teamMcpConfig
 import ai.antigem.data.agent.team.NativeTeamRuntime
 import ai.antigem.data.agent.team.TeamDeliveryMode
-import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionNode
-import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.DshLocalRuntime
-import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustPublicServices.TeamMcpEndpoint
-import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.protocol.dsh.DshSettingsNamespace
@@ -29,23 +24,6 @@ private val dshTeamMcpMutex = Mutex()
 
 internal fun dshTeamMcpServerName(sessionId: String): String =
     "agclio_team_${sessionId.take(8)}"
-
-internal suspend fun upsertDshTeamMcp(
-    rpc: DshRpcClient,
-    sessionId: String,
-    endpoint: TeamMcpEndpoint,
-): String = dshTeamMcpMutex.withLock {
-    val serverName = dshTeamMcpServerName(sessionId)
-    val ns = rpc.describeSettings().firstOrNull { it.ns == DshBackendService.MCP_MANAGER_NAMESPACE }
-        ?: error("DSH mcp-manager settings namespace unavailable")
-    val configJson = teamMcpConfig(endpoint, AgentKind.DSH)
-    rpc.mutateSettings(
-        ns = DshBackendService.MCP_MANAGER_NAMESPACE,
-        ops = listOf(DshSettingsOp.Set(listOf("servers", serverName), configJson)),
-        expectedRevision = ns.revision,
-    )
-    serverName
-}
 
 /** Removing an override can restore a base entry. Only remove the unchanged row we installed. */
 internal fun dshTeamMcpRemovalRevision(

@@ -4,19 +4,11 @@ import android.util.Log
 import ai.antigem.data.remote.AgyBridgeService
 import kotlinx.coroutines.CancellationException
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.remote.AgyHubClient.AgyAuthInfo
-import ai.antigem.data.remote.AgyHubClient.AgyAuthStatus
 import ai.antigem.data.remote.AgyHubClient.AgyLoginResult
 import ai.antigem.data.remote.RemoteServerManager
 import exa.language_server_pb.AuthLogoutRequest
-import exa.language_server_pb.GetAuthStatusRequest
-import exa.language_server_pb.GetLocalUserInfoRequest
-import exa.language_server_pb.GetUserStatusRequest
 import exa.language_server_pb.LoginRequest
-import exa.language_server_pb.Metadata
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -95,12 +87,5 @@ class AgyAuthService {
     }
 
     private fun firstPresent(vararg values: String?): String? = values.firstOrNull { !it.isNullOrBlank() }
-
-    suspend fun getAuthStatus(hubUrl: String = AuthPreferences.currentHubUrl): Result<Boolean> = withContext(Dispatchers.IO) {
-        val req = GetAuthStatusRequest()
-        withAgyHub(hubUrl) {
-            checkNotNull(it.GetAuthStatus().execute(req).auth_result) { "Hub authentication not confirmed" }.has_valid_auth
-        }
-    }
 
 }

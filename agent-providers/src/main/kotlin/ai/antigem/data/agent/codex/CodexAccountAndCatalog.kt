@@ -19,15 +19,12 @@ import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AiModel
-import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ModelFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -115,17 +112,6 @@ internal fun CodexSessionFacade.nativeAccountState(response: JsonObject?) : Code
     response?.str("requiresOpenaiAuth") == "true" -> CodexState.SIGNED_OUT
     response?.str("requiresOpenaiAuth") == "false" -> CodexState.READY
     else -> CodexState.CHECKING
-}
-
-/** Reads the usage limits again shortly (a burst of finished turns asks once). */
-internal fun CodexSessionFacade.refreshRateLimitsSoon(binding: RustCodexRuntime.Binding?) {
-    if (limitsJob?.isActive == true) return
-    val origin = defaultAccountScope()
-    val account = _account.value
-    limitsJob = backendScope.launch {
-        delay(1_500)
-        refreshRateLimitsOn(binding, origin, account)
-    }
 }
 
 internal suspend fun CodexSessionFacade.refreshRateLimitsImpl() {

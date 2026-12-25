@@ -82,16 +82,6 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
-    fun currentPlanDoesNotLeakAcrossTurnsOrIgnoreEmptyUpdates() {
-        val user = ChatMessage(conversationId = "c", role = MessageRole.USER, content = "task")
-        val plan = StructuredBlock.PlanProgress(id = "plan", markdownSummary = "Inspect")
-        val assistant = ChatMessage(conversationId = "c", role = MessageRole.ASSISTANT, content = "", structuredBlocks = listOf(plan))
-        assertEquals(plan, currentTurnPlan(listOf(user, assistant)))
-        assertNull(currentTurnPlan(listOf(user, assistant, user)))
-        assertNull(currentTurnPlan(listOf(user, assistant.copy(structuredBlocks = listOf(plan, plan.copy(markdownSummary = ""))))))
-    }
-
-    @Test
     fun plansAreSeparateFromExecutionRecordsAndOnlyCurrentPlanMovesToComposer() {
         val oldPrompt = ChatFeedItem.User(ChatMessage(id = "old", conversationId = "c", role = MessageRole.USER, content = "old"))
         val prompt = ChatFeedItem.User(ChatMessage(id = "new", conversationId = "c", role = MessageRole.USER, content = "new"))
@@ -100,8 +90,6 @@ class ChatDisplayPolicyTest {
         val input = listOf(oldPrompt, oldPlan, prompt, plan)
         val rendered = display(input, ChatDisplayMode.STANDARD)
         assertTrue(rendered.contains(plan))
-        assertFalse(hasLiveExecutionDisclosure(rendered))
-        assertTrue(currentExecutionRecords(rendered).isEmpty())
         assertEquals(listOf(oldPrompt, oldPlan, prompt), withoutCurrentTurnPlans(rendered))
     }
 
@@ -201,19 +189,6 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
-    fun liveDisclosureOnlyOwnsCurrentTurnStatus() {
-        val thought = ChatFeedItem.AssistantThinking("reply", "thinking", null, true)
-        val running = tool(0, status = "RUNNING")
-        val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c", role = MessageRole.USER, content = "New"))
-        assertTrue(hasLiveExecutionDisclosure(listOf(thought)))
-        assertTrue(hasLiveExecutionDisclosure(listOf(running)))
-        assertTrue(hasLiveExecutionDisclosure(display(listOf(thought, running), ChatDisplayMode.STANDARD)))
-        assertFalse(hasLiveExecutionDisclosure(listOf(thought, prompt)))
-        assertFalse(hasLiveExecutionDisclosure(listOf(thought.copy(isStreaming = false), tool(0))))
-        assertTrue(hasLiveExecutionDisclosure(listOf(thought, prompt.copy(message = prompt.message.copy(isSupplement = true)))))
-    }
-
-    @Test
     fun routineNotificationIsNotAStandaloneSystemCard() {
         val notice = tool(0, ToolType.SYSTEM_NOTIFICATION)
         for (mode in listOf(ChatDisplayMode.CONCISE, ChatDisplayMode.STANDARD)) {
@@ -279,16 +254,6 @@ class ChatDisplayPolicyTest {
         val policy = ChatDisplayPolicy.forMode(ChatDisplayMode.STANDARD).copy(
             showToolCalls = false, showToolResults = false)
         assertEquals(items, display(items, ChatDisplayMode.STANDARD, policy = policy))
-    }
-
-    @Test
-    fun inspectorProjectsOnlyCurrentTurnAndRetainsCollapsedRecords() {
-        val previous = ChatFeedItem.User(ChatMessage(id = "old", conversationId = "c", role = MessageRole.USER, content = "Old"))
-        val current = ChatFeedItem.User(ChatMessage(id = "new", conversationId = "c", role = MessageRole.USER, content = "New"))
-        val records = listOf(tool(1, status = "FAILED"), tool(2, status = "RUNNING"))
-        val feed = display(listOf(previous, tool(0), current) + records, ChatDisplayMode.STANDARD)
-        assertEquals(records, currentExecutionRecords(feed))
-        assertEquals(emptyList<ChatFeedItem>(), currentExecutionRecords(records))
     }
 
     @Test
@@ -380,7 +345,10 @@ class ChatDisplayPolicyTest {
         for (message in listOf(live, live.copy(content = "Working now"), live.copy(isStreaming = false))) {
             val messages = listOf(prompt, reply, second, message)
             val items = ChatFeedCache.buildFeedItems(messages, "model", true, name, parser)
-            val keys = collectFoldableGroupKeys(items)
+            val keys = applyDisplayPolicyAndFolding(items, policy, emptySet(), 1)
+                .filterIsInstance<ChatFeedItem.CompletedTools>()
+                .map { it.firstBlockKey }
+                .toSet()
             for (expanded in listOf(emptySet(), keys)) {
                 for (p in listOf(policy, policy.copy(showToolResults = false))) {
                     val expected = applyDisplayPolicyAndFolding(items, p, expanded, 1)
@@ -487,13 +455,10 @@ class ChatDisplayPolicyTest {
         val group = result.filterIsInstance<ChatFeedItem.CompletedTools>().single()
         assertEquals(live.last().key, group.key)
         assertEquals(listOf(prompt, group, report, answer), result)
-        assertEquals(listOf(tool(0), next), currentExecutionRecords(result))
-        assertEquals(setOf(group.firstBlockKey), collectFoldableGroupKeys(input))
         assertEquals(input, display(input, ChatDisplayMode.DETAILED))
         val another = prompt.copy(message = prompt.message.copy(id = "new"))
         val two = display(input + another + tool(4), ChatDisplayMode.STANDARD)
         assertEquals(2, two.filterIsInstance<ChatFeedItem.CompletedTools>().size)
-        assertEquals(listOf(tool(4)), currentExecutionRecords(two))
     }
 
     @Test

@@ -9,21 +9,10 @@ import ai.antigem.data.agent.AgentControlType
 import ai.antigem.protocol.dsh.DshAgentPreset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 
 /** Agent composition only, never the independent permission preset. */
 internal data class DshAgentPresetLock(val sessionId: String, val presetId: String?) {
     fun forSession(id: String?) = takeIf { sessionId == id }
-}
-
-internal fun dshAgentPresetLock(sessionId: String, values: JsonObject?): DshAgentPresetLock? {
-    val selectable = values?.get("agentPresetSelectable") as? JsonPrimitive ?: return null
-    if (sessionId.isBlank() || selectable.isString || selectable.booleanOrNull != false) return null
-    val preset = (values["agentPreset"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
-    return DshAgentPresetLock(sessionId, preset)
 }
 
 internal fun dshAgentPresetControl(

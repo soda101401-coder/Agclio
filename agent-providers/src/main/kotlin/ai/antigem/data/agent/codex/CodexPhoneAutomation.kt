@@ -16,43 +16,12 @@ import ai.antigem.data.agent.extensions.hasPhoneMcpBinding
 import ai.antigem.data.agent.extensions.phoneMcpDirectLoopback
 import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
-
-/** Explicit user action for the local Codex settings target only. */
-suspend fun CodexSessionFacade.connectPhoneAutomation(): Int {
-    val target = mcpSettingsTarget()
-    check(!AuthPreferences.isRemoteEndpoint() && !target.startsWith("remote:"))
-    check(AndroidAutomation.isServiceRunning())
-    val bridge = AndroidLocalBridgeServer.instance
-    bridge.start(application)
-    val preset = checkNotNull(withTimeoutOrNull(3000) {
-        while (bridge.listeningPort() == null) delay(50)
-        bridge.androidAutomationPreset()
-    }) { "Android MCP offline" }
-    val name = preset.name
-    val value = buildJsonObject {
-        put("url", preset.url)
-        putJsonObject("http_headers") { preset.headers.forEach { (key, value) -> put(key, value) } }
-        put("enabled", true)
-    }
-    writeMcp(name, value, target, null, phonePreset = true).getOrThrow()
-    repeat(3) { attempt ->
-        if (attempt > 0) delay(800)
-        val live = mcpList(expectedTarget = target).getOrThrow().firstOrNull { it.name == name }
-        if (live?.status == "connected" && live.toolCount > 0 &&
-            live.config["url"] == value["url"] && live.config["enabled"] != JsonPrimitive(false)) return live.toolCount
-    }
-    return 0
-}
 
 private class PhoneReadPlan(val scope: AndroidPhoneReadScope.Scope, val params: JsonObject)
 
@@ -115,45 +84,6 @@ internal suspend fun CodexSessionFacade.startThreadWithPhoneRead(
     } catch (failure: Throwable) {
         plan.scope.discard()
         throw failure
-    }
-}
-
-/** Do not reload other conversations or change settings of an already-loaded native thread. */
-internal suspend fun CodexSessionFacade.resumeColdThreadWithPhoneRead(
-    conversation: Conversation, binding: RustCodexRuntime.Binding?, cwd: String?, requestedMode: String,
-    validatePermission: () -> String? = { null },
-) {
-    if (binding == null || conversation.isCloud || conversation.paseo || conversation.acpProvider != null ||
-        ai.antigem.data.context.DotSessionProfileRegistry.resolve(conversation)?.disableTools == true ||
-        AndroidPhoneReadScope.hasActiveScope(conversation.id) || !phoneReadEligible(binding) || !threadOnBinding(conversation.id, binding)) return
-    val scope = resolveRustPermissionParams(requestedMode, forTurn = false).getOrNull()?.first ?: return
-    val loaded = client.rpc("thread/loaded/list", buildJsonObject { put("limit", 100) },
-        timeoutMs = 2_000, binding = binding).getOrNull().obj() ?: return
-    val entries = loaded["data"] as? JsonArray ?: return
-    if (entries.any { it == JsonPrimitive(conversation.id) } ||
-        (loaded["nextCursor"] != null && loaded["nextCursor"] != JsonNull)) return
-    val params = buildJsonObject {
-        put("threadId", conversation.id)
-        put("excludeTurns", true)
-        scope.forEach { (key, value) -> put(key, value) }
-    }
-    val plan = phoneReadPlan(binding, params, cwd) ?: return
-    try {
-        if (wantedId != conversation.id || store.currentConversation.value?.id != conversation.id ||
-            !phoneReadEligible(binding) || validatePermission() != null) {
-            plan.scope.discard()
-            return
-        }
-        val reply = localTeam.resume(conversation, binding, plan.params, cwd, timeoutMs = 5_000)
-        if (reply.getOrNull().obj()?.get("thread").obj().str("id") == conversation.id) {
-            rememberCodexSessionControls(conversation.id, reply.getOrNull().obj(), binding)
-            plan.scope.bind(conversation.id)
-        } else plan.scope.discard()
-    } catch (cancelled: CancellationException) {
-        plan.scope.discard()
-        throw cancelled
-    } catch (_: Exception) {
-        plan.scope.discard()
     }
 }
 

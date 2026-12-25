@@ -26,17 +26,3 @@ internal fun decodeDshSelectedModel(reply: JsonObject?): DshModelSelection {
 
 private fun JsonElement?.confirmedString(): String? =
     (this as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
-
-internal suspend fun confirmDshTeamSelections(
-    model: String?, permission: String,
-    selectModel: suspend (String, String) -> DshModelSelection, selectPermission: suspend () -> String?,
-) {
-    if (model != null) {
-        val separator = model.indexOf(':')
-        require(separator > 0 && separator < model.lastIndex) { "Invalid DSH Team model: $model" }
-        val selected = selectModel(model.take(separator), model.drop(separator + 1)).compositeId
-        check(selected == model) { "DSH Team requested model $model, received $selected." }
-    }
-    val effective = selectPermission()
-    check(effective == permission) { "DSH Team requested permission $permission, received $effective." }
-}

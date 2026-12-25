@@ -64,25 +64,9 @@ data class BridgeConfigFrame(
 // ---------------------------------------------------------------- outgoing (app → claude)
 
 @Serializable
-data class ClaudeUserMessage(
-    val uuid: String,
-    val message: ClaudeOutgoingMessage,
-    val type: String = "user",
-    val session_id: String = "",
-    val parent_tool_use_id: String? = null
-)
-
-@Serializable
 data class ClaudeOutgoingMessage(
     val content: List<ClaudeContentBlock>,
     val role: String = "user"
-)
-
-@Serializable
-data class ClaudeControlRequest(
-    val request_id: String,
-    val request: ClaudeControlRequestBody,
-    val type: String = "control_request"
 )
 
 @Serializable
@@ -194,14 +178,6 @@ data class ClaudeIncomingControlRequest(
     val blocked_path: String? = null
 )
 
-@Serializable
-data class ClaudeControlResponseInner(
-    val subtype: String = "",
-    val request_id: String = "",
-    val response: JsonObject? = null,
-    val error: String? = null
-)
-
 // ---------------------------------------------------------------- bridge REST
 
 @Serializable
@@ -219,21 +195,6 @@ data class ClaudeSessionSummary(
     val subagent: Boolean = false,
     val parent_id: String = "",
     val agent_type: String = ""
-)
-
-@Serializable
-data class ClaudeSessionListResponse(
-    val sessions: List<ClaudeSessionSummary> = emptyList()
-)
-
-@Serializable
-data class ClaudeHistoryResponse(
-    val success: Boolean = false,
-    val entries: List<JsonObject> = emptyList(),
-    val state: BridgeSessionState = BridgeSessionState(),
-    /** The custom model ("@provider/model") the chat last ran; blank for an official Claude model. */
-    val model_ref: String = "",
-    val error: String? = null
 )
 
 @Serializable
@@ -328,20 +289,6 @@ data class BridgeSimpleResponse(
     val error: String? = null
 )
 
-@Serializable
-data class ClaudeTitleRequest(val title: String)
-
-@Serializable
-data class ClaudeArchiveRequest(val archived: Boolean)
-
-/** Edit an earlier prompt in place: the chat is cut right before the prompt [before] (its uuid). */
-@Serializable
-data class ClaudeRewindRequest(val before: String)
-
-/** Copies a chat under [new_id]. */
-@Serializable
-data class ClaudeForkRequest(val new_id: String, val title: String)
-
 // ---------------------------------------------------------------- usage / limits
 
 @Serializable
@@ -415,13 +362,6 @@ data class ClaudeUsageResponse(
     val success: Boolean = false,
     val usage: ClaudeUsageInfo? = null,
     val error: String? = null
-)
-
-/** Live `rate_limit_event.rate_limit_info.unifiedWindows` entry (utilization 0..1, resetsAt unix seconds). */
-@Serializable
-data class ClaudeUnifiedWindow(
-    val utilization: Double = 0.0,
-    val resetsAt: Long? = null
 )
 
 // ---------------------------------------------------------------- login
@@ -686,9 +626,6 @@ data class ClaudeProvidersResponse(
 
 @Serializable
 data class ClaudeProviderResponse(val success: Boolean = false, val provider: ClaudeProvider? = null, val error: String? = null)
-
-@Serializable
-data class ClaudeFetchModelsRequest(val free_only: Boolean)
 
 @Serializable
 data class ClaudeFetchModelsResponse(

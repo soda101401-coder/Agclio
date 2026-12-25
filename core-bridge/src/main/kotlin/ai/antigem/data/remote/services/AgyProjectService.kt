@@ -6,43 +6,22 @@ import ai.antigem.data.remote.AgyHubClient.GlobalPermissionGrants
 import ai.antigem.data.remote.AgyHubClient.GlobalUserSettings
 import exa.language_server_pb.DeleteMediaArtifactRequest
 import exa.language_server_pb.JetboxSubscribeToStateRequest
-import exa.language_server_pb.JetboxWriteStateRequest
 import exa.language_server_pb.JetboxState_UserSettings
-import exa.language_server_pb.Media
-import exa.language_server_pb.PermissionGrants
-import exa.language_server_pb.PermissionGrantsConfig
-import exa.language_server_pb.PlanningMode
 import exa.language_server_pb.ReadFileRequest
-import exa.language_server_pb.SaveMediaAsArtifactRequest
-import exa.language_server_pb.UserConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import okio.ByteString
-import okio.ByteString.Companion.decodeBase64
 
 /**
  * Dedicated RPC service for workspace projects, global user settings, file reading, and media artifacts.
  * Uses typed Square Wire AgyLanguageService gRPC client.
  */
 class AgyProjectService {
-    private val settingsWriteMutex = Mutex()
-
     companion object {
         private const val TAG = "AgyProjectService"
         val instance by lazy { AgyProjectService() }
     }
-
-    private fun toPlanningModeProto(raw: String): PlanningMode =
-        when (raw.trim().uppercase()) {
-            "PLANNING_MODE_ON", "ON", "PLAN", "TRUE" -> PlanningMode.PLANNING_MODE_ON
-            "PLANNING_MODE_OFF", "OFF", "BUILD", "FALSE" -> PlanningMode.PLANNING_MODE_OFF
-            "PLANNING_MODE_UNSPECIFIED", "UNSPECIFIED" -> PlanningMode.PLANNING_MODE_UNSPECIFIED
-            else -> enumValueOf(raw.trim())
-        }
 
     private fun formatReadFileUri(uri: String): String =
         if (uri.startsWith("file://") || uri.startsWith("http://") || uri.startsWith("https://")) {
@@ -152,18 +131,4 @@ class AgyProjectService {
                 Result.failure(e)
             }
         }
-
-    /**
-     * Fetches live daemon [PlanningMode] enum name (`PLANNING_MODE_ON` / `PLANNING_MODE_OFF`)
-     * via JetboxSubscribeToState, optionally waiting for a frame satisfying [waitUntil].
-     */
-    suspend fun fetchPlanningMode(
-        hubUrl: String = AuthPreferences.currentHubUrl,
-        waitUntil: ((String) -> Boolean)? = null,
-        timeoutMs: Long = 5000L
-    ): Result<String> = fetchGlobalUserSettings(
-        hubUrl = hubUrl,
-        waitUntil = waitUntil?.let { predicate -> { settings: GlobalUserSettings -> predicate(settings.planningMode) } },
-        timeoutMs = timeoutMs
-    ).map { it.planningMode }
 }

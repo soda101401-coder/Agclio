@@ -2,17 +2,14 @@ package ai.antigem.data.agent.dsh
 
 import ai.antigem.data.agent.AgentControlType
 import ai.antigem.protocol.dsh.DshAgentPreset
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class DshAgentPresetControlTest {
     private val presets = listOf(DshAgentPreset("standard", "Standard", isDefault = true), DshAgentPreset("chat", "Chat"))
-    private fun lock(json: String) = dshAgentPresetLock("session", Json.parseToJsonElement(json).jsonObject)
 
     @Test fun fixedPresetUsesOnlyCurrentSessionAndNeverOffersAWrite() {
-        val fixed = lock("""{"agentPresetSelectable":false,"agentPreset":"chat","permissions":{"currentValue":"auto"}}""")!!
+        val fixed = DshAgentPresetLock("session", "chat")
         val current = dshAgentPresetControl(presets, "standard", fixed.forSession("session"), draft = false)!!
         assertEquals("agent_preset", current.id)
         assertEquals("chat", current.selectedId)
@@ -25,7 +22,7 @@ class DshAgentPresetControlTest {
     }
 
     @Test fun missingNameNeverUsesDefaultOrPreviousSession() {
-        val fixed = lock("""{"agentPresetSelectable":false}""")!!
+        val fixed = DshAgentPresetLock("session", null)
         val row = dshAgentPresetControl(presets, "standard", fixed, draft = false)!!
         assertNull(row.selectedId)
         assertFalse(row.label.contains("标准"))
@@ -38,10 +35,6 @@ class DshAgentPresetControlTest {
     }
 
     @Test fun unknownOrSelectableKeepsExistingPicker() {
-        listOf("""{}""", """{"agentPresetSelectable":null}""", """{"agentPresetSelectable":"false"}""",
-            """{"agentPresetSelectable":true}""", """{"permissions":{"currentValue":"read-only"}}""").forEach {
-            assertNull(lock(it))
-        }
         val row = dshAgentPresetControl(presets, "chat", null, draft = false)!!
         assertEquals(AgentControlType.SELECT, row.type)
         assertEquals("chat", row.selectedId)

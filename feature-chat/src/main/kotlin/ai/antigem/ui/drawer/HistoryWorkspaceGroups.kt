@@ -5,7 +5,6 @@ import ai.antigem.domain.model.Conversation
 /** Group key of the pinned chats when grouping by workspace (can't clash with a folder name). */
 internal const val PINNED_GROUP = "\u0000pinned"
 internal const val NO_WORKSPACE_GROUP = "\u0000no_workspace"
-private const val HISTORY_PREVIEW_LIMIT = 3
 
 internal fun historyWorkspaceKey(conv: Conversation, pinnedIds: Set<String>): String = when {
     conv.id in pinnedIds -> PINNED_GROUP
@@ -54,9 +53,6 @@ internal fun historyOrderedGroups(
         .thenByDescending { it.value.first().updatedAt }.thenBy { it.key })
     .associate { it.key to it.value }
 
-internal fun historyDefaultGroup(keys: Collection<String>): String? =
-    keys.firstOrNull { it != PINNED_GROUP } ?: keys.firstOrNull()
-
 internal fun <T> historyStableOrder(previous: List<T>, current: List<T>): List<T> {
     if (previous.isEmpty() || current.isEmpty()) return current
     val available = current.toSet()
@@ -77,13 +73,6 @@ internal fun historyAncestorIds(conversations: List<Conversation>, selectedId: S
         parent = conversation.parentConversationId
     }
     return ancestors
-}
-
-internal fun historyPreviewChats(chats: List<Conversation>, selectedRootId: String?, showAll: Boolean): List<Conversation> {
-    if (showAll) return chats
-    if (chats.size <= HISTORY_PREVIEW_LIMIT) return chats
-    val recent = chats.take(HISTORY_PREVIEW_LIMIT)
-    return recent + listOfNotNull(chats.drop(HISTORY_PREVIEW_LIMIT).firstOrNull { it.id == selectedRootId })
 }
 
 internal data class VisibleChatTreeItem(

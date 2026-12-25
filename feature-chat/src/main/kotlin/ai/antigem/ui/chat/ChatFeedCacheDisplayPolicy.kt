@@ -207,12 +207,6 @@ private fun ChatFeedItem.isTurnBoundary(): Boolean = when (this) {
     else -> false
 }
 
-/** Collects all foldable group keys so "Expand All" / "Collapse All" can toggle every group cleanly. */
-internal fun collectFoldableGroupKeys(items: List<ChatFeedItem>, minimum: Int = 1): Set<String> =
-    buildSet {
-        forEachFoldRun(items, minimum, onPlain = {}, onGroup = { key, _ -> add(key) })
-    }
-
 /** Retain the original event records in the disclosure, including while collapsed. */
 internal fun foldCompletedTools(
     items: List<ChatFeedItem>,
@@ -317,12 +311,6 @@ private fun ChatFeedItem.isSystemNotice(): Boolean {
     val tool = ((this as? ChatFeedItem.AssistantBlock)?.block as? MarkdownBlock.AgentTool)?.toolCall ?: return false
     return tool.toolType == ToolType.SYSTEM_NOTIFICATION || tool.name == "system_notice"
 }
-
-/** Ignore previous turns: only visible active records in the current turn own its running indicator. */
-internal fun hasLiveExecutionDisclosure(items: List<ChatFeedItem>): Boolean =
-    items.asReversed().asSequence()
-        .takeWhile { it !is ChatFeedItem.User || it.message.isSupplement }
-        .any { it is ChatFeedItem.CompletedTools && it.isRunning || it.isLiveProcess() }
 
 internal fun ChatFeedItem.isLiveProcess(): Boolean = when (this) {
     is ChatFeedItem.AssistantThinking -> isStreaming
@@ -524,15 +512,6 @@ internal fun ChatFeedItem.isFailedExecutionRecord(): Boolean = when (this) {
     else -> false
 }
 
-/** Use the latest plan of this turn, including explicit empty-plan updates. */
-internal fun currentTurnPlan(messages: List<ChatMessage>): StructuredBlock.PlanProgress? {
-    val start = messages.indexOfLast { it.role == MessageRole.USER && !it.isSupplement }
-    if (start < 0) return null
-    return messages.subList(start + 1, messages.size).asReversed().firstNotNullOfOrNull { message ->
-        message.structuredBlocks.lastOrNull { it is StructuredBlock.PlanProgress } as? StructuredBlock.PlanProgress
-    }?.takeIf { it.steps.isNotEmpty() || it.markdownSummary.isNotBlank() }
-}
-
 /**
  * Session-scoped plan projection for the composer capsule:
  * prefers the current turn's plan (including explicit empty-plan clears), and otherwise
@@ -658,19 +637,4 @@ internal fun withoutCurrentTurnPlans(items: List<ChatFeedItem>): List<ChatFeedIt
         }
     }
     return items
-}
-
-/** Project the current turn from the same display feed; never include an older user turn. */
-internal fun currentExecutionRecords(items: List<ChatFeedItem>): List<ChatFeedItem> {
-    val start = items.indexOfLast { it is ChatFeedItem.User && !it.message.isSupplement }
-    if (start < 0) return emptyList()
-    return items.subList(start + 1, items.size).flatMap { item ->
-        when {
-            item is ChatFeedItem.Structured && item.block is StructuredBlock.PlanProgress -> emptyList()
-            item is ChatFeedItem.CompletedTools -> item.records
-            item.isExecutionStep() || item.isFailedExecutionRecord() ||
-                (item is ChatFeedItem.AssistantBlock && item.block is MarkdownBlock.AgentError) -> listOf(item)
-            else -> emptyList()
-        }
-    }
 }

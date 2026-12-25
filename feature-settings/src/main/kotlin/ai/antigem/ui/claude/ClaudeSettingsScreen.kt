@@ -11,7 +11,6 @@ import ai.antigem.theme.AppColors
 import ai.antigem.ui.agents.agentStatusColor
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.SettingsRowItem
 import ai.antigem.ui.designsystem.SettingsRowList
 import ai.antigem.ui.settings.SettingsPageBody
@@ -188,11 +187,6 @@ fun ClaudeSettingsScreen(
             }
         }
     }
-}
-
-@Composable
-internal fun SectionTitle(text: String) {
-    DsSectionHeader(text)
 }
 
 @Composable

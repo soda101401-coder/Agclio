@@ -25,10 +25,6 @@ class HistoryTreeTest {
         assertEquals(listOf(historyWorkspaceKey(pin, setOf(pin.id)), recentKey,
             historyWorkspaceKey(older, emptySet())), groups.keys.toList())
         assertEquals(listOf(recent, middle), groups.getValue(recentKey))
-        assertEquals(recentKey, historyDefaultGroup(groups.keys))
-        assertEquals(historyWorkspaceKey(pin, setOf(pin.id)),
-            historyDefaultGroup(historyOrderedGroups(listOf(pin), setOf(pin.id)).keys))
-        assertNull(historyDefaultGroup(emptyList()))
     }
 
     @Test fun liveUpdatesRetainOrderAndAppendNewEntries() {
@@ -51,13 +47,4 @@ class HistoryTreeTest {
         assertEquals(listOf("root", "child", "grandchild"), buildVisibleChatTree(listOf(root), byParent, ancestors.toSet()).map { it.conv.id })
     }
 
-    @Test fun olderSelectedConversationStaysVisibleInPreview() {
-        val chats = (1..9).map { Conversation(id = it.toString()) }
-        assertEquals(chats.take(3), historyPreviewChats(chats, null, false))
-        assertEquals(chats.take(3) + chats.last(), historyPreviewChats(chats, "9", false))
-        assertEquals(chats, historyPreviewChats(chats, "9", true))
-        assertEquals(chats.take(3), historyPreviewChats(chats, "2", false))
-        assertEquals(chats.take(3), historyPreviewChats(chats, "another-workspace", false))
-        assertEquals(chats.take(2), historyPreviewChats(chats.take(2), null, false))
-    }
 }

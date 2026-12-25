@@ -4,12 +4,9 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.core.AgyCsrfManager
 import ai.antigem.data.remote.services.*
 import ai.antigem.domain.model.AiModel
-import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.McpServerState
-import ai.antigem.domain.model.QuotaSummaryResponse
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
-import java.util.UUID
 
 /**
  * Unified high-performance native facade for Antigravity (AGY) Hub.
@@ -111,11 +108,6 @@ class AgyHubClient {
 
     // ==================== CONVERSATION MANAGEMENT ====================
 
-    data class SummariesUpdate(
-        val updated: List<Conversation>,
-        val removedIds: Set<String>
-    )
-
     suspend fun getCascadeTrajectorySteps(
         cascadeId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
@@ -124,52 +116,11 @@ class AgyHubClient {
 
     // ==================== CHAT & EXECUTION ====================
 
-    data class AgyMediaItem(
-        val mimeType: String,
-        val base64: String,
-        val durationSeconds: Int = 0,
-        val description: String = "Voice note",
-        val uri: String? = null,
-        val thumbnail: String? = null
-    )
-
-    suspend fun startCascade(
-        cascadeId: String = UUID.randomUUID().toString(),
-        modelEnum: String = "",
-        workspaceUri: String = "",
-        hubUrl: String = AuthPreferences.currentHubUrl,
-        cloudProjectId: String? = null
-    ): Result<String> =
-        chatService.startCascade(cascadeId, modelEnum, workspaceUri, hubUrl, cloudProjectId)
-
-    suspend fun sendUserPrompt(
-        cascadeId: String,
-        text: String,
-        modelEnum: String = "",
-        autoExecutionPolicy: String = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
-        media: List<AgyMediaItem> = emptyList(),
-        hubUrl: String = AuthPreferences.currentHubUrl,
-        deliveryStrategy: exa.language_server_pb.MessageDeliveryStrategy = exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE,
-        clientMessageId: String? = null,
-        rawMedia: List<exa.language_server_pb.Media> = emptyList(),
-        cloud: Boolean = false,
-        isSupplement: Boolean = false,
-        compactScope: SlashCommandsCache.Scope? = null,
-        planningMode: Boolean? = null,
-    ): Result<Unit> =
-        chatService.sendUserPrompt(cascadeId, text, modelEnum, autoExecutionPolicy, media, hubUrl, deliveryStrategy, clientMessageId, rawMedia, cloud, isSupplement, compactScope, planningMode = planningMode)
-
     fun streamAgentStateUpdates(
         cascadeId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Flow<exa.language_server_pb.StreamAgentStateUpdatesResponse> =
         chatService.streamAgentStateUpdates(cascadeId, hubUrl)
-
-    suspend fun cancelCascadeInvocation(
-        cascadeId: String,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> =
-        chatService.cancelCascadeInvocation(cascadeId, hubUrl)
 
     // ==================== MODELS & QUOTA ====================
 

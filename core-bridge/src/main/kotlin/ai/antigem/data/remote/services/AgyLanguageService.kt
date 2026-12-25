@@ -288,26 +288,6 @@ internal suspend fun <T> withAgyHubCascade(hubUrl: String, cascadeId: String,
       catch (failure: Exception) { Result.failure(IllegalStateException(failure.message ?: "Hub 会话请求未获确认。", failure)) }
 }
 
-/** Read one native stream frame inside an already bound unary transaction.
- * The caller owns the binding and verifies it before any subsequent RPC. */
-internal suspend fun <Req : Any, Resp : Any> GrpcStreamingCall<Req, Resp>.firstHubFrame(
-    request: Req, timeoutMs: Long = 5000L,
-): Resp? = kotlinx.coroutines.coroutineScope {
-    val (requests, responses) = executeIn(this)
-    try {
-        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
-            requests.send(request)
-            requests.close()
-            val result = responses.receiveCatching()
-            result.exceptionOrNull()?.let { throw it }
-            result.getOrNull()
-        }
-    } finally {
-        requests.close()
-        responses.cancel()
-    }
-}
-
 /** A scoped server-stream. No automatic replay or reconnection; changes to
  * endpoint, account, or host generation cancel an otherwise idle stream. */
 internal fun <Req : Any, Resp : Any> boundAgyHubStream(

@@ -38,15 +38,6 @@ class ChatFilePathTest {
         assertEquals("/my files/100%/a.kt", resolveChatFileLink("a.kt", "file:///my%20files/100%25"))
     }
 
-    @Test fun mountedWorkspaceIsBoundToTheConversation() {
-        assertEquals("/storage/emulated/0/A/a.kt", mapChatWorkspace("/workspace/a.kt", "/storage/emulated/0/A"))
-        assertEquals("/workspaces/a.kt", mapChatWorkspace("/workspaces/a.kt", "/project"))
-        for (path in listOf("/workspace/../b", "/workspace/a")) {
-            val dir = if (path.endsWith("/a")) null else "/project"
-            org.junit.Assert.assertThrows(java.io.IOException::class.java) { mapChatWorkspace(path, dir) }
-        }
-    }
-
     @Test fun fallbackNeverGuessesAmongDuplicateOrOutOfScopeFiles() {
         assertEquals("/app/A/src/a.kt", uniqueChatMatch("/app/A", "a.kt", listOf("/app/A/src/a.kt", "/app/AB/a.kt")))
         assertEquals(null, uniqueChatMatch("/app/A", "a.kt", listOf("/app/A/../B/a.kt")))

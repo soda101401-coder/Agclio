@@ -43,16 +43,6 @@ internal fun resolveChatFileLink(path: String, workspaceUri: String?, home: Stri
     return "/" + parts.joinToString("/")
 }
 
-/** /workspace is a per-session bind, not the rootfs placeholder or the currently edited project. */
-internal fun mapChatWorkspace(path: String, binding: String?): String {
-    if (path != "/workspace" && !path.startsWith("/workspace/")) return path
-    val root = chatBaseDirectory(binding)?.trimEnd('/')?.takeIf { it.startsWith("/") }
-    if (root == null || ".." in path.split('/') || root == "/workspace" || root.startsWith("/workspace/")) {
-        throw IOException("无法定位原工作区，请在这条会话中重新选择目录。")
-    }
-    return root + path.removePrefix("/workspace")
-}
-
 internal fun uniqueChatMatch(directory: String, query: String, paths: List<String>): String? {
     val root = directory.trimEnd('/') + "/"
     val suffix = "/" + query.trimEnd('/')

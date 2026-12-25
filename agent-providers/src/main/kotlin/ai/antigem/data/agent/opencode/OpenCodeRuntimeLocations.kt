@@ -19,11 +19,6 @@ internal suspend fun OpenCodeBridgeClient.resolveTargetRuntimeId(context: Contex
     return recordedId
 }
 
-internal suspend fun OpenCodeBridgeClient.activeLocations(): List<McpLocation> =
-    if (usesRustRuntime()) RustOpenCodeRuntime.activeChatConnections(nativeContext()).map {
-        McpLocation(null, it.host.baseUrl, true, it.runtimeId, it)
-    } else listOf(mcpLocation(null))
-
 internal suspend fun OpenCodeBridgeClient.resolveMcpLocation(directory: String?, sessionId: String?,
     existingObservedOnly: Boolean): McpLocation = withContext(Dispatchers.IO) {
     require(directory == null || (directory.startsWith("/") && '\u0000' !in directory))
