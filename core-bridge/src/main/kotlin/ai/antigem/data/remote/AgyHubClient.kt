@@ -221,24 +221,6 @@ class AgyHubClient {
     ): Result<GlobalUserSettings> =
         projectService.fetchGlobalUserSettings(hubUrl, waitUntil, timeoutMs)
 
-    suspend fun fetchAllProjects(
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<List<ProjectItem>> =
-        projectService.fetchAllProjects(hubUrl)
-
-    suspend fun updateProjectSettings(
-        projectId: String,
-        projectName: String = "",
-        folderUris: List<String> = emptyList(),
-        autoExecutionPolicy: String? = null,
-        fileAccessPolicy: String? = null,
-        artifactReviewMode: String? = null,
-        sandboxMode: Boolean? = null,
-        inheritGlobal: Boolean = false,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> =
-        projectService.updateProjectSettings(projectId, projectName, folderUris, autoExecutionPolicy, fileAccessPolicy, artifactReviewMode, sandboxMode, inheritGlobal, hubUrl)
-
     // ==================== MCP MANAGEMENT =====================
 
     suspend fun getMcpServerStates(

@@ -2,6 +2,7 @@ package ai.antigem.data.remote.services
 
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.remote.AgyBridgeService
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Protocol
@@ -134,6 +135,15 @@ class AgyHubPinnedOperation private constructor(
     }
 
     val runtimeId: String? get() = binding?.runtimeId
+
+    internal val workspaceBridgeScope = ai.antigem.data.local.RustPublicServices.sharedBridgeScope()
+
+    fun verifyWorkspaceScope() {
+        verify()
+        check(ai.antigem.data.local.RustPublicServices.sharedBridgeScope() == workspaceBridgeScope) {
+            "AGY 工作区所属配置或连接已切换。"
+        }
+    }
 
     fun verify() {
         check(local == LocalServerManager.ownsAgyHub() &&

@@ -4,6 +4,7 @@ import ai.antigem.data.agent.acp.AcpSessionFacade
 import ai.antigem.data.session.ProviderCapabilities
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
+import ai.antigem.data.session.SessionRunDirectory
 import ai.antigem.data.session.toProviderId
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
@@ -66,21 +67,16 @@ class AgentBackendRegistry(
         }
     }
 
-    /** Combines run states across every active backend without hardcoding agent kinds. */
-    fun nativeRunStates(): Flow<List<AgentRunSnapshot>> {
-        val flows = buildList {
-            for (agent in listOf(AgentKind.AGY, AgentKind.CLAUDE, AgentKind.OPENCODE, AgentKind.CODEX, AgentKind.DSH)) {
-                val rust = rustBackend(providerOf(agent))
-                if (rust != null) {
-                    add(rust.runState)
-                } else {
-                    legacyBackends.firstOrNull { it.kind == agent }?.let { add(it.runState) }
-                }
-            }
-            rustBackend(ProviderId.ACP)?.let { add(it.runState) }
-            rustBackend(ProviderId.PASEO)?.let { add(it.runState) }
-        }
-        return if (flows.isEmpty()) flowOf(emptyList()) else combine(flows) { it.toList() }
+    /** Every native owner is Rust; no independent legacy run-state overlay. */
+    fun nativeRunChanges(): Flow<Unit> = combine(ProviderId.entries.mapNotNull { provider ->
+        rustBackend(provider)?.observeScopedRunChanges()
+    }) { Unit }
+
+    fun currentRunDirectory(profile: String): SessionRunDirectory {
+        val backends = ProviderId.entries.mapNotNull { provider -> rustBackend(provider)?.let { provider to it } }
+        return SessionRunDirectory(profile, backends.associate { (provider, backend) -> provider to backend.currentRunHost() },
+            backends.mapNotNull { (_, backend) -> backend.currentScopedRun() },
+            backends.flatMap { (_, backend) -> backend.currentRunCatalogKeys() }.toSet())
     }
 
     enum class Owner { NATIVE, PASEO, ACP }
@@ -120,16 +116,21 @@ class AgentBackendRegistry(
 
     /** Look up the live owner catalogs, not the filtered/asynchronous sidebar projection. */
     fun findConversation(id: String, focused: Conversation?): Conversation? {
-        focused?.takeIf { it.id == id }?.let { return it }
+        if (id.isBlank()) return null
+        val candidates = ArrayList<Conversation>()
+        focused?.takeIf { it.id == id && (rustBackendFor(it)?.let { backend ->
+            backend.ownsKnownSession(id) || backend.isDraft(id)
+        } ?: (rustHub == null)) }?.let(candidates::add)
         rustHub?.allInitializedBackends()?.forEach { backend ->
-            backend.conversations.value.firstOrNull { it.id == id }?.let { return it }
+            if (backend.ownsKnownSession(id)) candidates.addAll(backend.conversations.value.filter { it.id == id })
         }
-        for (backend in legacyBackends) {
-            backend.conversations.value.firstOrNull {
+        if (rustHub == null) for (backend in legacyBackends) {
+            candidates.addAll(backend.conversations.value.filter {
                 it.id == id && ownerOf(it) == Owner.NATIVE && it.agent == backend.kind
-            }?.let { return it }
+            })
         }
-        return null
+        // Legacy ID-only callers cannot choose between different native owners.
+        return candidates.distinctBy { it.toProviderId() }.singleOrNull()
     }
 
     /** Message-card actions operate on the message of the currently attached native chat. */

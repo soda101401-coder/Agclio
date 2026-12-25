@@ -79,7 +79,7 @@ internal fun HistorySubagentCountButton(count: Int, onClick: () -> Unit) {
 internal fun HistorySubagentSheet(
     parent: Conversation,
     byParent: Map<String, List<Conversation>>,
-    runStates: Map<String, AgentRunSnapshot>,
+    runStates: ai.antigem.data.session.SessionRunDirectory,
     isHubOnline: Boolean,
     onDismiss: () -> Unit,
     onOpenConversation: (Conversation) -> Unit,
@@ -135,7 +135,7 @@ internal fun HistorySubagentSheet(
                         .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                     HistorySubagentSummary(
                         child,
-                        runStates[child.id],
+                        runStates[child],
                         isHubOnline,
                         if (readOnlyChild) rowModifier else rowModifier.clickable(role = Role.Button) {
                             onOpenConversation(child)

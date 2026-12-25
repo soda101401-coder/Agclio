@@ -13,6 +13,8 @@ import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.services.AgyHubPinnedOperation
 import ai.antigem.data.session.AgyConfigUpdateV2Request
 import ai.antigem.data.session.AgyGlobalConfigV2
+import ai.antigem.data.session.AgyWorkspaceSecurityReceipt
+import ai.antigem.data.session.AgyWorkspaceSecurityV2
 import ai.antigem.data.session.AgyPermissionGrantsV2
 import ai.antigem.data.session.RustBridgeControlStore
 import ai.antigem.domain.model.AiModel
@@ -73,7 +75,6 @@ private fun AgyGlobalConfigV2.toGlobalUserSettings(): AgyHubClient.GlobalUserSet
 class AgySecuritySettingsManager(
     private val context: Context,
     private val backendScope: CoroutineScope,
-    private val agyHubClient: AgyHubClient,
     private val store: ChatSessionStore
 ) {
 
@@ -97,10 +98,21 @@ class AgySecuritySettingsManager(
     private var settingsReadOrigin: AgyHubPinnedOperation? = null
     // Guarded by this manager's lock; a pre-write refresh cannot overwrite a confirmed mode.
     private var planningConfirmationRevision = 0L
+    private var workspaceConfirmationRevision = 0L
+
+    @Synchronized
+    private fun applyWorkspaceReceipt(receipt: AgyWorkspaceSecurityReceipt, replace: Boolean) {
+        val received = receipt.projects.map { it.toProjectItem() }
+        _projectsList.value = if (replace) received else {
+            val byId = received.associateBy { it.id }
+            _projectsList.value.map { byId[it.id] ?: it }
+        }
+        workspaceConfirmationRevision++
+    }
 
     private fun currentSettingsOrigin(): AgyHubPinnedOperation? =
         settingsOrigin?.takeIf { settingsHub == AuthPreferences.currentHubUrl &&
-            runCatching { it.verify() }.isSuccess }
+            runCatching { it.verifyWorkspaceScope() }.isSuccess }
 
     private val _globalSecuritySettings = MutableStateFlow<AgyHubClient.GlobalUserSettings?>(null)
     val globalSecuritySettings: StateFlow<AgyHubClient.GlobalUserSettings?> = _globalSecuritySettings.asStateFlow()
@@ -125,7 +137,7 @@ class AgySecuritySettingsManager(
     val isProjectsLoading: StateFlow<Boolean> = _isProjectsLoading.asStateFlow()
 
     private fun AgyHubPinnedOperation.verifyReadTarget() {
-        verify()
+        verifyWorkspaceScope()
         check(runtimeId == AgyHubPinnedOperation.capture().runtimeId) { "AGY Hub 运行环境已切换。" }
     }
 
@@ -141,7 +153,7 @@ class AgySecuritySettingsManager(
         val runningOrigin = settingsReadOrigin
         val running = settingsRead
         if (running?.isActive == true && pinned != null && runningOrigin != null &&
-            runningOrigin.runtimeId == pinned.runtimeId && runCatching { runningOrigin.verify() }.isSuccess
+            runningOrigin.runtimeId == pinned.runtimeId && runCatching { runningOrigin.verifyWorkspaceScope() }.isSuccess
         ) return running
 
         running?.cancel()
@@ -149,6 +161,7 @@ class AgySecuritySettingsManager(
         return backendScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val owner = currentCoroutineContext()[Job]
             var planningAtReadStart = -1L
+            var workspaceAtReadStart = -1L
             try {
                 synchronized(this@AgySecuritySettingsManager) {
                     if (settingsRead != owner || hubUrl != AuthPreferences.currentHubUrl) return@launch
@@ -164,23 +177,26 @@ class AgySecuritySettingsManager(
                     _isProjectsLoading.value = true
                     _globalSettingsError.value = null
                     planningAtReadStart = planningConfirmationRevision
+                    workspaceAtReadStart = workspaceConfirmationRevision
                 }
                 val verified = origin.getOrThrow()
                 withContext(verified) {
                     val globalRes = RustBridgeControlStore.refreshAgyConfig(runtimeId = verified.runtimeId)
                         .map { it.config.toGlobalUserSettings() }
-                    val projectRes = agyHubClient.fetchAllProjects(hubUrl)
+                    val projectRes = AgyWorkspaceSecurityV2.list(verified)
                     synchronized(this@AgySecuritySettingsManager) {
                         if (settingsRead != owner) return@withContext
                         verified.verifyReadTarget()
                         settingsHub = hubUrl
                         settingsOrigin = verified.takeIf { globalRes.isSuccess }
-                        _projectsList.value = projectRes.getOrNull().orEmpty()
+                        if (workspaceConfirmationRevision == workspaceAtReadStart) {
+                            projectRes.getOrNull()?.let { applyWorkspaceReceipt(it, replace = true) }
+                        }
                         _globalSecuritySettings.value = globalRes.getOrNull()
                         if (planningConfirmationRevision == planningAtReadStart) {
                             _planningMode.value = globalRes.getOrNull()?.planningMode ?: PLANNING_MODE_UNSPECIFIED
                         }
-                        _globalSettingsError.value = globalRes.exceptionOrNull()?.message
+                        _globalSettingsError.value = globalRes.exceptionOrNull()?.message ?: projectRes.exceptionOrNull()?.message
                     }
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -457,7 +473,7 @@ class AgySecuritySettingsManager(
                         (sandbox == null || candidate.confirmsTerminalSandbox(sandbox))
                 }
                 val initialObserved = result.getOrNull()?.config?.toGlobalUserSettings()
-                val confirmed = if (initialObserved != null && matchesExpected(initialObserved)) {
+                val confirmed = if (sandbox == null && initialObserved != null && matchesExpected(initialObserved)) {
                     Result.success(initialObserved)
                 } else {
                     RustBridgeControlStore.refreshAgyConfig(runtimeId = pinned.runtimeId)
@@ -478,25 +494,16 @@ class AgySecuritySettingsManager(
                         sandbox
                     )
                     if (!sandbox) {
-                        val localProjects = _projectsList.value.filter {
-                            it.localExecution && (it.sandboxMode == true || it.autoExecutionPolicy == SANDBOX_POLICY)
-                        }
-                        if (localProjects.isNotEmpty()) {
-                            for (project in localProjects) {
-                                if (runCatching { pinned.verify() }.isFailure) break
-                                agyHubClient.updateProjectSettings(
-                                    projectId = project.id,
-                                    projectName = project.name,
-                                    sandboxMode = false,
-                                    autoExecutionPolicy = REVIEW_POLICY.takeIf { project.autoExecutionPolicy == SANDBOX_POLICY },
-                                    hubUrl = hubUrl
-                                )
-                            }
-                            agyHubClient.fetchAllProjects(hubUrl).getOrNull()?.let { refreshed ->
-                                if (AuthPreferences.currentHubUrl == hubUrl && runCatching { pinned.verify() }.isSuccess) {
-                                    _projectsList.value = refreshed
-                                }
-                            }
+                        val result = AgyWorkspaceSecurityV2.disableLocalSandboxOverrides(pinned)
+                        if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verifyWorkspaceScope() }.isFailure) return@launch
+                        val receipt = result.getOrNull()
+                        if (receipt != null) applyWorkspaceReceipt(receipt, replace = receipt.applied)
+                        if (receipt?.applied != true) {
+                            applied = false
+                            val msg = result.exceptionOrNull()?.message ?: "全局沙箱已关闭，部分本地工作区设置未确认。"
+                            _globalSettingsError.value = msg
+                            _conversationError.value = msg
+                            return@launch
                         }
                     }
                 }
@@ -593,30 +600,15 @@ class AgySecuritySettingsManager(
                 val hubUrl = targetHub
                 if (AuthPreferences.currentHubUrl != hubUrl || settingsHub != hubUrl ||
                     project !in _projectsList.value || runCatching { pinned.verify() }.isFailure) return@launch
-                val result = agyHubClient.updateProjectSettings(
-                    projectId = project.id, projectName = project.name,
-                    autoExecutionPolicy = autoExec, fileAccessPolicy = fileAccess,
-                    artifactReviewMode = review, inheritGlobal = inherit, hubUrl = hubUrl
+                val result = AgyWorkspaceSecurityV2.patch(
+                    pinned, project.id, autoExecutionPolicy = autoExec,
+                    fileAccessPolicy = fileAccess, artifactReviewMode = review, inheritGlobal = inherit,
                 )
-                if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
-                if (result.isFailure) {
-                    _conversationError.value = result.exceptionOrNull()?.message ?: "工作区设置保存失败"
-                    return@launch
-                }
-                val refreshed = agyHubClient.fetchAllProjects(hubUrl)
-                if (AuthPreferences.currentHubUrl == hubUrl && runCatching { pinned.verify() }.isSuccess) {
-                    refreshed.getOrNull()?.let { projects ->
-                        _projectsList.value = projects
-                        applied = projects.any {
-                            it.id == project.id &&
-                                (!inherit || it.isInheritingGlobal == true) &&
-                                (review == null || it.artifactReviewMode == review.takeUnless { value -> value == "ARTIFACT_REVIEW_MODE_UNSPECIFIED" }) &&
-                                (autoExec == null || it.autoExecutionPolicy == autoExec.takeUnless { value -> value == "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED" }) &&
-                                (fileAccess == null || it.fileAccessPolicy == fileAccess.takeUnless { value -> value == "AGENT_SETTING_POLICY_UNSPECIFIED" })
-                        }
-                    }
-                    if (!applied) _conversationError.value = refreshed.exceptionOrNull()?.message ?: "工作区设置未确认"
-                }
+                if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verifyWorkspaceScope() }.isFailure) return@launch
+                val receipt = result.getOrNull()
+                if (receipt != null) applyWorkspaceReceipt(receipt, replace = false)
+                applied = receipt?.applied == true
+                if (!applied) _conversationError.value = result.exceptionOrNull()?.message ?: "工作区设置未确认"
             } finally {
                 onComplete?.invoke(applied)
             }

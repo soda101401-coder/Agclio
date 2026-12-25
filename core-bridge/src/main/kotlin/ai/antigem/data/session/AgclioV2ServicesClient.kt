@@ -748,6 +748,28 @@ class AgclioV2ServicesClient(
         }
     }
 
+    internal suspend fun agyWorkspaceSecurity(runtimeId: String?, generation: Long): Result<AgyWorkspaceSecurityReceipt> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val url = "${baseUrl()}/api/v2/agy/workspaces/security".toHttpUrl().newBuilder().apply {
+                    runtimeId?.let { addQueryParameter("runtimeId", it) }
+                    addQueryParameter("generation", generation.toString())
+                }.build()
+                val raw = executeCheckedEnvelope(Request.Builder().url(url).applyHeaders().get().build())
+                SessionRuntimeJson.decodeFromString(AgyWorkspaceSecurityReceipt.serializer(), raw)
+            }.onFailure { if (it is CancellationException) throw it }
+        }
+
+    internal suspend fun updateAgyWorkspaceSecurity(intent: AgyWorkspaceSecurityIntent): Result<AgyWorkspaceSecurityReceipt> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val body = SessionRuntimeJson.encodeToString(AgyWorkspaceSecurityIntent.serializer(), intent)
+                val request = Request.Builder().url("${baseUrl()}/api/v2/agy/workspaces/security").applyHeaders()
+                    .post(body.toRequestBody(JSON_MEDIA_TYPE)).build()
+                SessionRuntimeJson.decodeFromString(AgyWorkspaceSecurityReceipt.serializer(), executeCheckedEnvelope(request))
+            }.onFailure { if (it is CancellationException) throw it }
+        }
+
     suspend fun agyPlugins(
         runtimeId: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),

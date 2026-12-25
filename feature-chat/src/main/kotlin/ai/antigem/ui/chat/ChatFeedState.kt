@@ -345,12 +345,12 @@ internal fun feedForSelection(
 
 internal fun focusedChatRunSnapshot(
     conversation: Conversation?,
-    snapshots: Map<String, AgentRunSnapshot>,
+    snapshots: ai.antigem.data.session.SessionRunDirectory,
 ): AgentRunSnapshot {
     if (conversation == null) return AgentRunSnapshot.IDLE
-    return snapshots[conversation.id]
+    return snapshots[conversation]
         ?: conversation.firstPromptHandoff?.takeIf { it.conversationId == conversation.id }?.let { handoff ->
-            snapshots[handoff.draftId]
+            snapshots[conversation.copy(id = handoff.draftId)]
                 ?.takeIf { it.agent == conversation.agent && it.phase == AgentRunPhase.WAITING_MODEL }
                 ?.copy(conversationId = conversation.id)
         }

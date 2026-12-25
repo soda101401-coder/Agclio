@@ -22,7 +22,7 @@ class HistoryDrawerRunTargetsTest {
         val question = chat("question", kind = AgentKind.OPENCODE).copy(parentConversationId = root.id)
         val result = historyDrawerRunTargets(
             listOf(root, approval, question), null,
-            mapOf(approval.id to phase(approval, AgentRunPhase.WAITING_APPROVAL)),
+            fixtureRunDirectory(approval to phase(approval, AgentRunPhase.WAITING_APPROVAL)),
             connectedAcpIds = setOf(approval.id),
             openCodeChildWaits = mapOf(question.id to AgentRunPhase.WAITING_INPUT),
         )
@@ -40,12 +40,12 @@ class HistoryDrawerRunTargetsTest {
         val historical = chat("historical").copy(runPhase = AgentRunPhase.WAITING_APPROVAL, awaitingApproval = true)
         val rows = historyDrawerRunTargets(
             listOf(disconnected, terminal, limited, reconnecting, readOnly, historical), null,
-            mapOf(
-                disconnected.id to phase(disconnected, AgentRunPhase.WAITING_INPUT),
-                terminal.id to phase(terminal, AgentRunPhase.COMPLETED),
-                limited.id to phase(limited, AgentRunPhase.RATE_LIMITED),
-                reconnecting.id to phase(reconnecting, AgentRunPhase.RECONNECTING),
-                readOnly.id to phase(readOnly, AgentRunPhase.WAITING_INPUT),
+            fixtureRunDirectory(
+                disconnected to phase(disconnected, AgentRunPhase.WAITING_INPUT),
+                terminal to phase(terminal, AgentRunPhase.COMPLETED),
+                limited to phase(limited, AgentRunPhase.RATE_LIMITED),
+                reconnecting to phase(reconnecting, AgentRunPhase.RECONNECTING),
+                readOnly to phase(readOnly, AgentRunPhase.WAITING_INPUT),
             ),
         )
         assertTrue(rows.isEmpty())
@@ -56,10 +56,10 @@ class HistoryDrawerRunTargetsTest {
         val background = chat("dsh", kind = AgentKind.DSH).copy(awaitingApproval = true)
         assertEquals(
             DrawerRunKind.NEEDS_USER,
-            historyDrawerRunTargets(listOf(background), null, emptyMap()).single().kind,
+            historyDrawerRunTargets(listOf(background), null, fixtureRunDirectory()).single().kind,
         )
         assertTrue(historyDrawerRunTargets(
-            listOf(background), null, emptyMap(), unavailableNativeAgents = setOf(AgentKind.DSH),
+            listOf(background), null, fixtureRunDirectory(), unavailableNativeAgents = setOf(AgentKind.DSH),
         ).isEmpty())
     }
 
@@ -74,7 +74,7 @@ class HistoryDrawerRunTargetsTest {
         val targets = historyDrawerRunTargets(
             listOf(awaitingFlag, waitingSteps, headlessHidden),
             null,
-            emptyMap(),
+            fixtureRunDirectory(),
         )
         assertEquals(listOf("agy-awaiting", "agy-steps"), targets.map { it.conversation.id })
         assertTrue(targets.all { it.kind == DrawerRunKind.NEEDS_USER })
@@ -84,7 +84,7 @@ class HistoryDrawerRunTargetsTest {
             historyDrawerRunTargets(
                 listOf(awaitingFlag, waitingSteps),
                 null,
-                emptyMap(),
+                fixtureRunDirectory(),
                 unavailableNativeAgents = setOf(AgentKind.AGY),
             ).isEmpty()
         )
@@ -98,16 +98,16 @@ class HistoryDrawerRunTargetsTest {
         val approval = phase(alias, AgentRunPhase.WAITING_APPROVAL)
         val inputs = listOf(original, alias, alias, otherOwner)
         assertEquals(listOf(alias.id, otherOwner.id),
-            historyDrawerRunTargets(inputs, null, mapOf(alias.id to approval)).map { it.conversation.id })
+            historyDrawerRunTargets(inputs, null, fixtureRunDirectory(alias to approval)).map { it.conversation.id })
         assertEquals(listOf(otherOwner.id),
-            historyDrawerRunTargets(inputs, original.id, mapOf(alias.id to approval)).map { it.conversation.id })
+            historyDrawerRunTargets(inputs, original.id, fixtureRunDirectory(alias to approval)).map { it.conversation.id })
     }
 
     @Test
     fun disconnectedPaseoDoesNotCountButUnrelatedNativeChatStillWorks() {
         val paseo = chat("remote", running = true).copy(paseo = true)
         val native = chat("local", running = true)
-        val entries = historyDrawerRunTargets(listOf(paseo, native), null, emptyMap())
+        val entries = historyDrawerRunTargets(listOf(paseo, native), null, fixtureRunDirectory())
         assertEquals(native.id, entries.single().conversation.id)
         assertEquals(DrawerRunKind.WORKING, entries.single().kind)
     }
@@ -117,7 +117,7 @@ class HistoryDrawerRunTargetsTest {
         val claude = chat("claude-approval").copy(agent = AgentKind.CLAUDE, awaitingApproval = true, waitingStepCount = 1)
         val acp = chat("acp-approval").copy(acpProvider = "agent", awaitingApproval = true, waitingStepCount = 1)
         val paseo = chat("paseo-approval").copy(paseo = true, waitingStepCount = 1)
-        val result = historyDrawerRunTargets(listOf(focused, claude, acp, paseo), null, emptyMap(),
+        val result = historyDrawerRunTargets(listOf(focused, claude, acp, paseo), null, fixtureRunDirectory(),
             connectedAcpIds = setOf(acp.id), paseoConnected = true)
         assertEquals(listOf(claude.id, acp.id, paseo.id, focused.id), result.map { it.conversation.id })
         assertTrue(result.take(3).all { it.kind.needsUser })

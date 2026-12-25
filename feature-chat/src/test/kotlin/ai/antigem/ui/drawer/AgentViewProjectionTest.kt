@@ -109,8 +109,8 @@ class AgentViewProjectionTest {
         // With live runStates, Codex WAITING_APPROVAL is also counted.
         val withLive = countNeedsYouSessions(
             conversations = all,
-            runStates = mapOf(
-                codexLiveApproval.id to AgentRunSnapshot(
+            runStates = fixtureRunDirectory(
+                codexLiveApproval to AgentRunSnapshot(
                     conversationId = codexLiveApproval.id,
                     agent = AgentKind.CODEX,
                     phase = AgentRunPhase.WAITING_APPROVAL,

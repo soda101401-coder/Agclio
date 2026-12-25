@@ -2,6 +2,7 @@ package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.SessionRunDirectory
 import ai.antigem.data.session.RustBridgeControlStore
 import ai.antigem.data.session.toProviderId
 import ai.antigem.data.agent.AgentChatBackend
@@ -29,20 +30,16 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import ai.antigem.ui.chat.ChatViewModel.*
 
-internal fun ChatViewModel.buildActiveRunStatesFlow(): StateFlow<Map<String, ai.antigem.domain.model.AgentRunSnapshot>> =
+internal fun ChatViewModel.buildActiveRunStatesFlow(): StateFlow<SessionRunDirectory> =
     combine(
-        backendRegistry.nativeRunStates(),
-        dshBackend.pendingInteractions,
-    ) { native, dshPending ->
-        buildMap {
-            native.forEach { snapshot ->
-                if (snapshot.conversationId.isNotBlank() ||
-                    (snapshot.agent == AgentKind.DSH && snapshot.phase == AgentRunPhase.WAITING_MODEL)
-                ) put(snapshot.conversationId, snapshot)
-            }
-            dshPending.sessions.forEach { (id, requests) -> put(id, requests.runSnapshot(id, get(id))) }
-        }
-    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+        backendRegistry.nativeRunChanges(),
+        ai.antigem.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>()),
+        endpointChanges,
+        authPreferences.observeRemoteRequestHeaders(),
+        combine(ai.antigem.data.local.LocalServerManager.rustHostStatus, dshRemoteBaseUrl) { _, _ -> Unit },
+    ) { _, _, _, _, _ ->
+        backendRegistry.currentRunDirectory(rustSessionHub.chatStorageProfile())
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, SessionRunDirectory())
 
 
 internal fun ChatViewModel.buildCurrentModelDisplayNameFlow(): StateFlow<String> = combine(

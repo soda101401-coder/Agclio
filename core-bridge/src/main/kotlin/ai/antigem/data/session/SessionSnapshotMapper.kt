@@ -609,7 +609,10 @@ fun SessionSnapshot.isCompacting(): Boolean {
 
 fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
     val rawPhase = runState.phase.toAgentRunPhase()
-    val phase = if (runState.phase != RunPhase.CANCELLING && isCompacting() && (rawPhase == AgentRunPhase.GENERATING || rawPhase == AgentRunPhase.WAITING_MODEL)) {
+    val dshBlockingQuestions = if (key.provider == ProviderId.DSH) pendingApprovals.count { it.kind == "dsh_question" || it.kind == "dsh_plan_review" } else 0
+    val phase = if (key.provider == ProviderId.DSH && runState.phase == RunPhase.WAITING_APPROVAL &&
+        pendingApprovals.isNotEmpty() && dshBlockingQuestions == pendingApprovals.size) AgentRunPhase.WAITING_INPUT
+    else if (runState.phase != RunPhase.CANCELLING && isCompacting() && (rawPhase == AgentRunPhase.GENERATING || rawPhase == AgentRunPhase.WAITING_MODEL)) {
         AgentRunPhase.COMPACTING
     } else {
         rawPhase
@@ -626,7 +629,8 @@ fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
         notice = runState.error,
         foregroundActive = phase.isActive,
         allTasksIdle = !phase.isActive,
-        pendingApprovalCount = pendingApprovals.size,
+        pendingApprovalCount = pendingApprovals.size - dshBlockingQuestions,
+        pendingInputCount = dshBlockingQuestions.takeIf { key.provider == ProviderId.DSH },
         turnId = effectiveTurnId,
         terminalConfirmed = phase == AgentRunPhase.FAILED || phase == AgentRunPhase.IDLE,
         isCanceling = runState.phase == RunPhase.CANCELLING,

@@ -39,9 +39,6 @@ internal object AgentLiveUpdateNotification {
     private const val CHANNEL_ID = "agent_live_updates"
     private const val NOTIFICATION_ID = 1341
     private const val EXTRA_GENERATION = "agent_live_update_generation"
-    private const val EXTRA_LIVE_ACTION = "agent_live_update_action"
-    private const val EXTRA_CONVERSATION_ID = "agent_live_update_conversation_id"
-    internal const val ACTION_STOP = "stop"
     private const val THEME_PREFS_NAME = "app_themes"
 
     private data class IslandAccentPalette(
@@ -725,12 +722,6 @@ internal object AgentLiveUpdateNotification {
     }
 
     fun handleReceiverIntent(intent: Intent) {
-        val action = intent.getStringExtra(EXTRA_LIVE_ACTION)
-        val conversationId = intent.getStringExtra(EXTRA_CONVERSATION_ID)
-        if (!action.isNullOrBlank() && !conversationId.isNullOrBlank()) {
-            ChatCompletionMonitor.handleNotificationAction(action, conversationId)
-            return
-        }
         dismiss(intent)
     }
 }

@@ -18,6 +18,7 @@ import ai.antigem.data.session.SessionKey
 import ai.antigem.data.session.agyHasBackgroundActivity
 import ai.antigem.data.session.toContextWindowState
 import ai.antigem.data.session.toProviderId
+import ai.antigem.data.session.toAgentRunSnapshot
 import ai.antigem.data.session.toSessionUsageSummary
 import android.app.Application
 import android.content.Context
@@ -89,7 +90,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     )
     val mcpManager = ai.antigem.data.agent.agy.AgyMcpManager(application, viewModelScope, agyHubClient)
     val pluginsManager = ai.antigem.data.agent.agy.AgyPluginsManager(viewModelScope, agyHubClient, store, mcpManager)
-    val securityManager = ai.antigem.data.agent.agy.AgySecuritySettingsManager(application, viewModelScope, agyHubClient, store)
+    val securityManager = ai.antigem.data.agent.agy.AgySecuritySettingsManager(application, viewModelScope, store)
 
     // ==================== AGENT ROUTING (Antigravity / Claude Code) ====================
 
@@ -185,13 +186,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
      * Unified composer controls across all 7 Rust providers (`ProviderControlCatalog` + live session snapshot).
      * Zero per-provider UI branches: emits whichever Rust backend owns the focused conversation.
      */
-    private val composerControlRoute = store.currentConversation.map { it?.let { ComposerControlRoute(it.toProviderId(), it.id) } }.distinctUntilChanged()
+    private val composerRouteEvents = combine(
+        store.currentConversation,
+        ai.antigem.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>()),
+        endpointChanges,
+        authPreferences.observeRemoteRequestHeaders(),
+        combine(ai.antigem.data.local.LocalServerManager.rustHostStatus, dshBackend.remoteBaseUrl) { _, _ -> Unit },
+    ) { conversation, _, _, _, _ -> conversation }
+    private val composerControlRoute = composerRouteEvents.map { it?.let { conv ->
+        ComposerControlRoute(conv.toProviderId(), conv.id)
+    } }
     val unifiedComposerControls: StateFlow<AgentChatControls?> = combine(
         composerControlRoute,
         combine(ProviderId.entries.map { provider -> backendRegistry.rustBackend(provider)?.acpControls ?: flowOf(null) }) { values ->
             ProviderId.entries.zip(values.toList()).toMap()
         },
-    ) { route, catalogs -> selectUnifiedComposerControls(route, catalogs) }
+    ) { route, catalogs ->
+        val selected = selectUnifiedComposerControls(route, catalogs)
+        if (selected == null || route == null) null
+        else backendRegistry.rustBackend(route.provider)?.controls(route.conversationId)
+    }
         .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
 
@@ -291,6 +305,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }.distinctUntilChanged().stateIn(viewModelScope, started, (native(agyBackend.rustBackend) as? StateFlow<T>)?.value ?: acpFallback)
     }
 
+    fun resolveRunConversation(id: String): Conversation? = conversationFor(id)
+
+    fun canOpenRunOwner(owner: ai.antigem.data.session.SessionRunOwner): Boolean {
+        val directory = activeRunStates.value
+        val backend = backendRegistry.rustBackend(owner.key.provider) ?: return false
+        if (!directory.isCurrent(owner) || backend.currentRunHost() != owner.host ||
+            rustSessionHub.chatStorageProfile() != owner.key.profile) return false
+        val target = conversationFor(owner.key.conversationId) ?: return false
+        return directory.owner(target) == owner
+    }
+
     internal fun conversationFor(id: String): Conversation? =
         backendRegistry.findConversation(id, store.currentConversation.value)
 
@@ -382,11 +407,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         else summary.copy(quotaDeltaLabel = delta)
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), SessionUsageSummary.EMPTY)
 
-    override val activeRunStates: StateFlow<Map<String, ai.antigem.domain.model.AgentRunSnapshot>> = buildActiveRunStatesFlow()
+    override val activeRunStates: StateFlow<ai.antigem.data.session.SessionRunDirectory> = buildActiveRunStatesFlow()
     val activeRunState = combine(
-        store.currentConversation.map { it?.id }.distinctUntilChanged(), activeRunStates
-    ) { id, snapshots ->
-        id?.let(snapshots::get) ?: ai.antigem.domain.model.AgentRunSnapshot.IDLE
+        store.currentConversation, activeRunStates
+    ) { conversation, snapshots ->
+        conversation?.let { snapshots[it] } ?: ai.antigem.domain.model.AgentRunSnapshot.IDLE
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ai.antigem.domain.model.AgentRunSnapshot.IDLE)
 
     val busyDeliveryMode: StateFlow<String>
@@ -581,12 +606,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    val isCurrentChatActivelyRunning = routed(
-        AgentChatBackend::isStreaming,
-        rustPaseoBackend.isStreaming,
-        acpFallback = false,
-        acpRust = { _, rust -> rust.isStreaming },
-    )
+    val isCurrentChatActivelyRunning = combine(focusedRustSnapshots, store.currentConversation) { snapshot, conversation ->
+        snapshot?.takeIf { it.key == chatSessionKeyFor(conversation) }?.toAgentRunSnapshot()?.isActive == true
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, false)
     override val isCurrentChatStreaming: StateFlow<Boolean> get() = isCurrentChatActivelyRunning
     val isCurrentChatBackgroundActive = combine(focusedRustSnapshots, store.currentConversation) { snapshot, conversation ->
         snapshot?.takeIf { it.key == chatSessionKeyFor(conversation) }?.agyHasBackgroundActivity() == true
@@ -798,7 +820,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         backendRegistry.stopStreaming(store.currentConversation.value)
     }
     override fun stopConversationFromNotification(conversationId: String) = stopConversationFromNotificationImpl(conversationId)
-    override fun respondApprovalFromNotification(conversationId: String, approve: Boolean) = respondApprovalFromNotificationImpl(conversationId, approve)
 
     fun sendQueuedNow(conversationId: String?, id: String) = sendQueuedNowImpl(conversationId, id)
     fun deleteQueued(conversationId: String?, id: String) = deleteQueuedImpl(conversationId, id)

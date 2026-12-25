@@ -10,6 +10,7 @@ import ai.antigem.data.history.UnifiedConversationStore
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.data.session.SessionRunOwner
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ExecutionState
@@ -39,6 +40,7 @@ data class ChatTurnCompletion(
     val conversation: Conversation,
     val run: AgentRunSnapshot,
     val legacyHistoryScope: String? = null,
+    val owner: SessionRunOwner? = null,
 )
 
 /** Presents live activity and announces confirmed native turn outcomes, not loss of activity. */
@@ -50,7 +52,6 @@ object ChatCompletionMonitor {
     private var prefs: android.content.SharedPreferences? = null
     private lateinit var app: Application
     @Volatile
-    private var observation: AgentRuntimeObservation? = null
 
     private val _vibrate = MutableStateFlow(true)
     /** A light buzz once when a chat finishes. */
@@ -86,19 +87,13 @@ object ChatCompletionMonitor {
     /** A chat that has just finished working. */
     val events: SharedFlow<ChatTurnCompletion> = _events.asSharedFlow()
 
-    private val _liveRunStates = MutableStateFlow<Map<String, AgentRunSnapshot>>(emptyMap())
+    private val _liveRunStates = MutableStateFlow<Map<SessionRunOwner, AgentRunSnapshot>>(emptyMap())
     /** Live backend phases enriched with frontend presentation and native catalog activity. */
-    val liveRunStates: StateFlow<Map<String, AgentRunSnapshot>> = _liveRunStates.asStateFlow()
+    val liveRunStates: StateFlow<Map<SessionRunOwner, AgentRunSnapshot>> = _liveRunStates.asStateFlow()
 
     fun setVibrate(on: Boolean) {
         _vibrate.value = on
         prefs?.edit()?.putBoolean("vibrate_on_complete", on)?.apply()
-    }
-
-    internal fun handleNotificationAction(action: String, conversationId: String) {
-        // Reject older approval buttons as well: they never identified a particular request.
-        if (action != AgentLiveUpdateNotification.ACTION_STOP || conversationId.isBlank()) return
-        observation?.stopConversationFromNotification(conversationId)
     }
 
     @Synchronized
@@ -106,7 +101,6 @@ object ChatCompletionMonitor {
         if (started) return
         started = true
         app = application
-        observation = source
         prefs = application.getSharedPreferences("chat_alerts", Context.MODE_PRIVATE)
         _vibrate.value = prefs?.getBoolean("vibrate_on_complete", true) ?: true
         _island.value = prefs?.getBoolean("task_island", true) ?: true
@@ -126,13 +120,20 @@ object ChatCompletionMonitor {
     )
 
     private suspend fun loop(source: AgentRuntimeObservation) {
-        val turns = HashMap<String, ChatCompletionTurns>()
-        val pending = HashMap<String, Pair<ChatCompletionTurns.Turn, Job>>()
+        val turns = HashMap<SessionRunOwner, ChatCompletionTurns>()
+        val pending = HashMap<SessionRunOwner, Pair<ChatCompletionTurns.Turn, Job>>()
         var hasPostedActivity = false
 
         fun updateLiveNotification() {
-            val active = _liveRunStates.value.values.filter { it.isActive }
-            ai.antigem.data.local.RuntimeBindingInventory.setActiveAgentWork("live_island", active.isNotEmpty())
+            val states = _liveRunStates.value
+            val counts = states.keys.groupingBy { it.key.conversationId }.eachCount()
+            val active = states.filter { (owner, run) ->
+                run.isActive && source.activeRunStates.value.isCurrent(owner) && counts[owner.key.conversationId] == 1 &&
+                    source.allConversations.value.count { it.id == owner.key.conversationId } <= 1
+            }.values.toList()
+            ai.antigem.data.local.RuntimeBindingInventory.setActiveAgentWork("live_island", states.any { (owner, run) ->
+                run.isActive && source.activeRunStates.value.isCurrent(owner)
+            })
             if (active.isNotEmpty() || (hasPostedActivity && pending.isEmpty())) {
                 AgentLiveUpdateNotification.update(app, active, source.allConversations.value)
                 hasPostedActivity = active.isNotEmpty()
@@ -148,23 +149,25 @@ object ChatCompletionMonitor {
             FrontendChatObservation(currentConv, msgs, modelName, streaming)
         }
 
-        // Index only on catalog emissions, not every foreground message/notification update.
-        val catalogById = source.allConversations.map { conversations ->
-            conversations.associateByTo(LinkedHashMap()) { it.id }
-        }
         combine(
-            catalogById,
+            source.allConversations,
             source.systemConnectionState.map { it.isHubOnline }.distinctUntilChanged(),
             source.activeRunStates,
             frontendFlow,
             combine(island, xiaomiCustomIsland, ai.antigem.data.automation.AutomationControl.status) { a, b, phone -> Triple(a, b, phone) }
         ) { convs, hubOnline, runStates, frontend, _ ->
             Quad(convs, hubOnline, runStates, frontend)
-        }.collect { (catalog, hubOnline, runStates, frontend) ->
-            val mergedStates = LinkedHashMap<String, AgentRunSnapshot>()
+        }.collect { (conversations, hubOnline, runStates, frontend) ->
+            val catalog = conversations.mapNotNull { c -> runStates.owner(c)?.takeIf {
+                it.key in runStates.catalogKeys || it in runStates.runs
+            }?.let { it to c } }.toMap()
+            val mergedStates = LinkedHashMap<SessionRunOwner, AgentRunSnapshot>()
             val frontendConv = frontend.conversation
-            val extraFrontendConversation = frontendConv?.takeUnless { it.id in catalog }
-            fun isKnownConversation(id: String) = id in catalog || extraFrontendConversation?.id == id
+            val frontendOwner = frontendConv?.let(runStates::owner)
+            val extraFrontendConversation = frontendConv?.takeIf {
+                frontendOwner != null && frontendOwner in runStates.runs && frontendOwner !in catalog
+            }
+            fun isKnownConversation(owner: SessionRunOwner) = owner in catalog || (extraFrontendConversation != null && frontendOwner == owner)
             val frontendSnapshot = frontendConv?.let { conv ->
                 deriveFrontendSnapshot(
                     conversation = conv,
@@ -175,26 +178,27 @@ object ChatCompletionMonitor {
             }
 
             fun collectConversation(c: Conversation) {
+                val owner = runStates.owner(c) ?: return
                 val displayName = resolveDisplayName(
                     conversation = c,
-                    foregroundModelName = if (c.id == frontendConv?.id) frontend.modelDisplayName else ""
+                    foregroundModelName = if (owner == frontendOwner) frontend.modelDisplayName else ""
                 )
-                val turn = turns.getOrPut(c.id) { ChatCompletionTurns() }
-                val native = runStates[c.id]?.takeIf { it.agent == c.agent }
+                val turn = turns.getOrPut(owner) { ChatCompletionTurns() }
+                val native = runStates[owner]?.copy(agent = c.agent)
                 turn.observe(native)
                 val backendSnapshot = native?.takeUnless {
                     it.terminalConfirmed && !turn.matches(it)
                 }
-                val uiSnapshot = if (c.id == frontendConv?.id) frontendSnapshot else null
-                val merged = mergeSnapshots(backendSnapshot, uiSnapshot, displayName)
+                val uiSnapshot = if (owner == frontendOwner) frontendSnapshot else null
+                val merged = mergeSnapshots(native, uiSnapshot?.takeIf { native?.isActive == true }, displayName)
                 val agyHub = c.agent == AgentKind.AGY && c.acpProvider == null && !c.paseo
                 val convBusy = if (agyHub) hubOnline && (c.isRunning || c.notFullyIdle) else c.isRunning
 
                 if (merged != null && (merged.isActive || merged.phase != AgentRunPhase.IDLE)) {
-                    mergedStates[c.id] = merged
-                } else if (convBusy) {
+                    mergedStates[owner] = merged
+                } else if (native == null && convBusy) {
                     val phase = if (c.runPhase.isActive) c.runPhase else AgentRunPhase.GENERATING
-                    mergedStates[c.id] = AgentRunSnapshot(
+                    mergedStates[owner] = AgentRunSnapshot(
                         conversationId = c.id,
                         agent = c.agent,
                         displayName = displayName,
@@ -205,27 +209,29 @@ object ChatCompletionMonitor {
                 }
 
                 val qualified = turn.candidate(backendSnapshot)
-                if (pending[c.id]?.first != qualified) {
-                    pending.remove(c.id)?.second?.cancel()
+                if (pending[owner]?.first != qualified) {
+                    pending.remove(owner)?.second?.cancel()
                     if (qualified != null) {
                         // Associate the mirror scope with this candidate before its delayed completion.
                         // Rust-owned turns already persist natively and require no UI mirror.
                         val legacyHistoryScope = runCatching {
                             if (source.ownsLegacyConversationHistory(c)) UnifiedConversationStore.storageScope() else null
                         }.getOrNull()
-                        pending[c.id] = qualified to scope.launch {
+                        pending[owner] = qualified to scope.launch {
                             delay(settleMs(c))
-                            pending.remove(c.id)
+                            pending.remove(owner)
                             // Read the source, not the merged phase captured before the delay.
-                            val latest = source.activeRunStates.value[c.id]
+                            val latestDirectory = source.activeRunStates.value
+                            if (!latestDirectory.isCurrent(owner)) return@launch
+                            val latest = latestDirectory[owner]?.copy(agent = c.agent)
                             turn.observe(latest)
                             val finished = turn.finish(qualified, latest)
-                            val conv = source.allConversations.value.firstOrNull { it.id == c.id }
-                                ?: source.currentConversation.value?.takeIf { it.id == c.id }
+                            val conv = source.allConversations.value.firstOrNull { latestDirectory.owner(it) == owner }
+                                ?: source.currentConversation.value?.takeIf { latestDirectory.owner(it) == owner }
                             if (finished != null && conv != null && finished.agent == conv.agent) {
                                 onFinished(ChatTurnCompletion(conv, finished, legacyHistoryScope?.takeIf {
                                     legacyHistorySourceMatches(c, conv, rustOwned = false)
-                                }))
+                                }, owner))
                                 if (_liveRunStates.value.values.none { it.isActive }) {
                                     AgentLiveUpdateNotification.showFinished(
                                         app, finished.agent, finished.phase, c.id, finished.startedAtMs,
@@ -243,16 +249,16 @@ object ChatCompletionMonitor {
             catalog.values.forEach(::collectConversation)
             extraFrontendConversation?.let(::collectConversation)
 
-            for ((id, snapshot) in runStates) {
-                if (!isKnownConversation(id) && snapshot.isActive) {
-                    turns.getOrPut(id) { ChatCompletionTurns() }.observe(snapshot)
-                    if (id.isNotBlank()) mergedStates[id] = snapshot
+            for ((owner, snapshot) in runStates.runs) {
+                if (!isKnownConversation(owner) && snapshot.isActive) {
+                    turns.getOrPut(owner) { ChatCompletionTurns() }.observe(snapshot)
+                    if (owner.key.conversationId.isNotBlank()) mergedStates[owner] = snapshot
                 }
             }
 
             _liveRunStates.value = mergedStates
             pending.keys.filterNot(::isKnownConversation).forEach { pending.remove(it)?.second?.cancel() }
-            turns.keys.removeAll { !isKnownConversation(it) && it !in runStates }
+            turns.keys.removeAll { !isKnownConversation(it) && it !in runStates.runs }
             updateLiveNotification()
         }
     }
@@ -281,15 +287,8 @@ object ChatCompletionMonitor {
         val base = when {
             backend == null -> frontend!!
             frontend == null -> backend
-            // Prefer backend attention/plan/tool phases, but let frontend enrich generic IDLE/GENERATING
-            backend.phase == AgentRunPhase.IDLE && frontend.isActive -> frontend
-            backend.phase == AgentRunPhase.GENERATING && frontend.phase.isActive &&
-                frontend.phase != AgentRunPhase.GENERATING && frontend.phase != AgentRunPhase.WAITING_MODEL ->
-                backend.copy(
-                    phase = frontend.phase,
-                    targetObject = backend.targetObject ?: frontend.targetObject,
-                    operationCounts = backend.operationCounts.ifEmpty { frontend.operationCounts }
-                )
+            // Rust owns the phase. The frontend can enrich detail labels, never resurrect a run.
+
             else -> backend.copy(
                 operationCounts = backend.operationCounts.ifEmpty { frontend.operationCounts },
                 targetObject = backend.targetObject ?: frontend.targetObject

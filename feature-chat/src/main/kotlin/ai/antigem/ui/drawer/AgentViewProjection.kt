@@ -63,7 +63,7 @@ internal fun Conversation.isWorkingEffective(
 internal fun buildAgentViewSections(
     conversations: List<Conversation>,
     localPinnedIds: Set<String>,
-    runStates: Map<String, AgentRunSnapshot> = emptyMap(),
+    runStates: ai.antigem.data.session.SessionRunDirectory = ai.antigem.data.session.SessionRunDirectory(),
     currentConversationId: String? = null,
     isHubOnline: Boolean = true,
     openCodeChildWaits: Map<String, AgentRunPhase> = emptyMap(),
@@ -73,8 +73,8 @@ internal fun buildAgentViewSections(
     val buckets = AgentViewSection.entries.associateWith { ArrayList<Conversation>() }
     for (conv in conversations) {
         if (conv.hideFromConversationList) continue
-        val phase = runStates[conv.id]
-            ?.takeIf { it.conversationId == conv.id && it.agent == conv.agent }?.phase
+        val phase = runStates[conv]
+            ?.phase
         val native = !conv.paseo && conv.acpProvider == null
         val childWait = if (native && conv.agent == AgentKind.OPENCODE &&
             conv.parentConversationId != null
@@ -106,7 +106,7 @@ internal fun buildAgentViewSections(
  */
 fun countNeedsYouSessions(
     conversations: List<Conversation>,
-    runStates: Map<String, AgentRunSnapshot> = emptyMap(),
+    runStates: ai.antigem.data.session.SessionRunDirectory = ai.antigem.data.session.SessionRunDirectory(),
     excludeConversationId: String? = null,
     connectedAcpIds: Set<String> = emptySet(),
     unavailableNativeAgents: Set<AgentKind> = emptySet(),
@@ -127,8 +127,8 @@ fun countNeedsYouSessions(
         }
         if (!live) continue
 
-        val phase = runStates[conv.id]
-            ?.takeIf { it.conversationId == conv.id && it.agent == conv.agent }?.phase
+        val phase = runStates[conv]
+            ?.phase
         val native = !conv.paseo && conv.acpProvider == null
         val childWait = if (native && conv.agent == AgentKind.OPENCODE &&
             conv.parentConversationId != null

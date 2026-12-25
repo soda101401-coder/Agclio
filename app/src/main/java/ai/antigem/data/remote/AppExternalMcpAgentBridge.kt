@@ -9,6 +9,8 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentNames
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.data.session.SessionRunOwner
+import ai.antigem.data.session.toProviderId
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
@@ -84,7 +86,7 @@ class AppExternalMcpAgentBridge(
             .sortedByDescending { it.updatedAt }
             .take(safeLimit)
             .map { conv ->
-                val snapshot = runStates[conv.id]
+                val snapshot = runStates[conv]
                 val status = resolveSessionStatus(conv, snapshot, isCurrentRunning = isCurrentRunning(vm, conv.id))
                 val preview = (conv.runSummary?.takeIf { it.isNotBlank() }
                     ?: conv.summary?.takeIf { it.isNotBlank() }
@@ -104,7 +106,7 @@ class AppExternalMcpAgentBridge(
     override fun getSession(sessionId: String): ExternalMcpSessionDetail? {
         val vm = viewModel()
         val conv = findConversation(vm, sessionId) ?: return null
-        val snapshot = vm.activeRunStates.value[sessionId]
+        val snapshot = vm.activeRunStates.value[conv]
         val messages = loadMessagesFor(vm, conv)
         val phase = resolveSessionPhase(conv, snapshot, isCurrentRunning(vm, sessionId))
         val status = phase.sessionStatus()
@@ -176,7 +178,7 @@ class AppExternalMcpAgentBridge(
                 if (initialId.isEmpty() || targetConv?.id != initialId) {
                     return@withContext DispatchOutcome(initialId, resolvedAgent, error = "The target chat is not available.")
                 }
-                val before = vm.activeRunStates.value[initialId]
+                val before = vm.activeRunStates.value[targetConv]
                 val priorAssistantIds = vm.messages.value
                     .asSequence()
                     .filter { it.role == MessageRole.ASSISTANT && (initialId.isEmpty() || it.conversationId == initialId) }
@@ -194,7 +196,8 @@ class AppExternalMcpAgentBridge(
                         sessionId = initialId,
                         agent = resolvedAgent,
                         priorAssistantIds = priorAssistantIds,
-                        observation = ExternalMcpTurnObservation(initialId, agentKind, before?.turnId)
+                        observation = ExternalMcpTurnObservation(initialId, agentKind, before?.turnId,
+                            vm.activeRunStates.value.owner(targetConv))
                     )
                     SendMessageResult.REJECTED -> DispatchOutcome(
                         sessionId = initialId,
@@ -220,7 +223,7 @@ class AppExternalMcpAgentBridge(
 
             val boundedWaitMs = waitSeconds.coerceIn(0, 25) * 1000L
             val observation = checkNotNull(dispatch.observation)
-            observation.followFirstPromptHandoff(vm.currentConversation.value)
+            observation.followFirstPromptHandoff(vm.currentConversation.value, vm.activeRunStates.value)
             if (boundedWaitMs == 0L) {
                 return@runBlocking ExternalMcpRunResult(observation.conversationId, dispatch.agent, STATUS_RUNNING)
             }
@@ -228,14 +231,14 @@ class AppExternalMcpAgentBridge(
             val deadlineMs = System.currentTimeMillis() + boundedWaitMs
             var latest: AgentRunPhase? = null
             while (System.currentTimeMillis() < deadlineMs) {
-                observation.followFirstPromptHandoff(vm.currentConversation.value)
+                observation.followFirstPromptHandoff(vm.currentConversation.value, vm.activeRunStates.value)
                 val activeId = observation.conversationId
-                latest = observation.phase(vm.activeRunStates.value[activeId])
+                latest = observation.phase(observation.scopedSnapshot(vm.activeRunStates.value))
                 when (latest) {
                     AgentRunPhase.WAITING_APPROVAL, AgentRunPhase.WAITING_INPUT, AgentRunPhase.FAILED -> {
                         val detail = getSession(activeId)
                         // The live phase may change while history loads. Only return details for the same turn.
-                        if (observation.phase(vm.activeRunStates.value[activeId]) != latest) continue
+                        if (observation.phase(observation.scopedSnapshot(vm.activeRunStates.value)) != latest) continue
                         return@runBlocking ExternalMcpRunResult(
                             activeId, dispatch.agent, latest.sessionStatus(),
                             pendingPrompt = detail?.pendingPrompt, error = detail?.error,
@@ -250,7 +253,7 @@ class AppExternalMcpAgentBridge(
                                 }?.content?.trim()?.takeIf { it.isNotEmpty() }?.take(MAX_REPLY_CHARS)
                             }
                         } else null
-                        if (observation.phase(vm.activeRunStates.value[activeId]) != latest) continue
+                        if (observation.phase(observation.scopedSnapshot(vm.activeRunStates.value)) != latest) continue
                         return@runBlocking ExternalMcpRunResult(activeId, dispatch.agent, latest.sessionStatus(), reply)
                     }
                     else -> Unit
@@ -279,9 +282,7 @@ class AppExternalMcpAgentBridge(
         )
     }
 
-    private fun findConversation(vm: ChatViewModel, sessionId: String): Conversation? =
-        vm.currentConversation.value?.takeIf { it.id == sessionId }
-            ?: vm.allConversations.value.firstOrNull { it.id == sessionId }
+    private fun findConversation(vm: ChatViewModel, sessionId: String): Conversation? = vm.resolveRunConversation(sessionId)
 
     private fun isCurrentRunning(vm: ChatViewModel, sessionId: String): Boolean =
         vm.currentConversation.value?.id == sessionId && vm.isCurrentChatActivelyRunning.value

@@ -873,9 +873,12 @@ private fun ChatCompletionNoticeEffects(
     val currentModeState = rememberUpdatedState(currentModeProvider)
     val openChatState = rememberUpdatedState(onOpenChatConversation)
     LaunchedEffect(chatViewModel) {
-        ai.antigem.data.agent.ChatCompletionMonitor.events.collect { (conv, run) ->
+        ai.antigem.data.agent.ChatCompletionMonitor.events.collect { completion ->
+            val (conv, run) = completion
+            val owner = completion.owner ?: return@collect
+            if (!chatViewModel.canOpenRunOwner(owner)) return@collect
             val viewingSameChat = currentModeState.value() == AppViewMode.CHAT &&
-                chatViewModel.currentConversation.value?.id == conv.id
+                chatViewModel.currentConversation.value?.let(chatViewModel.activeRunStates.value::owner) == owner
             if (!viewingSameChat) {
                 val agentLabel = conv.acpProviderName?.takeIf { it.isNotBlank() }
                     ?: conv.paseoProvider?.takeIf { it.isNotBlank() }
@@ -899,8 +902,8 @@ private fun ChatCompletionNoticeEffects(
                     longDuration = true,
                     actionLabel = activity.getString(if (failed) R.string.agent_live_update_action_details else R.string.agent_live_update_action_open),
                     showAppLogo = true,
-                    dedupeKey = "bg_agent_done:${conv.id}:${run.turnId}",
-                    onAction = { openChatState.value(conv.id) }
+                    dedupeKey = "bg_agent_done:${owner.hashCode()}:${run.turnId}",
+                    onAction = { if (chatViewModel.canOpenRunOwner(owner)) openChatState.value(conv.id) }
                 )
             }
         }
@@ -910,12 +913,12 @@ private fun ChatCompletionNoticeEffects(
         val notifiedAttention = mutableSetOf<String>()
         ai.antigem.data.agent.ChatCompletionMonitor.liveRunStates.collect { states ->
             val currentKeys = HashSet<String>()
-            states.values.forEach { snap ->
-                if (snap.phase.needsAttention) {
-                    val key = "${snap.conversationId}:${snap.phase}"
+            states.forEach { (owner, snap) ->
+                if (snap.phase.needsAttention && chatViewModel.canOpenRunOwner(owner)) {
+                    val key = "${owner.hashCode()}:${snap.phase}"
                     currentKeys += key
                     val viewingSameChat = currentModeState.value() == AppViewMode.CHAT &&
-                        chatViewModel.currentConversation.value?.id == snap.conversationId
+                        chatViewModel.currentConversation.value?.let(chatViewModel.activeRunStates.value::owner) == owner
                     if (!viewingSameChat && notifiedAttention.add(key)) {
                         val agentLabel = snap.displayName.takeIf { it.isNotBlank() } ?: snap.agent.name
                         ai.antigem.ui.components.AppToastHelper.showNotice(
@@ -926,7 +929,7 @@ private fun ChatCompletionNoticeEffects(
                             actionLabel = activity.getString(R.string.agent_live_update_action_review),
                             showAppLogo = true,
                             dedupeKey = "bg_agent_attn:$key",
-                            onAction = { openChatState.value(snap.conversationId) }
+                            onAction = { if (chatViewModel.canOpenRunOwner(owner)) openChatState.value(snap.conversationId) }
                         )
                     }
                 }

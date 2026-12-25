@@ -1,6 +1,7 @@
 package ai.antigem.data.agent
 
 import ai.antigem.data.remote.SystemConnectionState
+import ai.antigem.data.session.SessionRunDirectory
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatMessage
@@ -9,8 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-private val EmptyRunStates: StateFlow<Map<String, AgentRunSnapshot>> =
-    MutableStateFlow<Map<String, AgentRunSnapshot>>(emptyMap()).asStateFlow()
+private val EmptyRunStates: StateFlow<SessionRunDirectory> =
+    MutableStateFlow(SessionRunDirectory()).asStateFlow()
 private val EmptyDisplayName: StateFlow<String> = MutableStateFlow("").asStateFlow()
 private val NotStreaming: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow()
 
@@ -23,8 +24,8 @@ interface AgentRuntimeObservation {
     val currentConversation: StateFlow<Conversation?>
     val messages: StateFlow<List<ChatMessage>>
     val systemConnectionState: StateFlow<SystemConnectionState>
-    /** Unified real-time run snapshots keyed by conversationId for monitor & Live Updates. */
-    val activeRunStates: StateFlow<Map<String, AgentRunSnapshot>> get() = EmptyRunStates
+    /** Current-profile, route-bound snapshots, never keyed by bare native ID. */
+    val activeRunStates: StateFlow<SessionRunDirectory> get() = EmptyRunStates
     /** Human-readable model or provider name currently shown in the foreground chat screen. */
     val currentModelDisplayName: StateFlow<String> get() = EmptyDisplayName
     /** Whether the foreground chat screen is currently streaming a turn. */
@@ -43,8 +44,6 @@ interface AgentRuntimeObservation {
     }
     /** Stops an actively running conversation from a live-update notification action. */
     fun stopConversationFromNotification(conversationId: String) = Unit
-    /** Approves (once) or rejects the pending tool approval of a conversation from a live-update notification action. */
-    fun respondApprovalFromNotification(conversationId: String, approve: Boolean) = Unit
 }
 
 /** A positive legacy source must match the precise conversation identity; Rust ownership wins. */

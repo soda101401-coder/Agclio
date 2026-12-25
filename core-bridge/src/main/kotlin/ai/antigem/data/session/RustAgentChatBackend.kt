@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -295,6 +297,24 @@ class RustAgentChatBackend(
         val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) }
         snapshot?.takeIf { owner != null && it.key == owner.key && it.key == activeKey }
     }
+
+    fun currentRunHost(): SessionRunHost = connectionIdentity().let { SessionRunHost(it.first, it.second) }
+    fun currentRunCatalogKeys(): List<SessionKey> = if (catalogRoute?.let(::isCurrentRoute) == true)
+        conversations.value.map { SessionKey(profileProvider(), provider, it.id) } else emptyList()
+
+    // Route-bound observations are invalidated on detach, profile/host switches, and restart.
+    fun currentScopedRun(): ScopedSessionRun? {
+        val owner = focus?.takeIf(::isCurrentFocus) ?: return null
+        val snapshot = lastSnapshot.value?.takeIf { it.key == owner.key } ?: return null
+        val host = SessionRunHost(owner.route.scope, owner.route.generation)
+        if (host != currentRunHost()) return null
+        return ScopedSessionRun(SessionRunOwner(owner.key, host), snapshot.toAgentRunSnapshot())
+    }
+
+    fun observeScopedRunChanges(): Flow<Unit> = combine(
+        runState, lastSnapshot.map { it?.key }.distinctUntilChanged(),
+        conversations.map { rows -> rows.map { it.id } }.distinctUntilChanged(),
+    ) { _, _, _ -> Unit }
 
     /** Catalog or focus evidence on this exact Rust connection/profile, not a provider guess. */
     fun ownsKnownSession(conversationId: String): Boolean =
@@ -939,7 +959,13 @@ class RustAgentChatBackend(
         focus = null
         draftId = null
         if (provider == ProviderId.CLAUDE) _claudeDraftOptions.value = emptyMap()
+        // The store is shared by other providers; never clear their transcript on detach.
         lastSnapshot.value = null
+        _runState.value = AgentRunSnapshot.IDLE
+        _isStreaming.value = false
+        _contextState.value = ContextWindowState.EMPTY
+        _sessionUsage.value = SessionUsageSummary.EMPTY
+        _acpControls.value = null
         _pendingApprovals.value = emptyList()
         _pendingRequests.value = emptyList()
         closeStream()

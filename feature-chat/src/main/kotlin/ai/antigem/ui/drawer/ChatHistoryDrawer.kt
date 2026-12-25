@@ -77,7 +77,7 @@ fun ChatHistoryDrawer(
     drawerState: DrawerState,
     conversations: List<Conversation>,
     currentConversationId: String?,
-    runStates: Map<String, AgentRunSnapshot> = emptyMap(),
+    runStates: ai.antigem.data.session.SessionRunDirectory = ai.antigem.data.session.SessionRunDirectory(),
     isLoading: Boolean = false,
     systemConnectionState: ai.antigem.data.remote.SystemConnectionState = ai.antigem.data.remote.SystemConnectionState.Offline,
     errorMessage: String? = null,
@@ -259,8 +259,8 @@ fun ChatHistoryDrawer(
     val historyRow: @Composable (VisibleChatTreeItem, Boolean) -> Unit = { item, showAgentLogo ->
         val conv = item.conv
         val isSelected = conv.id == currentConversationId || conv.id in currentPage.selectedAncestors
-        val rawPhase = runStates[conv.id]
-            ?.takeIf { it.conversationId == conv.id && it.agent == conv.agent }?.phase
+        val rawPhase = runStates[conv]
+            ?.phase
         val phase = rawPhase?.takeUnless { it == AgentRunPhase.IDLE }
         val childWait = if (!conv.paseo && conv.acpProvider == null &&
             conv.agent == AgentKind.OPENCODE && conv.parentConversationId != null

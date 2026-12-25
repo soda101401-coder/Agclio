@@ -137,12 +137,12 @@ class ChatExactRenderIdentityTest {
             phase = AgentRunPhase.WAITING_MODEL)
         val feed = feedForSelection(draftId, firstUserFeed(draftId, listOf(optimistic)), "thread",
             listOf(optimistic), handoff)
-        val displayed = focusedChatRunSnapshot(thread, mapOf(draftId to pending))
+        val displayed = focusedChatRunSnapshot(thread, ai.antigem.ui.drawer.fixtureRunDirectory(thread.copy(id = draftId) to pending))
         assertEquals(pending.copy(conversationId = "thread"), displayed)
         assertEquals(displayed, chatTailWorkingSnapshot(listOf(optimistic), displayed, true, feed, false, handoff))
-        assertEquals(AgentRunSnapshot.IDLE, focusedChatRunSnapshot(thread.copy(id = "other"), mapOf(draftId to pending)))
+        assertEquals(AgentRunSnapshot.IDLE, focusedChatRunSnapshot(thread.copy(id = "other"), ai.antigem.ui.drawer.fixtureRunDirectory(thread.copy(id = draftId) to pending)))
         val failed = displayed.copy(phase = AgentRunPhase.FAILED)
-        assertEquals(failed, focusedChatRunSnapshot(thread, mapOf(draftId to pending, "thread" to failed)))
+        assertEquals(failed, focusedChatRunSnapshot(thread, ai.antigem.ui.drawer.fixtureRunDirectory(thread.copy(id = draftId) to pending, thread to failed)))
         assertEquals(null, chatTailWorkingSnapshot(listOf(optimistic), failed, false, feed, false, handoff))
     }
 }

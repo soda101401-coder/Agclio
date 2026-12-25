@@ -34,6 +34,9 @@ use crate::session_runtime::{host_requests::{HostRequest,HostRequests},types::Pr
 mod account;
 pub(crate) use account::project_models as project_native_models;
 
+#[path = "agy_extras/workspace_security.rs"]
+mod workspace_security;
+
 const REMOTE_BACKEND: &str = "BACKEND_TYPE_REMOTE_AICODE";
 const SANDBOX_AUTO_EXEC: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX";
 const REVIEW_AUTO_EXEC: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF";
@@ -75,6 +78,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf) -> Rou
         .route("/api/v2/agy/btw", post(post_btw))
         .route("/api/v2/agy/config", get(get_config).post(post_config))
         .route("/api/v2/agy/cloud/projects", get(get_cloud_projects))
+        .route("/api/v2/agy/workspaces/security", get(workspace_security::get_workspace).post(workspace_security::post_workspace))
         .with_state(state)
 }
 
