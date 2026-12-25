@@ -18,6 +18,7 @@ pub mod sync;
 pub mod types;
 pub(crate) mod voice_turns;
 mod scheduled_turn;
+mod turn_receipts;
 
 #[cfg(test)]
 mod tests;
@@ -34,7 +35,7 @@ use driver::{DriverContext, DriverError, ProviderDriver};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
-    collections::{hash_map::DefaultHasher, HashMap, VecDeque},
+    collections::{hash_map::DefaultHasher, HashMap},
     hash::{Hash, Hasher},
     sync::Arc,
 };
@@ -45,7 +46,6 @@ pub(crate) use types::CAPABILITY;
 
 const MAX_COMMAND_BYTES: usize = 64 * 1024 * 1024;
 const SESSION_LOCK_SHARDS: usize = 64;
-const MAX_IDEMPOTENCY_ENTRIES: usize = 2048;
 pub(crate) const DEFAULT_IDLE_REAP_SECS: u64 = 180;
 
 /// Host-level CLI runtime lifecycle policy.
@@ -101,35 +101,6 @@ impl Default for RuntimeLifecyclePolicy {
     }
 }
 
-#[derive(Default)]
-struct TxnIdempotencyCache {
-    results: HashMap<(SessionKey, String), serde_json::Value>,
-    order: VecDeque<(SessionKey, String)>,
-}
-
-impl TxnIdempotencyCache {
-    fn get(&self, key: &SessionKey, txn_id: &str) -> Option<serde_json::Value> {
-        self.results.get(&(key.clone(), txn_id.to_owned())).cloned()
-    }
-
-    fn insert(&mut self, key: &SessionKey, txn_id: String, value: serde_json::Value) {
-        let cache_key = (key.clone(), txn_id);
-        if self.results.insert(cache_key.clone(), value).is_none() {
-            self.order.push_back(cache_key);
-            while self.order.len() > MAX_IDEMPOTENCY_ENTRIES {
-                if let Some(evicted) = self.order.pop_front() {
-                    self.results.remove(&evicted);
-                }
-            }
-        }
-    }
-
-    fn clear_session(&mut self, key: &SessionKey) {
-        self.results.retain(|(k, _), _| k != key);
-        self.order.retain(|(k, _)| k != key);
-    }
-}
-
 pub type ParkProviderFn = Arc<
     dyn Fn(ProviderId) -> std::pin::Pin<Box<dyn std::future::Future<Output = usize> + Send>>
         + Send
@@ -156,7 +127,7 @@ pub struct SessionRuntime {
     session_locks: Arc<Vec<tokio::sync::Mutex<()>>>,
     prewarm_sweep_lock: Arc<tokio::sync::Mutex<()>>,
     typing_prewarm_inflight: Arc<std::sync::Mutex<std::collections::HashSet<(String, ProviderId)>>>,
-    txn_cache: Arc<std::sync::Mutex<TxnIdempotencyCache>>,
+    turn_receipts: Arc<turn_receipts::TurnReceiptStore>,
     active_commands:Arc<std::sync::atomic::AtomicUsize>,
     voice: crate::voice_service::VoiceService,
     workspace_root:Option<std::path::PathBuf>,
@@ -237,27 +208,6 @@ impl SessionRuntime {
     pub(crate) async fn lock_session(&self, key: &SessionKey) -> tokio::sync::MutexGuard<'_, ()> {
         let idx = self.session_lock_shard(key);
         self.session_locks[idx].lock().await
-    }
-
-    pub(crate) fn lookup_txn(&self, key: &SessionKey, txn_id: &str) -> Option<serde_json::Value> {
-        self.txn_cache
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(key, txn_id)
-    }
-
-    pub(crate) fn record_txn(&self, key: &SessionKey, txn_id: String, result: serde_json::Value) {
-        self.txn_cache
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(key, txn_id, result);
-    }
-
-    pub(crate) fn clear_txns_for_session(&self, key: &SessionKey) {
-        self.txn_cache
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear_session(key);
     }
 
     pub fn driver(&self, provider: ProviderId) -> Result<Arc<dyn ProviderDriver>, DriverError> {
@@ -399,6 +349,7 @@ impl SessionRuntimeBuilder {
     }
 
     pub fn build(self) -> SessionRuntime {
+        let receipts=turn_receipts::TurnReceiptStore::new(self.store.sync().map(|s|s.home_dir().as_path()));
         SessionRuntime {
             store: self.store,
             drivers: Arc::new(self.drivers),
@@ -412,7 +363,7 @@ impl SessionRuntimeBuilder {
             session_locks: new_session_locks(),
             prewarm_sweep_lock: Arc::new(tokio::sync::Mutex::new(())),
             typing_prewarm_inflight: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
-            txn_cache: Arc::new(std::sync::Mutex::new(TxnIdempotencyCache::default())),
+            turn_receipts: Arc::new(receipts),
             active_commands:Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             voice: crate::voice_service::VoiceService::default(),
         }
@@ -1392,22 +1343,35 @@ async fn dispatch_command(
                 Ok(d) => d,
                 Err(e) => return err_response(e),
             };
-            let txn_id = client_txn_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty() && s.len() <= 128)
-                .map(str::to_owned);
-            let _session_guard = runtime.lock_session(&key).await;
-            if let Some(ref id) = txn_id {
-                if let Some(cached) = runtime.lookup_txn(&key, id) {
-                    return Json(json!({
-                        "success": true,
-                        "result": cached,
-                        "deduplicated": true,
-                    }))
-                    .into_response();
+            let txn_id = match client_txn_id {
+                Some(id) if !id.trim().is_empty() && id.len()<=128 && id.trim()==id && !id.chars().any(char::is_control) => Some(id),
+                Some(_) => return err_response(DriverError::bad_request("Invalid client transaction ID")),
+                None=>None,
+            };
+            // Fingerprint before memory expansion, host-resource staging and
+            // native bind mutation: only the caller's transport/intent matters.
+            if let Some(id)=txn_id.as_deref() {
+                if params.get("clientTxnId").is_some_and(|v|v.as_str()!=Some(id)) {
+                    return err_response(DriverError::bad_request("Conflicting client transaction ID"));
                 }
             }
+            let _session_guard = runtime.lock_session(&key).await;
+            let fingerprint=if let Some(id)=txn_id.as_deref(){
+                let owner=runtime.store.inspect_snapshot(&key,|s|s.canonical_meta.runtime_id.clone()).flatten();
+                let f=match turn_receipts::fingerprint(&key,ctx.runtime_id.as_deref().or(owner.as_deref()),
+                    &ctx,&input,&attachments,&params,delivery_mode.as_ref()){
+                    Ok(f)=>f,Err(_)=>return err_response(DriverError::bad_request("Cannot fingerprint send intent")),
+                };
+                match runtime.turn_receipts.lookup(&key,id,&f){
+                    Ok(turn_receipts::Lookup::Missing)=>{},
+                    Ok(turn_receipts::Lookup::Accepted(ack))=>return Json(json!({"success":true,"result":ack,
+                        "deduplicated":true,"receiptRecovered":true,"resourcesPending":true})).into_response(),
+                    Ok(turn_receipts::Lookup::Unconfirmed)=>return err_response(turn_receipts::unconfirmed()),
+                    Ok(turn_receipts::Lookup::Mismatch)=>return err_response(turn_receipts::mismatched()),
+                    Err(_)=>return err_response(turn_receipts::unconfirmed()),
+                }
+                Some(f)
+            }else{None};
             // Application voice receipt binds to the exact existing native send.
             let mut params = params;
             let voice_txn=match voice_turns::take_tracked(&mut params,runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers))){Ok(v)=>v,Err(e)=>return err_response(e)};
@@ -1456,18 +1420,49 @@ async fn dispatch_command(
             let resource=match resources::stage_native(home,&key,resource_snapshot.as_ref(),&attachments,&mut params,false).await{Ok(v)=>v,Err(e)=>return err_response(DriverError::bad_request(e.to_string()))};
             if let Err(e)=runtime.voice.turns.admit_send(&runtime.store,&key,voice_txn.as_deref(),&ctx){resources::abort_native(home,resource,true).await;return err_response(e);}
             if !runtime.voice.turns.allow_dispatch(&ctx.profile,voice_txn.as_deref()){resources::abort_native(home,resource,true).await;return err_response(DriverError::conflict("Voice transaction ended before send"));}
+            // The durable admission must precede the first possible native write.
+            // Dropping this HTTP future cannot erase uncertainty or permit a replay.
+            if let (Some(id),Some(f))=(txn_id.as_deref(),fingerprint.as_deref()) {
+                if let Err(_)=runtime.turn_receipts.reserve(&key,id,f) {
+                    let error=turn_receipts::unconfirmed();
+                    runtime.voice.turns.fail(&ctx.profile,voice_txn.as_deref(),error.message.clone());
+                    resources::abort_native(home,resource,true).await;
+                    return err_response(error);
+                }
+            }
             match driver
                 .submit_turn(&ctx, &key, input, attachments, params, timeout_ms)
                 .await
             {
                 Ok(result) => {
+                    // Save native admission before any cancellable post-send work.
+                    // A receipt records delivery, not a fabricated finished turn.
+                    let durable=match (txn_id.as_deref(),fingerprint.as_deref()){
+                        (Some(id),Some(f))=>runtime.turn_receipts.accept(&key,id,f,&result).is_ok(),
+                        _=>true,
+                    };
                     let after=runtime.store.snapshot(&key);
                     let committed=resources::finish_native(home,resource,&key,after.as_ref().or(resource_snapshot.as_ref())).await;
                     if runtime.voice.turns.accept(&runtime.store,voice_txn.as_deref(),&key,&result){if let Some(id)=voice_txn.as_deref(){runtime.voice.turns.cancel_exact(&runtime,&key,id).await;}}
-                    if let Some(id) = txn_id {runtime.record_txn(&key,id,result.clone());}
-                    Json(json!({ "success": true, "result": result,"resourcesPending":!committed })).into_response()
+                    Json(json!({ "success": true, "result": result,"resourcesPending":!committed,"receiptDurable":durable })).into_response()
                 }
-                Err(e)=>{runtime.voice.turns.fail(&ctx.profile,voice_txn.as_deref(),e.message.clone());resources::abort_native(home,resource,matches!(e.outcome,Some("notDispatched"|"notSupported"))).await;err_response(e)},
+                Err(e)=>{
+                    let not_dispatched=matches!(e.outcome,Some("notDispatched"|"notSupported"));
+                    if not_dispatched {
+                        if let (Some(id),Some(f))=(txn_id.as_deref(),fingerprint.as_deref()) {
+                            // Only a native-confirmed rejection permits identical retry.
+                            // If removal is not confirmed, preserve unknown instead.
+                            if runtime.turn_receipts.release_rejected(&key,id,f).is_err(){
+                                runtime.voice.turns.fail(&ctx.profile,voice_txn.as_deref(),"Native send receipt is unconfirmed");
+                                resources::abort_native(home,resource,true).await;
+                                return err_response(turn_receipts::unconfirmed());
+                            }
+                        }
+                    }
+                    runtime.voice.turns.fail(&ctx.profile,voice_txn.as_deref(),e.message.clone());
+                    resources::abort_native(home,resource,not_dispatched).await;
+                    err_response(e)
+                },
             }
         }
         SessionCommand::Cancel {
@@ -1548,7 +1543,7 @@ async fn dispatch_command(
                 Ok(reply) => {
                     match runtime.store.remove_session(&key) {
                         Ok(()) => {
-                            runtime.clear_txns_for_session(&key);
+                            if let Err(error)=runtime.turn_receipts.clear_session(&key){eprintln!("[session_runtime] unable to retire send receipts: {error}");}
                             let committed=resources::release_native(home,&key,resource_snapshot.as_ref()).await;
                             Json(json!({ "success": true, "result": reply,"resourcesPending":!committed })).into_response()
                         }

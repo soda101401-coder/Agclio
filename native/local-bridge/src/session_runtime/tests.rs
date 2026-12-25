@@ -16,6 +16,8 @@ use std::sync::Arc;
 mod store_tests;
 
 static MOCK_DELETES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static MOCK_RECEIPT_SENDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static MOCK_RECEIPT_ENTERED: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 fn fixture_effort(value: Value) -> super::types::ConfigOption { super::types::ConfigOption { id:"effort".into(),category:"thought_level".into(),label:"Effort".into(),description:None,control_type:Some("select".into()),value,choices:vec![json!({"id":"low","value":"low","label":"Low"}),json!({"id":"high","value":"high","label":"High"})] } }
 
@@ -92,6 +94,13 @@ impl ProviderDriver for MockDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let text = input.as_str().unwrap_or("hello");
+            if text=="__receipt_disconnect_test" {
+                MOCK_RECEIPT_SENDS.fetch_add(1,std::sync::atomic::Ordering::SeqCst);
+                MOCK_RECEIPT_ENTERED.notify_one();
+                // Model simulated the first native write, and has not produced
+                // its admission reply by the time the HTTP future is dropped.
+                std::future::pending::<()>().await;
+            }
             self.store.apply_delta(
                 key,
                 SessionDelta::MessageAppend {
@@ -1126,7 +1135,7 @@ fn message_blocks_preserve_interleaved_order_and_bump_content_rev() {
 }
 
 #[test]
-fn canonical_meta_updated_delta_and_txn_idempotency_cache() {
+fn canonical_meta_updated_delta_and_durable_turn_receipts() {
     let rt = SessionRuntime::default();
     let key = SessionKey::validated("work", ProviderId::Codex, "conv-meta").unwrap();
     let meta = super::types::SessionCanonicalMeta {
@@ -1149,11 +1158,14 @@ fn canonical_meta_updated_delta_and_txn_idempotency_cache() {
     );
     assert_eq!(rt.store().snapshot(&key).unwrap().canonical_meta, meta);
 
-    assert!(rt.lookup_txn(&key, "txn-1").is_none());
-    rt.record_txn(&key, "txn-1".to_owned(), json!({ "turnId": "t-99" }));
-    assert_eq!(rt.lookup_txn(&key, "txn-1"), Some(json!({ "turnId": "t-99" })));
-    rt.clear_txns_for_session(&key);
-    assert!(rt.lookup_txn(&key, "txn-1").is_none());
+    use super::turn_receipts::Lookup;
+    let fingerprint="a".repeat(64);
+    assert!(matches!(rt.turn_receipts.lookup(&key,"txn-1",&fingerprint).unwrap(),Lookup::Missing));
+    rt.turn_receipts.reserve(&key,"txn-1",&fingerprint).unwrap();
+    rt.turn_receipts.accept(&key,"txn-1",&fingerprint,&json!({"turnId":"t-99"})).unwrap();
+    assert!(matches!(rt.turn_receipts.lookup(&key,"txn-1",&fingerprint).unwrap(),Lookup::Accepted(v) if v["turnId"]=="t-99"));
+    rt.turn_receipts.clear_session(&key).unwrap();
+    assert!(matches!(rt.turn_receipts.lookup(&key,"txn-1",&fingerprint).unwrap(),Lookup::Missing));
 }
 
 #[test]
@@ -1231,6 +1243,8 @@ async fn shell_independent_wire_contract_all_seven_providers() {
         post(scope,keyed("resume",json!({}))).send().await.unwrap().error_for_status().unwrap();
         let send=keyed("send",json!({"input":wire,"clientTxnId":"same-txn"}));post(scope,send.clone()).send().await.unwrap().error_for_status().unwrap();
         let retry:Value=post(scope,send.clone()).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();assert_eq!(retry["deduplicated"],true);
+        let mut changed=send.clone();changed["input"]=json!("different prompt");
+        let rejected=post(scope,changed).send().await.unwrap();assert_eq!(rejected.status(),reqwest::StatusCode::CONFLICT);
         let wrong=post("profile=work&runtimeId=rt-personal",send).send().await.unwrap();assert_eq!(wrong.status().as_u16(),409);
         let work=SessionKey::validated("work",provider,"same-id").unwrap();
         store.apply_delta(&work,SessionDelta::ApprovalAdded{approval:ApprovalItem{request_id:"approve-1".into(),kind:"fixture".into(),title:"test".into(),preview:None,options:vec![],payload:Value::Null}});
@@ -1282,4 +1296,39 @@ async fn lifecycle_host_idle_is_authenticated_fresh_and_native_work_protected(){
  let mut auth=super::auth_catalog::ProviderAuthStatus::unknown("default",ProviderId::Codex);auth.phase=super::auth_catalog::AuthPhase::SigningIn;runtime.auth.upsert(auth.clone());assert_eq!(read().send().await.unwrap().json::<Value>().await.unwrap()["hostIdle"]["canRelease"],false);auth.phase=super::auth_catalog::AuthPhase::SignedOut;runtime.auth.upsert(auth);
  let policy=http.post(format!("{base}/api/v2/runtime/lifecycle")).json(&json!({"strategy":"memory"})).send().await.unwrap().json::<Value>().await.unwrap();assert_eq!(policy["lifecycle"]["strategy"],"memory");let ignored=http.post(format!("{base}/api/v2/runtime/lifecycle")).json(&json!({"importLegacyStrategy":"fast"})).send().await.unwrap().json::<Value>().await.unwrap();assert_eq!(ignored["lifecycle"]["strategy"],"memory");server.abort();let _=server.await;
  let restarted=super::SessionRuntime::builder_with_home(home.path().to_path_buf()).build();assert_eq!(restarted.lifecycle_handle().read().unwrap().strategy,Some(super::residency::Strategy::Memory));
+}
+
+#[tokio::test]
+async fn native_send_disconnect_and_bridge_restart_cannot_repeat_same_transaction() {
+    use axum::{extract::{State,Query},http::{HeaderMap,StatusCode},Json};
+    use std::sync::atomic::Ordering;
+    use super::{dispatch_command,CommandQuery,types::SessionCommand};
+    use std::time::Duration;
+
+    let home=tempfile::tempdir().unwrap();
+    let make_runtime=||{
+        let b=SessionRuntime::builder_with_home(home.path().to_owned());
+        let store=b.store();
+        b.register_driver(Arc::new(MockDriver{provider:ProviderId::Codex,store})).build()
+    };
+    let command=||serde_json::from_value::<SessionCommand>(json!({
+        "command":"send","provider":"codex","conversationId":"uncertain",
+        "clientTxnId":"stable-client-id","input":"__receipt_disconnect_test"
+    })).unwrap();
+    let query=||Query(CommandQuery{profile:Some("work".into()),runtime_id:Some("rt-work".into())});
+    MOCK_RECEIPT_SENDS.store(0,Ordering::SeqCst);
+    let runtime=make_runtime();
+    let first=tokio::spawn(dispatch_command(State(runtime.clone()),HeaderMap::new(),query(),Json(command())));
+    tokio::time::timeout(Duration::from_secs(3),MOCK_RECEIPT_ENTERED.notified()).await.unwrap();
+    first.abort();
+    assert!(first.await.unwrap_err().is_cancelled());
+    drop(runtime);
+    let recovered=make_runtime();
+    let retry=tokio::time::timeout(Duration::from_secs(3),dispatch_command(
+        State(recovered),HeaderMap::new(),query(),Json(command()))).await.unwrap();
+    assert_eq!(retry.status(),StatusCode::CONFLICT);
+    let bytes=axum::body::to_bytes(retry.into_body(),10240).await.unwrap();
+    let body:Value=serde_json::from_slice(&bytes).unwrap();
+    assert!(body.get("outcome").is_none(),"must not report native send not dispatched");
+    assert_eq!(MOCK_RECEIPT_SENDS.load(Ordering::SeqCst),1);
 }
