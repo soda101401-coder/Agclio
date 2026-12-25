@@ -15,6 +15,8 @@ import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
@@ -399,7 +401,8 @@ private enum class ChatHistoryDrawerModeTab {
 
 /**
  * Lightweight single secondary entry for Dot Pure Chat inside the left drawer.
- * Keeps Dot strictly secondary to the main dev workspace with zero multi-thread inbox clutter.
+ * Aligned to Round 2 spec: DsSettingsGroup(1) + DsSettingsRow with monochrome onSurface
+ * leading icon (no colored background tile) and trailing chevron.
  */
 @Composable
 internal fun ChatHistoryV5DotEntryCard(
@@ -407,70 +410,26 @@ internal fun ChatHistoryV5DotEntryCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isDark = isAppInDarkTheme()
-    val interaction = remember { MutableInteractionSource() }
-    val chipBg = colors.primary.copy(alpha = if (isDark) 0.14f else 0.08f)
-    DsGroupedCard(
+    DsSettingsGroup(
+        count = 1,
         modifier = modifier
             .fillMaxWidth()
-            .padding(bottom = 12.dp)
-            .pressScaleFeedback(interaction, pressedScale = 0.985f),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(
-                    interactionSource = interaction,
-                    indication = LocalIndication.current,
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-                .padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(chipBg),
-                contentAlignment = Alignment.Center,
-            ) {
+            .padding(bottom = 12.dp),
+    ) { _ ->
+        DsSettingsRow(
+            title = stringResource(R.string.drawer_dot_entry_title),
+            subtitle = stringResource(R.string.drawer_dot_entry_subtitle),
+            leading = {
                 Icon(
                     imageVector = DsRoundedIcons.Chat,
                     contentDescription = null,
-                    tint = colors.primary,
-                    modifier = Modifier.size(18.dp),
+                    tint = colors.onSurface,
+                    modifier = Modifier.size(21.dp),
                 )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(1.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.drawer_dot_entry_title),
-                    style = AgclioDesign.typography.rowTitle,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = stringResource(R.string.drawer_dot_entry_subtitle),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Icon(
-                imageVector = DsRoundedIcons.Right,
-                contentDescription = null,
-                tint = colors.onSurfaceVariant.copy(alpha = 0.72f),
-                modifier = Modifier.size(16.dp),
-            )
-        }
+            },
+            showChevron = true,
+            onClick = onClick,
+        )
     }
 }
 

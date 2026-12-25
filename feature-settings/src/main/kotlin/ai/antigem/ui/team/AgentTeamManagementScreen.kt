@@ -11,11 +11,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
@@ -25,16 +21,11 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,12 +34,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -117,52 +106,15 @@ internal fun AgentTeamManagementScreen(
             )
         }
 
-        ai.antigem.ui.settings.SettingsPageBody(scrollState = scrollState) {
-            // 1. Permanent Role Library overview card
-            DsGroupedCard(
-                contentPadding = PaddingValues(AgclioDesign.spacing.lg),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Hub,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp),
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.agent_team_overview_title),
-                            style = AgclioDesign.typography.rowTitle,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.agent_team_overview_active_count,
-                                activeCount,
-                                roles.size,
-                            ),
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DsButton(
-                        text = stringResource(R.string.agent_team_action_create_role),
-                        onClick = { editorTarget = RoleEditorTarget.Create },
-                        kind = DsButtonKind.PRIMARY,
-                        size = DsButtonSize.COMPACT,
-                        leadingIcon = DsRoundedIcons.Add,
-                    )
-                }
-            }
+        ai.antigem.ui.settings.SettingsTopBarActions {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Add,
+                contentDescription = stringResource(R.string.agent_team_action_create_role),
+                onClick = { editorTarget = RoleEditorTarget.Create },
+            )
+        }
 
+        ai.antigem.ui.settings.SettingsPageBody(scrollState = scrollState) {
             feedback?.let { banner ->
                 DsHintBanner(
                     text = banner.message,
@@ -170,10 +122,10 @@ internal fun AgentTeamManagementScreen(
                 )
             }
 
-            // 2. Role list (岗位列表)
+            // 1. Permanent Role Library list (常驻角色)
             DsSectionHeader(
                 title = stringResource(R.string.agent_team_roles_section_title),
-                subtitle = stringResource(R.string.agent_team_roles_section_subtitle),
+                subtitle = "${stringResource(R.string.agent_team_overview_active_count, activeCount, roles.size)} · ${stringResource(R.string.agent_team_roles_section_subtitle)}",
             )
 
             if (roles.isEmpty()) {
@@ -232,10 +184,9 @@ internal fun AgentTeamManagementScreen(
                 }
             }
 
-            // 3. Delegation Guardrails (委派护栏)
+            // 2. Delegation Guardrails (协作限制)
             DsSectionHeader(
                 title = stringResource(R.string.agent_team_guardrails_section_title),
-                subtitle = stringResource(R.string.agent_team_guardrails_section_subtitle),
             )
 
             DsSettingsGroup(count = 1) { _ ->
