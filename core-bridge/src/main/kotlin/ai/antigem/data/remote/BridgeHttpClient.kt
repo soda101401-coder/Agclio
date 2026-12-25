@@ -1,6 +1,7 @@
 package ai.antigem.data.remote
 
 import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.OpenCodeExtractionScope
 import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.preferences.AuthPreferences
 import okhttp3.OkHttpClient
@@ -46,7 +47,14 @@ internal object BridgeHttpClient {
             // Public calls must never send connection credentials to another origin.
             if (publicOnly && !AuthPreferences.isBridgeUrl(request.url.toString()))
                 throw IOException("文件或工具服务所属连接已切换。")
-            RustPublicServices.route(request)?.let { return@addInterceptor chain.proceed(it) }
+            val extraction = request.tag(OpenCodeExtractionScope::class.java)
+            extraction?.requireCurrent()
+            RustPublicServices.route(request)?.let {
+                extraction?.requireMemoryRoute(it)
+                return@addInterceptor chain.proceed(it)
+            }
+            if (extraction != null)
+                return@addInterceptor chain.proceed(extraction.authenticateUnroutedMemory(request))
             val authenticated = request.newBuilder()
                 .header(AuthPreferences.currentFramedHeader, "true")
             AuthPreferences.edgeHeader()?.let { (name, value) -> authenticated.header(name, value) }

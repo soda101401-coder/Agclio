@@ -340,11 +340,16 @@ internal fun ChatViewModel.sendNow(
     val memoryPreviousIds = if (memoryScope == null) emptySet() else messages.value
         .filter { it.role == MessageRole.ASSISTANT && it.conversationId == origin.conversationId }
         .map { it.id }.toSet()
+    val openCodeMemoryScope = memoryScope
+        ?.takeIf { ai.antigem.data.memory.AgentMemory.extractMode.value == "opencode" }
+        ?.let { ai.antigem.data.memory.MemoryAutoExtractor.captureOpenCodeScope(it) }
+        ?.takeIf { origin.snapshot().matchesDestination(currentSendOrigin().snapshot()) }
     fun armMemory(id: String) {
         if (memoryScope != null && !content.trimStart().startsWith("/")) {
             ai.antigem.data.agent.MemorySync.arm(
                 id, memoryAgent, memoryScope, memoryStartedAt, memoryPreviousIds,
                 namespace = memoryNamespace,
+                openCodeScope = openCodeMemoryScope,
             )
         }
     }

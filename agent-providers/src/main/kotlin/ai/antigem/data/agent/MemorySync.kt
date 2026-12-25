@@ -1,6 +1,7 @@
 package ai.antigem.data.agent
 
 import ai.antigem.data.memory.AgentMemory
+import ai.antigem.data.local.OpenCodeExtractionScope
 import ai.antigem.data.memory.MemoryAutoExtractor
 import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.data.remote.PromptExpansion
@@ -25,6 +26,7 @@ object MemorySync {
         val startedAt: Long,
         val previousIds: Set<String>,
         val namespace: String = MemoryBridgeClient.DEFAULT_NAMESPACE,
+        val openCodeScope: OpenCodeExtractionScope? = null,
     )
 
     private val pending = LinkedHashMap<String, Pending>()
@@ -37,12 +39,13 @@ object MemorySync {
         startedAt: Long,
         previousIds: Set<String>,
         namespace: String = MemoryBridgeClient.DEFAULT_NAMESPACE,
+        openCodeScope: OpenCodeExtractionScope? = null,
     ) {
         if (!AgentMemory.enabled.value || !AgentMemory.canWrite(agent)) return
         if (chatId.isBlank() || storage.endsWith(":unavailable")) return
         val ns = MemoryBridgeClient.normalizeNamespace(namespace)
         // Supplemental input must not replace the original turn's baseline.
-        pending.putIfAbsent(chatId, Pending(agent, storage, startedAt, previousIds, ns))
+        pending.putIfAbsent(chatId, Pending(agent, storage, startedAt, previousIds, ns, openCodeScope))
         while (pending.size > 128) pending.remove(pending.keys.first())
     }
 
@@ -74,7 +77,10 @@ object MemorySync {
 
     private suspend fun syncConversation(source: AgentRuntimeObservation, conversation: Conversation, turn: Pending) {
         if (conversation.agent != turn.agent || !AgentMemory.enabled.value || !AgentMemory.canWrite(turn.agent)) return
+        val extraction = turn.openCodeScope.takeIf { AgentMemory.extractMode.value == "opencode" }
+        extraction?.requireCurrent()
         val messages = loadMessagesFor(source, conversation)
+        extraction?.requireCurrent()
         val fresh = completedMemoryReplies(messages, conversation.id, turn.startedAt, turn.previousIds)
         if (fresh.isEmpty()) return
         val blocks = fresh.filter { it.content.contains("antigem-memory") || it.content.contains("agclio-memory") }
@@ -118,6 +124,7 @@ object MemorySync {
                 turns,
                 scope = turn.storage,
                 namespace = turn.namespace,
+                openCodeScope = turn.openCodeScope,
             )
         }
     }

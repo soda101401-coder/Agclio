@@ -2,6 +2,7 @@ package ai.antigem.data.memory
 
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.OpenCodeExtractionScope
 import ai.antigem.data.remote.BridgeHttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -157,16 +158,23 @@ object MemoryBridgeClient {
 
     fun storageScope(): String = RustPublicServices.sharedMemoryScope()
 
-    private fun request(path: String, scope: String, namespace: String = DEFAULT_NAMESPACE): Request.Builder {
+    private fun request(path: String, scope: String, namespace: String = DEFAULT_NAMESPACE,
+        extractionScope: OpenCodeExtractionScope? = null): Request.Builder {
         val ns = normalizeNamespace(namespace)
+        if (extractionScope != null) {
+            require(extractionScope.storageScope == scope)
+            extractionScope.requireCurrent()
+        }
         return Request.Builder()
             .url(baseUrl + path)
             .tag(RustPublicServices.MemoryRequest::class.java, RustPublicServices.MemoryRequest(scope, ns))
+            .tag(OpenCodeExtractionScope::class.java, extractionScope)
             .apply { if (ns != DEFAULT_NAMESPACE) header("X-Memory-Namespace", ns) }
     }
 
-    private suspend fun get(path: String, scope: String = storageScope(), namespace: String = DEFAULT_NAMESPACE) =
-        call(request(path, scope, namespace).get().build())
+    private suspend fun get(path: String, scope: String = storageScope(), namespace: String = DEFAULT_NAMESPACE,
+        extractionScope: OpenCodeExtractionScope? = null) =
+        call(request(path, scope, namespace, extractionScope).get().build())
 
     private suspend fun post(
         path: String,
@@ -174,7 +182,8 @@ object MemoryBridgeClient {
         http: OkHttpClient = client,
         scope: String = storageScope(),
         namespace: String = DEFAULT_NAMESPACE,
-    ) = call(request(path, scope, namespace).post(body.toString().toRequestBody(jsonType)).build(), http)
+        extractionScope: OpenCodeExtractionScope? = null,
+    ) = call(request(path, scope, namespace, extractionScope).post(body.toString().toRequestBody(jsonType)).build(), http)
 
     private inline fun <reified T> JsonObject.field(name: String): T? =
         this[name]?.let { el: JsonElement -> runCatching { json.decodeFromJsonElement<T>(el) }.getOrNull() }
@@ -479,8 +488,9 @@ object MemoryBridgeClient {
     suspend fun list(
         scope: String = storageScope(),
         namespace: String = DEFAULT_NAMESPACE,
+        extractionScope: OpenCodeExtractionScope? = null,
     ): Result<Pair<String, List<Memory>>> =
-        get("/list", scope, namespace).mapCatching(::decodeInventory)
+        get("/list", scope, namespace, extractionScope).mapCatching(::decodeInventory)
 
     private fun expectedRevision(memory: Memory): JSONObject = JSONObject()
         .put("id", memory.id).put("file", memory.file).put("scope", memory.scope)
@@ -502,6 +512,7 @@ object MemoryBridgeClient {
         origin: NativeMemoryOrigin? = null,
         expected: Memory? = null,
         namespace: String = DEFAULT_NAMESPACE,
+        extractionScope: OpenCodeExtractionScope? = null,
     ): Result<Memory> {
         val body = JSONObject()
             .put("id", id.orEmpty()).put("file", file).put("scope", scope).put("project", project.orEmpty())
@@ -511,7 +522,7 @@ object MemoryBridgeClient {
             require(expected.id == id && !id.isNullOrBlank())
             body.put("expected", expectedRevision(expected))
         }
-        return post("/save", body, scope = storageScope, namespace = namespace).mapCatching { it.field<Memory>("memory") ?: error("The bridge sent no memory back") }
+        return post("/save", body, scope = storageScope, namespace = namespace, extractionScope = extractionScope).mapCatching { it.field<Memory>("memory") ?: error("The bridge sent no memory back") }
     }
 
     suspend fun delete(
