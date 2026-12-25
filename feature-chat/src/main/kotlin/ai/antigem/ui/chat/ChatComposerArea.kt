@@ -235,6 +235,7 @@ internal fun ChatComposerArea(
     val paseoTurnBehavior = state.paseoTurnBehavior
     val activeConversationKey = state.activeConversationKey
     val latestConversationKey by rememberUpdatedState(activeConversationKey)
+    val latestStorageScope by rememberUpdatedState(viewModel.composerDraftScope(activeConversationKey))
     val systemConnectionState = state.systemConnectionState
     val isClaudeChat = state.isClaudeChat
     val isCodexChat = state.isCodexChat
@@ -535,14 +536,15 @@ internal fun ChatComposerArea(
                 return@ChatInputBar
             }
             val originKey = activeConversationKey
+            val originStorageScope = latestStorageScope
             // The bar trims the wire payload. Compare against the exact editor snapshot,
             // not a second trim that could swallow edits made while uploads are pending.
             val submittedDraft = inputState.text.toString()
             if (appCmd != null) {
                 val ok = runCatching { handleClaudeCommand(appCmd) }.isSuccess
                 if (ok) {
-                    viewModel.clearDraft(originKey)
-                    if (latestConversationKey == originKey && inputState.text.toString() == submittedDraft) {
+                    viewModel.clearDraft(originKey, originStorageScope)
+                    if (latestConversationKey == originKey && latestStorageScope == originStorageScope && inputState.text.toString() == submittedDraft) {
                         inputState.clearText()
                     }
                 }
@@ -551,20 +553,24 @@ internal fun ChatComposerArea(
             val attemptEpoch = viewModel.sendEpoch.get() + 1L
             val canOptimisticClear = currentConv?.acpProvider == null && !isUploadingAttachment &&
                 (attachments.isEmpty() || !isReadOnlyChat)
-            if (canOptimisticClear) {
-                callbacks.onUserSentMessage()
-                inputState.clearText()
-            }
             val sendResult = viewModel.sendMessage(
                 content = text,
+                originalEditorText = submittedDraft,
+                onSubmissionStored = {
+                    if (canOptimisticClear) {
+                        callbacks.onUserSentMessage()
+                        inputState.clearText()
+                    }
+                },
                 paseoTurnBehavior = paseoTurnBehavior.takeIf { isPaseoChat && isActivelyRunning },
                 deliveryMode = effectiveDeliveryMode,
                 allowAcpConnectionWait = allowAcpConnectionWait,
                 onUndelivered = { failedId, failedText ->
-                    val visible = latestConversationKey == failedId &&
+                    val failedScope = if (failedId == originKey) originStorageScope else viewModel.composerDraftScope(failedId)
+                    val visible = latestConversationKey == failedId && latestStorageScope == failedScope &&
                         (!allowAcpConnectionWait || viewModel.currentConversation.value?.id == failedId)
                     val liveDraft = if (visible) androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection) else null
-                    val recovered = viewModel.restoreFailedDraft(failedId, failedText, liveDraft)
+                    val recovered = viewModel.restoreFailedDraft(failedId, failedText, liveDraft, failedScope)
                     if (visible) inputState.edit {
                         replace(0, length, recovered.text)
                         selection = recovered.selection
@@ -574,21 +580,21 @@ internal fun ChatComposerArea(
                     if (result == SendMessageResult.SUBMITTED) {
                         if (!canOptimisticClear) {
                             callbacks.onUserSentMessage()
-                            val liveDraft = if (latestConversationKey == originKey)
+                            val liveDraft = if (latestConversationKey == originKey && latestStorageScope == originStorageScope)
                                 androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection) else null
-                            if (viewModel.finishSubmittedDraft(originKey, submittedDraft, liveDraft) &&
-                                latestConversationKey == originKey
+                            if (viewModel.finishSubmittedDraft(originKey, submittedDraft, liveDraft, originStorageScope) &&
+                                latestConversationKey == originKey && latestStorageScope == originStorageScope
                             ) inputState.clearText()
-                        } else if (latestConversationKey == originKey && viewModel.sendEpoch.get() >= attemptEpoch) {
-                            viewModel.clearDraft(originKey)
+                        } else if (latestConversationKey == originKey && latestStorageScope == originStorageScope && viewModel.sendEpoch.get() >= attemptEpoch) {
+                            viewModel.settleOptimisticDraft(originStorageScope, androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection))
                         }
                     } else if (canOptimisticClear &&
                         result != SendMessageResult.QUEUED_FOR_UPLOAD &&
                         result != SendMessageResult.QUEUED_FOR_CONNECTION &&
-                        latestConversationKey == originKey &&
+                        latestConversationKey == originKey && latestStorageScope == originStorageScope &&
                         inputState.text.isEmpty()
                     ) {
-                        val recovered = viewModel.restoreFailedDraft(originKey, submittedDraft, null)
+                        val recovered = viewModel.restoreFailedDraft(originKey, submittedDraft, null, originStorageScope)
                         inputState.edit {
                             replace(0, length, recovered.text)
                             selection = recovered.selection
@@ -597,9 +603,9 @@ internal fun ChatComposerArea(
                 },
             )
             if (canOptimisticClear && sendResult == SendMessageResult.REJECTED &&
-                latestConversationKey == originKey && inputState.text.isEmpty()
+                latestConversationKey == originKey && latestStorageScope == originStorageScope && inputState.text.isEmpty()
             ) {
-                val recovered = viewModel.restoreFailedDraft(originKey, submittedDraft, null)
+                val recovered = viewModel.restoreFailedDraft(originKey, submittedDraft, null, originStorageScope)
                 inputState.edit {
                     replace(0, length, recovered.text)
                     selection = recovered.selection

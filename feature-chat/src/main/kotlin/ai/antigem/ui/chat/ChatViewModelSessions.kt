@@ -524,7 +524,7 @@ internal fun ChatViewModel.deleteConversationImpl(id: String) {
 /** Clear local draft resources after the owning backend accepts deletion. */
 
 internal fun ChatViewModel.discardConversationDraft(id: String): Boolean {
-    draftStore.clear(id)
+    clearDraft(id)
     _conversationAttachments.remove(id)?.forEach({ discardAttachment(it) })
     if (store.currentConversation.value?.id != id) return false
     val activeAttachments = _attachments.value

@@ -96,4 +96,6 @@
     <plurals name="drawer_sessions_working">
         <item quantity="other">%d 个运行中</item>
     </plurals>
+    <string name="chat_send_pending_storage">无法保存原始输入，消息未发送。</string>
+    <string name="chat_send_pending_unknown">发送结果尚未确认，原始输入已保留，请核对对话后再决定是否重发。</string>
 </resources>

@@ -473,11 +473,13 @@ class AgclioSessionClient(
      */
     suspend fun openStream(
         initialKey: SessionKey,
-        sinceRevision: Long? = null,
-        sinceEpoch: Long? = null,
+        initialSnapshot: SessionSnapshot? = null,
         extraHeaders: Map<String, String> = emptyMap(),
     ): SessionStream {
-        val stream = SessionStream(initialKey)
+        val base = initialSnapshot?.takeIf { it.key == initialKey && it.revision > 0L && it.bridgeEpoch > 0L }
+        val stream = SessionStream(initialKey, base)
+        val sinceRevision = base?.revision
+        val sinceEpoch = base?.bridgeEpoch
         val url = (baseUrl() + "/api/v2/sessions/ws").toHttpUrl().newBuilder()
             .addQueryParameter("profile", initialKey.profile)
             .addQueryParameter("provider", initialKey.provider.wire)
@@ -620,13 +622,14 @@ data class StreamDisconnect(
     val code: Int? = null,
     val message: String? = null,
     val retryable: Boolean = true,
+    val requiresFullSnapshot: Boolean = false,
 )
 
 /**
  * Live WebSocket subscription holder exposing a single [StateFlow] for the active [SessionKey],
  * plus revision-gap resync signals and single-terminal disconnect events for supervised reconnects.
  */
-class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
+class SessionStream internal constructor(initialKey: SessionKey, base: SessionSnapshot? = null) : Closeable {
     companion object {
         private val NON_RETRYABLE_HTTP_CODES = setOf(401, 403)
         private val NON_RETRYABLE_CLOSE_CODES = setOf(1008, 4401, 4403)
@@ -637,13 +640,14 @@ class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
     private var socket: WebSocket? = null
     private var closed = false
     private var terminated = false
-    private val _snapshot = MutableStateFlow<SessionSnapshot?>(null)
+    private val _snapshot = MutableStateFlow<SessionSnapshot?>(base?.takeIf { it.key == initialKey })
     private val _connected = MutableStateFlow(false)
     private val _lastError = MutableStateFlow<String?>(null)
     private val _disconnect = MutableStateFlow<StreamDisconnect?>(null)
     private val _healthyFrames = MutableStateFlow(0L)
     private val _resyncRequests = MutableSharedFlow<SessionKey>(
-        extraBufferCapacity = 4,
+        replay = 1,
+        extraBufferCapacity = 3,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
@@ -666,21 +670,15 @@ class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
         if (!attached) socket.close(1000, "closed")
     }
 
-    /**
-     * Reconciles an authoritative HTTP resync snapshot into this stream's base state.
-     */
-    internal fun seedSnapshot(snapshot: SessionSnapshot) {
-        synchronized(lock) {
-            if (closed || snapshot.key != selectedKey) return
-            val cur = _snapshot.value
-            val epochChanged = cur != null &&
-                snapshot.bridgeEpoch != 0L &&
-                cur.bridgeEpoch != 0L &&
-                snapshot.bridgeEpoch != cur.bridgeEpoch
-            if (cur != null && cur.key == selectedKey && !epochChanged && snapshot.revision < cur.revision) return
-            _snapshot.value = snapshot
-            _healthyFrames.value = _healthyFrames.value + 1L
+    // Discard a broken transport, not the known good transcript. The next
+    // subscription requests a full authoritative snapshot before new deltas.
+    internal fun reconnectForResync() {
+        val old = synchronized(lock) {
+            val ws = socket ?: return
+            finishOnceLocked(ws, null, "Session revision gap", retryable = true, requiresFullSnapshot = true)
+            ws
         }
+        old.close(1000, "resync")
     }
 
     /**
@@ -717,14 +715,14 @@ class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
         return current === webSocket
     }
 
-    private fun finishOnceLocked(webSocket: WebSocket, code: Int?, message: String?, retryable: Boolean) {
+    private fun finishOnceLocked(webSocket: WebSocket, code: Int?, message: String?, retryable: Boolean, requiresFullSnapshot: Boolean = false) {
         if (!isCurrentSocketLocked(webSocket) || terminated) return
         terminated = true
         closed = true
         socket = null
         _connected.value = false
         if (message != null) _lastError.value = message
-        _disconnect.value = StreamDisconnect(code = code, message = message, retryable = retryable)
+        _disconnect.value = StreamDisconnect(code = code, message = message, retryable = retryable, requiresFullSnapshot = requiresFullSnapshot)
     }
 
     internal val listener = object : WebSocketListener() {
@@ -758,6 +756,8 @@ class SessionStream internal constructor(initialKey: SessionKey) : Closeable {
                     }
                     is WsServerFrame.Resync -> {
                         if (frame.key != expectedKey || frame.snapshot.key != expectedKey) return
+                        val cur = _snapshot.value
+                        if (cur != null && cur.bridgeEpoch == frame.snapshot.bridgeEpoch && frame.snapshot.revision < cur.revision) return
                         _snapshot.value = frame.snapshot
                         _healthyFrames.value = _healthyFrames.value + 1L
                     }

@@ -250,6 +250,8 @@ impl ProviderDriver for AgyDriver {
             if let Some(dr) = params["disableRehydration"].as_bool() {
                 req.insert("disableRehydration".to_owned(), json!(dr));
             }
+            let existing = self.store.snapshot(key);
+            let expected = existing.as_ref().map_or(0, |s| s.revision);
             let resp = self
                 .rpc(
                     &target,
@@ -258,21 +260,35 @@ impl ProviderDriver for AgyDriver {
                     DEFAULT_RPC_TIMEOUT,
                 )
                 .await?;
-            if !resp.is_object() {
-                return Err(DriverError::unavailable("AGY Hub did not confirm this session's history"));
+            let steps = resp["steps"].as_array().ok_or_else(|| DriverError::unavailable("AGY Hub did not confirm this session's history"))?;
+            if steps.iter().any(|step| !step.is_object()) || existing.as_ref().is_some_and(|old| {
+                let observed = old.native_ext["stepCount"].as_u64().unwrap_or(0);
+                (steps.len() as u64) < observed || (steps.is_empty() && !old.messages.is_empty())
+            }) {
+                return Err(DriverError::conflict("AGY history response is incomplete; retain observed session"));
             }
-            let steps = resp["steps"].as_array().map(Vec::as_slice).unwrap_or(&[]);
-            let existing = self.store.snapshot(key);
             let mut snapshot = snapshot_from_steps(key, steps, existing.as_ref());
+            if let Some(old) = &existing {
+                let lost_user = old.messages.iter().filter(|m| m.role == "user" && !m.text.is_empty()).any(|m| {
+                    !snapshot.messages.iter().any(|n| n.role == "user" && n.id == m.id && !n.text.is_empty())
+                });
+                let lost_tool = old.messages.iter().flat_map(|m| &m.tool_calls).any(|tool| {
+                    !snapshot.messages.iter().flat_map(|m| &m.tool_calls).any(|new| new.id == tool.id)
+                });
+                if lost_user || lost_tool || (!old.messages.is_empty() && snapshot.messages.is_empty()) {
+                    return Err(DriverError::conflict("AGY history omits observed messages or tools"));
+                }
+            }
             let current_binding = self.persisted_binding(key);
             if current_binding.as_ref().zip(target.runtime_binding.as_ref()).is_some_and(|(active, resumed)| active.0 != resumed.0) {
                 return Err(DriverError::conflict("AGY session owner changed during resume"));
             }
             self.record_hub(ctx, &mut snapshot, &target).await?;
+            let stored = self.store.replace_snapshot_at_revision(snapshot, Some(expected))
+                .ok_or_else(|| DriverError::conflict("AGY live history advanced during resume; retain newer session"))?;
             if current_binding != target.runtime_binding {
                 stop_keyed_stream(&self.active_streams, key);
             }
-            let stored = self.store.replace_snapshot(snapshot);
             if params["attachStream"].as_bool().unwrap_or(true) {
                 self.ensure_state_stream(ctx, key, &target);
             }

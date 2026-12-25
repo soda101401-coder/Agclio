@@ -803,3 +803,23 @@ async fn provider_catalog_requires_runtime_not_a_fake_cascade() {
     assert_eq!(state.calls.lock().unwrap().len(),5);
     server.abort();
 }
+
+#[tokio::test]
+async fn agy_resume_rejects_empty_native_history_over_observed_turn() {
+    let state = MockHubState { recovery_steps: Some(Vec::new()), ..Default::default() };
+    let (target, server) = spawn_mock_hub(state).await;
+    let store = SessionStore::new();
+    let driver = AgyDriver::with_resolver(store.clone(), Arc::new(StaticResolver { target }));
+    let ctx = DriverContext { profile: "work".to_owned(), ..Default::default() };
+    let created = driver.create_session(&ctx, json!({"cascadeId":"cas-1"})).await.unwrap();
+    let key = created.key;
+    let steps = vec![json!({"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"items":[{"text":"keep my input"}]}}), json!({"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"response":"answer","thinking":"retained work"}}), json!({"type":"CORTEX_STEP_TYPE_RUN_COMMAND","status":"CORTEX_STEP_STATUS_DONE","runCommand":{"proposedCommandLine":"cargo test"}})];
+    let prior = store.replace_snapshot(super::projection::snapshot_from_steps(&key, &steps, store.snapshot(&key).as_ref()));
+    assert!(driver.resume_session(&ctx, &key, json!({"attachStream":false})).await.is_err());
+    let after = store.snapshot(&key).unwrap();
+    assert_eq!(after.revision, prior.revision);
+    assert_eq!(after.messages[0].text, "keep my input");
+    assert_eq!(after.messages[1].thought.as_deref(), Some("retained work"));
+    assert_eq!(after.messages[1].tool_calls.len(), 1);
+    server.abort();
+}

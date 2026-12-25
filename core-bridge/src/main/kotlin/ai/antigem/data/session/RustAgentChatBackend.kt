@@ -559,6 +559,11 @@ class RustAgentChatBackend(
         onAccepted: (String) -> Unit = {},
         voiceTxnId:String?=null,
         onVoiceBound:(String)->Unit={},
+        submissionTxnId: String? = null,
+        onNativeBound: (String) -> Unit = {},
+        onNativeAccepted: () -> Unit = {},
+        onNativeUnsettled: () -> Unit = {},
+        onUnconfirmed: (String) -> Unit = {},
     ): Boolean {
         val text = content.trim()
         if (text.isEmpty() && attachments.isEmpty()) return false
@@ -586,6 +591,9 @@ class RustAgentChatBackend(
         val pendingDraft = focused?.id?.takeIf { isDraft(it) && (conversationId.isNullOrBlank() || conversationId == it) }
         val creationRuntime = if(pendingDraft!=null)selectedRuntimeIntent() else null
         if (pendingDraft != null && !draftSends.add(pendingDraft)) return false
+        val nativeAccepted = java.util.concurrent.atomic.AtomicBoolean(false)
+        val clientTxnId = voiceTxnId ?: submissionTxnId ?: java.util.UUID.randomUUID().toString()
+        fun confirmNative() { if (nativeAccepted.compareAndSet(false, true)) onNativeAccepted() }
         val sending = scope.launch {
             fun sameFocus() = focus === originalFocus && currentConversation.value.let { current ->
                 current?.id == focused?.id && current?.workspaceUri == focused?.workspaceUri &&
@@ -672,15 +680,23 @@ class RustAgentChatBackend(
                 val created = client.createSession(
                     profile = profile,
                     provider = provider,
-                    params = if (initialTurnDispatched) createParams.withHostResources().let{params->if(voiceTxnId==null)params else JsonObject(params+("agclioVoiceTxn" to JsonPrimitive(voiceTxnId)))} else createParams,
+                    params = if (initialTurnDispatched) JsonObject(createParams.withHostResources() + mapOf("clientMessageId" to JsonPrimitive(clientTxnId), "idempotencyKey" to JsonPrimitive(clientTxnId))).let{params->if(voiceTxnId==null)params else JsonObject(params+("agclioVoiceTxn" to JsonPrimitive(voiceTxnId)))} else createParams,
                     extraHeaders = headers.filterKeys { !it.equals(AgclioSessionClient.INSTANCE_ID_HEADER, ignoreCase = true) || route.scope.startsWith("dsh-direct:") },
                     runtimeId = creationRuntime,
                 ).getOrElse { err ->
                     if (err is CancellationException) throw err
-                    if (isCurrentRoute(route)) onNotSent(err.message ?: "Failed to create session")
+                    if (isCurrentRoute(route)) {
+                        val message = err.message ?: "Failed to create session"
+                        if (initialTurnDispatched && (err as? SessionCommandFailure)?.notAccepted != true) onUnconfirmed(message)
+                        else onNotSent(message)
+                    }
                     return@launch
                 }
-                if (initialTurnDispatched && created.key.profile == route.profile && created.key.provider == provider) releasePhysicalHolds()
+                if (created.key.profile == route.profile && created.key.provider == provider &&
+                    (claudeDraft == null || created.key.conversationId == claudeDraft.id.removePrefix("claude-new-"))) {
+                    onNativeBound(created.key.conversationId)
+                    if (initialTurnDispatched) { confirmNative(); releasePhysicalHolds() }
+                }
                 if (!isCurrentRoute(route)) return@launch
                 if (currentConversation.value?.id != focused?.id || focus !== originalFocus) {
                     if (!initialTurnDispatched) onNotSent("The active conversation changed before sending")
@@ -719,10 +735,11 @@ class RustAgentChatBackend(
                 params = (if (provider == ProviderId.CLAUDE) claudeOptions
                     else turnConfigParams(provider, _selectedModelId.value, paseoTurnBehavior, deliveryMode)).withHostResources()
                     .let{params->if(voiceTxnId==null)params else JsonObject(params+("agclioVoiceTxn" to JsonPrimitive(voiceTxnId)))},
-                clientTxnId = voiceTxnId ?: java.util.UUID.randomUUID().toString(),
+                clientTxnId = clientTxnId,
                 deliveryMode = deliveryMode,
                 extraHeaders = if(route.scope.startsWith("dsh-direct:"))headers else headers.filterKeys { !it.equals(AgclioSessionClient.INSTANCE_ID_HEADER, ignoreCase = true) },
             ).onSuccess {
+                confirmNative()
                 releasePhysicalHolds()
                 if (isCurrentRoute(route)) onAccepted(key.conversationId)
             }.onFailure { err ->
@@ -730,10 +747,13 @@ class RustAgentChatBackend(
                 if (!isCurrentRoute(route)) return@onFailure
                 val msg = err.message ?: "Failed to send message"
                 if (focus?.let { it === originalFocus && it.key == key } == true) store.conversationError.value = msg
-                if ((err as? SessionCommandFailure)?.notAccepted == true) onNotSent(msg)
+                if ((err as? SessionCommandFailure)?.notAccepted == true) onNotSent(msg) else onUnconfirmed(msg)
             }
         }
-        if (pendingDraft != null) sending.invokeOnCompletion { draftSends.remove(pendingDraft) }
+        sending.invokeOnCompletion {
+            if (pendingDraft != null) draftSends.remove(pendingDraft)
+            if (!nativeAccepted.get()) onNativeUnsettled()
+        }
         return true
     }
 
@@ -1229,8 +1249,9 @@ class RustAgentChatBackend(
         val attempt = Any().also { streamAttempt = it }
         collectorJob = scope.launch {
             var reconnectAttempt = 0
+            var forceFullSnapshot = false
             while (isCurrentFocus(owner) && streamAttempt === attempt && isCurrentRoute(owner.route)) {
-                val lastKnown = lastSnapshot.value?.takeIf { it.key == owner.key }
+                val lastKnown = lastSnapshot.value?.takeIf { it.key == owner.key && !forceFullSnapshot }
                 val headers = try {
                     if (provider == ProviderId.DSH && owner.route.scope.startsWith("dsh-direct:")) sessionCommandHeaders(owner.key.conversationId, start = false) else emptyMap()
                 } catch (error: CancellationException) {
@@ -1243,8 +1264,7 @@ class RustAgentChatBackend(
                 val next = try {
                     client.openStream(
                         initialKey = owner.key,
-                        sinceRevision = lastKnown?.revision?.takeIf { it > 0L },
-                        sinceEpoch = lastKnown?.bridgeEpoch?.takeIf { it > 0L },
+                        initialSnapshot = lastKnown,
                         extraHeaders = headers,
                     )
                 } catch (error: CancellationException) {
@@ -1282,13 +1302,9 @@ class RustAgentChatBackend(
                                 if (!isCurrentFocus(owner) || streamAttempt !== attempt || stream !== next || resyncKey != owner.key) {
                                     return@collect
                                 }
-                                client.snapshot(resyncKey, extraHeaders = headers).onSuccess { fresh ->
-                                    if (isCurrentFocus(owner) && streamAttempt === attempt && stream === next) {
-                                        next.seedSnapshot(fresh)
-                                        applySnapshot(fresh)
-                                    }
-                                }
-                                delay(500L)
+                                // A fresh socket owns full synchronization; no HTTP
+                                // snapshot races with the still-running stream.
+                                next.reconnectForResync()
                             }
                         }
                         val healthyJob = launch {
@@ -1325,6 +1341,7 @@ class RustAgentChatBackend(
                 }
 
                 if (!isCurrentFocus(owner) || streamAttempt !== attempt || !isCurrentRoute(owner.route)) return@launch
+                forceFullSnapshot = disconnect.requiresFullSnapshot || (forceFullSnapshot && next.snapshot.value == null)
                 if (!disconnect.retryable) {
                     disconnect.message?.let { store.conversationError.value = it }
                     return@launch

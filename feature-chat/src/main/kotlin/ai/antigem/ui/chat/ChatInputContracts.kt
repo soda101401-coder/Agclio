@@ -52,7 +52,59 @@ internal data class SendOriginSnapshot(
  * Each conversation key carries a monotonic version counter bumped on [clear] and [promote]
  * so a delayed debounced write captured before a send-clear cannot resurrect stale text.
  */
-internal class ChatDraftStore {
+internal class ChatDraftStore(
+    readPending: () -> Map<String, String> = { emptyMap() },
+    private val persistPending: (String, String?) -> Boolean = { _, _ -> true },
+) {
+    // Only unconfirmed editor input. The Rust timeline remains authoritative.
+    private val pending = readPending().toMutableMap()
+    private val inFlight = mutableSetOf<String>()
+    private val presented = mutableSetOf<String>()
+
+    @Synchronized fun stagePending(scope: String, text: String): String {
+        val superseded = pending.keys.filter { it in presented && it !in inFlight && pending[it]?.startsWith("$scope\n") == true }
+        val id = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
+        val row = "$scope\n$text"
+        check(persistPending(id, row)) { "Pending input could not be saved" }
+        pending[id] = row
+        inFlight.add(id)
+        // Explicit user submit supersedes recovered inputs only after the new raw input is durable.
+        superseded.forEach { old -> if (persistPending(old, null)) { pending.remove(old); presented.remove(old) } }
+        return id
+    }
+
+    @Synchronized fun bindPending(id: String?, scope: String) {
+        if (id == null) return
+        val row = pending[id] ?: return
+        val next = "$scope\n${row.substringAfter('\n')}"
+        if (persistPending(id, next)) pending[id] = next
+    }
+
+    @Synchronized fun pendingOriginal(id: String?): String? = id?.let { pending[it]?.substringAfter('\n') }
+
+    @Synchronized fun markPendingPresented(id: String?) { if (id != null && pending.containsKey(id)) presented.add(id) }
+    @Synchronized fun hasRestorablePending(scope: String): Boolean = pending.any { (id, raw) -> id !in inFlight && raw.startsWith("$scope\n") }
+
+    @Synchronized fun releasePending(id: String?) { if (id != null) inFlight.remove(id) }
+
+    @Synchronized fun confirmPending(id: String?) {
+        if (id == null) return
+        if (!pending.containsKey(id)) return
+        if (persistPending(id, null)) { pending.remove(id); presented.remove(id) }
+        inFlight.remove(id)
+    }
+
+    @Synchronized fun recoverPending(scope: String, draft: TextFieldValue): TextFieldValue {
+        val prefix = "$scope\n"
+        val candidates = pending.entries.sortedBy { it.key }
+            .filter { it.key !in inFlight && it.value.startsWith(prefix) }
+        presented.addAll(candidates.map { it.key })
+        val text = candidates.map { it.value.removePrefix(prefix) }.filter { it.isNotBlank() }.distinct().joinToString("\n\n")
+        if (text.isEmpty() || draft.text == text || draft.text.startsWith(text + "\n\n")) return draft
+        val recovered = if (draft.text.isBlank()) text else "$text\n\n${draft.text}"
+        return TextFieldValue(recovered, androidx.compose.ui.text.TextRange(recovered.length))
+    }
+
     private val drafts = ConcurrentHashMap<String, TextFieldValue>()
     private val versions = ConcurrentHashMap<String, AtomicLong>()
 
@@ -105,6 +157,14 @@ internal class ChatDraftStore {
     }
 
     /** [submittedText] is the original editor snapshot before trimming the wire payload. */
+    fun settleOptimisticClear(storageKey: String, liveDraft: TextFieldValue) {
+        val counter = versionCounter(storageKey)
+        synchronized(counter) {
+            counter.incrementAndGet()
+            save(storageKey, liveDraft)
+        }
+    }
+
     fun finishSubmission(conversationId: String, submittedText: String, liveDraft: TextFieldValue?): Boolean {
         val counter = versionCounter(conversationId)
         synchronized(counter) {

@@ -39,6 +39,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ai.antigem.ui.chat.ChatViewModel.*
 
+private fun pendingScopeDigest(fields: List<String>): String {
+    val material = fields.joinToString("") { "${it.length}:$it" }
+    return java.security.MessageDigest.getInstance("SHA-256").digest(material.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+}
+
+internal fun pendingInputScope(origin: SendOrigin, id: String, fallbackAgent: String): String {
+    val draft = id.isBlank() || id == "new" || (origin.pendingIsDraft && (origin.conversationId ?: "new") == id)
+    return pendingScopeDigest(listOf(origin.hostKey, if (origin.paseo) "paseo" else origin.agent?.name ?: fallbackAgent,
+        origin.acpProvider.orEmpty(), if (draft) "draft" else "native", if (draft) origin.pendingDraftWorkspace else id, origin.pendingAuthFence))
+}
+
 /** Read native commands from the captured conversation, not a cached UI focus from another Agent. */
 private fun ChatViewModel.nativeCommandsForOrigin(origin: SendOrigin): List<String> {
     if (!origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) return emptyList()
@@ -99,6 +111,13 @@ internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
         attachmentIds = _attachments.value.map { it.id }.toSet(),
         cloudProjectId = conv?.cloudProjectId,
         draftSessionId = conv?.takeIf { it.id.isBlank() }?.sessionId,
+        pendingIsDraft = conv == null || conv.id.isBlank() || backendRegistry.rustBackendFor(conv)?.isDraft(conv.id) == true || isPaseoDraftId(conv.id) || isAcpDraftId(conv.id),
+        pendingDraftWorkspace = pendingScopeDigest(listOf(conv?.workspaceUri.orEmpty(), conv?.paseoWorkspaceId.orEmpty(), conv?.paseoProvider.orEmpty(), conv?.cloudProjectId.orEmpty())),
+        pendingAuthFence = when {
+            paseo && paseoBackend.connectionConfig.value.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.MANUAL -> paseoBackend.connectionConfig.value.let { cfg -> pendingScopeDigest(listOf(cfg.authMode.name, cfg.password.orEmpty(), cfg.localCredential.orEmpty())) }
+            AuthPreferences.isRemoteEndpoint() -> pendingScopeDigest(listOf(AuthPreferences.currentSecurityToken, AuthPreferences.edgeHeader()?.first.orEmpty(), AuthPreferences.edgeHeader()?.second.orEmpty()))
+            else -> ""
+        },
     )
 }
 
@@ -121,6 +140,7 @@ internal fun ChatViewModel.sendMessageImpl(
     contextMode: ChatContextMode = ChatContextMode.STANDARD,
     dotSystemContext: String? = null,
     dotDisableTools: Boolean = true,
+    pendingSubmissionId: String? = null,
 ): SendMessageResult {
     if (nativeTerminalOpen) {
         agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_terminal))
@@ -153,7 +173,7 @@ internal fun ChatViewModel.sendMessageImpl(
     if (pending.isEmpty() && !_isUploadingAttachment.value) {
         return submitPreparedMessage(
             content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
-            allowAcpConnectionWait, opening, contextMode, dotSystemContext, dotDisableTools,
+            allowAcpConnectionWait, opening, contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId,
         )
     }
     if (acpUploadKey != null) pendingAcpUploads.add(acpUploadKey)
@@ -176,7 +196,7 @@ internal fun ChatViewModel.sendMessageImpl(
             }
             submitPreparedMessage(
                 content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
-                allowAcpConnectionWait, opening, contextMode, dotSystemContext, dotDisableTools,
+                allowAcpConnectionWait, opening, contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId,
             )
         } finally {
             if (acpUploadKey != null) pendingAcpUploads.remove(acpUploadKey)
@@ -198,6 +218,7 @@ private fun ChatViewModel.submitPreparedMessage(
     contextMode: ChatContextMode = ChatContextMode.STANDARD,
     dotSystemContext: String? = null,
     dotDisableTools: Boolean = true,
+    pendingSubmissionId: String? = null,
 ): SendMessageResult {
     val acpId = origin.conversationId?.takeIf { origin.acpProvider != null }
     if (acpId != null && pendingAcpFirstSend.value?.conversationId == acpId) {
@@ -231,7 +252,7 @@ private fun ChatViewModel.submitPreparedMessage(
                 onOutcome?.invoke(SendMessageResult.CANCELLED_ORIGIN_CHANGED)
             } else {
                 submitPreparedMessage(content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
-                    allowAcpConnectionWait, opening, contextMode, dotSystemContext, dotDisableTools)
+                    allowAcpConnectionWait, opening, contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId)
             }
         }
         return SendMessageResult.QUEUED_FOR_CONNECTION
@@ -254,7 +275,7 @@ private fun ChatViewModel.submitPreparedMessage(
         content, paseoTurnBehavior, origin, onUndelivered,
         deliveryMode = deliveryMode,
         onDeferredOutcome = onOutcome.takeIf { acpId != null },
-        contextMode = contextMode, dotSystemContext = dotSystemContext, dotDisableTools = dotDisableTools,
+        contextMode = contextMode, dotSystemContext = dotSystemContext, dotDisableTools = dotDisableTools, pendingSubmissionId = pendingSubmissionId,
     ).also { onOutcome?.invoke(it) }
 }
 
@@ -285,6 +306,7 @@ internal fun ChatViewModel.sendNow(
     contextMode: ChatContextMode = ChatContextMode.STANDARD,
     dotSystemContext: String? = null,
     dotDisableTools: Boolean = true,
+    pendingSubmissionId: String? = null,
 ): SendMessageResult {
     checkSendOrigin(origin)?.let { return it }
     val isDotMode = contextMode == ChatContextMode.DOT_IM
@@ -335,26 +357,43 @@ internal fun ChatViewModel.sendNow(
         }
     }
     val recovered = java.util.concurrent.atomic.AtomicBoolean(false)
+    val sourceAgent = (origin.agent ?: newChatAgent.value).name
+    val boundInputId = java.util.concurrent.atomic.AtomicReference(origin.conversationId)
+    fun nativeBound(id: String) { boundInputId.set(id); draftStore.bindPending(pendingSubmissionId, pendingInputScope(origin.copy(draftSessionId = null, pendingIsDraft = false), id, sourceAgent)) }
+    fun nativeAccepted() { draftStore.confirmPending(pendingSubmissionId) }
+    fun nativeUnsettled() { draftStore.releasePending(pendingSubmissionId) }
     fun recoverDraft(failedId: String, notify: Boolean) {
+        nativeUnsettled()
+        val recoveryId = boundInputId.get()?.takeIf { it.isNotBlank() } ?: failedId.ifBlank { "new" }
         if (recovered.compareAndSet(false, true)) viewModelScope.launch(Dispatchers.Main) {
-            ai.antigem.data.agent.MemorySync.disarm(failedId, memoryStartedAt)
-            val focused = store.currentConversation.value?.id == failedId
+            val now = currentSendOrigin()
+            if (now.hostKey != origin.hostKey || now.pendingAuthFence != origin.pendingAuthFence || now.paseo != origin.paseo || now.acpProvider != origin.acpProvider || (now.agent ?: newChatAgent.value).name != sourceAgent) return@launch
+            draftStore.markPendingPresented(pendingSubmissionId)
+            ai.antigem.data.agent.MemorySync.disarm(recoveryId, memoryStartedAt)
+            val focused = store.currentConversation.value?.id == recoveryId
             if (focused) {
                 _attachments.update { current -> (batchAttachments + current).distinctBy { it.id } }
             } else if (batchAttachments.isNotEmpty()) {
-                _conversationAttachments.compute(failedId) { _, current ->
+                _conversationAttachments.compute(recoveryId) { _, current ->
                     (batchAttachments + current.orEmpty()).distinctBy { it.id }
                 }
             }
             if (focused && stagedThreadContexts.isNotEmpty()) {
                 _pendingThreadContexts.update { current -> (stagedThreadContexts + current).distinctBy { it.threadId } }
             }
-            if (onUndelivered != null) onUndelivered(failedId, content)
-            else restoreFailedDraft(failedId, content, null)
+            val raw = draftStore.pendingOriginal(pendingSubmissionId) ?: content
+            if (onUndelivered != null) onUndelivered(recoveryId, raw)
+            else restoreFailedDraft(recoveryId, raw, null)
             if (notify) agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_draft))
         }
     }
     val recoverUnsent: (String) -> Unit = { recoverDraft(it, true) }
+    fun recoverUnconfirmed(id: String) {
+        recoverDraft(id, false)
+        if (currentSendOrigin().hostKey == origin.hostKey) viewModelScope.launch(Dispatchers.Main) {
+            agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_pending_unknown))
+        }
+    }
     if (origin.agent == AgentKind.CODEX && !origin.paseo && origin.acpProvider == null &&
         batchAttachments.isEmpty() && content.trim().equals("/compact", ignoreCase = true) &&
         backendRegistry.backendOf(AgentKind.CODEX) is ai.antigem.data.session.RustAgentChatBackend) {
@@ -396,6 +435,11 @@ internal fun ChatViewModel.sendNow(
                     attachments = batchAttachments,
                     voiceTxnId = voiceTurn?.transactionId,
                     onVoiceBound = voiceTurn?.onBound ?: {},
+                    submissionTxnId = pendingSubmissionId,
+                    onNativeBound = ::nativeBound,
+                    onNativeAccepted = ::nativeAccepted,
+                    onNativeUnsettled = ::nativeUnsettled,
+                    onUnconfirmed = { recoverUnconfirmed(id) },
                     onNotSent = {
                         recoverDraft(id, true)
                         onDeferredOutcome?.invoke(SendMessageResult.REJECTED)
@@ -433,6 +477,11 @@ internal fun ChatViewModel.sendNow(
                 deliveryMode = deliveryMode,
                 voiceTxnId = voiceTurn?.transactionId,
                 onVoiceBound = voiceTurn?.onBound ?: {},
+                submissionTxnId = pendingSubmissionId,
+                onNativeBound = ::nativeBound,
+                onNativeAccepted = ::nativeAccepted,
+                onNativeUnsettled = ::nativeUnsettled,
+                onUnconfirmed = { recoverUnconfirmed(origin.conversationId.orEmpty()) },
                 onNotSent = { recoverDraft(origin.conversationId.orEmpty(), true) },
                 onAccepted = { acceptedId -> uploadFolders.keys.removeAll(origin.attachmentIds); armMemory(acceptedId) },
             )
@@ -512,6 +561,7 @@ internal fun ChatViewModel.sendNow(
         }
         markExplicitNativeUse(origin, memoryAgent)
         val receipt: (String) -> Unit = { acceptedId ->
+            nativeAccepted()
             // A native first send without an App ID gets its owner only from the dispatch receipt.
             uploadFolders.keys.removeAll(origin.attachmentIds)
             accepted(acceptedId)
@@ -523,6 +573,11 @@ internal fun ChatViewModel.sendNow(
                 deliveryMode = deliveryMode,
                 voiceTxnId = voiceTurn?.transactionId,
                 onVoiceBound = voiceTurn?.onBound ?: {},
+                submissionTxnId = pendingSubmissionId,
+                onNativeBound = ::nativeBound,
+                onNativeAccepted = ::nativeAccepted,
+                onNativeUnsettled = ::nativeUnsettled,
+                onUnconfirmed = { recoverUnconfirmed(origin.conversationId.orEmpty()) },
                 onNotSent = { recoverDraft(chatId ?: origin.conversationId.orEmpty(), true) },
                 onAccepted = receipt,
             )

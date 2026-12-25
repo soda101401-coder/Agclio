@@ -657,6 +657,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val attachmentIds: Set<String>,
         val cloudProjectId: String? = null,
         val draftSessionId: String? = null,
+        val pendingIsDraft: Boolean = false,
+        val pendingDraftWorkspace: String = "",
+        val pendingAuthFence: String = "",
     ) {
         fun snapshot() = SendOriginSnapshot(conversationId, agent?.name, paseo, hostKey,
             workspaceUri, acpProvider, cloud, terminalBoundary, attachmentIds, cloudProjectId, draftSessionId)
@@ -678,6 +681,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         contextMode: ChatContextMode = ChatContextMode.STANDARD,
         dotSystemContext: String? = null,
         dotDisableTools: Boolean = true,
+        originalEditorText: String? = null,
+        onSubmissionStored: (() -> Unit)? = null,
     ): SendMessageResult {
         val origin = currentSendOrigin()
         if (!hasChosenAgents.value && !origin.paseo && origin.acpProvider == null) {
@@ -685,12 +690,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
         }
         ai.antigem.data.local.LocalAgentLifecycleSignal.commitModelSelection()
+        val pendingId = if (originalEditorText != null && originalEditorText.isNotBlank() &&
+            !(origin.agent == AgentKind.CODEX && content.trim().equals("/compact", true)) &&
+            !(origin.agent == AgentKind.AGY && (content.trim().startsWith("/btw ", true) || content.trim().startsWith("/side ", true)))) {
+            try { draftStore.stagePending(pendingInputScope(origin, origin.conversationId ?: "new", newChatAgent.value.name), originalEditorText) }
+            catch (_: Exception) {
+                agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_pending_storage))
+                return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
+            }
+        } else null
+        onSubmissionStored?.invoke()
         return sendMessageImpl(
         content = content,
+        pendingSubmissionId = pendingId,
         paseoTurnBehavior = paseoTurnBehavior,
         deliveryMode = deliveryMode,
         onUndelivered = onUndelivered,
-        onOutcome = onOutcome,
+        onOutcome = if (pendingId == null) onOutcome else { result ->
+            if (result == SendMessageResult.REJECTED || result == SendMessageResult.CANCELLED_ORIGIN_CHANGED) draftStore.releasePending(pendingId)
+            onOutcome?.invoke(result)
+        },
         allowAcpConnectionWait = allowAcpConnectionWait,
         contextMode = contextMode,
         dotSystemContext = dotSystemContext,
@@ -1271,37 +1290,42 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     )
 
     // Lightweight in-memory per-conversation drafts (not persisted to disk).
-    internal val draftStore = ChatDraftStore()
+    private val pendingInputPrefs = application.getSharedPreferences("agclio_pending_composer", android.content.Context.MODE_PRIVATE)
+    internal val draftStore = ChatDraftStore(
+        readPending = { pendingInputPrefs.all.mapNotNull { (id, raw) -> (raw as? String)?.let { id to it } }.toMap() },
+        persistPending = { id, raw -> pendingInputPrefs.edit().apply { if (raw == null) remove(id) else putString(id, raw) }.commit() },
+    )
     internal val _conversationAttachments = java.util.concurrent.ConcurrentHashMap<String, List<ChatAttachment>>()
 
     init { initRuntimeAndAgentLifecycle() }
 
-    fun draftVersion(conversationId: String): Long = draftStore.versionOf(conversationId)
+    fun composerDraftScope(conversationId: String): String = pendingInputScope(currentSendOrigin(), conversationId, newChatAgent.value.name)
 
-    fun getDraft(conversationId: String): androidx.compose.ui.text.input.TextFieldValue =
-        draftStore.get(conversationId)
+    fun hasUnconfirmedEditorInput(storageKey: String): Boolean = draftStore.hasRestorablePending(storageKey)
 
-    fun setDraft(conversationId: String, value: androidx.compose.ui.text.input.TextFieldValue) {
-        draftStore.save(conversationId, value)
+    fun draftVersion(conversationId: String, storageKey: String = composerDraftScope(conversationId)): Long = draftStore.versionOf(storageKey)
+
+    fun getDraft(conversationId: String, storageKey: String = composerDraftScope(conversationId)): androidx.compose.ui.text.input.TextFieldValue =
+        draftStore.recoverPending(storageKey, draftStore.get(storageKey))
+
+    fun setDraft(conversationId: String, value: androidx.compose.ui.text.input.TextFieldValue, storageKey: String = composerDraftScope(conversationId)) {
+        draftStore.save(storageKey, value)
     }
 
-    fun setDraftIfVersionMatches(
-        conversationId: String,
-        value: androidx.compose.ui.text.input.TextFieldValue,
-        expectedVersion: Long
-    ) {
-        draftStore.saveIfVersionMatches(conversationId, value, expectedVersion)
+    fun setDraftIfVersionMatches(conversationId: String, value: androidx.compose.ui.text.input.TextFieldValue, expectedVersion: Long, storageKey: String = composerDraftScope(conversationId)) {
+        draftStore.saveIfVersionMatches(storageKey, value, expectedVersion)
     }
 
-    fun clearDraft(conversationId: String) {
-        draftStore.clear(conversationId)
-    }
+    fun clearDraft(conversationId: String, storageKey: String = composerDraftScope(conversationId)) { draftStore.clear(storageKey) }
 
-    fun finishSubmittedDraft(conversationId: String, submittedText: String, liveDraft: androidx.compose.ui.text.input.TextFieldValue?): Boolean =
-        draftStore.finishSubmission(conversationId, submittedText, liveDraft)
+    fun settleOptimisticDraft(storageKey: String, liveDraft: androidx.compose.ui.text.input.TextFieldValue) =
+        draftStore.settleOptimisticClear(storageKey, liveDraft)
 
-    fun restoreFailedDraft(conversationId: String, text: String, liveDraft: androidx.compose.ui.text.input.TextFieldValue?) =
-        draftStore.restoreFailedSubmission(conversationId, text, liveDraft)
+    fun finishSubmittedDraft(conversationId: String, submittedText: String, liveDraft: androidx.compose.ui.text.input.TextFieldValue?, storageKey: String = composerDraftScope(conversationId)): Boolean =
+        draftStore.finishSubmission(storageKey, submittedText, liveDraft)
+
+    fun restoreFailedDraft(conversationId: String, text: String, liveDraft: androidx.compose.ui.text.input.TextFieldValue?, storageKey: String = composerDraftScope(conversationId)) =
+        draftStore.restoreFailedSubmission(storageKey, text, liveDraft)
 
     fun addAttachment(attachment: ChatAttachment) {
         _attachments.value = _attachments.value + attachment

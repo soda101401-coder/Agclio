@@ -33,14 +33,14 @@ class SessionStreamDataFlowTest {
         rev: Long,
         epoch: Long = 1L,
         text: String = "msg-$rev",
-        phase: RunPhase = RunPhase.STREAMING,
+        phase: RunPhase = RunPhase.RUNNING,
         error: String? = null,
         approvals: List<ApprovalItem> = emptyList(),
     ): SessionSnapshot = SessionSnapshot(
         key = key,
         bridgeEpoch = epoch,
         revision = rev,
-        messages = listOf(SessionMessage(id = "m1", role = "assistant", content = text)),
+        messages = listOf(SessionMessage(id = "m1", role = "assistant", text = text)),
         runState = RunState(phase = phase, error = error),
         pendingApprovals = approvals,
     )
@@ -89,13 +89,13 @@ class SessionStreamDataFlowTest {
                 .collect { emitted += it.revision }
         }
 
-        input.send(snapshot(rev = 1, phase = RunPhase.STREAMING))
+        input.send(snapshot(rev = 1, phase = RunPhase.RUNNING))
         runCurrent()
         assertEquals(listOf(1L), emitted)
 
         // Non-urgent delta at t=5 is buffered
         advanceTimeBy(5)
-        input.send(snapshot(rev = 2, phase = RunPhase.STREAMING))
+        input.send(snapshot(rev = 2, phase = RunPhase.RUNNING))
         runCurrent()
         assertEquals(listOf(1L), emitted)
 
@@ -107,7 +107,7 @@ class SessionStreamDataFlowTest {
 
         // Urgent error at t=15 bypasses window immediately
         advanceTimeBy(5)
-        input.send(snapshot(rev = 4, phase = RunPhase.FAILED, error = "boom"))
+        input.send(snapshot(rev = 4, phase = RunPhase.ERROR, error = "boom"))
         runCurrent()
         assertEquals(listOf(1L, 3L, 4L), emitted)
 
@@ -152,7 +152,8 @@ class SessionStreamDataFlowTest {
                 key = key,
                 bridgeEpoch = 1L,
                 revision = 1L,
-                delta = SessionDelta.MessageAppend(id = "m1", textDelta = "hello"),
+                tsMs = 1L,
+                delta = SessionDelta.MessageAppend(messageId = "m1", role = "assistant", delta = "hello"),
             ),
         )
         stream.listener.onMessage(ws, SessionRuntimeJson.encodeToString(WsServerFrame.serializer(), delta1))
@@ -172,7 +173,8 @@ class SessionStreamDataFlowTest {
                 key = key,
                 bridgeEpoch = 1L,
                 revision = 5L,
-                delta = SessionDelta.MessageAppend(id = "m1", textDelta = " gap"),
+                tsMs = 1L,
+                delta = SessionDelta.MessageAppend(messageId = "m1", role = "assistant", delta = " gap"),
             ),
         )
         stream.listener.onMessage(ws, SessionRuntimeJson.encodeToString(WsServerFrame.serializer(), gapDelta))
@@ -186,7 +188,8 @@ class SessionStreamDataFlowTest {
                 key = key,
                 bridgeEpoch = 2L,
                 revision = 1L,
-                delta = SessionDelta.MessageAppend(id = "m1", textDelta = " new"),
+                tsMs = 1L,
+                delta = SessionDelta.MessageAppend(messageId = "m1", role = "assistant", delta = " new"),
             ),
         )
         stream.listener.onMessage(ws, SessionRuntimeJson.encodeToString(WsServerFrame.serializer(), epochDelta))
@@ -244,10 +247,10 @@ class SessionStreamDataFlowTest {
             parentScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         )
 
-        backend.applySnapshot(snapshot(rev = 1, phase = RunPhase.FAILED, error = "upstream timeout"))
+        backend.applySnapshot(snapshot(rev = 1, phase = RunPhase.ERROR, error = "upstream timeout"))
         assertEquals("upstream timeout", store.conversationError.value)
 
-        backend.applySnapshot(snapshot(rev = 2, phase = RunPhase.STREAMING, error = null))
+        backend.applySnapshot(snapshot(rev = 2, phase = RunPhase.RUNNING, error = null))
         assertNull(store.conversationError.value)
     }
 

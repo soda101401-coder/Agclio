@@ -64,16 +64,20 @@ internal fun rememberChatDraftState(
 ): ChatDraftState {
     val lifecycleOwner = LocalLifecycleOwner.current
     var activeConversationKey by remember { mutableStateOf(conversationId ?: "new") }
+    val requestedScope = viewModel.composerDraftScope(conversationId ?: "new")
+    var activeStorageScope by remember { mutableStateOf(requestedScope) }
+    val warningContext = LocalContext.current
     val inputState = remember {
-        viewModel.getDraft(conversationId ?: "new").let { TextFieldState(it.text, it.selection) }
+        viewModel.getDraft(conversationId ?: "new", requestedScope).let { TextFieldState(it.text, it.selection) }
     }
-    LaunchedEffect(conversationId) {
+    LaunchedEffect(conversationId, requestedScope) {
         val newKey = conversationId ?: "new"
-        if (newKey != activeConversationKey) {
-            viewModel.setDraft(activeConversationKey, TextFieldValue(inputState.text.toString(), inputState.selection))
-            val draft = viewModel.getDraft(newKey)
+        if (newKey != activeConversationKey || requestedScope != activeStorageScope) {
+            viewModel.setDraft(activeConversationKey, TextFieldValue(inputState.text.toString(), inputState.selection), activeStorageScope)
+            val draft = viewModel.getDraft(newKey, requestedScope)
             androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
                 activeConversationKey = newKey
+                activeStorageScope = requestedScope
                 inputState.edit {
                     replace(0, length, draft.text)
                     selection = draft.selection
@@ -83,29 +87,32 @@ internal fun rememberChatDraftState(
             CodeBlockExpansionCache.setChat(newKey)
         }
     }
+    LaunchedEffect(activeStorageScope) {
+        if (viewModel.hasUnconfirmedEditorInput(activeStorageScope)) AppToastHelper.showToast(warningContext.getString(R.string.chat_send_pending_unknown), ChatToastType.INFO)
+    }
     LaunchedEffect(inputState) {
         snapshotFlow {
-            val key = activeConversationKey
-            Triple(key, viewModel.draftVersion(key), TextFieldValue(inputState.text.toString(), inputState.selection))
+            val key = activeStorageScope
+            Triple(key, viewModel.draftVersion(activeConversationKey, key), TextFieldValue(inputState.text.toString(), inputState.selection))
         }
             .distinctUntilChanged()
             .collectLatest { (key, expectedVersion, value) ->
                 delay(180L)
-                if (key == activeConversationKey) {
-                    viewModel.setDraftIfVersionMatches(key, value, expectedVersion)
+                if (key == activeStorageScope) {
+                    viewModel.setDraftIfVersionMatches(activeConversationKey, value, expectedVersion, key)
                 }
             }
     }
     DisposableEffect(lifecycleOwner, inputState) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
-                viewModel.setDraft(activeConversationKey, TextFieldValue(inputState.text.toString(), inputState.selection))
+                viewModel.setDraft(activeConversationKey, TextFieldValue(inputState.text.toString(), inputState.selection), activeStorageScope)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            viewModel.setDraft(activeConversationKey, TextFieldValue(inputState.text.toString(), inputState.selection))
+            viewModel.setDraft(activeConversationKey, TextFieldValue(inputState.text.toString(), inputState.selection), activeStorageScope)
         }
     }
     val runHandoff by ai.antigem.data.run.RunPanel.chatHandoff.collectAsStateWithLifecycle()
