@@ -25,7 +25,7 @@ internal object RustAgyHubRuntime {
         val env: Map<String, String>,
         val port: Int,
         val framedToken: String,
-        val ticket: RuntimeEnvironments.SupervisedTicket,
+        val ticket: RuntimeEnvironments.SupervisedTicket? = null,
         val guestSource: File? = null,
         val guestDestination: File? = null,
         val imageArgIndex: Int = 0,
@@ -41,15 +41,15 @@ internal object RustAgyHubRuntime {
             is RuntimeEnvironment.Native -> "Android Native"
         }
 
-        fun abandon() = ticket.close()
+        fun abandon() { ticket?.close() }
 
-        fun finishFromRecord() = ticket.finishFromRecord()
+        fun finishFromRecord() { ticket?.finishFromRecord() }
 
         fun observe(status: JSONObject) {
             when (status.optString("phase")) {
-                "failed" -> ticket.close()
-                "stopped" -> ticket.finish(143)
-                "exited" -> ticket.finish(status.getInt("exitCode"))
+                "failed" -> ticket?.close()
+                "stopped" -> ticket?.finish(143)
+                "exited" -> ticket?.finish(status.getInt("exitCode"))
             }
         }
     }
@@ -317,17 +317,67 @@ internal object RustAgyHubRuntime {
         }
     }
 
+    /** Attach to an already-running AGY Hub owned by the shared Rust host
+     * (e.g. started by the :runtime service process) without issuing a new bind. */
+    fun attach(
+        context: Context,
+        runtime: RuntimeEnvironment,
+        session: RustLocalBridge.Session,
+    ): Binding? {
+        if (!session.isAlive) return null
+        val status = runCatching { session.agyHubStatus(runtime.id) }.getOrNull() ?: return null
+        if (status.optString("phase") != "starting") return null
+        val generation = status.optLong("generation", -1L).takeIf { it > 0 } ?: return null
+        val port = status.optInt("port", -1).takeIf { it in 1..65535 } ?: return null
+        val configuredProfile = AgentPersistentStorage.configuredProfile(context)
+        val ownerProfile = status.optString("profile").takeIf { it.isNotBlank() && it != "null" }
+        if (ownerProfile != null && ownerProfile != configuredProfile) return null
+        val cliPath = RuntimeEnvironments.resolveManagedCli(runtime, "agy").orEmpty()
+        val accountHome = when (runtime) {
+            is RuntimeEnvironment.IndependentLinux ->
+                AgentPersistentStorage.hostAgyHome(context, configuredProfile).canonicalFile
+            else -> File(runtime.homePath).canonicalFile
+        }
+        val plan = Plan(
+            environment = runtime,
+            argv = emptyList(),
+            cwd = accountHome,
+            accountHome = accountHome,
+            profile = configuredProfile,
+            env = emptyMap(),
+            port = port,
+            framedToken = AuthPreferences.getInstance(context).getSecurityTokenSync(),
+            ticket = null,
+            componentVersion = cliPath.takeIf { it.isNotBlank() }?.let {
+                SharedTools.versionForResolvedCli(runtime, "agy", it)
+            },
+            cliPath = cliPath,
+            executor = if (runtime is RuntimeEnvironment.IndependentLinux) "linux" else "termux",
+        )
+        val bindResult = RustLocalBridge.AgyHubBindResult(
+            generation = generation,
+            port = port,
+            ownerPid = status.optLong("ownerPid", 0L),
+            imagePrepareMs = 0L,
+            coreHandshakeMs = status.optLong("coreHandshakeMs", 0L),
+            imageCacheHit = status.optBoolean("imageCacheHit", false),
+            sourceSha256 = status.optString("sourceSha256", ""),
+        )
+        return Binding(session, generation, plan, bindResult)
+    }
+
     fun bind(session: RustLocalBridge.Session, plan: Plan, expectedDigest: String = "",
         restart: Boolean = false, beforeRequest: () -> Unit = {}): Binding {
+        val ticket = checkNotNull(plan.ticket) { "Hub bind requires a supervised ticket" }
         var requested = false
         try {
-            plan.ticket.arm()
+            ticket.arm()
             beforeRequest()
             requested = true
             val result = session.replayBind { session.bindAgyHub(plan, expectedDigest, restart) }
             return Binding(session, result.generation, plan, result)
         } catch (failure: Exception) {
-            if (requested) plan.ticket.watchUntilReaped(session, "agy-hub-stdio-lease")
+            if (requested) ticket.watchUntilReaped(session, "agy-hub-stdio-lease")
             else plan.abandon()
             throw failure
         }

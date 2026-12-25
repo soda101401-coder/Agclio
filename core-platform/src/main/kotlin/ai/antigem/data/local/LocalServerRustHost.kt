@@ -253,6 +253,18 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
         rustHost = session
         teamHost.value = session.takeIf { "mcp-team" in it.capabilities }
         publishRustHostStatus(LocalServerStatus.Running())
+        if (localAgyEnabled(context)) managerScope.launch(Dispatchers.IO) {
+            val app = context.applicationContext
+            val runtime = RuntimeEnvironments.current(app)
+            if (supportsAgyHub(app, runtime)) {
+                val instance = hubInstance(runtime.id)
+                instance.operation.withLock {
+                    if (instance.binding == null && isCurrentRustHost(session)) {
+                        runCatching { attachRunningAgyHubLocked(app, runtime, session) }
+                    }
+                }
+            }
+        }
         if ("session-host-requests-v1" in session.capabilities) managerScope.launch(Dispatchers.IO) {
             if ("runtime-residency-v1" in session.capabilities) {
                 // One-time legacy import. The Rust policy receipt is the sole authority afterwards.

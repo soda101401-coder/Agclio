@@ -167,6 +167,12 @@ impl HubManager {
         self.active.lock().await.as_ref().map(Instance::status)
     }
 
+    pub(crate) async fn active_source_sha256(&self, generation: u64) -> Option<String> {
+        self.active.lock().await.as_ref()
+            .filter(|instance| instance.generation == generation)
+            .map(|instance| instance.source_sha256.clone())
+    }
+
     pub(crate) async fn seal_failed_unstarted(&self, execution_id: &str) {
         crate::runtime_stdio::seal_failed_unstarted(&self.core, execution_id).await;
     }

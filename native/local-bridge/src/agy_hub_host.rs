@@ -180,8 +180,20 @@ async fn status(State(host): State<Host>) -> Response {
     // Serialize status with a pending bind so a lost HTTP response cannot
     // be interpreted as an idle host while image preparation is in flight.
     let _operation = host.operations.lock().await;
-    let mut body = host.manager.status().await.map(snapshot)
+    let current = host.manager.status().await;
+    let active_generation = current.as_ref().map(|s| s.generation);
+    let mut body = current.map(snapshot)
         .unwrap_or_else(|| json!({"success": true, "bound": false, "phase": "stopped", "rpcReady": false}));
+    if let Some(generation) = active_generation {
+        if let Some(digest) = host.manager.active_source_sha256(generation).await {
+            body["sourceSha256"] = json!(digest);
+        }
+        if let Some(profile) = host.account_scope.lock().await.as_ref()
+            .filter(|(id, _, _)| *id == generation)
+            .map(|(_, scope, _)| scope.profile().to_owned()) {
+            body["profile"] = json!(profile);
+        }
+    }
     body["watchSupported"] = json!(true);
     body["authRpcSupported"] = json!(true);
     reply(StatusCode::OK, body)
@@ -296,6 +308,16 @@ impl Host {
                     self.manager.stop(previous.generation).await?;
                 }
                 HubPhase::Starting => {
+                    // Same profile & security token (e.g. UI process attaching to a Hub
+                    // already started by the :runtime service): idempotently return the
+                    // live Hub instead of rejecting with AlreadyExists.
+                    let same_owner = self.account_scope.lock().await.as_ref().is_some_and(|(owner_gen, scope, existing_framed)| {
+                        *owner_gen == previous.generation && scope.profile() == account_scope.profile() && existing_framed == &framed
+                    });
+                    if same_owner {
+                        let digest = self.manager.active_source_sha256(previous.generation).await.unwrap_or_default();
+                        return Ok((previous, 0, digest));
+                    }
                     return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Hub already running"));
                 }
                 HubPhase::Failed => self.manager.recover_failed().await?,

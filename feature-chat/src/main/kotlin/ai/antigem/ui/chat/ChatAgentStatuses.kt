@@ -432,17 +432,12 @@ internal fun rememberChatAgentStatuses(
                 isAuth = false,
                 hasCsrfToken = true,
             )
-        agyRustAuth?.phase == AuthPhase.SIGNED_IN ||
-            agyRustPreflight?.binaryInstalled == true ||
-            agyAuthInfo.isLoggedIn ||
-            agyAuthInfo.email.isNotBlank() ||
-            (mode.isAgy && chatAvailableModels.isNotEmpty()) ->
+        else ->
             SystemConnectionState.Connected(
                 hubStatus = "online",
                 isAuth = true,
                 hasCsrfToken = true,
             )
-        else -> systemConnectionState
     }
     val effectiveClaudeState = displayClaudeState(claudeState, claudeRustAuth).let { state ->
         if (!localRustHostRunning || state != ai.antigem.data.agent.claude.ClaudeStatus.BRIDGE_OFFLINE) state

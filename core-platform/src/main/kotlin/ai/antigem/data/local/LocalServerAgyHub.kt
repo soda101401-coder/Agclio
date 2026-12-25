@@ -154,6 +154,12 @@ internal fun LocalServerManager.launchAgyHubStart(
                         return@withLock
                     }
                 }
+                if (!restart) {
+                    val liveHost = activeRustHost() ?: warmupHost?.invoke()
+                    if (liveHost != null && attachRunningAgyHubLocked(app, runtime, liveHost)) {
+                        return@withLock
+                    }
+                }
                 if (supportsAgyHub(app, runtime) && RuntimeEnvironments.isAgentCliInstalledSync(runtime, ai.antigem.domain.model.AgentKind.AGY)) {
                     restartStandaloneHubLocked(app, runtime, restart, warmupHost)
                 }
@@ -164,6 +170,30 @@ internal fun LocalServerManager.launchAgyHubStart(
             Log.w(TAG, "[ServerManager] On-demand AGY Hub startup failed", failure)
         }
     }
+}
+
+internal fun LocalServerManager.attachRunningAgyHubLocked(
+    context: Context,
+    runtime: RuntimeEnvironment,
+    host: RustLocalBridge.Session,
+): Boolean {
+    val app = context.applicationContext
+    val instance = hubInstance(runtime.id)
+    val attached = RustAgyHubRuntime.attach(app, runtime, host) ?: return false
+    agyHubContext = app
+    selectHub(app, runtime.id)
+    instance.pending = null
+    instance.binding = attached
+    instance.port = attached.port
+    val rpc = runCatching { attached.verifyRpc(includeAccountIdentity = true) }.getOrNull()
+    if (rpc != null) {
+        publishAgyHubPreview(AgyHubPreviewPhase.READY, attached, rpc, instance = instance)
+    } else {
+        publishAgyHubPreview(AgyHubPreviewPhase.STARTING, attached, instance = instance)
+    }
+    observeAgyHubPreview(attached)
+    Log.i(TAG, "[AgyHub] Attached to live Rust Hub runtime=${runtime.id} gen=${attached.generation} port=${attached.port} rpcReady=${rpc != null}")
+    return true
 }
 
 internal fun LocalServerManager.supportsAgyHub(context: Context, runtime: RuntimeEnvironment): Boolean =
@@ -251,6 +281,10 @@ private suspend fun LocalServerManager.restartStandaloneHubLocked(
             } catch (failure: Throwable) {
                 plan.abandon()
                 throw failure
+            }
+            if (!restart && attachRunningAgyHubLocked(context, runtime, host)) {
+                plan.abandon()
+                return@withContext
             }
             val bindStart = android.os.SystemClock.elapsedRealtime()
             val hostWaitMs = bindStart - hostWaitStart

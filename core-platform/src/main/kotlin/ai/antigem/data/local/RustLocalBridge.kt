@@ -161,19 +161,20 @@ object RustLocalBridge {
                 .put("account_home", plan.accountHome.absolutePath)
                 .put("image_arg_index", plan.imageArgIndex).put("restart", restart)
                 .apply {
+                    val executionId = checkNotNull(plan.ticket).executionId
                     val linux = plan.environment as? RuntimeEnvironment.IndependentLinux
-                    if (linux == null) put("execution_id", plan.ticket.executionId)
+                    if (linux == null) put("execution_id", executionId)
                     else put("guest", JSONObject().put("distro", linux.distro.container)
                         .put("source", checkNotNull(plan.guestSource).absolutePath)
                         .put("destination", checkNotNull(plan.guestDestination).absolutePath)
-                        .put("execution_id", plan.ticket.executionId))
+                        .put("execution_id", executionId))
                 }, timeoutSeconds = 90)
             return agyHubBindResult(result)
         }
 
         internal fun agyHubBinding(plan: RustAgyHubRuntime.Plan): JSONObject =
             call(agyHubPath(plan.runtime.id, "binding"),
-                JSONObject().put("execution_id", plan.ticket.executionId), timeoutSeconds = 90)
+                JSONObject().put("execution_id", checkNotNull(plan.ticket).executionId), timeoutSeconds = 90)
 
         internal fun agyHubBindResult(result: JSONObject): AgyHubBindResult {
             val generation = result.getLong("generation").also { require(it > 0) }
