@@ -45,6 +45,8 @@ internal fun ChatHistoryDrawerHost(
     isActivelyRunning: Boolean,
     feedItems: List<ChatFeedItem>,
     onOpenSettings: () -> Unit,
+    onOpenAgentTeamSettings: (() -> Unit)? = null,
+    onOpenTeamDot: (() -> Unit)? = null,
     onOpenPaseoSettings: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenProjects: () -> Unit = {},
@@ -348,6 +350,20 @@ internal fun ChatHistoryDrawerHost(
                 onOpenSettings = {
                     onOpenSettings()
                     scope.launch { drawerState.close() }
+                },
+                onOpenAgentTeamSettings = onOpenAgentTeamSettings?.let { openAgentTeam ->
+                    {
+                        openAgentTeam()
+                        scope.launch { drawerState.close() }
+                    }
+                },
+                onOpenTeamDot = onOpenTeamDot?.let { openDot ->
+                    {
+                        scope.launch {
+                            drawerState.close()
+                            openDot()
+                        }
+                    }
                 },
                 agyEnabled = ai.antigem.domain.model.AgentKind.AGY in enabledAgents,
                 claudeActions = remember(viewModel) {

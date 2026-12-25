@@ -98,6 +98,8 @@ fun ChatHistoryDrawer(
     currentProviderCapabilities: ((Conversation) -> ai.antigem.data.session.ProviderCapabilities?)? = null,
     onSearchQueryChange: (String) -> Unit = {},
     onOpenSettings: () -> Unit,
+    onOpenAgentTeamSettings: (() -> Unit)? = null,
+    onOpenTeamDot: (() -> Unit)? = null,
     isOpen: Boolean = false,
     /** Antigravity runs: its hub start-up and first sync drive the list's loading states. */
     agyEnabled: Boolean = true,
@@ -599,6 +601,13 @@ fun ChatHistoryDrawer(
                                                         openUnified()
                                                     }
                                                 },
+                                                onOpenAgentTeamSettings = onOpenAgentTeamSettings?.let { openAgentTeam ->
+                                                    {
+                                                        workbenchOpen = false
+                                                        dismissKeyboard()
+                                                        openAgentTeam()
+                                                    }
+                                                },
                                             )
                                         }
 
@@ -630,6 +639,18 @@ fun ChatHistoryDrawer(
                                                         onToggleShowArchived(!showArchived)
                                                     },
                                                 )
+                                            }
+                                            if (!showArchived && !searching && onOpenTeamDot != null) {
+                                                item("v6-dot-entry") {
+                                                    ChatHistoryV5DotEntryCard(
+                                                        colors = colors,
+                                                        onClick = {
+                                                            workbenchOpen = false
+                                                            dismissKeyboard()
+                                                            onOpenTeamDot()
+                                                        },
+                                                    )
+                                                }
                                             }
                                         }
 

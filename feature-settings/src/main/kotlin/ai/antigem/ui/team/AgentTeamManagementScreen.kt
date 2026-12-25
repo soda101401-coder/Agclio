@@ -1,12 +1,8 @@
-@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-
 package ai.antigem.ui.team
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpPreferences
-import android.app.Application
 import ai.antigem.data.agent.team.AgentTeamRepository
-import ai.antigem.data.agent.team.NativeTeamRuntime
 import ai.antigem.data.agent.team.TeamRoleRecord
 import ai.antigem.data.agent.team.TeamSettingsConfig
 import ai.antigem.domain.model.AgentKind
@@ -27,27 +23,22 @@ import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,12 +50,10 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 private data class TeamFeedbackBanner(
     val message: String,
@@ -85,45 +74,22 @@ internal fun AgentTeamManagementScreen(
     val repository = AgentTeamRepository.get(context)
     val roles by repository.roles.collectAsStateWithLifecycle()
     val teamSettings by repository.teamSettings.collectAsStateWithLifecycle()
-    val lastSyncedAtMs by repository.lastSyncedAtMs.collectAsStateWithLifecycle()
     val acpProviders by remember(context) { AcpPreferences.get(context).providers }.collectAsStateWithLifecycle()
-    val teamRuntime = remember(context) {
-        (context.applicationContext as? Application)?.let(NativeTeamRuntime::get)
-    }
-    val controlHealth = teamRuntime?.controlHealth?.collectAsStateWithLifecycle()?.value
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
 
-    var isSyncing by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<TeamFeedbackBanner?>(null) }
     var editorTarget by remember(repository) { mutableStateOf<RoleEditorTarget?>(null) }
     var editorOperationFailed by remember(editorTarget) { mutableStateOf(false) }
 
-    fun triggerSync() {
-        if (isSyncing) return
-        isSyncing = true
-        teamRuntime?.refreshControlHealth()
-        scope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { repository.syncFromDisk() } }
-            isSyncing = false
-            result.onSuccess { synced ->
+    LaunchedEffect(repository) {
+        runCatching { withContext(Dispatchers.IO) { repository.syncFromDisk() } }
+            .onFailure {
                 feedback = TeamFeedbackBanner(
-                    message = resources.getString(R.string.agent_team_feedback_synced, synced.size),
-                    tone = DsStatusTone.SUCCESS,
-                )
-            }.onFailure { _ ->
-                feedback = TeamFeedbackBanner(
-                    message = resources.getString(R.string.agent_team_feedback_error),
-                    tone = DsStatusTone.DANGER,
+                    resources.getString(R.string.agent_team_feedback_error),
+                    DsStatusTone.DANGER,
                 )
             }
-        }
-    }
-
-    androidx.compose.runtime.LaunchedEffect(repository) {
-        teamRuntime?.refreshControlHealth()
-        runCatching { withContext(Dispatchers.IO) { repository.syncFromDisk() } }
-            .onFailure { feedback = TeamFeedbackBanner(resources.getString(R.string.agent_team_feedback_error), DsStatusTone.DANGER) }
     }
 
     fun changeRole(block: suspend () -> Unit) {
@@ -138,12 +104,8 @@ internal fun AgentTeamManagementScreen(
         }
     }
 
-    androidx.compose.runtime.key(repository) {
+    key(repository) {
         val activeCount = remember(roles) { roles.count { it.config.enabled } }
-        val formattedSyncTime = remember(lastSyncedAtMs) {
-            if (lastSyncedAtMs <= 0L) null
-            else SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(lastSyncedAtMs))
-        }
         val depthOptions = (TeamSettingsConfig.MIN_MAX_DEPTH..TeamSettingsConfig.MAX_MAX_DEPTH).map { depth ->
             DsSegmentOption(
                 value = depth,
@@ -156,10 +118,9 @@ internal fun AgentTeamManagementScreen(
         }
 
         ai.antigem.ui.settings.SettingsPageBody(scrollState = scrollState) {
-            // 1. Overview & live sync header card
+            // 1. Permanent Role Library overview card
             DsGroupedCard(
                 contentPadding = PaddingValues(AgclioDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -192,42 +153,12 @@ internal fun AgentTeamManagementScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(AgclioDesign.radii.sm),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                    ) {
-                        Text(
-                            text = if (formattedSyncTime != null) {
-                                stringResource(R.string.agent_team_overview_last_synced, formattedSyncTime)
-                            } else {
-                                stringResource(R.string.agent_team_overview_never_synced)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                ) {
                     DsButton(
                         text = stringResource(R.string.agent_team_action_create_role),
                         onClick = { editorTarget = RoleEditorTarget.Create },
                         kind = DsButtonKind.PRIMARY,
                         size = DsButtonSize.COMPACT,
                         leadingIcon = DsRoundedIcons.Add,
-                    )
-                    DsButton(
-                        text = stringResource(R.string.agent_team_action_sync_disk),
-                        onClick = { triggerSync() },
-                        kind = DsButtonKind.SECONDARY,
-                        size = DsButtonSize.COMPACT,
-                        loading = isSyncing,
-                        leadingIcon = DsRoundedIcons.Refresh,
                     )
                 }
             }
@@ -239,70 +170,7 @@ internal fun AgentTeamManagementScreen(
                 )
             }
 
-            // 2. Team Guardrails (团队护栏)
-            DsSectionHeader(
-                title = stringResource(R.string.agent_team_guardrails_section_title),
-                subtitle = stringResource(R.string.agent_team_guardrails_section_subtitle),
-            )
-
-            DsSettingsGroup(count = 2) { index ->
-                if (index == 0) {
-                    DsAnchoredChoiceRow(
-                        title = stringResource(R.string.agent_team_max_depth_title),
-                        options = depthOptions,
-                        selected = teamSettings.maxDepth,
-                        onSelect = { depth ->
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    repository.updateTeamSettings(depth)
-                                }
-                                result.onSuccess { updated ->
-                                    feedback = TeamFeedbackBanner(
-                                        message = resources.getString(
-                                            R.string.agent_team_feedback_depth_updated,
-                                            updated.maxDepth,
-                                        ),
-                                        tone = DsStatusTone.SUCCESS,
-                                    )
-                                }.onFailure { _ ->
-                                    feedback = TeamFeedbackBanner(
-                                        message = resources.getString(R.string.agent_team_feedback_error),
-                                        tone = DsStatusTone.DANGER,
-                                    )
-                                }
-                            }
-                        },
-                    )
-                } else {
-                    val engineReady = controlHealth?.ready == true
-                    val engineSubtitle = if (engineReady && controlHealth != null) {
-                        stringResource(
-                            R.string.agent_team_control_plane_subtitle_ready,
-                            controlHealth.activeNodes,
-                            controlHealth.queuedMessages + controlHealth.heldMessages,
-                            controlHealth.recovery.recoveredNodes,
-                        )
-                    } else {
-                        stringResource(R.string.agent_team_control_plane_subtitle_offline)
-                    }
-                    DsSettingsRow(
-                        title = stringResource(R.string.agent_team_control_plane_title),
-                        subtitle = engineSubtitle,
-                        trailing = {
-                            DsStatusPill(
-                                label = stringResource(
-                                    if (engineReady) R.string.agent_team_control_plane_ready
-                                    else R.string.agent_team_control_plane_offline,
-                                ),
-                                tone = if (engineReady) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL,
-                                lifecycleDot = engineReady,
-                            )
-                        },
-                    )
-                }
-            }
-
-            // 3. Role list (岗位列表)
+            // 2. Role list (岗位列表)
             DsSectionHeader(
                 title = stringResource(R.string.agent_team_roles_section_title),
                 subtitle = stringResource(R.string.agent_team_roles_section_subtitle),
@@ -362,6 +230,41 @@ internal fun AgentTeamManagementScreen(
                         onClick = { editorTarget = RoleEditorTarget.Edit(record) },
                     )
                 }
+            }
+
+            // 3. Delegation Guardrails (委派护栏)
+            DsSectionHeader(
+                title = stringResource(R.string.agent_team_guardrails_section_title),
+                subtitle = stringResource(R.string.agent_team_guardrails_section_subtitle),
+            )
+
+            DsSettingsGroup(count = 1) { _ ->
+                DsAnchoredChoiceRow(
+                    title = stringResource(R.string.agent_team_max_depth_title),
+                    options = depthOptions,
+                    selected = teamSettings.maxDepth,
+                    onSelect = { depth ->
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                repository.updateTeamSettings(depth)
+                            }
+                            result.onSuccess { updated ->
+                                feedback = TeamFeedbackBanner(
+                                    message = resources.getString(
+                                        R.string.agent_team_feedback_depth_updated,
+                                        updated.maxDepth,
+                                    ),
+                                    tone = DsStatusTone.SUCCESS,
+                                )
+                            }.onFailure { _ ->
+                                feedback = TeamFeedbackBanner(
+                                    message = resources.getString(R.string.agent_team_feedback_error),
+                                    tone = DsStatusTone.DANGER,
+                                )
+                            }
+                        }
+                    },
+                )
             }
 
             DsSectionFooter(text = stringResource(R.string.agent_team_sync_footer))

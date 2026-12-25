@@ -306,6 +306,7 @@ internal fun ChatHistoryV5WorkbenchCard(
     onFiles: (() -> Unit)?,
     onToggleTeams: () -> Unit,
     onOpenUnifiedHistory: (() -> Unit)?,
+    onOpenAgentTeamSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     DsExpandableContent(
@@ -323,6 +324,9 @@ internal fun ChatHistoryV5WorkbenchCard(
             }
             onOpenUnifiedHistory?.let {
                 add(WorkbenchTileItem(DsRoundedIcons.History, stringResource(R.string.thread_history_title), false, it))
+            }
+            onOpenAgentTeamSettings?.let {
+                add(WorkbenchTileItem(DsRoundedIcons.Hub, stringResource(R.string.drawer_workbench_roles), false, it))
             }
         }
         val rows = tiles.chunked(3)
@@ -391,6 +395,83 @@ private enum class ChatHistoryDrawerModeTab {
     RECENT,
     PROJECTS,
     ARCHIVED,
+}
+
+/**
+ * Lightweight single secondary entry for Dot Pure Chat inside the left drawer.
+ * Keeps Dot strictly secondary to the main dev workspace with zero multi-thread inbox clutter.
+ */
+@Composable
+internal fun ChatHistoryV5DotEntryCard(
+    colors: ColorScheme,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = isAppInDarkTheme()
+    val interaction = remember { MutableInteractionSource() }
+    val chipBg = colors.primary.copy(alpha = if (isDark) 0.14f else 0.08f)
+    DsGroupedCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .pressScaleFeedback(interaction, pressedScale = 0.985f),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(chipBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = DsRoundedIcons.Chat,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.drawer_dot_entry_title),
+                    style = AgclioDesign.typography.rowTitle,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(R.string.drawer_dot_entry_subtitle),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = DsRoundedIcons.Right,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant.copy(alpha = 0.72f),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
 }
 
 /** Smooth draggable 3-segment capsule unifying Recent Threads, Projects, and Archived. */

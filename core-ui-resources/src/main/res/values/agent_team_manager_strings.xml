@@ -2,16 +2,16 @@
 <resources>
     <!-- Settings section & navigation -->
     <string name="settings_section_agent_team_title">Agent Team</string>
-    <string name="settings_section_agent_team_subtitle">Manage local team roles and delegation guardrails</string>
+    <string name="settings_section_agent_team_subtitle">Permanent role library and delegation guardrails</string>
 
     <!-- Top bar & overview -->
     <string name="agent_team_action_create_role">New role</string>
     <string name="agent_team_action_sync_disk">Sync from disk</string>
-    <string name="agent_team_overview_title">Team Role Sync</string>
+    <string name="agent_team_overview_title">Permanent Role Library</string>
     <string name="agent_team_overview_active_count">%1$d active · %2$d total</string>
     <string name="agent_team_overview_last_synced">Last synced %1$s</string>
     <string name="agent_team_overview_never_synced">Not synced yet</string>
-    <string name="agent_team_sync_footer">Enable roles explicitly. Editing their files externally turns them off pending review.</string>
+    <string name="agent_team_sync_footer">Enabled roles are ready for team delegation in dev workspaces. External file edits pause a role until reviewed.</string>
 
     <!-- Team guardrails -->
     <string name="agent_team_guardrails_section_title">Team Guardrails</string>

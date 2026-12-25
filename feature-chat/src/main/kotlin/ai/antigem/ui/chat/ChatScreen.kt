@@ -572,6 +572,8 @@ fun ChatScreen(
                         isActivelyRunning = isActivelyRunning,
                         feedItems = feedItems,
                         onOpenSettings = { dialogs.settingsRequest = ChatSettingsRequest() },
+                        onOpenAgentTeamSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENT_TEAM) },
+                        onOpenTeamDot = { scope.launch { teamDotPagerState.animateScrollToPage(1) } },
                         onOpenPaseoSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.PASEO) },
                         onOpenAccounts = { dialogs.showAccountsDialog = true },
                         onOpenProjects = { dialogs.showProjectPickerDialog = true },

@@ -270,4 +270,7 @@
     <string name="team_dot_schedule_queued">The first run is queued.</string>
     <string name="team_dot_schedule_save_failed">The task could not be saved. Check the local runtime, agent account and working directory, then ask again.</string>
     <string name="team_dot_approval_native_required">Open the native conversation to respond to its approval request.</string>
+    <string name="drawer_dot_entry_title">Dot Pure Chat</string>
+    <string name="drawer_dot_entry_subtitle">Solo &amp; group chat · Separate from dev workspace</string>
+    <string name="drawer_workbench_roles">Roles</string>
 </resources>

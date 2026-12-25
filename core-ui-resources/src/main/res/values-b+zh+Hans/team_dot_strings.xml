@@ -270,4 +270,7 @@
     <string name="team_dot_schedule_queued">首次执行已排队。</string>
     <string name="team_dot_schedule_save_failed">保存失败。请检查本机运行环境、Agent 账号和工作目录后再试。</string>
     <string name="team_dot_approval_native_required">请在原生会话中处理实际权限请求。</string>
+    <string name="drawer_dot_entry_title">Dot 纯聊</string>
+    <string name="drawer_dot_entry_subtitle">单聊与群聊 · 独立于开发工作区</string>
+    <string name="drawer_workbench_roles">岗位库</string>
 </resources>
