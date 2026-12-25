@@ -37,9 +37,6 @@ data class AgentCliJob(
     val id: String? = null
 )
 
-@Serializable
-data class AgentCliJobResponse(val success: Boolean = false, val job: AgentCliJob? = null, val error: String? = null)
-
 private val componentClient by lazy {
     AgyBridgeService.instance.fastClient.newBuilder().apply {
         // A job's credentials are captured with its connection, not read
@@ -62,15 +59,12 @@ internal suspend fun startRemoteAgentCliJob(
     action: String,
     managedRemote: Boolean,
     managedComponent: Boolean,
-    legacyStart: suspend () -> AgentCliJob,
 ): Result<AgentCliJob> = runCatching {
     require(action in setOf("install", "update")) { "Invalid CLI action" }
     check(AuthPreferences.isRemoteEndpoint()) { "Local CLI jobs belong to APP components" }
-    if (managedRemote) {
-        check(managedComponent) { "自定义 $displayName 路径由服务器管理员更新。" }
-        return@runCatching checkNotNull(remoteComponentJob(agent, action)) { "服务器未返回组件任务。" }
-    }
-    legacyStart()
+    check(managedRemote) { "远程服务未启用托管 Rust 组件服务，不支持旧版 Go-bridge CLI 任务。" }
+    check(managedComponent) { "自定义 $displayName 路径由服务器管理员更新。" }
+    checkNotNull(remoteComponentJob(agent, action)) { "服务器未返回组件任务。" }
 }.onFailure { if (it is CancellationException) throw it }
 
 /** Shared remote CLI job status poll used by Claude, Codex, and OpenCode bridge clients. */
@@ -79,16 +73,13 @@ internal suspend fun pollRemoteAgentCliJob(
     managedRemote: Boolean,
     managedComponent: Boolean,
     completedNotice: String,
-    legacyPoll: suspend () -> AgentCliJob?,
 ): Result<AgentCliJob?> = runCatching {
     check(AuthPreferences.isRemoteEndpoint()) { "Local CLI jobs belong to APP components" }
-    if (managedRemote) {
-        if (!managedComponent) return@runCatching null
-        return@runCatching remoteComponentJob(agent)?.let { job ->
-            if (!job.running && job.exit_code == 0) job.copy(log = job.log + completedNotice) else job
-        }
+    check(managedRemote) { "远程服务未启用托管 Rust 组件服务，不支持旧版 Go-bridge CLI 任务。" }
+    if (!managedComponent) return@runCatching null
+    remoteComponentJob(agent)?.let { job ->
+        if (!job.running && job.exit_code == 0) job.copy(log = job.log + completedNotice) else job
     }
-    legacyPoll()
 }.onFailure { if (it is CancellationException) throw it }
 
 /** Native remote component service owns jobs; adapt its snapshot to the existing Agent UI. */

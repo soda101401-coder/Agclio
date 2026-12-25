@@ -283,12 +283,6 @@ data class ClaudeLoginResponse(
     val error: String? = null
 )
 
-@Serializable
-data class ClaudeLoginStartRequest(val method: String)
-
-@Serializable
-data class ClaudeLoginCodeRequest(val code: String)
-
 // ---------------------------------------------------------------- configuration
 
 @Serializable
@@ -307,9 +301,6 @@ data class ClaudeChatDefaults(
     val persisted_efforts: List<String> = emptyList(),
     val effort_min_version: List<Int> = emptyList(),
 )
-
-@Serializable
-data class ClaudeSettingsPut(val settings: JsonObject)
 
 @Serializable
 data class ClaudeMemoryResponse(
@@ -338,9 +329,6 @@ data class ClaudeAutoMemoryResponse(
     val files: List<ClaudeAutoMemoryFile> = emptyList(),
     val error: String? = null
 )
-
-@Serializable
-data class ClaudeMemoryPut(val content: String)
 
 @Serializable
 data class ClaudeMcpTool(val name: String = "")
@@ -429,7 +417,6 @@ data class ClaudePluginAction(
 )
 
 typealias ClaudeCliJob = ai.antigem.data.agent.AgentCliJob
-typealias ClaudeCliJobResponse = ai.antigem.data.agent.AgentCliJobResponse
 
 // ---------------------------------------------------------------- app-handled slash commands
 

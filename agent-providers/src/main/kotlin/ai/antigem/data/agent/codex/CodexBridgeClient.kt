@@ -1,6 +1,5 @@
 package ai.antigem.data.agent.codex
 
-import ai.antigem.data.agent.AgentCliJobResponse
 import ai.antigem.data.agent.pollRemoteAgentCliJob
 import ai.antigem.data.agent.startRemoteAgentCliJob
 import ai.antigem.data.local.RustCodexRuntime
@@ -67,9 +66,6 @@ data class CodexStatus(
 
 typealias CodexCliJob = ai.antigem.data.agent.AgentCliJob
 
-@Serializable
-private data class SimpleResponse(val success: Boolean = false, val error: String? = null)
-
 /** One frame of the bridge's Codex event stream (see the bridge's pkg/codex). */
 sealed class CodexSocketEvent {
     data object Opened : CodexSocketEvent()
@@ -118,7 +114,6 @@ class CodexBridgeClient(
     }
 
     internal fun usesRustRuntime(): Boolean = !AuthPreferences.isRemoteEndpoint()
-    internal fun usesNativeAuth():Boolean=usesRustRuntime()||context?.let(RemoteServerManager::usesManagedRustCodex)==true
 
     private suspend fun direct(restart: Boolean = false) = withContext(Dispatchers.IO) {
         if (AuthPreferences.isRemoteEndpoint()) return@withContext null
@@ -521,12 +516,10 @@ class CodexBridgeClient(
 
     suspend fun restart(): Result<Unit> = runCatching {
         if (directOrRequireInstalled(restart = true) != null) return@runCatching
-        if (context != null && RemoteServerManager.usesManagedRustCodex(context)) {
-            RemoteServerManager.restartManagedRustServer(context)
-            return@runCatching
+        check(context != null && RemoteServerManager.usesManagedRustCodex(context)) {
+            "远程服务未启用托管 Rust Codex，不支持旧版 Go-bridge 重启。"
         }
-        val r = CodexJson.decodeFromString<SimpleResponse>(execute(post("/restart", JsonObject(emptyMap()))))
-        if (!r.success) error(r.error ?: "无法重启 Codex")
+        RemoteServerManager.restartManagedRustServer(context)
     }
 
     /** Starts installing ("install") or updating ("update") Codex on the server. */
@@ -536,21 +529,12 @@ class CodexBridgeClient(
         action = action,
         managedRemote = context != null && RemoteServerManager.usesManagedRustCodex(context),
         managedComponent = context != null && RemoteServerManager.usesManagedRustCodexComponent(context),
-    ) {
-        val r = CodexJson.decodeFromString<AgentCliJobResponse>(execute(post("/cli/$action", JsonObject(emptyMap()))))
-        if (!r.success) error(r.error ?: "无法开始 $action")
-        r.job ?: CodexCliJob(kind = action, running = true)
-    }
-
+    )
 
     suspend fun cliJob(): Result<CodexCliJob?> = pollRemoteAgentCliJob(
         agent = "codex",
         managedRemote = context != null && RemoteServerManager.usesManagedRustCodex(context),
         managedComponent = context != null && RemoteServerManager.usesManagedRustCodexComponent(context),
         completedNotice = "\n已安装到远程组件库；请在任务结束后重启 Codex 服务以启用新版本。",
-    ) {
-        val r = CodexJson.decodeFromString<AgentCliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build()))
-        if (!r.success) error(r.error ?: "无法读取 CLI 任务")
-        r.job
-    }
+    )
 }

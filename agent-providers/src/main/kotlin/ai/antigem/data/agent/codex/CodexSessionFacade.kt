@@ -204,9 +204,7 @@ class CodexSessionFacade(
     internal var loopJob: Job? = null
     internal var limitsJob: Job? = null
     internal var lastNativeLoginNotice:Triple<String,Long,String>?=null
-    internal val loginAttempts = mutableMapOf<RustCodexRuntime.Binding?, CodexLogin>()
     internal val startingLogin = mutableSetOf<String>()
-    internal val earlyLoginCompletions = mutableMapOf<Pair<RustCodexRuntime.Binding?, String>, JsonObject>()
     internal val modelReadRevision = java.util.concurrent.atomic.AtomicLong()
     internal var modelCatalogOwner: Pair<String, String?>? = null
 

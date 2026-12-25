@@ -121,49 +121,20 @@ internal fun CodexSessionFacade.startImpl() {
             ) { _, activeLogin, window ->
                 val activeBinding = if (client.usesRustRuntime()) RustCodexRuntime.existingBinding(application) else null
                 val shouldListen = window.foreground && (activeLogin != null || !client.usesRustRuntime() || activeBinding != null)
-                if (shouldListen) activeBinding to (if(client.usesNativeAuth())"" else activeLogin?.loginId ?: "") else null
+                if (shouldListen) activeBinding to "" else null
             }.distinctUntilChanged().collectLatest { target ->
                 if (target == null) return@collectLatest
                 val binding = target.first
                 while (isActive) {
                     runCatching {
-                        if(client.usesNativeAuth()){
-                            nativeLoginEvents(binding).collect{frame->
-                                withContext(worker){
-                                    val transaction=frame["transaction"] as? JsonObject
-                                    if(transaction!=null)projectNativeLogin(transaction,binding)
-                                }
-                                if(frame.str("accountChanged")=="true"&&controlsDefault(binding)){
-                                    refreshAccountOn(binding,defaultAccountScope());refreshModels()
-                                }
+                        nativeLoginEvents(binding).collect { frame ->
+                            withContext(worker) {
+                                val transaction = frame["transaction"] as? JsonObject
+                                if (transaction != null) projectNativeLogin(transaction, binding)
                             }
-                        }else client.eventsOnBinding(0L, binding).collect { ev ->
-                            if (ev is CodexSocketEvent.Frame) {
-                                val frame = ev.frame
-                                val frameType = frame.str("type")
-                                if (frameType == "bridge_state") {
-                                    val completion = frame["loginCompletion"] as? JsonObject
-                                    val cid = completion?.str("loginId") ?: completion?.str("id")
-                                    if (!cid.isNullOrBlank() && completion != null) completeLogin(cid, completion, binding)
-                                } else if (frameType == "bridge_line") {
-                                    val line = frame["line"] as? JsonObject ?: frame
-                                    val method = line.str("method")
-                                    val params = line["params"] as? JsonObject
-                                    when (method) {
-                                        "account/login/completed" -> {
-                                            val cid = params?.str("loginId") ?: params?.str("id")
-                                            if (!cid.isNullOrBlank() && params != null) completeLogin(cid, params, binding)
-                                        }
-                                        "account/updated",
-                                        "mcpServer/oauthLogin/completed" -> {
-                                            val origin = defaultAccountScope()
-                                            if (controlsDefault(binding)) {
-                                                refreshAccountOn(binding, origin)
-                                                refreshModels()
-                                            }
-                                        }
-                                    }
-                                }
+                            if (frame.str("accountChanged") == "true" && controlsDefault(binding)) {
+                                refreshAccountOn(binding, defaultAccountScope())
+                                refreshModels()
                             }
                         }
                     }
@@ -202,9 +173,7 @@ internal fun CodexSessionFacade.stopImpl() {
     _status.value = null
     _state.value = CodexState.DISABLED
     backendScope.launch(worker) {
-        loginAttempts.clear()
         startingLogin.clear()
-        earlyLoginCompletions.clear()
         if (!RustCodexRuntime.isAgentEnabled(application)) {
             created.clear()
             runCatching { RustCodexRuntime.stopIfDisabled(application) }

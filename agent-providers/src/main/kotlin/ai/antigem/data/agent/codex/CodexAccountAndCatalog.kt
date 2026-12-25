@@ -88,7 +88,8 @@ internal suspend fun CodexSessionFacade.refreshAccountOn(binding: RustCodexRunti
         ignoreTransientFailure: Boolean = false) {
     fun current() = origin == defaultAccountScope() && controlsDefault(binding)
     if (!current()) return
-    (if(client.usesNativeAuth())nativeAuthAction("status",buildJsonObject{put("refreshToken",false)},binding).map{it.obj()?.get("result")?:it}else client.rpc("account/read",buildJsonObject{put("refreshToken",false)},binding=binding))
+    nativeAuthAction("status", buildJsonObject { put("refreshToken", false) }, binding)
+        .map { it.obj()?.get("result") ?: it }
         .onSuccess { res ->
             if (!current()) return@onSuccess
             val o = res.obj()
@@ -125,9 +126,11 @@ internal suspend fun CodexSessionFacade.refreshRateLimitsImpl() {
 internal suspend fun CodexSessionFacade.refreshRateLimitsOn(binding: RustCodexRuntime.Binding?, origin: String, account: CodexAccount?) {
     fun current() = origin == defaultAccountScope() && controlsDefault(binding) && _account.value == account
     if (!current() || account == null) return
-    (if(client.usesNativeAuth())nativeAuthAction("rate_limits",buildJsonObject{},binding).map{it.obj()?.get("result")?:it}else client.rpc("account/rateLimits/read",binding=binding)).onSuccess { res ->
-        if (current()) _rateLimits.value = limitsOf(res.obj().o("rateLimits"))
-    }
+    nativeAuthAction("rate_limits", buildJsonObject {}, binding)
+        .map { it.obj()?.get("result") ?: it }
+        .onSuccess { res ->
+            if (current()) _rateLimits.value = limitsOf(res.obj().o("rateLimits"))
+        }
 }
 
 internal fun CodexSessionFacade.limitsOfImpl(o: JsonObject?) : CodexRateLimits? {
@@ -164,13 +167,7 @@ internal fun CodexSessionFacade.projectNativeLogin(transaction:JsonObject,bindin
 }
 internal fun CodexSessionFacade.publishLogin() {
     val selected = RustCodexRuntime.existingBinding(application)
-    if(client.usesNativeAuth()){
-        if(_login.value?.let{it.nativeScope!=nativeAuthScope()||it.binding!=selected}==true)_login.value=null
-        _startingLogin.value=defaultAccountScope() in startingLogin
-        return
-    }
-    _login.value = if (AuthPreferences.isRemoteEndpoint()) loginAttempts[null]
-        else selected?.let { loginAttempts[it] }
+    if (_login.value?.let { it.nativeScope != nativeAuthScope() || it.binding != selected } == true) _login.value = null
     _startingLogin.value = defaultAccountScope() in startingLogin
 }
 
@@ -184,46 +181,25 @@ internal fun CodexSessionFacade.startLoginImpl(deviceCode: Boolean) {
             true
         }
         if (!acquired) return@launch
-        var owner: RustCodexRuntime.Binding? = null
-        var dispatched = false
         try {
             val type = if (deviceCode) "chatgptDeviceCode" else "chatgpt"
             val binding = client.captureLocalBinding()
-            owner = binding
             val shouldDispatch = withContext(worker) {
                 if (origin != defaultAccountScope() || !controlsDefault(binding)) return@withContext false
-                if ((if(client.usesNativeAuth())_login.value else loginAttempts[binding]) != null) {
+                if (_login.value != null) {
                     publishLogin()
                     return@withContext false
                 }
                 true
             }
             if (!shouldDispatch) return@launch
-            dispatched = true
-            if(client.usesNativeAuth()){
-                val receipt=nativeAuthAction("login-start",buildJsonObject{put("type",type)},binding).getOrThrow().obj()?:error("Codex native login receipt missing")
-                withContext(worker){if(origin==defaultAccountScope()&&controlsDefault(binding)){
-                    val transaction=receipt["transaction"] as? JsonObject?:error("Codex native transaction missing")
-                    projectNativeLogin(transaction,binding,receipt.o("result").str("loginId"))
-                }}
-                return@launch
-            }
-            val rpcResult = client.rpc("account/login/start", buildJsonObject { put("type", type) }, binding = binding)
+            val receipt = nativeAuthAction("login-start", buildJsonObject { put("type", type) }, binding).getOrThrow().obj()
+                ?: error("Codex native login receipt missing")
             withContext(worker) {
-                rpcResult
-                    .onSuccess { res ->
-                        val login = nativeLogin(res.obj(), binding)
-                        if (login == null) {
-                            _toasts.tryEmit("无法启动登录：Codex 未返回完整的授权信息。")
-                            return@onSuccess
-                        }
-                        if (binding == null && origin != defaultAccountScope()) return@onSuccess
-                        loginAttempts[binding] = login
-                        publishLogin()
-                        val completion = earlyLoginCompletions.remove(binding to login.loginId)
-                        if (completion != null) completeLogin(login.loginId, completion, binding)
-                    }
-                    .onFailure { _toasts.tryEmit("无法启动登录：${it.message}") }
+                if (origin == defaultAccountScope() && controlsDefault(binding)) {
+                    val transaction = receipt["transaction"] as? JsonObject ?: error("Codex native transaction missing")
+                    projectNativeLogin(transaction, binding, receipt.o("result").str("loginId"))
+                }
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -232,7 +208,6 @@ internal fun CodexSessionFacade.startLoginImpl(deviceCode: Boolean) {
         } finally {
             withContext(kotlinx.coroutines.NonCancellable + worker) {
                 startingLogin.remove(origin)
-                if (dispatched) earlyLoginCompletions.keys.removeAll { it.first === owner }
                 publishLogin()
             }
         }
@@ -250,48 +225,18 @@ internal fun CodexSessionFacade.nativeLogin(result: JsonObject?, binding: RustCo
 
 internal fun CodexSessionFacade.cancelLoginImpl() {
     val login = _login.value ?: return
-    val origin = defaultAccountScope()
     backendScope.launch(worker) {
-        if(client.usesNativeAuth()){
-            if(login.nativeScope!=nativeAuthScope()||login.nativeGeneration==null||!controlsDefault(login.binding))return@launch
-            nativeAuthAction("login-cancel",buildJsonObject{put("loginId",login.loginId)},login.binding,login.nativeGeneration).onSuccess{raw->
-                val receipt=raw.obj();val transaction=receipt.o("transaction");if(transaction!=null)projectNativeLogin(transaction,login.binding)
-                if(receipt.o("result").str("status") !in setOf("canceled","notFound"))_toasts.tryEmit("无法确认 Codex 登录已取消。")
-            }.onFailure{_toasts.tryEmit("无法取消登录：${it.message}")}
-            return@launch
-        }
-        if (loginAttempts[login.binding] != login ||
-            (login.binding == null && origin != defaultAccountScope())) return@launch
-        client.rpc("account/login/cancel", buildJsonObject { put("loginId", login.loginId) }, binding = login.binding)
-            .onSuccess { result ->
-                if (loginAttempts[login.binding] != login) return@onSuccess
-                when (result.obj().str("status")) {
-                    "canceled", "notFound" -> {
-                        loginAttempts.remove(login.binding)
-                        publishLogin()
-                    }
-                    else -> _toasts.tryEmit("无法确认 Codex 登录已取消。")
+        if (login.nativeScope != nativeAuthScope() || login.nativeGeneration == null || !controlsDefault(login.binding)) return@launch
+        nativeAuthAction("login-cancel", buildJsonObject { put("loginId", login.loginId) }, login.binding, login.nativeGeneration)
+            .onSuccess { raw ->
+                val receipt = raw.obj()
+                val transaction = receipt.o("transaction")
+                if (transaction != null) projectNativeLogin(transaction, login.binding)
+                if (receipt.o("result").str("status") !in setOf("canceled", "notFound")) {
+                    _toasts.tryEmit("无法确认 Codex 登录已取消。")
                 }
             }
-            .onFailure {
-                if (loginAttempts[login.binding] == login) _toasts.tryEmit("无法取消登录：${it.message}")
-            }
-    }
-}
-
-internal fun CodexSessionFacade.completeLogin(id: String, params: JsonObject, binding: RustCodexRuntime.Binding?) {
-    if (loginAttempts[binding]?.loginId != id) {
-        val origin = binding?.runtime?.id ?: defaultAccountScope()
-        if (origin in startingLogin && earlyLoginCompletions.size < 16) earlyLoginCompletions[binding to id] = params
-        return
-    }
-    loginAttempts.remove(binding)
-    publishLogin()
-    if (params.str("success") == "true") {
-        finishSuccessfulLogin(binding)
-    } else {
-        params.str("error")?.takeIf { it != "Login was not completed" }
-            ?.let { _toasts.tryEmit("Codex 登录失败：$it") }
+            .onFailure { _toasts.tryEmit("无法取消登录：${it.message}") }
     }
 }
 
@@ -315,7 +260,7 @@ internal fun CodexSessionFacade.logoutImpl() {
             if (origin != defaultAccountScope()) return@launch
             val binding = client.captureLocalBinding()
             if (origin != defaultAccountScope() || !controlsDefault(binding)) return@launch
-            (if(client.usesNativeAuth())nativeAuthAction("logout",buildJsonObject{},binding)else client.rpc("account/logout",binding=binding))
+            nativeAuthAction("logout", buildJsonObject {}, binding)
                 .onSuccess {
                     if (origin == defaultAccountScope() && controlsDefault(binding)) refreshAccountOn(binding, origin)
                     ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(application))
