@@ -3,7 +3,6 @@ package ai.antigem.data.remote
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.remote.core.AgyCsrfManager
 import ai.antigem.domain.model.ChatMessage
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
@@ -223,7 +222,7 @@ class AgyBridgeService(
             return
         }
         val hasCsrf = if (localOwned) LocalServerManager.currentAgyHubRpcBinding() != null
-            else AgyCsrfManager.token.isNotBlank()
+            else remoteCsrfToken().isNotBlank()
         _systemConnectionState.value = SystemConnectionState.Connected(
             hubStatus = currentHubStatus,
             error = currentHubError,
@@ -248,20 +247,30 @@ class AgyBridgeService(
             rpc?.csrf, if (phase == "error") state.error ?: "Rust Hub unavailable" else null)
     }
 
-    internal fun applyHubStatus(newStatus: AgyHubStatus) {
-        _hubStatus.value = newStatus
-        currentHubStatus = newStatus.status
-        currentHubError = newStatus.error
-        if (LocalServerManager.ownsAgyHub()) {
-            // Rust credentials are scoped to a live host and generation, never
-            // stored in the legacy global credential cache.
-            AgyCsrfManager.clearToken()
-        } else if (!newStatus.csrfToken.isNullOrBlank()) {
-            AgyCsrfManager.setCachedToken(newStatus.csrfToken)
-        } else if (RemoteServerManager.usesManagedRustAgy() || newStatus.status == "stopped" || newStatus.status == "error") {
-            AgyCsrfManager.clearToken()
+    internal fun remoteCsrfToken(): String =
+        if (LocalServerManager.ownsAgyHub()) ""
+        else remoteBinding?.csrf?.takeIf { it.isNotBlank() } ?: _hubStatus.value.csrfToken.orEmpty()
+
+    fun clearRemoteCsrfToken() {
+        remoteBinding = null
+        if (!_hubStatus.value.csrfToken.isNullOrBlank()) {
+            _hubStatus.value = _hubStatus.value.copy(csrfToken = null)
         }
         recomputeSystemConnectionState()
+    }
+
+    internal fun clearRemoteCsrfIfCurrent(expected: String) {
+        if (expected.isBlank()) return
+        var changed = false
+        if (remoteBinding?.csrf == expected) {
+            remoteBinding = null
+            changed = true
+        }
+        if (_hubStatus.value.csrfToken == expected) {
+            _hubStatus.value = _hubStatus.value.copy(csrfToken = null)
+            changed = true
+        }
+        if (changed) recomputeSystemConnectionState()
     }
 
     fun resetState() {
@@ -273,7 +282,6 @@ class AgyBridgeService(
         currentAuthState = true
         currentAuthChecking = false
         _systemConnectionState.value = SystemConnectionState.Offline
-        AgyCsrfManager.clearToken()
     }
 
     fun notifyLocalStopped() {

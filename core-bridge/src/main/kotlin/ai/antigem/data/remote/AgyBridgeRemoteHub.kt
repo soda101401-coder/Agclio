@@ -4,7 +4,6 @@ import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService.HubUpgradeRejected
 import ai.antigem.data.remote.AgyBridgeService.RemoteHubBinding
-import ai.antigem.data.remote.core.AgyCsrfManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -160,7 +159,7 @@ internal suspend fun AgyBridgeService.remoteHubAccountsImpl(action: String, body
     val value = response.getJSONObject("result")
     if (!value.optBoolean("success")) return@withContext value
     if (action !in setOf("switch", "clear")) return@withContext checkedState(value, before)
-    AgyCsrfManager.clearToken()
+    clearRemoteCsrfToken()
     val generation = response.getLong("generation")
     val expected = if (action == "switch") digest(body.optString("email")) else null
     if (generation == before.generation) {

@@ -17,8 +17,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
-import exa.language_server_pb.SlashCommandDefinition
-import exa.language_server_pb.SlashCommandType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -94,22 +92,6 @@ object SlashCommandsCache {
             RustPublicServices.sharedBridgeScope(),
             if (AuthPreferences.isRemoteEndpoint()) "default"
             else app?.let(AgentPersistentStorage::activeProfile) ?: return null)
-    }
-
-    internal fun mapDefinition(value: SlashCommandDefinition): SlashCommandItem? {
-        val info = value.info ?: return null
-        val name = info.name.trim().removePrefix("/")
-        if (name.isEmpty() || name.any { it.isWhitespace() || it == '/' || it.isISOControl() }) return null
-        val type = when (info.type) {
-            SlashCommandType.SLASH_COMMAND_TYPE_SYSTEM -> "command"
-            SlashCommandType.SLASH_COMMAND_TYPE_SKILL -> "skill"
-            else -> return null
-        }
-        return SlashCommandItem(name, "/$name", value.description.ifBlank { value.title }, type,
-            info.plugin?.name?.takeIf { it.isNotBlank() }, info.definition_path,
-            value.arguments.joinToString(" ") { arg ->
-                if (arg.required && arg.default_value.isBlank()) "<"+arg.name+">" else "["+arg.name+"]"
-            })
     }
 
     suspend fun getCommands(hubUrl: String = AuthPreferences.currentHubUrl,

@@ -1,7 +1,6 @@
 package ai.antigem.data.remote
 
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.remote.core.AgyCsrfManager
 import ai.antigem.data.remote.services.*
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.McpServerState
@@ -42,7 +41,7 @@ class AgyHubClient {
         fun resolveModelNumber(rawInput: String?): Int =
             AgyModelService.resolveModelNumber(rawInput)
 
-        fun cachedCsrfToken(): String = AgyCsrfManager.token
+        fun cachedCsrfToken(): String = AgyBridgeService.instance.remoteCsrfToken()
     }
 
     // ==================== CORE DELEGATES ====================
@@ -55,7 +54,7 @@ class AgyHubClient {
     private val mcpService = AgyMcpService.instance
     private val pluginService = AgyPluginService.instance
 
-    fun clearCsrfToken() = AgyCsrfManager.clearToken()
+    fun clearCsrfToken() = AgyBridgeService.instance.clearRemoteCsrfToken()
 
     // ==================== AUTHENTICATION & USER PROFILE ====================
 

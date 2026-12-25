@@ -4,7 +4,6 @@ import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService.Companion.TAG
 import ai.antigem.data.remote.AgyBridgeService.ExportedArchiveResult
-import ai.antigem.data.remote.core.AgyCsrfManager
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ToolCall
 import android.util.Log
@@ -61,7 +60,7 @@ internal suspend fun AgyBridgeService.downloadConversationArchiveImpl(
             } finally {
                 if (RemoteServerManager.usesManagedRustAgy() && base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
                     framed == AuthPreferences.currentFramedHeader)
-                    AgyCsrfManager.clearIfCurrent(observed.csrf)
+                    clearRemoteCsrfIfCurrent(observed.csrf)
             }
             verify()
             val title = java.util.zip.ZipInputStream(bytes.inputStream()).use { zip ->

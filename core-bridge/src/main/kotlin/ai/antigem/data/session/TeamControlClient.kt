@@ -49,30 +49,6 @@ class TeamControlClient(
         return this
     }
 
-    suspend fun health(extraHeaders: Map<String, String> = emptyMap()): Result<JsonObject> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val req = Request.Builder()
-                    .url(baseUrl() + "/api/local/team/control/health")
-                    .get()
-                    .applyHeaders(extraHeaders)
-                    .build()
-                executeJson(req)
-            }
-        }
-
-    suspend fun snapshot(extraHeaders: Map<String, String> = emptyMap()): Result<JsonObject> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val req = Request.Builder()
-                    .url(baseUrl() + "/api/local/team/control/snapshot")
-                    .get()
-                    .applyHeaders(extraHeaders)
-                    .build()
-                executeJson(req)
-            }
-        }
-
     suspend fun dispatchSend(
         key: SessionKey,
         executionId: String,

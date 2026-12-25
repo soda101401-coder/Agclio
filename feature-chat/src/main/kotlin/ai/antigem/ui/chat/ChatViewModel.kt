@@ -932,7 +932,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val focusedDshTrajectory: StateFlow<ai.antigem.protocol.dsh.DshTrajectorySnapshot> = buildFocusedDshTrajectoryFlow()
     internal val focusedSideQuestion: StateFlow<SideQuestionState?> = buildFocusedSideQuestionFlow()
     internal val agyDictationAvailable: StateFlow<Boolean> = buildAgyDictationAvailableFlow()
-    internal val focusedClaudeModelInfos: StateFlow<List<ai.antigem.data.agent.claude.ClaudeModelInfo>> = buildFocusedClaudeModelInfosFlow()
     internal val openCodeConnectedProviders: StateFlow<List<String>> get() = openCodeBackend.connectedProviders
     internal val acpBackgroundReadinessChanges: StateFlow<Long> get() = acpBackend.backgroundReadinessChanges
 
@@ -1141,15 +1140,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val openCodeStatus get() = openCodeBackend.status
     internal val openCodeChatModelsError get() = openCodeBackend.chatModelsError
     internal fun openCodeNativeRuntimeId(sessionId: String) = openCodeBackend.nativeRuntimeId(sessionId)
-    internal suspend fun openCodeNativeSessionState(sessionId: String) = openCodeBackend.nativeSessionState(sessionId)
 
     internal val codexState get() = codexBackend.state
     internal val codexStatus get() = codexBackend.status
     internal val codexAccount get() = codexBackend.account
     internal val codexModelsError get() = codexBackend.modelsError
     internal val codexFocusedNativeAccount get() = codexBackend.focusedNativeAccount
-    internal suspend fun refreshCodexFocusedNativeAccount(threadId: String) =
-        codexBackend.refreshFocusedNativeAccount(threadId)
     internal val codexGoal get() = codexBackend.goal
     internal val codexGoalBusy get() = codexBackend.goalBusy
     internal val codexGoalLoaded get() = codexBackend.goalLoaded

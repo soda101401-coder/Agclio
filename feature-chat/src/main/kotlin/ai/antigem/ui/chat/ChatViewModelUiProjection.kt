@@ -4,7 +4,6 @@ import ai.antigem.data.agent.isPaseoDraftId
 
 import ai.antigem.core.voice.AgyVoiceClient
 import ai.antigem.data.agent.AgentBackendRegistry
-import ai.antigem.data.agent.claude.ClaudeModelInfo
 import ai.antigem.data.agent.paseo.PaseoAgentProfile
 import ai.antigem.data.agent.paseo.PaseoPermission
 import ai.antigem.protocol.dsh.DshAccountAlert
@@ -460,13 +459,3 @@ internal fun ChatViewModel.buildAgyDictationAvailableFlow(): StateFlow<Boolean> 
     )
 }.distinctUntilChanged().flowOn(Dispatchers.Default)
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-
-@OptIn(ExperimentalCoroutinesApi::class)
-internal fun ChatViewModel.buildFocusedClaudeModelInfosFlow(): StateFlow<List<ClaudeModelInfo>> = combine(
-    store.currentConversation,
-    newChatAgent,
-) { conv, draftAgent ->
-    ChatAgentMode(conv, draftAgent).isClaude
-}.distinctUntilChanged().flatMapLatest { isClaude ->
-    if (isClaude) claudeBackend.modelInfos else flowOf(emptyList())
-}.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
