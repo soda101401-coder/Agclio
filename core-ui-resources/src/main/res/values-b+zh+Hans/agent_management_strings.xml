@@ -20,4 +20,9 @@
     <string name="agent_management_quota_resets">%1$s 后重置</string>
     <string name="agent_management_quota_remaining">剩余 %1$d%%</string>
     <string name="agent_management_quota_used">已用 %1$d%%</string>
+    <string name="agent_management_tap_enable">点击启用</string>
+    <string name="agent_management_sign_in_again">重新登录</string>
+    <string name="agent_management_other_runtime_options">其他环境与高级选项</string>
+    <string name="agent_management_hide_runtime_options">收起高级选项</string>
+    <string name="agent_management_continue_agents">继续选择 Agent</string>
 </resources>

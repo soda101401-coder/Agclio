@@ -17,6 +17,8 @@ import ai.antigem.ui.designsystem.DsTopStatusPopup
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.settings.SettingsPageBody
 import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.AgentSetupDestination
+import ai.antigem.ui.settings.agentSetupDestination
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -78,6 +80,7 @@ fun AgentsSettingsPage(
     isApplying: Boolean,
     onApply: (Set<AgentKind>) -> Unit,
     onNavigate: (SettingsSection) -> Unit = {},
+    onOpenAccount: (AgentKind) -> Unit = {},
     paseo: ai.antigem.data.agent.paseo.PaseoV2Controller? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -98,9 +101,16 @@ fun AgentsSettingsPage(
         val host = ai.antigem.data.preferences.AuthPreferences.hostOf(config.endpoint)
         config.mode.name == "MANUAL" && host.isNotBlank() && !ai.antigem.data.preferences.AuthPreferences.isLoopbackHost(host)
     } == true
-    val nativeLabel = stringResource(R.string.agclio_acp_overview_native)
-    val authStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
-    val preflight by ai.antigem.data.session.RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
+    val authCatalog by ai.antigem.data.session.RustBridgeControlStore.scopedAuthCatalog.collectAsStateWithLifecycle()
+    val authStatuses = ai.antigem.data.session.RustBridgeControlStore.currentAuthRows(authCatalog)
+    val activeProfile = if (requiresRestart) ai.antigem.data.local.AgentPersistentStorage.DEFAULT_PROFILE
+        else ai.antigem.data.local.AgentPersistentStorage.activeProfile(context)
+    fun changeEnabled(kind: AgentKind, next: Boolean) {
+        val actual = kind in visibleEnabled
+        if (isApplying || next == actual || (!next && !canTurnOff)) return
+        val nextSet = if (next) visibleEnabled + kind else visibleEnabled - kind
+        if (requiresRestart && hasChosenAgents) pendingTarget = nextSet else onApply(nextSet)
+    }
     val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
     LaunchedEffect(runtimeReady, rustHostStatus, bridgeScope) {
         if (runtimeReady && (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() ||
@@ -109,8 +119,8 @@ fun AgentsSettingsPage(
         }
     }
     val signedInLabel = stringResource(R.string.claude_settings_screen_signed_in)
-    val signingInLabel = stringResource(R.string.agclio_acp_dialog_checking)
-    val signedOutLabel = stringResource(R.string.settings_signed_out)
+    val signingInLabel = stringResource(R.string.claude_settings_screen_signing_in)
+    val signedOutLabel = stringResource(R.string.main_ui_sign_in_required)
 
     val builtInRows = listOf(
         Triple(AgentKind.AGY, SettingsSection.ANTIGRAVITY, "Antigravity"),
@@ -138,19 +148,18 @@ fun AgentsSettingsPage(
             if (index < builtInRows.size) {
                 val (kind, section, title) = builtInRows[index]
                 val actual = kind in visibleEnabled
-                val modeSubtitle = if (actual && AcpPreferences.builtIn(kind) != null) {
-                    if (acpPreferences.selection(kind) == "acp") "ACP" else nativeLabel
-                } else null
+                val modeSubtitle = "ACP".takeIf { actual && AcpPreferences.builtIn(kind) != null && acpPreferences.selection(kind) == "acp" }
                 val provider = ai.antigem.data.session.RustBridgeControlStore.providerIdFor(kind)
-                val auth = authStatuses[provider]
-                val phase = auth?.phase?.takeUnless { it == ai.antigem.data.session.AuthPhase.UNKNOWN }
-                    ?: preflight?.providers?.firstOrNull { it.provider.equals(provider.wire, ignoreCase = true) }?.authPhase
-                val account = if (!actual) null else when (phase) {
+                val ownsNativeAccount = acpPreferences.selection(kind) != "acp" && !(kind == AgentKind.DSH && dshRemote)
+                val auth = authStatuses[provider]?.takeIf { ownsNativeAccount && it.runtimeId == null && it.profile == activeProfile }
+                val phase = auth?.phase
+                val destination = agentSetupDestination(actual, ownsNativeAccount, phase)
+                val account = if (!actual) stringResource(R.string.agent_management_tap_enable) else when (phase) {
                     ai.antigem.data.session.AuthPhase.SIGNED_IN -> auth?.email?.takeIf { it.isNotBlank() } ?: signedInLabel
                     ai.antigem.data.session.AuthPhase.SIGNING_IN -> signingInLabel
                     ai.antigem.data.session.AuthPhase.SIGNED_OUT -> signedOutLabel
-                    ai.antigem.data.session.AuthPhase.ERROR, ai.antigem.data.session.AuthPhase.EXPIRED ->
-                        stringResource(R.string.agy_cloud_ui_not_ready)
+                    ai.antigem.data.session.AuthPhase.EXPIRED -> stringResource(R.string.agent_management_sign_in_again)
+                    ai.antigem.data.session.AuthPhase.ERROR -> stringResource(R.string.agy_cloud_ui_not_ready)
                     else -> null
                 }
                 DsSettingsRow(
@@ -166,16 +175,18 @@ fun AgentsSettingsPage(
                     trailing = {
                         DsSwitch(
                             checked = actual,
-                            onCheckedChange = { next ->
-                                if (next != actual && (next || canTurnOff)) {
-                                    val nextSet = if (next) visibleEnabled + kind else visibleEnabled - kind
-                                    if (requiresRestart && hasChosenAgents) pendingTarget = nextSet else onApply(nextSet)
-                                }
-                            },
+                            onCheckedChange = { next -> changeEnabled(kind, next) },
                             enabled = !isApplying && (!actual || canTurnOff)
                         )
                     },
-                    onClick = if (actual) ({ onNavigate(section) }) else null
+                    enabled = !isApplying,
+                    onClick = {
+                        when (destination) {
+                            AgentSetupDestination.ENABLE -> changeEnabled(kind, true)
+                            AgentSetupDestination.ACCOUNT -> onOpenAccount(kind)
+                            AgentSetupDestination.DETAILS -> onNavigate(section)
+                        }
+                    }
                 )
             } else {
                 DsSettingsRow(

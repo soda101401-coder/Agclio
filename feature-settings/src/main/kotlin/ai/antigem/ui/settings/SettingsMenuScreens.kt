@@ -119,7 +119,8 @@ internal fun ServersSettingsRoute(
     cardBorder: BorderStroke?,
     onOpenLocalTerminal: () -> Unit = {},
     backRequest: Int = 0,
-    onNavigateBack: () -> Unit = {}
+    onNavigateBack: () -> Unit = {},
+    onContinueToAgents: (() -> Unit)? = null,
 ) {
     val agyHubUrl by authPrefs.agyHubUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentHubUrl)
     val agyBridgeHttpUrl by authPrefs.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentBridgeHttpUrl)
@@ -142,7 +143,8 @@ internal fun ServersSettingsRoute(
         },
         onOpenLocalTerminal = onOpenLocalTerminal,
         backRequest = backRequest,
-        onNavigateBack = onNavigateBack
+        onNavigateBack = onNavigateBack,
+        onContinueToAgents = onContinueToAgents,
     )
 }
 
@@ -314,7 +316,8 @@ private fun MainSettingsMenu(
             .map<RuntimeEnvironment, Pair<RuntimeEnvironment?, Boolean>> { it to it.isInstalled }
             .flowOn(Dispatchers.IO)
     }.collectAsStateWithLifecycle(initialValue = null to false).value
-    val runtimeLabel = if (runtime != null) currentSettingsRuntimeLabel(runtime) else ""
+    val runtimeLabel = if (runtime != null && ((isLocalToolsInstalled && runtime.supportsStdio) || AuthPreferences.isRemoteEndpoint())) currentSettingsRuntimeLabel(runtime)
+        else if (runtime != null) stringResource(R.string.agclio_chat_connection_runtime_install) else ""
     val storageScope = ai.antigem.ui.components.observedPersistenceStorageScope()
     val historyChanges by ai.antigem.data.memory.AgentMemory.changes.collectAsStateWithLifecycle()
     var hasLegacyHistory by remember(storageScope) { mutableStateOf(false) }
@@ -367,8 +370,8 @@ private fun MainSettingsMenu(
             { Spacer(Modifier.height((headerHeight - groupSpacing).coerceAtLeast(0.dp))) }
         } else null,
         groupLabels = listOf(
-            stringResource(R.string.settings_group_personal),
             stringResource(R.string.settings_group_agents),
+            stringResource(R.string.settings_group_personal),
             stringResource(R.string.settings_group_shared_defaults),
             stringResource(R.string.settings_group_web_dev),
             stringResource(R.string.settings_group_environment),
@@ -376,7 +379,9 @@ private fun MainSettingsMenu(
             stringResource(R.string.settings_group_system)
         ),
         groups = listOf(
-            // 1. Experience: Appearance, Chat & Notifications, Content Rendering (promoted to L1)
+            // Setup and agents are the first destination. Advanced runtime controls stay inside Runtime.
+            listOf(row(SettingsSection.SERVERS, DsIconKind.Runtime.vector, c.info, SettingsGlyphTone.CONNECTION, value = runtimeLabel)) + activeAgentRows,
+            // Experience: Appearance, Chat & Notifications, Content Rendering
             listOf(
                 row(SettingsSection.APPEARANCE, DsIconKind.Appearance.vector, c.accentIndigo, SettingsGlyphTone.SETTINGS, value = themeModeLabel),
                 row(SettingsSection.CHAT, DsIconKind.Chat.vector, c.accentAlt, SettingsGlyphTone.SETTINGS),
@@ -390,8 +395,6 @@ private fun MainSettingsMenu(
                     valueColor = if (renderEnabledCount > 0) QuotaGreen else null
                 )
             ),
-            // 2. Agent management and team settings
-            activeAgentRows,
             // 3. Shared capabilities (strictly cross-agent public capabilities)
             listOf(
                 row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt, SettingsGlyphTone.SETTINGS),
@@ -417,7 +420,6 @@ private fun MainSettingsMenu(
             ),
             // 4. Runtime & Linux: Runtime/Executor/Distro download, Background Strategy, Terminal, Dev Toolchains, GitHub
             listOfNotNull(
-                row(SettingsSection.SERVERS, DsIconKind.Runtime.vector, c.info, SettingsGlyphTone.CONNECTION, value = runtimeLabel),
                 row(
                     SettingsSection.TERMINAL,
                     DsIconKind.Terminal.vector,

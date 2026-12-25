@@ -109,4 +109,25 @@ class SettingsNavigationTest {
             }
         }
     }
+
+    @Test
+    fun agentRowsOnlyAskForLoginWithAuthoritativeNativeAuthState() {
+        assertEquals(AgentSetupDestination.ENABLE, agentSetupDestination(false, true, ai.antigem.data.session.AuthPhase.SIGNED_OUT))
+        assertEquals(AgentSetupDestination.ACCOUNT, agentSetupDestination(true, true, ai.antigem.data.session.AuthPhase.SIGNED_OUT))
+        assertEquals(AgentSetupDestination.ACCOUNT, agentSetupDestination(true, true, ai.antigem.data.session.AuthPhase.EXPIRED))
+        assertEquals(AgentSetupDestination.ACCOUNT, agentSetupDestination(true, true, ai.antigem.data.session.AuthPhase.SIGNING_IN))
+        assertEquals(AgentSetupDestination.DETAILS, agentSetupDestination(true, true, ai.antigem.data.session.AuthPhase.UNKNOWN))
+        assertEquals(AgentSetupDestination.DETAILS, agentSetupDestination(true, true, ai.antigem.data.session.AuthPhase.SIGNED_IN))
+        assertEquals(AgentSetupDestination.DETAILS, agentSetupDestination(true, false, ai.antigem.data.session.AuthPhase.SIGNED_OUT))
+        assertEquals(AgentSetupDestination.DETAILS, agentSetupDestination(true, true, null))
+    }
+
+    @Test
+    fun providerSignInShortcutLeadsToActualAccountPages() {
+        assertEquals(SettingsSection.AGY_CLI, providerLoginRouteFor(ai.antigem.domain.model.AgentKind.AGY))
+        assertEquals(SettingsSection.CLAUDE_PAGE, providerLoginRouteFor(ai.antigem.domain.model.AgentKind.CLAUDE))
+        assertEquals(SettingsSection.CODEX_PAGE, providerLoginRouteFor(ai.antigem.domain.model.AgentKind.CODEX))
+        assertEquals(SettingsSection.OPENCODE_PAGE, providerLoginRouteFor(ai.antigem.domain.model.AgentKind.OPENCODE))
+        assertEquals(SettingsSection.DSH_PAGE, providerLoginRouteFor(ai.antigem.domain.model.AgentKind.DSH))
+    }
 }

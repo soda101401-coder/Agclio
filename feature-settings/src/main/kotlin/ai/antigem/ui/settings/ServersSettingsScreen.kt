@@ -72,7 +72,8 @@ internal fun ServersSubScreen(
     onSaveServerUrls: suspend (String, String) -> Unit,
     onOpenLocalTerminal: () -> Unit = {},
     backRequest: Int = 0,
-    onNavigateBack: () -> Unit = {}
+    onNavigateBack: () -> Unit = {},
+    onContinueToAgents: (() -> Unit)? = null,
 ) {
     val resources = LocalResources.current
     val coroutineScope = rememberCoroutineScope()
@@ -382,11 +383,17 @@ internal fun ServersSubScreen(
         else rustHostStatus is LocalServerStatus.Running && LocalServerManager.rustHostConnection().generation != null
     val liveHub = remote && hubAddressApplied && isServerOnline
     val activeLocalDistro = phoneLinux ?: RuntimeEnvironments.independentDistro(savedEnvironment)
+    val setupRuntime = RuntimeEnvironments.current(context)
+    val firstLocalInstall = !remote && installedDistros.isEmpty() && !(setupRuntime.isInstalled && setupRuntime.supportsStdio)
+    var showSetupOptions by remember { mutableStateOf(false) }
+    val fullRuntimeOptions = !firstLocalInstall || showSetupOptions
     DsSettingsSubPage {
-        ServersRuntimeStatusCard(
-            activeLocalDistro, installedDistros, remote, tunnel, rustHostStatus,
-            liveBridge, liveHub, runtimePage, executorRefreshTick, authPrefs, cardBg,
-        )
+        if (fullRuntimeOptions) {
+            ServersRuntimeStatusCard(
+                activeLocalDistro, installedDistros, remote, tunnel, rustHostStatus,
+                liveBridge, liveHub, runtimePage, executorRefreshTick, authPrefs, cardBg,
+            )
+        }
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(stringResource(R.string.linux_guide_mode_title))
             Column(Modifier.selectableGroup()) {
@@ -417,10 +424,30 @@ internal fun ServersSubScreen(
         if (!remote) {
             IndependentLinuxSettings(cardBg = cardBg, onOpenTerminal = onOpenLocalTerminal,
                 selectedDistro = activeLocalDistro, selectionEnabled = !applying,
-                onSelect = { distro -> selectPhone(); phoneLinux = distro })
+                onSelect = { distro -> selectPhone(); phoneLinux = distro },
+                compactFirstInstall = !fullRuntimeOptions,
+            )
+        }
+        if (firstLocalInstall) {
+            DsSettingsGroup(1, containerColor = cardBg) {
+                DsSettingsRow(
+                    title = stringResource(if (showSetupOptions) R.string.agent_management_hide_runtime_options else R.string.agent_management_other_runtime_options),
+                    showChevron = true,
+                    onClick = { showSetupOptions = !showSetupOptions },
+                )
+            }
+        }
+        if (onContinueToAgents != null && !remote && !hasUnsavedChanges && !applying &&
+            activeLocalDistro != null && activeLocalDistro in installedDistros && runtime == activeRuntime &&
+            setupRuntime.isInstalled && setupRuntime.supportsStdio) {
+            DsButton(
+                text = stringResource(R.string.agent_management_continue_agents),
+                onClick = onContinueToAgents,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         val devDebug = AppBuildConfig.isDebug
-        val hasAllFilesRow = !remote
+        val hasAllFilesRow = !remote && fullRuntimeOptions
         val allFilesGranted = if (hasAllFilesRow) rememberStoragePermission().value else false
         val servicePages = buildList {
             if (!remote) {
@@ -436,7 +463,7 @@ internal fun ServersSubScreen(
                 add(RuntimePage.PATHS)
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+        if (fullRuntimeOptions) Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(stringResource(if (remote) R.string.runtime_remote_services else R.string.runtime_local_services))
             DsSettingsGroup(servicePages.size + if (hasAllFilesRow) 1 else 0, containerColor = cardBg) { index ->
             if (index == servicePages.size && hasAllFilesRow) {
@@ -475,7 +502,7 @@ internal fun ServersSubScreen(
         }
         }
         val profileCount = remember(profileTick) { authPrefs.listProfiles(true).size + authPrefs.listProfiles(false).size }
-        if (remote || profileCount > 0) {
+        if (remote || (fullRuntimeOptions && profileCount > 0)) {
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 DsSectionHeader(stringResource(R.string.agclio_ui_runtime_profiles))
                 DsSettingsGroup(2, containerColor = cardBg) { index ->

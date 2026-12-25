@@ -82,6 +82,7 @@ internal fun IndependentLinuxSettings(
     selectedDistro: LinuxTerminalRuntime?,
     selectionEnabled: Boolean,
     onSelect: (LinuxTerminalRuntime) -> Unit,
+    compactFirstInstall: Boolean = false,
 ) {
     val context = LocalContext.current
     val states by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
@@ -91,7 +92,10 @@ internal fun IndependentLinuxSettings(
     val installed = remember(context, states, detail) {
         LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installedImage(context, it) != null }
     }
-    val available = runtimeCatalogChoices(currentDistro ?: LinuxTerminalRuntime.DEBIAN).filterNot { it in installed }
+    val allAvailable = runtimeCatalogChoices(currentDistro ?: LinuxTerminalRuntime.DEBIAN).filterNot { it in installed }
+    val available = if (compactFirstInstall && installed.isEmpty()) {
+        listOfNotNull(allAvailable.firstOrNull { it == selectedDistro } ?: allAvailable.firstOrNull())
+    } else allAvailable
     val canInstall = LinuxEnvironmentManager.canInstall()
     val installedLabel = stringResource(R.string.linux_catalog_installed)
     val currentLabel = stringResource(R.string.linux_catalog_current)
@@ -145,18 +149,23 @@ internal fun IndependentLinuxSettings(
                                 detail = distro
                             }) }
                     } else null,
-                    onClick = { detail = distro }
+                    onClick = {
+                        if (compactFirstInstall && canInstall && !busy) LinuxEnvironmentManager.start(context, distro)
+                        detail = distro
+                    }
                 )
             }
         }
     }
-    FixedTermuxTerminalSettings(cardBg, onOpenTerminal)
-    DsSettingsGroup(1, containerColor = cardBg) {
-        DsSettingsRow(
-            title = stringResource(R.string.root_ubuntu_onboarding_title),
-            subtitle = stringResource(R.string.root_ubuntu_onboarding_rooted_only),
-            onClick = { RootUbuntuActivity.open(context) },
-        )
+    if (!compactFirstInstall) {
+        FixedTermuxTerminalSettings(cardBg, onOpenTerminal)
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(
+                title = stringResource(R.string.root_ubuntu_onboarding_title),
+                subtitle = stringResource(R.string.root_ubuntu_onboarding_rooted_only),
+                onClick = { RootUbuntuActivity.open(context) },
+            )
+        }
     }
     detail?.let { distro ->
         val navigator = LocalAppNavigator.current

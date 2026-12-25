@@ -20,4 +20,9 @@
     <string name="agent_management_quota_resets">Resets in %1$s</string>
     <string name="agent_management_quota_remaining">%1$d%% left</string>
     <string name="agent_management_quota_used">%1$d%% used</string>
+    <string name="agent_management_tap_enable">Tap to enable</string>
+    <string name="agent_management_sign_in_again">Sign in again</string>
+    <string name="agent_management_other_runtime_options">Other environments &amp; advanced options</string>
+    <string name="agent_management_hide_runtime_options">Hide advanced options</string>
+    <string name="agent_management_continue_agents">Continue to agents</string>
 </resources>

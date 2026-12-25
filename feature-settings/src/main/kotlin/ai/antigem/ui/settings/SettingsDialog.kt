@@ -474,6 +474,7 @@ fun SettingsDialog(
                             cardBg = cardBg,
                             cardBorder = cardBorder,
                             onOpenLocalTerminal = onOpenLocalTerminal,
+                            onContinueToAgents = if (!hasChosenAgents) ({ shortcutSources = emptyList(); currentSection = SettingsSection.AGENTS }) else null,
                             backRequest = runtimeBackRequest,
                             onNavigateBack = {
                                 if (currentSection == SettingsSection.SERVERS) {
@@ -560,6 +561,19 @@ fun SettingsDialog(
                             isApplying = isApplyingAgents,
                             onApply = onApplyAgents,
                             onNavigate = { openShortcut(section, it) },
+                            onOpenAccount = { kind ->
+                                when (kind) {
+                                    ai.antigem.domain.model.AgentKind.CLAUDE -> claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT
+                                    ai.antigem.domain.model.AgentKind.CODEX -> {
+                                        codexPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
+                                        codexPluginEntry = null
+                                    }
+                                    ai.antigem.domain.model.AgentKind.OPENCODE -> openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS
+                                    ai.antigem.domain.model.AgentKind.DSH -> dshPage = ai.antigem.ui.dsh.DshSettingsPage.ACCOUNT
+                                    else -> Unit
+                                }
+                                openShortcut(section, providerLoginRouteFor(kind))
+                            },
                             paseo = paseo
                         )
 

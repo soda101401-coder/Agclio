@@ -1,5 +1,15 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.data.session.AuthPhase
+
+internal enum class AgentSetupDestination { ENABLE, ACCOUNT, DETAILS }
+
+internal fun agentSetupDestination(enabled: Boolean, ownsNativeAccount: Boolean, phase: AuthPhase?): AgentSetupDestination = when {
+    !enabled -> AgentSetupDestination.ENABLE
+    ownsNativeAccount && (phase == AuthPhase.SIGNED_OUT || phase == AuthPhase.EXPIRED || phase == AuthPhase.SIGNING_IN) -> AgentSetupDestination.ACCOUNT
+    else -> AgentSetupDestination.DETAILS
+}
+
 /** Shortcuts can be nested (automation → extensions → native plugin).
  * Only actual shortcut sources are saved; ordinary pages retain their declared parent.
  */
@@ -29,9 +39,9 @@ internal fun settingsNavigationPath(
 
 fun providerLoginRouteFor(agent: ai.antigem.domain.model.AgentKind): SettingsSection = when (agent) {
     ai.antigem.domain.model.AgentKind.AGY -> SettingsSection.AGY_CLI
-    ai.antigem.domain.model.AgentKind.CLAUDE -> SettingsSection.CLAUDE
-    ai.antigem.domain.model.AgentKind.CODEX -> SettingsSection.CODEX
-    ai.antigem.domain.model.AgentKind.OPENCODE -> SettingsSection.OPENCODE
-    ai.antigem.domain.model.AgentKind.DSH -> SettingsSection.DSH
+    ai.antigem.domain.model.AgentKind.CLAUDE -> SettingsSection.CLAUDE_PAGE
+    ai.antigem.domain.model.AgentKind.CODEX -> SettingsSection.CODEX_PAGE
+    ai.antigem.domain.model.AgentKind.OPENCODE -> SettingsSection.OPENCODE_PAGE
+    ai.antigem.domain.model.AgentKind.DSH -> SettingsSection.DSH_PAGE
     else -> SettingsSection.AGENTS
 }
