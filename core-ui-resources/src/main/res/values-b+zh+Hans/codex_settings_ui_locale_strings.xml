@@ -5,10 +5,6 @@
     <string name="agclio_codex_settings_terminal_sandbox">本地终端沙箱</string>
     <string name="agclio_codex_settings_sandbox_applies">对新建或重连的对话生效。</string>
     <string name="agclio_codex_settings_sandbox_compatibility">为避免 PRoot 或容器中的 bubblewrap 报错，终端沙箱默认关闭。</string>
-    <string name="agclio_codex_settings_check_updates">检查更新</string>
-    <string name="agclio_codex_settings_current_version">当前：%1$s</string>
-    <string name="agclio_codex_settings_restart_failed">重启失败：%1$s</string>
-    <string name="agclio_codex_settings_restarted">Codex 已重启</string>
     <string name="agclio_codex_settings_quota_window">%1$s额度</string>
     <string name="agclio_codex_settings_just_reset">刚刚重置</string>
     <string name="agclio_codex_settings_reset_in">还有 %1$s重置</string>
@@ -25,8 +21,6 @@
     <string name="agclio_codex_settings_enabled">开启</string>
     <string name="agclio_codex_settings_disabled">关闭</string>
     <string name="agclio_codex_settings_cli_default">CLI 默认</string>
-    <string name="agclio_codex_settings_reading">正在读取…</string>
-    <string name="agclio_codex_settings_no_config">未获取到配置</string>
     <string name="agclio_codex_settings_memory_loading">正在读取记忆设置…</string>
     <string name="agclio_codex_settings_memory_use">使用已有记忆</string>
     <string name="agclio_codex_settings_memory_generate">从新对话生成记忆</string>

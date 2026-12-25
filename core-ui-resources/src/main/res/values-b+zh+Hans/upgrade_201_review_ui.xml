@@ -30,7 +30,4 @@
     <string name="review_ui_stem_chem_title">化学方程式</string>
     <string name="review_ui_stem_mermaid_title">流程图与架构图</string>
     <string name="render_section_general">常用图表与界面</string>
-    <string name="chat_history_drawer_collapse_all">全部折叠</string>
-    <string name="chat_history_drawer_collapse_group">收起工作区</string>
-    <string name="chat_history_drawer_expand_group">展开工作区</string>
 </resources>

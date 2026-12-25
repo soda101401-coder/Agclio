@@ -1,4 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="onboarding_step_step_of">"第 %1$s 步，共 %2$s 步"</string>
-</resources>

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="agent_secondary_account">Account</string>
     <string name="agent_secondary_signed_in">Signed in</string>
     <string name="agent_secondary_signed_out">Not signed in</string>
     <string name="agent_secondary_running">Running</string>

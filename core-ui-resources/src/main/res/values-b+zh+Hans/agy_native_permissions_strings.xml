@@ -10,7 +10,6 @@
     <string name="agclio_agy_permissions_rule_example">例如 %1$s</string>
     <string name="agclio_agy_permissions_rule_target_hint">输入匹配目标</string>
     <string name="agclio_agy_permissions_bypassed">当前已开启「ACP 跳过工具审批」，下方 CLI 原生权限策略仅在关闭跳过审批后生效。</string>
-    <string name="agclio_agy_permissions_execution_group">执行与审阅</string>
     <string name="agclio_agy_permissions_execution_mode">执行模式</string>
     <string name="agclio_agy_permissions_nonstandard">当前为非标准原生值，请在下方高级配置中核对。</string>
     <string name="agclio_agy_permissions_default">默认</string>

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_app_runtime_strategy">APP 运行策略</string>
-    <string name="settings_app_runtime_strategy_subtitle">管理本地智能体启动和空闲驻留</string>
     <string name="settings_app_runtime_strategy_memory">省内存</string>
     <string name="settings_app_runtime_strategy_balanced">均衡（默认）</string>
     <string name="settings_app_runtime_strategy_fast">极速</string>

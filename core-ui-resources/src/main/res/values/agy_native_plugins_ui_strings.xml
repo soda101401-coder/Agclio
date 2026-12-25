@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="agclio_agy_plugins_marketplace">Marketplace</string>
     <string name="agclio_agy_plugins_installed_count">Installed (%1$d)</string>
     <string name="agclio_agy_plugins_installed">Installed</string>
     <string name="agclio_agy_plugins_google">Google</string>
@@ -24,7 +23,6 @@
     <string name="agclio_agy_plugins_install_feedback">Install native feedback plugin</string>
     <string name="agclio_agy_plugins_feedback_scope">Observes only AGY chats started by this app.</string>
     <string name="agclio_agy_plugins_not_installed">No installed plugins</string>
-    <string name="agclio_agy_plugins_enabled">Enabled</string>
     <string name="agclio_agy_plugins_unknown">Status unknown</string>
     <string name="agclio_agy_plugins_uninstall">Uninstall</string>
     <string name="agclio_agy_plugins_guide">AGY CLI confirms what loads. Manage standalone skills, rules and hooks in Extensions.</string>

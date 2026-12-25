@@ -10,13 +10,9 @@
     <string name="agclio_dsh_plugins_auth_link_unavailable">当前没有可打开的授权链接</string>
     <string name="agclio_dsh_plugins_market">插件市场</string>
     <string name="agclio_dsh_plugins_close">关闭</string>
-    <string name="agclio_dsh_plugins_installing_can_cancel">正在安装插件，进入应用阶段前可取消。</string>
-    <string name="agclio_dsh_plugins_cancel_install">取消安装</string>
-    <string name="agclio_dsh_plugins_cancelled_install">已取消插件安装</string>
     <string name="agclio_dsh_plugins_write_unconfirmed">DSH 未能确认插件操作结果。请先刷新插件列表，再决定是否重试。</string>
     <string name="agclio_dsh_plugins_cancel_too_late">安装已进入应用阶段，无法取消。</string>
     <string name="agclio_dsh_plugins_cancel_not_running">DSH 未找到可取消的安装。</string>
-    <string name="agclio_dsh_plugins_cancel_install_failed">取消安装失败</string>
     <string name="agclio_dsh_plugins_install_action">安装插件</string>
     <string name="agclio_dsh_plugins_more">更多操作</string>
     <string name="agclio_dsh_plugins_checking">检查中…</string>

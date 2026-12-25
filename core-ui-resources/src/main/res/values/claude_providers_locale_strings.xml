@@ -27,7 +27,6 @@
     <string name="agclio_claude_provider_hide">Hide</string>
     <string name="agclio_claude_provider_bearer">Bearer token</string>
     <string name="agclio_claude_provider_x_api_key">x-api-key header</string>
-    <string name="agclio_claude_provider_model_below">the model ID below</string>
     <string name="agclio_claude_provider_fetching">Fetching…</string>
     <string name="agclio_claude_provider_supports_reasoning">Reasoning supported</string>
     <string name="agclio_claude_provider_example_id">kimi-k2-0905-preview</string>

@@ -6,9 +6,6 @@
     <string name="agclio_acp_catalog_package">npx / uvx</string>
     <string name="agclio_acp_catalog_local_cli">本地 CLI</string>
     <string name="agclio_acp_catalog_arm64_unavailable">无 ARM64 安装包</string>
-    <string name="agclio_acp_catalog_detected_count">本机已检测到（%1$d）</string>
-    <string name="agclio_acp_catalog_add">添加</string>
-    <string name="agclio_acp_catalog_added">已添加 %1$s</string>
     <string name="agclio_acp_catalog_catalog_count">ACP 官方目录（%1$d）</string>
     <string name="agclio_acp_catalog_loading">正在加载目录…</string>
     <string name="agclio_acp_catalog_registry_failed">目录加载失败。检查网络后刷新。</string>

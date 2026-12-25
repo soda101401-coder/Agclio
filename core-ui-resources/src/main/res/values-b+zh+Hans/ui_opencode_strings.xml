@@ -45,10 +45,6 @@
     <string name="open_code_providers_page_or_type_it">"或者输入"</string>
     <string name="open_code_providers_page_yes">"是"</string>
     <string name="open_code_settings_screen_install_opencode">"安装 OpenCode"</string>
-    <string name="open_code_settings_screen_restart_opencode">"重启 OpenCode"</string>
-    <string name="open_code_settings_screen_start_opencode">"开始 OpenCode"</string>
-    <string name="open_code_settings_screen_running_replies_stop_when_opencode_restarts">"当 OpenCode 重新启动时，运行回复会停止。"</string>
-    <string name="open_code_settings_screen_agent_for_new_chats">"智能体用于新聊天"</string>
     <string name="open_code_settings_screen_manual">"手册"</string>
     <string name="open_code_settings_screen_add_manually">"手动添加"</string>
     <string name="open_code_settings_screen_select_none">"不选择"</string>
@@ -85,8 +81,6 @@
     <string name="open_code_pty_name_blank">名称不能为空</string>
     <string name="open_code_pty_name_too_long">名称不能超过 128 个字符</string>
     <string name="open_code_pty_name_control_characters">名称不能包含控制字符</string>
-    <string name="open_code_prompt_delivery_unknown">送达未确认，请先核对对话再发送。</string>
-    <string name="open_code_prompt_retry_location_changed">OpenCode 连接已变化，这条消息没有重试。</string>
     <string name="open_code_registered_skills_directory_missing">OpenCode 未返回技能目录。</string>
     <string name="open_code_registered_skills_read_failed">无法读取原生技能。</string>
     <string name="open_code_registered_skills_footer">此处显示 OpenCode 已注册的技能。能否加载取决于当前智能体的权限和策略；下方只管理已导入的技能文件。</string>

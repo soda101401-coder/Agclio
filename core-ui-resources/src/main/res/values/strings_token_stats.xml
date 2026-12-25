@@ -19,17 +19,9 @@
     <string name="token_stats_cache_hit_none">No cache hits yet</string>
     <string name="token_stats_billed_input_title">Billed input</string>
     <string name="token_stats_billed_input_hint">Fresh input + cache write</string>
-    <string name="token_stats_cost_and_requests">Est. ≈ %1$s · %2$d reqs</string>
     <string name="token_stats_requests_only">%1$d requests</string>
     <string name="token_stats_group_model">Model</string>
     <string name="token_stats_group_engine">Engine</string>
-    <string name="token_stats_group_by_model">By model</string>
-    <string name="token_stats_group_by_engine">By engine</string>
-    <string name="token_stats_detail_input">Input</string>
-    <string name="token_stats_detail_output">Output</string>
-    <string name="token_stats_detail_reasoning">Reasoning</string>
-    <string name="token_stats_detail_cache">Cache hit</string>
-    <string name="token_stats_detail_requests">Requests</string>
     <string name="token_stats_detail_cost">Est. cost</string>
     <string name="token_stats_empty_title">No token usage in this period</string>
     <string name="token_stats_empty_subtitle">When local recording is on, only usage reported by the active chat is counted.</string>
@@ -40,8 +32,6 @@
     <string name="token_stats_summary_empty">No records</string>
     <string name="token_stats_record_title">Record token usage on this device</string>
     <string name="token_stats_record_summary">Off by default. Nothing is uploaded, and no message content is read. Records identified active sessions without importing old history. Disable to stop recording, or clear stored totals separately.</string>
-    <string name="token_stats_currency_title">Display currency</string>
-    <string name="token_stats_currency_subtitle">Daily FX sync · 1 USD ≈ ¥%1$.2f</string>
     <string name="token_stats_cost_section_title">Estimated cost</string>
     <string name="token_stats_cost_fx_rate">1 USD ≈ ¥%1$.2f</string>
     <string name="token_stats_cost_billed_reqs">%1$d reqs · %2$s</string>
@@ -64,5 +54,4 @@
     <string name="token_stats_sheet_model_title">Model details</string>
     <string name="token_stats_sheet_engine_title">Engine details</string>
     <string name="token_stats_sheet_share_pct">%1$d%% share</string>
-    <string name="token_stats_sheet_close">Close</string>
 </resources>

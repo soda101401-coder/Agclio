@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="claude_chat_controls_thinking">"Thinking"</string>
-    <string name="claude_chat_controls_this_chat_is_running">"This chat is running %1$s"</string>
     <string name="claude_chat_controls_sign_in_to_claude_code_settings_claude">"Sign in to Claude Code (Settings → Claude Code → Account) to use Claude's models."</string>
     <string name="claude_chat_controls_loading_claude_s_models">"Loading Claude's models…"</string>
     <string name="claude_chat_controls_claude_code_has_not_listed_its_models">"Claude Code has not listed its models yet."</string>
@@ -13,13 +12,7 @@
     <string name="claude_chat_controls_cost_is_what_this_chat_would_cost">"Cost is what this chat would cost at API prices; on a subscription it counts toward the limits above."</string>
     <string name="claude_chat_controls_read_only_subagent">"Subagent · Read-only. Continue in the parent chat."</string>
     <string name="claude_chat_controls_read_only_subagent_named">"%1$s subagent · Read-only. Continue in the parent chat."</string>
-    <string name="claude_chat_controls_1_agent">"1 agent"</string>
-    <string name="claude_chat_controls_agents">"%1$s agents"</string>
-    <string name="claude_chat_controls_subagents">"Subagents"</string>
-    <string name="claude_chat_controls_running">"%1$s running"</string>
-    <string name="claude_chat_controls_all_done">"All done"</string>
     <string name="claude_chat_controls_running_2">"running"</string>
-    <string name="claude_chat_controls_done">"done"</string>
     <string name="claude_login_dialog_sign_in_to_claude_code">"Sign in to Claude Code"</string>
     <string name="claude_login_dialog_choose_how_you_pay_for_claude_you">"Choose how you pay for Claude. You'll finish signing in on claude.com."</string>
     <string name="claude_login_dialog_claude_subscription_pro_max">"Claude subscription (Pro / Max)"</string>
@@ -33,8 +26,6 @@
     <string name="claude_login_dialog_open_code_page">"Open code page"</string>
     <string name="claude_login_dialog_submit_code">"Submit code"</string>
     <string name="claude_login_dialog_cancel_sign_in">"Cancel sign-in"</string>
-    <string name="claude_providers_page_other_anthropic_compatible_apis">"Other Anthropic-compatible APIs"</string>
-    <string name="claude_providers_page_third_party_models_work_better_in_opencode">"Third-party models work better in OpenCode"</string>
     <string name="claude_providers_page_settings_json_sends_every_chat_to">"settings.json sends every chat to %1$s"</string>
     <string name="claude_providers_page_then_even_chats_on_claude_s_models">"Then even chats on Claude's models go there. Move it into a provider so only the chats you choose use it."</string>
     <string name="claude_providers_page_moving">"Moving…"</string>
@@ -51,7 +42,6 @@
     <string name="claude_providers_page_key">"Key %1$s"</string>
     <string name="claude_providers_page_bearer_token">"Bearer token"</string>
     <string name="claude_providers_page_thinking">"Thinking %1$s"</string>
-    <string name="claude_providers_page_no_thinking_budget">"No thinking budget"</string>
     <string name="claude_providers_page_header">"%1$s header%2$s"</string>
     <string name="claude_providers_page_env">"%1$s env"</string>
     <string name="claude_providers_page_s_timeout">"%1$ss timeout"</string>
@@ -69,13 +59,9 @@
     <string name="claude_providers_page_saving">"Saving…"</string>
     <string name="claude_providers_page_save">"Save"</string>
     <string name="claude_providers_page_base_url">"Base URL"</string>
-    <string name="claude_providers_page_claude_code_calls_base_url_v1_messages">"Claude Code calls &lt;base URL&gt;/v1/messages"</string>
     <string name="claude_providers_page_api_key">"API key"</string>
     <string name="claude_providers_page_unchanged">"unchanged (%1$s)"</string>
     <string name="claude_providers_page_how_the_key_is_sent">"How the key is sent"</string>
-    <string name="claude_providers_page_authorization_bearer_key_anthropic_auth_token_used">"Authorization: Bearer &lt;key&gt; (ANTHROPIC_AUTH_TOKEN). Used by most providers."</string>
-    <string name="claude_providers_page_x_api_key_key_anthropic_api_key">"x-api-key: &lt;key&gt; (ANTHROPIC_API_KEY). Used by providers that copy Anthropic's own scheme."</string>
-    <string name="claude_providers_page_sends_one_short_message_to_with_these">"Sends one short message to %1$s with these exact settings."</string>
     <string name="claude_providers_page_models_url_optional">"Models URL (optional)"</string>
     <string name="claude_providers_page_only_free_models_that_can_call_tools">"Only free models that can call tools"</string>
     <string name="claude_providers_page_fetch_the_provider_s_list">"Fetch the provider's list"</string>
@@ -131,7 +117,6 @@
     <string name="claude_providers_page_same_as_the_chat_s_model">"Same as the chat's model"</string>
     <string name="claude_providers_page_raw_response">"Raw response"</string>
     <string name="claude_providers_page_http_listed_kept">"HTTP %1$s  ·  %2$s listed  ·  %3$s kept"</string>
-    <string name="claude_providers_page_page_read_pagination">"%1$s page%2$s read · pagination: %3$s"</string>
     <string name="claude_providers_page_stopped_early">"Stopped early: %1$s"</string>
     <string name="claude_providers_page_the_body_below_is_the_first_page">"The body below is the first page only."</string>
     <string name="claude_providers_page_choose">"Choose"</string>
@@ -163,14 +148,8 @@
     <string name="claude_settings_screen_sign_in">"Sign in"</string>
     <string name="claude_settings_screen_plan_usage">"Plan usage"</string>
     <string name="claude_settings_screen_updating">"Updating…"</string>
-    <string name="claude_settings_screen_could_not_update">"Could not update: %1$s"</string>
     <string name="claude_settings_screen_plan_limits_are_not_available_for_this">"Plan limits are not available for this account (API billing has no 5-hour / weekly limits)."</string>
-    <string name="claude_settings_screen_default_model">"Default model"</string>
-    <string name="claude_settings_screen_default_effort">"Default effort"</string>
-    <string name="claude_settings_screen_reason_before_answering">"Reason before answering"</string>
     <string name="claude_settings_screen_default_permission_mode">"Default permission mode"</string>
-    <string name="claude_settings_screen_output_style">"Output style"</string>
-    <string name="claude_settings_screen_how_claude_writes_its_replies">"How Claude writes its replies"</string>
     <string name="claude_settings_screen_loading_settings">"Loading settings…"</string>
     <string name="claude_settings_screen_sandbox_commands">"Sandbox commands"</string>
     <string name="claude_settings_screen_checking_whether_the_sandbox_can_run_on">"Checking whether the sandbox can run on this device…"</string>
@@ -198,7 +177,6 @@
     <string name="claude_mcp_scope_local">This project (private)</string>
     <string name="claude_mcp_scope_project">This project (.mcp.json)</string>
     <string name="claude_mcp_name_example">e.g. filesystem or GitHub</string>
-    <string name="claude_settings_screen_available_in">"Available in"</string>
     <string name="claude_settings_screen_command_and_arguments">"Command and arguments"</string>
     <string name="claude_settings_screen_environment_key_value_per_line">"Environment (KEY=value per line)"</string>
     <string name="claude_settings_screen_headers_name_value_per_line">"Headers (Name: value per line)"</string>

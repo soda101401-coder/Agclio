@@ -56,8 +56,6 @@
     <string name="code_block_collapse_code_block_2">"折叠代码块▲"</string>
     <string name="code_block_show_all_lines_more">"显示所有 %1$s 线（%2$s 更多）▼"</string>
     <string name="code_block_preview">"预览：%1$s"</string>
-    <string name="code_block_interactive_artifact">"互动神器"</string>
-    <string name="connection_status_badge_pid">"PID：%1$s"</string>
     <string name="context_summary_card_context_memory">"上下文记忆"</string>
     <string name="context_summary_card_active_summary">"主动总结"</string>
     <string name="context_summary_card_edit_summary">"编辑摘要"</string>
@@ -110,7 +108,6 @@
     <string name="git_clone_dialog_repository_url">"仓库 URL"</string>
     <string name="git_clone_dialog_paste_an_https_repository_url">"粘贴 https:// 仓库 URL"</string>
     <string name="git_clone_dialog_paste_a_public_https_repository_url">"粘贴公共 https:// 仓库 URL"</string>
-    <string name="git_clone_dialog_hide_my_github_repositories">"隐藏我的 GitHub 仓库"</string>
     <string name="git_clone_dialog_choose_from_my_github_repositories">"从我的 GitHub 仓库中选择"</string>
     <string name="git_clone_dialog_project_name_optional">"项目名称（可选）"</string>
     <string name="git_clone_dialog_use_letters_numbers_or">"使用字母、数字、“.”、“_”或“-”"</string>
@@ -144,7 +141,6 @@
     <string name="local_server_output_dialog_server_logs_ssh">"服务器日志（SSH）"</string>
     <string name="local_server_output_dialog_copy_log">"复制日志"</string>
     <string name="local_server_output_dialog_start_server">"启动服务器"</string>
-    <string name="local_server_output_dialog_stop_server">"停止服务器"</string>
     <string name="local_server_output_dialog_running">"运行中"</string>
     <string name="local_server_output_dialog_starting">"启动中…"</string>
     <string name="local_server_output_dialog_stopping">"停止中…"</string>
@@ -176,12 +172,6 @@
     <string name="local_server_output_dialog_warning">"当前宿主的原生服务清单未确认。"</string>
     <string name="local_server_output_dialog_empty">"未返回原生服务记录"</string>
     <string name="local_server_output_dialog_footer">"此处显示实际服务状态，不是 Agent 终端日志。"</string>
-    <string name="local_server_output_dialog_stop_remote">"停止远程服务"</string>
-    <string name="local_server_output_dialog_stop_local">"停止本地运行服务"</string>
-    <string name="local_server_output_dialog_stop_remote_warning">"停止远程服务可能中断正在运行的任务，请先结束任务。"</string>
-    <string name="local_server_output_dialog_stop_local_warning">"停止本地服务可能中断正在进行的任务，请先等待任务结束。"</string>
-    <string name="local_server_output_dialog_stop">"停止"</string>
-    <string name="local_server_output_dialog_cancel">"取消"</string>
     <string name="local_server_output_dialog_unsupported">"不支持"</string>
     <string name="local_server_output_dialog_unbound">"未绑定"</string>
     <string name="local_server_output_dialog_live">"服务在线"</string>
@@ -267,7 +257,6 @@
     <string name="shared_chat_viewer_modal_opening_shared_chat">"打开共享聊天"</string>
     <string name="shared_chat_viewer_modal_don_t_open">"不要打开"</string>
     <string name="thinking_accordion_thinking">"思考中…"</string>
-    <string name="thinking_accordion_thought_for">"思考 %1$s"</string>
     <string name="token_usage_details_sheet_model">"模型"</string>
     <string name="token_usage_details_sheet_view_raw_payload">"查看原始有效负载"</string>
     <string name="video_player_ui_playing_full_screen">"全屏播放"</string>
@@ -289,7 +278,6 @@
     <string name="workspace_folder_browser_dialog_create_folder_inside">"在 %1$s 中创建文件夹"</string>
     <string name="workspace_folder_browser_dialog_create">"创建"</string>
     <string name="agent_working_spinner_running">运行中</string>
-    <string name="agent_working_spinner_steps">%1$d 步</string>
     <string name="artifact_download_no_file">"没有可下载的产物文件"</string>
     <string name="artifact_download_saved">"已将 %1$s 保存到系统下载"</string>
     <string name="artifact_download_open">"打开"</string>

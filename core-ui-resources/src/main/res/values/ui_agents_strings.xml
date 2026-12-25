@@ -21,12 +21,7 @@
     <string name="agent_sheet_ui_refresh">"Refresh"</string>
     <string name="agent_status_ui_server_logs">"Server logs"</string>
     <string name="agent_status_ui_restart_server">"Restart server"</string>
-    <string name="agents_setup_ui_with_several_agents_on_pick_the_agent">"With several agents on, pick the agent for each new chat on the empty chat screen."</string>
     <string name="agents_setup_ui_restarting">"Restarting…"</string>
-    <string name="agents_setup_ui_enable_agent">Enable %1$s</string>
-    <string name="agents_setup_ui_keep_one_agent">Keep at least one agent enabled</string>
-    <string name="agents_setup_ui_agent_disabled">Enable this agent to set up its account, CLI, and models.</string>
-    <string name="agents_setup_ui_agent_disabled_restart">Enable this agent and restart the app to set up its account, CLI, and models.</string>
     <string name="agents_setup_ui_restart_to_apply">"Restart to apply?"</string>
     <string name="agents_setup_ui_restart_app">"Restart app"</string>
     <string name="agents_setup_ui_applying_agents">"Applying agents"</string>
@@ -36,7 +31,6 @@
     <string name="bridge_ui_checking">"Checking…"</string>
     <string name="bridge_ui_agy_is_not_installed_on">"agy is not installed on %1$s."</string>
     <string name="bridge_ui_install_agy">"Install agy"</string>
-    <string name="bridge_ui_check_for_updates">"Check for updates"</string>
     <string name="bridge_ui_updated_to_agy_the_server_restarted_to">"Updated to agy %1$s. The server restarted to use it."</string>
     <string name="agent_approval_panel_deny">"Deny"</string>
     <string name="accounts_ui_manage">Manage</string>

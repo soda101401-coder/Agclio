@@ -27,8 +27,6 @@
     <string name="adb_connect_open_servers_hint">If you run ADB in a remote or Linux environment, check Server &amp; runtime settings.</string>
 
     <!-- FullScreenLocalToolsInstaller guidance -->
-    <string name="linux_installer_unsupported_arch">This device architecture does not support an independent Linux environment. Please connect a remote server.</string>
-    <string name="linux_installer_check_failed_summary">Environment check or setup failed. Check your network connection or try again.</string>
 
     <!-- SkillsInstallSheet error guidance -->
     <string name="skills_install_inspect_failed_summary">Could not load skill details. Check your network connection or local service status.</string>

@@ -19,7 +19,6 @@
     <string name="agclio_execution_changes">Changes</string>
     <string name="agclio_execution_no_records">No execution records yet</string>
     <string name="agclio_execution_plan_title">Task list</string>
-    <string name="agclio_execution_plan_progress">Tasks %1$d/%2$d</string>
     <string name="agclio_execution_plan_status_count">%1$d %2$s</string>
     <string name="agclio_execution_plan_pending">Pending</string>
     <string name="agclio_execution_plan_in_progress">In progress</string>

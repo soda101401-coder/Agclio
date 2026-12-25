@@ -33,7 +33,6 @@
     <string name="codex_settings_screen_codex_is_not_installed_on_the_server">服务器上未安装 Codex。请在此处安装：应用会将 OpenAI 官方 Linux 版本下载到 ~/.local/bin。</string>
     <string name="codex_settings_screen_install_codex">"安装 Codex"</string>
     <string name="codex_settings_screen_restart">"重启"</string>
-    <string name="codex_settings_screen_restarting_ends_replies_that_are_running_codex">"重新启动会结束正在运行的回复。Codex 在服务器上保留 ~/.codex 的聊天记录和登录信息。"</string>
     <string name="codex_settings_screen_used">"已使用 %1$s%%"</string>
     <string name="codex_chat_ui_allow_network_access">"允许网络访问？"</string>
     <string name="codex_chat_ui_run_command">"运行命令？"</string>
@@ -75,7 +74,6 @@
     <string name="codex_hooks_untrusted">待审核</string>
     <string name="codex_hooks_match">匹配：%1$s</string>
     <string name="codex_hooks_timeout">超时：%1$d 秒</string>
-    <string name="codex_hooks_unknown">状态未知</string>
     <string name="codex_hooks_review">审核</string>
     <string name="codex_hooks_review_in_tui">此类型需要在官方 TUI 中审核完整内容。</string>
     <string name="codex_hooks_trust_title">信任此 Hook</string>

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="voice_upgrade_minimize">Minimize voice overlay</string>
-    <string name="voice_upgrade_expand">Expand voice overlay</string>
     <string name="voice_upgrade_captions_show">Show captions</string>
     <string name="voice_upgrade_captions_hide">Hide captions</string>
     <string name="voice_upgrade_pick_voice">Switch voice</string>

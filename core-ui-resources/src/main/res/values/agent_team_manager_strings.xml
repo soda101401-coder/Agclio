@@ -17,11 +17,8 @@
     <string name="agent_team_guardrails_section_title">Team Guardrails</string>
     <string name="agent_team_guardrails_section_subtitle">Limits nested sub-agent delegation across engines.</string>
     <string name="agent_team_max_depth_title">Max delegation depth</string>
-    <string name="agent_team_max_depth_subtitle">Maximum nested sub-agent layers allowed</string>
     <string name="agent_team_max_depth_value">%1$d layers</string>
     <string name="agent_team_max_depth_value_single">1 layer</string>
-    <string name="agent_team_max_depth_sheet_title">Max delegation depth</string>
-    <string name="agent_team_max_depth_sheet_subtitle">Higher depths allow child agents to delegate further sub-tasks.</string>
     <string name="agent_team_feedback_depth_updated">Max delegation depth set to %1$d.</string>
     <string name="agent_team_control_plane_title">Team Control Engine</string>
     <string name="agent_team_control_plane_ready">Active</string>

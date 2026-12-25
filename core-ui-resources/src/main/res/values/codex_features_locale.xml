@@ -133,7 +133,6 @@
     <string name="cli_panel_plan">Plan: %1$s</string>
     <string name="cli_panel_method">Via %1$s</string>
     <string name="cli_panel_updated">Updated %1$s</string>
-    <string name="cli_panel_confirm">Confirm</string>
     <string name="cli_panel_signout">Sign in again to keep using Claude after signing out.</string>
     <string name="cli_panel_account">Could not check the account or service. Try again.</string>
     <string name="cli_panel_service">Service unavailable. Check the setup and try again.</string>

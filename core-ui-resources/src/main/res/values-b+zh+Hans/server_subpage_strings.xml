@@ -23,7 +23,6 @@
     <string name="agclio_server_subpage_custom">自定义</string>
     <string name="agclio_server_subpage_ok">确定</string>
     <string name="agclio_server_subpage_binary_path">二进制文件路径</string>
-    <string name="agclio_server_subpage_default_help">留空使用默认路径</string>
     <string name="agclio_server_subpage_reset_paths">恢复默认路径</string>
     <string name="agclio_server_subpage_install_dir_example">例如 ~/.local/share/agclio</string>
     <string name="agclio_server_subpage_auth_credentials">认证凭据</string>
@@ -31,7 +30,6 @@
     <string name="agclio_server_subpage_private_key">私钥</string>
     <string name="agclio_server_subpage_saved_key">已配置私钥，连接时仍可使用私钥。</string>
     <string name="agclio_server_subpage_remove_key">移除私钥</string>
-    <string name="agclio_server_subpage_confirmation">需确认</string>
     <string name="agclio_server_subpage_remove_saved_key">移除已保存私钥？</string>
     <string name="agclio_server_subpage_remove_saved_key_warning">将清空当前表单中的 SSH 私钥与口令。</string>
     <string name="agclio_server_subpage_remove">移除</string>

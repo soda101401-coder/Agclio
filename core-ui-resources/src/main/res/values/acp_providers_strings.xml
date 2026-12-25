@@ -11,7 +11,6 @@
     <string name="agclio_acp_providers_update">Update</string>
     <string name="agclio_acp_providers_actions">More actions for %1$s</string>
     <string name="agclio_acp_providers_account">Account &amp; sign-in</string>
-    <string name="agclio_acp_providers_check">Test connection</string>
     <string name="agclio_acp_providers_login_unreported">Sign-in status unknown</string>
     <string name="agclio_acp_providers_update_version">Update to v%1$s</string>
     <string name="agclio_acp_providers_reinstall">Reinstall</string>
@@ -24,5 +23,4 @@
         <item quantity="one">%1$d active session</item>
         <item quantity="other">%1$d active sessions</item>
     </plurals>
-    <string name="agclio_acp_detected_wrong_runtime">This ACP adapter was detected in another runtime. Switch to that runtime to use it.</string>
 </resources>

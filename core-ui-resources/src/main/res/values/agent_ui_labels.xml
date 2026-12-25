@@ -35,9 +35,4 @@
     <string name="agent_settings_what_opencode_asks_before_acting_and_the_agent_of_new_chats">"What OpenCode asks before acting, and the agent of new chats"</string>
     <string name="agent_settings_sign_in_or_add_an_api_key_or_add_any_openai_or_anthropic_com">"Sign in or add an API key, or add any OpenAI- or Anthropic-compatible API manually"</string>
     <string name="agent_settings_tools_opencode_can_call_presets_and_your_own_servers">"Tools OpenCode can call: presets and your own servers"</string>
-    <string name="agent_permission_allow_all">"Allow all"</string>
-    <string name="agent_permission_opencode_rules">"OpenCode rules"</string>
-    <string name="agent_permission_commands_edits_and_web_access_run_without_asking">"Commands, edits and web access run without asking."</string>
-    <string name="agent_permission_opencode_s_own_rules_from_its_config_by_default_most_tools">"OpenCode's own rules from its config (by default most tools run without asking)."</string>
-    <string name="agent_permission_ask_before_commands_file_changes_and_web_access_reading_th">"Ask before commands, file changes and web access. Reading the project is allowed."</string>
 </resources>

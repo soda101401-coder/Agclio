@@ -7,7 +7,6 @@
     <string name="agclio_agy_extension_back_extensions">返回原生扩展列表</string>
     <string name="agclio_agy_extension_global">全局</string>
     <string name="agclio_agy_extension_workspace">工作区</string>
-    <string name="agclio_agy_extension_no_workspace">未选择工作区</string>
     <string name="agclio_agy_extension_loading_directory">正在读取原生目录…</string>
     <string name="agclio_agy_extension_empty_directory">该目录没有文件</string>
     <string name="agclio_agy_extension_new_skill">新建技能</string>
@@ -15,7 +14,6 @@
     <string name="agclio_agy_extension_new_rule">新建规则</string>
     <string name="agclio_agy_extension_native_files">原生配置文件</string>
     <string name="agclio_agy_extension_directory_guide">这里只显示标准目录的文件。实际加载的技能和钩子可在 AGY 中用 /skills 和 /hooks 核对。</string>
-    <string name="agclio_agy_extension_create_file">在此目录创建文件，保存前可编辑内容。</string>
     <string name="agclio_agy_extension_edit">编辑</string>
     <string name="agclio_agy_extension_file_name">名称（不含扩展名）</string>
     <string name="agclio_agy_extension_agents_failed">无法读取 AGY 智能体定义。</string>
@@ -27,7 +25,6 @@
     <string name="agclio_agy_extension_no_tool_config">暂无逐工具配置</string>
     <string name="agclio_agy_extension_specify_tool">指定原生工具</string>
     <string name="agclio_agy_extension_tool_loading">工具加载设置</string>
-    <string name="agclio_agy_extension_tool_warning">输入官方工具名称。这不会连接或执行该工具。</string>
     <string name="agclio_agy_extension_view_config">查看设置</string>
     <string name="agclio_agy_extension_tool_name">工具名称</string>
     <string name="agclio_agy_extension_field_scope">仅修改这个原生字段。</string>

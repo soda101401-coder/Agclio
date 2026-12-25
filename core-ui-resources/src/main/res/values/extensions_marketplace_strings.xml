@@ -2,7 +2,6 @@
 <resources>
     <string name="ext_plaza_tab_title">Discover</string>
 
-    <string name="ext_plaza_mcp_search_hint">Search presets, official registry, or ModelScope…</string>
     <string name="ext_plaza_filter_all">All</string>
     <string name="ext_plaza_filter_free">No Key</string>
     <string name="ext_plaza_filter_registry">Official Registry</string>
@@ -13,29 +12,18 @@
     <string name="ext_plaza_badge_hosted_personal">Personal URL</string>
     <string name="ext_plaza_action_open_docs">Docs</string>
     <string name="ext_plaza_action_load_more">Load more</string>
-    <string name="ext_plaza_add_mcp_title">Add %1$s</string>
     <string name="ext_plaza_api_key_label">API Key / Token</string>
-    <string name="ext_plaza_api_key_optional_hint">Optional — leave blank for free tier</string>
-    <string name="ext_plaza_shared_key_hint">Shared with %1$s services</string>
-    <string name="ext_plaza_assign_agents_title">Enable for agents</string>
-    <string name="ext_plaza_assign_acp_label">Generic ACP sessions</string>
-    <string name="ext_plaza_oauth_hint">This remote MCP uses OAuth. Add the URL now and sign in when first used.</string>
     <string name="ext_plaza_modelscope_hint">ModelScope hosted MCPs allocate a personal URL after login. Open the service page to copy your URL.</string>
-    <string name="ext_plaza_mcp_added_toast">Registered %1$s. Choose an agent to assign it.</string>
     <string name="ext_plaza_registry_min_chars">Enter at least 3 characters to search the official MCP Registry</string>
 
-    <string name="ext_plaza_skills_search_hint">Search skills.sh or curated GitHub repos…</string>
     <string name="ext_plaza_skills_filter_curated">Curated</string>
     <string name="ext_plaza_skills_filter_cn">Chinese</string>
     <string name="ext_plaza_skills_filter_trending">Trending</string>
-    <string name="ext_plaza_skills_scan_action">Browse</string>
     <string name="ext_plaza_skills_install_action">Install</string>
     <string name="ext_plaza_skills_install_all">Install selected (%1$d)</string>
-    <string name="ext_plaza_skills_repo_skills_count">%1$d skills</string>
     <string name="ext_plaza_skills_installs_count">%1$s installs</string>
     <string name="ext_plaza_skills_installed_toast">Installed %1$d skill(s) to shared catalog</string>
 
-    <string name="ext_plaza_plugins_search_hint">Search sources or the selected catalog…</string>
     <string name="ext_plaza_plugins_section_sources">Sources recommended by Agclio</string>
     <string name="ext_plaza_plugins_section_catalog">Available Plugins</string>
     <string name="ext_plaza_plugins_section_opencode_npm">OpenCode npm Plugins</string>
@@ -49,37 +37,19 @@
     <string name="ext_plaza_cancel">Cancel</string>
     <string name="ext_plaza_confirm_add">Confirm Add</string>
 
-    <string name="ext_plaza_installed_tab_title">Installed · Settings</string>
-    <string name="ext_plaza_add_external_title">Add External Extension</string>
-    <string name="ext_plaza_add_external_desc">Import shared MCP servers or Skills. A plugin source is added to the selected agent, not the shared library.</string>
-    <string name="ext_plaza_add_type_mcp">Remote MCP</string>
-    <string name="ext_plaza_add_type_skill">GitHub Skill</string>
-    <string name="ext_plaza_add_type_plugin">Plugin Source</string>
-    <string name="ext_plaza_add_name">Name</string>
-    <string name="ext_plaza_add_mcp_url">Remote MCP URL</string>
-    <string name="ext_plaza_add_mcp_transport_help">Supports Streamable HTTP or SSE</string>
-    <string name="ext_plaza_add_github_repo">GitHub repository</string>
     <string name="ext_plaza_add_repo_example">owner/repo, e.g. %1$s</string>
-    <string name="ext_plaza_add_display_name_optional">Display name (optional)</string>
-    <string name="ext_plaza_add_display_name_help">Leave blank to use the repository name</string>
     <string name="ext_plaza_add_marketplace_repo">Plugin marketplace repository</string>
-    <string name="ext_plaza_add_to_library">Add to Library</string>
     <string name="ext_plaza_installed_configure">Manage</string>
     <string name="ext_plaza_type_mcp">MCP</string>
     <string name="ext_plaza_type_skill">Skills</string>
     <string name="ext_plaza_type_plugin">Plugins</string>
-    <string name="ext_plaza_collapse">Collapse</string>
-    <string name="ext_plaza_assignment_hint">Registering MCP or installing a skill does not assign it. Select agents below. If live refresh is unavailable, start a new session.</string>
     <string name="ext_plaza_native_plugin_pages">Agent-native plugin management</string>
     <string name="ext_plaza_native_plugin_catalog">%1$s native plugins</string>
     <string name="ext_plaza_open_in_codex">Open in Codex</string>
     <string name="ext_plaza_plugin_hint">Agclio recommends sources. Original inventories, settings and permissions belong to each agent.</string>
     <string name="ext_plaza_unavailable">Cannot read plugin list: %1$s</string>
     <string name="ext_plaza_unconfirmed">Install not confirmed. Check the native plugin page.</string>
-    <string name="ext_plaza_needs_auth">Plugin requires further authorization in Codex.</string>
     <string name="ext_plaza_action_failed">Operation failed. Check the selected environment.</string>
-    <string name="ext_plaza_enabled">Enabled</string>
-    <string name="ext_plaza_disabled">Disabled</string>
     <string name="ext_plaza_restart">Change applied. Restart DSH to verify loading.</string>
     <string name="ext_plaza_transport">Unsupported transport</string>
     <string name="ext_plaza_source_curated">Curated</string>
@@ -103,7 +73,6 @@
     <string name="ext_plaza_detail_endpoint">Endpoint</string>
     <string name="ext_plaza_detail_repo">Repository / Package</string>
     <string name="ext_plaza_detail_agent">Agent</string>
-    <string name="ext_plaza_picks">Community picks · No extra key</string>
     <string name="ext_plaza_frontend">Plan distinctive web layouts, typography and colors.</string>
     <string name="ext_plaza_verify">Check tests and changes before reporting work complete.</string>
     <string name="ext_plaza_astro">Search Astro docs. Queries go to the remote service.</string>

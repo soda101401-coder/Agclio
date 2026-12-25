@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="claude_chat_controls_thinking">"思考"</string>
-    <string name="claude_chat_controls_this_chat_is_running">"此聊天正在运行 %1$s"</string>
     <string name="claude_chat_controls_sign_in_to_claude_code_settings_claude">"登录 Claude Code （设置 → Claude Code → 账户）即可使用 Claude 的模型。"</string>
     <string name="claude_chat_controls_loading_claude_s_models">"正在加载 Claude 的模型…"</string>
     <string name="claude_chat_controls_claude_code_has_not_listed_its_models">"Claude Code 尚未列出其模型。"</string>
@@ -13,13 +12,7 @@
     <string name="claude_chat_controls_cost_is_what_this_chat_would_cost">"成本是指以 API 价格进行此聊天的成本；对于订阅，它计入上述限制。"</string>
     <string name="claude_chat_controls_read_only_subagent">"子智能体 · 只读。它服务于所属的会话，请到那里继续。"</string>
     <string name="claude_chat_controls_read_only_subagent_named">"%1$s 子智能体 · 只读。它服务于所属的会话，请到那里继续。"</string>
-    <string name="claude_chat_controls_1_agent">"1智能体"</string>
-    <string name="claude_chat_controls_agents">"%1$s 智能体"</string>
-    <string name="claude_chat_controls_subagents">"子智能体"</string>
-    <string name="claude_chat_controls_running">"%1$s 运行"</string>
-    <string name="claude_chat_controls_all_done">"全部完成"</string>
     <string name="claude_chat_controls_running_2">"运行中"</string>
-    <string name="claude_chat_controls_done">"已完成"</string>
     <string name="claude_login_dialog_sign_in_to_claude_code">"登录 Claude Code"</string>
     <string name="claude_login_dialog_choose_how_you_pay_for_claude_you">选择 Claude 的付费方式。你将在 claude.com 上完成登录。</string>
     <string name="claude_login_dialog_claude_subscription_pro_max">"Claude 订阅（Pro / Max）"</string>
@@ -33,8 +26,6 @@
     <string name="claude_login_dialog_open_code_page">"打开代码页"</string>
     <string name="claude_login_dialog_submit_code">"提交代码"</string>
     <string name="claude_login_dialog_cancel_sign_in">"取消登录"</string>
-    <string name="claude_providers_page_other_anthropic_compatible_apis">"其他 Anthropic 兼容的 API"</string>
-    <string name="claude_providers_page_third_party_models_work_better_in_opencode">"第三方模型在 OpenCode 中工作得更好"</string>
     <string name="claude_providers_page_settings_json_sends_every_chat_to">"settings.json 将每个聊天发送到 %1$s"</string>
     <string name="claude_providers_page_then_even_chats_on_claude_s_models">"然后甚至关于 Claude 模型的聊天也去那里。将其移至提供商中，以便只有你选择的聊天才使用它。"</string>
     <string name="claude_providers_page_moving">"搬家…"</string>
@@ -51,7 +42,6 @@
     <string name="claude_providers_page_key">"钥匙 %1$s"</string>
     <string name="claude_providers_page_bearer_token">Bearer 令牌</string>
     <string name="claude_providers_page_thinking">"思维 %1$s"</string>
-    <string name="claude_providers_page_no_thinking_budget">"没有思考预算"</string>
     <string name="claude_providers_page_header">"%1$s 接头 %2$s"</string>
     <string name="claude_providers_page_env">"%1$s 环境"</string>
     <string name="claude_providers_page_s_timeout">"%1$s 超时"</string>
@@ -69,13 +59,9 @@
     <string name="claude_providers_page_saving">"正在保存…"</string>
     <string name="claude_providers_page_save">"保存"</string>
     <string name="claude_providers_page_base_url">"接口地址（Base URL）"</string>
-    <string name="claude_providers_page_claude_code_calls_base_url_v1_messages">"Claude Code 调用 &lt;base URL &gt;/v1/messages"</string>
     <string name="claude_providers_page_api_key">"API 钥匙"</string>
     <string name="claude_providers_page_unchanged">"不变（%1$s）"</string>
     <string name="claude_providers_page_how_the_key_is_sent">"密钥如何发送"</string>
-    <string name="claude_providers_page_authorization_bearer_key_anthropic_auth_token_used">Authorization: Bearer &lt;key&gt;（ANTHROPIC_AUTH_TOKEN）。大多数提供商使用此方式。</string>
-    <string name="claude_providers_page_x_api_key_key_anthropic_api_key">"x-api-key：&lt;key&gt;（ANTHROPIC_API_KEY）。供沿用 Anthropic 自有方案的提供商使用。"</string>
-    <string name="claude_providers_page_sends_one_short_message_to_with_these">"使用这些精确设置向 %1$s 发送一条短消息。"</string>
     <string name="claude_providers_page_models_url_optional">"模型 URL（可选）"</string>
     <string name="claude_providers_page_only_free_models_that_can_call_tools">"只有免费模型可以调用工具"</string>
     <string name="claude_providers_page_fetch_the_provider_s_list">"获取提供商列表"</string>
@@ -131,7 +117,6 @@
     <string name="claude_providers_page_same_as_the_chat_s_model">"与聊天模型相同"</string>
     <string name="claude_providers_page_raw_response">"原始响应"</string>
     <string name="claude_providers_page_http_listed_kept">"HTTP %1$s · %2$s 列出 · %3$s 保留"</string>
-    <string name="claude_providers_page_page_read_pagination">"%1$s 页 %2$s 读取·分页：%3$s"</string>
     <string name="claude_providers_page_stopped_early">"提早停止：%1$s"</string>
     <string name="claude_providers_page_the_body_below_is_the_first_page">"下面的正文只是第一页。"</string>
     <string name="claude_providers_page_choose">"选择"</string>
@@ -163,14 +148,8 @@
     <string name="claude_settings_screen_sign_in">"登录"</string>
     <string name="claude_settings_screen_plan_usage">"计划使用"</string>
     <string name="claude_settings_screen_updating">"正在更新…"</string>
-    <string name="claude_settings_screen_could_not_update">"无法更新：%1$s"</string>
     <string name="claude_settings_screen_plan_limits_are_not_available_for_this">"此帐户没有计划限制（API 计费没有 5 小时/每周限制）。"</string>
-    <string name="claude_settings_screen_default_model">"默认模型"</string>
-    <string name="claude_settings_screen_default_effort">"默认努力"</string>
-    <string name="claude_settings_screen_reason_before_answering">"回答前启用推理"</string>
     <string name="claude_settings_screen_default_permission_mode">"默认权限模式"</string>
-    <string name="claude_settings_screen_output_style">"输出方式"</string>
-    <string name="claude_settings_screen_how_claude_writes_its_replies">"Claude 如何编写回复"</string>
     <string name="claude_settings_screen_loading_settings">"正在加载设置…"</string>
     <string name="claude_settings_screen_sandbox_commands">"沙箱命令"</string>
     <string name="claude_settings_screen_checking_whether_the_sandbox_can_run_on">"检查沙箱是否可以在此设备上运行…"</string>
@@ -198,7 +177,6 @@
     <string name="claude_mcp_scope_local">本项目（仅我）</string>
     <string name="claude_mcp_scope_project">本项目（.mcp.json）</string>
     <string name="claude_mcp_name_example">例如 filesystem 或 GitHub</string>
-    <string name="claude_settings_screen_available_in">"可用于"</string>
     <string name="claude_settings_screen_command_and_arguments">"命令和参数"</string>
     <string name="claude_settings_screen_environment_key_value_per_line">"环境（KEY=每行的值）"</string>
     <string name="claude_settings_screen_headers_name_value_per_line">"标题（名称：每行值）"</string>

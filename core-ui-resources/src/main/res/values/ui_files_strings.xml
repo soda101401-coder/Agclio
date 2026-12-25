@@ -85,7 +85,6 @@
     <string name="file_explorer_file_name">"File name"</string>
     <string name="file_explorer_new_tab_on">"New tab on %1$s"</string>
     <string name="file_explorer_new_tab_on_this_phone">"New tab on this phone"</string>
-    <string name="file_link_opener_copying_to_this_phone">"%1$s%%  ·  copying to this phone"</string>
     <string name="incoming_share_dialog_too_large_for_the_editor">"Too large for the editor"</string>
     <string name="incoming_share_dialog_this_may_not_work">"This may not work"</string>
     <string name="incoming_share_dialog_is_not_a_text_file_and_is">"\"%1$s\" is not a text file and is %2$s. Save it to a folder instead, then open it with the right app from Files."</string>

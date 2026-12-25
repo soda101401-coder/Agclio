@@ -3,7 +3,6 @@
     <!-- 聊天与语音模式共享文案 -->
     <string name="voice_dictation_start">开始语音听写</string>
     <string name="voice_dictation_stop">停止语音听写</string>
-    <string name="voice_dictation_listening">正在聆听…</string>
     <string name="voice_permission_required">需要麦克风权限才能使用语音输入</string>
     <string name="voice_mode_open">打开语音模式</string>
     <string name="voice_mode_title">语音模式</string>
@@ -14,7 +13,6 @@
     <string name="voice_mode_interrupted">已打断</string>
     <string name="voice_mode_mute">麦克风静音</string>
     <string name="voice_mode_unmute">取消静音</string>
-    <string name="voice_mode_interrupt">打断播报</string>
     <string name="voice_mode_end">结束语音会话</string>
     <string name="voice_read_aloud">朗读</string>
     <string name="voice_read_aloud_failed">朗读失败。</string>
@@ -28,60 +26,31 @@
     <string name="voice_engine_gemini_live">Gemini Live</string>
 
     <!-- 语音设置：通用 -->
-    <string name="voice_settings_provider">服务提供方</string>
-    <string name="voice_settings_provider_system_offline">系统离线</string>
-    <string name="voice_settings_provider_claude_native">Claude Code 原生</string>
-    <string name="voice_settings_provider_openai_compatible">OpenAI 兼容接口</string>
-    <string name="voice_settings_base_url">接口地址（Base URL）</string>
-    <string name="voice_settings_base_url_placeholder">https://api.openai.com/v1</string>
-    <string name="voice_settings_model">模型</string>
-    <string name="voice_settings_voice">音色</string>
-    <string name="voice_settings_voice_default">默认</string>
-    <string name="voice_settings_api_key">API 密钥</string>
-    <string name="voice_settings_api_key_saved">已加密保存至本机密钥库</string>
-    <string name="voice_settings_api_key_unset">未配置，更改接口后需重新填写</string>
-    <string name="voice_settings_api_key_show">显示 API 密钥</string>
-    <string name="voice_settings_api_key_hide">隐藏 API 密钥</string>
 
     <!-- 语音设置：语音听写（STT） -->
-    <string name="voice_settings_section_dictation">语音听写（语音转文字）</string>
-    <string name="voice_settings_section_dictation_subtitle">听写只填入草稿。选择兼容接口会将录音发送到你填写的地址。</string>
     <string name="voice_settings_dictation_enable">启用语音听写</string>
     <string name="voice_settings_dictation_enable_desc">在聊天输入框中显示麦克风按钮</string>
     <string name="voice_settings_language">识别语言</string>
     <string name="voice_settings_language_placeholder">离线识别如 zh-CN、en-US</string>
-    <string name="voice_settings_prompt_hint">代码术语提示词</string>
-    <string name="voice_settings_prompt_hint_placeholder">Kotlin、Compose、Gradle、kubectl、Rust…</string>
-    <string name="voice_settings_prompt_hint_supporting">提高技术名词、API 标识符与仓库术语的识别准确度</string>
 
     <!-- 语音设置：朗读与 TTS -->
-    <string name="voice_settings_section_tts">朗读与语音合成（TTS）</string>
-    <string name="voice_settings_section_tts_subtitle">选择兼容接口会把要朗读的文字发送到你填写的地址。</string>
     <string name="voice_settings_tts_speed">播报语速</string>
-    <string name="voice_settings_tts_speed_value">%1$.2fx</string>
     <string name="voice_settings_speakable_code_filter">可朗读代码过滤</string>
     <string name="voice_settings_speakable_code_filter_desc">朗读时自动概括代码块并跳过原始语法符号</string>
 
     <!-- 语音设置：全双工语音模式 -->
-    <string name="voice_settings_section_voice_mode">语音模式（全双工）</string>
-    <string name="voice_settings_section_voice_mode_subtitle">级联模式用下面的识别服务，文字发给当前智能体，回复按上方设置朗读。实时模式会向所选服务持续发送麦克风音频。</string>
-    <string name="voice_settings_engine">语音引擎</string>
-    <string name="voice_settings_voice_mode_stt_override">语音模式识别提供方</string>
     <string name="voice_settings_hardware_aec">硬件回声消除（AEC）</string>
     <string name="voice_settings_hardware_aec_desc">抑制扬声器播报声音回灌至麦克风</string>
     <string name="voice_settings_barge_in">允许随时打断</string>
     <string name="voice_settings_barge_in_desc">当你开口说话时自动中止助手播报</string>
     <string name="voice_settings_auto_send_silence">静音自动发送</string>
     <string name="voice_settings_auto_send_silence_desc">开启后停顿即发送；关闭后点发送键确认。</string>
-    <string name="voice_settings_live_agent_bridge">联动后台智能体干活</string>
-    <string name="voice_settings_live_agent_bridge_desc">让 Gemini Live / OpenAI Realtime 作为前台口语模型，遇到写代码或查文件时自动派给当前聊天的智能体</string>
     <string name="voice_settings_concise_prompt">口语简短回复特化</string>
     <string name="voice_settings_concise_prompt_desc">要求当前模型像打电话一样用 1–3 句简短口语回复，避免输出大段 Markdown 与代码块</string>
 
     <!-- 语音设置：按需离线语音模型 -->
     <string name="voice_settings_section_local_models">系统离线语音识别</string>
     <string name="voice_settings_section_local_models_subtitle">听写和智能体语音模式选择「系统离线」后，共用此语言包。所有可输入文字的智能体都能使用转写文本。朗读由系统语音合成单独管理。</string>
-    <string name="voice_settings_language_default">跟随系统（离线）</string>
     <string name="voice_pack_checking">正在检查系统语言包…</string>
     <string name="voice_pack_no_service">设备没有系统离线识别服务</string>
     <string name="voice_pack_invalid_language">语言格式无效，请使用 zh-CN 这样的语言标签</string>
@@ -115,14 +84,12 @@
     <string name="voice_local_srv_not_installed">未安装 · 需下载引擎与约 239 MB 模型</string>
     <string name="voice_local_srv_not_installed_reuse_dsh">未安装 · 将复用 DSH 引擎，仅下载约 239 MB 模型</string>
     <string name="voice_local_srv_installing">正在安装离线语音引擎…</string>
-    <string name="voice_local_srv_downloading">正在下载 %1$s… %2$d%%</string>
     <string name="voice_local_srv_stopped">已安装 · 未启动</string>
     <string name="voice_local_srv_starting">正在启动本机语音服务…</string>
     <string name="voice_local_srv_running">运行中 · %1$s</string>
     <string name="voice_local_srv_running_reuse_dsh">运行中（复用 DSH 引擎）· %1$s</string>
     <string name="voice_local_srv_install">一键安装并启动</string>
     <string name="voice_local_srv_start">启动</string>
-    <string name="voice_local_srv_stop">停止</string>
     <string name="voice_local_srv_use">设为听写</string>
     <string name="voice_local_srv_mirror">使用镜像加速下载</string>
     <string name="voice_local_srv_mirror_desc">通过镜像站下载离线语音模型权重</string>
@@ -142,18 +109,9 @@
     <string name="voice_local_tts_remove_title">删除 Kokoro 朗读模型？</string>
     <string name="voice_local_tts_remove_message">将停止本机语音服务并删除已下载的 Kokoro v1.1 int8 模型文件。</string>
     <string name="voice_local_srv_footer">运行在本机 Linux 环境中，提供 OpenAI 兼容的 /v1/audio/transcriptions 与 /v1/audio/speech 接口，所有智能体、听写与朗读均可共用，不增加 APK 体积。</string>
-    <string name="voice_settings_provider_auto">自动（跟随当前模型）</string>
     <string name="voice_settings_section_auto_routing">智能模型语音</string>
     <string name="voice_settings_auto_routing_title">随模型自动接通</string>
-    <string name="voice_settings_auto_routing_summary">切换模型时自动接通各家语音：AGY 原生全双工通话、Codex 实时语音、Claude 原生流式听写，其余模型自动走级联语音与本机离线兜底。</string>
-    <string name="voice_settings_auto_routing_active">自动跟随</string>
-    <string name="voice_settings_auto_routing_custom">已手动覆盖</string>
-    <string name="voice_settings_auto_routing_reset">恢复自动跟随当前模型</string>
-    <string name="voice_settings_agy_voice">AGY 原生音色</string>
     <string name="voice_settings_section_experience">通话与朗读体验</string>
-    <string name="voice_settings_section_advanced">高级选项</string>
-    <string name="voice_settings_advanced_override">手动接管引擎与自定义 API</string>
-    <string name="voice_settings_advanced_override_desc">仅在需要强制指定某一语音服务，或接入 OpenAI / Gemini API Key 时使用</string>
     <string name="voice_settings_auto_routing_desc">语音会跟随当前模型的服务，无需在这里另选供应商。</string>
     <string name="voice_settings_grant_mic">允许使用麦克风</string>
     <string name="voice_settings_agy_voice_label">Antigravity 音色</string>

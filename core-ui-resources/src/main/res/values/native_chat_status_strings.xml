@@ -28,9 +28,7 @@
     <string name="agclio_native_chat_opencode_native_records">Native records: %1$d</string>
     <string name="agclio_native_chat_opencode_recent_records">Recent records: %1$d · This does not include every system instruction or tool definition in the final model request.</string>
     <string name="agclio_native_chat_codex_follow_session">Follow session</string>
-    <string name="agclio_native_chat_codex_standard">Standard</string>
     <string name="agclio_native_chat_codex_tier_no_override">No extra service tier override is sent</string>
-    <string name="agclio_native_chat_codex_tier_next_only">Applies only to the next manually sent turn</string>
     <string name="agclio_native_chat_codex_service_tier">Service tier</string>
     <string name="agclio_native_chat_quota_default">Quota</string>
     <plurals name="agclio_native_chat_quota_days">

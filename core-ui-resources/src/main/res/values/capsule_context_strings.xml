@@ -20,14 +20,11 @@
     <string name="agclio_capsule_hud_diff">View diff</string>
     <string name="agclio_capsule_hud_terminal">Local terminal</string>
     <string name="agclio_capsule_hud_telemetry">Usage details</string>
-    <string name="agclio_capsule_hud_diagnostics">Diagnostics</string>
     <string name="agclio_workspace_layout_mode">Workspace &amp; subagent layout</string>
     <string name="agclio_workspace_layout_island">Bottom twin capsules</string>
     <string name="agclio_workspace_layout_top_card">Top workspace + Floating card</string>
     <string name="agclio_subagent_waiting">Needs approval</string>
-    <string name="agclio_subagent_done">Done</string>
     <string name="agclio_subagent_sheet_title">Subtask</string>
-    <string name="agclio_subagent_waiting_title">Subagent approval needed</string>
     <string name="agclio_subagent_count_fmt">%1$d subtasks</string>
     <string name="agclio_subagent_tab">Subtasks</string>
     <string name="agclio_subagent_open_child">Open sub-session</string>
@@ -42,7 +39,6 @@
     <string name="agclio_delivery_saved_open">Saved · tap to open</string>
     <string name="agclio_media_image_tap_preview">Image · tap to preview</string>
     <string name="agclio_media_video_label">Video</string>
-    <string name="agclio_media_audio_label">Audio</string>
     <string name="agclio_media_video_cannot_open">Unable to open video</string>
     <string name="agclio_media_download_action">Download</string>
     <string name="agclio_capsule_hud_token_breakdown">In %1$s · Out %2$s · Cache %3$s</string>

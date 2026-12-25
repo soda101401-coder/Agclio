@@ -15,7 +15,6 @@
     <string name="agclio_chat_shell_sign_in">登录</string>
     <string name="agclio_chat_shell_open">打开</string>
     <string name="agclio_chat_shell_install">安装</string>
-    <string name="agclio_chat_shell_restart">重启</string>
     <string name="agclio_chat_shell_retry">重试</string>
     <string name="agclio_chat_shell_pending_confirmation">待确认</string>
     <string name="agclio_chat_shell_export_sanitized_title">导出脱敏 OpenCode JSON</string>

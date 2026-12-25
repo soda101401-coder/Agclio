@@ -15,7 +15,6 @@
     <string name="agclio_chat_shell_sign_in">Sign in</string>
     <string name="agclio_chat_shell_open">Open</string>
     <string name="agclio_chat_shell_install">Install</string>
-    <string name="agclio_chat_shell_restart">Restart</string>
     <string name="agclio_chat_shell_retry">Retry</string>
     <string name="agclio_chat_shell_pending_confirmation">Awaiting confirmation</string>
     <string name="agclio_chat_shell_export_sanitized_title">Export sanitized OpenCode JSON</string>

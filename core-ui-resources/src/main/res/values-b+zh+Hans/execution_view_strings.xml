@@ -19,7 +19,6 @@
     <string name="agclio_execution_changes">变更</string>
     <string name="agclio_execution_no_records">暂无执行记录</string>
     <string name="agclio_execution_plan_title">任务清单</string>
-    <string name="agclio_execution_plan_progress">任务 %1$d/%2$d</string>
     <string name="agclio_execution_plan_status_count">%1$d %2$s</string>
     <string name="agclio_execution_plan_pending">待执行</string>
     <string name="agclio_execution_plan_in_progress">进行中</string>

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="voice_upgrade_minimize">最小化语音界面</string>
-    <string name="voice_upgrade_expand">展开语音界面</string>
     <string name="voice_upgrade_captions_show">显示字幕</string>
     <string name="voice_upgrade_captions_hide">隐藏字幕</string>
     <string name="voice_upgrade_pick_voice">切换音色</string>

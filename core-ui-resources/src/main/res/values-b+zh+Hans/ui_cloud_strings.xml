@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agy_cloud_ui_cloud_agents">"云智能体"</string>
-    <string name="agy_cloud_ui_antigravity_remote_agents_google_ai_pro_ultra">"Antigravity 远程智能体· Google AI Pro / Ultra"</string>
     <string name="agy_cloud_ui_projects">"项目"</string>
     <string name="agy_cloud_ui_connections">"连接"</string>
     <string name="agy_cloud_ui_new_cloud_project">"新的云项目"</string>
@@ -35,8 +34,5 @@
     <string name="agy_cloud_ui_not_ready">"未就绪"</string>
     <string name="agy_cloud_ui_one_project">"1 个项目"</string>
     <string name="agy_cloud_ui_n_projects">"%1$d 个项目"</string>
-    <string name="agy_cloud_ui_github_connected">"GitHub 已连接"</string>
-    <string name="agy_cloud_ui_github_expired">"GitHub 已过期"</string>
-    <string name="agy_cloud_ui_github_not_connected">"GitHub 未连接"</string>
     <string name="agy_cloud_ui_no_repos">"无仓库"</string>
 </resources>

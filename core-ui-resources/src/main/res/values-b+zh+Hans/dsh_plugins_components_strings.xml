@@ -15,8 +15,6 @@
     <string name="agclio_dsh_plugin_component_unsupported_platform">当前平台不支持此插件</string>
     <string name="agclio_dsh_plugin_component_missing_dependency">缺少运行依赖</string>
     <string name="agclio_dsh_plugin_component_official_suffix">" · 官方"</string>
-    <string name="agclio_dsh_plugin_component_enabled_suffix">" · 已启用"</string>
-    <string name="agclio_dsh_plugin_component_disabled_suffix">" · 已停用"</string>
     <string name="agclio_dsh_plugin_component_actions">插件操作</string>
     <string name="agclio_dsh_plugin_component_uninstall">卸载</string>
     <string name="agclio_dsh_plugin_component_dialog_install">安装 DSH 插件</string>

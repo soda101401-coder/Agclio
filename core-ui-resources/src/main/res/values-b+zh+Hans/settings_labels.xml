@@ -40,8 +40,6 @@
     <string name="settings_section_agy_cli_settings_subtitle">编辑原生 antigravity-cli settings.json 与逐工具配置</string>
     <string name="settings_section_agy_hooks_rules_title">"Hooks 与规则"</string>
     <string name="settings_section_agy_hooks_rules_subtitle">管理 hooks.json、规则、技能发现清单与原生插件</string>
-    <string name="settings_section_agy_agents_title">"智能体定义"</string>
-    <string name="settings_section_agy_agents_subtitle">查看与编辑 .gemini/config/agents 中的自定义子智能体</string>
     <string name="settings_section_claude_title">"Claude Code"</string>
     <string name="settings_section_claude_subtitle">Claude Code 专属账号、模型、权限、MCP、插件与原生记忆</string>
     <string name="settings_section_opencode_title">"OpenCode"</string>
@@ -71,15 +69,11 @@
     <string name="settings_chosen_projects">"选定项目"</string>
     <string name="settings_off">"关闭"</string>
     <string name="settings_signed_out">"未登录"</string>
-    <string name="settings_all_agents">"全部智能体"</string>
     <string name="settings_local">"本地"</string>
     <string name="settings_active_count">"%1$d 个活跃"</string>
     <string name="settings_auto_run">"自动运行"</string>
     <string name="settings_smart_safety">"智能安全策略"</string>
     <string name="settings_ask_first">"先询问"</string>
-    <string name="settings_skip_for_now">"暂时跳过"</string>
-    <string name="settings_continue_background">"在后台继续"</string>
-    <string name="settings_start_using">"开始使用"</string>
     <string name="settings_backup_section">"备份"</string>
     <string name="settings_backup_chats_action">"备份聊天"</string>
     <string name="settings_restore_section">"恢复"</string>
@@ -92,7 +86,6 @@
     <string name="settings_nginx_rule_copied">"已复制 nginx 规则"</string>
     <string name="settings_no_private_key">"剪贴板中没有私钥"</string>
     <string name="settings_host_key_forgotten">"已移除保存的主机密钥。下次连接时将信任服务器当前使用的密钥。"</string>
-    <string name="settings_storage_needed">"保存到 /sdcard/Download 需要存储权限"</string>
     <string name="settings_stop_and_rerun">"正在停止服务器…请在服务器停止后再次执行“%1$s”。"</string>
     <string name="settings_no_backup_projects">"请至少选择一个要备份的项目"</string>
     <string name="settings_choose_backup_zip">"请输入备份 ZIP 文件路径或选择文件"</string>
@@ -117,14 +110,9 @@
     <string name="settings_github_enabled">已开启</string>
     <string name="settings_github_disabled">未开启</string>
     <string name="settings_terminal_shell_auto">自动</string>
-    <string name="settings_terminal_cursor_block">方块 ▪</string>
-    <string name="settings_terminal_cursor_underline">下划线 _</string>
-    <string name="settings_terminal_cursor_bar">竖线 |</string>
     <string name="agclio_skills_loading">正在加载已安装技能…</string>
     <string name="agclio_skills_inspecting">正在仓库中查找技能…</string>
     <string name="agclio_skills_installing">正在下载并安装…</string>
-    <string name="agclio_extensions_scope">共享技能只下载一次，按 Agent 启用；共享 MCP 按 Agent 分配。各 Agent 的专属配置保持独立。</string>
-    <string name="settings_shared_skills_title">"共享技能"</string>
     <string name="settings_group_personal">"通用与体验"</string>
     <string name="settings_group_agents">"智能体"</string>
     <string name="settings_group_shared_defaults">"全局默认与共享"</string>

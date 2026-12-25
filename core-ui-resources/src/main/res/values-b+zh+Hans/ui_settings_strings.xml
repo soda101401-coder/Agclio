@@ -113,9 +113,7 @@
     <string name="custom_slash_commands_screen_optional_plugin_id">"插件 ID（可选）"</string>
     <string name="custom_slash_commands_screen_optional_skill_reference">"Skill 名称或原生路径（可选）"</string>
     <string name="custom_slash_commands_screen_binding_help">"Codex 使用原生插件 ID 和 Skill 名称或路径；AGY 使用已安装插件名称及当前会话返回的 Skill 名称。绑定 Skill 的提示词从消息开头使用。旧绑定不会自动跨 Agent 转换。"</string>
-    <string name="full_screen_local_tools_installer_set_up_your_linux_environment">"设置你的 Linux 环境"</string>
     <string name="full_screen_local_tools_installer_installing">"安装中"</string>
-    <string name="full_screen_local_tools_installer_agclio_runs_its_terminal_ide_and_agents">"Agclio 的终端、IDE 和智能体在本地 Linux 系统上运行。请选择安装方式。"</string>
     <string name="git_hub_screen_checking_the_server_for_the_github_cli">"正在检查服务器上的 GitHub CLI…"</string>
     <string name="git_hub_screen_checking_the_terminal_for_the_github_cli">"检查终端中的 GitHub CLI…"</string>
     <string name="git_hub_screen_install_github_cli">"安装 GitHub CLI"</string>
@@ -176,13 +174,6 @@
     <string name="global_context_screen_what_the_agent_should_know_or_do">"智能体应该知道或做什么"</string>
     <string name="global_context_screen_when_to_send">"何时发送"</string>
     <string name="global_context_screen_new_messages_will_no_longer_carry_it">"新消息将不再携带它。已经得到它的聊天会保留他们被告知的内容。"</string>
-    <string name="local_tools_install_dialog_device_hardware_capabilities">"设备硬件信息"</string>
-    <string name="local_tools_install_dialog_arch">"拱门"</string>
-    <string name="local_tools_install_dialog_address_space">"地址空间"</string>
-    <string name="local_tools_install_dialog_48_bit">"48位"</string>
-    <string name="local_tools_install_dialog_39_bit">"39位"</string>
-    <string name="local_tools_install_dialog_atomics">"原子学"</string>
-    <string name="local_tools_install_dialog_supported">"支持"</string>
     <string name="manage_space_activity_total_app_footprint">"应用程序总占用空间"</string>
     <string name="manage_space_activity_calculating_storage">"正在计算存储…"</string>
     <string name="manage_space_activity_danger_zone_factory_reset">"危险区域：恢复出厂设置"</string>
@@ -253,7 +244,6 @@
     <string name="settings_dialog_live_preview">"实时预览"</string>
     <string name="settings_dialog_how_does_agclio_connect_to_agy_hub">检查项目结构。</string>
     <string name="settings_dialog_preview_assistant_sample">项目包含公共设计系统及独立的功能模块。</string>
-    <string name="settings_dialog_test_refresh">"测试&amp;刷新"</string>
     <string name="settings_dialog_add_server">"添加服务器"</string>
     <string name="settings_dialog_configured_servers">"配置的服务器（%1$s）"</string>
     <string name="settings_dialog_loading_mcp_servers">"正在加载 MCP 服务器…"</string>
@@ -268,7 +258,6 @@
     <string name="settings_dialog_edit_mcp_server">"编辑 MCP 服务器"</string>
     <string name="settings_dialog_add_mcp_server">"添加 MCP 服务器"</string>
     <string name="settings_dialog_server_name">"服务器名称 *"</string>
-    <string name="settings_dialog_server_configuration_json">"服务器配置 JSON"</string>
     <string name="settings_dialog_format">"格式"</string>
     <string name="settings_dialog_command">"命令*"</string>
     <string name="settings_dialog_arguments_space_separated">"参数（空格分隔）"</string>
@@ -283,9 +272,6 @@
     <string name="settings_dialog_x_goog_api_key_aq_ab8rn6_authorization">X-Goog-Api-Key: AQ.Ab8RN6...\nAuthorization: Bearer token</string>
     <string name="settings_dialog_set_custom_headers_like_api_keys_or">"设置远程端点所需的自定义标头，例如 API 密钥或令牌。"</string>
     <string name="settings_dialog_test_ssh_connection">"测试 SSH 连接"</string>
-    <string name="settings_dialog_font_size">"字体大小"</string>
-    <string name="settings_dialog_cursor_style">"光标样式"</string>
-    <string name="settings_dialog_scrollback_buffer">"回滚缓冲区"</string>
     <string name="settings_dialog_stop_server">"停止服务器"</string>
     <string name="settings_dialog_stop_the_server_first">"首先停止服务器"</string>
     <string name="settings_dialog_the_agy_ide_bridge_and_hub_server">"执行“%1$s”前需停止正在运行的服务，避免归档期间写入数据库。现在停止服务？"</string>
@@ -313,7 +299,6 @@
     <string name="settings_dialog_overwrites_matching_files_directly_inside_target_direc">"直接覆盖目标目录内的匹配文件"</string>
     <string name="settings_dialog_restore_to_custom_parent_directory">"恢复到自定义父目录"</string>
     <string name="settings_dialog_custom_restore_directory">"自定义恢复目录"</string>
-    <string name="settings_dialog_start_restore_restore_projects">开始恢复（restore_projects）</string>
     <string name="settings_dialog_executing_in_rootfs_environment">"在 rootfs 环境中执行…"</string>
     <string name="settings_dialog_completed_in_s_exit_0">"在 %1$s 秒内完成（退出：0）"</string>
     <string name="settings_dialog_finished_with_error_exit">"已完成但出现错误（退出：%1$s）"</string>
@@ -422,10 +407,7 @@
     <string name="agclio_ui_fold_tool_steps">折叠工具步骤</string>
     <string name="agclio_ui_off">关闭</string>
     <string name="agclio_ui_fold_from_steps">%1$d 步起</string>
-    <string name="agclio_ui_running_glow">运行流光</string>
     <string name="agclio_ui_custom">自定义</string>
-    <string name="agclio_ui_glow_preview">运行预览</string>
-    <string name="agclio_ui_glow_preview_off">流光关闭</string>
     <string name="agclio_ui_restricted_settings">Android 13+：若开关不可用，请在应用信息中允许受限设置。</string>
     <string name="agclio_ui_accessibility_risk">连接自动化 MCP 的 Agent 可读取屏幕内容（含消息、密码）、点击、输入、打开或卸载应用。请仅向信任的 Agent 授权。</string>
     <string name="agclio_ui_accessibility_enabled">无障碍已启用</string>
@@ -434,14 +416,6 @@
     <string name="agclio_ui_screenshot_protected">受保护页面无法截图。</string>
     <string name="agclio_ui_available">可用</string>
     <string name="agclio_ui_unavailable">不可用</string>
-    <string name="agclio_ui_glow_yellow">黄色</string>
-    <string name="agclio_ui_glow_blue">蓝色</string>
-    <string name="agclio_ui_glow_green">绿色</string>
-    <string name="agclio_ui_glow_purple">紫色</string>
-    <string name="agclio_ui_glow_pink">粉色</string>
-    <string name="agclio_ui_glow_orange">橙色</string>
-    <string name="agclio_ui_glow_cyan">青色</string>
-    <string name="agclio_ui_glow_multi">彩色</string>
     <string name="agclio_ui_runtime_profiles">配置文件</string>
     <string name="runtime_remote_services">远程连接与服务</string>
     <string name="runtime_local_services">本地环境与服务</string>
@@ -452,7 +426,6 @@
     <string name="agclio_ui_runtime_tunnel">SSH 隧道</string>
     <string name="agclio_ui_runtime_tunnel_detail">加密端口转发</string>
     <string name="agclio_ui_runtime_installed">已安装</string>
-    <string name="agclio_ui_runtime_guide">运行环境指南</string>
     <string name="agclio_ui_backup_server_running">运行中</string>
     <string name="agclio_ui_backup_server_stopped">已停止</string>
     <string name="agclio_ui_backup_stop">停止</string>
@@ -464,7 +437,6 @@
     <string name="agclio_ui_backup_chats_title">备份聊天与凭据</string>
     <string name="agclio_ui_backup_restore_chats_title">恢复聊天与凭据</string>
     <string name="agclio_ui_backup_restore_summary">恢复 Antigravity 数据，原 ~/.gemini 目录将改名为 ~/.gemini.bak。</string>
-    <string name="agclio_ui_backup_projects_summary">工作区及项目文件。</string>
     <string name="agclio_ui_backup_packaging">打包方式</string>
     <string name="agclio_ui_backup_clean">精简备份</string>
     <string name="agclio_ui_backup_full">完整备份</string>
@@ -513,7 +485,6 @@
     <string name="agclio_terminal_remote_inherited">使用运行环境中的 SSH 配置。</string>
     <string name="agclio_terminal_session_section">会话与连接</string>
     <string name="agclio_terminal_ssh_configuration">SSH 连接配置</string>
-    <string name="agclio_terminal_appearance_section">外观与缓冲</string>
     <string name="agclio_terminal_ssh_failure_detail">SSH 连接失败：%1$s</string>
     <string name="agclio_protection_guide">"使用指南"</string>
     <string name="agclio_protection_clear_summary">"防止误清除本地数据"</string>
@@ -534,7 +505,6 @@
     <string name="agclio_cli_running">%1$s中…</string>
     <string name="agclio_cli_complete">%1$s完成</string>
     <string name="agclio_cli_finished">%1$s已结束</string>
-    <string name="agclio_cli_log">日志</string>
     <string name="agclio_context_first">首次</string>
     <string name="agclio_context_every">每次</string>
     <string name="agclio_context_first_desc">每个对话首次发送，修改后重新发送。</string>
@@ -551,7 +521,6 @@
     <string name="agent_working_directory">工作目录</string>
     <string name="agent_working_directory_path">绝对路径（留空使用 Home）</string>
     <string name="agent_working_directory_unavailable">工作目录不可用，请选择可访问的目录或 Home。</string>
-    <string name="agent_working_directory_busy">请等待当前轮次完成，或停止后再切换目录。</string>
     <string name="permission_rule_filter_all">全部</string>
     <string name="permission_rule_filter_count">%1$s (%2$d)</string>
     <string name="workspace_picker_title">工作区</string>
@@ -587,11 +556,9 @@
     <string name="agclio_paseo_startup_failed">初始化失败</string>
     <string name="agclio_paseo_guide">Paseo 使用指南</string>
     <string name="agclio_paseo_guide_subtitle">连接、启动与工具委派</string>
-    <string name="agclio_paseo_ui_enable">启用 Paseo</string>
     <string name="agclio_paseo_ui_enable_hint">关闭后不启动本机服务，并从聊天入口隐藏。</string>
     <string name="agclio_paseo_ui_disabled">Paseo 已关闭。</string>
     <string name="agclio_paseo_ui_open_web">打开 Paseo 网页控制台</string>
-    <string name="agclio_paseo_ui_disconnected">请先连接 Paseo 服务</string>
     <string name="agclio_paseo_ui_sandbox">本地终端沙箱</string>
     <string name="agclio_paseo_ui_sandbox_hint">默认关闭，以避免 PRoot 中的 bubblewrap 错误。更改对新会话生效。</string>
     <string name="agclio_paseo_ui_hosts">连接与远程主机</string>
@@ -615,11 +582,6 @@
     <string name="agclio_paseo_current_host">当前 Host</string>
     <string name="agclio_paseo_switch_host">切换 Host</string>
     <string name="agclio_paseo_add_host">添加 Host</string>
-    <string name="agclio_paseo_startup_policy">启动策略</string>
-    <string name="agclio_paseo_on_demand">按需</string>
-    <string name="agclio_paseo_managed">随应用</string>
-    <string name="agclio_paseo_startup_managed">打开应用时启动或连接 Daemon，并提前初始化 Provider 与协作工具。</string>
-    <string name="agclio_paseo_startup_demand">首次使用 Paseo 时启动或连接服务；已有本机实例可直接复用。</string>
     <string name="agclio_paseo_no_diagnostics">暂无诊断信息</string>
     <string name="agclio_paseo_new_agent_defaults">新 Agent 默认配置</string>
     <string name="agclio_paseo_model">模型</string>
@@ -675,7 +637,6 @@
     <string name="agclio_chat_style_standard">阅读</string>
     <string name="agclio_chat_style_engineering">工程</string>
     <string name="agclio_chat_style_preview">## 构建摘要\n本地检查已通过。\n\n合并前请查看文件变更。\n\n&gt; 优先复用公共组件。\n\n| 检查 | 结果 |\n|---|---|\n| 构建 | 通过 |\n| 测试 | 通过 |\n\n```bash\ncargo check\ncargo test\n```</string>
-    <string name="agclio_component_check_failed">检查更新失败：%1$s</string>
     <string name="agclio_component_up_to_date">已是最新版（%1$s）</string>
     <string name="agclio_component_current_newer">当前版本比 %1$s 更新</string>
     <string name="agclio_component_version_unknown">当前版本无法比较；可用发行版本：%1$s</string>
@@ -703,20 +664,15 @@
     <string name="ssh_test_connecting">正在连接 %1$s…</string>
     <string name="ssh_test_success">SSH 可用：%1$s</string>
     <string name="ssh_test_failure">SSH 连接失败</string>
-    <string name="agent_dsh_native_skills_title">DSH 原生技能</string>
     <string name="agent_dsh_native_skills_footer">由所连接的 DSH 引擎提供。</string>
     <string name="agent_dsh_native_skills_empty">暂无可显示的技能</string>
     <string name="agent_dsh_native_skills_disconnected">连接 DSH 引擎后可查看原生技能</string>
-    <string name="agent_dsh_extensions_connect_hint">连接本地或远程 DSH 引擎后，即可管理插件、MCP 服务器并浏览插件市场。</string>
     <string name="agent_dsh_engine_installing_title">正在安装本地 DSH 引擎</string>
     <string name="agent_dsh_engine_starting_title">正在启动本地 DSH 引擎</string>
     <string name="agent_dsh_engine_disconnected_title">DSH 引擎尚未连接</string>
     <string name="agent_dsh_engine_installing_hint">正在本地运行环境中安装 @deepseek-ai/dsh，完成后将自动连接。</string>
     <string name="agent_dsh_engine_starting_hint">本地 DSH 引擎正在后台启动，连接后会刷新此页面。</string>
     <string name="agent_dsh_engine_recent_error">%1$s\n最近错误：%2$s</string>
-    <string name="agent_dsh_engine_installing_button">正在安装…</string>
-    <string name="agent_dsh_engine_starting_button">正在启动…</string>
-    <string name="agent_dsh_engine_connect_button">连接本地 DSH 引擎</string>
     <string name="agclio_dsh_ui_open_web">打开 DSH 网页控制台</string>
     <string name="agclio_dsh_ui_web_console_title">DSH 网页控制台</string>
     <string name="agclio_dsh_ui_web_console_back">返回上一页</string>
@@ -729,10 +685,6 @@
     <string name="agclio_dsh_ui_web_console_headless_confirm">关闭并重启打开</string>
     <string name="agclio_dsh_ui_web_console_private">独立网页会话，可能需要重新登录。</string>
     <string name="agclio_dsh_ui_web_console_unavailable">无法打开独立控制台，请检查当前连接和系统 WebView 支持。</string>
-    <string name="agent_permission_opencode_auto_tools">工具自动批准</string>
-    <string name="agent_permission_opencode_auto_tools_detail">工具规则自动批准，不改变系统隔离；计划模式仍禁止编辑。</string>
-    <string name="agent_permission_opencode_default_detail">沿用 OpenCode 配置中的工具规则。</string>
-    <string name="agent_permission_opencode_ask_tools_detail">命令、编辑、网页及工作区外访问按工具规则询问，不限制进程只能访问工作区。</string>
     <string name="settings_section_web_preview_title">网页开发</string>
     <string name="settings_section_web_preview_subtitle">交互浮层、热更新反馈与诊断开关</string>
     <string name="web_preview_settings_section_master">模型网页开发总开关</string>

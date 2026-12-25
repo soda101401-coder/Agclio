@@ -2,7 +2,6 @@
 <resources>
     <string name="main_ui_1_open_the_browser_and_sign_in">"1. Open the browser and sign in.\n2. Your browser then shows an error page for localhost. That is expected: the sign-in finishes on the server, not on this phone.\n3. Copy that page's address from the address bar and paste it below."</string>
     <string name="main_ui_allow">"Allow %1$s?"</string>
-    <string name="main_ui_anthropic_s_claude_code_cli_on_this">"Anthropic's Claude Code CLI on this device: your Claude subscription or Anthropic Console account."</string>
     <string name="main_ui_antigravity_chat">"Antigravity Chat"</string>
     <string name="main_ui_antigravity_has_not_started_yet_the_restored">"Antigravity has not started yet: the restored chat is in the chat list."</string>
     <string name="main_ui_attach_files">"Attach files"</string>
@@ -12,7 +11,6 @@
     <string name="main_ui_bridge_version_newer_than_the_app_update">"Bridge version: %1$s, newer than the app (%2$s): update the app"</string>
     <string name="main_ui_bridge_version_not_connected">"Bridge version: not connected"</string>
     <string name="main_ui_bridge_version_the_app_is_update_the">"Bridge version: %1$s, the app is %2$s: update the bridge"</string>
-    <string name="main_ui_cannot_open">"Cannot open: %1$s"</string>
     <string name="main_ui_chat_archived">"Chat archived"</string>
     <string name="main_ui_chat_restored">"Chat restored: %1$s"</string>
     <string name="main_ui_chat_restored_it_opens_once_antigravity_has">"Chat restored: %1$s. It opens once Antigravity has started."</string>
@@ -26,8 +24,6 @@
     <string name="main_ui_claude_code_not_found">"Claude Code not found"</string>
     <string name="main_ui_cloud">"Cloud"</string>
     <string name="main_ui_commands">"Commands"</string>
-    <string name="main_ui_continue_with">"Continue with %1$s"</string>
-    <string name="main_ui_continue_with_agents">"Continue with %1$s agents"</string>
     <string name="main_ui_conversation_id_copied">"Conversation ID copied"</string>
     <string name="main_ui_could_not_attach">"Could not attach %1$s: %2$s"</string>
     <string name="main_ui_could_not_copy_to_the_agent_s">"Could not copy %1$s to the agent's machine: %2$s"</string>
@@ -50,7 +46,6 @@
     <string name="main_ui_for_this_conversation">"For this conversation"</string>
     <string name="main_ui_generate_an_image">"Generate an image?"</string>
     <string name="main_ui_getting_a_session_token_from_the_hub">"Getting a session token from the hub."</string>
-    <string name="main_ui_google_s_coding_agent_through_the_agy">"Google's coding agent through the agy hub: Gemini and Claude models on your Google plan."</string>
     <string name="main_ui_h">"%1$sh"</string>
     <string name="main_ui_implementation_plan">"Implementation Plan"</string>
     <string name="main_ui_in_this_workspace">"In this workspace"</string>
@@ -69,17 +64,13 @@
     <string name="main_ui_now">"now"</string>
     <string name="main_ui_on_this_phone">"on this phone"</string>
     <string name="main_ui_on_your_server">"on your server"</string>
-    <string name="main_ui_open">"Open %1$s"</string>
     <string name="main_ui_open_a_web_page">"Open a web page?"</string>
-    <string name="main_ui_open_source_coding_agent_200_providers_with">"Open-source coding agent: 200+ providers with your own keys, any OpenAI-compatible API, and free models."</string>
-    <string name="main_ui_openai_s_codex_cli_on_this_device">"OpenAI's Codex CLI on this device: sign in with your ChatGPT account (or an API key)."</string>
     <string name="main_ui_opened">"Opened %1$s"</string>
     <string name="main_ui_opened_in_ide">"Opened %1$s in IDE"</string>
     <string name="main_ui_opens_in_the_app">"Opens in the app"</string>
     <string name="main_ui_outside">"Outside"</string>
     <string name="main_ui_past_30d">"Past 30d"</string>
     <string name="main_ui_past_7d">"Past 7d"</string>
-    <string name="main_ui_pick_at_least_one_agent">"Pick at least one agent"</string>
     <string name="main_ui_please_sign_in_first_to_send_messages">"Please sign in first to send messages."</string>
     <string name="main_ui_preparing_agclio_share">"Preparing .antigem share..."</string>
     <string name="main_ui_providers">"%1$s providers"</string>
@@ -88,8 +79,6 @@
     <string name="main_ui_reconnecting_to_antigravity">"Reconnecting to Antigravity…"</string>
     <string name="main_ui_restart_needed">"Restart needed"</string>
     <string name="main_ui_restarting">"Restarting…"</string>
-    <string name="main_ui_restarting_the_local_server">"Restarting the local server…"</string>
-    <string name="main_ui_restarting_the_server_over_ssh">"Restarting the server over SSH…"</string>
     <string name="main_ui_run_a_command">"Run a command?"</string>
     <string name="main_ui_search_the_web">"Search the web?"</string>
     <string name="main_ui_send_the_cloud_agent_a_message_first">"Send the cloud agent a message first: its VM starts with the chat."</string>
@@ -97,7 +86,6 @@
     <string name="main_ui_sent_finishing_sign_in">"Sent. Finishing sign-in…"</string>
     <string name="main_ui_server_is_offline_start_the_server_to">"Server is offline. Start the server to send messages."</string>
     <string name="main_ui_server_offline">"Server offline"</string>
-    <string name="main_ui_not_running">"Not running"</string>
     <string name="main_ui_server_update_needed">"Server update needed"</string>
     <string name="main_ui_sign_in_required">"Sign in required"</string>
     <string name="main_ui_sign_in_with_google_to_chat_with">"Sign in with Google to chat with Antigravity."</string>
@@ -127,7 +115,6 @@
     <string name="main_ui_this_device">"this device"</string>
     <string name="main_ui_this_server_has_no_codex_support_yet">"This server has no Codex support yet. Update it."</string>
     <string name="main_ui_this_server_has_no_opencode_support_yet">"This server has no OpenCode support yet. Update it."</string>
-    <string name="main_ui_tick_the_coding_agents_you_want_to">"Tick the coding agents you want to use. The app runs only the ones you pick; you can change this later in Settings → Agents."</string>
     <string name="main_ui_today">"Today"</string>
     <string name="main_ui_turned_off_on_the_server">"Turned off on the server"</string>
     <string name="main_ui_unknown_error">"unknown error"</string>

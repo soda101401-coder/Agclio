@@ -16,14 +16,9 @@
     <string name="agclio_acp_overview_uv_ready">uv 已就绪</string>
     <string name="agclio_acp_overview_uv_missing">缺少 uv</string>
     <string name="agclio_acp_overview_add">配置启动命令</string>
-    <string name="agclio_acp_overview_syncing">正在刷新…</string>
-    <string name="agclio_acp_overview_refresh">刷新智能体</string>
-    <string name="agclio_acp_overview_cancel_node">取消安装 Node.js</string>
     <string name="agclio_acp_overview_install_node">安装 Node.js</string>
     <string name="agclio_acp_overview_node_detail">npx 智能体需要 Node.js</string>
-    <string name="agclio_acp_overview_cancel_uv">取消安装 uv</string>
     <string name="agclio_acp_overview_install_uv">安装 uv</string>
     <string name="agclio_acp_overview_uv_detail">uvx 智能体需要 uv</string>
-    <string name="agclio_acp_overview_guide">指南</string>
     <string name="agclio_acp_overview_alpine_guide">Alpine 不能运行仅支持 glibc 的智能体。要使用它们，请切换到 Ubuntu 或 Debian。</string>
 </resources>

@@ -133,7 +133,6 @@
     <string name="cli_panel_plan">套餐：%1$s</string>
     <string name="cli_panel_method">通过 %1$s</string>
     <string name="cli_panel_updated">更新于 %1$s</string>
-    <string name="cli_panel_confirm">需确认</string>
     <string name="cli_panel_signout">退出后需要重新登录 Claude 账号才能继续使用官方服务。</string>
     <string name="cli_panel_account">账号或服务检查失败，请重试。</string>
     <string name="cli_panel_service">服务不可用，请检查配置后重试。</string>

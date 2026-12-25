@@ -10,8 +10,6 @@
     <string name="agclio_dsh_engine_loading">正在读取 DSH 引擎设置…</string>
     <string name="agclio_dsh_engine_automatic">自动选择</string>
     <string name="agclio_dsh_engine_subagents_default">使用默认模型和并发</string>
-    <string name="agclio_dsh_engine_shell_default">使用默认超时和输出上限</string>
-    <string name="agclio_dsh_engine_loop_default">使用默认并发上限</string>
     <string name="agclio_dsh_engine_runtime">运行参数</string>
     <string name="agclio_dsh_engine_logs_on">使用官方 API 时将上传会话日志。</string>
     <string name="agclio_dsh_engine_logs_off">使用官方 API 时不再上传会话日志。</string>
@@ -35,9 +33,6 @@
     <string name="agclio_dsh_engine_namespaces_count">已加载 %1$d 个命名空间</string>
     <string name="agclio_dsh_engine_depth_value">深度：%1$d</string>
     <string name="agclio_dsh_engine_parallel_value">并发：%1$d</string>
-    <string name="agclio_dsh_engine_timeout_value">超时：%1$d 秒</string>
-    <string name="agclio_dsh_engine_output_value">上限：%1$d KB</string>
-    <string name="agclio_dsh_engine_per_step">每步工具数上限：%1$d</string>
     <string name="agclio_dsh_engine_shell_description">限制命令运行时间和输出。</string>
     <string name="agclio_dsh_engine_read_only">只读</string>
     <string name="agclio_dsh_engine_unsaved">未保存</string>
@@ -64,6 +59,5 @@
     <string name="dsh_install_package_version">软件包版本：%1$s</string>
     <string name="dsh_installed_version_unverified">已安装版本未核实</string>
     <string name="dsh_installed_version">已安装版本：%1$s</string>
-    <string name="agclio_dsh_settings_write_unconfirmed">DSH 配置修改结果未确认。请先刷新设置，再决定是否重试。</string>
     <string name="agclio_dsh_settings_readback_unconfirmed">DSH 已应答配置修改，但尚未确认生效值。请刷新设置。</string>
 </resources>

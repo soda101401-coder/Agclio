@@ -15,8 +15,6 @@
     <string name="agclio_dsh_plugin_component_unsupported_platform">This plugin does not support the current platform</string>
     <string name="agclio_dsh_plugin_component_missing_dependency">Runtime dependency missing</string>
     <string name="agclio_dsh_plugin_component_official_suffix">" · Official"</string>
-    <string name="agclio_dsh_plugin_component_enabled_suffix">" · Enabled"</string>
-    <string name="agclio_dsh_plugin_component_disabled_suffix">" · Disabled"</string>
     <string name="agclio_dsh_plugin_component_actions">Plugin actions</string>
     <string name="agclio_dsh_plugin_component_uninstall">Uninstall</string>
     <string name="agclio_dsh_plugin_component_dialog_install">Install DSH plugin</string>

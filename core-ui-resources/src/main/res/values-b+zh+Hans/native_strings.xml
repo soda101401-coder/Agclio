@@ -50,19 +50,7 @@
     <string name="notification_youtube_button_pause">暂停</string>
     <string name="notification_youtube_button_play">播放</string>
 
-    <string name="notification_browser_video">浏览器视频</string>
 
-    <string name="native_agy_toast_server_offline">服务器已离线。请启动服务器。</string>
-    <string name="native_agy_toast_server_starting">服务器正在启动，请稍候…</string>
-    <string name="native_agy_toast_security_token">正在获取安全令牌，请稍候…</string>
-    <string name="native_agy_toast_verifying_authentication">正在验证身份，请稍候…</string>
-    <string name="native_agy_toast_sign_in_to_send">请登录后发送消息。</string>
-    <string name="native_agy_toast_send_server_error">服务器出错。请查看服务器日志。</string>
-    <string name="native_agy_toast_cannot_send_message">暂时无法发送消息。</string>
-    <string name="native_agy_toast_quota_refreshed">已刷新配额和模型</string>
-    <string name="native_agy_toast_queue_failed">无法将消息加入队列：%1$s</string>
-    <string name="native_agy_toast_hub_unreachable">刷新失败：无法连接 Antigravity Hub（%1$s）</string>
-    <string name="native_agy_toast_quota_refresh_failed">刷新失败：%1$s</string>
 
     <plurals name="notification_terminal_sessions">
         <item quantity="other">%1$d 个会话</item>

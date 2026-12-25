@@ -7,7 +7,6 @@
     <string name="ide_git_retry_commit">Retry</string>
     <string name="ide_git_open_browser">Open in browser</string>
     <string name="ide_git_open_commit_failed">Could not open the commit link.</string>
-    <string name="ide_git_close_commit">Close</string>
     <string name="ide_git_loading_commit">Loading commit…</string>
     <string name="ide_git_commit_unavailable">Commit not found in this repository</string>
     <string name="ide_git_commit_unavailable_hint">It may not have been fetched, may be on another branch, or may be missing from a shallow clone.</string>

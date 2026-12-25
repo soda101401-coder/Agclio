@@ -8,8 +8,6 @@
     <string name="agclio_dsh_schedule_empty">No schedules yet</string>
     <string name="agclio_dsh_schedule_empty_detail">Run a prompt on a schedule and send the result to a chat.</string>
     <string name="agclio_dsh_schedule_running">Running</string>
-    <string name="agclio_dsh_schedule_active">Active</string>
-    <string name="agclio_dsh_schedule_paused">Paused</string>
     <string name="agclio_dsh_schedule_ended">Ended</string>
     <string name="agclio_dsh_schedule_session_target">Send to chat %1$s</string>
     <string name="agclio_dsh_schedule_new_chat">Send to a new chat</string>

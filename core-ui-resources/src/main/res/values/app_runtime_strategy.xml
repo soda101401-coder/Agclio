@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_app_runtime_strategy">App runtime strategy</string>
-    <string name="settings_app_runtime_strategy_subtitle">Manage local agent startup and idle retention</string>
     <string name="settings_app_runtime_strategy_memory">Save memory</string>
     <string name="settings_app_runtime_strategy_balanced">Balanced (default)</string>
     <string name="settings_app_runtime_strategy_fast">Fast</string>

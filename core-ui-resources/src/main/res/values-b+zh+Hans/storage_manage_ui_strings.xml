@@ -5,7 +5,6 @@
     <string name="storage_manage_cleaning_items">正在清理选中项…</string>
     <string name="storage_manage_rescan">重新扫描</string>
     <string name="storage_manage_scan_footer">扫描后显示占用。清理后会更新统计，不会重新全盘扫描。</string>
-    <string name="storage_manage_not_scanned">未扫描</string>
     <string name="storage_manage_overview">存储占用总览</string>
     <string name="storage_manage_app_storage_sub">应用、Linux、工具、Agent 数据及缓存</string>
     <string name="storage_manage_linux_title">Linux 环境</string>
@@ -22,8 +21,6 @@
     <string name="storage_manage_preview_sub">缩略图、临时传输文件、DSH 图片及日志</string>
     <string name="storage_manage_cli_cache_title">CLI 与编译缓存</string>
     <string name="storage_manage_cli_cache_sub">XDG、Node 和代码缓存；保留活跃锁文件。</string>
-    <string name="storage_manage_image_cache_title">Linux 镜像下载</string>
-    <string name="storage_manage_image_cache_sub">清理 rootfs 安装包，保留已安装的 Linux。</string>
     <string name="storage_manage_package_cache_title">Termux 软件包缓存</string>
     <string name="storage_manage_package_cache_sub">包管理器缓存和过期临时文件</string>
     <string name="storage_manage_installer_cache_title">安装及下载残留</string>

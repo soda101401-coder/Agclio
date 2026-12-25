@@ -40,8 +40,6 @@
     <string name="settings_section_agy_cli_settings_subtitle">Edit native antigravity-cli settings.json and per-tool options</string>
     <string name="settings_section_agy_hooks_rules_title">"Hooks &amp; Rules"</string>
     <string name="settings_section_agy_hooks_rules_subtitle">Manage hooks.json, rules, skills manifests and native plugins</string>
-    <string name="settings_section_agy_agents_title">"Agent Definitions"</string>
-    <string name="settings_section_agy_agents_subtitle">View and edit custom subagent definitions in .gemini/config/agents</string>
     <string name="settings_section_claude_title">"Claude Code"</string>
     <string name="settings_section_claude_subtitle">Claude Code account, models, permissions, MCP, plugins &amp; native memory</string>
     <string name="settings_section_opencode_title">"OpenCode"</string>
@@ -71,15 +69,11 @@
     <string name="settings_chosen_projects">"Chosen projects"</string>
     <string name="settings_off">"Off"</string>
     <string name="settings_signed_out">"Signed out"</string>
-    <string name="settings_all_agents">"All agents"</string>
     <string name="settings_local">"Local"</string>
     <string name="settings_active_count">"%1$d active"</string>
     <string name="settings_auto_run">"Auto-run"</string>
     <string name="settings_smart_safety">"Smart safety"</string>
     <string name="settings_ask_first">"Ask first"</string>
-    <string name="settings_skip_for_now">"Skip for now"</string>
-    <string name="settings_continue_background">"Continue in background"</string>
-    <string name="settings_start_using">"Get started"</string>
     <string name="settings_backup_section">"Backup"</string>
     <string name="settings_backup_chats_action">"Backup Chats"</string>
     <string name="settings_restore_section">"Restore"</string>
@@ -92,7 +86,6 @@
     <string name="settings_nginx_rule_copied">"nginx rule copied"</string>
     <string name="settings_no_private_key">"The clipboard does not hold a private key"</string>
     <string name="settings_host_key_forgotten">"Saved host key forgotten. The next connection trusts the server's current key."</string>
-    <string name="settings_storage_needed">"Storage permission needed to save to /sdcard/Download"</string>
     <string name="settings_stop_and_rerun">"Stopping server... Please re-run %1$s once stopped."</string>
     <string name="settings_no_backup_projects">"Please select at least one project to backup"</string>
     <string name="settings_choose_backup_zip">"Please enter or pick a backup zip file"</string>
@@ -117,14 +110,9 @@
     <string name="settings_github_enabled">Enabled</string>
     <string name="settings_github_disabled">Disabled</string>
     <string name="settings_terminal_shell_auto">Automatic</string>
-    <string name="settings_terminal_cursor_block">Block ▪</string>
-    <string name="settings_terminal_cursor_underline">Underline _</string>
-    <string name="settings_terminal_cursor_bar">Bar |</string>
     <string name="agclio_skills_loading">Loading installed skills…</string>
     <string name="agclio_skills_inspecting">Searching the repository for skills…</string>
     <string name="agclio_skills_installing">Downloading and installing…</string>
-    <string name="agclio_extensions_scope">Shared skills are downloaded once and enabled per Agent. Shared MCP servers are assigned per Agent. Agent-specific configurations remain independent.</string>
-    <string name="settings_shared_skills_title">"Shared skills"</string>
     <string name="settings_group_personal">"Experience"</string>
     <string name="settings_group_agents">"Agents"</string>
     <string name="settings_group_shared_defaults">"Global defaults &amp; sharing"</string>

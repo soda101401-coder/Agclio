@@ -11,11 +11,6 @@
     <string name="shared_mcp_scope">Assignments apply to the current local runtime. The Agent loads and authorizes its own MCP tools. Detach before editing or switching shared definitions.</string>
     <string name="shared_mcp_terminal">Terminal</string>
     <string name="shared_mcp_theme">Theme</string>
-    <string name="shared_mcp_draft_paste">Paste a JSON draft</string>
-    <string name="shared_mcp_draft_invalid">Use one mcpServers entry with only an HTTPS domain URL. No keys, commands or extra fields.</string>
-    <string name="shared_mcp_draft_duplicate">Name already used. Change it in the draft.</string>
-    <string name="shared_mcp_draft_review">Pasted server: %1$s\n%2$s</string>
-    <string name="shared_mcp_draft_scope">Saving applies the selected scope. Sign in when required by the server.</string>
     <string name="shared_mcp_unassigned">Not enabled</string>
     <string name="shared_mcp_pending_sync">%1$s (sync needed)</string>
     <string name="shared_mcp_next_session">%1$s (next session)</string>
@@ -38,7 +33,6 @@
     <string name="shared_mcp_conflict">Configuration conflict</string>
     <string name="shared_mcp_unavailable">Unavailable</string>
     <string name="shared_mcp_advanced">Advanced settings</string>
-    <string name="shared_mcp_installed_summary">%1$d MCP servers · %2$d skills</string>
     <string name="shared_mcp_browse_more">More collections</string>
     <string name="shared_mcp_search_extensions">Search extensions</string>
     <string name="shared_mcp_show_all">Show all</string>

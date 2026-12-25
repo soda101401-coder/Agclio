@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="agclio_settings_custom_acp">Custom ACP</string>
     <string name="agclio_settings_paseo_not_ready">Paseo is not ready. Try again shortly or check the current runtime.</string>
-    <string name="agclio_settings_signout_confirmation">Confirmation required</string>
     <string name="agclio_settings_agy_signout_error">To use Antigravity again, you will need to sign in with Google.</string>
     <string name="agclio_settings_tool_approvals_skipped">Skip tool approvals</string>
     <string name="agclio_settings_default_policy">Default policy</string>

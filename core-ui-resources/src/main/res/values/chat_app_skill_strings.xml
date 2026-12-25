@@ -4,7 +4,6 @@
     <string name="chat_app_skill_agent_commands">Agent commands</string>
     <string name="chat_app_skill_attach">Attach to message</string>
     <string name="chat_app_skill_back">Back</string>
-    <string name="chat_app_skill_close">Close</string>
     <string name="chat_app_skill_loading">Loading shared skills…</string>
     <string name="chat_app_skill_empty">Install a shared skill in the Extensions Plaza to attach it here.</string>
     <string name="chat_app_skill_unavailable">This shared skill text is unavailable for this message.</string>

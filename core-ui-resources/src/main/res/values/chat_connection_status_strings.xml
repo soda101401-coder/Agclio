@@ -49,5 +49,4 @@
     <string name="agclio_setup_remote_dsh">Check your remote DeepSeek connection and account.</string>
     <string name="agclio_setup_check_failed">Could not check the status</string>
     <string name="agclio_setup_dsh_login">Sign in to DeepSeek, then return here to continue.</string>
-    <string name="agclio_setup_dsh_start">Start DeepSeek to continue here.</string>
 </resources>

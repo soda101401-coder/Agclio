@@ -27,8 +27,6 @@
     <string name="adb_connect_open_servers_hint">如在远程服务器或 Linux 环境中运行 ADB，请检查服务器与运行环境设置。</string>
 
     <!-- FullScreenLocalToolsInstaller guidance -->
-    <string name="linux_installer_unsupported_arch">当前设备架构暂不支持独立 Linux 环境，请连接远程服务器。</string>
-    <string name="linux_installer_check_failed_summary">环境检测或安装失败，请检查网络或重试。</string>
 
     <!-- SkillsInstallSheet error guidance -->
     <string name="skills_install_inspect_failed_summary">无法加载技能信息，请检查网络或本地服务状态。</string>

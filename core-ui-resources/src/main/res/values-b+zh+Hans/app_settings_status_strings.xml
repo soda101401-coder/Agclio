@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="agclio_settings_custom_acp">自定义 ACP</string>
     <string name="agclio_settings_paseo_not_ready">Paseo 服务尚未初始化，请稍后重试或检查当前运行环境。</string>
-    <string name="agclio_settings_signout_confirmation">需确认</string>
     <string name="agclio_settings_agy_signout_error">退出后需要重新授权登录 Google 账号才能继续使用 Antigravity。</string>
     <string name="agclio_settings_tool_approvals_skipped">跳过工具审批</string>
     <string name="agclio_settings_default_policy">默认策略</string>

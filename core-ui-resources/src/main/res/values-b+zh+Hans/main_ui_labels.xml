@@ -2,7 +2,6 @@
 <resources>
     <string name="main_ui_1_open_the_browser_and_sign_in">"1. 打开浏览器并登录。\n2. 浏览器随后可能显示 localhost 错误页面，这是正常现象。登录会在服务器上完成。\n3. 从地址栏复制该页面的地址，然后粘贴到下方。"</string>
     <string name="main_ui_allow">"允许 %1$s 吗？"</string>
-    <string name="main_ui_anthropic_s_claude_code_cli_on_this">"在此设备上使用 Anthropic 的 Claude Code CLI，可使用 Claude 订阅或 Anthropic Console 账号。"</string>
     <string name="main_ui_antigravity_chat">"Antigravity 聊天"</string>
     <string name="main_ui_antigravity_has_not_started_yet_the_restored">"Antigravity 尚未启动。已恢复的聊天可在聊天列表中查看。"</string>
     <string name="main_ui_attach_files">"附加文件"</string>
@@ -12,7 +11,6 @@
     <string name="main_ui_bridge_version_newer_than_the_app_update">"桥接服务版本为 %1$s，高于应用版本（%2$s）。请更新应用。"</string>
     <string name="main_ui_bridge_version_not_connected">"桥接服务版本：未连接"</string>
     <string name="main_ui_bridge_version_the_app_is_update_the">"桥接服务版本为 %1$s，应用版本为 %2$s。请更新桥接服务。"</string>
-    <string name="main_ui_cannot_open">"无法打开：%1$s"</string>
     <string name="main_ui_chat_archived">"聊天已归档"</string>
     <string name="main_ui_chat_restored">"已恢复聊天：%1$s"</string>
     <string name="main_ui_chat_restored_it_opens_once_antigravity_has">"已恢复聊天 %1$s。Antigravity 启动后会打开该聊天。"</string>
@@ -26,8 +24,6 @@
     <string name="main_ui_claude_code_not_found">"找不到 Claude Code"</string>
     <string name="main_ui_cloud">"云端"</string>
     <string name="main_ui_commands">"命令"</string>
-    <string name="main_ui_continue_with">"使用 %1$s 继续"</string>
-    <string name="main_ui_continue_with_agents">"使用 %1$s 个智能体继续"</string>
     <string name="main_ui_conversation_id_copied">"已复制聊天 ID"</string>
     <string name="main_ui_could_not_attach">"无法添加附件 %1$s：%2$s"</string>
     <string name="main_ui_could_not_copy_to_the_agent_s">"无法将 %1$s 复制到智能体所在的设备：%2$s"</string>
@@ -50,7 +46,6 @@
     <string name="main_ui_for_this_conversation">"在本次聊天中"</string>
     <string name="main_ui_generate_an_image">"要生成图片吗？"</string>
     <string name="main_ui_getting_a_session_token_from_the_hub">"正在从 hub 获取会话令牌。"</string>
-    <string name="main_ui_google_s_coding_agent_through_the_agy">"通过 agy hub 使用 Google 的编程智能体及你的 Google 套餐提供的 Gemini 和 Claude 模型。"</string>
     <string name="main_ui_h">"%1$s 小时前"</string>
     <string name="main_ui_implementation_plan">"实施计划"</string>
     <string name="main_ui_in_this_workspace">"在此工作区中"</string>
@@ -69,17 +64,13 @@
     <string name="main_ui_now">"刚刚"</string>
     <string name="main_ui_on_this_phone">"此手机上的"</string>
     <string name="main_ui_on_your_server">"服务器上的"</string>
-    <string name="main_ui_open">"打开 %1$s"</string>
     <string name="main_ui_open_a_web_page">"要打开网页吗？"</string>
-    <string name="main_ui_open_source_coding_agent_200_providers_with">"开源编程智能体。支持使用自己的密钥连接 200 多家服务商，也支持 OpenAI 兼容的 API 和免费模型。"</string>
-    <string name="main_ui_openai_s_codex_cli_on_this_device">"在此设备上使用 OpenAI 的 Codex CLI，可使用 ChatGPT 账号或 API 密钥登录。"</string>
     <string name="main_ui_opened">"已打开 %1$s"</string>
     <string name="main_ui_opened_in_ide">"已在 IDE 中打开 %1$s"</string>
     <string name="main_ui_opens_in_the_app">"在应用中打开"</string>
     <string name="main_ui_outside">"工作区之外"</string>
     <string name="main_ui_past_30d">"过去 30 天"</string>
     <string name="main_ui_past_7d">"过去 7 天"</string>
-    <string name="main_ui_pick_at_least_one_agent">"至少选择一个智能体"</string>
     <string name="main_ui_please_sign_in_first_to_send_messages">"请先登录，再发送消息。"</string>
     <string name="main_ui_preparing_agclio_share">"正在准备 .antigem 分享文件…"</string>
     <string name="main_ui_providers">"%1$s 家服务商"</string>
@@ -88,8 +79,6 @@
     <string name="main_ui_reconnecting_to_antigravity">"正在重新连接 Antigravity…"</string>
     <string name="main_ui_restart_needed">"需要重启"</string>
     <string name="main_ui_restarting">"正在重启…"</string>
-    <string name="main_ui_restarting_the_local_server">"正在重启本地服务器…"</string>
-    <string name="main_ui_restarting_the_server_over_ssh">"正在通过 SSH 重启服务器…"</string>
     <string name="main_ui_run_a_command">"要运行命令吗？"</string>
     <string name="main_ui_search_the_web">"要搜索网页吗？"</string>
     <string name="main_ui_send_the_cloud_agent_a_message_first">"请先给云端智能体发送一条消息。虚拟机会在聊天开始时启动。"</string>
@@ -97,7 +86,6 @@
     <string name="main_ui_sent_finishing_sign_in">"已发送，正在完成登录…"</string>
     <string name="main_ui_server_is_offline_start_the_server_to">"服务器已离线。请启动服务器后再发送消息。"</string>
     <string name="main_ui_server_offline">"服务器已离线"</string>
-    <string name="main_ui_not_running">"未运行"</string>
     <string name="main_ui_server_update_needed">"需要更新服务器"</string>
     <string name="main_ui_sign_in_required">"需要登录"</string>
     <string name="main_ui_sign_in_with_google_to_chat_with">"请使用 Google 账号登录，即可与 Antigravity 聊天。"</string>
@@ -127,7 +115,6 @@
     <string name="main_ui_this_device">"此设备"</string>
     <string name="main_ui_this_server_has_no_codex_support_yet">"当前服务器尚不支持 Codex，请更新服务器。"</string>
     <string name="main_ui_this_server_has_no_opencode_support_yet">"当前服务器尚不支持 OpenCode，请更新服务器。"</string>
-    <string name="main_ui_tick_the_coding_agents_you_want_to">"勾选要使用的编程智能体。应用仅运行你选中的智能体。以后可在「设置 → 智能体」中更改。"</string>
     <string name="main_ui_today">"今天"</string>
     <string name="main_ui_turned_off_on_the_server">"服务器端已关闭"</string>
     <string name="main_ui_unknown_error">"未知错误"</string>

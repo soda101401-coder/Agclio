@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="agent_skills_panel_github_instructions">Enter a repository address, then select the skills with a SKILL.md file.</string>
     <string name="agent_skills_panel_marketplace_claude">This is a Claude Code plugin marketplace. Add it under Plugins → Marketplace.</string>
     <string name="agent_skills_panel_marketplace_generic">This is a plugin marketplace. Add it under Plugins → Marketplace.</string>
     <string name="agent_skills_panel_repository_plugin">This repository contains a plugin. Install it from GitHub in the Plugins tab.</string>

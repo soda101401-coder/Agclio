@@ -39,16 +39,13 @@
     <string name="agclio_context_ui_project_context_help">项目级指令已统一为工作区 AGENTS.md，对所有模型生效，不在这里维护。</string>
     <string name="agclio_context_ui_project_context_placeholder">输入仅对当前项目生效的规则或背景信息…</string>
     <string name="agclio_context_ui_context_placeholder">输入全局指令或背景信息…</string>
-    <string name="agclio_context_ui_confirmation_required">需确认</string>
     <string name="agclio_context_ui_untitled">无标题</string>
     <string name="agclio_context_ui_back_global">返回全局上下文</string>
     <string name="agclio_context_ui_sync_native_status">原生指令同步状态</string>
     <string name="agclio_context_ui_checking_targets">正在核验各目标文件…</string>
     <string name="agclio_context_ui_checking">核验中</string>
-    <string name="agclio_context_ui_sync_targets">同步目标</string>
     <string name="agclio_context_ui_preview_remove">预览撤销</string>
     <string name="agclio_context_ui_preview_sync">预览同步</string>
-    <string name="agclio_context_ui_sync_preview">同步预览</string>
     <string name="agclio_context_ui_current_block">当前管理区块</string>
     <string name="agclio_context_ui_updated_block">同步后管理区块</string>
     <string name="agclio_context_ui_confirm_write">确认写入</string>

@@ -10,8 +10,6 @@
     <string name="agclio_dsh_engine_loading">Loading DSH engine settings…</string>
     <string name="agclio_dsh_engine_automatic">Automatic</string>
     <string name="agclio_dsh_engine_subagents_default">Default models and limits</string>
-    <string name="agclio_dsh_engine_shell_default">Default timeout and output limit</string>
-    <string name="agclio_dsh_engine_loop_default">Default concurrency limit</string>
     <string name="agclio_dsh_engine_runtime">Runtime settings</string>
     <string name="agclio_dsh_engine_logs_on">Upload of chat logs for official APIs enabled.</string>
     <string name="agclio_dsh_engine_logs_off">Upload of chat logs for official APIs disabled.</string>
@@ -35,9 +33,6 @@
     <string name="agclio_dsh_engine_namespaces_count">Namespaces loaded: %1$d</string>
     <string name="agclio_dsh_engine_depth_value">Depth: %1$d</string>
     <string name="agclio_dsh_engine_parallel_value">Concurrent: %1$d</string>
-    <string name="agclio_dsh_engine_timeout_value">Timeout: %1$d s</string>
-    <string name="agclio_dsh_engine_output_value">Limit: %1$d KB</string>
-    <string name="agclio_dsh_engine_per_step">Tools per step: %1$d</string>
     <string name="agclio_dsh_engine_shell_description">Set command time and output limits.</string>
     <string name="agclio_dsh_engine_read_only">Read-only</string>
     <string name="agclio_dsh_engine_unsaved">Unsaved</string>
@@ -64,6 +59,5 @@
     <string name="dsh_install_package_version">Package version: %1$s</string>
     <string name="dsh_installed_version_unverified">Installed version not verified</string>
     <string name="dsh_installed_version">Installed version: %1$s</string>
-    <string name="agclio_dsh_settings_write_unconfirmed">The DSH settings change could not be confirmed. Refresh settings before retrying.</string>
     <string name="agclio_dsh_settings_readback_unconfirmed">DSH acknowledged the settings change, but the effective value is unknown. Refresh settings.</string>
 </resources>

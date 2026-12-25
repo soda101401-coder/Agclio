@@ -6,7 +6,6 @@
     <string name="component_transfer_unpacking">Verifying and unpacking…</string>
     <string name="component_transfer_batch">Importing components into the target environments…</string>
     <string name="component_transfer_dsh">Installing DeepSeek Harness…</string>
-    <string name="component_transfer_waiting_packages">Waiting for the package manager to report progress…</string>
     <string name="component_transfer_adb">Installing Android platform tools…</string>
     <string name="component_transfer_gh">Installing GitHub CLI…</string>
     <string name="component_transfer_gh_processing">Verifying and installing GitHub CLI…</string>
@@ -15,5 +14,4 @@
     <string name="acp_install_downloading">Downloading…</string>
     <string name="acp_install_npm">Downloading %1$s via npm…</string>
     <string name="acp_install_uv">Installing %1$s via uv…</string>
-    <string name="acp_install_percent">Downloading · %1$d%%</string>
 </resources>

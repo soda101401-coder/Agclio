@@ -19,8 +19,6 @@
     <string name="agclio_dsh_mcp_disabled">已停用</string>
     <string name="agclio_dsh_mcp_operations">服务器操作</string>
     <string name="agclio_dsh_mcp_toggle_failed">切换失败</string>
-    <string name="agclio_dsh_mcp_working">处理中…</string>
-    <string name="agclio_dsh_mcp_test_connection">测试连接</string>
     <string name="agclio_dsh_mcp_probe_failed">探测失败</string>
     <string name="agclio_dsh_mcp_restart">重启</string>
     <string name="agclio_dsh_mcp_restart_failed">重启失败</string>
@@ -29,10 +27,6 @@
     <string name="agclio_dsh_mcp_connected_success">连接成功</string>
     <string name="agclio_dsh_mcp_unknown_error">未知错误</string>
     <string name="agclio_dsh_mcp_save_failed">保存 MCP 失败</string>
-    <string name="agclio_dsh_mcp_rename_source_missing">旧 MCP 配置已不存在，请刷新列表。</string>
-    <string name="agclio_dsh_mcp_rename_name_in_use">此 MCP 服务器名称已被使用。</string>
-    <string name="agclio_dsh_mcp_rename_inherited">此 MCP 服务器继承自 DSH 配置，不能在这里重命名。</string>
-    <string name="agclio_dsh_mcp_remove_inherited">此 MCP 服务器继承自 DSH 配置。你可以在这里停用，或在来源配置中删除。</string>
     <string name="agclio_dsh_mcp_update_failed">更新 MCP 失败</string>
     <string name="agclio_dsh_mcp_remove_title">删除 MCP 服务器</string>
     <string name="agclio_dsh_mcp_edit_title">编辑 DSH MCP 服务器</string>

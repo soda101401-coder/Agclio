@@ -27,7 +27,6 @@
     <string name="agclio_claude_provider_hide">隐藏</string>
     <string name="agclio_claude_provider_bearer">Bearer 令牌</string>
     <string name="agclio_claude_provider_x_api_key">x-api-key 请求头</string>
-    <string name="agclio_claude_provider_model_below">下方填写的模型 ID</string>
     <string name="agclio_claude_provider_fetching">正在拉取…</string>
     <string name="agclio_claude_provider_supports_reasoning">支持推理</string>
     <string name="agclio_claude_provider_example_id">kimi-k2-0905-preview</string>

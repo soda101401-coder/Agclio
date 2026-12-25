@@ -19,7 +19,6 @@
     <string name="agclio_linux_panel_binding_loopback">仅本机监听</string>
     <string name="agclio_linux_panel_binding_all">全部网卡监听</string>
     <string name="agclio_linux_panel_binding_specific">在指定地址监听</string>
-    <string name="agclio_linux_panel_binding_lan">局域网监听</string>
     <string name="agclio_linux_panel_role_acp_session">ACP 会话</string>
     <string name="agclio_linux_panel_role_acp_probe">ACP 探测</string>
     <string name="agclio_linux_panel_role_acp_terminal">ACP 终端</string>

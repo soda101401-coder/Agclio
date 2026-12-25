@@ -3,8 +3,6 @@
     <string name="agclio_opencode_setup_permissions_extensions">Permissions and extensions</string>
     <string name="agclio_opencode_setup_connected_count">Connected: %1$d</string>
     <string name="agclio_opencode_setup_read_custom_failed">Could not read custom providers.</string>
-    <string name="agclio_opencode_setup_restarted">OpenCode restarted</string>
-    <string name="agclio_opencode_setup_restart_failed">Restart failed: %1$s</string>
     <string name="agclio_opencode_setup_compatible">%1$s-compatible</string>
     <string name="agclio_opencode_setup_key_hint">Key: %1$s</string>
     <string name="agclio_opencode_setup_key_set">Key set</string>

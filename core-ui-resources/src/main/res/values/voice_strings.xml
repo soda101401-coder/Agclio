@@ -3,7 +3,6 @@
     <!-- Shared chat & voice mode strings -->
     <string name="voice_dictation_start">Start voice dictation</string>
     <string name="voice_dictation_stop">Stop voice dictation</string>
-    <string name="voice_dictation_listening">Listening…</string>
     <string name="voice_permission_required">Microphone permission is required for voice input</string>
     <string name="voice_mode_open">Open voice mode</string>
     <string name="voice_mode_title">Voice Mode</string>
@@ -14,7 +13,6 @@
     <string name="voice_mode_interrupted">Interrupted</string>
     <string name="voice_mode_mute">Mute microphone</string>
     <string name="voice_mode_unmute">Unmute microphone</string>
-    <string name="voice_mode_interrupt">Interrupt</string>
     <string name="voice_mode_end">End voice session</string>
     <string name="voice_read_aloud">Read aloud</string>
     <string name="voice_read_aloud_failed">Read-aloud failed.</string>
@@ -28,60 +26,31 @@
     <string name="voice_engine_gemini_live">Gemini Live</string>
 
     <!-- Voice Settings: common -->
-    <string name="voice_settings_provider">Provider</string>
-    <string name="voice_settings_provider_system_offline">System Offline</string>
-    <string name="voice_settings_provider_claude_native">Claude Code Native</string>
-    <string name="voice_settings_provider_openai_compatible">OpenAI Compatible</string>
-    <string name="voice_settings_base_url">Base URL</string>
-    <string name="voice_settings_base_url_placeholder">https://api.openai.com/v1</string>
-    <string name="voice_settings_model">Model</string>
-    <string name="voice_settings_voice">Voice</string>
-    <string name="voice_settings_voice_default">Default</string>
-    <string name="voice_settings_api_key">API Key</string>
-    <string name="voice_settings_api_key_saved">Stored in encrypted device keystore</string>
-    <string name="voice_settings_api_key_unset">Not set. Enter a new key after changing endpoints.</string>
-    <string name="voice_settings_api_key_show">Show API key</string>
-    <string name="voice_settings_api_key_hide">Hide API key</string>
 
     <!-- Voice Settings: Dictation (STT) -->
-    <string name="voice_settings_section_dictation">Dictation (Speech-to-Text)</string>
-    <string name="voice_settings_section_dictation_subtitle">Dictation fills the draft. The API option sends audio to the configured address.</string>
     <string name="voice_settings_dictation_enable">Enable voice dictation</string>
     <string name="voice_settings_dictation_enable_desc">Show microphone button in chat composer</string>
     <string name="voice_settings_language">Language</string>
     <string name="voice_settings_language_placeholder">Offline languages, e.g. en-US or zh-CN</string>
-    <string name="voice_settings_prompt_hint">Coding-term prompt hint</string>
-    <string name="voice_settings_prompt_hint_placeholder">Kotlin, Compose, Gradle, kubectl, Rust…</string>
-    <string name="voice_settings_prompt_hint_supporting">Improves recognition of technical identifiers and repo terms</string>
 
     <!-- Voice Settings: Read Aloud & TTS -->
-    <string name="voice_settings_section_tts">Read Aloud &amp; Text-to-Speech</string>
-    <string name="voice_settings_section_tts_subtitle">The API option sends the text to be read to your configured address.</string>
     <string name="voice_settings_tts_speed">Playback speed</string>
-    <string name="voice_settings_tts_speed_value">%1$.2fx</string>
     <string name="voice_settings_speakable_code_filter">Speakable code filter</string>
     <string name="voice_settings_speakable_code_filter_desc">Summarize code blocks and strip raw syntax when reading aloud</string>
 
     <!-- Voice Settings: Voice Mode (Full-Duplex) -->
-    <string name="voice_settings_section_voice_mode">Voice Mode (Full-Duplex)</string>
-    <string name="voice_settings_section_voice_mode_subtitle">Cascaded mode sends the transcript to this agent and reads its reply using the settings above. Live modes stream microphone audio to the selected service.</string>
-    <string name="voice_settings_engine">Voice engine</string>
-    <string name="voice_settings_voice_mode_stt_override">Voice mode STT provider</string>
     <string name="voice_settings_hardware_aec">Hardware echo cancellation (AEC)</string>
     <string name="voice_settings_hardware_aec_desc">Suppress speaker playback leaking into the microphone</string>
     <string name="voice_settings_barge_in">Allow barge-in</string>
     <string name="voice_settings_barge_in_desc">Interrupt assistant speech automatically when you start talking</string>
     <string name="voice_settings_auto_send_silence">Auto-send on silence</string>
     <string name="voice_settings_auto_send_silence_desc">Send after a pause, or turn off to confirm with the send button.</string>
-    <string name="voice_settings_live_agent_bridge">Delegate tasks to coding agent</string>
-    <string name="voice_settings_live_agent_bridge_desc">Let Gemini Live or OpenAI Realtime act as a voice talker and send coding work to your active chat agent</string>
     <string name="voice_settings_concise_prompt">Spoken chat style</string>
     <string name="voice_settings_concise_prompt_desc">Instruct the active model to answer briefly like a phone call (1–3 sentences, no markdown/code dumps)</string>
 
     <!-- Voice Settings: Local Speech Models -->
     <string name="voice_settings_section_local_models">On-device speech recognition</string>
     <string name="voice_settings_section_local_models_subtitle">Dictation and Agent voice mode share this language pack when set to System Offline. Any agent accepting text can use the transcript. Read-aloud uses a separate voice.</string>
-    <string name="voice_settings_language_default">Device language (offline)</string>
     <string name="voice_pack_checking">Checking language pack…</string>
     <string name="voice_pack_no_service">No on-device recognition service</string>
     <string name="voice_pack_invalid_language">Invalid tag. Use a language tag such as en-US.</string>
@@ -115,14 +84,12 @@
     <string name="voice_local_srv_not_installed">Not installed · downloads engine and 239 MB model</string>
     <string name="voice_local_srv_not_installed_reuse_dsh">Not installed · reuses DSH engine, downloads 239 MB model</string>
     <string name="voice_local_srv_installing">Installing local voice engine…</string>
-    <string name="voice_local_srv_downloading">Downloading %1$s… %2$d%%</string>
     <string name="voice_local_srv_stopped">Installed · stopped</string>
     <string name="voice_local_srv_starting">Starting local voice service…</string>
     <string name="voice_local_srv_running">Running · %1$s</string>
     <string name="voice_local_srv_running_reuse_dsh">Running (DSH engine) · %1$s</string>
     <string name="voice_local_srv_install">Install &amp; Start</string>
     <string name="voice_local_srv_start">Start</string>
-    <string name="voice_local_srv_stop">Stop</string>
     <string name="voice_local_srv_use">Use</string>
     <string name="voice_local_srv_mirror">Use download mirror</string>
     <string name="voice_local_srv_mirror_desc">Download offline voice weights via mirror</string>
@@ -142,18 +109,9 @@
     <string name="voice_local_tts_remove_title">Remove Kokoro TTS model?</string>
     <string name="voice_local_tts_remove_message">This stops the local voice server and deletes the downloaded Kokoro v1.1 int8 weights.</string>
     <string name="voice_local_srv_footer">Runs in your local Linux runtime and exposes OpenAI-compatible /v1/audio/transcriptions and /v1/audio/speech endpoints shared by all agents, dictation, and read-aloud.</string>
-    <string name="voice_settings_provider_auto">Auto (follow current agent)</string>
     <string name="voice_settings_section_auto_routing">Smart Model Voice</string>
     <string name="voice_settings_auto_routing_title">Per-model voice routing</string>
-    <string name="voice_settings_auto_routing_summary">Switching agents automatically connects their native voice: AGY native live call, Codex realtime, Claude native dictation, and cascaded fallback for others.</string>
-    <string name="voice_settings_auto_routing_active">Automatic</string>
-    <string name="voice_settings_auto_routing_custom">Custom override</string>
-    <string name="voice_settings_auto_routing_reset">Restore automatic per-model routing</string>
-    <string name="voice_settings_agy_voice">AGY native voice</string>
     <string name="voice_settings_section_experience">Call &amp; Playback</string>
-    <string name="voice_settings_section_advanced">Advanced</string>
-    <string name="voice_settings_advanced_override">Manual engine &amp; custom API</string>
-    <string name="voice_settings_advanced_override_desc">Override automatic per-model routing or configure OpenAI / Gemini API keys</string>
     <string name="voice_settings_auto_routing_desc">Voice follows the selected model’s service. You don’t need to choose a separate provider here.</string>
     <string name="voice_settings_grant_mic">Allow microphone access</string>
     <string name="voice_settings_agy_voice_label">Antigravity voice</string>

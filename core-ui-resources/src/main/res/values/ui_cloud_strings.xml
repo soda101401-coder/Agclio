@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agy_cloud_ui_cloud_agents">"Cloud agents"</string>
-    <string name="agy_cloud_ui_antigravity_remote_agents_google_ai_pro_ultra">"Antigravity Remote Agents · Google AI Pro / Ultra"</string>
     <string name="agy_cloud_ui_projects">"Projects"</string>
     <string name="agy_cloud_ui_connections">"Connections"</string>
     <string name="agy_cloud_ui_new_cloud_project">"New cloud project"</string>
@@ -35,8 +34,5 @@
     <string name="agy_cloud_ui_not_ready">"Not ready"</string>
     <string name="agy_cloud_ui_one_project">"1 project"</string>
     <string name="agy_cloud_ui_n_projects">"%1$d projects"</string>
-    <string name="agy_cloud_ui_github_connected">"GitHub connected"</string>
-    <string name="agy_cloud_ui_github_expired">"GitHub expired"</string>
-    <string name="agy_cloud_ui_github_not_connected">"GitHub not connected"</string>
     <string name="agy_cloud_ui_no_repos">"No repos"</string>
 </resources>

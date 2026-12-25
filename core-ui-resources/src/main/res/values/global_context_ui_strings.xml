@@ -39,16 +39,13 @@
     <string name="agclio_context_ui_project_context_help">Project instructions live in the workspace AGENTS.md and apply to all models. They are not managed here.</string>
     <string name="agclio_context_ui_project_context_placeholder">Enter rules or background for this project…</string>
     <string name="agclio_context_ui_context_placeholder">Enter global instructions or background…</string>
-    <string name="agclio_context_ui_confirmation_required">Confirmation required</string>
     <string name="agclio_context_ui_untitled">Untitled</string>
     <string name="agclio_context_ui_back_global">Back to global context</string>
     <string name="agclio_context_ui_sync_native_status">Native instruction sync status</string>
     <string name="agclio_context_ui_checking_targets">Checking destination files…</string>
     <string name="agclio_context_ui_checking">Checking…</string>
-    <string name="agclio_context_ui_sync_targets">Sync targets</string>
     <string name="agclio_context_ui_preview_remove">Preview removal</string>
     <string name="agclio_context_ui_preview_sync">Preview sync</string>
-    <string name="agclio_context_ui_sync_preview">Sync preview</string>
     <string name="agclio_context_ui_current_block">Current managed block</string>
     <string name="agclio_context_ui_updated_block">Managed block after sync</string>
     <string name="agclio_context_ui_confirm_write">Confirm write</string>

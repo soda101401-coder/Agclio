@@ -7,7 +7,6 @@
     <string name="ide_git_retry_commit">重试</string>
     <string name="ide_git_open_browser">在浏览器打开</string>
     <string name="ide_git_open_commit_failed">无法打开提交链接。</string>
-    <string name="ide_git_close_commit">关闭</string>
     <string name="ide_git_loading_commit">正在读取提交详情…</string>
     <string name="ide_git_commit_unavailable">当前仓库找不到此提交</string>
     <string name="ide_git_commit_unavailable_hint">可能尚未拉取、在其他分支上，或不在浅克隆的历史记录里。</string>

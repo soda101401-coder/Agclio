@@ -5,11 +5,8 @@
     <string name="agclio_shared_tool_ui_remove_environment">将卸载当前环境中的 %1$s（包括离线便携副本或原生软件包），之后随时可重新安装。</string>
     <string name="agclio_shared_tool_ui_remove_store">将停用挂载并永久删除已下载的 %1$s 文件%2$s，之后随时可重新安装。</string>
     <string name="agclio_shared_tool_ui_uninstall">卸载并删除</string>
-    <string name="agclio_shared_tool_ui_sdk_note">Android SDK 指南</string>
     <string name="agclio_shared_tool_ui_sdk_import">离线导入 Android SDK</string>
     <string name="agclio_shared_tool_ui_sdk_import_detail">导入已下载的 SDK 和 NDK 文件。</string>
-    <string name="agclio_shared_tool_ui_sdk_installed">当前环境独立安装</string>
-    <string name="agclio_shared_tool_ui_sdk_prepared">仓库已就绪，请导入当前环境</string>
     <string name="agclio_shared_tool_ui_installed">已安装</string>
     <string name="agclio_shared_tool_ui_extracting">解压中</string>
     <string name="agclio_shared_tool_ui_mount_paused">已暂停挂载</string>
@@ -26,7 +23,6 @@
     <string name="agclio_shared_tool_ui_environment_not_ready">环境未就绪</string>
     <string name="agclio_shared_tool_ui_not_installed">未安装</string>
     <string name="agclio_shared_tool_ui_verifying_extracting">正在校验并解压…</string>
-    <string name="agclio_shared_tool_ui_npm_installing">正在通过当前环境 npm 安装…</string>
     <string name="agclio_shared_tool_ui_installing">正在安装…</string>
     <string name="agclio_shared_tool_ui_updating">正在更新…</string>
     <string name="agclio_shared_tool_ui_working">进行中</string>
@@ -50,9 +46,7 @@
     <string name="agclio_shared_tool_ui_update_check_failed">检查更新失败：%1$s</string>
     <string name="agclio_shared_tool_ui_download_fraction">正在下载 · %1$d%%（%2$s / %3$s）</string>
     <string name="agclio_shared_tool_ui_downloaded">正在下载：%1$s</string>
-    <string name="agclio_shared_tool_ui_install_failed_detail">安装失败：%1$s</string>
     <string name="agclio_shared_tool_ui_version_incompatible">%1$s · 不兼容</string>
-    <string name="agclio_shared_tool_ui_failed_version_detail">%1$s · 检查失败：%2$s</string>
     <string name="agclio_shared_tool_ui_git_check_and_update">检查并更新</string>
     <string name="agclio_shared_tool_ui_git_package_source">当前环境软件源</string>
 </resources>

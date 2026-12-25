@@ -33,7 +33,6 @@
     <string name="codex_settings_screen_codex_is_not_installed_on_the_server">"Codex is not installed on the server. Install it here: the app downloads OpenAI's official Linux build into ~/.local/bin."</string>
     <string name="codex_settings_screen_install_codex">"Install Codex"</string>
     <string name="codex_settings_screen_restart">"Restart"</string>
-    <string name="codex_settings_screen_restarting_ends_replies_that_are_running_codex">"Restarting ends replies that are running. Codex keeps its chats and sign-in in ~/.codex on the server."</string>
     <string name="codex_settings_screen_used">"%1$s%% used"</string>
     <string name="codex_chat_ui_allow_network_access">"Allow network access?"</string>
     <string name="codex_chat_ui_run_command">"Run a command?"</string>
@@ -75,7 +74,6 @@
     <string name="codex_hooks_untrusted">Review needed</string>
     <string name="codex_hooks_match">Match: %1$s</string>
     <string name="codex_hooks_timeout">Timeout: %1$d s</string>
-    <string name="codex_hooks_unknown">Status unknown</string>
     <string name="codex_hooks_review">Review</string>
     <string name="codex_hooks_review_in_tui">Review this hook in the official Codex terminal UI.</string>
     <string name="codex_hooks_trust_title">Trust this hook?</string>

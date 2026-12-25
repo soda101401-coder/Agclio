@@ -35,7 +35,6 @@
     <string name="agclio_git_workbench_discarded">已丢弃 %1$s 的改动</string>
     <string name="agclio_git_workbench_remove_message">将移除隔离目录「%1$s」（分支 %2$s 保留）。</string>
     <string name="agclio_git_workbench_removed">已移除并行分支：%1$s</string>
-    <string name="agclio_git_workbench_sibling_path">同级路径：%1$s</string>
     <string name="agclio_git_workbench_remove">移除</string>
     <string name="agclio_git_workbench_path_missing">工作区路径为空</string>
     <string name="agclio_git_workbench_not_repo">当前目录不是 Git 仓库</string>
@@ -46,13 +45,9 @@
     <string name="agclio_git_workbench_commit_message_required">请输入提交说明</string>
     <string name="agclio_git_workbench_git_add_failed">git add 失败</string>
     <string name="agclio_git_workbench_git_commit_failed">git commit 失败</string>
-    <string name="agclio_git_workbench_invalid_branch">分支名不合法（仅支持字母、数字、. _ / -，不能以 - 或 / 开头）</string>
-    <string name="agclio_git_workbench_worktree_remove_failed">移除并行分支失败（如有未提交改动请先清理）</string>
     <string name="agclio_git_workbench_git_push_failed">git push 失败</string>
-    <string name="agclio_git_workbench_untracked_file">未跟踪新文件</string>
     <string name="agclio_git_workbench_committed">已本地提交：%1$s</string>
     <string name="agclio_git_workbench_pushed">已提交并推送：%1$s</string>
-    <string name="agclio_git_workbench_target_exists">目标目录已存在：%1$s</string>
     <string name="git_review_create">创建审阅工作树</string>
     <string name="git_review_create_hint">基于当前提交，不建分支，也不启动 Agent。</string>
     <string name="git_review_open">审阅</string>

@@ -56,8 +56,6 @@
     <string name="code_block_collapse_code_block_2">"Collapse code block ▲"</string>
     <string name="code_block_show_all_lines_more">"Show all %1$s lines (%2$s more) ▼"</string>
     <string name="code_block_preview">"Preview: %1$s"</string>
-    <string name="code_block_interactive_artifact">"Interactive Artifact"</string>
-    <string name="connection_status_badge_pid">"PID: %1$s"</string>
     <string name="context_summary_card_context_memory">"Context Memory"</string>
     <string name="context_summary_card_active_summary">"Active Summary"</string>
     <string name="context_summary_card_edit_summary">"Edit Summary"</string>
@@ -110,7 +108,6 @@
     <string name="git_clone_dialog_repository_url">"Repository URL"</string>
     <string name="git_clone_dialog_paste_an_https_repository_url">"Paste an https:// repository URL"</string>
     <string name="git_clone_dialog_paste_a_public_https_repository_url">"Paste a public https:// repository URL"</string>
-    <string name="git_clone_dialog_hide_my_github_repositories">"Hide my GitHub repositories"</string>
     <string name="git_clone_dialog_choose_from_my_github_repositories">"Choose from my GitHub repositories"</string>
     <string name="git_clone_dialog_project_name_optional">"Project name (optional)"</string>
     <string name="git_clone_dialog_use_letters_numbers_or">"Use letters, numbers, '.', '_' or '-'"</string>
@@ -144,7 +141,6 @@
     <string name="local_server_output_dialog_server_logs_ssh">"Server Logs (SSH)"</string>
     <string name="local_server_output_dialog_copy_log">"Copy log"</string>
     <string name="local_server_output_dialog_start_server">"Start Server"</string>
-    <string name="local_server_output_dialog_stop_server">"Stop Server"</string>
     <string name="local_server_output_dialog_running">"Running"</string>
     <string name="local_server_output_dialog_starting">"Starting…"</string>
     <string name="local_server_output_dialog_stopping">"Stopping…"</string>
@@ -176,12 +172,6 @@
     <string name="local_server_output_dialog_warning">"Could not verify native services on this host."</string>
     <string name="local_server_output_dialog_empty">"No native services reported"</string>
     <string name="local_server_output_dialog_footer">"This shows service status, not Agent terminal logs."</string>
-    <string name="local_server_output_dialog_stop_remote">"Stop remote service"</string>
-    <string name="local_server_output_dialog_stop_local">"Stop local services"</string>
-    <string name="local_server_output_dialog_stop_remote_warning">"Stopping the remote service may interrupt active tasks. Finish them first."</string>
-    <string name="local_server_output_dialog_stop_local_warning">"Stopping the local service may interrupt running tasks. Wait for them to finish first."</string>
-    <string name="local_server_output_dialog_stop">"Stop"</string>
-    <string name="local_server_output_dialog_cancel">"Cancel"</string>
     <string name="local_server_output_dialog_unsupported">"Unsupported"</string>
     <string name="local_server_output_dialog_unbound">"Not bound"</string>
     <string name="local_server_output_dialog_live">"Online"</string>
@@ -267,7 +257,6 @@
     <string name="shared_chat_viewer_modal_opening_shared_chat">"Opening Shared Chat"</string>
     <string name="shared_chat_viewer_modal_don_t_open">"Don't Open"</string>
     <string name="thinking_accordion_thinking">"Thinking..."</string>
-    <string name="thinking_accordion_thought_for">"Thought for %1$s"</string>
     <string name="token_usage_details_sheet_model">"Model"</string>
     <string name="token_usage_details_sheet_view_raw_payload">"View raw payload"</string>
     <string name="video_player_ui_playing_full_screen">"Playing full screen"</string>
@@ -289,7 +278,6 @@
     <string name="workspace_folder_browser_dialog_create_folder_inside">"Create folder inside: %1$s"</string>
     <string name="workspace_folder_browser_dialog_create">"Create"</string>
     <string name="agent_working_spinner_running">Working</string>
-    <string name="agent_working_spinner_steps">%1$d steps</string>
     <string name="artifact_download_no_file">"No artifact file to download"</string>
     <string name="artifact_download_saved">"%1$s saved to Downloads"</string>
     <string name="artifact_download_open">"Open"</string>

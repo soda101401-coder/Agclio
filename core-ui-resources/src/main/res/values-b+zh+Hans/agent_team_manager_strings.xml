@@ -17,11 +17,8 @@
     <string name="agent_team_guardrails_section_title">团队护栏</string>
     <string name="agent_team_guardrails_section_subtitle">限制跨引擎嵌套委派的最大层级。</string>
     <string name="agent_team_max_depth_title">最大委派深度</string>
-    <string name="agent_team_max_depth_subtitle">允许团队嵌套派生子代理的最大层数</string>
     <string name="agent_team_max_depth_value">%1$d 层</string>
     <string name="agent_team_max_depth_value_single">1 层</string>
-    <string name="agent_team_max_depth_sheet_title">最大委派深度</string>
-    <string name="agent_team_max_depth_sheet_subtitle">层数越高，子代理可继续向下委派的嵌套层级越深。</string>
     <string name="agent_team_feedback_depth_updated">最大委派深度已更新为 %1$d 层。</string>
     <string name="agent_team_control_plane_title">团队控制引擎</string>
     <string name="agent_team_control_plane_ready">运行中</string>

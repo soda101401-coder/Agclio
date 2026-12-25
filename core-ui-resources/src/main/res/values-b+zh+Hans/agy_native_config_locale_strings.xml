@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agclio_agy_native_config_failed">无法处理原生配置。</string>
-    <string name="agclio_agy_native_reconnect">重新连接 ACP</string>
-    <string name="agclio_agy_native_reconnect_hint">当前 AGY 会话空闲时应用已保存设置。</string>
-    <string name="agclio_agy_native_reconnect_requested">已请求重连，最终生效权限以 CLI 为准。</string>
-    <string name="agclio_agy_native_reconnect_busy">请先结束 AGY 任务并处理待审批请求。</string>
     <string name="agclio_agy_native_add_mcp">添加 MCP 服务器</string>
     <string name="agclio_agy_native_write_global">写入全局 mcp_config.json</string>
     <string name="agclio_agy_native_write_project">写入当前工作区 .agents/mcp_config.json</string>

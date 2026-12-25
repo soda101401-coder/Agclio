@@ -19,17 +19,9 @@
     <string name="token_stats_cache_hit_none">暂无缓存命中</string>
     <string name="token_stats_billed_input_title">计费输入</string>
     <string name="token_stats_billed_input_hint">新输入 + 缓存写入</string>
-    <string name="token_stats_cost_and_requests">估算 ≈ %1$s · %2$d 次请求</string>
     <string name="token_stats_requests_only">%1$d 次请求</string>
     <string name="token_stats_group_model">模型</string>
     <string name="token_stats_group_engine">引擎</string>
-    <string name="token_stats_group_by_model">按模型</string>
-    <string name="token_stats_group_by_engine">按引擎</string>
-    <string name="token_stats_detail_input">输入</string>
-    <string name="token_stats_detail_output">输出</string>
-    <string name="token_stats_detail_reasoning">思考</string>
-    <string name="token_stats_detail_cache">缓存命中</string>
-    <string name="token_stats_detail_requests">请求次数</string>
     <string name="token_stats_detail_cost">估算花费</string>
     <string name="token_stats_empty_title">该时段暂无 Token 记录</string>
     <string name="token_stats_empty_subtitle">开启本机记录后，仅统计当前会话上报的 Token 用量。</string>
@@ -40,8 +32,6 @@
     <string name="token_stats_summary_empty">暂无记录</string>
     <string name="token_stats_record_title">在本机记录 Token 用量</string>
     <string name="token_stats_record_summary">默认关闭。不上传，不读消息正文；只记录已识别的当前会话用量，不补录旧历史。关闭后停止记录，可另行清空。</string>
-    <string name="token_stats_currency_title">显示币种</string>
-    <string name="token_stats_currency_subtitle">每日自动同步汇率 · 1 USD ≈ ¥%1$.2f</string>
     <string name="token_stats_cost_section_title">估算费用</string>
     <string name="token_stats_cost_fx_rate">1 USD ≈ ¥%1$.2f</string>
     <string name="token_stats_cost_billed_reqs">%1$d 次请求 · %2$s</string>
@@ -64,5 +54,4 @@
     <string name="token_stats_sheet_model_title">模型详情</string>
     <string name="token_stats_sheet_engine_title">引擎详情</string>
     <string name="token_stats_sheet_share_pct">占 %1$d%%</string>
-    <string name="token_stats_sheet_close">关闭</string>
 </resources>

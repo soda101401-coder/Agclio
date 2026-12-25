@@ -23,7 +23,6 @@
     <string name="agclio_server_subpage_custom">Custom</string>
     <string name="agclio_server_subpage_ok">OK</string>
     <string name="agclio_server_subpage_binary_path">Binary path</string>
-    <string name="agclio_server_subpage_default_help">Leave blank to use the default path</string>
     <string name="agclio_server_subpage_reset_paths">Restore default paths</string>
     <string name="agclio_server_subpage_install_dir_example">e.g. ~/.local/share/agclio</string>
     <string name="agclio_server_subpage_auth_credentials">Authentication credentials</string>
@@ -31,7 +30,6 @@
     <string name="agclio_server_subpage_private_key">Private key</string>
     <string name="agclio_server_subpage_saved_key">A private key is already configured and can still be used to connect.</string>
     <string name="agclio_server_subpage_remove_key">Remove private key</string>
-    <string name="agclio_server_subpage_confirmation">Confirmation required</string>
     <string name="agclio_server_subpage_remove_saved_key">Remove the saved private key?</string>
     <string name="agclio_server_subpage_remove_saved_key_warning">This clears the SSH private key and passphrase in the current form.</string>
     <string name="agclio_server_subpage_remove">Remove</string>

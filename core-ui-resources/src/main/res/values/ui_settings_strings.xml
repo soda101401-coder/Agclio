@@ -113,9 +113,7 @@
     <string name="custom_slash_commands_screen_optional_plugin_id">"Plugin ID (optional)"</string>
     <string name="custom_slash_commands_screen_optional_skill_reference">"Skill name or native path (optional)"</string>
     <string name="custom_slash_commands_screen_binding_help">"For Codex, use the native plugin ID and a skill name or path. For AGY, use the installed plugin name and the skill name reported by the current conversation. Put a skill-bound command at the start of the message. Existing bindings are not converted automatically across agents."</string>
-    <string name="full_screen_local_tools_installer_set_up_your_linux_environment">"Set up your Linux environment"</string>
     <string name="full_screen_local_tools_installer_installing">"Installing"</string>
-    <string name="full_screen_local_tools_installer_agclio_runs_its_terminal_ide_and_agents">"Agclio runs its terminal, IDE and agents on a local Linux system. Choose how to install it."</string>
     <string name="git_hub_screen_checking_the_server_for_the_github_cli">"Checking the server for the GitHub CLI…"</string>
     <string name="git_hub_screen_checking_the_terminal_for_the_github_cli">"Checking the terminal for the GitHub CLI…"</string>
     <string name="git_hub_screen_install_github_cli">"Install GitHub CLI"</string>
@@ -176,13 +174,6 @@
     <string name="global_context_screen_what_the_agent_should_know_or_do">"What the agent should know or do"</string>
     <string name="global_context_screen_when_to_send">"When to send"</string>
     <string name="global_context_screen_new_messages_will_no_longer_carry_it">"New messages will no longer carry it. Chats that already got it keep what they were told."</string>
-    <string name="local_tools_install_dialog_device_hardware_capabilities">"Device Hardware Capabilities"</string>
-    <string name="local_tools_install_dialog_arch">"Arch"</string>
-    <string name="local_tools_install_dialog_address_space">"Address Space"</string>
-    <string name="local_tools_install_dialog_48_bit">"48-bit"</string>
-    <string name="local_tools_install_dialog_39_bit">"39-bit"</string>
-    <string name="local_tools_install_dialog_atomics">"Atomics"</string>
-    <string name="local_tools_install_dialog_supported">"Supported"</string>
     <string name="manage_space_activity_total_app_footprint">"Total App Footprint"</string>
     <string name="manage_space_activity_calculating_storage">"Calculating storage..."</string>
     <string name="manage_space_activity_danger_zone_factory_reset">"Danger Zone: Factory Reset"</string>
@@ -253,7 +244,6 @@
     <string name="settings_dialog_live_preview">"Live Preview"</string>
     <string name="settings_dialog_how_does_agclio_connect_to_agy_hub">Check the project structure.</string>
     <string name="settings_dialog_preview_assistant_sample">The project contains a shared design system and independent feature modules.</string>
-    <string name="settings_dialog_test_refresh">"Test &amp; Refresh"</string>
     <string name="settings_dialog_add_server">"Add Server"</string>
     <string name="settings_dialog_configured_servers">"Configured Servers (%1$s)"</string>
     <string name="settings_dialog_loading_mcp_servers">"Loading MCP Servers..."</string>
@@ -268,7 +258,6 @@
     <string name="settings_dialog_edit_mcp_server">"Edit MCP Server"</string>
     <string name="settings_dialog_add_mcp_server">"Add MCP Server"</string>
     <string name="settings_dialog_server_name">"Server Name *"</string>
-    <string name="settings_dialog_server_configuration_json">"Server Configuration JSON"</string>
     <string name="settings_dialog_format">"Format"</string>
     <string name="settings_dialog_command">"Command *"</string>
     <string name="settings_dialog_arguments_space_separated">"Arguments (space separated)"</string>
@@ -283,9 +272,6 @@
     <string name="settings_dialog_x_goog_api_key_aq_ab8rn6_authorization">"X-Goog-Api-Key: AQ.Ab8RN6...\nAuthorization: Bearer token"</string>
     <string name="settings_dialog_set_custom_headers_like_api_keys_or">"Set custom headers like API keys or tokens required by the remote endpoint."</string>
     <string name="settings_dialog_test_ssh_connection">"Test SSH Connection"</string>
-    <string name="settings_dialog_font_size">"Font Size"</string>
-    <string name="settings_dialog_cursor_style">"Cursor Style"</string>
-    <string name="settings_dialog_scrollback_buffer">"Scrollback Buffer"</string>
     <string name="settings_dialog_stop_server">"Stop server"</string>
     <string name="settings_dialog_stop_the_server_first">"Stop the server first"</string>
     <string name="settings_dialog_the_agy_ide_bridge_and_hub_server">"Stop the running services before %1$s to prevent database writes during archiving. Stop the services now?"</string>
@@ -313,7 +299,6 @@
     <string name="settings_dialog_overwrites_matching_files_directly_inside_target_direc">"Overwrites matching files directly inside target directory"</string>
     <string name="settings_dialog_restore_to_custom_parent_directory">"Restore to custom parent directory"</string>
     <string name="settings_dialog_custom_restore_directory">"Custom Restore Directory"</string>
-    <string name="settings_dialog_start_restore_restore_projects">"Start Restore (restore_projects)"</string>
     <string name="settings_dialog_executing_in_rootfs_environment">"Executing in rootfs environment..."</string>
     <string name="settings_dialog_completed_in_s_exit_0">"Completed in %1$ss (Exit: 0)"</string>
     <string name="settings_dialog_finished_with_error_exit">"Finished with error (Exit: %1$s)"</string>
@@ -422,10 +407,7 @@
     <string name="agclio_ui_fold_tool_steps">Fold tool steps</string>
     <string name="agclio_ui_off">Off</string>
     <string name="agclio_ui_fold_from_steps">From %1$d steps</string>
-    <string name="agclio_ui_running_glow">Running glow</string>
     <string name="agclio_ui_custom">Custom</string>
-    <string name="agclio_ui_glow_preview">Running preview</string>
-    <string name="agclio_ui_glow_preview_off">Glow off</string>
     <string name="agclio_ui_restricted_settings">Android 13+: if the switch is unavailable, allow restricted settings in app info.</string>
     <string name="agclio_ui_accessibility_risk">Connected automation agents can read screen content (including messages and passwords), tap, type, open or uninstall apps. Only grant access to agents you trust.</string>
     <string name="agclio_ui_accessibility_enabled">Accessibility enabled</string>
@@ -434,14 +416,6 @@
     <string name="agclio_ui_screenshot_protected">Protected screens cannot be captured.</string>
     <string name="agclio_ui_available">Available</string>
     <string name="agclio_ui_unavailable">Unavailable</string>
-    <string name="agclio_ui_glow_yellow">Yellow</string>
-    <string name="agclio_ui_glow_blue">Blue</string>
-    <string name="agclio_ui_glow_green">Green</string>
-    <string name="agclio_ui_glow_purple">Purple</string>
-    <string name="agclio_ui_glow_pink">Pink</string>
-    <string name="agclio_ui_glow_orange">Orange</string>
-    <string name="agclio_ui_glow_cyan">Cyan</string>
-    <string name="agclio_ui_glow_multi">Multi</string>
     <string name="agclio_ui_runtime_profiles">Profiles</string>
     <string name="runtime_remote_services">Remote connections and services</string>
     <string name="runtime_local_services">Local environments and services</string>
@@ -452,7 +426,6 @@
     <string name="agclio_ui_runtime_tunnel">SSH tunnel</string>
     <string name="agclio_ui_runtime_tunnel_detail">Encrypted port forwarding</string>
     <string name="agclio_ui_runtime_installed">Installed</string>
-    <string name="agclio_ui_runtime_guide">Runtime guide</string>
     <string name="agclio_ui_backup_server_running">Running</string>
     <string name="agclio_ui_backup_server_stopped">Stopped</string>
     <string name="agclio_ui_backup_stop">Stop</string>
@@ -464,7 +437,6 @@
     <string name="agclio_ui_backup_chats_title">Back up chats and credentials</string>
     <string name="agclio_ui_backup_restore_chats_title">Restore chats and credentials</string>
     <string name="agclio_ui_backup_restore_summary">Restore Antigravity data. The current ~/.gemini directory is renamed to ~/.gemini.bak.</string>
-    <string name="agclio_ui_backup_projects_summary">Workspace and project files.</string>
     <string name="agclio_ui_backup_packaging">Packaging</string>
     <string name="agclio_ui_backup_clean">Clean backup</string>
     <string name="agclio_ui_backup_full">Full backup</string>
@@ -513,7 +485,6 @@
     <string name="agclio_terminal_remote_inherited">Uses the SSH configuration of the runtime environment.</string>
     <string name="agclio_terminal_session_section">Sessions &amp; connection</string>
     <string name="agclio_terminal_ssh_configuration">SSH configuration</string>
-    <string name="agclio_terminal_appearance_section">Appearance &amp; scrollback</string>
     <string name="agclio_terminal_ssh_failure_detail">SSH connection failed: %1$s</string>
     <string name="agclio_protection_guide">"User guide"</string>
     <string name="agclio_protection_clear_summary">"Prevent accidental data removal"</string>
@@ -534,7 +505,6 @@
     <string name="agclio_cli_running">%1$s in progress…</string>
     <string name="agclio_cli_complete">%1$s complete</string>
     <string name="agclio_cli_finished">%1$s finished</string>
-    <string name="agclio_cli_log">Logs</string>
     <string name="agclio_context_first">First</string>
     <string name="agclio_context_every">Every</string>
     <string name="agclio_context_first_desc">Send in the first message of each chat; send again after edits.</string>
@@ -551,7 +521,6 @@
     <string name="agent_working_directory">Working directory</string>
     <string name="agent_working_directory_path">Absolute path (leave empty for Home)</string>
     <string name="agent_working_directory_unavailable">Working directory is unavailable. Choose an accessible folder or Home.</string>
-    <string name="agent_working_directory_busy">Wait for this turn to finish or stop it before changing directories.</string>
     <string name="permission_rule_filter_all">All</string>
     <string name="permission_rule_filter_count">%1$s (%2$d)</string>
     <string name="workspace_picker_title">Workspace</string>
@@ -587,11 +556,9 @@
     <string name="agclio_paseo_startup_failed">Initialization failed</string>
     <string name="agclio_paseo_guide">Paseo guide</string>
     <string name="agclio_paseo_guide_subtitle">Connection, startup and delegation</string>
-    <string name="agclio_paseo_ui_enable">Enable Paseo</string>
     <string name="agclio_paseo_ui_enable_hint">When off, the local service will not start and Paseo is hidden from chat.</string>
     <string name="agclio_paseo_ui_disabled">Paseo is off.</string>
     <string name="agclio_paseo_ui_open_web">Open Paseo web console</string>
-    <string name="agclio_paseo_ui_disconnected">Connect to Paseo first</string>
     <string name="agclio_paseo_ui_sandbox">Local terminal sandbox</string>
     <string name="agclio_paseo_ui_sandbox_hint">Off by default to avoid bubblewrap errors in PRoot. Changes apply to new sessions.</string>
     <string name="agclio_paseo_ui_hosts">Connection and remote hosts</string>
@@ -616,11 +583,6 @@
     <string name="agclio_paseo_current_host">Current host</string>
     <string name="agclio_paseo_switch_host">Switch host</string>
     <string name="agclio_paseo_add_host">Add host</string>
-    <string name="agclio_paseo_startup_policy">Startup policy</string>
-    <string name="agclio_paseo_on_demand">On demand</string>
-    <string name="agclio_paseo_managed">At app launch</string>
-    <string name="agclio_paseo_startup_managed">Start or connect to the daemon at app launch and initialize providers and collaboration tools.</string>
-    <string name="agclio_paseo_startup_demand">Start or connect when Paseo is first used; reuse a running local daemon when available.</string>
     <string name="agclio_paseo_no_diagnostics">No diagnostic information</string>
     <string name="agclio_paseo_new_agent_defaults">New agent defaults</string>
     <string name="agclio_paseo_model">Model</string>
@@ -676,7 +638,6 @@
     <string name="agclio_chat_style_standard">Reading</string>
     <string name="agclio_chat_style_engineering">Engineering</string>
     <string name="agclio_chat_style_preview">## Build summary\nThe checks passed locally.\n\nReview the changes before merging.\n\n&gt; Reuse shared components first.\n\n| Check | Result |\n|---|---|\n| Build | Passed |\n| Tests | Passed |\n\n```bash\ncargo check\ncargo test\n```</string>
-    <string name="agclio_component_check_failed">Update check failed: %1$s</string>
     <string name="agclio_component_up_to_date">Already up to date (%1$s)</string>
     <string name="agclio_component_current_newer">Installed version is newer than %1$s</string>
     <string name="agclio_component_version_unknown">Installed version cannot be compared. Available release: %1$s</string>
@@ -704,20 +665,15 @@
     <string name="ssh_test_connecting">Connecting to %1$s…</string>
     <string name="ssh_test_success">SSH is available: %1$s</string>
     <string name="ssh_test_failure">SSH connection failed</string>
-    <string name="agent_dsh_native_skills_title">DSH skills</string>
     <string name="agent_dsh_native_skills_footer">Provided by the connected DSH engine.</string>
     <string name="agent_dsh_native_skills_empty">No skills to display</string>
     <string name="agent_dsh_native_skills_disconnected">Connect to a DSH engine to see its skills</string>
-    <string name="agent_dsh_extensions_connect_hint">Connect to a local or remote DSH engine to manage plugins and MCP servers or browse the plugin marketplace.</string>
     <string name="agent_dsh_engine_installing_title">Installing the local DSH engine</string>
     <string name="agent_dsh_engine_starting_title">Starting the local DSH engine</string>
     <string name="agent_dsh_engine_disconnected_title">DSH engine is not connected</string>
     <string name="agent_dsh_engine_installing_hint">Installing @deepseek-ai/dsh in the local runtime. The app will connect automatically when it finishes.</string>
     <string name="agent_dsh_engine_starting_hint">The local DSH engine is starting in the background. This page will refresh once connected.</string>
     <string name="agent_dsh_engine_recent_error">%1$s\nLatest error: %2$s</string>
-    <string name="agent_dsh_engine_installing_button">Installing…</string>
-    <string name="agent_dsh_engine_starting_button">Starting…</string>
-    <string name="agent_dsh_engine_connect_button">Connect local DSH engine</string>
     <string name="agclio_dsh_ui_open_web">Open DSH web console</string>
     <string name="agclio_dsh_ui_web_console_title">DSH web console</string>
     <string name="agclio_dsh_ui_web_console_back">Back</string>
@@ -730,10 +686,6 @@
     <string name="agclio_dsh_ui_web_console_headless_confirm">Disable &amp; restart</string>
     <string name="agclio_dsh_ui_web_console_private">Isolated web session. Sign in separately if required.</string>
     <string name="agclio_dsh_ui_web_console_unavailable">Cannot open an isolated console. Check the connection and WebView support.</string>
-    <string name="agent_permission_opencode_auto_tools">Automatically approve tools</string>
-    <string name="agent_permission_opencode_auto_tools_detail">Tool rules approve automatically without changing system isolation. Plan mode still blocks edits.</string>
-    <string name="agent_permission_opencode_default_detail">Use the tool rules in the OpenCode configuration.</string>
-    <string name="agent_permission_opencode_ask_tools_detail">Ask according to the tool rules for commands, edits, web access, and paths outside the workspace. This does not confine the process to the workspace.</string>
     <string name="settings_section_web_preview_title">Web Development</string>
     <string name="settings_section_web_preview_subtitle">Interactive overlays, HMR feedback and diagnostics</string>
     <string name="web_preview_settings_section_master">Model web dev tools</string>

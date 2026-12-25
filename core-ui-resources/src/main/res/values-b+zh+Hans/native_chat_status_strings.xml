@@ -28,9 +28,7 @@
     <string name="agclio_native_chat_opencode_native_records">%1$d 条原生记录</string>
     <string name="agclio_native_chat_opencode_recent_records">最近 %1$d 条记录 · 不含最终模型请求的全部系统指令与工具定义</string>
     <string name="agclio_native_chat_codex_follow_session">跟随会话</string>
-    <string name="agclio_native_chat_codex_standard">标准</string>
     <string name="agclio_native_chat_codex_tier_no_override">不发送额外档位覆盖</string>
-    <string name="agclio_native_chat_codex_tier_next_only">仅覆盖下一次手动轮次</string>
     <string name="agclio_native_chat_codex_service_tier">服务档位</string>
     <string name="agclio_native_chat_quota_default">额度</string>
     <plurals name="agclio_native_chat_quota_days">

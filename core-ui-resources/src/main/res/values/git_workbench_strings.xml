@@ -35,7 +35,6 @@
     <string name="agclio_git_workbench_discarded">Discarded changes to %1$s</string>
     <string name="agclio_git_workbench_remove_message">Remove %1$s? Branch %2$s will be kept.</string>
     <string name="agclio_git_workbench_removed">Removed worktree: %1$s</string>
-    <string name="agclio_git_workbench_sibling_path">Sibling path: %1$s</string>
     <string name="agclio_git_workbench_remove">Remove</string>
     <string name="agclio_git_workbench_path_missing">The workspace path is empty.</string>
     <string name="agclio_git_workbench_not_repo">This directory is not a Git repository.</string>
@@ -46,13 +45,9 @@
     <string name="agclio_git_workbench_commit_message_required">Enter a commit message.</string>
     <string name="agclio_git_workbench_git_add_failed">git add failed</string>
     <string name="agclio_git_workbench_git_commit_failed">git commit failed</string>
-    <string name="agclio_git_workbench_invalid_branch">Invalid branch name. Use letters, numbers, or . _ / -, and do not start with - or /.</string>
-    <string name="agclio_git_workbench_worktree_remove_failed">Could not remove the worktree. Check for uncommitted changes.</string>
     <string name="agclio_git_workbench_git_push_failed">git push failed</string>
-    <string name="agclio_git_workbench_untracked_file">Untracked file</string>
     <string name="agclio_git_workbench_committed">Committed locally: %1$s</string>
     <string name="agclio_git_workbench_pushed">Committed and pushed: %1$s</string>
-    <string name="agclio_git_workbench_target_exists">The destination already exists: %1$s</string>
     <string name="git_review_create">Create review worktree</string>
     <string name="git_review_create_hint">Uses the current commit without creating a branch or starting an Agent.</string>
     <string name="git_review_open">Review</string>

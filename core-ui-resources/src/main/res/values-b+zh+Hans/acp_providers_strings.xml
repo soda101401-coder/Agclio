@@ -11,7 +11,6 @@
     <string name="agclio_acp_providers_update">更新</string>
     <string name="agclio_acp_providers_actions">%1$s 更多操作</string>
     <string name="agclio_acp_providers_account">账号与登录</string>
-    <string name="agclio_acp_providers_check">验证连接</string>
     <string name="agclio_acp_providers_login_unreported">未报告登录状态</string>
     <string name="agclio_acp_providers_update_version">更新至 v%1$s</string>
     <string name="agclio_acp_providers_reinstall">重新安装</string>
@@ -23,5 +22,4 @@
     <plurals name="agclio_acp_providers_active_sessions">
         <item quantity="other">%1$d 个运行会话</item>
     </plurals>
-    <string name="agclio_acp_detected_wrong_runtime">该 ACP 适配器是在其他运行环境中检测到的，请切回原环境后使用。</string>
 </resources>

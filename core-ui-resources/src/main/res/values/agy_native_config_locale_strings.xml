@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agclio_agy_native_config_failed">Could not handle the native settings.</string>
-    <string name="agclio_agy_native_reconnect">Reconnect ACP</string>
-    <string name="agclio_agy_native_reconnect_hint">Apply saved settings when the current AGY session is idle.</string>
-    <string name="agclio_agy_native_reconnect_requested">Reconnect requested. The CLI confirms effective permissions.</string>
-    <string name="agclio_agy_native_reconnect_busy">Finish pending AGY tasks or approvals before reconnecting.</string>
     <string name="agclio_agy_native_add_mcp">Add MCP server</string>
     <string name="agclio_agy_native_write_global">Writes to global mcp_config.json</string>
     <string name="agclio_agy_native_write_project">Writes to .agents/mcp_config.json in this workspace</string>

@@ -35,9 +35,4 @@
     <string name="agent_settings_what_opencode_asks_before_acting_and_the_agent_of_new_chats">"设置 OpenCode 的操作确认规则和新聊天使用的智能体"</string>
     <string name="agent_settings_sign_in_or_add_an_api_key_or_add_any_openai_or_anthropic_com">"登录、添加 API 密钥，或手动添加兼容 OpenAI 或 Anthropic 的 API"</string>
     <string name="agent_settings_tools_opencode_can_call_presets_and_your_own_servers">"OpenCode 可以调用的工具，包括预设和自建服务器"</string>
-    <string name="agent_permission_allow_all">"全部允许"</string>
-    <string name="agent_permission_opencode_rules">"OpenCode 规则"</string>
-    <string name="agent_permission_commands_edits_and_web_access_run_without_asking">"无需确认即可运行命令、编辑文件和访问网络。"</string>
-    <string name="agent_permission_opencode_s_own_rules_from_its_config_by_default_most_tools">"使用 OpenCode 配置中的权限规则。默认情况下，大多数工具无需确认。"</string>
-    <string name="agent_permission_ask_before_commands_file_changes_and_web_access_reading_th">"运行命令、修改文件或访问网络前需要确认。可以直接读取项目。"</string>
 </resources>

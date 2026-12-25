@@ -4,13 +4,11 @@
     <string name="shared_tools_description">独立安装和更新开发工具；兼容 Linux 会话启动时挂载已安装版本。</string>
     <string name="shared_tools_install">安装</string>
     <string name="shared_tools_retry">重试</string>
-    <string name="shared_tools_cancel">正在安装 · 点击取消</string>
     <string name="shared_tools_languages">语言与运行时</string>
     <string name="shared_tools_commands">命令行工具</string>
     <string name="shared_tools_build">构建工具</string>
     <string name="shared_tools_android">Android 开发</string>
     <string name="shared_tools_android_note">构建工具、平台文件和 Java 工具分开下载。NDK 提供 Clang 和目标库。</string>
-    <string name="shared_tools_storage">已安装版本 · %1$s</string>
     <string name="shared_tools_downloaded">已下载 %1$s</string>
     <string name="shared_tools_working">处理中</string>
     <string name="shared_tools_loading">读取中</string>
@@ -22,8 +20,6 @@
     <string name="shared_tools_sdk_view">SDK 目录</string>
     <string name="shared_tools_sdk_assembled">已组装</string>
     <string name="shared_tools_sdk_pending">待完善</string>
-    <string name="shared_tools_cached_downloads">下载缓存 · %1$s</string>
-    <string name="shared_tools_online_installed">已安装</string>
     <string name="cli_updates_available_title">有 CLI 更新</string>
     <string name="cli_updates_review">查看更新</string>
     <string name="cli_updates_version_range">%1$s → %2$s</string>

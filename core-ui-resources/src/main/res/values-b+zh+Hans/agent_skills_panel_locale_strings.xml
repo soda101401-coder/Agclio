@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="agent_skills_panel_github_instructions">输入仓库地址，选择包含 SKILL.md 的技能。</string>
     <string name="agent_skills_panel_marketplace_claude">此仓库是 Claude Code 插件市场：请在「插件 → 市场」中添加。</string>
     <string name="agent_skills_panel_marketplace_generic">此仓库是插件市场：请在「插件 → 市场」中添加。</string>
     <string name="agent_skills_panel_repository_plugin">此仓库是一个插件：请在「插件」标签页中（从 GitHub）安装。</string>

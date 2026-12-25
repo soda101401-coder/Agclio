@@ -4,13 +4,11 @@
     <string name="shared_tools_description">Install and update tools independently. Compatible Linux sessions mount the installed version at launch.</string>
     <string name="shared_tools_install">Install</string>
     <string name="shared_tools_retry">Retry</string>
-    <string name="shared_tools_cancel">Installing · Tap to cancel</string>
     <string name="shared_tools_languages">Languages &amp; runtimes</string>
     <string name="shared_tools_commands">Command-line tools</string>
     <string name="shared_tools_build">Build tools</string>
     <string name="shared_tools_android">Android development</string>
     <string name="shared_tools_android_note">Build tools, platform files and Java tools are separate downloads. The NDK provides Clang and target libraries.</string>
-    <string name="shared_tools_storage">Installed releases · %1$s</string>
     <string name="shared_tools_downloaded">Downloaded %1$s</string>
     <string name="shared_tools_working">Working</string>
     <string name="shared_tools_loading">Reading</string>
@@ -22,8 +20,6 @@
     <string name="shared_tools_sdk_view">SDK directory</string>
     <string name="shared_tools_sdk_assembled">Assembled</string>
     <string name="shared_tools_sdk_pending">Incomplete</string>
-    <string name="shared_tools_cached_downloads">Download cache · %1$s</string>
-    <string name="shared_tools_online_installed">Installed</string>
     <string name="cli_updates_available_title">CLI updates available</string>
     <string name="cli_updates_review">View updates</string>
     <string name="cli_updates_version_range">%1$s → %2$s</string>

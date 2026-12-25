@@ -85,7 +85,6 @@
     <string name="file_explorer_file_name">"文件名"</string>
     <string name="file_explorer_new_tab_on">"%1$s 上的新标签"</string>
     <string name="file_explorer_new_tab_on_this_phone">"此手机上的新标签页"</string>
-    <string name="file_link_opener_copying_to_this_phone">"%1$s%% · 复制到此手机"</string>
     <string name="incoming_share_dialog_too_large_for_the_editor">"对于编辑器来说太大"</string>
     <string name="incoming_share_dialog_this_may_not_work">"这可能不起作用"</string>
     <string name="incoming_share_dialog_is_not_a_text_file_and_is">"“%1$s”不是文本文件，而是 %2$s。将其保存到文件夹中，然后使用“文件”中的正确应用程序将其打开。"</string>

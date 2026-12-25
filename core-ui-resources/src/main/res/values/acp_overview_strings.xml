@@ -16,14 +16,9 @@
     <string name="agclio_acp_overview_uv_ready">uv ready</string>
     <string name="agclio_acp_overview_uv_missing">uv missing</string>
     <string name="agclio_acp_overview_add">Configure launch command</string>
-    <string name="agclio_acp_overview_syncing">Refreshing…</string>
-    <string name="agclio_acp_overview_refresh">Refresh agents</string>
-    <string name="agclio_acp_overview_cancel_node">Cancel Node.js install</string>
     <string name="agclio_acp_overview_install_node">Install Node.js</string>
     <string name="agclio_acp_overview_node_detail">Required for npx agents</string>
-    <string name="agclio_acp_overview_cancel_uv">Cancel uv install</string>
     <string name="agclio_acp_overview_install_uv">Install uv</string>
     <string name="agclio_acp_overview_uv_detail">Required for uvx agents</string>
-    <string name="agclio_acp_overview_guide">Guide</string>
     <string name="agclio_acp_overview_alpine_guide">Alpine cannot run glibc-only agents. Switch to Ubuntu or Debian to use them.</string>
 </resources>

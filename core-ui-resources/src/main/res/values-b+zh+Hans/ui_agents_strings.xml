@@ -21,12 +21,7 @@
     <string name="agent_sheet_ui_refresh">"刷新"</string>
     <string name="agent_status_ui_server_logs">"服务器日志"</string>
     <string name="agent_status_ui_restart_server">"重启服务器"</string>
-    <string name="agents_setup_ui_with_several_agents_on_pick_the_agent">"打开多个智能体后，在空白聊天屏幕上为每个新聊天选择智能体。"</string>
     <string name="agents_setup_ui_restarting">"正在重新启动…"</string>
-    <string name="agents_setup_ui_enable_agent">启用 %1$s</string>
-    <string name="agents_setup_ui_keep_one_agent">至少保留一个智能体</string>
-    <string name="agents_setup_ui_agent_disabled">启用这个智能体后，即可配置账号、CLI 与模型。</string>
-    <string name="agents_setup_ui_agent_disabled_restart">启用这个智能体并重启应用后，即可配置账号、CLI 与模型。</string>
     <string name="agents_setup_ui_restart_to_apply">"重启以应用更改？"</string>
     <string name="agents_setup_ui_restart_app">"重新启动应用程序"</string>
     <string name="agents_setup_ui_applying_agents">"正在应用"</string>
@@ -36,7 +31,6 @@
     <string name="bridge_ui_checking">"正在检查…"</string>
     <string name="bridge_ui_agy_is_not_installed_on">"agy 未安装在 %1$s 上。"</string>
     <string name="bridge_ui_install_agy">"安装 agy"</string>
-    <string name="bridge_ui_check_for_updates">"检查更新"</string>
     <string name="bridge_ui_updated_to_agy_the_server_restarted_to">"更新为 agy %1$s。服务器重新启动即可使用。"</string>
     <string name="agent_approval_panel_deny">"拒绝"</string>
     <string name="accounts_ui_manage">管理</string>

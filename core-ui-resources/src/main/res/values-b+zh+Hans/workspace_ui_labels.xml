@@ -62,12 +62,10 @@
     <string name="workspace_file_save_shared">"保存分享的文件"</string>
     <string name="workspace_file_save_shared_many">"将 %1$s 个分享的文件保存到"</string>
     <string name="workspace_file_search_failed">"搜索失败"</string>
-    <string name="workspace_file_share_prepare_failed">"无法准备要分享的文件"</string>
     <string name="workspace_file_snackbar_edit">"编辑"</string>
     <string name="workspace_file_snackbar_open">"打开"</string>
     <string name="workspace_checkpoint_all">"所有 Git 项目"</string>
     <string name="workspace_checkpoint_all_summary">"为所有 Git 项目保留检查点。你可以在下方单独关闭。"</string>
-    <string name="workspace_checkpoint_good_to_know">"使用说明"</string>
     <string name="workspace_checkpoint_heading">"检查点"</string>
     <string name="workspace_checkpoint_intro">"每次通过 Claude Code、Codex、OpenCode 或 Antigravity 发送消息前，Agclio 都会为项目文件保存一份隐藏副本。你可以预览将发生变化的文件，并恢复到发送消息前的状态。Git 历史记录、分支、暂存区和贮藏均会保留。"</string>
     <string name="workspace_checkpoint_off">"关闭"</string>

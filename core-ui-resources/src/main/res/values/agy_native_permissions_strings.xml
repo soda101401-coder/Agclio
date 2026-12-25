@@ -10,7 +10,6 @@
     <string name="agclio_agy_permissions_rule_example">e.g. %1$s</string>
     <string name="agclio_agy_permissions_rule_target_hint">Enter a pattern to match</string>
     <string name="agclio_agy_permissions_bypassed">Tool approvals are currently skipped in ACP. The native CLI policies below apply only when you turn that off.</string>
-    <string name="agclio_agy_permissions_execution_group">Execution and review</string>
     <string name="agclio_agy_permissions_execution_mode">Execution mode</string>
     <string name="agclio_agy_permissions_nonstandard">This is a nonstandard native value. Check Advanced settings below.</string>
     <string name="agclio_agy_permissions_default">Default</string>
