@@ -4,6 +4,8 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.automation.AutomationEngine
 import ai.antigem.data.automation.AutomationScheduleType
 import ai.antigem.data.automation.LocalAutomationTask
+import ai.antigem.data.automation.LocalAutomationScheduler
+import androidx.compose.ui.platform.LocalContext
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -45,6 +47,8 @@ internal fun LocalAutomationCreateCard(
     var name by remember { mutableStateOf("") }
     var prompt by remember { mutableStateOf("") }
     var engine by remember { mutableStateOf(AutomationEngine.CODEX) }
+    var nativeTarget by remember { mutableStateOf("") }
+    val nativeTargets = rememberAutomationTargets(engine,expanded)
     var scheduleType by remember { mutableStateOf(AutomationScheduleType.INTERVAL) }
     var intervalText by remember { mutableStateOf("60") }
     val dailyTime = remember { DailyAutomationTime() }
@@ -56,6 +60,7 @@ internal fun LocalAutomationCreateCard(
             name = ""
             prompt = ""
             engine = AutomationEngine.CODEX
+            nativeTarget = ""
             scheduleType = AutomationScheduleType.INTERVAL
             intervalText = "60"
             dailyTime.hour = 9
@@ -77,7 +82,7 @@ internal fun LocalAutomationCreateCard(
     )
 
     val validMinutes = (intervalText.toIntOrNull() ?: 0) >= LocalAutomationTask.MIN_INTERVAL_MINUTES
-    val canCreate = prompt.isNotBlank() && when (scheduleType) {
+    val canCreate = prompt.isNotBlank() && (!engine.requiresNativeIdentity || nativeTargets.any{it.id==nativeTarget}) && when (scheduleType) {
         AutomationScheduleType.DAILY -> dailyTime.isReady
         else -> validMinutes
     }
@@ -91,9 +96,10 @@ internal fun LocalAutomationCreateCard(
             title = stringResource(R.string.local_automations_field_engine),
             options = engineOptions,
             selected = engine,
-            onSelect = { engine = it },
+            onSelect = { engine = it; nativeTarget = "" },
             modifier = Modifier.fillMaxWidth()
         )
+        AutomationNativeTarget(engine,nativeTargets,nativeTarget){ nativeTarget=it }
         DsTextField(
             value = prompt,
             onValueChange = { prompt = it },
@@ -149,6 +155,8 @@ internal fun LocalAutomationCreateCard(
                     name = name.trim().ifBlank { engine.displayName },
                     prompt = prompt.trim(),
                     engine = engine,
+                    nativeTarget=nativeTarget,
+                    nativeIdentity=nativeTargets.singleOrNull{it.id==nativeTarget}?.identity.orEmpty(),
                     workingDir = workingDir.trim(),
                     scheduleType = scheduleType,
                     intervalMinutes = intervalMins,
@@ -174,6 +182,8 @@ internal fun LocalAutomationEditorDialog(
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var prompt by remember { mutableStateOf(initial?.prompt ?: "") }
     var engine by remember { mutableStateOf(initial?.engine ?: AutomationEngine.CODEX) }
+    var nativeTarget by remember { mutableStateOf(initial?.nativeTarget.orEmpty()) }
+    val nativeTargets = rememberAutomationTargets(engine,rescheduleTask==null)
     var scheduleType by remember { mutableStateOf(initial?.scheduleType ?: AutomationScheduleType.INTERVAL) }
     var intervalText by remember { mutableStateOf(if (rescheduleTask != null) "" else (initial?.intervalMinutes ?: 60).toString()) }
     val dailyTime = remember { DailyAutomationTime(initial?.dailyHour ?: 9, initial?.dailyMinute ?: 0) }
@@ -184,7 +194,7 @@ internal fun LocalAutomationEditorDialog(
     var detailsExpanded by remember { mutableStateOf(false) }
 
     val validMinutes = (intervalText.toIntOrNull() ?: 0) >= LocalAutomationTask.MIN_INTERVAL_MINUTES
-    val canSave = if (rescheduleTask != null) validMinutes else prompt.isNotBlank() && when (scheduleType) {
+    val canSave = if (rescheduleTask != null) validMinutes else prompt.isNotBlank() && (!engine.requiresNativeIdentity || nativeTargets.any{it.id==nativeTarget}) && when (scheduleType) {
         AutomationScheduleType.DAILY -> dailyTime.isReady
         else -> validMinutes
     }
@@ -232,6 +242,8 @@ internal fun LocalAutomationEditorDialog(
                         name = name.trim().ifBlank { engine.displayName },
                         prompt = prompt.trim(),
                         engine = engine,
+                        nativeTarget=nativeTarget,
+                        nativeIdentity=nativeTargets.singleOrNull{it.id==nativeTarget}?.identity.orEmpty(),
                         workingDir = workingDir.trim(),
                         scheduleType = scheduleType,
                         intervalMinutes = intervalMins,
@@ -260,9 +272,10 @@ internal fun LocalAutomationEditorDialog(
                 title = stringResource(R.string.local_automations_field_engine),
                 options = AutomationEngine.entries.filterNot { it == AutomationEngine.INSPECTION }.map { DsSegmentOption(it, it.displayName) },
                 selected = engine,
-                onSelect = { engine = it },
+                onSelect = { engine = it; nativeTarget="" },
                 modifier = Modifier.fillMaxWidth()
             )
+            AutomationNativeTarget(engine,nativeTargets,nativeTarget){nativeTarget=it}
 
             DsTextField(
                 value = prompt,
@@ -407,5 +420,35 @@ private fun AutomationMinutesField(value: String, onValueChange: (String) -> Uni
             imeAction = ImeAction.Done,
             showDivider = false
         )
+    }
+}
+
+@Composable
+private fun rememberAutomationTargets(engine:AutomationEngine,shown:Boolean):List<LocalAutomationScheduler.NativeTarget>{
+    val app=LocalContext.current.applicationContext
+    var choices by remember(engine,shown){mutableStateOf(emptyList<LocalAutomationScheduler.NativeTarget>())}
+    LaunchedEffect(engine,shown){
+        if(shown&&engine.requiresNativeIdentity){
+            choices=try{LocalAutomationScheduler.nativeTargets(app,engine)}
+            catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+            catch(_:Exception){emptyList()}
+        }
+    }
+    return choices
+}
+
+@Composable
+private fun AutomationNativeTarget(engine:AutomationEngine,choices:List<LocalAutomationScheduler.NativeTarget>,selected:String,onSelect:(String)->Unit){
+    if(!engine.requiresNativeIdentity)return
+    if(choices.isEmpty()) {
+        DsSectionFooter(stringResource(R.string.local_automation_native_unavailable))
+    } else if(engine.requiresTarget) {
+        // A blank "choose" item avoids silently assigning the first provider.
+        val options=listOf(DsSegmentOption("",stringResource(R.string.local_automation_choose_native)))+
+            choices.map{DsSegmentOption(it.id,it.label)}
+        DsOptionRow(title=stringResource(R.string.local_automations_field_engine),options=options,
+            selected=selected,onSelect=onSelect,modifier=Modifier.fillMaxWidth())
+    } else {
+        DsSectionFooter(choices.single().label)
     }
 }

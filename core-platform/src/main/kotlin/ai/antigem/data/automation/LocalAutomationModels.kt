@@ -13,7 +13,13 @@ enum class AutomationEngine(val id: String, val displayName: String) {
     CLAUDE("claude", "Claude Code"),
     OPENCODE("opencode", "OpenCode"),
     DSH("dsh", "DeepSeek DSH"),
+    AGY("agy", "AGY"),
+    ACP("acp", "ACP"),
+    PASEO("paseo", "Paseo"),
     INSPECTION("local-source-inspection", "Agclio");
+
+    val requiresTarget: Boolean get() = this == ACP || this == PASEO
+    val requiresNativeIdentity: Boolean get() = requiresTarget || this == AGY
 
     companion object {
         fun fromId(id: String?): AutomationEngine =
@@ -74,8 +80,13 @@ data class LocalAutomationTask(
     val lastStatus: AutomationRunStatus? = null,
     val consecutiveFailures: Int = 0,
     val pausedByCircuitBreaker: Boolean = false,
-    val createdAtMs: Long = System.currentTimeMillis()
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val nativeTarget: String = "",
+    val nativeIdentity: String = "",
+    val deferredUntilMs: Long = 0L
 ) {
+    fun dueAt(now:Long):Boolean = activeRun.isEmpty() && deferredUntilMs <= now &&
+        (manualPending || (enabled && nextRunAtMs in 1L..now))
     fun requiresReschedule(nowMs: Long): Boolean =
         engine != AutomationEngine.INSPECTION && !enabled &&
             scheduleType == AutomationScheduleType.ONCE && onceAtMs <= nowMs
@@ -136,15 +147,6 @@ fun computeNextRunAtMs(
     }
 }
 
-/** Builds the argv executed inside the active local Linux runtime for each supported engine. */
-fun buildAutomationArgv(engine: AutomationEngine, prompt: String): List<String> = when (engine) {
-    AutomationEngine.INSPECTION -> error("On-device inspections never use CLI arguments")
-    AutomationEngine.CODEX -> listOf("codex", "exec", "--skip-git-repo-check", prompt)
-    AutomationEngine.CLAUDE -> listOf("claude", "-p", prompt)
-    AutomationEngine.OPENCODE -> listOf("opencode", "run", prompt)
-    AutomationEngine.DSH -> listOf("dsh", "-p", prompt)
-}
-
 /**
  * Applies a run result to [task], handling circuit-breaker auto-pause, deferral, and next-run math.
  * Returns `(updatedTask, trippedCircuitBreaker)`.
@@ -159,11 +161,11 @@ fun applyRunOutcome(
     deferMinutes: Int = 15
 ): Pair<LocalAutomationTask, Boolean> {
     if (status == AutomationRunStatus.DEFERRED) {
-        val nextDeferred = if (task.enabled) nowMs + deferMinutes.coerceAtLeast(5) * 60_000L else 0L
+        val retryAt = nowMs + deferMinutes.coerceAtLeast(5) * 60_000L
         return task.copy(
             lastRunAtMs = nowMs,
             lastStatus = status,
-            nextRunAtMs = nextDeferred
+            manualPending = manual, deferredUntilMs = retryAt
         ) to false
     }
 
@@ -222,11 +224,9 @@ internal data class AutomationLedger(
     fun claim(expected: LocalAutomationTask, now: Long, runId: String): AutomationLedger {
         val task = tasks.singleOrNull { it.id == expected.id } ?: return this
         if (task != expected || task.activeRun.isNotEmpty()) return this
-        val due = task.enabled && task.nextRunAtMs in 1L..now
-        if (!due && !task.manualPending) return this
+        if (!task.dueAt(now)) return this
         return replace(task.copy(
-            activeRun = runId, activeAt = now, manualPending = false,
-            nextRunAtMs = if (due) computeNextRunAtMs(task, now) else task.nextRunAtMs
+            activeRun = runId, activeAt = now, manualPending = false, deferredUntilMs = 0L
         ))
     }
 
@@ -298,6 +298,9 @@ internal class LocalAutomationStore(private val baseDir: File) {
         put("consecutiveFailures", t.consecutiveFailures)
         put("pausedByCircuitBreaker", t.pausedByCircuitBreaker)
         put("createdAtMs", t.createdAtMs)
+        put("nativeTarget", t.nativeTarget)
+        put("nativeIdentity", t.nativeIdentity)
+        put("deferredUntilMs", t.deferredUntilMs)
     }
 
     private fun taskFromJson(o: JSONObject): LocalAutomationTask = LocalAutomationTask(
@@ -327,7 +330,10 @@ internal class LocalAutomationStore(private val baseDir: File) {
         lastStatus = if (o.isNull("lastStatus")) null else AutomationRunStatus.fromId(o.optString("lastStatus")),
         consecutiveFailures = o.optInt("consecutiveFailures", 0).coerceAtLeast(0),
         pausedByCircuitBreaker = o.optBoolean("pausedByCircuitBreaker", false),
-        createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis())
+        createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
+        nativeTarget = o.optString("nativeTarget"),
+        nativeIdentity = o.optString("nativeIdentity"),
+        deferredUntilMs = o.optLong("deferredUntilMs",0L)
     )
 
     private fun runToJson(r: LocalAutomationRun): JSONObject = JSONObject().apply {

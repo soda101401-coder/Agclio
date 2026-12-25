@@ -17,6 +17,7 @@ pub mod stream;
 pub mod sync;
 pub mod types;
 pub(crate) mod voice_turns;
+mod scheduled_turn;
 
 #[cfg(test)]
 mod tests;
@@ -309,6 +310,8 @@ impl SessionRuntime {
             .route("/api/v2/runtime/lifecycle", get(get_runtime_lifecycle).post(set_runtime_lifecycle))
             .route("/api/v2/sessions", get(list_sessions))
             .route("/api/v2/sessions/snapshot", get(get_snapshot))
+            .route("/api/local/automation/execute", post(scheduled_turn::execute))
+            .route("/api/local/automation/cancel", post(scheduled_turn::cancel))
             .route("/api/v2/voice/turn", get(voice_turns::get_turn))
             .route("/api/v2/voice/turn/cancel", post(voice_turns::cancel_turn))
             .route("/api/v2/voice/turn/release", post(voice_turns::release_turn))
@@ -1322,7 +1325,8 @@ async fn dispatch_command(
     let _workspace_admission=if matches!(&command,SessionCommand::Create{..}|SessionCommand::Resume{..}){Some(runtime.workspace_read_guard().await)}else{None};
     match command {
         SessionCommand::Create { provider, mut params } => {
-            let voice_txn=match voice_turns::take_voice(&mut params){Ok(v)=>v,Err(e)=>return err_response(e)};
+            let voice_txn=match voice_turns::take_tracked(&mut params,runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers))){Ok(v)=>v,Err(e)=>return err_response(e)};
+            if voice_txn.as_deref().is_some_and(|id|runtime.voice.turns.is_scheduled(&ctx.profile,id))&&!runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers)){return err_response(DriverError::bad_request("Scheduled transaction requires host control"));}
             if voice_txn.is_some()&&provider!=ProviderId::Paseo{return err_response(DriverError::bad_request("Only an initial prompt create can carry a voice turn"));}
             if let Some(id)=voice_txn.as_deref(){params["clientMessageId"]=json!(id);}
             let driver = match runtime.driver(provider) {
@@ -1406,7 +1410,8 @@ async fn dispatch_command(
             }
             // Application voice receipt binds to the exact existing native send.
             let mut params = params;
-            let voice_txn=match voice_turns::take_voice(&mut params){Ok(v)=>v,Err(e)=>return err_response(e)};
+            let voice_txn=match voice_turns::take_tracked(&mut params,runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers))){Ok(v)=>v,Err(e)=>return err_response(e)};
+            if voice_txn.as_deref().is_some_and(|id|runtime.voice.turns.is_scheduled(&ctx.profile,id))&&!runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers)){return err_response(DriverError::bad_request("Scheduled transaction requires host control"));}
             if voice_txn.as_deref().is_some_and(|id|txn_id.as_deref()!=Some(id)){return err_response(DriverError::bad_request("Voice transaction must match send idempotency ID"));}
             // Optional Rust-owned lexical memory recall when requested or enabled on params.
             if txn_id.is_some() || delivery_mode.is_some() {

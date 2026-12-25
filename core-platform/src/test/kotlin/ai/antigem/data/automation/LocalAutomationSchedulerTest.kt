@@ -158,21 +158,52 @@ class LocalAutomationSchedulerTest {
             intervalMinutes = 60,
             requireWifi = true,
             consecutiveFailures = 2,
-            enabled = true
+            nextRunAtMs = now, enabled = true
         )
         val (deferred, tripped) = applyRunOutcome(task, AutomationRunStatus.DEFERRED, now)
         assertFalse(tripped)
         assertTrue(deferred.enabled)
         assertEquals(2, deferred.consecutiveFailures)
-        assertEquals(now + 15 * 60_000L, deferred.nextRunAtMs)
+        assertEquals(now, deferred.nextRunAtMs)
+        assertEquals(now + 15 * 60_000L, deferred.deferredUntilMs)
+        assertFalse(deferred.dueAt(now+1))
+        assertTrue(deferred.dueAt(deferred.deferredUntilMs))
     }
 
     @Test
-    fun buildAutomationArgv_mapsAllSupportedEngines() {
-        assertEquals(listOf("codex", "exec", "--skip-git-repo-check", "hi"), buildAutomationArgv(AutomationEngine.CODEX, "hi"))
-        assertEquals(listOf("claude", "-p", "hi"), buildAutomationArgv(AutomationEngine.CLAUDE, "hi"))
-        assertEquals(listOf("opencode", "run", "hi"), buildAutomationArgv(AutomationEngine.OPENCODE, "hi"))
-        assertEquals(listOf("dsh", "-p", "hi"), buildAutomationArgv(AutomationEngine.DSH, "hi"))
+    fun allNativeEnginesHaveStableWireIdsAndNestedTargetsAreExplicit() {
+        assertEquals(setOf("codex","claude","opencode","agy","dsh","acp","paseo"),
+            AutomationEngine.entries.filter {it!=AutomationEngine.INSPECTION}.map{it.id}.toSet())
+        assertTrue(AutomationEngine.ACP.requiresTarget)
+        assertTrue(AutomationEngine.PASEO.requiresTarget)
+        assertFalse(AutomationEngine.AGY.requiresTarget)
+    }
+
+    @Test
+    fun deniedManualWakeOnDisabledTaskRetainsIntentAndDoesNotSpin() {
+        val now=100L
+        val task=LocalAutomationTask(name="manual",prompt="check",enabled=false,manualPending=true)
+        val claimed=AutomationLedger(listOf(task)).claim(task,now,"first")
+        val retry=claimed.finish(LocalAutomationRun("first",task.id,task.name,task.engine,now,now,0,
+            AutomationRunStatus.DEFERRED,-1,"denied",manual=true)).tasks.single()
+        assertFalse(retry.enabled);assertTrue(retry.manualPending)
+        assertFalse(retry.dueAt(now+1))
+        assertTrue(retry.dueAt(now+15*60_000L))
+    }
+
+    @Test
+    fun deferredOnceRetainsItsOriginalDueUntilNativeCompletion() {
+        val task=LocalAutomationTask(name="once",prompt="check",scheduleType=AutomationScheduleType.ONCE,
+            onceAtMs=100,nextRunAtMs=100)
+        val first=AutomationLedger(listOf(task)).claim(task,100,"first")
+        val postponed=first.finish(LocalAutomationRun("first",task.id,task.name,task.engine,100,110,10,
+            AutomationRunStatus.DEFERRED,-1,"denied"))
+        val pending=postponed.tasks.single();assertEquals(100L,pending.nextRunAtMs)
+        assertFalse(pending.dueAt(111));assertTrue(pending.dueAt(pending.deferredUntilMs))
+        val active=postponed.claim(pending,pending.deferredUntilMs,"second")
+        val done=active.finish(LocalAutomationRun("second",task.id,task.name,task.engine,
+            pending.deferredUntilMs,pending.deferredUntilMs+1,1,AutomationRunStatus.SUCCESS,0,"done"))
+        assertFalse(done.tasks.single().enabled)
     }
 
     @Test
@@ -218,7 +249,8 @@ class LocalAutomationSchedulerTest {
         val task = LocalAutomationTask(name = "Once", prompt = "check",
             scheduleType = AutomationScheduleType.ONCE, onceAtMs = 100, nextRunAtMs = 100)
         val active = AutomationLedger(listOf(task)).claim(task, 100, "once")
-        assertEquals(0L, active.tasks.single().nextRunAtMs)
+        assertEquals(100L, active.tasks.single().nextRunAtMs)
+        assertFalse(active.tasks.single().dueAt(101))
         val saved = active.finish(LocalAutomationRun("once", task.id, task.name, task.engine,
             100, 110, 10, AutomationRunStatus.SUCCESS, 0, "done"))
         assertFalse(saved.tasks.single().enabled)

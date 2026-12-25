@@ -45,6 +45,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import ai.antigem.data.automation.LocalAutomationScheduler
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.CoroutineScope
@@ -72,12 +76,13 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var autoWakeSuppressed = false
     private var retainChatTurn = false
     private var activeAgentWork: Boolean = false
+    private var automationActive = false
     private var currentSessionCount: Int = 0
     /** Run panel / IDE commands still running (they keep this service, and so the app, alive). */
     private var currentRunCount: Int = 0
 
     private val shouldHoldWakeLock: Boolean
-        get() = manualWakeLockRequested || ((activeAgentWork || retainChatTurn) && !autoWakeSuppressed)
+        get() = manualWakeLockRequested || ((activeAgentWork || retainChatTurn || automationActive) && !autoWakeSuppressed)
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val backgroundScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -89,7 +94,8 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     private fun retainedForeground(): Boolean {
         val gateway = ExternalMcpGateway.state.value
-        return manualWakeLockRequested || activeAgentWork || retainChatTurn ||
+        return manualWakeLockRequested || activeAgentWork || retainChatTurn || automationActive ||
+            LocalAutomationScheduler.runningTaskId.value != null ||
             BackgroundChatTurn.receipt.value?.phase == BackgroundTurnPhase.RETAINING ||
             currentSessionCount > 0 || currentRunCount > 0 || gateway.starting || gateway.url != null
     }
@@ -119,6 +125,7 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         confirmed, retainedForeground()) && stopSelfResult(capturedStartId)) {
                     stoppingForIdle = true
                     _isRunning = false
+                    automationForeground.value = false
                     return@launch
                 }
                 // Only while the foreground service still has uncertain/live native work.
@@ -159,6 +166,23 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         const val ACTION_WAKE_LOCK = "ai.antigem.service_wake_lock"
         const val ACTION_WAKE_UNLOCK = "ai.antigem.service_wake_unlock"
         const val ACTION_STOP_SERVICE = "ai.antigem.service_stop"
+        private const val ACTION_AUTOMATION_WAKE = "ai.antigem.service_automation_wake"
+        // This receipt is published only after Android startForeground succeeds,
+        // not upon requesting the service or in onCreate's optimistic state.
+        private val automationForeground = MutableStateFlow(false)
+
+        fun startAutomationWake(context: Context) {
+            context.startForegroundService(Intent(context, AgclioService::class.java)
+                .setAction(ACTION_AUTOMATION_WAKE))
+        }
+
+        suspend fun awaitAutomationForeground(context: Context): Boolean {
+            // A confirmed work owner can be reused. The task has already claimed
+            // runningTaskId, preventing an idle release during admission.
+            if (isRunning && automationForeground.value) return true
+            if (runCatching { startAutomationWake(context) }.isFailure) return false
+            return withTimeoutOrNull(5_000) { automationForeground.first { it } } == true && isRunning
+        }
 
         @Volatile
         private var _isRunning: Boolean = false
@@ -199,12 +223,25 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
 
         activeAgentWork = RuntimeBindingInventory.activeAgentWork.value
+        automationActive = LocalAutomationScheduler.runningTaskId.value != null
         if (shouldHoldWakeLock) {
             acquireWakeLocksInternal(userInitiated = false)
         }
         runStartForeground()
         observeTerminalSessions()
         observeSleepMode()
+        serviceScope.launch {
+            LocalAutomationScheduler.runningTaskId.collect { id ->
+                val active = id != null
+                if (active != automationActive) {
+                    automationActive = active
+                    if (!active && !activeAgentWork && !retainChatTurn) autoWakeSuppressed = false
+                    syncWakeLockState(userInitiated = false)
+                    updateNotification()
+                    reviewSleep()
+                }
+            }
+        }
         serviceScope.launch {
             BackgroundChatTurn.receipt.collect { receipt ->
                 val requested = receipt?.phase == BackgroundTurnPhase.RETAINING
@@ -246,6 +283,11 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 Log.d(TAG, "ACTION_WAKE_UNLOCK intent received")
                 actionReleaseWakeLock()
             }
+            action == ACTION_AUTOMATION_WAKE -> {
+                // Only secure Android's real foreground lease. The claimed task
+                // is responsible for waking Rust; no bulk CLI prewarm here.
+                runStartForeground()
+            }
             else -> {
                 runStartForeground()
                 backgroundScope.launch {
@@ -262,6 +304,7 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     override fun onDestroy() {
         _isRunning = false
+        automationForeground.value = false
         // A subsequent start may have claimed a new RETAINING turn while the old idle
         // instance was being destroyed. Revocation is only for non-idle teardown.
         if (!stoppingForIdle) BackgroundChatTurn.revoke(this)
@@ -318,6 +361,7 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+        automationForeground.value = true
     }
 
     private fun setupNotificationChannel() {
@@ -527,7 +571,7 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     private fun actionReleaseWakeLock() {
         // Respect explicit release until this batch of active work has finished.
-        autoWakeSuppressed = activeAgentWork || retainChatTurn
+        autoWakeSuppressed = activeAgentWork || retainChatTurn || automationActive
         retainChatTurn = false
         BackgroundChatTurn.revoke(this)
         manualWakeLockRequested = false
@@ -538,6 +582,7 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private fun actionStopService() {
         Log.d(TAG, "actionStopService: Force-killing all background processes and stopping service")
         _isRunning = false
+        automationForeground.value = false
         manualWakeLockRequested = false
         activeAgentWork = false
         releaseWakeLocksInternal(showToast = false)

@@ -210,4 +210,6 @@
     <string name="local_automations_error">未能更新。请检查本机 Linux 目录和登录状态，重新编辑并保存。</string>
     <string name="local_automations_stop">停止</string>
     <string name="settings_group_web_dev">"网页开发"</string>
+    <string name="local_automation_native_unavailable">未找到已登录或已注册的执行目标</string>
+    <string name="local_automation_choose_native">请选择执行目标</string>
 </resources>

@@ -71,7 +71,8 @@ internal fun dotScheduleContext(context: Context, agent: AgentKind, nonce: Strin
     val runtime = RuntimeEnvironments.current(context)
     if (!runtime.isInstalled || RuntimeEnvironments.independentDistro(runtime) == null) return null
     val engine = when (agent) {
-        AgentKind.CODEX, AgentKind.AGY -> AutomationEngine.CODEX
+        AgentKind.CODEX -> AutomationEngine.CODEX
+        AgentKind.AGY -> AutomationEngine.AGY
         AgentKind.CLAUDE -> AutomationEngine.CLAUDE
         AgentKind.OPENCODE -> AutomationEngine.OPENCODE
         AgentKind.DSH -> AutomationEngine.DSH

@@ -13,7 +13,7 @@ class LocalProjectInspectionTest {
         assertFalse(task.enabled)
         assertTrue(task.manualPending)
         assertEquals("", task.prompt)
-        assertTrue(runCatching { buildAutomationArgv(task.engine, "do anything") }.isFailure)
+        assertEquals(AutomationEngine.INSPECTION, task.engine)
         assertTrue(task.matchesInspection(scope))
         assertFalse(task.matchesInspection(scope.copy(profileId = "alternate")))
         assertFalse(task.matchesInspection(scope.copy(runtimeIdentity = "linux@2")))

@@ -210,4 +210,6 @@
     <string name="local_automations_error">Could not update. Check the local Linux folder and sign-in, then edit and save again.</string>
     <string name="local_automations_stop">Stop</string>
     <string name="settings_group_web_dev">"Web development"</string>
+    <string name="local_automation_native_unavailable">No signed-in or registered execution target available</string>
+    <string name="local_automation_choose_native">Choose execution target</string>
 </resources>

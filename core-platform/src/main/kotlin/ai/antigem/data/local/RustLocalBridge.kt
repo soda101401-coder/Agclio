@@ -226,6 +226,39 @@ object RustLocalBridge {
 
         internal fun publishVoiceDevice(profile:String,body:JSONObject):JSONObject = call("/api/v2/voice/device",body,8,hostControlHeaders()+mapOf("X-Agclio-Persistence-Environment" to profile))
 
+        internal suspend fun executeScheduledTurn(profile: String, body: JSONObject): JSONObject =
+            kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+                check(isAlive) { "Rust host is unavailable" }
+                val request = Request.Builder().url(baseUrl + "/api/local/automation/execute")
+                    .header(authHeaderName,"1")
+                    .header("x-agclio-host-control",checkNotNull(hostControlSecret))
+                    .header("X-Agclio-Persistence-Environment",profile)
+                    .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+                val timeout = (body.getLong("timeoutMs") / 1000L)+30L
+                val pending = hostClient.newBuilder().callTimeout(timeout,TimeUnit.SECONDS)
+                    .readTimeout(timeout,TimeUnit.SECONDS).build().newCall(request)
+                continuation.invokeOnCancellation { pending.cancel() }
+                pending.enqueue(object:okhttp3.Callback{
+                    override fun onFailure(call:okhttp3.Call,e:IOException) {
+                        continuation.resumeWith(Result.failure(e))
+                    }
+                    override fun onResponse(call:okhttp3.Call,response:okhttp3.Response) {
+                        val result=runCatching { response.use {
+                            val receipt=JSONObject(it.body?.string().orEmpty())
+                            check(it.isSuccessful && receipt.optBoolean("success")) { "Rust scheduled request was not confirmed" }
+                            receipt
+                        }}
+                        continuation.resumeWith(result)
+                    }
+                })
+            }
+
+        internal suspend fun cancelScheduledTurn(profile:String, runId:String): JSONObject =
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                call("/api/local/automation/cancel",JSONObject().put("profile",profile).put("runId",runId),
+                    timeoutSeconds=15,headers=hostControlHeaders()+mapOf("X-Agclio-Persistence-Environment" to profile))
+            }
+
         private fun hostControlHeaders() = mapOf("x-agclio-host-control" to checkNotNull(hostControlSecret))
 
         internal fun call(path: String, body: JSONObject? = null, timeoutSeconds: Long? = null,

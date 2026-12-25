@@ -134,7 +134,16 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
         ai.antigem.data.remote.DataUiBridge.stopForegroundService = { ctx ->
             ai.antigem.data.service.AgclioService.stop(ctx)
         }
-        ai.antigem.data.automation.LocalAutomationHooks.wake = LocalAutomationWorker.Companion::enqueue
+        ai.antigem.data.automation.LocalAutomationHooks.wake = { ctx, done ->
+            // The original alarm callback may have a legitimate start exemption.
+            // Do not assume WorkManager retains it after an arbitrary queue delay.
+            if(ai.antigem.data.automation.LocalAutomationScheduler.needsNativeWake(ctx)) {
+                runCatching { ai.antigem.data.service.AgclioService.startAutomationWake(ctx) }
+            }
+            LocalAutomationWorker.enqueue(ctx, done)
+        }
+        ai.antigem.data.automation.LocalAutomationHooks.ensureForeground =
+            ai.antigem.data.service.AgclioService.Companion::awaitAutomationForeground
         ai.antigem.data.agent.BackgroundChatTurn.ensureForeground = { context ->
             val mode = ai.antigem.data.preferences.AndroidHostModePreferences.mode(context).value
             // A new retained chat is a real request; in on-demand mode do not let a stale

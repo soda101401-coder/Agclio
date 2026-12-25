@@ -1,6 +1,9 @@
 package ai.antigem.data.automation
 
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.preferences.AuthPreferences
+import org.json.JSONObject
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlarmManager
@@ -35,12 +38,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
 import ai.antigem.data.local.AgentPersistentStorage
-import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.data.local.RuntimeEnvironment
-import ai.antigem.data.local.RuntimeLaunchRequest
-import ai.antigem.data.local.RuntimeExecutionOwner
-import ai.antigem.data.local.RuntimeExecutionRole
-import ai.antigem.data.local.collectRuntimeCommand
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -53,6 +51,7 @@ import java.util.UUID
 /** WorkManager belongs to app; this module only owns the durable task queue. */
 object LocalAutomationHooks {
     @Volatile var wake: ((Context, () -> Unit) -> Unit)? = null
+    @Volatile var ensureForeground: (suspend (Context) -> Boolean)? = null
 }
 
 /**
@@ -251,7 +250,7 @@ object LocalAutomationScheduler {
         update(context, done) { state ->
             val now = System.currentTimeMillis()
             state.copy(tasks = state.tasks.map { task ->
-                if (task.enabled && task.scheduleType == AutomationScheduleType.DAILY &&
+                if (task.enabled && task.deferredUntilMs == 0L && task.scheduleType == AutomationScheduleType.DAILY &&
                     (clockChanged || task.nextRunAtMs <= 0L)) {
                     task.copy(nextRunAtMs = computeNextRunAtMs(task, now))
                 } else task
@@ -272,8 +271,101 @@ object LocalAutomationScheduler {
 
     fun upsertTask(context: Context, task: LocalAutomationTask, keepBinding: Boolean = false) {
         val app = context.applicationContext
-        update(app) { state -> saveTask(app, state, task, keepBinding) }
+        io.launch {
+            try {
+                val runtime=RuntimeEnvironments.current(app)
+                val profile=AgentPersistentStorage.configuredProfile(app)
+                val prepared = if (keepBinding) task else bindNativeTask(app,task)
+                edit(app) { state ->
+                    check(RuntimeEnvironments.current(app).identity==runtime.identity&&AgentPersistentStorage.configuredProfile(app)==profile)
+                    saveTask(app, state, prepared, keepBinding,runtime,profile)
+                }
+                _error.value=false
+            } catch (cancelled:CancellationException) { throw cancelled }
+            catch (_:Exception) { _error.value=true }
+        }
     }
+
+    data class NativeTarget(val id:String,val label:String,val identity:String)
+
+    /** Explicit current native target choices, never guessed or inferred from labels. */
+    suspend fun nativeTargets(context:Context,engine:AutomationEngine):List<NativeTarget> =
+        withContext(Dispatchers.IO) {
+            val app=context.applicationContext
+            if (!engine.requiresNativeIdentity || AuthPreferences.isRemoteEndpoint()) return@withContext emptyList()
+            val runtime=RuntimeEnvironments.current(app)
+            if (!runtime.isInstalled) return@withContext emptyList()
+            val profile=AgentPersistentStorage.configuredProfile(app)
+            val host=LocalServerManager.ensureRustHost(app)
+            val choices=targetsFor(host,profile,runtime.id,engine)
+            if (!LocalServerManager.isCurrentRustHost(host) ||
+                AgentPersistentStorage.configuredProfile(app)!=profile ||
+                RuntimeEnvironments.current(app).identity!=runtime.identity) emptyList() else choices
+        }
+
+    private fun identity(value:String):String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    private fun targetsFor(host:ai.antigem.data.local.RustLocalBridge.Session,profile:String,runtimeId:String,
+        engine:AutomationEngine):List<NativeTarget> {
+        val headers=mapOf("X-Agclio-Persistence-Environment" to profile)
+        val q="?runtimeId="+java.net.URLEncoder.encode(runtimeId,"UTF-8")
+        fun auth(provider:String):JSONObject {
+            val envelope=host.call("/api/v2/auth/status"+q,JSONObject().put("provider",provider).put("probeOnly",true),120,headers)
+            check(envelope.optString("freshness")=="fresh")
+            return envelope.getJSONObject("status").also { check(it.optString("phase")=="signedIn") }
+        }
+        return when(engine) {
+            AutomationEngine.AGY -> {
+                val email=auth("agy").optString("email").takeIf{it.isNotBlank()&&it!="null"} ?: return emptyList()
+                listOf(NativeTarget("",email,identity("agy:"+email)))
+            }
+            AutomationEngine.ACP -> {
+                val rows=host.call("/api/v2/acp/registry",headers=headers).getJSONArray("providers")
+                (0 until rows.length()).mapNotNull { idx ->
+                    val row=rows.optJSONObject(idx) ?: return@mapNotNull null
+                    val id=row.optString("id").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                    if(!row.optBoolean("enabled",false)||
+                        row.optString("detectedRuntimeId").let { it.isNotBlank()&&it!="null"&&it!=runtimeId }) return@mapNotNull null
+                    NativeTarget(id,row.optString("name").ifBlank{id},identity(row.toString()))
+                }
+            }
+            AutomationEngine.PASEO -> {
+                val server=auth("paseo").optJSONObject("nativeExt")?.optString("serverId")?.takeIf{it.isNotBlank()&&it!="null"} ?: return emptyList()
+                val rows=host.call("/api/v2/paseo/providers"+q,timeoutSeconds=120,headers=headers).getJSONArray("providers")
+                (0 until rows.length()).mapNotNull { idx ->
+                    val row=rows.optJSONObject(idx) ?: return@mapNotNull null
+                    val id=row.optString("provider").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                    if(!row.optBoolean("enabled",true)||row.optString("status")!="ready") return@mapNotNull null
+                    NativeTarget(id,id,identity(server+":"+id))
+                }
+            }
+            else -> emptyList()
+        }
+    }
+
+    private suspend fun bindNativeTask(app:Context,task:LocalAutomationTask):LocalAutomationTask {
+        if(!task.engine.requiresNativeIdentity)return task.copy(nativeTarget="",nativeIdentity="")
+        val runtime=RuntimeEnvironments.current(app).identity
+        val profile=AgentPersistentStorage.configuredProfile(app)
+        val selected=nativeTargets(app,task.engine).singleOrNull { it.id==task.nativeTarget }
+            ?: error("Select a currently registered native target and sign in")
+        check(RuntimeEnvironments.current(app).identity==runtime&&AgentPersistentStorage.configuredProfile(app)==profile)
+        if(task.nativeIdentity.isNotEmpty())check(task.nativeIdentity==selected.identity){"Native target changed"}
+        return task.copy(nativeIdentity=selected.identity)
+    }
+
+    /** Keep the alarm's legal start opportunity only for actual due CLI work.
+     * No native start for an inspection, a future job or a failed ledger read. */
+    fun needsNativeWake(context:Context):Boolean=runCatching {
+        val now=System.currentTimeMillis()
+        synchronized(lock) {
+            LocalAutomationStore(File(context.filesDir,"local_automations")).load().tasks.any{
+                it.engine!=AutomationEngine.INSPECTION&&it.dueAt(now)&&
+                (it.manualPending||((!it.requireWifi||isOnWifi(context))&&(!it.requireCharging||isCharging(context))))
+            }
+        }
+    }.getOrDefault(false)
 
     /** Commits one reviewed task and returns its saved schedule before reporting success. */
     suspend fun createTask(
@@ -286,13 +378,14 @@ object LocalAutomationScheduler {
         val app = context.applicationContext
         require(task.revision == 0L && task.enabled)
         require(!runImmediately || task.scheduleType != AutomationScheduleType.ONCE)
+        val prepared = bindNativeTask(app,task)
         var saved: LocalAutomationTask? = null
         edit(app) { state ->
             val runtime = RuntimeEnvironments.current(app)
             require(runtime.id == runtimeId && AgentPersistentStorage.activeProfile(app) == profile)
             require(state.tasks.none { it.id == task.id })
             saveTask(
-                app, state, task, keepBinding = false,
+                app, state, prepared, keepBinding = false,
                 runtime = runtime, profile = profile, runImmediately = runImmediately
             ).also { updated ->
                 saved = updated.tasks.single { it.id == task.id }
@@ -319,7 +412,7 @@ object LocalAutomationScheduler {
             name = task.name.trim().ifEmpty { task.engine.displayName },
             prompt = task.prompt.trim().also { require(it.isNotEmpty()) },
             workingDir = task.workingDir.trim().ifEmpty { runtime.homePath },
-            manualPending = runImmediately, consecutiveFailures = 0, pausedByCircuitBreaker = false
+            manualPending = runImmediately, deferredUntilMs = 0L, consecutiveFailures = 0, pausedByCircuitBreaker = false
         )
         val binding = checkNotNull(binding(app, runtime, base, profile))
         // A timing-only edit must not silently adopt a different account or environment.
@@ -335,7 +428,7 @@ object LocalAutomationScheduler {
             val task = state.tasks.single { it.id == taskId }
             require(task.activeRun.isEmpty())
             val base = task.copy(enabled = enabled, revision = task.revision + 1,
-                manualPending = false, pausedByCircuitBreaker = false, consecutiveFailures = 0)
+                manualPending = false, deferredUntilMs=0L, pausedByCircuitBreaker = false, consecutiveFailures = 0)
             val next = computeNextRunAtMs(base, System.currentTimeMillis())
             require(!enabled || next > 0L)
             state.replace(base.copy(nextRunAtMs = next))
@@ -356,7 +449,7 @@ object LocalAutomationScheduler {
         update(app, done = { wake(app) {} }) { state ->
             val task = state.tasks.single { it.id == taskId }
             require(task.activeRun.isEmpty())
-            state.replace(task.copy(manualPending = true))
+            state.replace(task.copy(manualPending = true,deferredUntilMs=0L))
         }
     }
 
@@ -366,7 +459,13 @@ object LocalAutomationScheduler {
         }
         update(context) { state ->
             val task = state.tasks.single { it.id == taskId }
-            if (task.activeRun.isEmpty()) state.replace(task.copy(manualPending = false))
+            if (task.activeRun.isEmpty()) {
+                val pending = task.copy(manualPending = false, deferredUntilMs = 0L)
+                val stopped = if (task.deferredUntilMs > 0L && !task.manualPending)
+                    applyRunOutcome(pending, AutomationRunStatus.CANCELLED, System.currentTimeMillis()).first
+                else pending
+                state.replace(stopped)
+            }
             else {
                 active?.takeIf { it.first == taskId }?.second?.cancel()
                 state
@@ -382,7 +481,7 @@ object LocalAutomationScheduler {
             mode or PendingIntent.FLAG_IMMUTABLE) ?: return
         val now = System.currentTimeMillis()
         val first = tasks.asSequence().filter { it.activeRun.isEmpty() }
-            .mapNotNull { if (it.manualPending) now else it.nextRunAtMs.takeIf { t -> it.enabled && t > 0L } }
+            .mapNotNull { task -> (if(task.manualPending) now else task.nextRunAtMs.takeIf { it>0L&&task.enabled })?.let { maxOf(it,task.deferredUntilMs) } }
             .minOrNull()
         try {
             if (first == null) return alarms.cancel(pi)
@@ -414,8 +513,7 @@ object LocalAutomationScheduler {
             try {
                 synchronized(lock) {
                     edit(app) { state ->
-                        val task = state.tasks.filter { it.activeRun.isEmpty() && (it.manualPending ||
-                            (it.enabled && it.nextRunAtMs in 1L..now)) }
+                        val task = state.tasks.filter { it.dueAt(now) }
                             .minByOrNull { if (it.manualPending) 0L else it.nextRunAtMs } ?: return@edit state
                         manual = task.manualPending && !(task.enabled && task.nextRunAtMs in 1L..now)
                         val next = state.claim(task, now, id)
@@ -472,39 +570,58 @@ object LocalAutomationScheduler {
             return result(task, id, now, manual, outcome.status, summary = outcome.summary)
         }
         val runtime = RuntimeEnvironments.current(app)
-        val profile = AgentPersistentStorage.activeProfile(app)
+        val profile = AgentPersistentStorage.configuredProfile(app)
         if (task.binding.isBlank() || task.binding != binding(app, runtime, task, profile)) {
             return result(task, id, now, manual, AutomationRunStatus.BLOCKED)
         }
         currentCoroutineContext().ensureActive()
-        val started = System.nanoTime()
-        val env = AgentPersistentStorage.guestAgentEnvironment(app, runtime, profile)
-        val args = buildAutomationArgv(task.engine, task.prompt)
-        // Scheduled dsh -p bypasses both the managed web daemon and ACP.
-        val argv = if (task.engine == AutomationEngine.DSH) {
-            val binary = RuntimeEnvironments.resolveManagedCli(runtime, "dsh")
-                ?: runtime.resolveExecutable("dsh", task.workingDir, env)
-            DshLocalRuntime.requireSupportedBinary(runtime, binary)
-            listOf(binary) + args.drop(1)
-        } else args
-        val request = RuntimeLaunchRequest(
-            argv, task.workingDir, env,
-            redirectErrorStream = true, owner = RuntimeExecutionOwner(RuntimeExecutionRole.COMMAND)
-        )
-        val job = currentCoroutineContext()[Job]
-        val handle = runtime.startOwned(app, request, beforeLaunch = {
-            job?.ensureActive()
-            check(AgentPersistentStorage.activeProfile(app) == profile &&
-                task.binding == binding(app, runtime, task, profile))
-        })
-        val output = collectRuntimeCommand(handle, started, task.timeoutSeconds, trimOutput = true,
-            maxOutputBytes = 2 * 1024 * 1024, outputTailChars = LocalAutomationStore.MAX_SUMMARY_CHARS) {}
-        val status = when (output.exitCode) {
-            0 -> AutomationRunStatus.SUCCESS
-            124 -> AutomationRunStatus.TIMEOUT
-            else -> AutomationRunStatus.FAILED
+        if (AuthPreferences.isRemoteEndpoint()) return result(task, id, now, manual, AutomationRunStatus.BLOCKED)
+        // A Worker is a durable wake hint, not Android foreground admission.
+        if (LocalAutomationHooks.ensureForeground?.invoke(app) != true) {
+            return result(task, id, now, manual, AutomationRunStatus.DEFERRED,
+                summary = "Android did not grant background execution; retry at a later permitted wake")
         }
-        return result(task, id, now, manual, status, output.exitCode, output.output)
+        fun current() = !AuthPreferences.isRemoteEndpoint() &&
+            RuntimeEnvironments.current(app).identity == runtime.identity &&
+            AgentPersistentStorage.configuredProfile(app) == profile &&
+            task.binding == binding(app, runtime, task, profile)
+        if (!current()) return result(task, id, now, manual, AutomationRunStatus.BLOCKED)
+        val host = LocalServerManager.ensureRustHost(app)
+        if (!current() || !LocalServerManager.isCurrentRustHost(host)) {
+            return result(task, id, now, manual, AutomationRunStatus.BLOCKED)
+        }
+        if(task.engine.requiresNativeIdentity) {
+            val matching=targetsFor(host,profile,runtime.id,task.engine)
+                .singleOrNull{it.id==task.nativeTarget&&it.identity==task.nativeIdentity}
+            if(matching==null||!current())return result(task,id,now,manual,AutomationRunStatus.BLOCKED)
+        }
+        currentCoroutineContext().ensureActive()
+        // Native session creation, one send, completion and exact cancellation are
+        // owned by Rust, using the occurrence ID already claimed durably above.
+        val receipt = try { host.executeScheduledTurn(profile, JSONObject()
+            .put("runId", id).put("profile", profile).put("runtimeId", runtime.id)
+            .put("provider", task.engine.id).put("cwd", task.workingDir)
+            .put("prompt", task.prompt).put("timeoutMs", task.timeoutSeconds * 1000L)
+            .apply { if(task.engine.requiresTarget)put("target",task.nativeTarget) })
+        } catch (cancelled: CancellationException) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                runCatching { host.cancelScheduledTurn(profile,id) }
+            }
+            throw cancelled
+        }
+        if (!current() || !LocalServerManager.isCurrentRustHost(host) || !receipt.optBoolean("terminal")) {
+            return result(task, id, now, manual, AutomationRunStatus.UNKNOWN)
+        }
+        val status = when (receipt.optString("phase")) {
+            "completed" -> AutomationRunStatus.SUCCESS
+            "failed" -> AutomationRunStatus.FAILED
+            "cancelled" -> AutomationRunStatus.CANCELLED
+            else -> AutomationRunStatus.UNKNOWN
+        }
+        return result(task, id, now, manual, status,
+            if (status == AutomationRunStatus.SUCCESS) 0 else -1,
+            receipt.optString("text").ifBlank { receipt.optString("error") })
+
     }
 
     /** Fail closed on a missing or rotated credential file. Never store raw auth material. */
@@ -522,11 +639,18 @@ object LocalAutomationScheduler {
             AutomationEngine.CLAUDE -> "claude/.credentials.json"
             AutomationEngine.DSH -> "dsh/.credentials.yaml"
             AutomationEngine.OPENCODE -> "xdg/data/opencode/auth.json"
+            AutomationEngine.AGY, AutomationEngine.ACP, AutomationEngine.PASEO -> null
         }
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update(listOf(runtime.id, profile, task.engine.id, task.workingDir, dir.path,
             stat.st_dev, stat.st_ino).joinToString("\u0000").toByteArray())
-        run {
+        if(auth==null) {
+            require(task.nativeIdentity.matches(Regex("[a-f0-9]{64}")) &&
+                (!task.engine.requiresTarget || task.nativeTarget.isNotBlank()))
+            digest.update(task.nativeTarget.toByteArray())
+            digest.update(0)
+            digest.update(task.nativeIdentity.toByteArray())
+        } else run {
             val file = File(root, auth)
             require(file.isFile && file.canonicalFile == file && file.length() in 1L..1_048_576L)
             file.inputStream().use { input ->

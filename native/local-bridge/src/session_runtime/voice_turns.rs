@@ -4,9 +4,9 @@ use axum::{extract::{Query,State},http::HeaderMap,response::{IntoResponse,Respon
 use serde::Deserialize;use serde_json::{json,Value};use std::{collections::{HashMap,HashSet},sync::{Arc,Mutex},time::{Duration,Instant}};
 const TTL:Duration=Duration::from_secs(300);
 #[derive(Clone,Default)]pub(crate) struct VoiceTurns{inner:Arc<Mutex<HashMap<(String,String),Record>>>}
-#[derive(Clone)]struct Record{key:Option<SessionKey>,ctx:Option<DriverContext>,initial_ids:HashSet<String>,initial_revision:u64,owner:Option<Value>,native_turn_id:Option<String>,observed_active_id:Option<String>,initial_receipt:Value,initial_prompt:bool,prompt_id:Option<String>,accepted:bool,started:bool,cancel_requested:bool,terminal:Option<String>,error:Option<String>,text:String,revision:u64,expires:Instant}
-impl Record{fn pending()->Self{Self{key:None,ctx:None,initial_ids:HashSet::new(),initial_revision:0,owner:None,native_turn_id:None,observed_active_id:None,initial_receipt:Value::Null,initial_prompt:false,prompt_id:None,accepted:false,started:false,cancel_requested:false,terminal:None,error:None,text:String::new(),revision:0,expires:Instant::now()+TTL}}
- fn finish(&mut self,state:&str,error:Option<String>){self.terminal=Some(state.into());self.error=error;self.expires=Instant::now()+TTL;}
+#[derive(Clone)]struct Record{scheduled:bool,reserved:bool,key:Option<SessionKey>,ctx:Option<DriverContext>,initial_ids:HashSet<String>,initial_revision:u64,owner:Option<Value>,native_turn_id:Option<String>,observed_active_id:Option<String>,initial_receipt:Value,initial_prompt:bool,prompt_id:Option<String>,accepted:bool,started:bool,cancel_requested:bool,terminal:Option<String>,error:Option<String>,text:String,revision:u64,expires:Instant}
+impl Record{fn pending()->Self{Self{scheduled:false,reserved:false,key:None,ctx:None,initial_ids:HashSet::new(),initial_revision:0,owner:None,native_turn_id:None,observed_active_id:None,initial_receipt:Value::Null,initial_prompt:false,prompt_id:None,accepted:false,started:false,cancel_requested:false,terminal:None,error:None,text:String::new(),revision:0,expires:Instant::now()+TTL}}
+ fn finish(&mut self,state:&str,error:Option<String>){self.terminal=Some(state.into());self.error=error;self.expires=Instant::now()+if self.scheduled{Duration::from_secs(1800)}else{TTL};}
  fn reply(&self)->Value{json!({"success":true,"phase":self.terminal.as_deref().unwrap_or(if self.cancel_requested{"cancelling"}else if self.started{"running"}else{"pending"}),"conversationId":self.key.as_ref().map(|k|&k.conversation_id),"turnId":self.native_turn_id,"text":self.text,"revision":self.revision,"error":self.error,"terminal":self.terminal.is_some()})}
  fn can_cancel(&self,s:&SessionSnapshot)->bool{
    if self.terminal.is_some()||!self.accepted||!self.cancel_requested||self.owner.as_ref()!=Some(&owner(s))||!active(s.run_state.phase){return false;}
@@ -94,8 +94,44 @@ fn receipt_matches_owner(s:&SessionSnapshot,r:&Value,ctx:Option<&DriverContext>)
 fn same_pin(a:&DriverContext,b:&DriverContext)->bool{a.profile==b.profile&&a.runtime_id==b.runtime_id&&a.instance_id==b.instance_id&&a.codex_generation==b.codex_generation&&a.opencode_generation==b.opencode_generation&&a.team_generation==b.team_generation}
 
 fn valid(id:&str)->bool{id.len()==36&&id.bytes().all(|b|b.is_ascii_hexdigit()||b==b'-')}
-pub(super) fn take_voice(params:&mut Value)->Result<Option<String>,DriverError>{match params.as_object_mut().and_then(|m|m.remove("agclioVoiceTxn")){None=>Ok(None),Some(v)=>v.as_str().filter(|id|valid(id)).map(|id|Some(id.to_owned())).ok_or_else(||DriverError::bad_request("Invalid voice transaction ID"))}}
+pub(super) fn take_tracked(params:&mut Value,host:bool)->Result<Option<String>,DriverError>{
+ let voice=params.as_object_mut().and_then(|m|m.remove("agclioVoiceTxn"));
+ let task=params.as_object_mut().and_then(|m|m.remove("agclioScheduledTxn"));
+ if task.is_some()&&(!host||voice.is_some()){return Err(DriverError::bad_request("Invalid scheduled transaction authority"));}
+ match task.or(voice){None=>Ok(None),Some(v)=>v.as_str().filter(|id|valid(id)).map(|id|Some(id.to_owned())).ok_or_else(||DriverError::bad_request("Invalid tracked transaction ID"))}
+}
+
 impl VoiceTurns{
+ // The Android ledger owns occurrence IDs. Reserve once before native create, so
+ // neither a retried HTTP request nor a late caller can launch another session.
+ pub(super) fn reserve_scheduled(&self,ctx:&DriverContext,id:&str,limit:Duration)->Result<(),DriverError>{
+  if !valid(id){return Err(DriverError::bad_request("Invalid scheduled run ID"));}
+  let mut map=self.records();map.retain(|_,r|r.expires>Instant::now());
+  let key=(ctx.profile.clone(),id.to_owned());
+  if map.contains_key(&key){return Err(DriverError::conflict("Scheduled run already admitted"));}
+  if map.len()>=256{return Err(DriverError::unavailable("Tracked turn capacity reached"));}
+  let mut r=Record::pending();r.scheduled=true;r.reserved=true;r.ctx=Some(ctx.clone());r.expires=Instant::now()+limit+Duration::from_secs(30);map.insert(key,r);Ok(())
+ }
+ fn take_reservation(map:&mut HashMap<(String,String),Record>,key:&(String,String),ctx:&DriverContext)->Result<Record,DriverError>{
+  if let Some(r)=map.get(key){
+   if !r.scheduled||!r.reserved||r.terminal.is_some()||r.ctx.as_ref().is_none_or(|c|c.profile!=ctx.profile||c.runtime_id!=ctx.runtime_id){return Err(DriverError::conflict("Tracked transaction already admitted or released"));}
+   let mut r=map.remove(key).expect("reservation exists");r.reserved=false;Ok(r)
+  }else{if map.len()>=256{return Err(DriverError::unavailable("Tracked turn capacity reached"));}Ok(Record::pending())}
+ }
+ pub(super) fn cancel_before_admission(&self,profile:&str,id:&str)->Result<(),DriverError>{
+  if !valid(id){return Err(DriverError::bad_request("Invalid scheduled run"));}
+  let mut map=self.records();map.retain(|_,r|r.expires>Instant::now());
+  let key=(profile.into(),id.into());
+  if let Some(r)=map.get(&key){if !r.scheduled{return Err(DriverError::conflict("Not a scheduled transaction"));}return Ok(());}
+  if map.len()>=256{return Err(DriverError::unavailable("Tracked turn capacity reached"));}
+  let mut r=Record::pending();r.scheduled=true;r.finish("cancelled",None);map.insert(key,r);Ok(())
+ }
+ pub(super) fn is_scheduled(&self,profile:&str,id:&str)->bool{self.records().get(&(profile.into(),id.into())).is_some_and(|r|r.scheduled)}
+ pub(super) fn scheduled_receipt(&self,store:&SessionStore,profile:&str,id:&str)->Value{self.read(store,profile,id).0}
+ pub(super) fn scheduled_unknown(&self,profile:&str,id:&str,why:&str){if let Some(r)=self.records().get_mut(&(profile.into(),id.into())){if r.scheduled&&r.terminal.is_none(){r.finish("unconfirmed",Some(why.into()));}}}
+ pub(super) async fn stop_scheduled(&self,rt:&SessionRuntime,profile:&str,id:&str){
+  if let Some((key,_,_))=self.mark_cancel(&rt.store,profile,id){let _guard=rt.lock_session(&key).await;self.cancel_exact(rt,&key,id).await;}
+ }
  pub(super) fn bind_created(&self,snapshot:&SessionSnapshot,id:&str,pinned:&DriverContext){if let Some(r)=self.records().get_mut(&(snapshot.key.profile.clone(),id.to_owned())){if r.terminal.is_none(){r.owner=Some(owner(snapshot));r.ctx=Some(pinned.clone());r.key=Some(snapshot.key.clone());}}}
  pub(super) async fn cancel_exact(&self,rt:&SessionRuntime,key:&SessionKey,id:&str){
   let original=self.records().get(&(key.profile.clone(),id.to_owned())).and_then(|r|r.ctx.clone());let Some(original)=original else{return};
@@ -106,12 +142,11 @@ impl VoiceTurns{
  }
  fn records(&self)->std::sync::MutexGuard<'_,HashMap<(String,String),Record>>{self.inner.lock().unwrap_or_else(|e|e.into_inner())}
  pub(super) fn admit_send(&self,store:&SessionStore,key:&SessionKey,txn:Option<&str>,ctx:&DriverContext)->Result<(),DriverError>{
-  let mut map=self.records();for (_,record) in map.iter_mut().filter(|(_,r)|r.key.as_ref()==Some(key)){record.observe(store);if record.terminal.is_none(){if txn.is_none(){record.finish("released",None);}else{return Err(DriverError::conflict("This conversation already owns an immediate voice turn"));}}}
+  let mut map=self.records();for (_,record) in map.iter_mut().filter(|(_,r)|r.key.as_ref()==Some(key)){record.observe(store);if record.terminal.is_none(){if record.scheduled{return Err(DriverError::conflict("Scheduled task owns this native turn"));}if txn.is_none(){record.finish("released",None);}else{return Err(DriverError::conflict("This conversation already owns an immediate voice turn"));}}}
   let Some(txn)=txn else{return Ok(())};let snap=store.snapshot(key).ok_or_else(||DriverError::conflict("Open the original conversation before starting voice"))?;if active(snap.run_state.phase)||snap.canonical_meta.queued_count!=0{return Err(DriverError::conflict("Voice turns must be immediate, not queued"));}
-  let id=(key.profile.clone(),txn.to_owned());map.retain(|_,r|r.expires>Instant::now());if map.contains_key(&id){return Err(DriverError::conflict("Voice transaction was already admitted or released"));}if map.len()>=256{return Err(DriverError::unavailable("Voice turn capacity reached"));}
-  let mut r=Record::pending();r.key=Some(key.clone());r.ctx=Some(ctx.clone());r.owner=Some(owner(&snap));if key.provider==super::types::ProviderId::Paseo{r.prompt_id=Some(txn.to_owned());}r.initial_receipt=snap.native_ext["teamTurnReceipt"].clone();r.initial_revision=snap.revision;r.initial_ids=snap.messages.iter().map(|m|m.id.clone()).collect();map.insert(id,r);Ok(())
+  let id=(key.profile.clone(),txn.to_owned());map.retain(|_,r|r.expires>Instant::now());let mut r=Self::take_reservation(&mut map,&id,ctx)?;r.key=Some(key.clone());r.ctx=Some(ctx.clone());r.owner=Some(owner(&snap));if key.provider==super::types::ProviderId::Paseo{r.prompt_id=Some(txn.to_owned());}r.initial_receipt=snap.native_ext["teamTurnReceipt"].clone();r.initial_revision=snap.revision;r.initial_ids=snap.messages.iter().map(|m|m.id.clone()).collect();map.insert(id,r);Ok(())
  }
- pub(super) fn admit_create(&self,ctx:&DriverContext,txn:Option<&str>)->Result<(),DriverError>{let Some(txn)=txn else{return Ok(())};let mut map=self.records();map.retain(|_,r|r.expires>Instant::now());let id=(ctx.profile.clone(),txn.into());if map.contains_key(&id){return Err(DriverError::conflict("Voice transaction was released or already admitted"));}if map.len()>=256{return Err(DriverError::unavailable("Voice turn capacity reached"));}let mut r=Record::pending();r.ctx=Some(ctx.clone());r.initial_prompt=true;r.prompt_id=Some(txn.to_owned());map.insert(id,r);Ok(())}
+ pub(super) fn admit_create(&self,ctx:&DriverContext,txn:Option<&str>)->Result<(),DriverError>{let Some(txn)=txn else{return Ok(())};let mut map=self.records();map.retain(|_,r|r.expires>Instant::now());let id=(ctx.profile.clone(),txn.into());let mut r=Self::take_reservation(&mut map,&id,ctx)?;r.ctx=Some(ctx.clone());r.initial_prompt=true;r.prompt_id=Some(txn.to_owned());map.insert(id,r);Ok(())}
  pub(super) fn allow_dispatch(&self,profile:&str,txn:Option<&str>)->bool{txn.is_none_or(|id|self.records().get_mut(&(profile.into(),id.into())).is_some_and(|r|{if r.cancel_requested&&r.terminal.is_none(){r.finish("cancelled",None);}r.terminal.is_none()}))}
  pub(super) fn fail(&self,profile:&str,txn:Option<&str>,error:impl Into<String>){if let Some(txn)=txn{if let Some(r)=self.records().get_mut(&(profile.into(),txn.into())){if r.terminal.is_none(){r.finish("failed",Some(error.into()));}}}}
  pub(super) fn accept(&self,store:&SessionStore,txn:Option<&str>,key:&SessionKey,receipt:&Value)->bool{
@@ -137,12 +172,13 @@ impl VoiceTurns{
 #[derive(Deserialize)]#[serde(rename_all="camelCase")]pub(super) struct TurnQuery{transaction_id:String,profile:Option<String>,after_revision:Option<u64>}
 #[derive(Deserialize)]#[serde(rename_all="camelCase",deny_unknown_fields)]pub(super) struct TurnCommand{transaction_id:String,profile:Option<String>}
 pub(super) async fn get_turn(State(rt):State<SessionRuntime>,headers:HeaderMap,Query(q):Query<TurnQuery>)->Response{
- let ctx=match transport_context(&headers,q.profile,None){Ok(c)=>c,Err(e)=>return err_response(e)};if !valid(&q.transaction_id){return err_response(DriverError::bad_request("Invalid voice transaction"));}let (mut value,key)=rt.voice.turns.read(&rt.store,&ctx.profile,&q.transaction_id);
+ let ctx=match transport_context(&headers,q.profile,None){Ok(c)=>c,Err(e)=>return err_response(e)};if !valid(&q.transaction_id){return err_response(DriverError::bad_request("Invalid voice transaction"));}if rt.voice.turns.records().get(&(ctx.profile.clone(),q.transaction_id.clone())).is_some_and(|r|r.scheduled){return err_response(DriverError::bad_request("Scheduled receipt requires host control"));}let (mut value,key)=rt.voice.turns.read(&rt.store,&ctx.profile,&q.transaction_id);
  if value["terminal"]!=true&&value["revision"].as_u64()==q.after_revision{if let Some(key)=key{let (mut events,_)=rt.store.subscribe(&key,q.after_revision);let (now,_)=rt.voice.turns.read(&rt.store,&ctx.profile,&q.transaction_id);if now==value{let _=tokio::time::timeout(Duration::from_secs(8),events.recv()).await;}value=rt.voice.turns.read(&rt.store,&ctx.profile,&q.transaction_id).0;}}
  Json(value).into_response()
 }
 pub(super) async fn cancel_turn(State(rt):State<SessionRuntime>,headers:HeaderMap,Json(q):Json<TurnCommand>)->Response{
  let ctx=match transport_context(&headers,q.profile,None){Ok(c)=>c,Err(e)=>return err_response(e)};if !valid(&q.transaction_id){return err_response(DriverError::bad_request("Invalid voice transaction"));}
+ if rt.voice.turns.records().get(&(ctx.profile.clone(),q.transaction_id.clone())).is_some_and(|r|r.scheduled){return err_response(DriverError::bad_request("Scheduled cancellation requires host control"));}
  if let Some((key,original,expected))=rt.voice.turns.mark_cancel(&rt.store,&ctx.profile,&q.transaction_id){
   let _guard=rt.lock_session(&key).await;
   let driver=match rt.driver(key.provider){Ok(d)=>d,Err(e)=>return err_response(e)};
@@ -154,7 +190,7 @@ pub(super) async fn cancel_turn(State(rt):State<SessionRuntime>,headers:HeaderMa
  }
  Json(rt.voice.turns.read(&rt.store,&ctx.profile,&q.transaction_id).0).into_response()
 }
-pub(super) async fn release_turn(State(rt):State<SessionRuntime>,headers:HeaderMap,Json(q):Json<TurnCommand>)->Response{let ctx=match transport_context(&headers,q.profile,None){Ok(c)=>c,Err(e)=>return err_response(e)};if !valid(&q.transaction_id){return err_response(DriverError::bad_request("Invalid voice transaction"));}rt.voice.turns.release(&ctx.profile,&q.transaction_id);Json(json!({"success":true})).into_response()}
+pub(super) async fn release_turn(State(rt):State<SessionRuntime>,headers:HeaderMap,Json(q):Json<TurnCommand>)->Response{let ctx=match transport_context(&headers,q.profile,None){Ok(c)=>c,Err(e)=>return err_response(e)};if !valid(&q.transaction_id){return err_response(DriverError::bad_request("Invalid voice transaction"));}if rt.voice.turns.records().get(&(ctx.profile.clone(),q.transaction_id.clone())).is_some_and(|r|r.scheduled){return err_response(DriverError::bad_request("Scheduled release requires host control"));}rt.voice.turns.release(&ctx.profile,&q.transaction_id);Json(json!({"success":true})).into_response()}
 #[cfg(test)]mod tests{use super::*;use crate::session_runtime::types::{ProviderId,SessionDelta,RunState};#[test]fn voice_turn_scope_rejects_busy_and_late_release(){let store=SessionStore::new();let turns=VoiceTurns::default();let key=SessionKey::validated("work",ProviderId::Claude,"one").unwrap();let id="01234567-1234-1234-1234-012345678901";let ctx=DriverContext{profile:"work".into(),..Default::default()};store.replace_snapshot(SessionSnapshot::empty(key.clone()));turns.admit_send(&store,&key,Some(id),&ctx).unwrap();assert!(turns.admit_send(&store,&key,Some("01234567-1234-1234-1234-012345678903"),&ctx).is_err());store.apply_delta(&key,SessionDelta::RunStateChanged{run_state:RunState{phase:RunPhase::Running,active_turn_id:Some("real-turn".into()),..Default::default()}});turns.accept(&store,Some(id),&key,&json!({"turnId":"real-turn"}));assert_eq!(turns.read(&store,"work",id).0["phase"],"running");assert_eq!(turns.read(&store,"personal",id).0["phase"],"missing");store.apply_delta(&key,SessionDelta::MessageAppend{message_id:"real-answer".into(),role:"assistant".into(),turn_id:Some("real-turn".into()),delta:"verified".into()});store.apply_delta(&key,SessionDelta::RunStateChanged{run_state:RunState::default()});assert_eq!(turns.read(&store,"work",id).0["phase"],"completed");assert!(turns.admit_send(&store,&key,None,&ctx).is_ok());let other="01234567-1234-1234-1234-012345678902";turns.release("work",other);assert!(turns.admit_send(&store,&key,Some(other),&ctx).is_err());}}
 
 #[cfg(test)]mod receipt_tests {
