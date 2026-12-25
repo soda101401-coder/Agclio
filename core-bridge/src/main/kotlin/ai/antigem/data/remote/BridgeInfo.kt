@@ -67,10 +67,13 @@ object BridgeInfo {
         val request = synchronized(versionLock) { ++versionRequest }
         scope.launch {
             val v = if (!remote) LocalServerManager.rustHostVersion(generation) else runCatching {
-                val req = Request.Builder().url("$url/api/health").get().build()
-                AgyBridgeService.instance.fastClient.newCall(req).execute().use { r ->
-                    if (!r.isSuccessful) null else JSONObject(r.body?.string().orEmpty()).optString("version").takeIf { it.isNotBlank() }
+                fun readVersion(path: String): String? {
+                    val req = Request.Builder().url("$url$path").get().build()
+                    return AgyBridgeService.instance.fastClient.newCall(req).execute().use { r ->
+                        if (!r.isSuccessful) null else JSONObject(r.body?.string().orEmpty()).optString("version").takeIf { it.isNotBlank() }
+                    }
                 }
+                readVersion("/api/health") ?: readVersion("/api/status")
             }.getOrNull()
             synchronized(versionLock) {
                 if (request == versionRequest && remote == AuthPreferences.isRemoteEndpoint() &&

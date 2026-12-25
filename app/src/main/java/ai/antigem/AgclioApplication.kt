@@ -199,6 +199,7 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             runStartupStep("LocalCliJobs") { ai.antigem.data.local.LocalCliJobs.initialize(applicationContext) }
             runStartupStep("RustPublicServices") {
                 ai.antigem.data.local.RustPublicServices.initialize(applicationContext)
+                ai.antigem.data.remote.RemoteServerManager.initContext(applicationContext)
                 ai.antigem.data.local.observeRemoteRustConnection(applicationContext)
             }
             runStartupStep("LocalSkillsService") { ai.antigem.data.local.LocalSkillsService.initialize(applicationContext) }

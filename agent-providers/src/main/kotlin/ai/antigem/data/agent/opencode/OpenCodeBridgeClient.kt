@@ -437,7 +437,11 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             return@runCatching
         }
         if (managedRemote()) {
-            RemoteServerManager.restartManagedRustServer(checkNotNull(app))
+            val ctx = checkNotNull(app)
+            if (!RemoteServerManager.usesSshManagedRust(ctx)) {
+                throw OpenCodeUnavailableException("直连远程 Rust 服务不支持从手机端重启，请在目标主机上重启服务。")
+            }
+            RemoteServerManager.restartManagedRustServer(ctx)
             return@runCatching
         }
         throw OpenCodeUnavailableException("当前服务器不支持原生 OpenCode 重启，请连接受管 Rust 服务。", outdated = true)

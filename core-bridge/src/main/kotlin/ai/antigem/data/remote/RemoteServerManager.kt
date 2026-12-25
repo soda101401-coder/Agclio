@@ -4,6 +4,9 @@ import android.content.Context
 import android.util.Log
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerStatus
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.hasSharedBridgeCapability
+import ai.antigem.data.session.AgclioSessionClient
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.preferences.SshConnectionSettings
 import ai.antigem.domain.model.AgentKind
@@ -76,6 +79,10 @@ object RemoteServerManager {
     @Volatile private var appContext: Context? = null
 
     val isRemote: Boolean get() = AuthPreferences.currentRemoteMode
+
+    fun initContext(context: Context) {
+        appContext = context.applicationContext
+    }
 
     // ---------------------------------------------------------------------------------------------------------
     // SSH control session
@@ -455,16 +462,29 @@ object RemoteServerManager {
     private fun rustSelected(context: Context): Boolean =
         isRustBridgePath(effectiveBridgeBin(AuthPreferences.getInstance(context)))
 
-    fun usesManagedRustCodex(context: Context): Boolean =
+    private fun hasRemoteRustCapability(capability: String): Boolean =
+        AuthPreferences.isRemoteEndpoint() && RustPublicServices.hasSharedBridgeCapability(capability)
+
+    fun usesSshManagedRust(context: Context): Boolean =
         AuthPreferences.isRemoteEndpoint() && isRemote && rustSelected(context)
 
-    fun usesManagedRustAgy(): Boolean = appContext?.let {
-        AuthPreferences.isRemoteEndpoint() && isRemote && rustSelected(it) &&
-            AgentKind.AGY in ai.antigem.data.agent.AgentPreferences.enabledSync(it)
-    } == true
+    fun usesManagedRustCodex(context: Context): Boolean =
+        usesSshManagedRust(context) ||
+            hasRemoteRustCapability("server-managed-v1") ||
+            hasRemoteRustCapability(AgclioSessionClient.CAPABILITY)
+
+    fun usesManagedRustAgy(): Boolean {
+        if (!AuthPreferences.isRemoteEndpoint()) return false
+        val ctx = appContext
+        if (ctx != null && AgentKind.AGY !in ai.antigem.data.agent.AgentPreferences.enabledSync(ctx)) {
+            return false
+        }
+        return (ctx != null && usesSshManagedRust(ctx)) ||
+            hasRemoteRustCapability("server-managed-v1")
+    }
 
     fun usesManagedRustClaude(context: Context): Boolean =
-        AuthPreferences.isRemoteEndpoint() && isRemote && rustSelected(context)
+        usesSshManagedRust(context) || hasRemoteRustCapability("claude-remote-v1")
 
     fun usesManagedRustClaudeComponent(context: Context): Boolean =
         usesManagedRustClaude(context) && AuthPreferences.getInstance(context)
@@ -526,7 +546,9 @@ object RemoteServerManager {
     }
 
     fun usesManagedRustOpenCode(context: Context): Boolean =
-        AuthPreferences.isRemoteEndpoint() && isRemote && rustSelected(context) &&
+        (usesSshManagedRust(context) ||
+            hasRemoteRustCapability("server-managed-v1") ||
+            hasRemoteRustCapability(AgclioSessionClient.CAPABILITY)) &&
             AgentKind.OPENCODE in ai.antigem.data.agent.AgentPreferences.enabledSync(context)
 
     fun usesManagedRustOpenCodeComponent(context: Context): Boolean =

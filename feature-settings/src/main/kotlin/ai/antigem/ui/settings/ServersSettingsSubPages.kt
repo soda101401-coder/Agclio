@@ -121,6 +121,28 @@ private suspend fun probeBridge(resources: Resources, base: String, token: Strin
             if (!it.isSuccessful) return@withContext false to resources.getString(R.string.agclio_server_subpage_health_return, it.code)
         }
         val header = AuthPreferences.buildFramedHeader(token)
+        val status = client.newCall(
+            Request.Builder().url("${base.trimEnd('/')}/api/status").header(header, "true").apply { edge?.let { header(it.first, it.second) } }.build()
+        ).execute()
+        status.use {
+            when (it.code) {
+                200 -> {
+                    val json = runCatching { JSONObject(it.body?.string().orEmpty()) }.getOrNull()
+                    if (json?.optString("status") == "ok" && json.optString("backend") == "rust") {
+                        val version = json.optString("version").trim()
+                        val caps = json.optJSONArray("capabilities")?.length() ?: 0
+                        val detail = buildString {
+                            append("Rust Bridge")
+                            if (version.isNotBlank()) append(" ").append(version)
+                            if (caps > 0) append(" · ").append(caps).append(" 项能力")
+                        }
+                        return@withContext true to detail
+                    }
+                }
+                401 -> return@withContext false to resources.getString(R.string.agclio_server_subpage_token_rejected)
+                429 -> return@withContext false to resources.getString(R.string.agclio_server_subpage_token_rate_limited)
+            }
+        }
         val info = client.newCall(
             Request.Builder().url("${base.trimEnd('/')}/api/server/info").header(header, "true").apply { edge?.let { header(it.first, it.second) } }.build()
         ).execute()

@@ -3,7 +3,11 @@ package ai.antigem.data.agent.codex
 import ai.antigem.data.agent.pollRemoteAgentCliJob
 import ai.antigem.data.agent.startRemoteAgentCliJob
 import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.SharedHttpClient
+import ai.antigem.data.local.hasSharedBridgeCapability
+import ai.antigem.data.local.routeSharedBridge
+import ai.antigem.data.local.sharedBridgeScope
 import android.content.Context
 
 import ai.antigem.data.agent.opencode.bool
@@ -329,8 +333,17 @@ class CodexBridgeClient(
             method == "thread/start" -> bindForNewSession()
             else -> null
         }
-        val useV2 = route != null && method == "turn/start" && threadId != null &&
-            ai.antigem.data.session.AgclioSessionClient.CAPABILITY in route.session.capabilities
+        val remoteV2Scope = if (route == null && AuthPreferences.isRemoteEndpoint() &&
+            method == "turn/start" && threadId != null &&
+            RustPublicServices.hasSharedBridgeCapability(ai.antigem.data.session.AgclioSessionClient.CAPABILITY)
+        ) {
+            RustPublicServices.sharedBridgeScope()
+        } else {
+            null
+        }
+        val useV2 = (route != null && method == "turn/start" && threadId != null &&
+            ai.antigem.data.session.AgclioSessionClient.CAPABILITY in route.session.capabilities) ||
+            remoteV2Scope != null
         val body = if (useV2) {
             buildJsonObject {
                 put("command", "send")
@@ -347,7 +360,15 @@ class CodexBridgeClient(
             }
         }
         val request = when {
-            useV2 -> post("/rpc", body, route!!.session.baseUrl + "/api/v2/sessions/command")
+            route != null && useV2 -> post("/rpc", body, route.session.baseUrl + "/api/v2/sessions/command")
+            remoteV2Scope != null -> {
+                val targetBase = (expectedRemote ?: AuthPreferences.currentBridgeHttpUrl).trimEnd('/')
+                RustPublicServices.routeSharedBridge(
+                    post("/rpc", body, "$targetBase/api/v2/sessions/command"),
+                    remoteV2Scope,
+                    ai.antigem.data.session.AgclioSessionClient.CAPABILITY,
+                )
+            }
             expectedRemote != null -> post("/rpc", body, expectedRemote.trimEnd('/') + "/api/codex/rpc")
             else -> post("/rpc", body)
         }
@@ -516,10 +537,14 @@ class CodexBridgeClient(
 
     suspend fun restart(): Result<Unit> = runCatching {
         if (directOrRequireInstalled(restart = true) != null) return@runCatching
-        check(context != null && RemoteServerManager.usesManagedRustCodex(context)) {
+        val ctx = checkNotNull(context) { "远程服务未启用托管 Rust Codex，不支持旧版 Go-bridge 重启。" }
+        check(RemoteServerManager.usesManagedRustCodex(ctx)) {
             "远程服务未启用托管 Rust Codex，不支持旧版 Go-bridge 重启。"
         }
-        RemoteServerManager.restartManagedRustServer(context)
+        check(RemoteServerManager.usesSshManagedRust(ctx)) {
+            "直连远程 Rust 服务不支持从手机端重启，请在目标主机上重启服务。"
+        }
+        RemoteServerManager.restartManagedRustServer(ctx)
     }
 
     /** Starts installing ("install") or updating ("update") Codex on the server. */
