@@ -80,11 +80,7 @@ internal fun ChatViewModel.currentCompact(): ContextCompact? {
     val hubScope = if (conv.agent == AgentKind.AGY && conv.acpProvider == null)
         agyCommandScope(AuthPreferences.currentHubUrl, conv, conv.id.takeIf { id -> conversations.value.any { it.id == id } })
     else null
-    val commands = when {
-        hubScope != null -> SlashCommandsCache.getCachedSync(hubScope)
-        conv.acpProvider == null && conv.agent == AgentKind.CLAUDE -> claudeBackend.slashCommands.value
-        else -> emptyList()
-    }
+    val commands = focusedSlashCommandsFor(conv, newChatAgent.value)
     return contextCompact(conv, messages.value, commands,
         busy = isCurrentChatActivelyRunning.value || isCurrentChatBackgroundActive.value ||
             activeContextState.value.isCompacting || attachments.value.isNotEmpty() || isUploadingAttachment.value,

@@ -2,9 +2,21 @@ package ai.antigem.data.remote
 
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.remote.services.withAgyHub
-import ai.antigem.data.remote.services.withAgyHubCascade
-import exa.language_server_pb.GetSlashCommandsRequest
+import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.routeSharedBridge
+import ai.antigem.data.local.sharedBridgeScope
+import ai.antigem.data.session.AgclioSessionClient
+import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.SessionKey
+import android.content.Context
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 import exa.language_server_pb.SlashCommandDefinition
 import exa.language_server_pb.SlashCommandType
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,7 +37,41 @@ object SlashCommandsCache {
     data class Snapshot(val scope: Scope? = null, val items: List<SlashCommandItem> = emptyList(),
                         val source: Source = Source.UNAVAILABLE)
     private data class Key(val scope: Scope, val runtimeId: String?, val host: String?, val generation: Long?,
-                           val accountRevision: Long, val executionRevision: Long, val bridge: String)
+                           val accountRevision: Long, val executionRevision: Long, val bridge: String,
+                           val bridgeScope: String, val profile: String)
+    @Volatile private var app: Context? = null
+    internal fun initialize(context: Context) { app = context.applicationContext }
+
+    private suspend fun readRustCatalog(origin: Key, current: () -> Boolean): Result<List<SlashCommandItem>> {
+        val client = AgclioSessionClient(baseUrlProvider = { origin.bridge }, requestAuthorizer = { request ->
+            check(current()) { "AGY slash catalog scope changed" }
+            RustPublicServices.routeSharedBridge(request, origin.bridgeScope, AgclioSessionClient.CAPABILITY)
+        })
+        val selected = origin.scope
+        val draft = selected.cascadeId.isBlank()
+        return client.nativeAction(
+            SessionKey(origin.profile, ProviderId.AGY, selected.cascadeId.ifBlank { "provider-defaults" }),
+            "GetSlashCommands",
+            buildJsonObject {
+                if (selected.projectId.isNotBlank()) put("projectId", selected.projectId)
+                else if (selected.workspaceUri.isNotBlank()) put("workspaceUri", selected.workspaceUri)
+                origin.generation?.let { put("generation", it) }
+            },
+            mayDispatch = current,
+            runtimeId = origin.runtimeId.takeIf { draft },
+            prepareHostTransport = false,
+        ).mapCatching { payload ->
+            check(current()) { "AGY slash catalog scope changed" }
+            val rows = (payload as? JsonObject)?.get("catalog") as? JsonArray ?: error("Rust AGY catalog unavailable")
+            rows.mapNotNull { row ->
+                val item = row as? JsonObject ?: return@mapNotNull null
+                fun get(key: String) = (item[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                val command = get("command").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                SlashCommandItem(get("name"), command, get("description"), get("type"),
+                    get("pluginName").takeIf(String::isNotBlank), get("path"), get("argumentHint"))
+            }
+        }.onFailure { if (it is CancellationException) throw it }
+    }
     private val mutex = Mutex()
     @Volatile private var selectedScope: Scope? = null
     private var key: Key? = null
@@ -44,7 +90,10 @@ object SlashCommandsCache {
         return Key(scope, rpc?.runtimeId, rpc?.hostGeneration, rpc?.generation,
             rpc?.let { LocalServerManager.agyHubAccountRevision(it.runtimeId) }
                 ?: LocalServerManager.agyHubPreviewStatus.value.accountRevision,
-            AgyAccounts.executionGeneration, AuthPreferences.currentBridgeHttpUrl)
+            AgyAccounts.executionGeneration, AuthPreferences.currentBridgeHttpUrl,
+            RustPublicServices.sharedBridgeScope(),
+            if (AuthPreferences.isRemoteEndpoint()) "default"
+            else app?.let(AgentPersistentStorage::activeProfile) ?: return null)
     }
 
     internal fun mapDefinition(value: SlashCommandDefinition): SlashCommandItem? {
@@ -84,16 +133,8 @@ object SlashCommandsCache {
             }
             if (!forceRefresh && key == origin &&
                 android.os.SystemClock.elapsedRealtime() - fetchedAt < 30_000L) return@withLock _snapshot.value.items
-            val request = GetSlashCommandsRequest(
-                cascade_id = selected.cascadeId,
-                workspace_uris = listOf(selected.workspaceUri).filter { it.isNotBlank() && selected.projectId.isBlank() },
-                project_id = selected.projectId,
-                enable_personal = true
-            )
-            val native = if (selected.cascadeId.isBlank()) withAgyHub(hubUrl) { client ->
-                client.GetSlashCommands().execute(request).commands.mapNotNull(::mapDefinition)
-            } else withAgyHubCascade(hubUrl, selected.cascadeId) { client ->
-                client.GetSlashCommands().execute(request).commands.mapNotNull(::mapDefinition)
+            val native = readRustCatalog(origin) {
+                revision.get() == requestRevision && selectedScope == selected && binding(selected) == origin
             }
             // A Hub without GetSlashCommands has not negotiated executable commands.
             // Do not advertise CLI-only built-ins or discovered skills as executable.

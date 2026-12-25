@@ -75,6 +75,8 @@ class AgclioSessionClient(
         .readTimeout(150, TimeUnit.SECONDS)
         .build()
 
+    private val resourceHttp by lazy { http.newBuilder().followRedirects(false).followSslRedirects(false).build() }
+
     private val wsHttp: OkHttpClient = http.newBuilder()
         .writeTimeout(30, TimeUnit.SECONDS)
         .pingInterval(25, TimeUnit.SECONDS)
@@ -181,6 +183,49 @@ class AgclioSessionClient(
             SessionRuntimeJson.decodeFromJsonElement<SessionSnapshot>(
                 obj["snapshot"] ?: error("Missing snapshot payload")
             )
+        }
+    }
+
+    /** Read a resource of this exact native session. The host owns the destination stream. */
+    internal suspend fun copyResource(
+        key: SessionKey,
+        messageId: String,
+        resourceId: String,
+        extraHeaders: Map<String, String>,
+        output: java.io.OutputStream,
+        isCurrent: () -> Boolean,
+    ) = withContext(Dispatchers.IO) {
+        val origin = baseUrl()
+        val url = (origin + "/api/v2/resources/content").toHttpUrl().newBuilder()
+            .addQueryParameter("profile", key.profile).addQueryParameter("provider", key.provider.wire)
+            .addQueryParameter("conversationId", key.conversationId).addQueryParameter("messageId", messageId)
+            .addQueryParameter("resourceId", resourceId).build()
+        fun verifyCurrent() {
+            if (origin != baseUrl() || !isCurrent()) throw IOException("Attachment source changed")
+        }
+        verifyCurrent()
+        val request = Request.Builder().url(url).get().applyHeaders(key.profile, extraHeaders).build()
+        val routed = requestAuthorizer?.invoke(request) ?: request
+        verifyCurrent()
+        resourceHttp.newCall(routed).execute().use { response ->
+            val body = response.body ?: throw IOException("Attachment unavailable")
+            if (response.code != 200) throw IOException("Attachment HTTP ${response.code}")
+            val limit = 12L * 1024L * 1024L
+            if (body.contentLength() > limit) throw IOException("Attachment is too large")
+            body.byteStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                var count = 0L
+                while (true) {
+                    verifyCurrent()
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    count += n
+                    if (count > limit) throw IOException("Attachment is too large")
+                    output.write(buffer, 0, n)
+                }
+                if (count == 0L || body.contentLength() >= 0 && count != body.contentLength()) throw IOException("Incomplete attachment")
+            }
+            verifyCurrent()
         }
     }
 

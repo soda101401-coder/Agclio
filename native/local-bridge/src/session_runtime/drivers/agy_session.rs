@@ -325,6 +325,18 @@ impl ProviderDriver for AgyDriver {
                 if !params.is_object() { params = json!({}); }
                 params["queued"] = json!(true);
             }
+            let native_items = if params["agyNativeSlash"] == true {
+                let text = input.as_str().ok_or_else(|| DriverError::bad_request("AGY slash input must be text"))?;
+                let mut slash_scope = params.clone();
+                if slash_scope["workspaceUri"].is_null() && slash_scope["projectId"].is_null() {
+                    if let Some(Some(cwd)) = self.store.inspect_snapshot(key, |snap| snap.canonical_meta.cwd.clone()) {
+                        slash_scope["workspaceUri"] = json!(cwd);
+                    }
+                }
+                let definitions = self.read_slash_definitions(&target, &key.conversation_id, &slash_scope).await
+                    .map_err(|e| DriverError::unavailable(e.message))?;
+                Some(super::interactions::resolve_native_slash_items(&definitions, text)?)
+            } else { None };
             let cfg = self.session_config(key);
             let (client_message_id, req_body) = build_send_message_request(
                 &key.conversation_id,
@@ -332,7 +344,7 @@ impl ProviderDriver for AgyDriver {
                 &attachments,
                 &params,
                 &cfg,
-                None,
+                native_items,
             );
             let before_send = self.store.inspect_snapshot(key, |snapshot| snapshot.revision);
             let timeout = timeout_ms
@@ -866,25 +878,7 @@ impl ProviderDriver for AgyDriver {
                 }
             }
             let target = self.resolve_session_target(ctx, key, &params, false).await?;
-            let mut slash_req = Map::new();
-            slash_req.insert("cascadeId".to_owned(), json!(key.conversation_id));
-            slash_req.insert("enablePersonal".to_owned(), json!(true));
-            if let Some(uris) = params["workspaceUris"].as_array().filter(|a| !a.is_empty()) {
-                slash_req.insert("workspaceUris".to_owned(), Value::Array(uris.clone()));
-            } else if let Some(uri) = params["workspaceUri"].as_str().filter(|s| !s.is_empty()) {
-                slash_req.insert("workspaceUris".to_owned(), json!([uri]));
-            }
-            if let Some(project_id) = params["projectId"].as_str().filter(|s| !s.is_empty()) {
-                slash_req.insert("projectId".to_owned(), json!(project_id));
-            }
-            let slash_resp = self
-                .rpc(
-                    &target,
-                    "GetSlashCommands",
-                    &Value::Object(slash_req),
-                    DEFAULT_RPC_TIMEOUT,
-                )
-                .await?;
+            let slash_resp = self.read_slash_definitions(&target, &key.conversation_id, &params).await?;
             let compact_item = resolve_native_compact_item(&slash_resp)?;
             let cfg = self.session_config(key);
             let (client_message_id, send_body) = build_send_message_request(

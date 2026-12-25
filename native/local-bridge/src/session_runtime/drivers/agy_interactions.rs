@@ -349,6 +349,98 @@ fn extract_prompt_text(input: &Value, attachments: &[SessionAttachment], params:
     }
 }
 
+fn native_command_type(info: &Value) -> Option<&'static str> {
+    match (info["type"].as_str(), info["type"].as_u64()) {
+        (Some("SLASH_COMMAND_TYPE_SYSTEM"), _) | (_, Some(1)) => Some("command"),
+        (Some("SLASH_COMMAND_TYPE_SKILL"), _) | (_, Some(2)) => Some("skill"),
+        _ => None,
+    }
+}
+
+fn advertised_command_name(info: &Value) -> Option<&str> {
+    let name = info["name"].as_str()?.trim().trim_start_matches('/');
+    (!name.is_empty() && !name.chars().any(|c| c.is_whitespace() || c.is_control() || c == '/'))
+        .then_some(name)
+}
+
+fn command_definition<'a>(response: &'a Value, name: &str) -> Option<&'a Value> {
+    let matches: Vec<_> = response["commands"].as_array()?.iter().filter(|cmd| {
+        native_command_type(&cmd["info"]).is_some() && advertised_command_name(&cmd["info"])
+            .is_some_and(|candidate| candidate.eq_ignore_ascii_case(name))
+    }).collect();
+    let official: Vec<_> = matches.iter().copied().filter(|cmd| native_command_type(&cmd["info"]) == Some("command")
+        && cmd["info"]["plugin"]["name"].as_str().unwrap_or_default().is_empty()).collect();
+    match (official.as_slice(), matches.as_slice()) {
+        ([only], _) => Some(*only),
+        ([], [only]) => Some(*only),
+        _ => None,
+    }
+}
+
+pub(crate) fn project_slash_catalog(response: &Value) -> Vec<Value> {
+    let mut seen = std::collections::HashSet::new();
+    response["commands"].as_array().into_iter().flatten().filter_map(|row| {
+        let name = advertised_command_name(&row["info"])?;
+        if !seen.insert(name.to_ascii_lowercase()) { return None; }
+        let definition = command_definition(response, name)?;
+        let info = &definition["info"];
+        let actual = advertised_command_name(info)?;
+        let hint = definition["arguments"].as_array().into_iter().flatten().filter_map(|field| {
+            let name = field["name"].as_str()?;
+            Some(if field["required"] == true && field["defaultValue"].as_str().unwrap_or_default().is_empty() {
+                format!("<{name}>")
+            } else { format!("[{name}]") })
+        }).collect::<Vec<_>>().join(" ");
+        Some(json!({"name":actual, "command":format!("/{actual}"),
+            "description":definition["description"].as_str().filter(|s| !s.is_empty()).or_else(|| definition["title"].as_str()).unwrap_or_default(),
+            "type":native_command_type(info)?, "pluginName":info["plugin"]["name"],
+            "path":info["definitionPath"], "argumentHint":hint}))
+    }).collect()
+}
+
+fn take_positional_arg(input: &str) -> Result<(&str, &str), DriverError> {
+    let input = input.trim_start();
+    if let Some(quote) = input.chars().next().filter(|c| matches!(c, '\'' | '"')) {
+        let rest = &input[1..];
+        let close = rest.find(quote).ok_or_else(|| DriverError::bad_request("Unclosed native slash argument quote"))?;
+        let tail = &rest[close + 1..];
+        if !tail.is_empty() && !tail.starts_with(char::is_whitespace) {
+            return Err(DriverError::bad_request("Missing space after quoted native slash argument"));
+        }
+        return Ok((&rest[..close], tail));
+    }
+    Ok(input.split_at(input.find(char::is_whitespace).unwrap_or(input.len())))
+}
+
+pub(crate) fn resolve_native_slash_items(response: &Value, text: &str) -> Result<Vec<Value>, DriverError> {
+    let name = crate::services::prompt_pipeline::leading_slash_name(text)
+        .ok_or_else(|| DriverError::bad_request("Missing advertised AGY slash command"))?;
+    let definition = command_definition(response, name)
+        .ok_or_else(|| DriverError::conflict("AGY native slash command is no longer available or is ambiguous"))?;
+    let fields = definition["arguments"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let tail = &text.trim_start()[1 + name.len()..];
+    let mut remaining = tail;
+    let mut values = Map::new();
+    for (i, field) in fields.iter().enumerate() {
+        let key = field["name"].as_str().filter(|s| !s.is_empty())
+            .ok_or_else(|| DriverError::unavailable("AGY returned an invalid slash argument schema"))?;
+        let (value, rest) = if i + 1 == fields.len() {
+            let raw = remaining.trim();
+            let value = raw.strip_prefix('"').and_then(|v| v.strip_suffix('"'))
+                .or_else(|| raw.strip_prefix('\'').and_then(|v| v.strip_suffix('\''))).unwrap_or(raw);
+            (value, "")
+        } else { take_positional_arg(remaining)? };
+        if value.is_empty() && field["required"] == true && field["defaultValue"].as_str().unwrap_or_default().is_empty() {
+            return Err(DriverError::bad_request(format!("/{name} requires {key}")));
+        }
+        if !value.is_empty() { values.insert(key.to_owned(), json!(value)); }
+        remaining = rest;
+    }
+    let mut items = vec![json!({"item":{"slashCommand":{"info":definition["info"],"argumentValues":values}}})];
+    if fields.is_empty() && !tail.trim().is_empty() { items.push(json!({"text":tail.trim_start()})); }
+    Ok(items)
+}
+
 /// Validates and builds the native `/compact` slash-command `TextOrScopeItem`
 /// from the `GetSlashCommands` response, rejecting third-party skills named `compact`.
 pub(crate) fn resolve_native_compact_item(slash_resp: &Value) -> Result<Value, DriverError> {

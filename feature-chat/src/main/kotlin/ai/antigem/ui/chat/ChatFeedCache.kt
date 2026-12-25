@@ -268,8 +268,8 @@ object ChatFeedCache {
                 } else {
                     emitLegacyMarkdownBlocks(msg, isStreaming, msgItems)
                 }
-                if (!isStreaming && msgItems.any { !it.isExecutionStep() } &&
-                    (msg.content.isNotEmpty() || msg.structuredBlocks.isNotEmpty())) {
+                if (!isStreaming && (msg.attachments.isNotEmpty() ||
+                    msgItems.any { !it.isExecutionStep() } && (msg.content.isNotEmpty() || msg.structuredBlocks.isNotEmpty()))) {
                     val diagnostic = msgItems.mapNotNull { item ->
                         when (item) {
                             is ChatFeedItem.AssistantBlock -> (item.block as? MarkdownBlock.AgentError)?.diagnosticText()
@@ -602,6 +602,7 @@ object ChatFeedCache {
                     messages.getOrNull(index + 1)?.role == MessageRole.ASSISTANT
                 for (item in parsed) {
                     if (item is ChatFeedItem.AssistantFooter &&
+                        item.message.attachments.isEmpty() &&
                         (nextIsSupplement || (continuesWithAssistant && item.diagnosticText == null))) continue
                     addItem(item)
                 }

@@ -13,6 +13,14 @@ import ai.antigem.protocol.dsh.DshSessionRefCandidate
  * Preserves existing overlay UI/animations verbatim while eliminating per-CLI data/workspace gaps.
  */
 object UnifiedSlashCommands {
+    /** Pass just the owning command identity; preserve the actual composed text. */
+    fun nativeName(text: String, commands: List<SlashCommandItem>): String? {
+        val token = text.trimStart().takeWhile { !it.isWhitespace() }
+        if (token.length < 2 || !token.startsWith('/')) return null
+        return commands.firstOrNull { (it.type == "command" || it.type == "skill") &&
+            it.command.equals(token, ignoreCase = true) }?.command?.removePrefix("/")
+    }
+
     /** Slash availability is independent of the composer option panel. */
     fun fromFocusedControls(conversationId: String, controls: AgentChatControls?): List<AgentControlChoice> =
         controls?.takeIf { it.conversationId == conversationId }?.commands.orEmpty()
@@ -40,9 +48,7 @@ object UnifiedSlashCommands {
         rustCommands: List<AgentControlChoice>,
         legacyCommands: List<SlashCommandItem>,
     ): List<SlashCommandItem> {
-        if (rustCommands.isEmpty()) return legacyCommands
         val normalizedRust = fromRustChoices(rustCommands)
-        if (legacyCommands.isEmpty()) return normalizedRust
 
         val byCommand = LinkedHashMap<String, SlashCommandItem>(legacyCommands.size + normalizedRust.size)
         for (item in legacyCommands) {
@@ -56,9 +62,10 @@ object UnifiedSlashCommands {
             byCommand[key] = if (existing == null) {
                 rustItem
             } else {
-                existing.copy(
-                    description = existing.description.ifBlank { rustItem.description },
-                    argumentHint = existing.argumentHint.ifBlank { rustItem.argumentHint },
+                rustItem.copy(
+                    description = rustItem.description.ifBlank { existing.description },
+                    pluginName = existing.pluginName,
+                    path = existing.path,
                 )
             }
         }

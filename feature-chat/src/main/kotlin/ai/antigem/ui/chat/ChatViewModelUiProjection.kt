@@ -156,41 +156,37 @@ internal fun ChatViewModel.buildFocusedModelNamesFlow(): StateFlow<Map<String, S
 }.distinctUntilChanged().flowOn(Dispatchers.Default)
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-@OptIn(ExperimentalCoroutinesApi::class)
-internal fun ChatViewModel.buildFocusedBackendSlashCommandsFlow(): StateFlow<List<SlashCommandItem>> {
-    val legacySlashFlow = combine(
-        store.currentConversation,
-        newChatAgent,
-    ) { conv, draftAgent ->
-        val mode = ChatAgentMode(conv, draftAgent)
-        when {
-            mode.isPaseo -> "paseo"
-            mode.isClaude -> "claude"
-            mode.isCodex -> "codex"
-            mode.isOpenCode -> "opencode"
-            mode.isDsh -> "dsh"
-            else -> ""
-        }
-    }.distinctUntilChanged().flatMapLatest { kind ->
-        when (kind) {
-            "claude" -> claudeBackend.slashCommands
-            "codex" -> codexBackend.slashCommands
-            "opencode" -> openCodeBackend.slashCommands
-            "dsh" -> dshBackend.slashCommands
-            else -> flowOf(emptyList())
-        }
-    }
-    // Reuse the exact focused Rust snapshot and its existing control projection.
-    // A provider may advertise commands without any editable composer options.
-    val rustSlashFlow = combine(store.currentConversation, focusedRustSnapshots) { conv, snapshot ->
-        val key = chatSessionKeyFor(conv)
-        if (key == null || snapshot?.key != key) emptyList()
-        else UnifiedSlashCommands.fromFocusedControls(
-            key.conversationId, backendRegistry.rustBackend(key.provider)?.controls(key.conversationId),
+/** Use the same owner-checked catalog to render and to submit composer text. */
+internal fun ChatViewModel.focusedSlashCommandsFor(conv: Conversation?, draftAgent: AgentKind): List<SlashCommandItem> {
+    val mode = ChatAgentMode(conv, draftAgent)
+    val key = chatSessionKeyFor(conv)
+    val controls = key?.takeIf { focusedRustSnapshots.replayCache.lastOrNull()?.key == it }
+        ?.let { backendRegistry.rustBackend(it.provider)?.controls(it.conversationId) }
+    val rust = if (mode.isAcp) controls.liveAcpCommands(key?.conversationId)
+        else key?.let { UnifiedSlashCommands.fromFocusedControls(it.conversationId, controls) }.orEmpty()
+    if (mode.isAgy && !mode.isAcp && !mode.isPaseo) {
+        val listed = conv?.id?.takeIf { id -> conversations.value.any { it.id == id } }
+        return ai.antigem.data.remote.SlashCommandsCache.getCachedSync(
+            agyCommandScope(ai.antigem.data.preferences.AuthPreferences.currentHubUrl, conv, listed),
         )
-    }.distinctUntilChanged()
-    return combine(rustSlashFlow, legacySlashFlow) { rustCommands, legacyCommands ->
-        UnifiedSlashCommands.mergeBackendCommands(rustCommands, legacyCommands)
+    }
+    val transportCatalog = when {
+        mode.isAcp || mode.isPaseo -> emptyList()
+        mode.isClaude -> claudeBackend.slashCommands.value
+        mode.isCodex -> codexBackend.slashCommands.value
+        mode.isOpenCode -> openCodeBackend.slashCommands.value
+        mode.isDsh -> dshBackend.slashCommands.value
+        else -> emptyList()
+    }
+    return UnifiedSlashCommands.mergeBackendCommands(rust, transportCatalog)
+}
+
+internal fun ChatViewModel.buildFocusedBackendSlashCommandsFlow(): StateFlow<List<SlashCommandItem>> {
+    val catalogChanges = combine(claudeBackend.slashCommands, codexBackend.slashCommands,
+        openCodeBackend.slashCommands, dshBackend.slashCommands,
+        ai.antigem.data.remote.SlashCommandsCache.snapshot) { _, _, _, _, _ -> Unit }
+    return combine(store.currentConversation, newChatAgent, focusedRustSnapshots, catalogChanges) { conv, draft, _, _ ->
+        focusedSlashCommandsFor(conv, draft)
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 }
 

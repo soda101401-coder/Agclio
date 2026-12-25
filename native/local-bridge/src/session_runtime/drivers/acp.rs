@@ -1200,20 +1200,48 @@ impl ProviderDriver for AcpDriver {
 pub(crate) fn project_acp_update(store: &SessionStore, key: &SessionKey, update: &Value) {
     project_acp_update_turn(store,key,update,None)
 }
+fn project_acp_attachment(store:&SessionStore,key:&SessionKey,msg_id:&str,role:&str,turn:Option<&str>,content:&Value){
+    let Some(kind)=content["type"].as_str().filter(|k|matches!(*k,"image"|"audio")) else{return;};
+    let mut descriptor=json!({"type":kind,"mimeType":content["mimeType"],"name":content["name"]});
+    if let Some((id,size))=content["data"].as_str().and_then(|d|crate::services::attachment_resources::capture_preview(store,key,d)){
+        descriptor["resourceId"]=json!(id);descriptor["size"]=json!(size);
+    }
+    for _ in 0..3{
+        let prior=store.inspect_snapshot(key,|snap|snap.messages.iter().find(|m|m.id==msg_id).cloned()).flatten();
+        if prior.as_ref().is_some_and(|m|m.role!=role){return;}
+        let mut next=prior.clone().unwrap_or_else(||crate::session_runtime::types::SessionMessage{
+            id:msg_id.to_owned(),role:role.to_owned(),text:String::new(),thought:None,tool_calls:vec![],blocks:vec![],content_rev:0,
+            turn_id:turn.map(str::to_owned),streaming:true,meta:Value::Null,updated_at_ms:crate::session_runtime::types::now_ms(),
+        });
+        if !next.meta.is_object(){next.meta=json!({});}
+        let items=next.meta.as_object_mut().unwrap().entry("attachments").or_insert_with(||json!([]));
+        let Some(items)=items.as_array_mut() else{return;};
+        if items.len()>=32||descriptor["resourceId"].as_str().is_some()&&items.contains(&descriptor){return;}
+        items.push(descriptor.clone());
+        if store.apply_delta_if(key,SessionDelta::MessageUpsert{message:next},|snap|{
+            snap.and_then(|s|s.messages.iter().find(|m|m.id==msg_id))==prior.as_ref()
+        }).is_some(){return;}
+    }
+}
 pub(crate) fn project_acp_update_turn(store:&SessionStore,key:&SessionKey,update:&Value,turn:Option<&str>){
     let msg_id=update["messageId"].as_str().filter(|s|!s.is_empty()).map(str::to_owned).unwrap_or_else(||turn.map(|id|format!("acp-live-{id}")).unwrap_or_else(||"acp-live".into()));
     match update["sessionUpdate"].as_str() {
         Some("agent_message_chunk") => {
-            if let Some(delta) = update["content"]["text"].as_str() {
+            if matches!(update["content"]["type"].as_str(),Some("image"|"audio")) {
+                project_acp_attachment(store,key,&msg_id,"assistant",turn,&update["content"]);
+            } else if let Some(delta) = update["content"]["text"].as_str() {
                 store.apply_delta(key, SessionDelta::MessageAppend {
                     message_id: msg_id, role: "assistant".to_owned(), turn_id: turn.map(str::to_owned), delta: delta.to_owned(),
                 });
             }
         }
         Some("user_message_chunk") => {
-            if let Some(delta) = update["content"]["text"].as_str() {
+            let id=update["messageId"].as_str().filter(|s|!s.is_empty()).map(str::to_owned).unwrap_or_else(||turn.map(|id|format!("acp-user-{id}")).unwrap_or_else(||"acp-user".into()));
+            if matches!(update["content"]["type"].as_str(),Some("image"|"audio")) {
+                project_acp_attachment(store,key,&id,"user",turn,&update["content"]);
+            } else if let Some(delta) = update["content"]["text"].as_str() {
                 store.apply_delta(key, SessionDelta::MessageAppend {
-                    message_id: update["messageId"].as_str().filter(|s|!s.is_empty()).map(str::to_owned).unwrap_or_else(||turn.map(|id|format!("acp-user-{id}")).unwrap_or_else(||"acp-user".into())),
+                    message_id: id,
                     role: "user".to_owned(), turn_id: turn.map(str::to_owned), delta: delta.to_owned(),
                 });
             }

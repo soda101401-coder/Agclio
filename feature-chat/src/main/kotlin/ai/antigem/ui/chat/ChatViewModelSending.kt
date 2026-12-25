@@ -51,22 +51,10 @@ internal fun pendingInputScope(origin: SendOrigin, id: String, fallbackAgent: St
         origin.acpProvider.orEmpty(), if (draft) "draft" else "native", if (draft) origin.pendingDraftWorkspace else id, origin.pendingAuthFence))
 }
 
-/** Read native commands from the captured conversation, not a cached UI focus from another Agent. */
-private fun ChatViewModel.nativeCommandsForOrigin(origin: SendOrigin): List<String> {
+/** Resolve against the very same owner-checked catalog rendered in the composer. */
+private fun ChatViewModel.nativeCommandsForOrigin(origin: SendOrigin): List<ai.antigem.data.remote.SlashCommandItem> {
     if (!origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) return emptyList()
-    val conv = store.currentConversation.value
-    val key = chatSessionKeyFor(conv)
-    val rust = key?.takeIf { it.conversationId == origin.conversationId && focusedRustSnapshots.replayCache.lastOrNull()?.key == it }
-        ?.let { UnifiedSlashCommands.fromFocusedControls(it.conversationId, backendRegistry.rustBackend(it.provider)?.controls(it.conversationId)) }
-        .orEmpty()
-    val legacy = if (origin.acpProvider != null || origin.paseo) emptyList() else when (origin.agent ?: newChatAgent.value) {
-        AgentKind.CODEX -> codexBackend.slashCommands.value
-        AgentKind.DSH -> dshBackend.slashCommands.value
-        AgentKind.CLAUDE -> claudeBackend.slashCommands.value
-        AgentKind.OPENCODE -> openCodeBackend.slashCommands.value
-        AgentKind.AGY -> emptyList()
-    }
-    return UnifiedSlashCommands.mergeBackendCommands(rust, legacy).map { it.command }
+    return focusedSlashCommandsFor(store.currentConversation.value, newChatAgent.value)
 }
 
 internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
@@ -229,7 +217,7 @@ private fun ChatViewModel.submitPreparedMessage(
     val needsShortcutCatalog = !origin.paseo && PromptExpansion.needsCatalog(content) && run {
         val leading = content.trimStart().takeWhile { !it.isWhitespace() }
         val nativeShortcut = leading.startsWith("/") && (
-            nativeCommandsForOrigin(origin).any { leading.equals(it, ignoreCase = true) } ||
+            UnifiedSlashCommands.nativeName(content, nativeCommandsForOrigin(origin)) != null ||
                 when (origin.agent) {
                     AgentKind.CODEX -> leading.equals("/compact", ignoreCase = true)
                     AgentKind.AGY -> leading.equals("/btw", ignoreCase = true) || leading.equals("/side", ignoreCase = true)
@@ -427,12 +415,14 @@ internal fun ChatViewModel.sendNow(
                 agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_owner))
                 return SendMessageResult.REJECTED
             }
-            val basePrompt = if (origin.acpProvider == "agy") content else PromptExpansion.expand(content, emptyList())
-            val prompt = withTurnContext(basePrompt, nativeCommand = basePrompt.trimStart().startsWith("/"))
+            val nativeCommand = UnifiedSlashCommands.nativeName(content, nativeCommandsForOrigin(origin))
+            val basePrompt = if (nativeCommand != null || origin.acpProvider == "agy") content else PromptExpansion.expand(content, emptyList())
+            val prompt = withTurnContext(basePrompt, nativeCommand = nativeCommand != null || content.trimStart().startsWith("/"))
             val ok = runCatching {
                 rustAcp.sendMessageWithAttachments(
                     content = prompt,
                     attachments = batchAttachments,
+                    nativeSlashName = nativeCommand,
                     voiceTxnId = voiceTurn?.transactionId,
                     onVoiceBound = voiceTurn?.onBound ?: {},
                     submissionTxnId = pendingSubmissionId,
@@ -445,7 +435,7 @@ internal fun ChatViewModel.sendNow(
                         onDeferredOutcome?.invoke(SendMessageResult.REJECTED)
                     },
                     onAccepted = { acceptedId ->
-                        if (store.currentConversation.value?.id == acceptedId) consumeStagedThreadContexts()
+                        if (nativeCommand == null && !content.trimStart().startsWith("/") && store.currentConversation.value?.id == acceptedId) consumeStagedThreadContexts()
                         armMemory(acceptedId)
                         uploadFolders.keys.removeAll(origin.attachmentIds)
                         finishDirectSubmission(origin.attachmentIds)
@@ -468,13 +458,15 @@ internal fun ChatViewModel.sendNow(
             return SendMessageResult.REJECTED
         }
         val rustPaseo = backendRegistry.rustBackend(ProviderId.PASEO) ?: return SendMessageResult.REJECTED
-        val prompt = withTurnContext(content, nativeCommand = content.trimStart().startsWith("/"))
+        val nativeCommand = UnifiedSlashCommands.nativeName(content, nativeCommandsForOrigin(origin))
+        val prompt = withTurnContext(content, nativeCommand = nativeCommand != null || content.trimStart().startsWith("/"))
         val dispatched = runCatching {
             rustPaseo.sendMessageWithAttachments(
                 content = prompt,
                 attachments = batchAttachments,
                 paseoTurnBehavior = paseoTurnBehavior,
                 deliveryMode = deliveryMode,
+                nativeSlashName = nativeCommand,
                 voiceTxnId = voiceTurn?.transactionId,
                 onVoiceBound = voiceTurn?.onBound ?: {},
                 submissionTxnId = pendingSubmissionId,
@@ -487,7 +479,7 @@ internal fun ChatViewModel.sendNow(
             )
         }.getOrDefault(false)
         if (!dispatched) return SendMessageResult.REJECTED
-        consumeStagedThreadContexts()
+        if (nativeCommand == null && !content.trimStart().startsWith("/")) consumeStagedThreadContexts()
         return finishDirectSubmission(origin.attachmentIds)
     }
     val refs = ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments)
@@ -507,20 +499,17 @@ internal fun ChatViewModel.sendNow(
     val chatId = origin.conversationId ?: currentConversation.value?.id
     // The native command catalog owns its argument text. App-defined
     // prompt shortcuts are expanded only outside this native namespace.
-    val nativeCommands = nativeCommandsForOrigin(origin)
-    val agyCommands = if (origin.agent == AgentKind.AGY) {
-        val conv = store.currentConversation.value
-        ai.antigem.data.remote.SlashCommandsCache.getCachedSync(agyCommandScope(
-            AuthPreferences.currentHubUrl, conv, conv?.id?.takeIf { id -> conversations.value.any { it.id == id } }
-        ))
-    } else emptyList()
+    val nativeItems = nativeCommandsForOrigin(origin)
+    val explicitlyNative = UnifiedSlashCommands.nativeName(content, nativeItems)
+    val nativeCommands = nativeItems.map { it.command }
     val typed = runCatching {
-        if (origin.agent == AgentKind.CODEX)
+        if (explicitlyNative != null) content
+        else if (origin.agent == AgentKind.CODEX)
             PromptExpansion.expand(content, nativeCommands) { command ->
                 ai.antigem.data.agent.codex.CodexExtensionSelection.promptBinding(command, codexBackend.slashCommands.value)
             }
         else if (origin.agent == AgentKind.AGY)
-            ai.antigem.data.agent.agy.AgyPromptExpansion.expand(content, agyCommands)
+            ai.antigem.data.agent.agy.AgyPromptExpansion.expand(content, nativeItems)
         else PromptExpansion.expand(content, nativeCommands)
     }.getOrElse {
         ai.antigem.ui.components.AppToastHelper.showNotice(
@@ -530,14 +519,15 @@ internal fun ChatViewModel.sendNow(
         )
         return SendMessageResult.REJECTED
     }
-    val expanded = if (wireRefs.isEmpty()) typed
+    val nativeName = UnifiedSlashCommands.nativeName(typed, nativeItems)
+    val expanded = if (wireRefs.isEmpty() || (nativeName != null && backendRegistry.backendOf(origin.agent) is ai.antigem.data.session.RustAgentChatBackend)) typed
         else listOf(typed, ai.antigem.data.files.AttachedFiles.block(wireRefs)).filter { it.isNotBlank() }.joinToString("\n\n")
     if (expanded.isBlank() && batchAttachments.isEmpty()) return SendMessageResult.REJECTED
     val gc = ai.antigem.data.context.GlobalContext
     val facts = targetRuntime?.promptFacts
     val localFacts = facts != null
     // Expanded custom prompts are model input, not a CLI slash operation.
-    val nativeSlash = typed.trimStart().startsWith("/") && (typed == content || origin.agent == AgentKind.AGY)
+    val nativeSlash = nativeName != null
     val ctxAgent = (origin.agent ?: newChatAgent.value).name
     val ctxModel = backendRegistry.backendOf(origin.agent).selectedModelId.value.takeIf { it.isNotBlank() }
     val ctxWorkspace = currentConversation.value?.workspaceUri
@@ -571,6 +561,7 @@ internal fun ChatViewModel.sendNow(
                 content = prompt,
                 attachments = batchAttachments,
                 deliveryMode = deliveryMode,
+                nativeSlashName = nativeName,
                 voiceTxnId = voiceTurn?.transactionId,
                 onVoiceBound = voiceTurn?.onBound ?: {},
                 submissionTxnId = pendingSubmissionId,
@@ -586,7 +577,7 @@ internal fun ChatViewModel.sendNow(
         } else sendMessageWithReceipt(prompt, recoverUnsent, receipt)
     }
     val attemptEpoch = sendEpoch.incrementAndGet()
-    consumeStagedThreadContexts()
+    if (!nativeSlash) consumeStagedThreadContexts()
     val localRecall = !nativeSlash && !AuthPreferences.isRemoteEndpoint() && !isCurrentChatActivelyRunning.value &&
         content.isNotBlank() && memoryScope != null &&
         (memoryScope.startsWith("shared-local:") || memoryScope.startsWith("session:local:"))

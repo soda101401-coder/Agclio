@@ -253,6 +253,25 @@ class RustAgentChatBackend(
     }
 
     internal fun isCurrentFocus(owner: Focus): Boolean = focus === owner && isCurrentRoute(owner.route)
+
+    /** A tapped card must belong to the currently rendered transcript, not just a matching ID. */
+    suspend fun readAttachmentPreview(attachment: ChatAttachment): ChatAttachment? {
+        val resource=attachment.rustResourceId ?: return null
+        val context=attachmentContext ?: return null
+        val owner=focus?.takeIf(::isCurrentFocus) ?: return null
+        val row=messages.value.singleOrNull { message ->
+            message.conversationId==owner.key.conversationId && message.attachments.any { it === attachment }
+        } ?: return null
+        fun current()=isCurrentFocus(owner) && messages.value.any { message ->
+            message.conversationId==owner.key.conversationId && message.id==row.id &&
+                message.attachments.any { it.rustResourceId==resource }
+        }
+        if (!current()) return null
+        val preview=ai.antigem.data.files.AttachedFiles.cacheResourcePreview(context,attachment) { output ->
+            client.copyResource(owner.key,row.id,resource,headersForSession(owner.key),output,::current)
+        }
+        return preview.takeIf { current() }
+    }
     private suspend fun resumeAcp(owner: Focus, headers: Map<String, String>): Result<SessionSnapshot> =
         client.resumeSession(owner.key, buildJsonObject { put("ensureConnected", true) }, headers)
 
@@ -577,8 +596,9 @@ class RustAgentChatBackend(
         onNativeAccepted: () -> Unit = {},
         onNativeUnsettled: () -> Unit = {},
         onUnconfirmed: (String) -> Unit = {},
+        nativeSlashName: String? = null,
     ): Boolean {
-        val text = content.trim()
+        val text = if (nativeSlashName == null) content.trim() else content
         if (text.isEmpty() && attachments.isEmpty()) return false
         val route = currentRoute()
         if(voiceTxnId!=null&&voiceRoutes[voiceTxnId]?.let{!isCurrentRoute(it)||it.profile!=route.profile||it.scope!=route.scope}!=false)return false
@@ -651,15 +671,15 @@ class RustAgentChatBackend(
                 } }
             }
             val existing = explicitKey ?: currentKey
-            val expandedText = if (text.isNotEmpty() && !text.contains("<antigem-expansion ")) {
-                ai.antigem.data.remote.PromptExpansion.expandViaRust(
-                    rawText = text,
-                    profile = profile,
-                    provider = provider.wire,
-                    conversationId = existing?.conversationId ?: focused?.id,
-                    isFirstTurn = existing == null,
-                )?.expandedText?.takeIf { it.isNotBlank() } ?: text
-            } else text
+            val composer = buildJsonObject {
+                put("firstTurn", existing == null)
+                nativeSlashName?.let { put("nativeName", it) }
+                if (provider == ProviderId.AGY) {
+                    focused?.workspaceUri?.takeIf(String::isNotBlank)?.let { put("workspaceUri", it) }
+                    focused?.cloudProjectId?.takeIf(String::isNotBlank)?.let { put("projectId", it) }
+                }
+            }
+            fun JsonObject.withComposer(): JsonObject = JsonObject(this + ("agclioComposer" to composer))
             if (existing != null && focus?.key == existing) reconnectFocus()?.let(::attachStream)
             val initialTurnDispatched = provider == ProviderId.PASEO && existing == null
             if (provider == ProviderId.ACP && existing != null) {
@@ -685,7 +705,7 @@ class RustAgentChatBackend(
                     return@launch
                 }
                 val draftParams = draftCreateParams(provider, if (claudeDraft != null) claudeModel else _selectedModelId.value,
-                    openCodeDraft, resolvedCwd, providerId, focused, expandedText, sessionAttachments)
+                    openCodeDraft, resolvedCwd, providerId, focused, text, sessionAttachments)
                     .withDshDraft(dshDraftOptions?.invoke(focused?.id))
                 val createParams = if (claudeDraft == null) draftParams else JsonObject(
                     draftParams + ("conversationId" to JsonPrimitive(claudeDraft.id.removePrefix("claude-new-"))),
@@ -693,7 +713,7 @@ class RustAgentChatBackend(
                 val created = client.createSession(
                     profile = profile,
                     provider = provider,
-                    params = if (initialTurnDispatched) JsonObject(createParams.withHostResources() + mapOf("clientMessageId" to JsonPrimitive(clientTxnId), "idempotencyKey" to JsonPrimitive(clientTxnId))).let{params->if(voiceTxnId==null)params else JsonObject(params+("agclioVoiceTxn" to JsonPrimitive(voiceTxnId)))} else createParams,
+                    params = if (initialTurnDispatched) JsonObject(createParams.withHostResources().withComposer() + mapOf("clientMessageId" to JsonPrimitive(clientTxnId), "idempotencyKey" to JsonPrimitive(clientTxnId))).let{params->if(voiceTxnId==null)params else JsonObject(params+("agclioVoiceTxn" to JsonPrimitive(voiceTxnId)))} else createParams,
                     extraHeaders = headers.filterKeys { !it.equals(AgclioSessionClient.INSTANCE_ID_HEADER, ignoreCase = true) || route.scope.startsWith("dsh-direct:") },
                     runtimeId = creationRuntime,
                 ).getOrElse { err ->
@@ -743,10 +763,10 @@ class RustAgentChatBackend(
             if(voiceTxnId!=null)onVoiceBound(key.conversationId)
             client.sendTurn(
                 key = key,
-                input = JsonPrimitive(expandedText),
+                input = JsonPrimitive(text),
                 attachments = sessionAttachments,
                 params = (if (provider == ProviderId.CLAUDE) claudeOptions
-                    else turnConfigParams(provider, _selectedModelId.value, paseoTurnBehavior, deliveryMode)).withHostResources()
+                    else turnConfigParams(provider, _selectedModelId.value, paseoTurnBehavior, deliveryMode)).withHostResources().withComposer()
                     .let{params->if(voiceTxnId==null)params else JsonObject(params+("agclioVoiceTxn" to JsonPrimitive(voiceTxnId)))},
                 clientTxnId = clientTxnId,
                 deliveryMode = deliveryMode,
@@ -1083,7 +1103,8 @@ class RustAgentChatBackend(
     // --- AgentChatControlBackend ---
 
     override fun controls(conversationId: String): AgentChatControls? {
-        val snap = lastSnapshot.value?.takeIf { it.key == activeKey && it.key.conversationId == conversationId } ?: return null
+        val owner = focus?.takeIf { isCurrentFocus(it) && it.key.conversationId == conversationId } ?: return null
+        val snap = lastSnapshot.value?.takeIf { it.key == owner.key } ?: return null
         val connection = when {
             stream?.connected?.value == true -> AgentConnection.READY
             _isLoadingConversation.value -> AgentConnection.CONNECTING

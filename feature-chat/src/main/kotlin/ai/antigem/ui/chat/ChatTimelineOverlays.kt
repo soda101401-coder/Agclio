@@ -133,8 +133,7 @@ internal fun BoxScope.TimelineSlashSuggestions(
             val merged = UnifiedSlashCommands.mergeWithCustomCommands(
                 customCommands = ai.antigem.data.remote.PromptExpansion.baseSlashItems(),
                 effectiveCommands = effectiveSlashCommands,
-                preferNativeOnCollision = isCodexChat || isDshChat || isAcpChat ||
-                    currentConv?.paseo == true || slashAgent == ai.antigem.domain.model.AgentKind.AGY,
+                preferNativeOnCollision = true,
             )
             merged.filter { item ->
                 val agyPositionValid = slashAgent != ai.antigem.domain.model.AgentKind.AGY || agySlashAtStart ||
@@ -173,8 +172,8 @@ internal fun BoxScope.TimelineSlashSuggestions(
                     val live = viewModel.currentConversation.value ?: return@pick
                     if (live.id != currentConv.id || live.acpProvider != currentConv.acpProvider ||
                         live.sessionId != currentConv.sessionId) return@pick
-                    val commands = viewModel.acpControls(live.id).liveAcpCommands(live.id)
-                    if (commands.singleOrNull { "/${it.id}" == item.command }?.argumentHint != item.argumentHint) return@pick
+                    val commands = viewModel.focusedSlashCommandsFor(live, viewModel.newChatAgent.value)
+                    if (commands.singleOrNull { it.command == item.command }?.argumentHint != item.argumentHint) return@pick
                 }
                 val before = inputState.text.substring(0, slashIndex)
                 val appCmd = if (canOpenSlashPage && isClaudeChat && item.type == "app") viewModel.claudeAppCommand(item.command) else null

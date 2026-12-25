@@ -54,6 +54,19 @@ class SessionSnapshotMapperTest {
     }
 
     @Test
+    fun modelAttachmentsCarryOnlyOpaqueRustResourceIds() {
+        val id = "a".repeat(64)
+        val message = SessionRuntimeJson.decodeFromString(SessionMessage.serializer(),
+            """{"id":"b","role":"assistant","text":"","meta":{"attachments":[{"type":"audio","name":"clip.wav","resourceId":"$id","mimeType":"audio/wav","path":"/native/private.wav","url":"http://untrusted/"},{"type":"image","resourceId":"../invalid"}]}}"""
+        ).toChatMessage("chat")
+        assertEquals(2,message.attachments.size)
+        assertEquals(id,message.attachments[0].rustResourceId)
+        assertTrue(message.attachments[0].isAudio)
+        assertEquals(null,message.attachments[1].rustResourceId)
+        assertTrue(message.attachments.all { it.path.isEmpty() && it.url == null && it.localUri == null })
+    }
+
+    @Test
     fun mapsSnapshotToDomainModelsPreservingTelemetryAndRunPhase() {
         val key = SessionKey("work", ProviderId.DSH, "dsh-42")
         val snap = SessionSnapshot(

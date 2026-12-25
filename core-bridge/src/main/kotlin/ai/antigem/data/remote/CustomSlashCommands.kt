@@ -118,6 +118,7 @@ object CustomSlashCommands {
 
     fun init(context: Context) {
         appContext = context.applicationContext
+        SlashCommandsCache.initialize(context)
     }
 
     private fun target(remoteProfile: String): Target {

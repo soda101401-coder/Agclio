@@ -148,40 +148,19 @@ internal fun chatDisplayModel(
 internal fun rememberChatSlashCommands(
     mode: ChatAgentMode,
     conversation: ai.antigem.domain.model.Conversation?,
-    controls: ai.antigem.data.agent.AgentChatControls?,
     listedConversationId: String?,
     agyHubUrl: String,
     hubOnline: Boolean,
     paseoConnected: Boolean,
     viewModel: ChatViewModel,
 ): List<ai.antigem.data.remote.SlashCommandItem> {
-    // Only the focused agent's native command list is needed.
-    val commands = when {
-        mode.isAcp -> controls.liveAcpCommands(conversation?.id).map { command ->
-            ai.antigem.data.remote.SlashCommandItem(
-                name = command.label,
-                command = "/" + command.id.trimStart('/'),
-                description = command.description,
-                type = "command",
-                argumentHint = command.argumentHint
-            )
+    val commands by viewModel.focusedBackendSlashCommands.collectAsStateWithLifecycle()
+    if (mode.isAgy && !mode.isAcp && !mode.isPaseo) {
+        val scope = agyCommandScope(agyHubUrl, conversation, listedConversationId)
+        val identity by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
+        LaunchedEffect(scope, hubOnline, identity.accountRevision, identity.generation) {
+            if (hubOnline) ai.antigem.data.remote.SlashCommandsCache.getCommands(agyHubUrl, scope = scope)
         }
-        mode.isPaseo || mode.isClaude || mode.isCodex || mode.isOpenCode || mode.isDsh ->
-            viewModel.focusedBackendSlashCommands.collectAsStateWithLifecycle().value
-        mode.isAgy -> {
-            val agySlashScope = agyCommandScope(agyHubUrl, conversation, listedConversationId)
-            val agySlashSnapshot by ai.antigem.data.remote.SlashCommandsCache.snapshot.collectAsStateWithLifecycle()
-            val agyAccountRevision by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
-            val rustAgyCommands by viewModel.focusedBackendSlashCommands.collectAsStateWithLifecycle()
-            LaunchedEffect(agySlashScope, hubOnline, agyAccountRevision.accountRevision, agyAccountRevision.generation) {
-                if (hubOnline) {
-                    ai.antigem.data.remote.SlashCommandsCache.getCommands(agyHubUrl, scope = agySlashScope)
-                }
-            }
-            val cached = agySlashSnapshot.items.takeIf { agySlashSnapshot.scope == agySlashScope }.orEmpty()
-            UnifiedSlashCommands.mergeBackendCommands(emptyList(), rustAgyCommands + cached)
-        }
-        else -> emptyList()
     }
 
     // the "/" menu follows the open chat's project

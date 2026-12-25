@@ -297,6 +297,34 @@ object AttachedFiles {
         return androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }
 
+    /** Android physical cache only, created after a user opens a scoped Rust attachment. */
+    internal suspend fun cacheResourcePreview(
+        context: Context,
+        attachment: ChatAttachment,
+        write: suspend (OutputStream) -> Unit,
+    ): ChatAttachment = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val root=File(context.cacheDir,"attachment-preview")
+        check(root.mkdirs()||root.isDirectory)
+        val ext=safeExtension(attachment.name).ifBlank {
+            when(attachment.mimeType){
+                "image/jpeg"->"jpg"; "image/png"->"png"; "image/gif"->"gif"; "image/webp"->"webp"
+                "audio/wav"->"wav"; "audio/mpeg"->"mp3"; "audio/ogg"->"ogg"
+                "application/pdf"->"pdf"; "text/plain"->"txt"; else->"bin"
+            }
+        }
+        val file=File.createTempFile("rust-preview-",".$ext",root)
+        try {
+            file.outputStream().use { write(it) }
+            CacheJanitor.touch(file)
+            CacheJanitor.trim(root)
+            val uri=androidx.core.content.FileProvider.getUriForFile(context,"${context.packageName}.fileprovider",file)
+            attachment.copy(localUri=uri.toString(),size=file.length())
+        } catch(failure:Throwable) {
+            file.delete()
+            throw failure
+        }
+    }
+
     /** Total persistent attachment storage bytes (blobs, legacy copies, and message association records). */
     fun persistentBytes(context: Context): Long = directorySize(rootDir(context))
 

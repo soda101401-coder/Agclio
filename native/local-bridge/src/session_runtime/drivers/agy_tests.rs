@@ -823,3 +823,26 @@ async fn agy_resume_rejects_empty_native_history_over_observed_turn() {
     assert_eq!(after.messages[1].tool_calls.len(), 1);
     server.abort();
 }
+
+#[tokio::test]
+async fn composer_uses_same_agy_catalog_and_structured_native_wire() {
+    let state = MockHubState { completed_trajectory: true, ..Default::default() };
+    let (target, server) = spawn_mock_hub(state.clone()).await;
+    let store = SessionStore::new();
+    let driver = AgyDriver::with_resolver(store, Arc::new(StaticResolver { target }));
+    let ctx = DriverContext { profile: "work".into(), ..Default::default() };
+    let key = SessionKey::validated("work", ProviderId::Agy, "cas-1").unwrap();
+    driver.resume_session(&ctx, &key, json!({"attachStream":false})).await.unwrap();
+    let catalog = driver.native_action(&ctx, &key, "GetSlashCommands", json!({"workspaceUri":"file:///work"})).await.unwrap();
+    assert_eq!(catalog["catalog"].as_array().unwrap().len(), 1);
+    assert_eq!(catalog["catalog"][0]["type"], "command");
+    let e = driver.send_turn(&ctx, &key, json!("/missing none"), vec![], json!({"agyNativeSlash":true}), None).await.unwrap_err();
+    assert_eq!(e.outcome, Some("notDispatched"));
+    driver.send_turn(&ctx, &key, json!(" /compact  preserve this  "), vec![], json!({"agyNativeSlash":true,"attachStream":false,"workspaceUri":"file:///work"}), None).await.unwrap();
+    let calls = state.calls.lock().unwrap();
+    let sends:Vec<_> = calls.iter().filter(|(method, _)|method=="SendUserCascadeMessage").collect();
+    assert_eq!(sends.len(), 1);
+    assert_eq!(sends[0].1["items"][0]["item"]["slashCommand"]["info"]["type"],"SLASH_COMMAND_TYPE_SYSTEM");
+    assert_eq!(sends[0].1["items"][1]["text"],"preserve this  ");
+    server.abort();
+}

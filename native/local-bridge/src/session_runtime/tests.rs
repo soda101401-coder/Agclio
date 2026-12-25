@@ -1332,3 +1332,66 @@ async fn native_send_disconnect_and_bridge_restart_cannot_repeat_same_transactio
     assert!(body.get("outcome").is_none(),"must not report native send not dispatched");
     assert_eq!(MOCK_RECEIPT_SENDS.load(Ordering::SeqCst),1);
 }
+
+#[tokio::test]
+async fn native_message_preview_serves_only_the_exact_authenticated_scope() {
+    let home=tempfile::tempdir().unwrap();
+    let runtime=SessionRuntime::builder_with_home(home.path().into()).build();
+    let key=SessionKey::validated("work",ProviderId::Claude,"same").unwrap();
+    runtime.ingest_native_event(&key,&json!({"type":"user","uuid":"u","message":{"content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"YQ=="}}]}}));
+    runtime.ingest_native_event(&key,&json!({"type":"assistant","message":{"id":"a","content":[{"type":"document","title":"demo.txt","source":{"type":"base64","media_type":"text/plain","data":"Yg=="}}]}}));
+    let snap=runtime.store().snapshot(&key).unwrap();
+    let u=snap.messages[0].meta["attachments"][0]["resourceId"].as_str().unwrap().to_owned();
+    let a=snap.messages[1].meta["attachments"][0]["resourceId"].as_str().unwrap().to_owned();
+    assert!(!snap.messages[0].meta.to_string().contains("YQ=="));
+    let token_file=tempfile::NamedTempFile::new().unwrap();std::fs::write(token_file.path(),"123456789abc").unwrap();
+    let auth=crate::auth::Auth::from_file(token_file.path()).unwrap();
+    let app:axum::Router=runtime.routes();
+    let app=app.layer(axum::middleware::from_fn_with_state(auth,crate::auth::require_auth));
+    let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();let url=format!("http://{}",listener.local_addr().unwrap());
+    let server=tokio::spawn(async move{axum::serve(listener,app).await.unwrap();});
+    let http=reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_secs(5)).build().unwrap();
+    let get=|profile:&str,provider:&str,conversation:&str,message:&str,resource:&str|http.get(format!("{url}/api/v2/resources/content?profile={profile}&provider={provider}&conversationId={conversation}&messageId={message}&resourceId={resource}"));
+    let token="x-ag123456789abc_9qx";
+    assert_eq!(get("work","claude","same","u",&u).send().await.unwrap().status().as_u16(),401);
+    for (message,id,bytes) in [("u",&u,"a"),("a",&a,"b")]{
+        let response=get("work","claude","same",message,id).header(token,"1").send().await.unwrap().error_for_status().unwrap();
+        assert_eq!(response.headers()[reqwest::header::CACHE_CONTROL],"no-store");
+        assert_eq!(response.text().await.unwrap(),bytes);
+    }
+    for (profile,provider,conversation,message) in [("personal","claude","same","u"),("work","codex","same","u"),("work","claude","other","u"),("work","claude","same","a")]{
+        assert_eq!(get(profile,provider,conversation,message,&u).header(token,"1").send().await.unwrap().status().as_u16(),404);
+    }
+    let range=get("work","claude","same","u",&u).header(token,"1").header(reqwest::header::RANGE,"bytes=0-0").send().await.unwrap();
+    assert_eq!(range.status().as_u16(),206);
+    assert_eq!(range.text().await.unwrap(),"a");
+    server.abort();
+}
+
+#[tokio::test]
+async fn composer_http_dispatch_keeps_session_owned_slash_and_expands_on_other_profile() {
+    let dir=tempfile::tempdir().unwrap();
+    let builder=SessionRuntime::builder_with_home(dir.path().to_owned());
+    let store=builder.store();
+    let runtime=builder.register_driver(Arc::new(MockDriver{provider:ProviderId::Acp,store:store.clone()})).build();
+    let work=SessionKey::validated("work",ProviderId::Acp,"same").unwrap();
+    let other=SessionKey::validated("other",ProviderId::Acp,"same").unwrap();
+    store.apply_delta(&work,SessionDelta::SlashCommandsUpdated{slash_commands:vec![super::types::SlashCommand{
+        name:"automation".into(),description:"Owned".into(),argument_hint:None,source:None,
+    }]});
+    let app:axum::Router=runtime.routes();
+    let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base=format!("http://{}",listener.local_addr().unwrap());
+    let server=tokio::spawn(async move{axum::serve(listener,app).await.unwrap()});
+    let http=reqwest::Client::builder().no_proxy().build().unwrap();
+    let raw="  /automation  keep exact args  ";
+    for profile in ["work","other"] {
+        http.post(format!("{base}/api/v2/sessions/command?profile={profile}")).json(&json!({
+            "command":"send","provider":"acp","conversationId":"same","input":raw,
+            "params":{"agclioComposer":{"firstTurn":false}},
+        })).send().await.unwrap().error_for_status().unwrap();
+    }
+    assert_eq!(store.snapshot(&work).unwrap().messages[0].text,format!("echo:{raw}"));
+    assert!(store.snapshot(&other).unwrap().messages[0].text.contains("<antigem-expansion command="));
+    server.abort();
+}

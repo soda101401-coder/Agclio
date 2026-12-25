@@ -57,18 +57,28 @@ impl Index {
         Ok(json!({"success":true,"references":listed.unwrap_or_else(||self.refs())}))
     }
 }
-fn transact(home:&Path,request:Request)->io::Result<Value>{
+fn load_index(home:&Path)->io::Result<(PathBuf,fs::File,Index)> {
     let root=home.join("chat_resource_index");fs::create_dir_all(&root)?;
     let lock=OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join("index.lock"))?;lock.lock()?;
-    let path=root.join("index-v1.json");let mut index:Index=match fs::read(&path){Ok(b)=>serde_json::from_slice(&b).map_err(io::Error::other)?,Err(e) if e.kind()==io::ErrorKind::NotFound=>Index{version:1,..Default::default()},Err(e)=>return Err(e)};
+    let path=root.join("index-v1.json");let index:Index=match fs::read(&path){Ok(b)=>serde_json::from_slice(&b).map_err(io::Error::other)?,Err(e) if e.kind()==io::ErrorKind::NotFound=>Index{version:1,..Default::default()},Err(e)=>return Err(e)};
     if index.version!=1{return Err(invalid("unknown resource schema"));}
+    Ok((path,lock,index))
+}
+mod preview;
+pub(crate) use preview::{capture_preview, serve_preview};
+
+fn transact(home:&Path,request:Request)->io::Result<Value>{
+    let (path,lock,mut index)=load_index(home)?;
     let write=!request.legacy.is_empty()||!matches!(&request.operation,Operation::List{..}|Operation::References);
     let gc=matches!(&request.operation,Operation::References);
+    let removed_previews=match &request.operation{Operation::Release{owner}=>index.owners.iter().filter(|r|r.owner==*owner).flat_map(|r|r.keys.iter()).filter_map(|k|k.strip_prefix("native-preview:")).map(str::to_owned).collect::<Vec<_>>(),_=>vec![]};
     let mut result=index.apply(request)?;
     if gc {
         let mut refs=index.refs(); refs.extend(persisted_team_blob_refs(home)?); result["references"]=json!(refs);
     }
-    if write{super::storage::write_json_atomic(&path,&index)?;}drop(lock);Ok(result)
+    if write{super::storage::write_json_atomic(&path,&index)?;}
+    if !removed_previews.is_empty(){let refs=index.refs();for id in removed_previews { if id.len()==64&&id.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))&&!refs.contains(&format!("native-preview:{id}")){let _=fs::remove_file(home.join("chat_resource_index/previews").join(id));}}}
+    drop(lock);Ok(result)
 }
 // Protect local copies from actual persisted product histories after an interrupted index receipt.
 // This read-only fallback never authorizes deletion or treats a guessed owner as native truth.

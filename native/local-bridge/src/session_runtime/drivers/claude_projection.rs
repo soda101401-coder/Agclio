@@ -952,24 +952,22 @@ fn extract_user_text(content: &Value) -> String {
     String::new()
 }
 
-fn extract_user_attachments(content: &Value) -> Vec<Value> {
-    let Some(arr) = content.as_array() else {
-        return Vec::new();
-    };
-    arr.iter()
-        .filter_map(|b| match b["type"].as_str() {
-            Some("image") => Some(json!({
-                "type": "image",
-                "mediaType": b["source"]["media_type"],
-            })),
-            Some("document") => Some(json!({
-                "type": "document",
-                "title": b["title"],
-                "mediaType": b["source"]["media_type"],
-            })),
-            _ => None,
-        })
-        .collect()
+fn extract_native_attachments(store:&ClaudeEventStore<'_>,key:&SessionKey,content:&Value)->Vec<Value>{
+    let Some(arr)=content.as_array() else{return Vec::new();};
+    let current=store.owner.is_none()||store.inspect_snapshot(key,|_|()).is_some();
+    arr.iter().filter_map(|b| {
+        let kind=b["type"].as_str()?;
+        if !matches!(kind,"image"|"document"|"audio"){return None;}
+        let source=&b["source"];
+        let mut descriptor=json!({"type":kind,"mediaType":source["media_type"],"title":b["title"]});
+        if current&&source["type"]=="base64"{
+            if let Some((id,size))=source["data"].as_str().and_then(|data|crate::services::attachment_resources::capture_preview(store.store,key,data)){
+                descriptor["resourceId"]=json!(id);
+                descriptor["size"]=json!(size);
+            }
+        }
+        Some(descriptor)
+    }).take(32).collect()
 }
 
 fn strip_local_command_tags(raw: &str) -> String {

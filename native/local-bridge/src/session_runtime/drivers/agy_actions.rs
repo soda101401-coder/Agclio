@@ -3,6 +3,17 @@
 use super::*;
 
 impl AgyDriver {
+    pub(super) async fn read_slash_definitions(&self, target: &AgyHubTarget, cascade: &str, params: &Value) -> Result<Value, DriverError> {
+        let mut request = json!({"cascadeId":cascade,"enablePersonal":params["enablePersonal"].as_bool().unwrap_or(true)});
+        if let Some(project) = params["projectId"].as_str().filter(|s| !s.is_empty()) {
+            request["projectId"] = json!(project);
+        } else if let Some(uris) = params["workspaceUris"].as_array().filter(|v| !v.is_empty()) {
+            request["workspaceUris"] = json!(uris);
+        } else if let Some(uri) = params["workspaceUri"].as_str().and_then(super::interactions::normalize_workspace_uri) {
+            request["workspaceUris"] = json!([uri]);
+        }
+        self.rpc(target, "GetSlashCommands", &request, DEFAULT_RPC_TIMEOUT).await
+    }
     pub(super) fn execute_native_action<'a>(
         &'a self,
         ctx: &'a DriverContext,
@@ -76,39 +87,19 @@ impl AgyDriver {
                         .await
                 }
                 "GetSlashCommands" | "get_slash_commands" => {
-                    let target = self.resolve_session_target(ctx,key,&params,false).await?;
-                    let mut req = Map::new();
-                    req.insert(
-                        "cascadeId".to_owned(),
-                        json!(
-                            params["cascadeId"]
-                                .as_str()
-                                .filter(|s| !s.is_empty())
-                                .unwrap_or(&key.conversation_id)
-                        ),
-                    );
-                    req.insert(
-                        "enablePersonal".to_owned(),
-                        json!(params["enablePersonal"].as_bool().unwrap_or(true)),
-                    );
-                    if let Some(uris) = params["workspaceUris"].as_array().filter(|a| !a.is_empty())
-                    {
-                        req.insert("workspaceUris".to_owned(), Value::Array(uris.clone()));
-                    } else if let Some(uri) =
-                        params["workspaceUri"].as_str().filter(|s| !s.is_empty())
-                    {
-                        req.insert("workspaceUris".to_owned(), json!([uri]));
-                    }
-                    if let Some(pid) = params["projectId"].as_str().filter(|s| !s.is_empty()) {
-                        req.insert("projectId".to_owned(), json!(pid));
-                    }
-                    self.rpc(
-                        &target,
-                        "GetSlashCommands",
-                        &Value::Object(req),
-                        DEFAULT_RPC_TIMEOUT,
-                    )
-                    .await
+                    let draft = key.conversation_id == "provider-defaults";
+                    let scoped = if draft && ctx.runtime_selection().is_some() {
+                        self.ready_catalog_context(ctx).await?
+                    } else { ctx.clone() };
+                    let target = if draft && scoped.runtime_selection().is_none() && params["runtimeId"].is_null() {
+                        self.resolve_target(&scoped, &params).await?
+                    } else if draft { self.resolve_catalog_target(&scoped, key, &params).await? }
+                    else { self.resolve_session_target(&scoped, key, &params, false).await? };
+                    let mut result = self.read_slash_definitions(&target,
+                        if draft { "" } else { &key.conversation_id }, &params).await?;
+                    if !result.is_object() { return Err(DriverError::unavailable("Invalid AGY slash catalog")); }
+                    result["catalog"] = json!(super::interactions::project_slash_catalog(&result));
+                    Ok(result)
                 }
                 "GetTrajectoryFileDiffs" | "get_trajectory_file_diffs" => {
                     let target = self.resolve_session_target(ctx,key,&params,false).await?;

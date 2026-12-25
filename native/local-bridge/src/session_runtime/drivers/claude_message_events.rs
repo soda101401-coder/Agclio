@@ -237,6 +237,8 @@ pub(super) fn project_assistant_message(store: &ClaudeEventStore<'_>, key: &Sess
     }
     let mut meta = Value::Null;
     attach_parent_meta(&mut meta, parent_id);
+    let attachments=extract_native_attachments(store,key,&msg["content"]);
+    if !attachments.is_empty(){ensure_meta_object(&mut meta).insert("attachments".to_owned(),json!(attachments));}
     if let Some(model) = msg["model"].as_str().filter(|s| !s.is_empty() && *s != "<synthetic>") {
         ensure_meta_object(&mut meta).insert("model".to_owned(), json!(model));
     }
@@ -375,7 +377,7 @@ pub(super) fn project_user_event(store: &ClaudeEventStore<'_>, key: &SessionKey,
         }
         return;
     }
-    let attachments = extract_user_attachments(content);
+    let attachments = extract_native_attachments(store,key,content);
     if text.is_empty() && attachments.is_empty() {
         return;
     }

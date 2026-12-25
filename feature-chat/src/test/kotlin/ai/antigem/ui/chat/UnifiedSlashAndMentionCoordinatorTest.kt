@@ -61,6 +61,18 @@ class UnifiedSlashAndMentionCoordinatorTest {
     }
 
     @Test
+    fun nativeNameOnlyUsesLeadingAdvertisedCommand() {
+        val items = listOf(SlashCommandItem("review", "/review", "", type = "command"),
+            SlashCommandItem("backup", "/backup", "", type = "app"),
+            SlashCommandItem("custom", "/custom", "", type = "custom"))
+        assertEquals("review", UnifiedSlashCommands.nativeName("  /REVIEW  file.kt\nsecond line  ", items))
+        assertNull(UnifiedSlashCommands.nativeName("please /review file.kt", items))
+        assertNull(UnifiedSlashCommands.nativeName("/review/file.kt", items))
+        assertNull(UnifiedSlashCommands.nativeName("/backup", items))
+        assertNull(UnifiedSlashCommands.nativeName("/custom", items))
+    }
+
+    @Test
     fun canRunOnTap_respectsArgumentsRunningAttachmentsAndItemType() {
         val noArgCmd = SlashCommandItem(name = "compact", command = "/compact", description = "", type = "command")
         val withArgCmd = SlashCommandItem(name = "model", command = "/model", description = "", type = "command", argumentHint = "<name>")

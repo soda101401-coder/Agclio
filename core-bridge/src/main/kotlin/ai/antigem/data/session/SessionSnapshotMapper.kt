@@ -178,9 +178,8 @@ private fun ToolRecord.toToolCall(isAgy: Boolean, agyApproval: ApprovalItem?): T
     )
 }
 
-/** Native transcript descriptors contain metadata, not a host-owned downloadable file.
- * Keep the visible attachment even after reconnect, but do not turn a daemon path into
- * a URI on the currently selected Android host. */
+/** Preserve native descriptors, never reinterpret their file or URL as Android storage.
+ * Only an explicit opaque Rust resource ID enables a scoped preview request. */
 private fun SessionMessage.projectAttachmentDescriptors(): List<ChatAttachment> =
     (meta.objOrNull()?.get("attachments") as? JsonArray)?.mapIndexedNotNull { index, raw ->
         val item = raw.objOrNull() ?: return@mapIndexedNotNull null
@@ -188,7 +187,8 @@ private fun SessionMessage.projectAttachmentDescriptors(): List<ChatAttachment> 
         val mime = item.str("mimeType") ?: item.str("mediaType") ?: item.str("mime")
         val name = item.str("name") ?: item.str("fileName") ?: item.str("title")
             ?: item.str("path")?.substringAfterLast('/')?.takeIf(String::isNotBlank)
-        if (kind == null && mime == null && name == null) return@mapIndexedNotNull null
+        val resource = item.str("resourceId")?.takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+        if (kind == null && mime == null && name == null && resource == null) return@mapIndexedNotNull null
         ChatAttachment(
             id = item.str("id") ?: "$id:attachment:$index",
             name = name.orEmpty(),
@@ -197,6 +197,7 @@ private fun SessionMessage.projectAttachmentDescriptors(): List<ChatAttachment> 
             isAudio = kind == "audio" || mime?.startsWith("audio/") == true,
             size = item.long("size")?.coerceAtLeast(0L) ?: 0L,
             mimeType = mime,
+            rustResourceId = resource,
         )
     }.orEmpty()
 
@@ -237,7 +238,7 @@ fun SessionMessage.toChatMessage(
         nativeEventId = metaObj?.str("nativeEventId"),
         stepIndex = metaObj?.int("stepIndex"),
         endStepIndex = metaObj?.int("endStepIndex"),
-        attachments = if (mappedRole == MessageRole.USER) projectAttachmentDescriptors() else emptyList(),
+        attachments = if (mappedRole == MessageRole.USER || mappedRole == MessageRole.ASSISTANT) projectAttachmentDescriptors() else emptyList(),
         renderClientId = clientId,
         isSupplement = mappedRole == MessageRole.USER && (metaObj?.bool("isSupplement") == true || "agclio:steer" in userTags),
     )

@@ -27,6 +27,9 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 
+/** Logical resource opens are injected by the focused chat host. */
+val LocalRustAttachmentPreview = staticCompositionLocalOf<(suspend (ai.antigem.domain.model.ChatAttachment) -> ai.antigem.domain.model.ChatAttachment?)?> { null }
+
 @Composable
 private fun UserMessageImageItem(
     attachment: ai.antigem.domain.model.ChatAttachment,
@@ -155,8 +158,27 @@ private fun UserMessageDocumentRow(
     }
     val subtitle = remember(attachment.size) { formatAttachmentSize(attachment.size) }
     val iconTarget = attachment.path.ifBlank { attachment.url.orEmpty().ifBlank { displayName } }
+    val rustPreview = LocalRustAttachmentPreview.current
+    var opening by remember(attachment) { mutableStateOf(false) }
 
     fun openAttachment() {
+        if (attachment.rustResourceId != null) {
+            if (opening) return
+            opening = true
+            scope.launch {
+                try {
+                    val local = rustPreview?.invoke(attachment)
+                    if (local == null) {
+                        AppToastHelper.showToast(context.getString(R.string.message_bubble_attachment_unavailable, displayName), ChatToastType.ERROR)
+                    } else openChatLocalAttachment(context, local)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    AppToastHelper.showToast(context.getString(R.string.message_bubble_attachment_unavailable, displayName), ChatToastType.ERROR)
+                } finally { opening = false }
+            }
+            return
+        }
         if (attachment.reference && attachment.path.isNotBlank()) {
             // a file on the agent's machine (sent by path): opened like any file link (encoded, the handler decodes)
             fileLinkHandler.openAttachmentPath(attachment.path)
@@ -251,7 +273,7 @@ private fun UserMessageDocumentRow(
 
 /** Unified user-sent file card matching ArtifactDeliveryCard's surface, border, and semantic file badge. */
 @Composable
-internal fun UserMessageDocumentsCard(
+fun UserMessageDocumentsCard(
     attachments: List<ai.antigem.domain.model.ChatAttachment>,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,

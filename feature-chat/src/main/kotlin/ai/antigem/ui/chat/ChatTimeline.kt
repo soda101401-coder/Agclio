@@ -321,8 +321,11 @@ internal fun ChatTimeline(
                         val chatWebViewCache = remember(currentConv?.id) { ai.antigem.ui.components.ChatWebViewCache(context) }
                         DisposableEffect(chatWebViewCache) { onDispose { chatWebViewCache.close() } }
 
+                        val readRustAttachment: suspend (ai.antigem.domain.model.ChatAttachment) -> ai.antigem.domain.model.ChatAttachment? = { attachment ->
+                            viewModel.backendRegistry.rustBackendFor(viewModel.currentConversation.value)?.readAttachmentPreview(attachment)
+                        }
                         CompositionLocalProvider(
-
+                            ai.antigem.ui.components.LocalRustAttachmentPreview provides readRustAttachment,
                             androidx.compose.ui.platform.LocalDensity provides customDensity,
                             ai.antigem.ui.components.LocalDockedQuestionId provides state.dockedQuestionId,
                             ai.antigem.ui.components.LocalQuestionInteractionEnabled provides !isReadOnlyChat,
@@ -554,6 +557,12 @@ internal fun ChatTimeline(
                                             }
                                         }
                                         is ChatFeedItem.AssistantFooter -> {
+                                            if (feedItem.message.attachments.isNotEmpty()) {
+                                                ai.antigem.ui.components.UserMessageDocumentsCard(
+                                                    attachments = feedItem.message.attachments,
+                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                                )
+                                            }
                                             val autoPreviewWorkspace = state.currentConv?.workingDirectory ?: state.currentConv?.workspaceUri
                                             val previewState = rememberFooterPreview(feedItem.message, autoPreviewWorkspace)
                                             val canRetry = !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null && !it.paseo } != false)

@@ -21,6 +21,32 @@ use std::{fs, io, path::{Path, PathBuf}};
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 const EXPANSION_TAG: &str = "antigem-expansion";
 
+// Only an initial slash token can be a provider command; paths and prose cannot.
+pub(crate) fn leading_slash_name(text: &str) -> Option<&str> {
+    let name = text.trim_start().strip_prefix('/')?.split_whitespace().next()?;
+    (!name.is_empty() && !name.contains(['/', '\\']) && !name.chars().any(char::is_control)).then_some(name)
+}
+
+/// Text explicitly composed in an interactive client. The selected native driver's validation still applies.
+pub(crate) async fn prepare_composer_text(
+    home: Option<&Path>, profile: &str, provider: &str, text: &str, first_turn: bool,
+    native_name: Option<&str>,
+) -> io::Result<String> {
+    if let Some(name) = native_name {
+        if !leading_slash_name(text).is_some_and(|token| token.eq_ignore_ascii_case(name)) {
+            return Err(invalid_input("Native slash command does not match composed text"));
+        }
+        return Ok(text.to_owned());
+    }
+    if text.is_empty() || text.contains("<antigem-expansion ") { return Ok(text.to_owned()); }
+    let Some(home) = home else { return Ok(text.to_owned()); };
+    let req = ExpandPromptRequest {
+        profile: None, provider: Some(provider.to_owned()), conversation_id: None,
+        raw_text: text.to_owned(), is_first_turn: first_turn, memory_snippets: Vec::new(),
+    };
+    Ok(PromptPipelineService::new(home.to_path_buf()).expand(profile, &req).await?.expanded_text)
+}
+
 fn default_true() -> bool { true }
 fn invalid_input(msg: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidInput, msg) }
 
@@ -523,6 +549,23 @@ mod tests {
 
     fn ctx(id: &str, title: &str, content: &str, enabled: bool, frequency: ContextFrequency) -> GlobalContextEntry {
         GlobalContextEntry { id: id.to_owned(), title: title.to_owned(), content: content.to_owned(), enabled, frequency, updated_at_ms: 1000 }
+    }
+
+    #[tokio::test]
+    async fn composer_native_command_owns_exact_text_before_shortcuts_and_context() {
+        let dir = tempfile::tempdir().unwrap();
+        let svc = PromptPipelineService::new(dir.path().to_owned());
+        svc.mutate_context("default", ContextMutationRequest::Direct(ctx(
+            "global", "", "do not prefix a native command", true, ContextFrequency::EveryTurn,
+        ))).await.unwrap();
+        let raw = "  /automation  line one\nline two  ";
+        let prepare = |text, name| prepare_composer_text(Some(dir.path()), "default", "acp", text, true, name);
+        assert_eq!(prepare(raw, Some("automation")).await.unwrap(), raw);
+        let ordinary = prepare(raw, None).await.unwrap();
+        assert!(ordinary.contains("do not prefix a native command"));
+        assert_ne!(ordinary, raw);
+        assert!(prepare(raw, Some("different")).await.is_err());
+        assert!(prepare("/home/work file", Some("home")).await.is_err());
     }
 
     #[tokio::test]

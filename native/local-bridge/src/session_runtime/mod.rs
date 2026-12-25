@@ -266,6 +266,7 @@ impl SessionRuntime {
             .route("/api/v2/voice/turn/cancel", post(voice_turns::cancel_turn))
             .route("/api/v2/voice/turn/release", post(voice_turns::release_turn))
             .route("/api/v2/resources", get(get_resources))
+            .route("/api/v2/resources/content", get(get_resource_content))
             .route("/api/v2/sessions/screen", get(get_screen_view))
             .route("/api/v2/design/verify", post(design_preview::verify))
             .route(
@@ -1172,6 +1173,23 @@ async fn get_resources(State(runtime):State<SessionRuntime>,headers:HeaderMap,Qu
     match resources::list_native(runtime.store.sync().map(|s|s.home_dir()),&key,snapshot.as_ref()).await{Ok(v)=>Json(v).into_response(),Err(e)=>err_response(DriverError::internal(e.to_string()))}
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ResourceContentQuery {
+    profile: Option<String>, provider: String, conversation_id: String,
+    message_id: String, resource_id: String,
+}
+
+async fn get_resource_content(State(runtime): State<SessionRuntime>, headers: HeaderMap,
+    Query(query): Query<ResourceContentQuery>) -> Response {
+    let ctx=match transport_context(&headers,query.profile,None){Ok(c)=>c,Err(e)=>return err_response(e)};
+    let Some(provider)=ProviderId::parse(&query.provider) else{return err_response(DriverError::bad_request("Unsupported provider"));};
+    let key=match SessionKey::validated(&ctx.profile,provider,query.conversation_id){Ok(k)=>k,Err(e)=>return err_response(DriverError::bad_request(e))};
+    let Some(home)=runtime.store.sync().map(|s|s.home_dir().clone()) else {return axum::http::StatusCode::NOT_FOUND.into_response();};
+    let Some(snapshot)=runtime.store.snapshot(&key) else {return axum::http::StatusCode::NOT_FOUND.into_response();};
+    resources::serve_preview(home,snapshot,query.message_id,query.resource_id,&headers).await
+}
+
 async fn get_snapshot(
     State(runtime): State<SessionRuntime>,
     headers: HeaderMap,
@@ -1247,6 +1265,49 @@ async fn ingest_event(
     Json(json!({ "success": true, "revision": revision })).into_response()
 }
 
+/// Compose at the native admission point, not in a separate UI round trip.
+async fn prepare_interactive_composer(
+    runtime: &SessionRuntime, key: &SessionKey, params: &mut serde_json::Value, text: &str,
+    infer_native: bool,
+) -> Result<Option<String>, DriverError> {
+    let Some(intent) = params.as_object_mut().and_then(|map| map.remove("agclioComposer")) else { return Ok(None); };
+    if !intent.is_object() { return Err(DriverError::bad_request("Invalid composer intent")); }
+    let explicit = match intent.get("nativeName") {
+        None => None,
+        Some(v) => Some(v.as_str().ok_or_else(|| DriverError::bad_request("Invalid native slash name"))?),
+    };
+    let detected = if infer_native && explicit.is_none() {
+        crate::services::prompt_pipeline::leading_slash_name(text).filter(|name| {
+            runtime.store.inspect_snapshot(key, |snapshot| snapshot.slash_commands.iter().any(|cmd| {
+                cmd.name.trim_start_matches('/').eq_ignore_ascii_case(name)
+            })).unwrap_or(false)
+        })
+    } else { None };
+    let native = explicit.or(detected);
+    let result = crate::services::prompt_pipeline::prepare_composer_text(
+        runtime.store.sync().map(|sync| sync.home_dir().as_path()), &key.profile, key.provider.as_str(),
+        text, intent["firstTurn"].as_bool().unwrap_or(false), native,
+    ).await.map_err(|error| if error.kind() == std::io::ErrorKind::InvalidInput {
+        DriverError::bad_request(error.to_string())
+    } else { DriverError::unavailable("Cannot read the current profile's prompt catalog") })?;
+    if native.is_some() {
+        if let Some(map) = params.as_object_mut() {
+            map.remove("injectMemory");
+            map.remove("recalledMemory");
+            if key.provider == ProviderId::Agy {
+                map.insert("agyNativeSlash".to_owned(), json!(true));
+                for name in ["workspaceUri", "projectId"] {
+                    if let Some(value) = intent[name].as_str().filter(|v| !v.is_empty()) {
+                        map.insert(name.to_owned(), json!(value));
+                    }
+                }
+                map.remove("items");
+            }
+        }
+    }
+    Ok(Some(result))
+}
+
 async fn dispatch_command(
     State(runtime): State<SessionRuntime>,
     headers: HeaderMap,
@@ -1286,6 +1347,14 @@ async fn dispatch_command(
             };
             let home=runtime.store.sync().map(|s|s.home_dir());
             let key=SessionKey{profile:ctx.profile.clone(),provider,conversation_id:"pending-create".into()};
+            if provider == ProviderId::Paseo && params.get("agclioComposer").is_some() {
+                let initial = params["initialPrompt"].as_str().unwrap_or_default().to_owned();
+                match prepare_interactive_composer(&runtime, &key, &mut params, &initial, false).await {
+                    Ok(Some(prepared)) => params["initialPrompt"] = json!(prepared),
+                    Ok(None) => {},
+                    Err(e) => return err_response(e),
+                }
+            }
             let attachments:Vec<types::SessionAttachment>=if provider==ProviderId::Paseo { match params.get("attachments").cloned().map(serde_json::from_value).transpose(){Ok(v)=>v.unwrap_or_default(),Err(_)=>return err_response(DriverError::bad_request("Invalid attachments"))} }else{Vec::new()};
             let resource=match resources::stage_native(home,&key,None,&attachments,&mut params,true).await{Ok(v)=>v,Err(e)=>return err_response(DriverError::bad_request(e.to_string()))};
             if let Err(e)=runtime.voice.turns.admit_create(&ctx,voice_txn.as_deref()){resources::abort_native(home,resource,true).await;return err_response(e);}
@@ -1377,6 +1446,14 @@ async fn dispatch_command(
             let voice_txn=match voice_turns::take_tracked(&mut params,runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers))){Ok(v)=>v,Err(e)=>return err_response(e)};
             if voice_txn.as_deref().is_some_and(|id|runtime.voice.turns.is_scheduled(&ctx.profile,id))&&!runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers)){return err_response(DriverError::bad_request("Scheduled transaction requires host control"));}
             if voice_txn.as_deref().is_some_and(|id|txn_id.as_deref()!=Some(id)){return err_response(DriverError::bad_request("Voice transaction must match send idempotency ID"));}
+            let input = if params.get("agclioComposer").is_some() {
+                let Some(text) = input.as_str() else { return err_response(DriverError::bad_request("Composer input must be text")); };
+                match prepare_interactive_composer(&runtime, &key, &mut params, text, true).await {
+                    Ok(Some(prepared)) => json!(prepared),
+                    Ok(None) => input,
+                    Err(e) => return err_response(e),
+                }
+            } else { input };
             // Optional Rust-owned lexical memory recall when requested or enabled on params.
             if txn_id.is_some() || delivery_mode.is_some() {
                 if params.is_null() {

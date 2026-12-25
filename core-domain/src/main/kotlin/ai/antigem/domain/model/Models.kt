@@ -172,7 +172,9 @@ data class ChatAttachment(
      * line in the message's hidden `<attached-files>` list (see AttachedFiles). An image may also carry [base64], a
      * shrunk copy the model sees directly. Never uploaded or inlined by the backends.
      */
-    val reference: Boolean = false
+    val reference: Boolean = false,
+    /** Opaque reference to a Rust-owned native message attachment; never a URL or local path. */
+    @kotlinx.serialization.Transient val rustResourceId: String? = null,
 )
 
 /** In-memory link between the same first prompt in a draft and its newly created conversation. */

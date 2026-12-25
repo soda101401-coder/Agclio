@@ -76,7 +76,25 @@ fn event_delta(ev: &Value) -> Option<SessionDelta> {
                 "assistant"
             };
             let mut meta = ev["meta"].as_object().cloned().unwrap_or_default();
-            for field in ["attachments", "clientMessageId", "timestamp", "rejected"] {
+            // A daemon descriptor is not an app file, nor an authorization to fetch a URL.
+            if let Some(files)=ev.get("attachments").or_else(||ev["meta"].get("attachments")).and_then(Value::as_array){
+                let safe:Vec<_>=files.iter().filter_map(Value::as_object).take(32).map(|file|{
+                    let mut item=serde_json::Map::new();
+                    for field in ["id","name","fileName","title","mimeType","mediaType","mime","type","size"]{
+                        if let Some(value)=file.get(field).filter(|value|value.is_u64()||value.as_str().is_some_and(|s|s.len()<=512)){
+                            item.insert(field.to_owned(),value.clone());
+                        }
+                    }
+                    if !item.contains_key("name")&&!item.contains_key("fileName"){
+                        if let Some(name)=file.get("path").and_then(Value::as_str).and_then(|s|std::path::Path::new(s).file_name()).and_then(|s|s.to_str()){
+                            item.insert("name".to_owned(),json!(name));
+                        }
+                    }
+                    Value::Object(item)
+                }).collect();
+                meta.insert("attachments".into(),json!(safe));
+            }else{meta.remove("attachments");}
+            for field in ["clientMessageId", "timestamp", "rejected"] {
                 if let Some(value) = ev.get(field) {
                     meta.insert(field.into(), value.clone());
                 }
