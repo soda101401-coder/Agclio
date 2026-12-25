@@ -9,6 +9,7 @@
 ## 应用级容器
 
 - **`DsPageFrame`**：统一管理固定/叠层顶栏、底栏与唯一 Insets，正文由原渲染器接管。`overlayHeader = true` 时自动挂载 `DsMaterialHost`、`dsTopEdgeMaterial` 顶部渐进模糊、底部柔和遮罩并发布 `LocalPageHeaderHeight`，让滚动内容自然穿透顶栏。仅显示真实支持的分享、下载等动作；代码与文档继承主题，媒体可保留沉浸式深色。
+- **设置首页扁平化与共享分段 Hub（`SettingsHubScreens`）**：设置根页保持扁平分组结构，将碎片化的同域配置收口为共享分段 Hub（顶部分段器切换关联子页），低频与技术性诊断项统一折叠进高级诊断分组；`Agent 团队` 收口为「常驻角色库」，抽屉侧提供轻量 Dot 纯聊入口。
 - **预测返回容器**：全屏预测返回浮层统一使用 `DsPredictiveBackOverlay`（`DsPredictiveBackPreset`：`BOTTOM_TUCK` / `M3_DETACH_CARD` / `IOS_PARALLAX`），配合 `rememberDevicePageShape` 匹配物理屏幕圆角。
 - **阅读器顶栏与原位悬浮搜索**：聊天全文选择与 Markdown 阅读器共享 `TextReaderHeader`，集成原位悬浮玻璃搜索（JELLY 档走 `DsJellySearchBarHost`，常规档走 `DsMorphingContent` + `DsSearchField(floating = true)` + `DsTopBarIconButton` + `DsRollingText` `1 / N` 命中计数）与 `DsTopBarSelector`，分别保留选择原文和阅读/进入编辑器的职责及滚动位置。侧栏用既有手势、回弹和切换器。
 - **双层底栏滚动折叠与文件管理**：底部双层悬浮停靠栏统一使用 `DsScrollDockCollapseState`（`rememberDsScrollDockCollapseState` + `dsDockCollapseLowerLayer` / `dsDockCollapseUpperStatus`，用于文件管理与历史侧栏）。文件管理保留专用双层雾蓝文件夹与隐文件区分；非选择态用底部位置胶囊和独立搜索，选择态、文件权限与读屏不能因紧凑样式改变。
@@ -37,7 +38,7 @@
 
 ### 页面信息层级
 
-普通设置只显示名称、实际值和控件。复杂功能主页面只放当前步骤、风险、真实异常与恢复；原因和可执行下一步在发生处说明。
+普通设置只显示名称、实际值和控件；设置标签与说明优先使用用户可懂的自然语言，避免把底层协议/诊断术语直接暴露在主路径中。复杂功能主页面只放当前步骤、风险、真实异常与恢复；原因和可执行下一步在发生处说明。
 
 ### 内置功能指南
 
