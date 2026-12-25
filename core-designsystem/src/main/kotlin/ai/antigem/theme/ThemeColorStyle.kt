@@ -53,10 +53,13 @@ data class SettingsGlyphPalette(
     }
 }
 
+/** Calibrated cobalt/azure blue seed replacing the legacy iOS systemBlue preset. */
+const val META_BLUE_ACCENT_SEED: Long = 0xFF0064D4L
+
 /** Default accent seed presets for the theme palette. */
 val DefaultAccentSeedPresets: List<Long> = listOf(
     0xFFF44847L,
-    0xFF007AFFL,
+    META_BLUE_ACCENT_SEED,
     0xFFCB30E0L,
     0xFFFF2D55L,
     0xFFFF8D28L,
@@ -206,27 +209,27 @@ fun derivePrismColorScheme(
         outline = lerp(Color(0xFF646470), tintColor, oledTint * 1.5f)
         outlineVariant = lerp(Color(0xFF24242C), tintColor, oledTint * 1.5f)
     } else if (isDark) {
-        background = lerp(Color(0xFF101014), tintColor, surfaceTintAmount)
-        surface = lerp(Color(0xFF101014), tintColor, surfaceTintAmount)
-        containerLowest = lerp(Color(0xFF0A0A0D), tintColor, surfaceTintAmount * 0.6f)
-        containerLow = lerp(Color(0xFF15151A), tintColor, surfaceTintAmount * 0.9f)
-        container = lerp(Color(0xFF1B1B21), tintColor, surfaceTintAmount * 1.1f)
-        containerHigh = lerp(Color(0xFF23232A), tintColor, surfaceTintAmount * 1.25f)
-        containerHighest = lerp(Color(0xFF2C2C34), tintColor, surfaceTintAmount * 1.4f)
-        surfaceVariant = lerp(Color(0xFF1E1E24), tintColor, surfaceTintAmount * 1.15f)
+        background = lerp(Color(0xFF050505), tintColor, surfaceTintAmount)
+        surface = lerp(Color(0xFF050505), tintColor, surfaceTintAmount)
+        containerLowest = lerp(Color(0xFF050505), tintColor, surfaceTintAmount * 0.6f)
+        containerLow = lerp(Color(0xFF0C0C0E), tintColor, surfaceTintAmount * 0.9f)
+        container = lerp(Color(0xFF141416), tintColor, surfaceTintAmount * 1.1f)
+        containerHigh = lerp(Color(0xFF222326), tintColor, surfaceTintAmount * 1.25f)
+        containerHighest = lerp(Color(0xFF38393B), tintColor, surfaceTintAmount * 1.4f)
+        surfaceVariant = lerp(Color(0xFF222326), tintColor, surfaceTintAmount * 1.15f)
         outline = lerp(Color(0xFF6A6A76), tintColor, surfaceTintAmount * 1.6f)
-        outlineVariant = lerp(Color(0xFF2E2E38), tintColor, surfaceTintAmount * 1.5f)
+        outlineVariant = lerp(Color(0xFF232428), tintColor, surfaceTintAmount * 1.5f)
     } else {
-        background = lerp(Color(0xFFF7F7FA), tintColor, surfaceTintAmount)
-        surface = lerp(Color(0xFFF7F7FA), tintColor, surfaceTintAmount)
+        background = lerp(Color(0xFFFCFCFC), tintColor, surfaceTintAmount)
+        surface = lerp(Color(0xFFFCFCFC), tintColor, surfaceTintAmount)
         containerLowest = lerp(Color.White, tintColor, surfaceTintAmount * 0.35f)
-        containerLow = lerp(Color(0xFFF2F2F6), tintColor, surfaceTintAmount * 0.85f)
-        container = lerp(Color(0xFFEBEBF0), tintColor, surfaceTintAmount * 1.05f)
-        containerHigh = lerp(Color(0xFFE4E4EB), tintColor, surfaceTintAmount * 1.2f)
-        containerHighest = lerp(Color(0xFFDDDDE5), tintColor, surfaceTintAmount * 1.35f)
-        surfaceVariant = lerp(Color(0xFFEDEDF2), tintColor, surfaceTintAmount * 1.1f)
+        containerLow = lerp(Color(0xFFF5F6F8), tintColor, surfaceTintAmount * 0.85f)
+        container = lerp(Color(0xFFF0F1F4), tintColor, surfaceTintAmount * 1.05f)
+        containerHigh = lerp(Color(0xFFE9EAEE), tintColor, surfaceTintAmount * 1.2f)
+        containerHighest = lerp(Color(0xFFE0E1E3), tintColor, surfaceTintAmount * 1.35f)
+        surfaceVariant = lerp(Color(0xFFF0F1F4), tintColor, surfaceTintAmount * 1.1f)
         outline = lerp(Color(0xFF838390), tintColor, surfaceTintAmount * 1.5f)
-        outlineVariant = lerp(Color(0xFFD6D6E0), tintColor, surfaceTintAmount * 1.4f)
+        outlineVariant = lerp(Color(0xFFE6E7EA), tintColor, surfaceTintAmount * 1.4f)
     }
 
     val onBackground = ensureContrast(
@@ -246,13 +249,14 @@ fun derivePrismColorScheme(
     )
 
     // Derive primary / secondary / tertiary accents tuned to style & contrast.
-    val primary = if (!hasCustomSeed && isAchromaticSeed) {
-        if (isDark) Color(0xFFE8E8EE) else Color(0xFF1C1C21)
-    } else {
-        tuneAccent(seedHsl, isDark, style, hueShift = 0f, satScale = 1f)
+    val isCalibratedMetaBlue = seedArgb == META_BLUE_ACCENT_SEED && style == ThemeColorStyle.VIVID
+    val primary = when {
+        isCalibratedMetaBlue -> if (isDark) Color(0xFF0070EC) else Color(0xFF0064D4)
+        !hasCustomSeed && isAchromaticSeed -> if (isDark) Color(0xFFE8E8EE) else Color(0xFF1C1C21)
+        else -> tuneAccent(seedHsl, isDark, style, hueShift = 0f, satScale = 1f)
     }
-    val adjustedPrimary = ensureReadablePrimary(primary, isDark)
-    val onPrimary = pickOnColor(adjustedPrimary)
+    val adjustedPrimary = if (isCalibratedMetaBlue) primary else ensureReadablePrimary(primary, isDark)
+    val onPrimary = if (isCalibratedMetaBlue) PureWhite else pickOnColor(adjustedPrimary)
 
     val primaryContainerMix = when (style) {
         ThemeColorStyle.SOFT -> if (isDark) 0.22f else 0.14f

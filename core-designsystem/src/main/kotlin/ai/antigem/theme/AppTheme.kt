@@ -333,11 +333,11 @@ object BuiltInThemes {
     private fun pureNeutral(dark: Boolean): AppTheme {
         val m = mutableMapOf<String, Long>()
         if (dark) {
-            m["background"] = 0xFF000000
-            m["surface"] = 0xFF000000
-            m["card"] = 0xFF1C1C1E
-            m["surface_variant"] = 0xFF2C2C2E
-            m["selected_surface"] = 0xFF3A3A3C
+            m["background"] = 0xFF050505
+            m["surface"] = 0xFF050505
+            m["card"] = 0xFF141416
+            m["surface_variant"] = 0xFF222326
+            m["selected_surface"] = 0xFF38393B
             m["on_background"] = 0xFFFFFFFF
             m["on_surface_variant"] = 0xFFAEAEB2
             m["text_tertiary"] = 0xFF8E8E93
@@ -352,12 +352,12 @@ object BuiltInThemes {
             m["code_bg"] = 0xFF1C1C1E
             syntaxKeys.zip(oneDarkSyntax).forEach { (k, v) -> m[k] = v }
         } else {
-            m["background"] = 0xFFFFFFFF
-            m["surface"] = 0xFFFFFFFF
+            m["background"] = 0xFFFCFCFC
+            m["surface"] = 0xFFFCFCFC
             m["card"] = 0xFFFFFFFF
-            m["surface_variant"] = 0xFFF2F2F7
-            m["selected_surface"] = 0xFFE5E5EA
-            m["on_background"] = 0xFF000000
+            m["surface_variant"] = 0xFFF0F1F4
+            m["selected_surface"] = 0xFFE9EAEE
+            m["on_background"] = 0xFF111112
             m["on_surface_variant"] = 0xFF636366
             m["text_tertiary"] = 0xFF8E8E93
             m["primary"] = 0xFF000000
@@ -373,29 +373,29 @@ object BuiltInThemes {
         }
         ThemeTokens.derive(m, m.keys.toSet(), dark)
         if (dark) {
-            m["border"] = 0xFF38383A
-            m["outline_variant"] = 0xFF38383A
-            m["fill"] = 0xFF2C2C2E
-            m["primary_container"] = 0xFF2C2C2E
+            m["border"] = 0xFF232428
+            m["outline_variant"] = 0xFF232428
+            m["fill"] = 0xFF222326
+            m["primary_container"] = 0xFF222326
             m["on_primary_container"] = 0xFFFFFFFF
-            m["user_bubble"] = 0xFF2C2C2E
-            m["surface_container_lowest"] = 0xFF000000
-            m["surface_container_low"] = 0xFF000000
-            m["surface_container"] = 0xFF1C1C1E
-            m["surface_container_high"] = 0xFF2C2C2E
-            m["surface_container_highest"] = 0xFF3A3A3C
+            m["user_bubble"] = 0xFF222326
+            m["surface_container_lowest"] = 0xFF050505
+            m["surface_container_low"] = 0xFF0C0C0E
+            m["surface_container"] = 0xFF141416
+            m["surface_container_high"] = 0xFF222326
+            m["surface_container_highest"] = 0xFF38393B
         } else {
-            m["border"] = 0xFFE5E5EA
-            m["outline_variant"] = 0xFFE5E5EA
-            m["fill"] = 0xFFEFEFF4
-            m["primary_container"] = 0xFFE5E5EA
-            m["on_primary_container"] = 0xFF000000
-            m["user_bubble"] = 0xFFE5E5EA
+            m["border"] = 0xFFE6E7EA
+            m["outline_variant"] = 0xFFE6E7EA
+            m["fill"] = 0xFFF0F1F4
+            m["primary_container"] = 0xFFE9EAEE
+            m["on_primary_container"] = 0xFF111112
+            m["user_bubble"] = 0xFFE9EAEE
             m["surface_container_lowest"] = 0xFFFFFFFF
-            m["surface_container_low"] = 0xFFF2F2F7
-            m["surface_container"] = 0xFFF2F2F7
-            m["surface_container_high"] = 0xFFEBEBF0
-            m["surface_container_highest"] = 0xFFE5E5EA
+            m["surface_container_low"] = 0xFFF5F6F8
+            m["surface_container"] = 0xFFF0F1F4
+            m["surface_container_high"] = 0xFFE9EAEE
+            m["surface_container_highest"] = 0xFFE0E1E3
         }
         return AppTheme(
             id = if (dark) NEUTRAL_DARK else NEUTRAL_LIGHT,
@@ -407,25 +407,25 @@ object BuiltInThemes {
         )
     }
 
-    /** iOS systemBlue accent variant; neutral surfaces and semantic status colors stay unchanged. */
+    /** Meta Muse cobalt/azure blue accent variant with AA-calibrated light & dark tones. */
     private fun blueAccent(dark: Boolean): AppTheme {
         val neutral = default(dark)
-        val accent = if (dark) 0xFF0A84FF else 0xFF007AFF
+        val accent = if (dark) 0xFF0070EC else 0xFF0064D4
         val m = neutral.colors.toMutableMap()
         val overrides = mapOf(
             "primary" to accent,
             "on_primary" to 0xFFFFFFFF,
-            "primary_container" to if (dark) 0xFF0D2847 else 0xFFE5F1FF,
-            "on_primary_container" to if (dark) 0xFFD6EAFF else 0xFF004099,
-            "selected_surface" to if (dark) 0xFF0D2847 else 0xFFE5F1FF,
+            "primary_container" to if (dark) 0xFF0D2847 else 0xFFE8F1FF,
+            "on_primary_container" to if (dark) 0xFFD7E6FF else 0xFF0B2A52,
+            "selected_surface" to if (dark) 0xFF0D2847 else 0xFFE8F1FF,
             "inverse_primary" to accent,
-            "user_bubble" to if (dark) 0xFF0D2847 else 0xFFE5F1FF
+            "user_bubble" to if (dark) 0xFF0D2847 else 0xFFE8F1FF
         )
         m.putAll(overrides)
         return neutral.copy(
             id = if (dark) BLUE_ACCENT_DARK else BLUE_ACCENT_LIGHT,
             name = if (dark) "蓝色 · 深色" else "蓝色 · 浅色",
-            about = "中性界面与系统蓝强调色",
+            about = "极简中性界面与钴蓝强调色",
             colors = m
         )
     }
