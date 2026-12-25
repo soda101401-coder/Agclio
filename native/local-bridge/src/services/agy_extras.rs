@@ -922,13 +922,16 @@ async fn post_plugins(State(state):State<NativeExtensionsState>,headers:HeaderMa
     }
 }
 #[derive(Deserialize)]#[serde(rename_all="camelCase")]
-struct NativeConfigRequest { runtime_id:String,operation:String,kind:Option<String>,name:Option<String>,workspace:Option<String>,fingerprint:Option<String>,text:Option<String> }
+struct NativeConfigRequest { #[serde(default = "default_selected_scope")] selected_scope:bool,runtime_id:String,operation:String,kind:Option<String>,name:Option<String>,workspace:Option<String>,fingerprint:Option<String>,text:Option<String> }
+fn default_selected_scope() -> bool { true }
 async fn native_config(State(state):State<NativeExtensionsState>,headers:HeaderMap,Json(req):Json<NativeConfigRequest>)->Response {
     let android_linux = req.runtime_id.starts_with("app:linux:") &&
         state.broker.as_ref().is_some_and(|broker| broker.has_android_binding());
+    let direct_scope = android_linux && req.selected_scope && req.workspace.as_deref()
+        .is_none_or(native_config_scope::shared_workspace);
     if req.operation == "readMcpCache" {
-        if android_linux && req.workspace.is_none() {
-            return native_config_scope::global_observation(&state, &headers, req).await;
+        if direct_scope {
+            return native_config_scope::observation(&state, &headers, req).await;
         }
         return native_cache::observe(&state, &headers, req).await;
     }
@@ -940,8 +943,8 @@ async fn native_config(State(state):State<NativeExtensionsState>,headers:HeaderM
             return reply_msg(StatusCode::BAD_REQUEST,"Native configuration revision/content required");
         }
     } else if req.text.is_some()||req.fingerprint.is_some(){return reply_msg(StatusCode::BAD_REQUEST,"Unexpected config mutation fields");}
-    if android_linux && req.workspace.is_none() && req.kind.as_deref().is_some_and(native_config_fs::agy_global) {
-        return native_config_scope::global_observation(&state, &headers, req).await;
+    if direct_scope && req.operation != "listAgentDefinitions" {
+        return native_config_scope::observation(&state, &headers, req).await;
     }
     let receipt=match host_extension(&state,&headers,Some(req.runtime_id),json!({"operation":"nativeConfig","configOperation":req.operation,"kind":req.kind,"name":req.name,"workspace":req.workspace,"fingerprint":req.fingerprint,"text":req.text})).await{Ok(v)=>v,Err(e)=>return e};
     let Some(observation)=receipt.get("observation").filter(|v|v.is_object())else{return reply_msg(StatusCode::BAD_GATEWAY,"Native configuration receipt absent")};

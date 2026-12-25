@@ -154,19 +154,19 @@ impl Kind {
                 Syntax::Markdown,
             ),
             "OPENCODE_USER_JSON" => (
-                Some((OpenCodeConfig, "opencode.json")),
+                Some((OpenCodeConfig, "opencode/opencode.json")),
                 None,
                 File,
                 Syntax::Json,
             ),
             "OPENCODE_USER_JSONC" => (
-                Some((OpenCodeConfig, "opencode.jsonc")),
+                Some((OpenCodeConfig, "opencode/opencode.jsonc")),
                 None,
                 File,
                 Syntax::Jsonc,
             ),
             "OPENCODE_USER_AGENTS" => (
-                Some((OpenCodeConfig, "AGENTS.md")),
+                Some((OpenCodeConfig, "opencode/AGENTS.md")),
                 None,
                 Markdown,
                 Syntax::Markdown,
@@ -313,14 +313,32 @@ impl Kind {
     }
 }
 
-// There is precisely one mapping table. Only the AGY shared .gemini
-// domain is admitted here; Workspace and other provider volumes require
-// their own verified platform receipts before extending the scope.
-pub(super) fn agy_global(kind: &str) -> bool {
-    Kind::parse(kind)
-        .ok()
-        .and_then(|k| k.global)
-        .is_some_and(|(base, _)| base == Base::Gemini)
+// One kind-to-volume mapping, shared by all native editor operations.
+pub(super) fn required_base(kind: &str, workspace: bool) -> io::Result<Base> {
+    let kind = Kind::parse(kind)?;
+    if workspace {
+        kind.workspace
+            .map(|_| Base::Workspace)
+            .ok_or_else(|| invalid("Config is global only"))
+    } else {
+        kind.global
+            .map(|(base, _)| base)
+            .ok_or_else(|| invalid("Config requires a scoped workspace"))
+    }
+}
+impl Base {
+    pub(super) fn wire(self) -> &'static str {
+        match self {
+            Self::Home => "home",
+            Self::Gemini => "gemini",
+            Self::AgentSkills => "agentSkills",
+            Self::Dsh => "dsh",
+            Self::Codex => "codex",
+            Self::Claude => "claude",
+            Self::OpenCodeConfig => "xdgConfig",
+            Self::Workspace => "workspace",
+        }
+    }
 }
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
@@ -625,8 +643,8 @@ mod tests {
             ),
             (
                 Base::OpenCodeConfig,
-                physical.join("xdg/config/opencode"),
-                visible.join("xdg/config/opencode"),
+                physical.join("xdg/config"),
+                visible.join("xdg/config"),
             ),
             (
                 Base::AgentSkills,

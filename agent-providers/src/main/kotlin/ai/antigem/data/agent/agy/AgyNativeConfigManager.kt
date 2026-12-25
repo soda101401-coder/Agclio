@@ -122,7 +122,13 @@ class AgyNativeConfigManager(context: Context) {
         ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(app)
         verify(runtime,requireSelection);check(this.profile()==profile)
         val receipt=ai.antigem.data.session.AgclioV2ServicesClient.forPinnedSharedBridge(nativeHostTimeoutSeconds=150)
-            .agyNativeConfig(runtime.id,profile,intent).getOrThrow()
+            .agyNativeConfig(runtime.id,profile,buildJsonObject {
+                intent.forEach { (key, value) -> put(key,value) }
+                put("selectedScope",requireSelection || RuntimeEnvironments.current(app).identity == runtime.identity)
+                intent["workspace"]?.jsonPrimitive?.contentOrNull?.let {
+                    put("workspace",RuntimeEnvironments.projectPathForRuntime(app,runtime,it.removePrefix("file://")))
+                }
+            }).getOrThrow()
         verify(runtime,requireSelection);check(this.profile()==profile && receipt["profile"]?.jsonPrimitive?.contentOrNull==profile)
         return receipt
     }
@@ -354,8 +360,8 @@ class AgyNativeConfigManager(context: Context) {
                     workspace = workspace)).removeSuffix("/AGENTS.md")
             verify(runtime,false)
             val executable = runtime.resolveExecutable("agy", cwd, emptyMap())
-            val result = runtime.executeCommand(
-                "'" + executable.replace("'", "'\\''") + "' agents",
+            val result = runtime.executeArgv(
+                listOf(executable, "agents"),
                 timeoutSeconds = 20, workingDir = cwd)
             verify(runtime,false)
             check(result.exitCode == 0) { "AGY Agent 定义查询失败（退出码 ${result.exitCode}）。请在原生终端检查。" }
