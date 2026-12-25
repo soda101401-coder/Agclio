@@ -786,3 +786,30 @@ data class PreflightResponse(
     val providers: List<PreflightProviderStatus> = emptyList(),
 )
 
+@Serializable
+data class PrewarmProvidersRequest(
+    val providers: List<ProviderId>,
+    val mode: String = "sweep",
+    val profile: String? = null,
+    val runtimeId: String? = null,
+    val cwd: String? = null,
+    val force: Boolean = false,
+)
+
+@Serializable
+data class PrewarmProviderResultDto(
+    val provider: ProviderId,
+    val status: String = "",
+    val parked: Boolean = false,
+    val error: String? = null,
+)
+
+@Serializable
+data class PrewarmProvidersResponse(
+    val success: Boolean = false,
+    val mode: String = "sweep",
+    val profile: String = "default",
+    val warmedCount: Int = 0,
+    val stoppedReason: String? = null,
+    val results: List<PrewarmProviderResultDto> = emptyList(),
+)

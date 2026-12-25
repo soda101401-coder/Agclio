@@ -1050,6 +1050,35 @@ class AgclioV2ServicesClient(
         }
     }
 
+    suspend fun prewarmProviders(
+        providers: List<ProviderId>,
+        mode: String = "sweep",
+        profile: String? = null,
+        runtimeId: String? = null,
+        cwd: String? = null,
+        force: Boolean = false,
+    ): Result<PrewarmProvidersResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = SessionRuntimeJson.encodeToString(
+                PrewarmProvidersRequest.serializer(),
+                PrewarmProvidersRequest(
+                    providers = providers,
+                    mode = mode,
+                    profile = profile,
+                    runtimeId = runtimeId,
+                    cwd = cwd,
+                    force = force,
+                ),
+            )
+            val request = Request.Builder()
+                .url("${baseUrl()}/api/v2/providers/prewarm")
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val raw = executeRawSuccess(request, allowWakeRetry = false)
+            SessionRuntimeJson.decodeFromString(PrewarmProvidersResponse.serializer(), raw)
+        }
+    }
+
     // ---- Preflight & Runtime Lifecycle (/api/v2/preflight, /api/v2/runtime/lifecycle) ----
 
     suspend fun getPreflight(

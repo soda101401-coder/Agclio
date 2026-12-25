@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -387,6 +389,26 @@ internal fun ChatComposerArea(
     val collapsedStatusMeta = collapsedMetaParts.take(2).joinToString(" · ").ifBlank { null }
 
     val isInputBlank by remember(inputState) { derivedStateOf { inputState.text.isBlank() } }
+    val typingPrewarmAgent: AgentKind? = when {
+        isReadOnlyChat || isPaseoChat || currentConv?.acpProvider != null -> null
+        state.isClaudeChat -> AgentKind.CLAUDE
+        state.isCodexChat -> AgentKind.CODEX
+        state.isOpenCodeChat -> AgentKind.OPENCODE
+        state.isDshChat -> AgentKind.DSH
+        state.isAgyChat -> AgentKind.AGY
+        else -> state.draftAgent
+    }
+    LaunchedEffect(typingPrewarmAgent, inputState) {
+        val agent = typingPrewarmAgent ?: return@LaunchedEffect
+        snapshotFlow { inputState.text.trim().length >= 2 }
+            .distinctUntilChanged()
+            .collectLatest { hasSubstantialText ->
+                if (hasSubstantialText) {
+                    delay(450L)
+                    viewModel.prewarmAgentForTyping(agent)
+                }
+            }
+    }
     ChatComposerLiveStrips(
         viewModel = viewModel,
         state = state,

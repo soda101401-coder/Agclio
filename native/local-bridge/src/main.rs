@@ -732,6 +732,35 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 })
             }));
         }
+        {
+            let codex_park = local_codex_cleanup.clone();
+            let claude_park = local_claude_cleanup.clone();
+            let opencode_park = local_opencode_cleanup.clone();
+            let dsh_park = dsh_cleanup.clone();
+            session_builder = session_builder.with_park_provider(Arc::new(move |provider| {
+                let codex = codex_park.clone();
+                let claude = claude_park.clone();
+                let opencode = opencode_park.clone();
+                let dsh = dsh_park.clone();
+                Box::pin(async move {
+                    match provider {
+                        session_runtime::types::ProviderId::Codex => {
+                            if let Some(h) = codex { h.reap_idle(Duration::ZERO).await } else { 0 }
+                        }
+                        session_runtime::types::ProviderId::Claude => {
+                            if let Some(h) = claude { h.reap_idle(Duration::ZERO).await } else { 0 }
+                        }
+                        session_runtime::types::ProviderId::Opencode => {
+                            if let Some(h) = opencode { h.reap_idle(Duration::ZERO).await } else { 0 }
+                        }
+                        session_runtime::types::ProviderId::Dsh => {
+                            if let Some(h) = dsh { h.reap_idle(Duration::ZERO).await } else { 0 }
+                        }
+                        _ => 0,
+                    }
+                })
+            }));
+        }
         if let Some(plane)=team_control_plane.as_ref(){session_builder=session_builder.with_team_workspace_leases(plane.workspace_lease_reader());}
         let team_work=team_control_plane.as_ref().map(|p|p.host_work_reader());
         session_builder=session_builder.with_host_work(Arc::new(move||team_work.as_ref().is_some_and(|f|f())||native_mcp_work.as_ref().is_some_and(|m|m.has_pending_tool_calls())));

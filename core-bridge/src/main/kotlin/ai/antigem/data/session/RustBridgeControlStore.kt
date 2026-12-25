@@ -38,7 +38,11 @@ object RustBridgeControlStore {
     private const val MIN_REFRESH_INTERVAL_MS = 3_000L
     private const val REFOCUS_STALE_MS = 5 * 60_000L
     private const val PERIODIC_REFRESH_MS = 15 * 60_000L
+    private const val TYPING_PREWARM_COOLDOWN_MS = 15_000L
     @Volatile private var lastCatalogRefreshAtMs: Long = 0L
+    @Volatile private var startupSweptScope: String = ""
+    private val startupSweepMutex = Mutex()
+    private val lastTypingPrewarmAtMs = java.util.concurrent.ConcurrentHashMap<ProviderId, Long>()
 
     private val client: AgclioV2ServicesClient by lazy {
         AgclioV2ServicesClient(
@@ -187,8 +191,76 @@ object RustBridgeControlStore {
         return snap.models.map { it.toAiModel(defaultModelId = snap.defaultModelId) }
     }
 
+    /**
+     * Startup sequential warm-and-park sweep for enabled providers that lack a fresh Rust
+     * At-Rest control/auth snapshot. Runs at most once per bridge scope (concurrency = 1
+     * inside Rust) and parks each non-focused CLI immediately after capturing its snapshot.
+     */
+    suspend fun sweepStartupAtRestCatalogs(
+        profile: String? = null,
+        providers: Set<AgentKind> = emptySet(),
+        activeProvider: AgentKind? = null,
+        force: Boolean = false,
+    ) {
+        if (!canQueryBridgeNow()) return
+        val scopeKey = currentScopeKey()
+        if (!force && startupSweptScope == scopeKey) return
+        startupSweepMutex.withLock {
+            if (!canQueryBridgeNow()) return
+            val lockedScope = currentScopeKey()
+            if (!force && startupSweptScope == lockedScope) return
+            val ordered = buildList {
+                activeProvider?.toProviderId()?.let(::add)
+                val pool = if (providers.isNotEmpty()) providers.map { it.toProviderId() } else listOf(
+                    ProviderId.AGY, ProviderId.CLAUDE, ProviderId.CODEX, ProviderId.OPENCODE, ProviderId.DSH
+                )
+                pool.forEach { if (it !in this) add(it) }
+            }
+            if (ordered.isEmpty()) return
+            val resp = client.prewarmProviders(
+                providers = ordered,
+                mode = "sweep",
+                profile = profile,
+                force = force,
+            ).getOrNull() ?: return
+            if (resp.stoppedReason == null) {
+                startupSweptScope = lockedScope
+            }
+            if (resp.warmedCount > 0) {
+                refreshAll(force = true, profile = profile)
+            }
+        }
+    }
+
+    /**
+     * Speculatively wakes only the currently selected CLI when the user starts typing a
+     * non-trivial message, hiding cold-start latency inside typing time without waking peers.
+     */
+    suspend fun prewarmForTyping(
+        kind: AgentKind,
+        profile: String? = null,
+    ) {
+        if (!canQueryBridgeNow()) return
+        if (slotFor(kind)?.isWarm == true) return
+        val pid = kind.toProviderId()
+        val now = System.currentTimeMillis()
+        val prev = lastTypingPrewarmAtMs[pid] ?: 0L
+        if (now - prev < TYPING_PREWARM_COOLDOWN_MS) return
+        lastTypingPrewarmAtMs[pid] = now
+        val resp = client.prewarmProviders(
+            providers = listOf(pid),
+            mode = "typing",
+            profile = profile,
+        ).getOrNull() ?: return
+        if (resp.warmedCount > 0) {
+            refreshLifecycle()
+        }
+    }
+
     fun clear() {
         lastRefreshScope = ""
+        startupSweptScope = ""
+        lastTypingPrewarmAtMs.clear()
         _authStatuses.value = emptyMap()
         _modelCatalogs.value = emptyMap()
         _preflight.value = null

@@ -129,6 +129,12 @@ impl TxnIdempotencyCache {
     }
 }
 
+pub type ParkProviderFn = Arc<
+    dyn Fn(ProviderId) -> std::pin::Pin<Box<dyn std::future::Future<Output = usize> + Send>>
+        + Send
+        + Sync,
+>;
+
 fn new_session_locks() -> Arc<Vec<tokio::sync::Mutex<()>>> {
     Arc::new((0..SESSION_LOCK_SHARDS).map(|_| tokio::sync::Mutex::new(())).collect())
 }
@@ -144,8 +150,11 @@ pub struct SessionRuntime {
     lifecycle_path:Option<std::path::PathBuf>,
     host_work:Option<Arc<dyn Fn()->bool+Send+Sync>>,
     runtime_status: Option<Arc<dyn Fn() -> serde_json::Value + Send + Sync>>,
+    park_provider: Option<ParkProviderFn>,
     host_requests: Option<host_requests::HostRequests>,
     session_locks: Arc<Vec<tokio::sync::Mutex<()>>>,
+    prewarm_sweep_lock: Arc<tokio::sync::Mutex<()>>,
+    typing_prewarm_inflight: Arc<std::sync::Mutex<std::collections::HashSet<(String, ProviderId)>>>,
     txn_cache: Arc<std::sync::Mutex<TxnIdempotencyCache>>,
     active_commands:Arc<std::sync::atomic::AtomicUsize>,
     voice: crate::voice_service::VoiceService,
@@ -172,6 +181,7 @@ impl SessionRuntime {
             shutdown: None,
             lifecycle: Arc::new(std::sync::RwLock::new(RuntimeLifecyclePolicy::default())),lifecycle_path:None,
             runtime_status: None,
+            park_provider: None,
             host_requests: None,workspace_root:None,team_workspace_leases:None,host_work:None,
         }
     }
@@ -185,6 +195,7 @@ impl SessionRuntime {
             shutdown: None,
             lifecycle: Arc::new(std::sync::RwLock::new(load_runtime_policy(&home_dir))),lifecycle_path:Some(home_dir.join("runtime-lifecycle-policy.json")),
             runtime_status: None,
+            park_provider: None,
             host_requests: None,workspace_root:None,team_workspace_leases:None,host_work:None,
         }
     }
@@ -289,6 +300,7 @@ impl SessionRuntime {
         let routes: Router<S> = Router::new()
             .route("/api/v2/providers", get(list_provider_capabilities))
             .route("/api/v2/providers/controls", get(get_provider_controls))
+            .route("/api/v2/providers/prewarm", post(post_providers_prewarm))
             .route("/api/v2/auth/status", post(post_provider_auth_status))
             .route("/api/v2/auth/action", post(post_provider_auth_action))
             .route("/api/v2/auth/stream", get(provider_auth_stream))
@@ -342,6 +354,7 @@ pub struct SessionRuntimeBuilder {
     lifecycle_path:Option<std::path::PathBuf>,
     host_work:Option<Arc<dyn Fn()->bool+Send+Sync>>,
     runtime_status: Option<Arc<dyn Fn() -> serde_json::Value + Send + Sync>>,
+    park_provider: Option<ParkProviderFn>,
     host_requests: Option<host_requests::HostRequests>,
 }
 
@@ -377,6 +390,11 @@ impl SessionRuntimeBuilder {
         self
     }
 
+    pub fn with_park_provider(mut self, park: ParkProviderFn) -> Self {
+        self.park_provider = Some(park);
+        self
+    }
+
     pub fn build(self) -> SessionRuntime {
         SessionRuntime {
             store: self.store,
@@ -386,8 +404,11 @@ impl SessionRuntimeBuilder {
             shutdown: self.shutdown,
             lifecycle: self.lifecycle,lifecycle_path:self.lifecycle_path,host_work:self.host_work,
             runtime_status: self.runtime_status,
+            park_provider: self.park_provider,
             host_requests: self.host_requests,workspace_root:self.workspace_root,workspace_gate:Arc::new(tokio::sync::RwLock::new(())),team_workspace_leases:self.team_workspace_leases,
             session_locks: new_session_locks(),
+            prewarm_sweep_lock: Arc::new(tokio::sync::Mutex::new(())),
+            typing_prewarm_inflight: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
             txn_cache: Arc::new(std::sync::Mutex::new(TxnIdempotencyCache::default())),
             active_commands:Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             voice: crate::voice_service::VoiceService::default(),
@@ -605,6 +626,292 @@ async fn get_provider_controls(
     let snapshot_values=current.as_ref().map(|s|s.config_options.iter().map(|o|(o.id.clone(),o.value.clone())).collect::<serde_json::Map<String,serde_json::Value>>());
     Json(json!({"success":true,"profile":ctx.profile,"catalog":catalog,"source":source,"freshness":freshness,"updatedAtMs":updated_at_ms,"catalogError":error,
         "snapshotRevision":current.as_ref().map(|s|s.revision),"snapshotEpoch":current.as_ref().map(|s|s.bridge_epoch),"snapshotValues":snapshot_values})).into_response()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum PrewarmMode {
+    #[default]
+    Sweep,
+    Typing,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PrewarmProvidersRequest {
+    #[serde(default)]
+    providers: Vec<ProviderId>,
+    #[serde(default)]
+    mode: PrewarmMode,
+    #[serde(default)]
+    profile: Option<String>,
+    #[serde(default)]
+    runtime_id: Option<String>,
+    #[serde(default)]
+    cwd: Option<String>,
+    #[serde(default)]
+    force: bool,
+}
+
+struct TypingPrewarmGuard {
+    inflight: Arc<std::sync::Mutex<std::collections::HashSet<(String, ProviderId)>>>,
+    key: (String, ProviderId),
+}
+
+impl Drop for TypingPrewarmGuard {
+    fn drop(&mut self) {
+        self.inflight
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.key);
+    }
+}
+
+async fn post_providers_prewarm(
+    State(runtime): State<SessionRuntime>,
+    headers: HeaderMap,
+    Json(req): Json<PrewarmProvidersRequest>,
+) -> Response {
+    if req.cwd.as_deref().is_some_and(|cwd| cwd.is_empty() || cwd.chars().any(char::is_control)) {
+        return err_response(DriverError::bad_request("Invalid prewarm cwd"));
+    }
+    let mut base_ctx = match transport_context(&headers, req.profile.clone(), req.runtime_id.clone()) {
+        Ok(ctx) => ctx,
+        Err(err) => return err_response(err),
+    };
+    base_ctx.host_requests = runtime.host_requests.clone();
+
+    // Deduplicate providers while preserving caller priority order (active provider first).
+    let mut ordered = Vec::new();
+    for provider in req.providers {
+        if !ordered.contains(&provider) {
+            ordered.push(provider);
+        }
+    }
+    if ordered.is_empty() {
+        return err_response(DriverError::bad_request("At least one provider is required"));
+    }
+
+    match req.mode {
+        PrewarmMode::Typing => {
+            let provider = ordered[0];
+            if runtime
+                .host_requests
+                .as_ref()
+                .and_then(|b| b.observed_activity())
+                .is_some_and(|a| a.pressure)
+            {
+                return Json(json!({
+                    "success": true,
+                    "mode": "typing",
+                    "profile": base_ctx.profile,
+                    "warmedCount": 0,
+                    "results": [{"provider": provider, "status": "skippedPressure", "parked": false}],
+                }))
+                .into_response();
+            }
+            let dedup_key = (base_ctx.profile.clone(), provider);
+            let inserted = runtime
+                .typing_prewarm_inflight
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(dedup_key.clone());
+            if !inserted {
+                return Json(json!({
+                    "success": true,
+                    "mode": "typing",
+                    "profile": base_ctx.profile,
+                    "warmedCount": 0,
+                    "results": [{"provider": provider, "status": "inFlight", "parked": false}],
+                }))
+                .into_response();
+            }
+            let _guard = TypingPrewarmGuard {
+                inflight: runtime.typing_prewarm_inflight.clone(),
+                key: dedup_key,
+            };
+            let Ok(driver) = runtime.driver(provider) else {
+                return Json(json!({
+                    "success": true,
+                    "mode": "typing",
+                    "profile": base_ctx.profile,
+                    "warmedCount": 0,
+                    "results": [{"provider": provider, "status": "unsupported", "parked": false}],
+                }))
+                .into_response();
+            };
+            match driver.control_catalog(&base_ctx, None, req.cwd.as_deref()).await {
+                Ok(catalog) => {
+                    if catalog.provider == provider {
+                        runtime.at_rest_controls.upsert(
+                            &base_ctx.profile,
+                            base_ctx.runtime_id.as_deref(),
+                            catalog,
+                            None,
+                        );
+                    }
+                    Json(json!({
+                        "success": true,
+                        "mode": "typing",
+                        "profile": base_ctx.profile,
+                        "warmedCount": 1,
+                        "results": [{"provider": provider, "status": "warmed", "parked": false}],
+                    }))
+                    .into_response()
+                }
+                Err(err) => Json(json!({
+                    "success": true,
+                    "mode": "typing",
+                    "profile": base_ctx.profile,
+                    "warmedCount": 0,
+                    "results": [{"provider": provider, "status": "failed", "parked": false, "error": err.message}],
+                }))
+                .into_response(),
+            }
+        }
+        PrewarmMode::Sweep => {
+            let _sweep_guard = runtime.prewarm_sweep_lock.lock().await;
+            let mut results = Vec::with_capacity(ordered.len());
+            let mut warmed_count = 0usize;
+            let mut stopped_reason: Option<&'static str> = None;
+
+            for provider in ordered {
+                if runtime.shutdown.as_ref().is_some_and(|rx| *rx.borrow()) {
+                    stopped_reason = Some("cancelledShutdown");
+                    break;
+                }
+                if let Some(activity) = runtime
+                    .host_requests
+                    .as_ref()
+                    .and_then(|b| b.observed_activity())
+                {
+                    if activity.pressure {
+                        stopped_reason = Some("pausedPressure");
+                        break;
+                    }
+                    if !activity.foreground {
+                        stopped_reason = Some("pausedBackground");
+                        break;
+                    }
+                }
+
+                let controls_fresh = runtime
+                    .at_rest_controls
+                    .get(&base_ctx.profile, provider, base_ctx.runtime_id.as_deref())
+                    .is_some_and(|entry| entry.freshness(None) == at_rest_catalog::CatalogFreshness::Fresh);
+                let auth_present = runtime
+                    .auth
+                    .get_for_runtime(&base_ctx.profile, provider, base_ctx.runtime_id.as_deref())
+                    .is_some_and(|s| s.phase != auth_catalog::AuthPhase::Unknown);
+                if !req.force && controls_fresh && auth_present {
+                    results.push(json!({
+                        "provider": provider,
+                        "status": "alreadyFresh",
+                        "parked": false,
+                    }));
+                    continue;
+                }
+
+                let Ok(driver) = runtime.driver(provider) else {
+                    results.push(json!({
+                        "provider": provider,
+                        "status": "unsupported",
+                        "parked": false,
+                    }));
+                    continue;
+                };
+
+                let mut captured_any = false;
+                let mut error_msg: Option<String> = None;
+
+                match driver.control_catalog(&base_ctx, None, req.cwd.as_deref()).await {
+                    Ok(catalog) if catalog.provider == provider => {
+                        runtime.at_rest_controls.upsert(
+                            &base_ctx.profile,
+                            base_ctx.runtime_id.as_deref(),
+                            catalog,
+                            None,
+                        );
+                        captured_any = true;
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        error_msg = Some(err.message);
+                    }
+                }
+
+                match driver.probe_auth(&base_ctx).await {
+                    Ok(mut observed)
+                        if observed.profile == base_ctx.profile
+                            && observed.provider == provider =>
+                    {
+                        if observed.runtime_id.is_none() {
+                            observed.runtime_id = base_ctx.runtime_id.clone();
+                        }
+                        if !(provider == ProviderId::Acp && base_ctx.instance_id.is_some())
+                            && !(observed.runtime_id.is_none() && base_ctx.instance_id.is_some())
+                        {
+                            runtime.auth.upsert(observed);
+                        }
+                        captured_any = true;
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        if error_msg.is_none() {
+                            error_msg = Some(err.message);
+                        }
+                    }
+                }
+
+                // Park-after-probe: immediately release idle CLI unless user is focused on it or work is active.
+                let mut parked = false;
+                if let Some(park) = runtime.park_provider.as_ref() {
+                    let focused = runtime
+                        .host_requests
+                        .as_ref()
+                        .and_then(|b| b.observed_activity())
+                        .is_some_and(|a| {
+                            a.foreground
+                                && a.focus
+                                    .as_ref()
+                                    .is_some_and(|f| f.provider == Some(provider))
+                        });
+                    if !focused
+                        && !runtime.store.provider_has_active_work(provider)
+                        && !runtime.independent_host_work()
+                    {
+                        parked = park(provider).await > 0;
+                    }
+                }
+
+                if captured_any {
+                    warmed_count += 1;
+                    results.push(json!({
+                        "provider": provider,
+                        "status": "warmed",
+                        "parked": parked,
+                    }));
+                } else {
+                    results.push(json!({
+                        "provider": provider,
+                        "status": "failed",
+                        "parked": parked,
+                        "error": error_msg,
+                    }));
+                }
+            }
+
+            Json(json!({
+                "success": true,
+                "mode": "sweep",
+                "profile": base_ctx.profile,
+                "warmedCount": warmed_count,
+                "stoppedReason": stopped_reason,
+                "results": results,
+            }))
+            .into_response()
+        }
+    }
 }
 
 async fn post_provider_auth_status(

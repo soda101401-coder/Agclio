@@ -401,10 +401,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         ai.antigem.data.preferences.ChatDisplayPrefs.init(application)
         observeLocalTokenUsage(application, viewModelScope, store.currentConversation, backendRegistry)
         viewModelScope.launch {
+            val profile = rustSessionHub.chatStorageProfile()
+            val enabled = enabledAgents.value
             ai.antigem.data.session.RustBridgeControlStore.warmControlSnapshots(
                 context = application,
-                profile = rustSessionHub.chatStorageProfile(),
-                providers = enabledAgents.value,
+                profile = profile,
+                providers = enabled,
+            )
+            ai.antigem.data.session.RustBridgeControlStore.sweepStartupAtRestCatalogs(
+                profile = profile,
+                providers = enabled,
+                activeProvider = newChatAgent.value,
             )
         }
     }
@@ -492,6 +499,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 context = getApplication(),
                 profile = rustSessionHub.chatStorageProfile(),
                 providers = agent?.let(::setOf) ?: enabledAgents.value,
+            )
+        }
+    }
+    internal fun prewarmAgentForTyping(agent: AgentKind) {
+        viewModelScope.launch {
+            ai.antigem.data.session.RustBridgeControlStore.prewarmForTyping(
+                kind = agent,
+                profile = rustSessionHub.chatStorageProfile(),
             )
         }
     }
