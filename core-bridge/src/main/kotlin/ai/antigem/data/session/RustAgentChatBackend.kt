@@ -146,7 +146,6 @@ class RustAgentChatBackend(
         if(!force&&catalogRefreshSignature==signature)return
         if(controlCatalogObservation?.authority!=signature.authority){
             controlCatalogObservation=null
-            _providerControls.value=null
         }
         catalogRefreshJob?.cancel()
         catalogRefreshSignature=signature
@@ -160,8 +159,6 @@ class RustAgentChatBackend(
             }
         }
     }
-    private val _providerControls = MutableStateFlow<ProviderControlCatalogResponse?>(null)
-    val providerControls: StateFlow<ProviderControlCatalogResponse?> = _providerControls.asStateFlow()
 
     /** Caller may supply the actual host-selected runtime; UI never selects another session's native owner. */
     suspend fun readProviderControls(
@@ -188,7 +185,6 @@ class RustAgentChatBackend(
             check(authorityBefore==authorityNow&&reply.snapshotEpoch?.let{epoch->authorityNow?.epoch==epoch}!=false){"Provider catalog model or native owner changed"}
             if(reply.source=="native"&&authorityNow!=null)controlCatalogObservation=ControlCatalogObservation(route,key,authorityNow,reply)
         }
-        if (publish || (key == null && activeKey == null && focusBefore === focus)) _providerControls.value = reply
         if (publish) lastSnapshot.value?.takeIf { key == it.key && activeKey == it.key }?.let { snap ->
             _configOptions.value = snapshotWithCatalog(snap).configOptions
             extractModels(snap)
@@ -222,12 +218,8 @@ class RustAgentChatBackend(
 
     private val _acpControls = MutableStateFlow<AgentChatControls?>(null)
     val acpControls: StateFlow<AgentChatControls?> = _acpControls.asStateFlow()
-    private val _plans = MutableStateFlow<List<SessionPlan>>(emptyList())
-    val plans: StateFlow<List<SessionPlan>> = _plans.asStateFlow()
     private val _nativeExt = MutableStateFlow<JsonElement>(JsonNull)
     val nativeExt: StateFlow<JsonElement> = _nativeExt.asStateFlow()
-    private val _lastSettledTurnId = MutableStateFlow<String?>(null)
-    val lastSettledTurnId: StateFlow<String?> = _lastSettledTurnId.asStateFlow()
 
     private var stream: SessionStream? = null
     private var collectorJob: Job? = null
@@ -958,6 +950,43 @@ class RustAgentChatBackend(
     override fun renameConversation(id: String, title: String) = renameNativeConversation(id, title)
     override fun setArchived(id: String, archived: Boolean) = archiveNativeConversation(id, archived)
 
+    /** ACP advertises this native command; dispatch plain text to its existing Rust prompt route. */
+    fun compactAdvertisedAcpContext(
+        conversationId: String,
+        nativeSessionId: String,
+        acpProviderId: String,
+        onAccepted: () -> Unit,
+        onFailure: (confirmedNotSent: Boolean) -> Unit,
+    ): Boolean {
+        if (provider != ProviderId.ACP || nativeSessionId.isBlank() || acpProviderId.isBlank()) return false
+        val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) } ?: return false
+        fun sameOwner(): Boolean = isCurrentFocus(owner) && currentConversation.value?.let { row ->
+            row.id == conversationId && row.sessionId == nativeSessionId && row.acpProvider == acpProviderId &&
+                !row.readOnly && !row.paseo
+        } == true
+        fun canDispatch(): Boolean = sameOwner() && controls(conversationId).offersAcpContextCompact(conversationId) &&
+            !runState.value.isActive && !contextState.value.isCompacting && pendingRequests.value.isEmpty()
+        if (!canDispatch()) return false
+        scope.launch {
+            client.sendTurn(
+                key = owner.key,
+                input = JsonPrimitive("/compact"),
+                clientTxnId = UUID.randomUUID().toString(),
+                extraHeaders = headersForSession(owner.key),
+                mayDispatch = ::canDispatch,
+            ).onSuccess { receipt ->
+                if (sameOwner()) {
+                    if ((receipt as? JsonObject)?.get("written") == JsonPrimitive(true)) onAccepted()
+                    else onFailure(false)
+                }
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                if (sameOwner()) onFailure((error as? SessionCommandFailure)?.notAccepted == true)
+            }
+        }
+        return true
+    }
+
     fun compactConversation(id: String, params: JsonElement = JsonObject(emptyMap()), onFailure: (String) -> Unit = {}): Boolean =
         compactNativeConversation(id, params, onFailure)
 
@@ -1414,12 +1443,8 @@ class RustAgentChatBackend(
             _configOptions.value = snapshotWithCatalog(snap).configOptions
         }
         refreshBoundControlCatalog(snap)
-        if (isFreshScope || previous.plans !== snap.plans) {
-            _plans.value = snap.plans
-        }
         if (nativeExtChanged) {
             _nativeExt.value = snap.nativeExt
-            _lastSettledTurnId.value = snap.paseoLastSettledTurnId()
         }
         if (canonicalMetaChanged || nativeExtChanged) {
             snap.acpSessionTitle()?.let { updatedTitle ->
@@ -1443,7 +1468,6 @@ class RustAgentChatBackend(
         catalogRefreshJob = null
         catalogRefreshSignature = null
         controlCatalogObservation = null
-        _providerControls.value = null
         lastSnapshot.value = null
         store.messages.value = emptyList()
         _isStreaming.value = false
@@ -1453,9 +1477,7 @@ class RustAgentChatBackend(
         _pendingApprovals.value = emptyList()
         _pendingRequests.value = emptyList()
         _configOptions.value = emptyList()
-        _plans.value = emptyList()
         _nativeExt.value = JsonNull
-        _lastSettledTurnId.value = null
         _acpControls.value = null
         if (provider == ProviderId.ACP || provider == ProviderId.PASEO) {
             _availableModels.value = emptyList()

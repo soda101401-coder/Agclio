@@ -184,26 +184,6 @@ class AgclioSessionClient(
         }
     }
 
-    suspend fun screenView(
-        key: SessionKey,
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<SessionScreenView> = withContext(Dispatchers.IO) {
-        runCatching {
-            val url = (baseUrl() + "/api/v2/sessions/screen").toHttpUrl().newBuilder()
-                .addQueryParameter("profile", key.profile)
-                .addQueryParameter("provider", key.provider.wire)
-                .addQueryParameter("conversationId", key.conversationId)
-                .build()
-            val req = Request.Builder().url(url).get()
-                .applyHeaders(key.profile, extraHeaders)
-                .build()
-            val obj = executeJson(req)
-            SessionRuntimeJson.decodeFromJsonElement<SessionScreenView>(
-                obj["screen"] ?: error("Missing screen payload")
-            )
-        }
-    }
-
     suspend fun createSession(
         profile: String,
         provider: ProviderId,
@@ -252,6 +232,7 @@ class AgclioSessionClient(
         clientTxnId: String? = null,
         deliveryMode: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
+        mayDispatch: () -> Boolean = { true },
     ): Result<JsonElement> = withContext(Dispatchers.IO) {
         runCatching {
             val body = buildJsonObject {
@@ -273,7 +254,7 @@ class AgclioSessionClient(
                 clientTxnId?.takeIf { it.isNotBlank() }?.let { put("clientTxnId", it) }
                 deliveryMode?.takeIf { it.isNotBlank() }?.let { put("deliveryMode", it) }
             }
-            postCommand(key.profile, body, extraHeaders)["result"] ?: JsonNull
+            postCommand(key.profile, body, extraHeaders, mayDispatch = mayDispatch)["result"] ?: JsonNull
         }
     }
 

@@ -3,9 +3,6 @@ package ai.antigem.ui.chat
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.AgentControlChoice
-import ai.antigem.data.agent.acp.AcpSessionState
-import ai.antigem.data.agent.acp.AcpTranscript
-import ai.antigem.data.agent.acp.AcpProvider
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
@@ -58,22 +55,22 @@ class ContextCompactTest {
     }
 
     @Test fun promotedAcpUsesOnlyItsOwnConnectedCommands() {
-        val provider = AcpProvider("agy", "AGY", listOf("agy"))
         val controls = AgentChatControls(chat.id, AgentConnection.READY, canSend = true,
             commands = listOf(AgentControlChoice("compact", "/compact")))
         for (agent in AgentKind.entries) {
-            val owner = chat.copy(agent = agent, acpProvider = provider.id)
-            val session = AcpSessionState(AcpTranscript(owner, provider, history), connected = true)
-            fun action(c: AgentChatControls = controls, s: AcpSessionState = session) =
-                contextCompact(owner, history, listOf(compact), false, c, s)!!
+            val owner = chat.copy(agent = agent, acpProvider = "agy")
+            fun action(c: AgentChatControls = controls, busy: Boolean = false, row: Conversation = owner) =
+                contextCompact(row, history, listOf(compact), busy, c)!!
             assertTrue(action().enabled)
             assertFalse(action().openCodeSnapshot)
             assertFalse(action(controls.copy(commands = emptyList())).enabled)
             assertFalse(action(controls.copy(conversationId = "other")).enabled)
             assertFalse(action(controls.copy(canSend = false)).enabled)
-            assertFalse(action(s = session.copy(connected = false)).enabled)
-            assertFalse(action(s = session.copy(busy = true, canSteer = true)).enabled)
-            assertFalse(action(s = session.copy(transcript = session.transcript.copy(continuationPending = true))).enabled)
+            assertFalse(action(controls.copy(connection = AgentConnection.DISCONNECTED)).enabled)
+            assertFalse(action(busy = true).enabled)
+            assertFalse(action(row = owner.copy(sessionId = "")).enabled)
+            assertFalse(action(controls.copy(commands = controls.commands + controls.commands)).enabled)
+            assertFalse(action(controls.copy(commands = listOf(AgentControlChoice("compact", "/compact", argumentHint = "<instructions>")))).enabled)
         }
     }
 }

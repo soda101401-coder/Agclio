@@ -3,7 +3,7 @@ package ai.antigem.ui.chat
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
-import ai.antigem.data.agent.acp.AcpSessionState
+import ai.antigem.data.session.offersAcpContextCompact
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.SlashCommandItem
@@ -52,20 +52,15 @@ internal fun AgentChatControls?.liveAcpCommands(id: String?) =
 // Both entry points use the actual owner. An ACP conversation may carry a native agent badge.
 internal fun contextCompact(
     conv: Conversation?, messages: List<ChatMessage>, commands: List<SlashCommandItem>,
-    busy: Boolean, controls: AgentChatControls? = null, acp: AcpSessionState? = null,
+    busy: Boolean, controls: AgentChatControls? = null,
     hubScope: SlashCommandsCache.Scope? = null,
 ): ContextCompact? {
     if (conv == null || conv.readOnly || conv.paseo || conv.id.isBlank() ||
         messages.none { it.conversationId == conv.id && it.role == MessageRole.USER }) return null
     val provider = conv.acpProvider
-    val session = acp?.takeIf {
-        provider != null && it.transcript.provider.id == provider && it.transcript.conversation.id == conv.id
-    }
-    val nativeId = if (provider == null) conv.sessionId else session?.transcript?.conversation?.sessionId.orEmpty()
+    val nativeId = conv.sessionId
     val available = when {
-        provider != null -> session != null && session.connected && !session.connecting &&
-            nativeId.isNotBlank() && !session.transcript.continuationPending &&
-            controls.liveAcpCommands(conv.id).singleOrNull { it.id == "compact" } != null
+        provider != null -> nativeId.isNotBlank() && controls.offersAcpContextCompact(conv.id)
         conv.isCloud && conv.agent != AgentKind.AGY -> false
         conv.agent == AgentKind.AGY && hubScope?.cascadeId != conv.id -> false
         conv.agent == AgentKind.CODEX -> true // thread/compact/start uses the conversation ID.
@@ -76,9 +71,7 @@ internal fun contextCompact(
                 (conv.agent != AgentKind.AGY || '<' !in it.argumentHint)
         } == true
     }
-    val blocked = busy || conv.awaitingApproval || (provider != null &&
-        (session == null || session.busy || session.generating || session.approvals.isNotEmpty() ||
-            session.elicitations.isNotEmpty() || controls?.canSend != true))
+    val blocked = busy || conv.awaitingApproval || (provider != null && controls?.approval != null)
     return ContextCompact(conv.id, conv.agent, provider, nativeId, available, blocked, hubScope)
 }
 
@@ -95,7 +88,7 @@ internal fun ChatViewModel.currentCompact(): ContextCompact? {
     return contextCompact(conv, messages.value, commands,
         busy = isCurrentChatActivelyRunning.value || isCurrentChatBackgroundActive.value ||
             activeContextState.value.isCompacting || attachments.value.isNotEmpty() || isUploadingAttachment.value,
-        controls = if (conv.acpProvider != null) acpBackend.controls(conv.id) else null,
+        controls = if (conv.acpProvider != null) rustAcpBackend.controls(conv.id) else null,
         hubScope = hubScope)
 }
 
@@ -113,10 +106,18 @@ internal fun ChatViewModel.requestContextCompact(target: ContextCompact?, onSubm
     }
     if (checkSendOrigin(origin) != null) return false
     // Dedicated action: do not consume a draft, expand a shortcut, or attach staged files/history.
+    if (target.provider != null) {
+        val backend = backendRegistry.rustBackend(ai.antigem.data.session.ProviderId.ACP) ?: return declined()
+        val accepted = backend.compactAdvertisedAcpContext(target.id, target.session, target.provider,
+            onAccepted = { onSubmitted?.invoke() },
+            onFailure = { confirmedNotSent ->
+                if (confirmedNotSent) declined()
+                else agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_pending_unknown))
+            })
+        return if (accepted) true else declined()
+    }
     val accepted = runCatching {
-        if (target.provider != null) {
-            declined()
-        } else if (target.hubScope != null) {
+        if (target.hubScope != null) {
             agyBackend.requestContextCompaction(target.hubScope) { declined() }
         } else {
             val backend = backendRegistry.backendOf(target.agent)

@@ -27,6 +27,7 @@ import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.ui.components.MessageSendActions
+import android.app.Application
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -217,7 +218,6 @@ internal fun ChatViewModel.messageSendActionsFor(
 @androidx.compose.runtime.Immutable
 internal data class ChatBackendConnectivityState(
     val connectedAcpIds: Set<String> = emptySet(),
-    val acpSessionIds: Set<String> = emptySet(),
     val unavailableNativeAgents: Set<AgentKind> = emptySet(),
     val paseoConnected: Boolean = false,
     val openCodeChildWaits: Map<String, AgentRunPhase> = emptyMap(),
@@ -225,8 +225,7 @@ internal data class ChatBackendConnectivityState(
 
 internal fun ChatViewModel.buildBackendConnectivityStateFlow(): StateFlow<ChatBackendConnectivityState> {
     val acpIdsFlow = rustAcpBackend.conversations.map { rustConversations ->
-        val ids = rustConversations.mapTo(HashSet()) { it.id }
-        ids to ids
+        rustConversations.mapTo(HashSet()) { it.id }
     }.distinctUntilChanged()
 
     return combine(
@@ -234,7 +233,7 @@ internal fun ChatViewModel.buildBackendConnectivityStateFlow(): StateFlow<ChatBa
         openCodeBackend.childInteractions,
         dshBackend.connected,
         paseoBackend.connected,
-    ) { (connectedAcpIds, acpSessionIds), openCodeChildren, dshConnected, paseoConnected ->
+    ) { connectedAcpIds, openCodeChildren, dshConnected, paseoConnected ->
         val unavailableNativeAgents = buildSet {
             if (!dshConnected) add(AgentKind.DSH)
         }
@@ -248,7 +247,6 @@ internal fun ChatViewModel.buildBackendConnectivityStateFlow(): StateFlow<ChatBa
         }
         ChatBackendConnectivityState(
             connectedAcpIds = connectedAcpIds,
-            acpSessionIds = acpSessionIds,
             unavailableNativeAgents = unavailableNativeAgents,
             paseoConnected = paseoConnected,
             openCodeChildWaits = openCodeChildWaits,

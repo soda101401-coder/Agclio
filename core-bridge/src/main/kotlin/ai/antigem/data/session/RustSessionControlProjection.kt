@@ -60,6 +60,12 @@ internal fun SessionSnapshot.canQueueNow(
     }
 }
 
+/** ACP has no standard compact RPC; only a live native argument-free command may be sent. */
+fun AgentChatControls?.offersAcpContextCompact(conversationId: String): Boolean =
+    this?.takeIf { it.conversationId == conversationId && it.connection == AgentConnection.READY && it.canSend }
+        ?.commands?.singleOrNull { it.id.equals("compact", ignoreCase = true) }
+        ?.argumentHint?.isBlank() == true
+
 internal fun SessionSnapshot.projectChatControls(
     connection: AgentConnection,
     models: List<AiModel>,
