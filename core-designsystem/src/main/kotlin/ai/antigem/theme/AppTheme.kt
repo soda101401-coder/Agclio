@@ -447,14 +447,4 @@ object BuiltInThemes {
     internal fun findById(id: String): AppTheme? = themesById[id]?.value
 
     fun default(dark: Boolean): AppTheme = if (dark) neutralDark.value else neutralLight.value
-
-    /**
-     * A built-in theme's place among the recommended ones of its side: 0 = the default (also the top pick);
-     * null when it is not one of them (or a custom theme).
-     */
-    fun recommendedRank(theme: AppTheme): Int? {
-        if (!theme.builtIn) return null
-        val i = all.filter { it.dark == theme.dark }.indexOfFirst { it.id == theme.id }
-        return i.takeIf { it in 0 until RECOMMENDED_COUNT }
-    }
 }

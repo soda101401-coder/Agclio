@@ -96,33 +96,6 @@ class DshProtocolTest {
     }
 
     @Test
-    fun encodeAndDecodeRpcEnvelope() {
-        val req = DshProtocol.encodeRpcRequest(
-            endpoint = "account/startSignIn",
-            args = buildJsonObject {
-                put("callbackOrigin", JsonPrimitive("http://127.0.0.1:3080"))
-                put("loginSource", JsonPrimitive("web"))
-            },
-            rpcId = "rpc-1"
-        )
-        assertTrue(req.contains("\"type\":\"client-request\""))
-        assertTrue(req.contains("\"method\":\"account/startSignIn\""))
-
-        val ok = DshProtocol.decodeRpcResponse(
-            """{"type":"server-response","rpcId":"rpc-1","result":{"ok":true,"value":{"status":"signed-out"}}}"""
-        )
-        assertTrue(ok is DshRpcOutcome.Ok)
-        val view = DshProtocol.decodeAccountView((ok as DshRpcOutcome.Ok).value)
-        assertEquals(DshAccountStatus.SIGNED_OUT, view.status)
-
-        val err = DshProtocol.decodeRpcResponse(
-            """{"type":"server-response","rpcId":"rpc-1","result":{"ok":false,"error":{"code":"gateway/bad-request","message":"bad"}}}"""
-        )
-        assertTrue(err is DshRpcOutcome.Error)
-        assertEquals("gateway/bad-request", (err as DshRpcOutcome.Error).error.code)
-    }
-
-    @Test
     fun decodeAccountViewWithActiveBrowserAttempt() {
         val raw = DshProtocol.json.parseToJsonElement(
             """{
@@ -142,16 +115,6 @@ class DshProtocolTest {
         assertEquals(DshSignInPhase.WAITING_BROWSER, view.attempt?.phase)
         assertTrue(view.attempt?.phase?.isActive == true)
         assertEquals("https://platform.deepseek.com/oauth/authorize?code_challenge=xyz", view.attempt?.authorizeUrl)
-    }
-
-    @Test
-    fun decodeMuxReadyAndWaterfallHostEvents() {
-        val readyFrame = DshProtocol.decodeMuxFrame(
-            """{"type":"item","streamId":"s-1","value":{"type":"ready","clientId":"c-42","host":{"home":"/root"}}}"""
-        ) as DshMuxFrame.Item
-        val ready = DshProtocol.decodeHostEvent(readyFrame.value) as DshHostEvent.Ready
-        assertEquals("c-42", ready.clientId)
-        assertEquals("/root", ready.hostHome)
     }
 
     @Test
@@ -199,22 +162,5 @@ class DshProtocolTest {
         assertEquals("DeepSeek-V4-Pro", models[1].displayName)
         assertNull(models[1].supportsImages)
         assertEquals(false, models[2].supportsImages)
-    }
-
-    @Test
-    fun decodePermissionPresetsHandlesOfficialCatalogOptions() {
-        val raw = DshProtocol.json.parseToJsonElement(
-            """{
-              "options": [
-                {"value": "workspace-write", "name": "workspace-write", "description": "Write inside workspace"},
-                {"value": "danger-full-access", "name": "danger-full-access", "description": "Full access"}
-              ],
-              "defaultPreset": "workspace-write"
-            }"""
-        )
-        val presets = DshExtensionsProtocol.decodePermissionPresets(raw)
-        assertEquals(2, presets.size)
-        assertEquals("workspace-write", presets[0].id)
-        assertEquals("danger-full-access", presets[1].id)
     }
 }

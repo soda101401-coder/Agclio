@@ -78,10 +78,6 @@ internal class DsDeepChromaBrushCache {
         )
 }
 
-internal fun DrawScope.drawDsDeepChromaBackdrop() {
-    DsDeepChromaBrushCache().draw(this)
-}
-
 /**
  * Renders the Deep Chroma radial backdrop directly in a cached draw node (zero per-frame
  * Brush allocation), suitable for full-screen canvases and appearance thumbnails.

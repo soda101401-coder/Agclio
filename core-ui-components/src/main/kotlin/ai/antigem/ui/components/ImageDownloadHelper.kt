@@ -145,58 +145,6 @@ object ImageDownloadHelper {
         }
     }
 
-    /**
-     * Saves an audio clip (local path, file://, content://, data:, or http(s) URL) to the system Downloads folder,
-     * hitting Media3 SimpleCache first and falling back to HubMediaResolver streaming.
-     */
-    fun downloadAudio(
-        context: Context,
-        audioSource: String,
-        title: String = "",
-        coroutineScope: CoroutineScope,
-        snackbarHostState: SnackbarHostState? = null
-    ) {
-        if (audioSource.isBlank()) {
-            AppToastHelper.showToast(
-                context.getString(ai.antigem.core.resources.R.string.artifact_download_no_file),
-                ChatToastType.ERROR
-            )
-            return
-        }
-
-        val transfer = ArtifactDownloadHelper.submit(context, "audio", audioSource, title) { app, sourceKey ->
-            saveAudioWithKey(app, audioSource, title, sourceKey)
-        } ?: return
-        coroutineScope.launch {
-            val saved = transfer.await()
-
-            if (saved != null) {
-                val savedMessage = context.getString(
-                    ai.antigem.core.resources.R.string.artifact_download_saved,
-                    saved.displayName
-                )
-                if (snackbarHostState != null) {
-                    val result = snackbarHostState.showSnackbar(
-                        message = savedMessage,
-                        actionLabel = context.getString(ai.antigem.core.resources.R.string.artifact_download_open),
-                        duration = SnackbarDuration.Short
-                    )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        openAudio(context, saved.uri, saved.mimeType)
-                    }
-                } else {
-                    AppToastHelper.showToast(savedMessage, ChatToastType.SUCCESS)
-                }
-            } else {
-                val failLabel = title.ifBlank { context.getString(ai.antigem.core.resources.R.string.chat_audio_player_voice_note) }
-                AppToastHelper.showToast(
-                    context.getString(ai.antigem.core.resources.R.string.artifact_download_failed, failLabel),
-                    ChatToastType.ERROR
-                )
-            }
-        }
-    }
-
     private suspend fun stageMedia(context: Context, source: String, file: File, ownerKey: String): Boolean {
         fun current() = ownerKey == AgclioMedia3.cacheKeyFor(source)
         if (!current() || AgclioMedia3.isHlsSource(source)) return false
@@ -245,22 +193,6 @@ object ImageDownloadHelper {
                 context.getString(ai.antigem.core.resources.R.string.image_download_open_image))
         } catch (e: Exception) {
             AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_no_app), ChatToastType.ERROR)
-        }
-    }
-
-    private fun openAudio(context: Context, uri: Uri, mimeType: String) {
-        try {
-            openPublicDownload(
-                context,
-                uri,
-                mimeType.ifBlank { "audio/*" },
-                context.getString(ai.antigem.core.resources.R.string.artifact_download_open_file)
-            )
-        } catch (e: Exception) {
-            AppToastHelper.showToast(
-                context.getString(ai.antigem.core.resources.R.string.artifact_download_no_app),
-                ChatToastType.ERROR
-            )
         }
     }
 

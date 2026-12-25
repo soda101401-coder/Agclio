@@ -158,28 +158,6 @@ internal fun RustAgentChatBackend.compactNativeConversation(
     return true
 }
 
-internal fun RustAgentChatBackend.revertNativeConversation(id: String, params: JsonElement = JsonObject(emptyMap())) {
-    ProviderCapabilityGuard.unsupportedReason(
-        provider,
-        currentCapabilities(),
-        ProviderCapabilityGuard.LifecycleOperation.REVERT,
-    )?.let { reason ->
-        store.conversationError.value = reason
-        return
-    }
-    val route = currentRoute()
-    val owner = focus
-    val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
-    scope.launch {
-        if (!isCurrentRoute(route)) return@launch
-        client.revertSession(key, params = params, extraHeaders = headersForSession(key))
-            .onFailure { err ->
-                if (err is CancellationException) throw err
-                if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
-            }
-    }
-}
-
 internal fun RustAgentChatBackend.dispatchNativeConversationAction(id: String, action: String, params: JsonElement = JsonObject(emptyMap())) {
     ProviderCapabilityGuard.unsupportedNativeActionReason(
         provider,

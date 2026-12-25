@@ -30,8 +30,3 @@ internal fun resolveAppTitleLanguage(context: Context? = null): AppTitleLanguage
         ?: Locale.getDefault().language
     return if (effectiveLang.equals("zh", ignoreCase = true)) AppTitleLanguage.ZH_HANS else AppTitleLanguage.EN
 }
-
-internal fun containsCjk(text: String): Boolean = text.any { ch ->
-    val code = ch.code
-    code in 0x4E00..0x9FFF || code in 0x3400..0x4DBF
-}

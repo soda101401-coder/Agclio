@@ -173,13 +173,6 @@ fun RustAgyCloudSettingsCard(modifier: Modifier = Modifier) {
     }
 }
 
-@Composable
-private fun repoSummary(p: AgyCloud.CloudProject): String = when (p.repos.size) {
-    0 -> stringResource(R.string.agy_cloud_ui_no_repos)
-    1 -> p.repos[0].display_name.ifBlank { p.repos[0].resource_id }
-    else -> "${p.repos[0].display_name.ifBlank { p.repos[0].resource_id }} +${p.repos.size - 1}"
-}
-
 // ------------------------------------------------------------------------------------------------ project chooser section
 
 /**

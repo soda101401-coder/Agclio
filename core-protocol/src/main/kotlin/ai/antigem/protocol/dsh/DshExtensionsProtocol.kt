@@ -209,22 +209,6 @@ object DshExtensionsProtocol {
         )
     }
 
-    fun decodeSkills(element: JsonElement): List<DshSkillInfo> {
-        val root = element as? JsonObject
-        val arr = (root?.get("skills") as? JsonArray) ?: (element as? JsonArray) ?: return emptyList()
-        return arr.mapNotNull { item ->
-            val obj = item as? JsonObject ?: return@mapNotNull null
-            val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            DshSkillInfo(
-                name = name,
-                description = obj.str("description").orEmpty(),
-                whenToUse = obj.str("whenToUse"),
-                path = obj.str("path"),
-                modelInvocable = obj.bool("modelInvocable") != false
-            )
-        }
-    }
-
     fun decodeCommands(element: JsonElement): List<DshSlashCommand> {
         val arr = when (element) {
             is JsonArray -> element
@@ -245,73 +229,6 @@ object DshExtensionsProtocol {
         }
     }
 
-    fun decodeDefaultPermissionPreset(element: JsonElement): String? {
-        val obj = element as? JsonObject ?: return null
-        return (obj.str("defaultPreset") ?: obj.str("default") ?: obj.str("currentValue"))
-            ?.trim()?.takeIf { it.isNotBlank() }
-    }
-
-    fun decodePermissionPresets(element: JsonElement): List<DshPermissionPreset> {
-        val arr = when (element) {
-            is JsonArray -> element
-            is JsonObject -> (element["presets"] as? JsonArray)
-                ?: (element["items"] as? JsonArray)
-                ?: (element["catalog"] as? JsonArray)
-                ?: (element["options"] as? JsonArray)
-                ?: (element["values"] as? JsonArray)
-                ?: (element["entries"] as? JsonArray)
-            else -> null
-        }
-        if (arr != null) {
-            return arr.mapNotNull { item ->
-                when (item) {
-                    is JsonPrimitive -> item.contentOrNull?.trim()?.takeIf { it.isNotBlank() }?.let { id ->
-                        DshPermissionPreset(id = id, label = id)
-                    }
-                    is JsonObject -> {
-                        val id = (item.str("id") ?: item.str("value") ?: item.str("key") ?: item.str("name"))
-                            ?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                        DshPermissionPreset(
-                            id = id,
-                            label = localizedText(item["label"]) ?: localizedText(item["title"]) ?: localizedText(item["name"]) ?: id,
-                            description = localizedText(item["description"]).orEmpty()
-                        )
-                    }
-                    else -> null
-                }
-            }
-        }
-        val mapObj = (element as? JsonObject)?.let { root ->
-            (root["presets"] as? JsonObject) ?: (root["catalog"] as? JsonObject) ?: root
-        } ?: return emptyList()
-        return mapObj.entries.mapNotNull { (key, value) ->
-            val obj = value as? JsonObject ?: return@mapNotNull null
-            val id = (obj.str("id") ?: obj.str("value") ?: key).trim().takeIf { it.isNotBlank() }
-                ?: return@mapNotNull null
-            DshPermissionPreset(
-                id = id,
-                label = localizedText(obj["label"]) ?: localizedText(obj["title"]) ?: localizedText(obj["name"]) ?: id,
-                description = localizedText(obj["description"]).orEmpty()
-            )
-        }
-    }
-
-    fun decodeAgentPresets(element: JsonElement): List<DshAgentPreset> {
-        val root = element as? JsonObject
-        val defaultId = root?.str("defaultId") ?: root?.str("selectedId")
-        val arr = (root?.get("presets") as? JsonArray) ?: (root?.get("items") as? JsonArray) ?: (element as? JsonArray) ?: return emptyList()
-        return arr.mapNotNull { item ->
-            val obj = item as? JsonObject ?: return@mapNotNull null
-            val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            DshAgentPreset(
-                id = id,
-                name = localizedText(obj["name"]) ?: id,
-                description = localizedText(obj["description"]).orEmpty(),
-                isDefault = obj.bool("isDefault") == true || id == defaultId
-            )
-        }
-    }
-
     fun decodeProviderList(element: JsonElement): List<DshProviderInfo> =
         decodeProviderListInternal(element)
 
@@ -326,9 +243,6 @@ object DshExtensionsProtocol {
 
     fun decodeGoalState(element: JsonElement?): DshGoalState? =
         decodeGoalStateInternal(element)
-
-    fun decodeJobOutputFrame(element: JsonElement?): DshJobOutputFrame? =
-        decodeJobOutputFrameInternal(element)
 
     fun decodeConnectorAccounts(element: JsonElement?): List<DshConnectorAccount> =
         decodeConnectorAccountsInternal(element)
@@ -350,9 +264,6 @@ object DshExtensionsProtocol {
 
     fun decodeAccountNotifications(element: JsonElement?): List<DshAccountNotification> =
         decodeAccountNotificationsInternal(element)
-
-    fun decodeSessionReadFrame(element: JsonElement?): DshSessionReadFrame? =
-        decodeSessionReadFrameInternal(element)
 }
 
 internal fun localizedText(el: JsonElement?): String? = when (el) {

@@ -26,43 +26,7 @@ class AgyNativeFeedbackLease private constructor(
         mapOf("AGCLIO_FEEDBACK_RECEIVER" to receiver, "AGCLIO_FEEDBACK_DIR" to directory.absolutePath)
         else emptyMap()
 
-    data class HookEvent(val sequence: Long, val observedAtMs: Long, val event: String, val fields: JSONObject) {
-        val nativeSessionId: String get() = fields.optString("conversationId")
-        val fullyIdle: Boolean? get() = fields.opt("fullyIdle") as? Boolean
-        val terminationReason: String? get() = fields.opt("terminationReason") as? String
-        val error: String? get() = when (val value = fields.opt("error")) {
-            is JSONObject, is org.json.JSONArray -> "原生错误 · " + value.toString()
-            // Older in-memory snapshots may still contain unsanitized text.
-            is String -> if (value.isNotBlank()) "原生错误（旧快照）" else null
-            else -> null
-        }
-        val stepIdx: Long? get() = (fields.opt("stepIdx") as? Number)?.toLong()
-        val toolId: String? get() = fields.optJSONObject("toolCall")?.optString("id")?.takeIf { it.isNotBlank() }
-        val toolName: String? get() = fields.optJSONObject("toolCall")?.optString("name")?.takeIf { it.isNotBlank() }
-        val taskAction: String? get() = fields.optJSONObject("taskOperation")?.optString("action")
-            ?.takeIf { it in setOf("list", "status", "kill", "send_input") }
-        val taskId: String? get() = fields.optJSONObject("taskOperation")?.optString("taskId")
-            ?.takeIf { it.startsWith("$nativeSessionId/task-") &&
-                it.substringAfterLast("/task-").let { n -> n.isNotEmpty() && n.length <= 19 && n.all { c -> c in '0'..'9' } } }
-        val mcpServer: String? get() = fields.optJSONObject("mcpIdentity")?.optString("server")?.takeIf { it.isNotBlank() }
-        val mcpTool: String? get() = fields.optJSONObject("mcpIdentity")?.optString("tool")?.takeIf { it.isNotBlank() }
-    }
-
     suspend fun readStatus(): JSONObject? = readEnvelope("statusline.json")
-    suspend fun readHooks(): List<HookEvent> {
-        if (!hooksEnabled(app, runtimeId)) return emptyList()
-        val events = readEnvelope("hooks.json")?.optJSONArray("payload") ?: return emptyList()
-        return (0 until events.length()).mapNotNull { index ->
-            val entry = events.optJSONObject(index) ?: return@mapNotNull null
-            val payload = entry.optJSONObject("payload") ?: return@mapNotNull null
-            val fields = payload.optJSONObject("fields") ?: return@mapNotNull null
-            val event = payload.optString("event")
-            val seq = entry.optLong("sequence", -1)
-            val observed = entry.optLong("observed_at_ms", -1)
-            if (seq <= 0 || observed <= 0 || event !in EVENTS || fields.optString("conversationId").isBlank()) null
-            else HookEvent(seq, observed, event, fields)
-        }.distinctBy { it.sequence }.sortedBy { it.sequence }
-    }
 
     private suspend fun readEnvelope(name: String): JSONObject? = withContext(Dispatchers.IO) {
         if (closed.get()) return@withContext null

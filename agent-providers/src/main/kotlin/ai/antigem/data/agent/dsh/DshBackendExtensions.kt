@@ -426,13 +426,6 @@ internal suspend fun DshBackendService.refreshSlashCommandsAndSkillsImpl(session
     settingsOwner(false)?.refreshCommands()
 }
 
-internal fun DshBackendService.slashCommandUnavailableReasonImpl(commandLine: String): String? {
-    val command = commandLine.trim().substringBefore(' ').substringBefore('\n')
-    if (!command.equals("/compact", ignoreCase = true)) return null
-    if (!_currentConversation.value?.sessionId.isNullOrBlank() && _messages.value.isNotEmpty()) return null
-    return context.getString(R.string.slash_compact_empty_history)
-}
-
 internal suspend fun DshBackendService.executeSlashCommandImpl(commandLine: String, expectedId: String?): Result<JsonElement> =
     Result.failure(IllegalStateException("DSH 尚未连接"))
 

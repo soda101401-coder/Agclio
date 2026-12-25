@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,13 +35,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.antigem.domain.model.ChatMessage
-import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.TokenUsage
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsMetricBar
@@ -212,8 +208,7 @@ internal fun TurnUsageTotals(usage: TokenUsage?, nativeCounters: Map<String, out
 }
 
 /**
- * Reusable single-turn statistics body shared by both standalone [TokenUsageDetailsSheet]
- * and the unified [ChatTelemetryContent] turn tab.
+ * Reusable single-turn statistics body used by the unified [ChatTelemetryContent] turn tab.
  */
 @Composable
 internal fun TurnUsageDetailsBody(
@@ -352,64 +347,6 @@ internal fun TurnUsageDetailsBody(
                 kind = DsButtonKind.SECONDARY,
                 leadingIcon = DsRoundedIcons.Code,
                 modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
-}
-
-/**
- * Clean grouped key-value sheet for one reply's turn execution statistics.
- * Standalone wrapper used when no session telemetry context is provided.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun TokenUsageDetailsSheet(
-    usage: TokenUsage?,
-    onViewPayload: (() -> Unit)?,
-    onDismiss: () -> Unit,
-    stepCount: Int = 0,
-    nativeCounters: Map<String, out Number>? = null,
-    responseDurationMs: Long? = usage?.durationMs?.takeIf { it > 0L }
-) {
-    val effectiveSource = usage?.let {
-        if (it.isEstimated && it.source == MetricSource.EXACT) MetricSource.ESTIMATED else it.source
-    } ?: MetricSource.EXACT
-
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true, imePadding = false) {
-        DsSheetScrollColumn(
-            contentPadding = PaddingValues(
-                start = AgclioDesign.spacing.lg,
-                end = AgclioDesign.spacing.lg,
-                bottom = AgclioDesign.spacing.lg,
-            ),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                Text(
-                    text = stringResource(R.string.reply_usage_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (nativeCounters == null && effectiveSource != MetricSource.EXACT) {
-                    MetricSourceBadge(effectiveSource)
-                }
-            }
-
-            TurnUsageTotals(usage, nativeCounters)
-            TurnUsageDetailsBody(
-                usage = usage,
-                onViewPayload = onViewPayload,
-                onDismiss = onDismiss,
-                stepCount = stepCount,
-                nativeCounters = nativeCounters,
-                responseDurationMs = responseDurationMs
             )
         }
     }

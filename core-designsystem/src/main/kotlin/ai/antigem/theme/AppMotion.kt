@@ -94,8 +94,6 @@ object AppMotion {
     object Press {
         /** 单层控制组件在非壳/字分离场景下的克制按压回落（不再出现老式缩瘪）。 */
         const val CONTROL_SCALE = 0.985f
-        /** 大面积卡片等容器按压缩放（与 DsTactilePreset.CARD 对齐）。 */
-        const val SURFACE_SCALE = 0.992f
         /** 实体按钮/胶囊按压保持不透明不发暗；透明轻暗仅归属二档纯字/纯图标按钮。 */
         const val CONTROL_ALPHA = 1.0f
         /** 二档（纯文字 / 纯图标按钮）按下时的瞬时轻暗不透明度（iOS 原生 plain button 手感）。 */
@@ -146,22 +144,15 @@ object AppMotion {
         const val SKELETON_CYCLE = 1400
         const val TOKEN_STATS_VALUE = 360
         const val TOKEN_STATS_BAR = 320
-        const val ACTIVITY_RING_CYCLE = 1750
         const val ACTIVITY_DELAY = 150
         const val CAPSULE_SWIPE_HINT_DELAY = 650L
         const val CAPSULE_SWIPE_HINT_LEAD = 260
 
         // Existing loop rhythms: retain the visual identity of each dedicated effect.
         const val STATUS_PULSE_HALF_CYCLE = 850
-        const val SUBAGENT_WAVE_CYCLE = 900
         const val AGENT_LABEL_SHIMMER_CYCLE = 2100
-        const val AGENT_SPARK_CYCLE = 3200
         const val COMPOSER_GLOW_ROTATION_CYCLE = 3200
         const val COMPOSER_GLOW_BREATH_HALF_CYCLE = 2200
-        const val RUN_ARC_ROTATION_CYCLE = 1000L
-        const val RUN_ARC_BREATH_CYCLE = 1600L
-        const val RUN_COMPLETION_MORPH = 520.0
-        const val RUN_COMPLETION_POP_LEAD = 110.0
         const val RUN_COMPLETION_POP = 230.0
         const val WEB_PREVIEW_ACTION_RIPPLE = 750
         const val CRASH_BOB_HALF_CYCLE = 1400
@@ -205,12 +196,6 @@ object AppMotion {
             return maxAlpha * Easings.SheetScrim.transform(p)
         }
 
-        /** C1-continuous upward rubber-band resistance past the expanded top anchor. */
-        fun upwardOverdrag(rawUpwardPx: Float, maxOverdragPx: Float): Float {
-            if (rawUpwardPx <= 0f || maxOverdragPx <= 0f) return 0f
-            return (rawUpwardPx * maxOverdragPx) / (rawUpwardPx + maxOverdragPx)
-        }
-
         fun <T> enterSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
             if (reducedMotion) snap()
             else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = SPRING_STIFFNESS)
@@ -223,10 +208,6 @@ object AppMotion {
         const val SPRING_STIFFNESS = 1000f / 3f
         const val PRESENTATION_VISIBILITY_THRESHOLD = 0.001f
         const val DETENT_VISIBILITY_THRESHOLD_PX = 0.5f
-
-        fun <T> settleSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
-            if (reducedMotion) snap()
-            else spring(dampingRatio = 0.94f, stiffness = 620f)
 
         /** Critically damped UIKit sheet presentation spring (~500 ms, zero bounce). */
         fun presentationSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
@@ -247,15 +228,6 @@ object AppMotion {
                 dampingRatio = dampingRatio.coerceIn(0.8f, 1f),
                 stiffness = SPRING_STIFFNESS,
                 visibilityThreshold = DETENT_VISIBILITY_THRESHOLD_PX,
-            )
-
-        /** Stacked-sheet cover scale & peek transition spring. */
-        fun stackedCoverSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
-            if (reducedMotion) snap()
-            else spring(
-                dampingRatio = 1f,
-                stiffness = SPRING_STIFFNESS,
-                visibilityThreshold = PRESENTATION_VISIBILITY_THRESHOLD,
             )
     }
 
@@ -297,27 +269,9 @@ object AppMotion {
             if (reducedMotion) snap()
             else spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
 
-        /** Predictive Back settles crisply without overshoot. */
-        fun <T> predictiveBackSettle(): SpringSpec<T> =
-            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 680f)
-
         /** Silky visual-space cancel spring for Predictive Back without curve-slope slam. */
         fun <T> predictiveBackCancel(): SpringSpec<T> =
             spring(dampingRatio = 0.92f, stiffness = 620f)
-
-        /** Chat edge-pull capsule: fast tracking until armed, then a spring into the badge. */
-        fun <T> chatPullWidth(reducedMotion: Boolean): FiniteAnimationSpec<T> =
-            if (reducedMotion) snap() else spring(dampingRatio = 0.64f, stiffness = 480f)
-
-        fun <T> chatPullHeight(armed: Boolean, reducedMotion: Boolean): FiniteAnimationSpec<T> =
-            when {
-                reducedMotion -> snap()
-                armed -> spring(dampingRatio = 0.62f, stiffness = 460f)
-                else -> spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1800f)
-            }
-
-        fun <T> chatPullBadge(reducedMotion: Boolean): FiniteAnimationSpec<T> =
-            if (reducedMotion) snap() else spring(dampingRatio = 0.56f, stiffness = 520f)
 
         /** Preserve the existing critically damped edge-return physics. */
         fun <T> overscrollReturn(): SpringSpec<T> =
@@ -348,13 +302,6 @@ object AppMotion {
         fun <T> pressFeedback(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
             if (reducedMotion) snap()
             else spring(dampingRatio = 0.62f, stiffness = 680f)
-
-        /** Dual-spring iOS liquid jelly pair for sliding pill indicators (leading fast, trailing chase). */
-        fun tactileHighlightEnter(): SpringSpec<Float> =
-            spring(dampingRatio = 0.72f, stiffness = 460f, visibilityThreshold = 0.001f)
-
-        fun tactileHighlightExit(): SpringSpec<Float> =
-            spring(dampingRatio = 0.62f, stiffness = 320f, visibilityThreshold = 0.001f)
 
         fun liquidGlassPress(): SpringSpec<Float> =
             spring(dampingRatio = 0.45f, stiffness = 320f, visibilityThreshold = 0.001f)
@@ -391,10 +338,6 @@ object AppMotion {
 
         /** FlClash ElasticPress release & snap-back spring (delegated to [Ios27Motion]). */
         fun elasticPressRelease(): SpringSpec<Float> = Ios27Motion.elasticPressRelease()
-
-        /** Velocity-inheriting notification banner drop spring (FlClash _dropSpring). */
-        fun bannerDrop(reducedMotion: Boolean = false, visibilityThreshold: Float = 0.001f): FiniteAnimationSpec<Float> =
-            Ios27Motion.bannerDropSpring(reducedMotion = reducedMotion, visibilityThreshold = visibilityThreshold)
 
         /** Velocity-inheriting notification banner drag rebound spring. */
         fun bannerRebound(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
@@ -494,10 +437,6 @@ object AppMotion {
         /** 滚动折叠浮层 / 输入栏收起与恢复弹簧（空间通道，跟手且收尾柔和）。 */
         fun <T> scrollCollapse(reduced: Boolean = false): FiniteAnimationSpec<T> =
             spatialStatus(reducedMotion = reduced)
-
-        /** 液态玻璃开关/滑块抬升归位弹簧。 */
-        fun switchThumb(reduced: Boolean = false): FiniteAnimationSpec<Float> =
-            if (reduced) snap() else spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)
 
         /** 液态玻璃开关拨动回弹弹簧。 */
         fun switchLift(reduced: Boolean = false): FiniteAnimationSpec<Float> =

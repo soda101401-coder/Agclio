@@ -3,7 +3,6 @@ package ai.antigem.data.agent.dsh
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ContextWindowState
-import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.protocol.dsh.DshTrajectorySnapshot
 import java.io.IOException
@@ -20,14 +19,6 @@ internal fun DshBackendService.currentCacheOrigin(): String {
     }.getOrDefault("default")
     return "local:$runtimeId"
 }
-
-internal fun DshBackendService.localSessionKey(session: DshLocalRuntime.RunningSession): String =
-    "${session.runtimeId}:${session.port}:${session.launchToken}"
-
-internal fun DshBackendService.canAutoStartLocal(allowOnDemandWake: Boolean = false): Boolean =
-    !userDisconnected.get() &&
-        if (allowOnDemandWake) DshLocalRuntime.mayConnectOnDemand(context)
-        else DshLocalRuntime.mayConnectPassively(context)
 
 internal suspend fun DshBackendService.connectLocalImpl(
     autoInstallIfMissing: Boolean,
@@ -147,35 +138,4 @@ internal suspend fun DshBackendService.disconnectImpl(stopLocalEngine: Boolean =
     }
 }
 
-internal fun DshBackendService.applySessionBadges(list: List<Conversation>): List<Conversation> {
-    val pendingBySession = _pendingInteractions.value.sessions
-    val currentId = _currentConversation.value?.id
-    return list.map { conv ->
-        val readState = sessionReadStates[conv.id]
-        val unread = readState?.isUnread == true && conv.id != currentId
-        val awaiting = pendingBySession[conv.id]?.approvals?.isNotEmpty() == true
-        if (conv.hasUnread == unread && conv.awaitingApproval == awaiting) conv
-        else conv.copy(hasUnread = unread, awaitingApproval = awaiting)
-    }
-}
 
-internal fun DshBackendService.refreshConversationBadges() {
-    val current = _conversations.value
-    if (current.isEmpty()) return
-    val updated = applySessionBadges(current)
-    if (updated != current) {
-        _conversations.value = updated
-    }
-}
-
-internal fun DshBackendService.isRecoverableLocalTransportFailure(e: Exception): Boolean {
-    val msg = e.message.orEmpty()
-    if (dshSessionSaveFailed(msg)) return false
-    if (e is IOException) return true
-    return msg.contains("Failed to connect", ignoreCase = true) ||
-        msg.contains("Connection refused", ignoreCase = true) ||
-        msg.contains("connection reset", ignoreCase = true) ||
-        msg.contains("Broken pipe", ignoreCase = true) ||
-        msg.contains("closed", ignoreCase = true) ||
-        msg.contains("not connected", ignoreCase = true)
-}

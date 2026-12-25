@@ -237,15 +237,6 @@ class VoiceReadAloudController(
         ttsReady = null
     }
 
-    internal suspend fun speakSentence(
-        sentence: String,
-        settings: VoiceSettings,
-        onAmplitude: (Float) -> Unit = {}
-    ) {
-        if (sentence.isBlank()) return
-        speakSentencesWithConfig(listOf(sentence), resolveEffectiveTtsConfig(settings), onAmplitude)
-    }
-
     internal fun openCascadedTtsSession(): CascadedTtsSession = CascadedTtsSession()
 
     internal fun stopSystemTts() {

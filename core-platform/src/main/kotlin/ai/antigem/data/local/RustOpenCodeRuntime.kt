@@ -245,43 +245,6 @@ object RustOpenCodeRuntime {
         instances[connection.runtimeId]?.binding?.takeIf { it.connection == connection }?.policyProtected?.set(true)
     }
 
-    /** A positive veto is permanent only for this generation; failed queries are not cached. */
-    suspend fun isPolicyProtected(connection: Connection): Boolean = withContext(Dispatchers.IO) {
-        val binding = instances[connection.runtimeId]?.binding
-            ?.takeIf { it.connection == connection && it.live } ?: return@withContext true
-        if (binding.policyProtected.get()) return@withContext true
-        try {
-            val reply = connection.host.call("/api/local/opencode/policy-protection", ownerRequest(connection),
-                timeoutSeconds = 6)
-            if (!reply.has("protected")) return@withContext true
-            val protected = reply.getBoolean("protected")
-            if (protected) binding.policyProtected.set(true)
-            protected
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            true
-        }
-    }
-
-    /** Only the native owner can prove the instance has not accepted potentially active work. */
-    suspend fun stopPolicyIdle(connection: Connection, stillEligible: () -> Boolean): Boolean =
-        withContext(Dispatchers.IO) {
-            val instance = instances[connection.runtimeId] ?: return@withContext false
-            instance.lock.withLock {
-                val current = instance.binding ?: return@withLock false
-                if (current.connection != connection || !current.live || instance.starting ||
-                    !LocalServerManager.ownsRustHostProcess(current.host) || !stillEligible()) return@withLock false
-                if (current.policyProtected.get()) return@withLock false
-                val reply = current.host.call("/api/local/opencode/stop-idle", ownerRequest(connection),
-                    timeoutSeconds = 65)
-                if (reply.optBoolean("protected")) current.policyProtected.set(true)
-                val stopped = reply.optBoolean("stopped")
-                if (stopped && instance.binding === current) instances.setBinding(instance, null)
-                stopped
-            }
-        }
-
     /** Native PTY socket tickets are single-use and scoped to the current process/location.
      * HTTP remains on the authenticated Rust relay; WebSocket uses its exact private loopback
      * endpoint because the HTTP relay deliberately strips Upgrade headers. No password export. */

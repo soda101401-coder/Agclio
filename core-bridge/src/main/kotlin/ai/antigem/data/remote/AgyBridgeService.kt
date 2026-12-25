@@ -32,15 +32,6 @@ data class AgyConversationSummary(
     val lastActivity: String? = null
 )
 
-enum class BridgeConnectionState {
-    CONNECTED_READY,
-    STREAMING,
-    SPAWNING_INSTANCE,
-    CONNECTING,
-    RECONNECTING,
-    OFFLINE_ERROR
-}
-
 data class AgyHubStatus(
     val status: String = "idle", // "idle", "starting", "online", "error", "stopped"
     val port: String = ai.antigem.data.preferences.AppBuildConfig.hubPort.toString(),
@@ -255,10 +246,6 @@ class AgyBridgeService(
         }
         return AgyHubStatus(phase, state.port?.toString() ?: ai.antigem.data.preferences.AppBuildConfig.hubPort.toString(),
             rpc?.csrf, if (phase == "error") state.error ?: "Rust Hub unavailable" else null)
-    }
-
-    fun updateHubStatus(newStatus: AgyHubStatus) {
-        applyHubStatus(rustHubStatus() ?: newStatus)
     }
 
     internal fun applyHubStatus(newStatus: AgyHubStatus) {

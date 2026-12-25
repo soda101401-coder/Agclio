@@ -79,16 +79,6 @@ data class AuthStatusUpdateRequest(
 )
 
 @Serializable
-data class AuthLoginRequest(
-    val provider: ProviderId,
-    val profile: String? = null,
-    val authMode: String? = null,
-    val loginUrl: String? = null,
-    val accountLabel: String? = null,
-    val nativeExt: JsonElement? = null,
-)
-
-@Serializable
 data class AuthLogoutRequest(
     val provider: ProviderId,
     val profile: String? = null,
@@ -192,27 +182,6 @@ data class GlobalContextEntryDto(
     val enabled: Boolean = true,
     val frequency: ContextFrequency = ContextFrequency.FIRST_TURN,
     @SerialName("updated_at_ms") val updatedAtMs: Long = 0L,
-)
-
-@Serializable
-data class ExpandPromptRequest(
-    val profile: String? = null,
-    val provider: String? = null,
-    @SerialName("conversation_id") val conversationId: String? = null,
-    @SerialName("raw_text") val rawText: String,
-    @SerialName("is_first_turn") val isFirstTurn: Boolean = false,
-    @SerialName("memory_snippets") val memorySnippets: List<String> = emptyList(),
-)
-
-/**
- * Response of `POST /api/v2/prompts/expand`.
- * Note: Rust returns this object directly on HTTP 200 without a `success` wrapper field.
- */
-@Serializable
-data class ExpandPromptResponse(
-    @SerialName("expanded_text") val expandedText: String,
-    @SerialName("matched_slash") val matchedSlash: String? = null,
-    @SerialName("injected_context_ids") val injectedContextIds: List<String> = emptyList(),
 )
 
 @Serializable

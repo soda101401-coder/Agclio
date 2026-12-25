@@ -326,9 +326,6 @@ class DshBackendService(
     suspend fun refreshCatalogAndSessions(coalesce: Boolean = false) {
         settingsOwner(false)?.refresh()
     }
-    suspend fun refreshPresets() {
-        settingsOwner(false)?.refresh()
-    }
     suspend fun setDefaultPermissionPreset(preset: String): Result<Unit> = setDefaultPermissionPresetImpl(preset)
     suspend fun setPermissionPreset(preset: String, conversationId: String?, binding: AgentControlBinding? = null): AgentControlWriteState =
         setPermissionPresetImpl(preset, conversationId, binding)
@@ -414,7 +411,6 @@ class DshBackendService(
     suspend fun probeMcpServer(name: String): Result<DshMcpProbeResult> = probeMcpServerImpl(name)
     suspend fun restartMcpServer(name: String): Result<Unit> = restartMcpServerImpl(name)
     suspend fun refreshSlashCommandsAndSkills(sessionId: String? = _currentConversation.value?.sessionId) = refreshSlashCommandsAndSkillsImpl(sessionId)
-    internal fun slashCommandUnavailableReason(commandLine: String): String? = slashCommandUnavailableReasonImpl(commandLine)
     suspend fun executeSlashCommand(commandLine: String, expectedId: String? = null): Result<JsonElement> = executeSlashCommandImpl(commandLine, expectedId)
     fun dismissAccountAlert() = dismissAccountAlertImpl()
     fun dismissAccountNotification(id: String) = dismissAccountNotificationImpl(id)
@@ -441,16 +437,6 @@ class DshBackendService(
     companion object {
         internal const val TAG = "DshBackendService"
         internal const val MCP_MANAGER_NAMESPACE = "mcp-manager"
-        internal val REFRESH_TRIGGER_EVENTS = setOf(
-            "api-session/added",
-            "api-session/removed",
-            "credentials/reference-updated"
-        )
-        internal val EXTENSION_REFRESH_EVENTS = setOf(
-            "plugin-manager/changed",
-            "commands/change",
-            "agent-preset/selected"
-        )
     }
 }
 
@@ -471,18 +457,4 @@ internal fun DshBackendService.resolvePreferredPermissionPreset(
     if (catalogDefault.isNotEmpty() && (presets.isEmpty() || presets.any { it.id == catalogDefault })) return catalogDefault
     return presets.firstOrNull { it.id == "workspace-write" }?.id
         ?: presets.firstOrNull()?.id.orEmpty()
-}
-
-internal fun DshBackendService.applyModelCatalog(catalog: DshModelCatalog) {
-    _modelCatalog.value = catalog
-    val models = catalog.providers.flatMap { provider ->
-        provider.models.map { spec ->
-            ai.antigem.domain.model.AiModel(
-                id = spec.compositeId,
-                displayName = spec.displayName.ifBlank { spec.modelId },
-                family = ai.antigem.domain.model.ModelFamily.OTHER,
-            )
-        }
-    }
-    _availableModels.value = models
 }

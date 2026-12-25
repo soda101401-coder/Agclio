@@ -31,11 +31,6 @@ class DshPreferences(context: Context) {
     /** Permanent default permission preset applied to new sessions and synced to DSH host settings (blank = host default). */
     val defaultPermissionPreset: StateFlow<String> = _defaultPermissionPreset.asStateFlow()
 
-    fun setSelectedModel(compositeId: String) {
-        prefs.edit().putString(KEY_MODEL, compositeId).apply()
-        _selectedModel.value = compositeId
-    }
-
     fun setReasoningEffort(effort: String) {
         prefs.edit().putString(KEY_REASONING_EFFORT, effort).apply()
         _reasoningEffort.value = effort
@@ -56,17 +51,6 @@ class DshPreferences(context: Context) {
             .apply()
         _remoteBaseUrl.value = cleanUrl
         _remoteHostHeader.value = cleanHost
-    }
-
-    fun saveCookie(cookie: DshCookie, verifiedBaseUrl: String? = null, verifiedProfile: String? = null) {
-        val prefix = cookiePrefix(cookie.authority)
-        prefs.edit()
-            .putString("${prefix}name", cookie.name)
-            .putString("${prefix}value", cookie.value)
-            .putLong("${prefix}expires", cookie.expiresAtMs ?: -1L)
-            .putString("${prefix}base", verifiedBaseUrl?.trim()?.trimEnd('/'))
-            .putString("${prefix}profile", verifiedProfile)
-            .apply()
     }
 
     fun loadCookie(authority: String): DshCookie? {

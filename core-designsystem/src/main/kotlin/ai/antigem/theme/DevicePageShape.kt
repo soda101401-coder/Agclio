@@ -33,13 +33,6 @@ fun ProvideDevicePageShape(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun rememberDevicePageShape(): Shape {
-    val view = LocalView.current
-    val shared = LocalDevicePageShape.current
-    return if (shared?.view === view) shared.shape else observeDevicePageShape()
-}
-
-@Composable
 private fun observeDevicePageShape(): Shape {
     val view = LocalView.current
     val configuration = LocalConfiguration.current

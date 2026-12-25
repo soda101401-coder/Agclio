@@ -44,8 +44,6 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = textPx }
     private val textWidth = cardWidthPx * (348f / 654f)
 
-    // The native template also inserts the elapsed time beside the title.
-    fun fitTitle(text: String): String = fit(text, textWidth - cardWidthPx * (90f / 654f), bold = true)
     fun fitText(text: String): String = fit(text, textWidth, bold = false)
 
     private fun fit(text: String, width: Float, bold: Boolean): String {

@@ -100,12 +100,6 @@ fun dsOnHighContrastFill(): Color = MaterialTheme.colorScheme.onPrimary
 @Composable
 fun dsSoftSelectedFill(): Color = if (LocalDarkWorkspaceUi.current) MaterialTheme.colorScheme.surfaceContainerHighest else AppColors.current.selectedSurface
 
-private fun Color.hasChroma(): Boolean {
-    val maxC = maxOf(red, green, blue)
-    val minC = minOf(red, green, blue)
-    return (maxC - minC) > 0.06f
-}
-
 /** M02: shared selected-surface transition; caller owns its unselected surface. */
 @Composable
 fun dsAnimatedSelectionFill(

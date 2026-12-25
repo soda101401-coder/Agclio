@@ -858,24 +858,6 @@ class AgclioV2ServicesClient(
         Unit
     }
 
-    suspend fun webPreviewSessions(
-        activeOnly: Boolean = false,
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<List<WebPreviewSessionV2>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val url = "${baseUrl()}/api/v2/webpreview/sessions".toHttpUrl().newBuilder().apply {
-                if (activeOnly) addQueryParameter("activeOnly", "true")
-            }.build()
-            val req = Request.Builder()
-                .url(url)
-                .applyHeaders(extraHeaders = extraHeaders)
-                .get()
-                .build()
-            val raw = executeCheckedEnvelope(req)
-            SessionRuntimeJson.decodeFromString(WebPreviewSessionsV2Response.serializer(), raw).sessions
-        }
-    }
-
     suspend fun upsertWebPreviewSession(
         request: WebPreviewUpsertV2Request,
         extraHeaders: Map<String, String> = emptyMap(),
@@ -886,26 +868,6 @@ class AgclioV2ServicesClient(
                 .url("${baseUrl()}/api/v2/webpreview/sessions")
                 .applyHeaders(extraHeaders = extraHeaders)
                 .post(body.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            val raw = executeCheckedEnvelope(req)
-            SessionRuntimeJson.decodeFromString(WebPreviewSessionsV2Response.serializer(), raw)
-        }
-    }
-
-    suspend fun deleteWebPreviewSession(
-        id: String? = null,
-        all: Boolean = false,
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<WebPreviewSessionsV2Response> = withContext(Dispatchers.IO) {
-        runCatching {
-            val url = "${baseUrl()}/api/v2/webpreview/sessions".toHttpUrl().newBuilder().apply {
-                id?.takeIf { it.isNotBlank() }?.let { addQueryParameter("id", it) }
-                if (all) addQueryParameter("all", "true")
-            }.build()
-            val req = Request.Builder()
-                .url(url)
-                .applyHeaders(extraHeaders = extraHeaders)
-                .delete()
                 .build()
             val raw = executeCheckedEnvelope(req)
             SessionRuntimeJson.decodeFromString(WebPreviewSessionsV2Response.serializer(), raw)

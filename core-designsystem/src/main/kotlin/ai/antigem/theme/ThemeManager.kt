@@ -126,10 +126,6 @@ object ThemeManager {
         }
     }
 
-    fun updatePureBlackEnabled(enabled: Boolean) {
-        updateDarkSurfaceStyle(if (enabled) DarkSurfaceStyle.PURE_BLACK else DarkSurfaceStyle.STANDARD)
-    }
-
     fun updateColorStyle(style: ThemeColorStyle) {
         if (colorStyle != style) {
             colorStyle = style
@@ -188,20 +184,6 @@ object ThemeManager {
             ?.apply()
     }
 
-    fun updateFilledPrefixIcons(enabled: Boolean) {
-        if (filledPrefixIcons != enabled) {
-            filledPrefixIcons = enabled
-            prefs?.edit()?.putBoolean("filled_prefix_icons", enabled)?.apply()
-        }
-    }
-
-    fun updateThemeCrossFadeEnabled(enabled: Boolean) {
-        if (themeCrossFadeEnabled != enabled) {
-            themeCrossFadeEnabled = enabled
-            prefs?.edit()?.putBoolean("theme_cross_fade_enabled", enabled)?.apply()
-        }
-    }
-
     private fun persistAccentPresets(presets: List<Long>, clearActive: Boolean = false) {
         val arr = JSONArray().apply { presets.forEach { put(it) } }
         prefs?.edit()?.apply {
@@ -221,47 +203,11 @@ object ThemeManager {
         return out.takeIf { it.isNotEmpty() }
     }
 
-    fun updateCapsuleSelectorStyle(style: CapsuleSelectorStyle) {
-        if (capsuleSelectorStyle != style) {
-            capsuleSelectorStyle = style
-            prefs?.edit()?.putString("capsule_selector_style", style.name)?.apply()
-        }
-    }
-
-    fun updatePopupMotionStyle(style: PopupMotionStyle) {
-        if (popupMotionStyle != style) {
-            popupMotionStyle = style
-            prefs?.edit()?.putString("popup_motion_style", style.name)?.apply()
-        }
-    }
-
     fun updateGlassMaterialStyle(style: GlassMaterialStyle) {
         if (glassMaterialStyle != style) {
             glassMaterialStyle = style
             prefs?.edit()?.putString("glass_material_style", style.name)?.apply()
         }
-    }
-
-    /** Percentage of the underlying surface visible through the card, not content opacity. */
-    fun updateCardTransparency(percent: Int, persist: Boolean = true) {
-        val value = percent.coerceIn(0, 60)
-        if (cardTransparency == value) return
-        cardTransparency = value
-        if (persist) prefs?.edit()?.putInt("card_transparency", value)?.apply()
-    }
-
-    fun updateGlassRadius(radius: Int, persist: Boolean = true) {
-        val value = radius.coerceIn(2, 28)
-        if (glassBlurRadius == value) return
-        glassBlurRadius = value
-        if (persist) prefs?.edit()?.putInt("glass_blur_radius", value)?.apply()
-    }
-
-    fun persistMaterialSettings() {
-        prefs?.edit()
-            ?.putInt("glass_blur_radius", glassBlurRadius)
-            ?.putInt("card_transparency", cardTransparency)
-            ?.apply()
     }
 
     private data class ResolveKey(

@@ -547,17 +547,6 @@ class AgySecuritySettingsManager(
     private fun localSandboxDisabled(): Boolean = LocalServerManager.ownsAgyHub() &&
         !LocalCliSandboxPrefs.isEnabled(context, LocalCliSandboxAgent.AGY)
 
-    fun commandPolicy(conversation: Conversation?): String {
-        val unspecified = "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED"
-        if (!settingsMatchConversation(conversation)) return unspecified
-        val project = projectFor(conversation)
-        // A workspace whose Hub project is not yet known must inherit the daemon's own policy.
-        if (project == null && (conversation?.workspaceUri?.isNotBlank() == true || conversation?.cloudProjectId != null))
-            return unspecified
-        val policy = project?.autoExecutionPolicy ?: _globalSecuritySettings.value?.autoExecutionPolicy ?: unspecified
-        return commandPolicyWithoutLocalSandbox(policy, localSandboxDisabled() && conversation?.isCloud != true)
-    }
-
     fun updateProjectReview(project: AgyHubClient.ProjectItem, review: String, onComplete: ((Boolean) -> Unit)? = null) =
         patchProject(project, review = review, onComplete = onComplete)
 

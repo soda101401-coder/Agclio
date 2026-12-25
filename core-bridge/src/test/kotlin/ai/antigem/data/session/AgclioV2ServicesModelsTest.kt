@@ -79,31 +79,6 @@ class AgclioV2ServicesModelsTest {
 
     @Test
     fun roundTripsSnakeCasePromptPipelineWireSchemas() {
-        val req = ExpandPromptRequest(
-            profile = "work",
-            provider = "codex",
-            conversationId = "conv-1",
-            rawText = "/automation check",
-            isFirstTurn = true,
-            memorySnippets = listOf("prefers rust"),
-        )
-        val encoded = SessionRuntimeJson.encodeToString(req)
-        assertTrue(encoded.contains("\"conversation_id\":\"conv-1\""))
-        assertTrue(encoded.contains("\"raw_text\":\"/automation check\""))
-        assertTrue(encoded.contains("\"is_first_turn\":true"))
-        assertTrue(encoded.contains("\"memory_snippets\":[\"prefers rust\"]"))
-
-        val expandRaw = """
-            {
-              "expanded_text": "<antigem-expansion>expanded</antigem-expansion>",
-              "matched_slash": "automation",
-              "injected_context_ids": ["ctx-1"]
-            }
-        """.trimIndent()
-        val expandParsed = SessionRuntimeJson.decodeFromString(ExpandPromptResponse.serializer(), expandRaw)
-        assertEquals("automation", expandParsed.matchedSlash)
-        assertEquals(listOf("ctx-1"), expandParsed.injectedContextIds)
-
         val ctxRaw = """
             {
               "success": true,

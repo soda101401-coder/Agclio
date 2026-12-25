@@ -120,10 +120,6 @@ object YouTubeMediaSessionManager {
         }
     }
 
-    fun getActiveVideoId(): String? = activeVideoId
-
-    fun isVideoActive(videoId: String): Boolean = activeVideoId == videoId && activeWebView != null
-
     @Volatile
     private var customViewHandler: ((android.view.View, WebChromeClient.CustomViewCallback) -> Unit)? = null
     @Volatile
@@ -482,26 +478,15 @@ object YouTubeMediaSessionManager {
         }
     }
 
-    @Volatile
-    private var isBrowserMedia: Boolean = false
-
     fun play() {
         runOnMainThread {
-            if (isBrowserMedia) {
-                activeWebView?.evaluateJavascript("var v = document.querySelector('video'); if (v) { v.play(); }", null)
-            } else {
-                activeWebView?.evaluateJavascript("if (player && player.playVideo) { player.playVideo(); }", null)
-            }
+            activeWebView?.evaluateJavascript("if (player && player.playVideo) { player.playVideo(); }", null)
         }
     }
 
     fun pause() {
         runOnMainThread {
-            if (isBrowserMedia) {
-                activeWebView?.evaluateJavascript("var v = document.querySelector('video'); if (v) { v.pause(); }", null)
-            } else {
-                activeWebView?.evaluateJavascript("if (player && player.pauseVideo) { player.pauseVideo(); }", null)
-            }
+            activeWebView?.evaluateJavascript("if (player && player.pauseVideo) { player.pauseVideo(); }", null)
         }
     }
 
@@ -509,59 +494,8 @@ object YouTubeMediaSessionManager {
         runOnMainThread {
             val sec = positionMs / 1000.0
             activePositionMs = positionMs
-            if (isBrowserMedia) {
-                activeWebView?.evaluateJavascript("var v = document.querySelector('video'); if (v) { v.currentTime = $sec; }", null)
-            } else {
-                activeWebView?.evaluateJavascript("if (player && player.seekTo) { player.seekTo($sec, true); }", null)
-            }
+            activeWebView?.evaluateJavascript("if (player && player.seekTo) { player.seekTo($sec, true); }", null)
         }
-    }
-
-    fun onBrowserMediaState(
-        context: Context,
-        webView: WebView,
-        state: Int,
-        title: String,
-        url: String,
-        currentTimeMs: Long,
-        durationMs: Long
-    ) {
-        runOnMainThread {
-            if (activeWebView != null && !isBrowserMedia && isPlaying) {
-                return@runOnMainThread
-            }
-
-            val appCtx = context.applicationContext
-            appContext = appCtx
-            isBrowserMedia = true
-            activeWebView = webView
-
-            val ytVideoId = extractYouTubeVideoId(url)
-            activeVideoId = ytVideoId ?: "browser_media"
-            activeTitle = title.takeIf { it.isNotBlank() && it != "新标签页" } ?: appCtx.getString(R.string.notification_browser_video)
-            activeThumbnailUrl = if (!ytVideoId.isNullOrBlank()) {
-                "https://img.youtube.com/vi/$ytVideoId/hqdefault.jpg"
-            } else null
-
-            initMediaSession(appCtx)
-            loadThumbnailAsync(appCtx, activeThumbnailUrl)
-            handlePlayerState(appCtx, state, currentTimeMs, durationMs)
-        }
-    }
-
-    fun onBrowserTimeUpdate(currentTimeMs: Long, durationMs: Long) {
-        runOnMainThread {
-            if (isBrowserMedia) {
-                val ctx = appContext ?: activeWebView?.context?.applicationContext ?: return@runOnMainThread
-                handleTimeUpdate(ctx, currentTimeMs, durationMs)
-            }
-        }
-    }
-
-    private fun extractYouTubeVideoId(url: String): String? {
-        if (url.isBlank()) return null
-        val reg = Regex("(?:v=|youtu\\.be/|embed/|shorts/)([a-zA-Z0-9_-]{11})")
-        return reg.find(url)?.groupValues?.getOrNull(1)
     }
 
     private fun handlePlayerState(context: Context, state: Int, currentTimeMs: Long, durationMs: Long) {
@@ -767,22 +701,15 @@ object YouTubeMediaSessionManager {
             }
             mediaSession = null
 
-            if (isBrowserMedia) {
-                try {
-                    activeWebView?.evaluateJavascript("var v = document.querySelector('video'); if (v) { v.pause(); }", null)
-                } catch (_: Exception) {}
-            } else {
-                parkHolder?.let {
-                    (it.parent as? ViewGroup)?.removeView(it)
-                }
-                parkHolder = null
-
-                activeWebView?.let { wv ->
-                    (wv.parent as? ViewGroup)?.removeView(wv)
-                    try { wv.destroy() } catch (_: Exception) {}
-                }
+            parkHolder?.let {
+                (it.parent as? ViewGroup)?.removeView(it)
             }
-            isBrowserMedia = false
+            parkHolder = null
+
+            activeWebView?.let { wv ->
+                (wv.parent as? ViewGroup)?.removeView(wv)
+                try { wv.destroy() } catch (_: Exception) {}
+            }
             activeWebView = null
             activeVideoId = null
             activeTitle = "YouTube Video"

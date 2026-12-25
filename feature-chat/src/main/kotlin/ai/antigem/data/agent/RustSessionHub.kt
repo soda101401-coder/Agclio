@@ -11,7 +11,6 @@ import ai.antigem.data.session.AgclioSessionClient
 import ai.antigem.data.session.AgclioV2ServicesClient
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
-import ai.antigem.data.session.TeamControlClient
 import ai.antigem.data.session.toProviderId
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
@@ -19,8 +18,8 @@ import kotlinx.coroutines.CoroutineScope
 import java.util.EnumMap
 
 /**
- * Single entry point in `feature-chat` owning one authenticated [AgclioSessionClient],
- * one [TeamControlClient], and lazily-created [RustAgentChatBackend] instances for all 7 providers.
+ * Single entry point in `feature-chat` owning one authenticated [AgclioSessionClient]
+ * and lazily-created [RustAgentChatBackend] instances for all 7 providers.
  */
 class RustSessionHub(
     private val application: android.app.Application,
@@ -108,17 +107,6 @@ class RustSessionHub(
             )
         },
     )
-    val teamControl: TeamControlClient = TeamControlClient(
-        baseUrlProvider = { AuthPreferences.currentBridgeHttpUrl },
-        requestAuthorizer = { req ->
-            RustPublicServices.routeSharedBridge(
-                req,
-                RustPublicServices.sharedBridgeScope(),
-                "team-control-v1",
-            )
-        },
-    )
-
     val v2Services: AgclioV2ServicesClient = AgclioV2ServicesClient(
         baseUrlProvider = { AuthPreferences.currentBridgeHttpUrl },
         requestAuthorizer = { req ->

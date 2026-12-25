@@ -8,9 +8,6 @@ import ai.antigem.data.remote.dto.InstalledSkillDto
 import ai.antigem.data.remote.dto.SkillDefinitionDto
 import ai.antigem.data.remote.services.withAgyHubAccount
 import exa.language_server_pb.GetAllPluginsRequest
-import exa.language_server_pb.ReadFileRequest
-import exa.language_server_pb.RefreshMcpServersRequest
-import exa.language_server_pb.WriteFileRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -22,8 +19,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import okio.ByteString.Companion.encodeUtf8
-import org.json.JSONObject
 
 /** Hub-reported enablement and admin-block state for an installed plugin. */
 data class HubPluginState(
@@ -77,8 +72,6 @@ class AgyPluginsManager(
 
     private val _deletingPluginId = MutableStateFlow<String?>(null)
     val deletingPluginId: StateFlow<String?> = _deletingPluginId.asStateFlow()
-
-    private val _togglingPluginId = MutableStateFlow<String?>(null)
 
     private val _pluginActionStatusMessage = MutableStateFlow<String?>(null)
     val pluginActionStatusMessage: StateFlow<String?> = _pluginActionStatusMessage.asStateFlow()
@@ -234,74 +227,6 @@ class AgyPluginsManager(
         }
     }
 
-    /**
-     * Enables or disables a Hub-managed plugin by persisting `"disabled"` in `<pluginPath>/config.json`
-     * (preserving existing user config fields) and refreshing Hub MCP servers, plugins, and skills.
-     */
-    fun setPluginEnabled(pluginId: String, enabled: Boolean, pluginName: String = pluginId) {
-        val origin = installedOrigin?.takeIf { it == readOrigin() } ?: run {
-            loadAllInstalledPlugins()
-            return
-        }
-        val state = _pluginStates.value[pluginId]
-        if (state?.disabledByAdmin == true) {
-            val reason = state.disabledReason?.let { "：$it" }.orEmpty()
-            _pluginActionErrorMessage.value = "“$pluginName”已被管理员停用，无法更改状态$reason。"
-            return
-        }
-        val pluginPath = state?.path?.takeIf { it.isNotBlank() }
-            ?: _installedPlugins.value.find { it.name == pluginId }?.path?.takeIf { it.isNotBlank() }
-        if (pluginPath == null) {
-            _pluginActionErrorMessage.value = "未找到插件“$pluginName”的安装路径，请刷新后重试。"
-            return
-        }
-        backendScope.launch {
-            _togglingPluginId.value = pluginId
-            _pluginActionErrorMessage.value = null
-            _pluginActionStatusMessage.value = null
-            try {
-                if (origin != readOrigin()) return@launch
-                val configUri = buildPluginConfigUri(pluginPath)
-                val res = withAgyHubAccount(origin.hub) { client ->
-                    val existingJson = runCatching {
-                        val readResp = client.ReadFile().execute(ReadFileRequest(uri = configUri))
-                        val raw = readResp.content.utf8().removePrefix("\uFEFF").trim()
-                        if (raw.startsWith("{")) JSONObject(raw) else JSONObject()
-                    }.getOrElse { JSONObject() }
-                    existingJson.put("disabled", !enabled)
-                    client.WriteFile().execute(
-                        WriteFileRequest(
-                            uri = configUri,
-                            content = (existingJson.toString(2) + "\n").encodeUtf8(),
-                            overwrite = true
-                        )
-                    )
-                    client.RefreshMcpServers().execute(RefreshMcpServersRequest())
-                    Unit
-                }
-                if (origin != readOrigin()) return@launch
-                if (res.isSuccess) {
-                    _pluginActionStatusMessage.value = if (enabled) "已启用 $pluginName。" else "已停用 $pluginName。"
-                    delay(400)
-                    if (origin != readOrigin()) return@launch
-                    loadAllInstalledPlugins()
-                    loadAllSkills()
-                    loadMcpServers()
-                    ai.antigem.data.remote.SlashCommandsCache.refresh()
-                } else {
-                    _pluginActionErrorMessage.value = res.exceptionOrNull()?.message
-                        ?: if (enabled) "启用 $pluginName 失败。" else "停用 $pluginName 失败。"
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                if (origin == readOrigin()) _pluginActionErrorMessage.value = e.message
-            } finally {
-                if (_togglingPluginId.value == pluginId) _togglingPluginId.value = null
-            }
-        }
-    }
-
     fun loadGooglePluginsCatalog() {
         val origin = mcpManager.readOrigin()
         catalogJob?.cancel()
@@ -392,14 +317,6 @@ class AgyPluginsManager(
             } finally {
                 _deletingPluginId.value = null
             }
-        }
-    }
-
-    companion object {
-        private fun buildPluginConfigUri(pluginPath: String): String {
-            val trimmed = pluginPath.trim().trimEnd('/')
-            val baseUri = if (trimmed.startsWith("file://")) trimmed else "file://$trimmed"
-            return "$baseUri/config.json"
         }
     }
 }

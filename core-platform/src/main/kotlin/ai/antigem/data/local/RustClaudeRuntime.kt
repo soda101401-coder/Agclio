@@ -414,61 +414,6 @@ object RustClaudeRuntime {
         }
     }
 
-    /** Resume in an external TUI only after the previous managed CLI has
-     * confirmed cleanup. An idle prompt is not an exited process. */
-    suspend fun prepareNativeTuiHandoff(id: String) = withContext(Dispatchers.IO) {
-        val context = checkNotNull(app)
-        gate.withLock {
-            val runtime = sessionRuntime(context, id) ?: error("Claude 会话所属运行环境尚未确认。")
-            check(marker(context, id, runtime) != null) { "Claude 会话不可用。" }
-            val host = LocalServerManager.ensureRustHost(context)
-            val prefs = ownerPrefs(context, runtime)
-            val previous = prefs.getString(id, null)
-            if (ownsChat(context, id, runtime)) check(previous == host.generation ||
-                priorCleanupConfirmed(context, runtime, id, previous)) {
-                "Claude 原 Host 清理未确认。"
-            }
-            val state = host.call("/api/local/claude/$id/binding")
-            if (state.optBoolean("exists")) {
-                check(!state.optBoolean("busy") && state.optInt("pendingTurns", -1) == 0) {
-                    "Claude 仍有待处理轮次，无法交接。"
-                }
-                if (!state.optBoolean("reaped")) {
-                    val receipt = host.call("/api/local/claude/$id/stop",
-                        JSONObject().put("generation", state.getLong("generation")))
-                    check(receipt.optBoolean("success") && receipt.optBoolean("reaped")) {
-                        "Claude 旧进程退出未确认。"
-                    }
-                }
-            } else if (previous == host.generation && prefs.contains(recordKey(id))) {
-                check(recordCleanupConfirmed(context, runtime, id, host.generation)) {
-                    "Claude 上次执行清理未确认。"
-                }
-            }
-            check(selected(context, runtime.id)?.identity == runtime.identity &&
-                LocalServerManager.isCurrentRustHost(host)) { "Claude 运行环境已切换。" }
-            bindings.remove(id)
-            Unit
-        }
-    }
-
-    suspend fun recoverBinding(id: String): RustClaudeSessionBinding? = withContext(Dispatchers.IO) {
-        val context = app ?: return@withContext null
-        if (!ownsChat(id)) return@withContext null
-        gate.withLock {
-            val previous = bindings[id]?.takeIf { it.isCurrent() } ?: return@withLock null
-            val host = previous.host
-            val runtime = selected(context, previous.runtime.id) ?: return@withLock null
-            if (ownerPrefs(context, runtime).getString(id, null) != host.generation) return@withLock null
-            val state = host.call("/api/local/claude/$id/binding")
-            if (!state.optBoolean("exists")) return@withLock null
-            val generation = state.getLong("generation")
-            if (previous.generation == generation) return@withLock previous
-            RustClaudeSessionBinding(context, host, id, generation, previous.runtime,
-                state.getLong("bufferStartSeq")).also { bindings[id] = it }
-        }
-    }
-
     /** Enumerate the authenticated native catalogs of installed supported runtimes.
      * Failure must not replace a previously visible conversation list with a partial one. */
     suspend fun historyList(): String? = withContext(Dispatchers.IO) {

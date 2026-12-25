@@ -11,9 +11,6 @@ import android.app.Application
 import kotlinx.serialization.json.JsonObject
 import java.util.concurrent.ConcurrentHashMap
 
-internal fun dshTeamMcpServerName(sessionId: String): String =
-    "agclio_team_${sessionId.take(8)}"
-
 /** Removing an override can restore a base entry. Only remove the unchanged row we installed. */
 internal fun dshTeamMcpRemovalRevision(
     namespace: DshSettingsNamespace,

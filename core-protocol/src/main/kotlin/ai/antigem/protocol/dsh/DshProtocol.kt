@@ -18,7 +18,6 @@ import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Base64
-import java.util.UUID
 
 /**
  * Pure Kotlin wire protocol definitions and JSON codecs for official
@@ -26,10 +25,6 @@ import java.util.UUID
  * WebSocket multiplexing, and host-owned `account/` methods OAuth sign-in.
  */
 object DshProtocol {
-    const val REMOTE_MUX_PATH = "/api/remote.mux"
-    const val HOST_EVENTS_ENDPOINT = "\$events"
-    const val HOST_EVENTS_RESULT_ENDPOINT = "\$events/result"
-
     val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -92,105 +87,6 @@ object DshProtocol {
             .digest(authority.toByteArray(StandardCharsets.UTF_8))
         val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
         return "dsh-auth-$encoded"
-    }
-
-    /** Builds a unary RPC `client-request` envelope for `POST /api/<endpoint>`. */
-    fun encodeRpcRequest(endpoint: String, args: JsonObject, rpcId: String = UUID.randomUUID().toString()): String {
-        validateEndpoint(endpoint)
-        return buildJsonObject {
-            put("type", JsonPrimitive("client-request"))
-            put("rpcId", JsonPrimitive(rpcId))
-            put("method", JsonPrimitive(endpoint))
-            put("payload", buildJsonObject {
-                put("args", args)
-            })
-        }.toString()
-    }
-
-    /** Parses a unary RPC `server-response` envelope. */
-    fun decodeRpcResponse(rawJson: String): DshRpcOutcome {
-        val root = json.parseToJsonElement(rawJson).jsonObject
-        val type = root.str("type")
-        if (type != null && type != "server-response") {
-            throw DshProtocolException("Unexpected RPC envelope type: $type")
-        }
-        val result = root["result"] as? JsonObject
-            ?: throw DshProtocolException("Missing result object in RPC response")
-        return if (result.bool("ok") == true) {
-            DshRpcOutcome.Ok(result["value"] ?: JsonNull)
-        } else {
-            val errObj = result["error"] as? JsonObject
-            DshRpcOutcome.Error(
-                DshRemoteException(
-                    code = errObj?.str("code") ?: "remote/error",
-                    remoteMessage = errObj?.str("message") ?: "Unknown DSH error",
-                    details = errObj?.get("details")
-                )
-            )
-        }
-    }
-
-    /** Builds an upstream `/api/remote.mux` `open` frame. */
-    fun encodeMuxOpen(streamId: String, endpoint: String, args: JsonObject): String {
-        validateEndpoint(endpoint)
-        return buildJsonObject {
-            put("type", JsonPrimitive("open"))
-            put("streamId", JsonPrimitive(streamId))
-            put("endpoint", JsonPrimitive(endpoint))
-            put("payload", buildJsonObject {
-                put("args", args)
-            })
-        }.toString()
-    }
-
-    /** Builds an upstream `/api/remote.mux` `cancel` frame. */
-    fun encodeMuxCancel(streamId: String): String = buildJsonObject {
-        put("type", JsonPrimitive("cancel"))
-        put("streamId", JsonPrimitive(streamId))
-    }.toString()
-
-    /** Parses a downstream `/api/remote.mux` frame. */
-    fun decodeMuxFrame(rawJson: String): DshMuxFrame {
-        val obj = json.parseToJsonElement(rawJson).jsonObject
-        val type = obj.str("type") ?: throw DshProtocolException("Mux frame missing type")
-        val streamId = obj.str("streamId") ?: throw DshProtocolException("Mux frame missing streamId")
-        return when (type) {
-            "item" -> DshMuxFrame.Item(streamId, obj["value"] ?: JsonNull)
-            "end" -> DshMuxFrame.End(streamId)
-            "error" -> {
-                val err = obj["error"] as? JsonObject
-                DshMuxFrame.Error(
-                    streamId = streamId,
-                    code = err?.str("code") ?: "mux/error",
-                    message = err?.str("message") ?: "Mux stream error",
-                    details = err?.get("details")
-                )
-            }
-            else -> throw DshProtocolException("Unknown mux frame type: $type")
-        }
-    }
-
-    /** Parses a `$events` stream item (`ready`, `emit`, `waterfall`, `cancel`). */
-    fun decodeHostEvent(element: JsonElement): DshHostEvent {
-        val obj = element.jsonObject
-        return when (val type = obj.str("type")) {
-            "ready" -> DshHostEvent.Ready(
-                clientId = obj.str("clientId").orEmpty(),
-                hostHome = (obj["host"] as? JsonObject)?.str("home").orEmpty()
-            )
-            "emit" -> DshHostEvent.Emit(
-                name = obj.str("event") ?: obj.str("name").orEmpty(),
-                payload = obj["args"] ?: obj["payload"] ?: JsonNull
-            )
-            "waterfall" -> DshHostEvent.Waterfall(
-                eventId = obj.str("eventId").orEmpty(),
-                name = obj.str("event") ?: obj.str("name").orEmpty(),
-                agentId = obj.str("agentId").orEmpty(),
-                payload = obj["request"] ?: obj["payload"] ?: JsonNull
-            )
-            "cancel" -> DshHostEvent.Cancel(eventId = obj.str("eventId").orEmpty())
-            else -> DshHostEvent.Unknown(type = type.orEmpty(), raw = obj)
-        }
     }
 
     /** Decodes an `approval/request` waterfall payload into [DshApprovalRequest]. */
@@ -342,26 +238,6 @@ object DshProtocol {
         )
     }
 
-    fun decodeSessionSummary(element: JsonElement): DshSessionSummary? {
-        val obj = element as? JsonObject ?: return null
-        val id = obj.str("sessionId") ?: obj.str("id") ?: return null
-        val projections = obj["projections"] as? JsonObject
-        val projValues = (projections?.get("values") as? JsonObject) ?: projections
-        return DshSessionSummary(
-            sessionId = id,
-            title = obj.str("title")?.takeIf { it.isNotBlank() }
-                ?: projValues?.str("title")?.takeIf { it.isNotBlank() },
-            cwd = obj.str("cwd"),
-            workspaceId = obj.str("workspaceId"),
-            parentSessionId = obj.str("parentSessionId")?.takeIf { it.isNotBlank() },
-            origin = obj.str("origin")?.takeIf { it.isNotBlank() },
-            createdAtMs = obj.long("createdAt") ?: 0L,
-            updatedAtMs = obj.long("updatedAt") ?: obj.long("lastActivityAt") ?: 0L,
-            archived = obj.bool("archived") == true,
-            running = obj.bool("running") == true
-        )
-    }
-
     fun decodeModelCatalog(element: JsonElement): DshModelCatalog {
         val obj = element as? JsonObject ?: return DshModelCatalog()
         val defaultSelection = ((obj["default"] as? JsonObject) ?: (obj["defaultModel"] as? JsonObject))?.let { defaultObj ->
@@ -439,46 +315,6 @@ object DshProtocol {
             DshProviderCatalog(id = providerId, name = providerName, available = available, models = models)
         }
         return DshModelCatalog(providers = providers, defaultSelection = defaultSelection)
-    }
-
-    /** Encodes a `session/prompt` request payload. */
-    fun encodePromptArgs(
-        sessionId: String,
-        text: String,
-        requestId: String = UUID.randomUUID().toString(),
-        mode: String = "queue",
-        images: List<DshPromptImage> = emptyList(),
-        fileReceiptIds: List<String> = emptyList(),
-        clientTimeZone: String? = null
-    ): JsonObject = buildJsonObject {
-        put("request", buildJsonObject {
-            put("requestId", JsonPrimitive(requestId))
-            put("sessionId", JsonPrimitive(sessionId))
-            put("mode", JsonPrimitive(mode))
-            put("content", buildJsonArray {
-                if (text.isNotEmpty()) {
-                    add(buildJsonObject {
-                        put("type", JsonPrimitive("text"))
-                        put("text", JsonPrimitive(text))
-                    })
-                }
-                for (img in images) {
-                    add(buildJsonObject {
-                        put("type", JsonPrimitive("image"))
-                        put("mediaType", JsonPrimitive(img.mediaType))
-                        put("data", JsonPrimitive(img.base64Data))
-                        img.name?.let { put("name", JsonPrimitive(it)) }
-                    })
-                }
-                for (receiptId in fileReceiptIds) {
-                    add(buildJsonObject {
-                        put("type", JsonPrimitive("file"))
-                        put("receiptId", JsonPrimitive(receiptId))
-                    })
-                }
-            })
-            clientTimeZone?.let { put("clientTimeZone", JsonPrimitive(it)) }
-        })
     }
 
     private fun readyObject(element: JsonElement): JsonObject? {
@@ -632,18 +468,6 @@ data class DshAccountBalance(
     val bonus: List<DshAccountWallet> = emptyList()
 )
 
-data class DshAccountClientMetadata(
-    val version: String = "1.0.0",
-    val locale: String = "zh-CN",
-    val timezoneOffsetSeconds: Int = java.util.TimeZone.getDefault().rawOffset / 1000
-) {
-    fun toJson(): JsonObject = buildJsonObject {
-        put("version", JsonPrimitive(version))
-        put("locale", JsonPrimitive(locale))
-        put("timezoneOffsetSeconds", JsonPrimitive(timezoneOffsetSeconds))
-    }
-}
-
 // ── Session & Model Models ──────────────────────────────────────────────────
 
 data class DshSessionSummary(
@@ -657,11 +481,6 @@ data class DshSessionSummary(
     val updatedAtMs: Long = 0L,
     val archived: Boolean = false,
     val running: Boolean = false
-)
-
-data class DshSessionCreated(
-    val sessionId: String,
-    val agentPreset: String? = null
 )
 
 data class DshPromptImage(

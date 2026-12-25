@@ -49,12 +49,6 @@ data class TeamProviderCapabilities(
     val supportsInterrupt: Boolean = true,
     val supportsMultiHop: Boolean = true,
 ) {
-    fun supportsDelivery(mode: TeamDeliveryMode): Boolean = when (mode) {
-        TeamDeliveryMode.STEER -> supportsSteer
-        TeamDeliveryMode.QUEUE -> supportsQueue
-        TeamDeliveryMode.INTERRUPT -> supportsInterrupt
-    }
-
     fun summaryTags(): List<String> = buildList {
         if (supportsReadOnly) add("read_only")
         if (supportsWorktree) add("worktree")

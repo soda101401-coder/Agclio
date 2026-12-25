@@ -49,7 +49,6 @@ object Ios27Motion {
     const val AlertScrimAlphaLight = 0.20f
     const val AlertScrimAlphaDark = 0.48f
     const val AlertPressedFillShare = 0.40f
-    const val AlertExitAlphaThreshold = 0.015f
     val AlertCornerRadius = 34.dp
 
     // Anchored Menu / DsAnchoredPopup (prism_ui/lib/popup.dart)
@@ -154,7 +153,6 @@ object Ios27Motion {
     const val BarItemPresenceStiffness = 228.1204f
     const val BarItemPresenceDampingRatio = 0.75f
     const val BarItemAbsentScale = 1.2f
-    const val BarItemSwappedGlyphScale = 0.2f
 
     /**
      * Analytical critically damped spring sampled over [seconds] with initial velocity [launchSpeed]

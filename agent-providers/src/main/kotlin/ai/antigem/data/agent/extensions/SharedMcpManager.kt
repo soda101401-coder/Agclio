@@ -208,7 +208,6 @@ class SharedMcpManager(context:Context,private val agy:AgyMcpManager,private val
     suspend fun setNativeAgyEnabled(id:String,enabled:Boolean,workspace:String?=null)=withContext(Dispatchers.IO){mutex.withLock{val scope=scopeId();val snap=SharedMcpCatalogStore.read(app);checkScope(scope);SharedMcpCatalogStore.native(app,snap,"toggle",id,"agy",scope,enabled,workspace);Unit}}
     companion object{
         private val mutex=Mutex()
-        internal suspend fun directCatalog(context:Context):List<SharedMcpDefinition> = withContext(Dispatchers.IO){mutex.withLock{decodeCatalog(SharedMcpCatalogStore.read(context.applicationContext).content)}}
         private fun decodeCatalog(content:String):List<SharedMcpDefinition> = Json{ignoreUnknownKeys=false;encodeDefaults=true}.decodeFromString<List<SharedMcpDefinition>>(content).also{list->list.forEach{it.validate()};require(list.map{it.id}.distinct().size==list.size);require(list.map{it.nativeName}.distinct().size==list.size)}
     }
 }

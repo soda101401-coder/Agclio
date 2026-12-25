@@ -1,5 +1,6 @@
 package ai.antigem.protocol.dsh
 
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -9,7 +10,7 @@ class DshPluginOperationReceiptTest {
     private fun decode(value: String): DshPluginOperationResult {
         val envelope = """{"type":"server-response","result":{"ok":true,"value":$value}}"""
         return DshExtensionsProtocol.decodePluginOperationResult(
-            (DshProtocol.decodeRpcResponse(envelope) as DshRpcOutcome.Ok).value
+            DshProtocol.json.parseToJsonElement(envelope).jsonObject["result"]!!.jsonObject["value"]!!
         )
     }
 

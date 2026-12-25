@@ -1,8 +1,6 @@
 package ai.antigem.data.git
 
 import ai.antigem.data.local.SharedProjectGitScope
-import java.nio.file.Files
-import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
 /**
  * A verified Git checkout, not an Agent permission, process sandbox or authority to start it.
@@ -26,38 +24,7 @@ class ScopedDetachedReviewCheckout private constructor(
             checkoutIdentity == other.checkoutIdentity && administrationIdentity == other.administrationIdentity &&
             administrationPath == other.administrationPath && base == other.base
 
-    /** Pin the pristine selection before dispatch. A later caller must additionally attest provider ACL/identity. */
-    suspend fun verifyFreshForWorker(expectedHead: String) {
-        check(GitReviewIdentity.validOid(expectedHead) && selectedHead == expectedHead && selectedHead == base)
-        validateSelection()
-        val entries = scope.git(listOf("ls-files", "--stage", "-z"), path)
-        check(entries.exitCode == 0 && entries.output.removeSuffix("\n").split('\u0000').none {
-            it.startsWith("160000 ")
-        })
-        // Also refuse ignored files; a clean-looking checkout with ignored local agent/tool config is not fresh.
-        val flags = scope.git(listOf("ls-files", "-v", "-z"), path)
-        check(flags.exitCode == 0 && flags.output.removeSuffix("\n").split('\u0000').none {
-            it.isNotEmpty() && (it.first() == 'S' || it.first().isLowerCase())
-        })
-        val status = scope.git(scope.filtersDisabled(path) + listOf(
-            "-c", "core.fileMode=true", "-c", "core.ignoreStat=false",
-            "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none",
-        ), path)
-        check(status.exitCode == 0 && status.output.isEmpty())
-        validateSelection()
-    }
-
-    private suspend fun validateSelection() {
-        val current = capture(scope, projectRoot, path, commonIdentity, requireUnlocked = true)
-        check(isSameCheckout(current) && current.selectedHead == selectedHead)
-        val admin = scope.hostPath(administrationPath).toPath()
-        check(operationMarkers.none { !Files.notExists(admin.resolve(it), NOFOLLOW_LINKS) })
-    }
-
     companion object {
-        private val operationMarkers = listOf(
-            "index.lock", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-apply", "rebase-merge", "sequencer",
-        )
 
         suspend fun capture(
             scope: SharedProjectGitScope,
