@@ -8,7 +8,6 @@ import android.window.BackEvent
 import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -207,10 +206,7 @@ fun DsPredictiveBackOverlay(
                             val commitSpec = if (preset == DsPredictiveBackPreset.IOS_PARALLAX) {
                                 Ios27Motion.dragBackReleaseSpring(reducedMotion)
                             } else {
-                                tween(
-                                    durationMillis = AppMotion.Durations.FAST,
-                                    easing = AppMotion.Easings.EmphasizedAccelerate
-                                )
+                                AppMotion.Springs.predictiveBackCommit(reducedMotion)
                             }
                             animate(
                                 initialValue = commitProgress,

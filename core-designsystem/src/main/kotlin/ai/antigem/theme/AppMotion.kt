@@ -243,8 +243,8 @@ object AppMotion {
             offset.snapTo(0f)
             return
         }
-        offset.animateTo(distancePx, standardTween(Durations.CAPSULE_SWIPE_HINT_LEAD))
-        offset.animateTo(-distancePx * 0.42f, standardTween(Durations.NORMAL))
+        offset.animateTo(distancePx, Springs.snappy())
+        offset.animateTo(-distancePx * 0.42f, Springs.gentle())
         offset.animateTo(0f, Springs.snappy())
     }
 
@@ -264,6 +264,33 @@ object AppMotion {
         fun <T> snappy(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
             if (reducedMotion) snap()
             else spring(dampingRatio = 0.78f, stiffness = 560f)
+
+        /** Critically damped physical page-push spring (~300ms, zero overshoot, velocity-inheriting). */
+        fun pagePush(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap()
+            else spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Ios27Motion.DragBackReleaseStiffness,
+                visibilityThreshold = 0.001f,
+            )
+
+        /** Crisp critically damped row/card unfold spring replacing fixed-duration Bezier staggers. */
+        fun listRowEnter(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap()
+            else spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 560f,
+                visibilityThreshold = 0.001f,
+            )
+
+        /** Critically damped Predictive Back commit spring replacing fixed-duration Bezier exit. */
+        fun predictiveBackCommit(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap()
+            else spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 560f,
+                visibilityThreshold = 0.001f,
+            )
 
         fun <T> gentle(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
             if (reducedMotion) snap()
@@ -462,7 +489,42 @@ object AppMotion {
         }
     }
 
-    fun glassLuminanceTween(): TweenSpec<Float> = tween(durationMillis = 500)
+    /**
+     * Unified non-spatial optical transitions (opacity, color fill, luminance, touch glow).
+     * All spatial/geometric motion MUST use [Springs] or [Sheet] instead of [Optical].
+     */
+    object Optical {
+        fun <T> fadeIn(
+            durationMs: Int = Durations.FAST,
+            reducedMotion: Boolean = false,
+        ): TweenSpec<T> = tween(
+            durationMillis = Durations.resolve(durationMs, reducedMotion),
+            easing = Easings.Standard,
+        )
+
+        fun <T> fadeOut(
+            durationMs: Int = Durations.FAST,
+            reducedMotion: Boolean = false,
+        ): TweenSpec<T> = tween(
+            durationMillis = Durations.resolve(durationMs, reducedMotion),
+            easing = Easings.Standard,
+        )
+
+        fun <T> colorTransition(
+            durationMs: Int = Durations.FAST,
+            reducedMotion: Boolean = false,
+        ): TweenSpec<T> = tween(
+            durationMillis = Durations.resolve(durationMs, reducedMotion),
+            easing = Easings.Standard,
+        )
+
+        fun themeCrossFade(reducedMotion: Boolean = false): TweenSpec<Float> =
+            fadeOut(durationMs = Durations.NORMAL, reducedMotion = reducedMotion)
+
+        fun glassLuminance(): TweenSpec<Float> = tween(durationMillis = 500)
+    }
+
+    fun glassLuminanceTween(): TweenSpec<Float> = Optical.glassLuminance()
 
     fun <T> standardTween(durationMs: Int = Durations.NORMAL, reducedMotion: Boolean = false): TweenSpec<T> =
         tween(durationMillis = Durations.resolve(durationMs, reducedMotion), easing = Easings.Standard)

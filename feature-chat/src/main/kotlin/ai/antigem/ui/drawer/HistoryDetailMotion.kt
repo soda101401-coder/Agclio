@@ -6,7 +6,6 @@ import ai.antigem.theme.AppMotion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemGestures
@@ -27,6 +26,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The non-edge drag remains available in "View all". Edge Back belongs to the page host. */
@@ -54,7 +54,7 @@ internal class HistoryDetailMotion {
         settling?.cancel()
         settling = null
         if (reduced) value = 1f
-        else move(1f, tween(AppMotion.Durations.EMPHASIZED, easing = AppMotion.Easings.PagePush))
+        else move(1f, AppMotion.Springs.pagePush(reduced))
     }
 
     suspend fun hide(reduced: Boolean) {
@@ -165,13 +165,11 @@ internal fun rememberDetailRowMotion(
                 progress.snapTo(1f)
             } else if (progress.value < 1f) {
                 launch {
+                    val staggerMs = index * (AppMotion.Durations.MICRO / DETAIL_ENTRY_ROWS).toLong()
+                    if (staggerMs > 0L) delay(staggerMs)
                     progress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(
-                            durationMillis = AppMotion.Durations.FAST,
-                            delayMillis = index * (AppMotion.Durations.MICRO / DETAIL_ENTRY_ROWS),
-                            easing = AppMotion.Easings.PagePush
-                        )
+                        animationSpec = AppMotion.Springs.listRowEnter(reducedMotion)
                     )
                 }
             }

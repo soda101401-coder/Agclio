@@ -225,10 +225,7 @@ class MainActivity : ComponentActivity() {
                     withFrameNanos { }
                     themeSnapshotAlpha.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(
-                            durationMillis = AppMotion.Durations.NORMAL,
-                            easing = AppMotion.Easings.Standard
-                        )
+                        animationSpec = AppMotion.Optical.themeCrossFade(reducedMotion)
                     )
                 } finally {
                     if (generation == themeSnapshotGeneration) {

@@ -6,7 +6,6 @@ import ai.antigem.theme.isAppInDarkTheme
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -393,7 +392,7 @@ private fun DsAlertCapsuleButton(
     }
     val animatedFill by animateColorAsState(
         targetValue = targetFill,
-        animationSpec = tween(durationMillis = if (pressed) 55 else 150),
+        animationSpec = AppMotion.Optical.colorTransition(durationMs = if (pressed) 55 else 150),
         label = "alert_capsule_fill",
     )
     val foreground = if (enabled) {
