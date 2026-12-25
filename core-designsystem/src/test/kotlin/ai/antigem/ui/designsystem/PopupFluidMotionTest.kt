@@ -156,4 +156,16 @@ class PopupFluidMotionTest {
         assertEquals(0f, popupFluidShellAlpha(opening = false, interrupted = false, seconds = closeDuration, duration = closeDuration), 0.001f)
         assertEquals(0f, popupFluidShadowScale(opening = false, seconds = closeDuration, duration = closeDuration, platterWidth = 100f, bodyWidth = 400f), 0.001f)
     }
+
+    @Test fun settledPoseUsesSingleRendererExactBodyWithZeroBlend() {
+        val body = Rect(24f, 64f, 344f, 304f)
+        val settled = popupFluidSettled(body, radiusPx = 44f)
+        assertEquals(body, settled.platter)
+        assertEquals(44f, settled.platterRadius, 0.001f)
+        assertEquals(0f, settled.blend, 0.001f)
+        assertEquals(1f, settled.bodyAlpha, 0.001f)
+        assertEquals(0f, settled.bodyBlurDp, 0.001f)
+        assertEquals(0f, settled.sourceAlpha, 0.001f)
+        assertTrue(settled.drop.isEmpty)
+    }
 }

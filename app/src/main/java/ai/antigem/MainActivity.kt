@@ -460,6 +460,7 @@ class MainActivity : ComponentActivity() {
                             CompositionLocalProvider(
                                 ai.antigem.ui.components.LocalAppFocusCoordinator provides focusCoordinator
                             ) {
+                                ai.antigem.ui.designsystem.DsFluidPopupOverlayHost(modifier = Modifier.fillMaxSize()) {
                                 Box(modifier = Modifier.fillMaxSize()) {
                                     // Persistent Chat Screen (Never destroyed on toggle)
                                     val isChatVisible = currentViewMode == AppViewMode.CHAT
@@ -676,6 +677,7 @@ class MainActivity : ComponentActivity() {
                                             onDismiss = { pendingUpdateInfo = null }
                                         )
                                     }
+                                }
                                 }
                             }
                         }
