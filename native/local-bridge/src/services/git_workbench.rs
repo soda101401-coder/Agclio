@@ -16,7 +16,7 @@ pub(super) async fn numstat(project: &str, staged: bool) -> Result<HashMap<Strin
     decode_numstat(&out)
 }
 
-fn decode_numstat(out: &str) -> Result<HashMap<String, (u32, u32)>, String> {
+pub(super) fn decode_numstat(out: &str) -> Result<HashMap<String, (u32, u32)>, String> {
     let mut records = out.split_terminator('\0');
     let mut stats = HashMap::new();
     while let Some(line) = records.next() {
@@ -56,6 +56,21 @@ mod tests {
         let stat = decode_numstat("2\t3\t\0old name\0new\nname\0").unwrap();
         assert_eq!(stat.get("new\nname"), Some(&(2, 3)));
         assert!(decode_numstat("2\t3\t\0old\0").is_err());
+    }
+
+    #[test]
+    fn shared_status_preserves_unborn_head_and_literal_rename_names() {
+        let raw="## No commits yet on topic\0A  -new file\0R  new\tname\0old\nname\0MM mod\0?? 文件 name\0";
+        let decoded=super::super::git::decode_status_porcelain(raw).unwrap();
+        assert_eq!(decoded.branch,"topic");
+        let staged=serde_json::to_value(&decoded.staged_files).unwrap();
+        assert_eq!(staged[0]["path"],"-new file");
+        assert_eq!(staged[1]["path"],"new\tname");
+        assert_eq!(staged[1]["oldPath"],"old\nname");
+        assert_eq!(decoded.unstaged_files.len(),1);
+        assert_eq!(decoded.untracked_files.len(),1);
+        assert!(super::super::git::decode_status_porcelain("## main\0R  new\0").is_err());
+        assert!(super::super::git::decode_status_porcelain("## main\0?? truncated").is_err());
     }
 
     #[tokio::test]

@@ -6,6 +6,7 @@ import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.daemon.GitApiClient
+import ai.antigem.data.daemon.GitFileStatus
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import ai.antigem.data.session.WorkspaceWorktreesClient
@@ -43,6 +44,7 @@ data class GitRepoSnapshot(
     val worktrees: List<GitWorktreeEntry>,
     val repositoryId:String="",
     val statusKnown:Boolean=true,
+    val ownerScope: String?=null,
 )
 
 /** Typed failure for [WorkspaceGitRepository.inspect] so UI can present targeted guidance. */
@@ -54,7 +56,7 @@ sealed class GitInspectException(message: String, val rawDetail: String? = null)
 
 /**
  * Workbench projection; shared projects always run through scoped Rust Git.
- * Guest-private compatibility stays explicit until it has a Rust mount contract.
+ * Guest-private reads use the native worktree owner; legacy write paths remain explicit.
  */
 object WorkspaceGitRepository {
     private fun connection(runtime: RuntimeEnvironment) =
@@ -102,6 +104,23 @@ object WorkspaceGitRepository {
         row(WorkspaceWorktreesClient.request(context,runtime,"select",path,path=target,repositoryId=repositoryId).getValue("worktree").jsonObject)
     }.onFailure { if(it is CancellationException)throw it }
 
+    private fun projectChanges(staged: List<GitFileStatus>, unstaged: List<GitFileStatus>, untracked: List<GitFileStatus>): List<GitFileChange> {
+        val tracked = (staged + unstaged).groupBy { it.path }.map { (path, rows) ->
+            val code = listOf("A", "D", "R").firstOrNull { candidate -> rows.any { it.status == candidate } } ?: "M"
+            GitFileChange(path, code, rows.any { it.staged }, false, rows.sumOf { it.additions }, rows.sumOf { it.deletions })
+        }
+        return tracked + untracked.map { GitFileChange(it.path, "?", false, true) }
+    }
+
+    private fun nativeFiles(status: JsonObject, key: String): List<GitFileStatus> =
+        status.getValue(key).jsonArray.map { element ->
+            val file = element.jsonObject
+            GitFileStatus(file.getValue("path").jsonPrimitive.content,
+                file["oldPath"]?.jsonPrimitive?.contentOrNull, file.getValue("status").jsonPrimitive.content,
+                file.getValue("staged").jsonPrimitive.boolean, file.getValue("additions").jsonPrimitive.int,
+                file.getValue("deletions").jsonPrimitive.int)
+        }
+
     suspend fun inspect(context: Context, workspacePath: String): Result<GitRepoSnapshot> =
         inspect(context, workspacePath, RuntimeEnvironments.current(context))
 
@@ -134,143 +153,50 @@ object WorkspaceGitRepository {
             val dir = RuntimeEnvironments.projectPathForRuntime(context, runtime, workspacePath.removePrefix("file://"))
             val (reply, worktrees) = worktreeList(context, dir, runtime)
             checkConnection(scope)
-            val tracked = (status.stagedFiles + status.unstagedFiles).groupBy { it.path }.map { (path, rows) ->
-                val code = listOf("A", "D", "R").firstOrNull { candidate -> rows.any { it.status == candidate } } ?: "M"
-                GitFileChange(path, code, rows.any { it.staged }, false,
-                    rows.sumOf { it.additions }, rows.sumOf { it.deletions })
-            }
             return@runCatching GitRepoSnapshot(
                 repoRoot = reply.getValue("repoRoot").jsonPrimitive.content,
                 branch = status.branch.ifBlank { "HEAD" },
                 ahead = status.ahead,
                 behind = status.behind,
-                changes = tracked + status.untrackedFiles.map { GitFileChange(it.path, "?", false, true) },
+                changes = projectChanges(status.stagedFiles, status.unstagedFiles, status.untrackedFiles),
                 worktrees = worktrees,
                 repositoryId = reply.getValue("repositoryId").jsonPrimitive.content,
             )
         }
-        suspend fun read(subcommand: List<String>, workingDir: String) =
-            runtime.executeArgv(
-                listOf("git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null") + subcommand,
-                timeoutSeconds = 15,
-                workingDir = workingDir,
-            )
-        val dir = RuntimeEnvironments.projectPathForRuntime(context, runtime, workspacePath)
+        val dir = RuntimeEnvironments.projectPathForRuntime(context, runtime, workspacePath.removePrefix("file://"))
             .takeIf { it.isNotBlank() } ?: error(context.getString(R.string.agclio_git_workbench_path_missing))
-        val topRes = try {
-            read(listOf("rev-parse", "--show-toplevel"), dir)
+        val owner = connection(runtime)
+        checkConnection(owner)
+        val reply = try {
+            WorkspaceWorktreesClient.request(context, runtime, "inspect", dir)
         } catch (ce: CancellationException) {
             throw ce
-        } catch (t: Throwable) {
-            val detail = t.message.orEmpty()
+        } catch (failure: Throwable) {
+            val detail = failure.message.orEmpty()
             when {
-                isMissingRuntime(detail) -> throw GitInspectException.RuntimeMissing(
-                    context.getString(R.string.workspace_guidance_git_runtime_missing_title),
-                    detail,
-                )
-                isMissingGitCli(null, detail) -> throw GitInspectException.GitCliMissing(
-                    context.getString(R.string.workspace_guidance_git_cli_missing_title),
-                    detail,
-                )
-                else -> throw t
+                isMissingRuntime(detail) -> throw GitInspectException.RuntimeMissing(context.getString(R.string.workspace_guidance_git_runtime_missing_title), detail)
+                isMissingGitCli(null, detail) -> throw GitInspectException.GitCliMissing(context.getString(R.string.workspace_guidance_git_cli_missing_title), detail)
+                detail.contains("not a git repository", ignoreCase=true) -> throw GitInspectException.NotRepository(context.getString(R.string.agclio_git_workbench_not_repo), detail)
+                else -> throw failure
             }
         }
-        if (topRes.exitCode != 0 || topRes.output.isBlank()) {
-            val rawOut = topRes.output.trim()
-            when {
-                isMissingRuntime(rawOut) -> throw GitInspectException.RuntimeMissing(
-                    context.getString(R.string.workspace_guidance_git_runtime_missing_title),
-                    rawOut.ifBlank { null },
-                )
-                isMissingGitCli(topRes.exitCode, rawOut) -> throw GitInspectException.GitCliMissing(
-                    context.getString(R.string.workspace_guidance_git_cli_missing_title),
-                    rawOut.ifBlank { null },
-                )
-                else -> throw GitInspectException.NotRepository(
-                    context.getString(R.string.agclio_git_workbench_not_repo),
-                    rawOut.ifBlank { null },
-                )
-            }
-        }
-        val repoRoot = topRes.output.lineSequence().firstOrNull()?.trim().orEmpty()
-        val statusRes = read(listOf("status", "--porcelain=v1", "-b"), repoRoot)
-        if (statusRes.exitCode != 0) error(statusRes.output.ifBlank { context.getString(R.string.agclio_git_workbench_status_failed) })
-
-        val numstat = mutableMapOf<String, Pair<Int, Int>>()
-        fun mergeNumstat(raw: String) {
-            for (line in raw.lineSequence()) {
-                val parts = line.split('\t')
-                if (parts.size < 3) continue
-                val add = parts[0].toIntOrNull() ?: 0
-                val del = parts[1].toIntOrNull() ?: 0
-                val p = parts[2].trim()
-                val prev = numstat[p]
-                numstat[p] = if (prev == null) add to del else (prev.first + add) to (prev.second + del)
-            }
-        }
-        // A branch header without file rows cannot use either numstat result.
-        if (statusRes.output.lineSequence().any { it.isNotBlank() && !it.startsWith("## ") }) {
-            read(listOf("diff", "--no-ext-diff", "--no-textconv", "--numstat"), repoRoot)
-                .takeIf { it.exitCode == 0 }?.let { mergeNumstat(it.output) }
-            read(listOf("diff", "--cached", "--no-ext-diff", "--no-textconv", "--numstat"), repoRoot)
-                .takeIf { it.exitCode == 0 }?.let { mergeNumstat(it.output) }
-        }
-
-        var branch = "HEAD"
-        var ahead = 0
-        var behind = 0
-        val changes = mutableListOf<GitFileChange>()
-        for (line in statusRes.output.lineSequence()) {
-            if (line.isBlank()) continue
-            if (line.startsWith("## ")) {
-                val header = line.removePrefix("## ").trim()
-                branch = header.substringBefore("...").substringBefore(" [").removePrefix("No commits yet on ").trim().ifBlank { "HEAD" }
-                Regex("ahead (\\d+)").find(header)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { ahead = it }
-                Regex("behind (\\d+)").find(header)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { behind = it }
-                continue
-            }
-            if (line.length < 4) continue
-            val x = line[0]
-            val y = line[1]
-            val rawPath = line.substring(3).trim()
-            val path = rawPath.substringAfter(" -> ").trim('"')
-            val untracked = x == '?' && y == '?'
-            val staged = !untracked && x != ' '
-            val statusCode = when {
-                untracked -> "?"
-                x == 'A' || y == 'A' -> "A"
-                x == 'D' || y == 'D' -> "D"
-                x == 'R' || y == 'R' -> "R"
-                else -> "M"
-            }
-            val stats = numstat[path] ?: (0 to 0)
-            changes += GitFileChange(
-                path = path,
-                status = statusCode,
-                staged = staged,
-                untracked = untracked,
-                additions = stats.first,
-                deletions = stats.second,
-            )
-        }
-
-        val (worktreeDirectory,worktrees)=worktreeList(context,repoRoot,runtime)
-        check(worktreeDirectory.getValue("repoRoot").jsonPrimitive.content==repoRoot){"Repository identity changed"}
-
+        checkConnection(owner)
+        val status = reply.getValue("status").jsonObject
         GitRepoSnapshot(
-            repoRoot = repoRoot,
-            branch = branch,
-            ahead = ahead,
-            behind = behind,
-            changes = changes,
-            worktrees = worktrees,
-            repositoryId=worktreeDirectory.getValue("repositoryId").jsonPrimitive.content,
+            repoRoot = reply.getValue("repoRoot").jsonPrimitive.content,
+            branch = status.getValue("branch").jsonPrimitive.content.ifBlank { "HEAD" },
+            ahead = status.getValue("ahead").jsonPrimitive.int,
+            behind = status.getValue("behind").jsonPrimitive.int,
+            changes = projectChanges(nativeFiles(status,"stagedFiles"),nativeFiles(status,"unstagedFiles"),nativeFiles(status,"untrackedFiles")),
+            worktrees = reply.getValue("worktrees").jsonArray.map{row(it.jsonObject)},
+            repositoryId = reply.getValue("repositoryId").jsonPrimitive.content,
+            ownerScope = owner.scope,
         )
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun fileDiff(
         context: Context, repoRoot: String, change: GitFileChange,
-        runtime: RuntimeEnvironment = RuntimeEnvironments.current(context),
+        runtime: RuntimeEnvironment = RuntimeEnvironments.current(context), repositoryId: String? = null, ownerScope: String? = null,
     ): Result<String> = runCatching {
         if (shared(context, repoRoot)) {
             val scope = connection(runtime)
@@ -279,45 +205,17 @@ object WorkspaceGitRepository {
             checkConnection(scope)
             return@runCatching diff.diff.ifBlank { context.getString(R.string.agclio_git_workbench_no_text_diff) }
         }
-        if (change.untracked) {
-            val res = runtime.executeArgv(listOf("head", "-c", "32768", "--", change.path), timeoutSeconds = 10, workingDir = repoRoot)
-            var lineCount = 0
-            val body = buildString {
-                for (line in res.output.lineSequence()) {
-                    if (lineCount > 0) append('\n')
-                    append('+').append(line)
-                    lineCount++
-                }
-            }
-            "@@ -0,0 +1,$lineCount @@ (${context.getString(R.string.agclio_git_workbench_untracked_file)})\n$body"
-        } else {
-            val headDiff = runtime.executeArgv(listOf("git", "diff", "HEAD", "--", change.path), timeoutSeconds = 15, workingDir = repoRoot)
-            val text = when {
-                headDiff.exitCode == 0 && headDiff.output.isNotBlank() -> headDiff.output
-                headDiff.exitCode != 0 && change.staged && runtime.executeArgv(
-                    listOf("git", "rev-parse", "--verify", "--quiet", "HEAD"),
-                    timeoutSeconds = 15, workingDir = repoRoot,
-                ).exitCode == 1 -> {
-                    val emptyTree = runtime.executeArgv(
-                        listOf("git", "hash-object", "-t", "tree", "--no-filters", "/dev/null"),
-                        timeoutSeconds = 15, workingDir = repoRoot,
-                    )
-                    check(emptyTree.exitCode == 0 && emptyTree.output.isNotBlank()) {
-                        context.getString(R.string.agclio_git_workbench_diff_failed)
-                    }
-                    val diff = runtime.executeArgv(
-                        listOf("git", "diff", "--no-ext-diff", "--no-textconv", emptyTree.output.trim(), "--", change.path),
-                        timeoutSeconds = 15, workingDir = repoRoot,
-                    )
-                    check(diff.exitCode == 0) { context.getString(R.string.agclio_git_workbench_diff_failed) }
-                    diff.output
-                }
-                else -> runtime.executeArgv(
-                    listOf("git", "diff", "--", change.path), timeoutSeconds = 15, workingDir = repoRoot,
-                ).output
-            }
-            text.ifBlank { context.getString(R.string.agclio_git_workbench_no_text_diff) }
+        check(!AuthPreferences.isRemoteEndpoint()) { "Guest-private preview requires the local platform owner" }
+        val owner = RustPublicServices.GitConnection(checkNotNull(ownerScope) { "Repository owner unavailable; refresh before preview" }, runtime.id)
+        checkConnection(owner)
+        val selected = checkNotNull(repositoryId?.takeIf(String::isNotBlank)) { "Repository identity unavailable; refresh before preview" }
+        val reply = WorkspaceWorktreesClient.request(context,runtime,"diff",repoRoot,path=change.path,repositoryId=selected)
+        checkConnection(owner)
+        check(reply.getValue("repositoryId").jsonPrimitive.content==selected &&
+            reply.getValue("repoRoot").jsonPrimitive.content==repoRoot && reply.getValue("path").jsonPrimitive.content==change.path) {
+            "Repository preview selection changed"
         }
+        reply.getValue("diff").jsonPrimitive.content.ifBlank { context.getString(R.string.agclio_git_workbench_no_text_diff) }
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun discardFile(

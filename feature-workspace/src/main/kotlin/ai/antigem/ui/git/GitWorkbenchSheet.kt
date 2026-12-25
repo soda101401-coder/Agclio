@@ -360,7 +360,7 @@ fun GitWorkbenchSheet(
                                             loadingDiffPath = change.path
                                             scope.launch {
                                                 if (!isTargetCurrent()) return@launch
-                                                WorkspaceGitRepository.fileDiff(context, snap.repoRoot, change, runtime())
+                                                WorkspaceGitRepository.fileDiff(context, snap.repoRoot, change, runtime(), snap.repositoryId, snap.ownerScope)
                                                     .onSuccess { diffCache[change.path] = it }
                                                     .onFailure { diffCache[change.path] = it.message ?: context.getString(R.string.agclio_git_workbench_diff_failed) }
                                                 if (loadingDiffPath == change.path) loadingDiffPath = null

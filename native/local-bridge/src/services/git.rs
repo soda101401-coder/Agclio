@@ -12,14 +12,14 @@ use tokio::process::Command;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct GitFileStatus {
-    path: String,
+pub(super) struct GitFileStatus {
+    pub(super) path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     old_path: Option<String>,
     status: String,
     staged: bool,
-    additions: u32,
-    deletions: u32,
+    pub(super) additions: u32,
+    pub(super) deletions: u32,
 }
 
 #[derive(Serialize)]
@@ -174,6 +174,104 @@ pub(super) async fn run_git_output(dir: &str, args: &[&str], strict:bool) -> Res
     Ok((output.status.success(), stdout, stderr))
 }
 
+pub(super) struct WorkbenchStatus {
+    pub(super) branch: String,
+    pub(super) tracking: String,
+    pub(super) ahead: i32,
+    pub(super) behind: i32,
+    pub(super) staged_files: Vec<GitFileStatus>,
+    pub(super) unstaged_files: Vec<GitFileStatus>,
+    pub(super) untracked_files: Vec<GitFileStatus>,
+}
+
+pub(super) fn decode_status_porcelain(branch_out: &str) -> Result<WorkbenchStatus, String> {
+    if !branch_out.starts_with("## ") || !branch_out.ends_with('\0') {
+        return Err("Incomplete Git status output".into());
+    }
+    let mut branch = String::new();
+    let mut tracking = String::new();
+    let mut ahead = 0i32;
+    let mut behind = 0i32;
+    let mut staged_files = Vec::new();
+    let mut unstaged_files = Vec::new();
+    let mut untracked_files = Vec::new();
+
+    let mut records = branch_out.split_terminator('\0');
+    while let Some(line) = records.next() {
+        if let Some(rest) = line.strip_prefix("## ") {
+            let (head_part, bracket) = match rest.split_once(" [") {
+                Some((l, r)) => (l, Some(r.trim_end_matches(']'))),
+                None => (rest, None),
+            };
+            if let Some((b, t)) = head_part.split_once("...") {
+                branch = b.to_owned();
+                tracking = t.to_owned();
+            } else {
+                branch = head_part
+                    .strip_prefix("No commits yet on ")
+                    .unwrap_or(head_part)
+                    .to_owned();
+            }
+            if let Some(b) = bracket {
+                for part in b.split(", ") {
+                    if let Some(n) = part.strip_prefix("ahead ") {
+                        ahead = n.parse().unwrap_or(0);
+                    } else if let Some(n) = part.strip_prefix("behind ") {
+                        behind = n.parse().unwrap_or(0);
+                    }
+                }
+            }
+            continue;
+        }
+        if line.len() < 4 || line.as_bytes()[2] != b' ' || !line.is_char_boundary(3) {
+            return Err("Malformed Git status record".into());
+        }
+        let bytes = line.as_bytes();
+        let x = bytes[0] as char;
+        let y = bytes[1] as char;
+        let path = line[3..].to_owned();
+        // porcelain -z emits the new name first, then the old name in a
+        // separate record. It does not quote spaces or non-ASCII names.
+        let old_path = if matches!(x, 'R' | 'C') || matches!(y, 'R' | 'C') {
+            Some(records.next().filter(|path| !path.is_empty()).ok_or("Missing old Git status path")?.to_owned())
+        } else { None };
+
+        if x == '?' && y == '?' {
+            untracked_files.push(GitFileStatus {
+                path,
+                old_path: None,
+                status: "U".to_owned(),
+                staged: false,
+                additions: 0,
+                deletions: 0,
+            });
+            continue;
+        }
+        if x != ' ' && x != '?' {
+            staged_files.push(GitFileStatus {
+                path: path.clone(),
+                old_path: old_path.clone(),
+                status: x.to_string(),
+                staged: true,
+                additions: 0,
+                deletions: 0,
+            });
+        }
+        if y != ' ' && y != '?' {
+            unstaged_files.push(GitFileStatus {
+                path,
+                old_path,
+                status: y.to_string(),
+                staged: false,
+                additions: 0,
+                deletions: 0,
+            });
+        }
+    }
+
+    Ok(WorkbenchStatus { branch, tracking, ahead, behind, staged_files, unstaged_files, untracked_files })
+}
+
 #[derive(Deserialize)]
 pub struct ProjectQuery {
     pub project: String,
@@ -223,86 +321,11 @@ pub async fn git_status(Query(q): Query<GitStatusQuery>) -> Response {
         other => return action_response(other),
     };
 
-    let mut branch = String::new();
-    let mut tracking = String::new();
-    let mut ahead = 0i32;
-    let mut behind = 0i32;
-    let mut staged_files = Vec::new();
-    let mut unstaged_files = Vec::new();
-    let mut untracked_files = Vec::new();
-
-    let mut records = branch_out.split('\0');
-    while let Some(line) = records.next() {
-        if let Some(rest) = line.strip_prefix("## ") {
-            let (head_part, bracket) = match rest.split_once(" [") {
-                Some((l, r)) => (l, Some(r.trim_end_matches(']'))),
-                None => (rest, None),
-            };
-            if let Some((b, t)) = head_part.split_once("...") {
-                branch = b.to_owned();
-                tracking = t.to_owned();
-            } else {
-                branch = head_part
-                    .strip_prefix("No commits yet on ")
-                    .unwrap_or(head_part)
-                    .to_owned();
-            }
-            if let Some(b) = bracket {
-                for part in b.split(", ") {
-                    if let Some(n) = part.strip_prefix("ahead ") {
-                        ahead = n.parse().unwrap_or(0);
-                    } else if let Some(n) = part.strip_prefix("behind ") {
-                        behind = n.parse().unwrap_or(0);
-                    }
-                }
-            }
-            continue;
-        }
-        if line.len() < 4 {
-            continue;
-        }
-        let bytes = line.as_bytes();
-        let x = bytes[0] as char;
-        let y = bytes[1] as char;
-        let path = line[3..].to_owned();
-        // porcelain -z emits the new name first, then the old name in a
-        // separate record. It does not quote spaces or non-ASCII names.
-        let old_path = if matches!(x, 'R' | 'C') || matches!(y, 'R' | 'C') {
-            records.next().map(str::to_owned)
-        } else { None };
-
-        if x == '?' && y == '?' {
-            untracked_files.push(GitFileStatus {
-                path,
-                old_path: None,
-                status: "U".to_owned(),
-                staged: false,
-                additions: 0,
-                deletions: 0,
-            });
-            continue;
-        }
-        if x != ' ' && x != '?' {
-            staged_files.push(GitFileStatus {
-                path: path.clone(),
-                old_path: old_path.clone(),
-                status: x.to_string(),
-                staged: true,
-                additions: 0,
-                deletions: 0,
-            });
-        }
-        if y != ' ' && y != '?' {
-            unstaged_files.push(GitFileStatus {
-                path,
-                old_path,
-                status: y.to_string(),
-                staged: false,
-                additions: 0,
-                deletions: 0,
-            });
-        }
-    }
+    let WorkbenchStatus { branch, tracking, ahead, behind, mut staged_files, mut unstaged_files, untracked_files } =
+        match decode_status_porcelain(&branch_out) {
+            Ok(status) => status,
+            Err(error) => return action_response(Err(error)),
+        };
 
     if q.stats {
         for (files, staged) in [(&mut staged_files, true), (&mut unstaged_files, false)] {
