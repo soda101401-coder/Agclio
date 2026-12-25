@@ -1,6 +1,6 @@
 package ai.antigem.ui.settings
 
-import ai.antigem.core.ui.resources.R
+import ai.antigem.core.resources.R
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.memory.AgentMemory
