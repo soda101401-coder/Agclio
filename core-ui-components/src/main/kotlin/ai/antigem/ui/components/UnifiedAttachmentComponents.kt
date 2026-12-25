@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -23,9 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -33,7 +33,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp as lerpColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -167,11 +171,20 @@ fun AttachmentTypeBadge(
                 )
                 else -> Text(
                     text = attachmentTypeTag(name, uri),
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.2.sp,
-                    color = tint,
+                    style = TextStyle(
+                        fontSize = 8.sp,
+                        lineHeight = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.2.sp,
+                        color = tint,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        lineHeightStyle = LineHeightStyle(
+                            alignment = LineHeightStyle.Alignment.Center,
+                            trim = LineHeightStyle.Trim.Both,
+                        ),
+                    ),
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -211,6 +224,11 @@ fun AttachmentTypeBadge(
     } else {
         tint.copy(alpha = 0.94f)
     }
+    val ribbonHeight = size * 0.33f
+    val ribbonInset = size * 0.04f
+    val ribbonBottomGap = size * 0.13f
+    val ribbonShape = RoundedCornerShape(ribbonHeight * 0.34f)
+    val labelFontSize = with(LocalDensity.current) { (ribbonHeight * 0.62f).toSp() }
 
     Box(
         modifier = modifier.size(size),
@@ -288,37 +306,39 @@ fun AttachmentTypeBadge(
                     join = StrokeJoin.Round,
                 ),
             )
-
-            // Anchored semantic extension ribbon near bottom of sheet
-            val ribbonH = h * 0.33f
-            val ribbonTop = bottom - ribbonH - h * 0.08f
-            val ribbonInset = w * 0.04f
-            drawRoundRect(
-                color = ribbonFill,
-                topLeft = Offset(ribbonInset, ribbonTop),
-                size = Size(w - ribbonInset * 2f, ribbonH),
-                cornerRadius = CornerRadius(ribbonH * 0.34f, ribbonH * 0.34f),
-            )
         }
 
-        // Crisp extension label centered on the lower semantic ribbon
-        Text(
-            text = tag,
-            fontSize = when {
-                size >= 42.dp -> 8.5.sp
-                size >= 36.dp -> 7.8.sp
-                else -> 7.sp
-            },
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 0.3.sp,
-            color = Color.White,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Clip,
+        // Anchored semantic extension ribbon & centered label share the same container
+        // so glyph alignment stays dead-center across all icon sizes and system font scales.
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = size * 0.135f),
-        )
+                .fillMaxWidth()
+                .padding(start = ribbonInset, end = ribbonInset, bottom = ribbonBottomGap)
+                .height(ribbonHeight)
+                .clip(ribbonShape)
+                .background(ribbonFill),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = tag,
+                style = TextStyle(
+                    fontSize = labelFontSize,
+                    lineHeight = labelFontSize,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.3.sp,
+                    color = Color.White,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    lineHeightStyle = LineHeightStyle(
+                        alignment = LineHeightStyle.Alignment.Center,
+                        trim = LineHeightStyle.Trim.Both,
+                    ),
+                ),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+            )
+        }
     }
 }
 
