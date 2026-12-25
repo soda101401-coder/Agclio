@@ -146,7 +146,7 @@ fun DsCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
-    val cardShape = RoundedCornerShape(cornerRadius)
+    val cardShape = DsSquircleShape(cornerRadius)
     val rimEnabled = borderColor == null && containerColor.alpha > 0.01f
     val cardModifier = modifier
         .fillMaxWidth()
@@ -182,7 +182,7 @@ fun DsGroupedCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
-    val groupShape = RoundedCornerShape(AgclioDesign.radii.cardGroup)
+    val groupShape = DsSquircleShape(AgclioDesign.radii.cardGroup)
     val contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface)
     val tactilePreset = if (tactile) tactileCardPreset(ThemeManager.popupMotionStyle) else null
     val cardRimEnabled = containerColor.alpha > 0.01f
@@ -263,7 +263,7 @@ fun DsSettingsGroup(
     if (count <= 0) return
     val isDark = isAppInDarkTheme()
     val shadow = dsStaticCardShadow(isDark, containerColor)
-    val groupShape = RoundedCornerShape(AgclioDesign.radii.cardGroup)
+    val groupShape = DsSquircleShape(AgclioDesign.radii.cardGroup)
     val rimEnabled = containerColor.alpha > 0.01f
     val contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface)
     Surface(

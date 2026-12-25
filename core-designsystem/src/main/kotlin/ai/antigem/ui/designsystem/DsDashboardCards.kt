@@ -47,7 +47,7 @@ fun DsStatusHeroCard(
     val readableOnSurface = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface)
     val readableMuted = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurfaceVariant)
     val statusColor = dsStatusContentColor(tone)
-    val cardShape = RoundedCornerShape(AgclioDesign.radii.cardGroup)
+    val cardShape = DsSquircleShape(AgclioDesign.radii.cardGroup)
     Surface(
         modifier = modifier
             .fillMaxWidth()

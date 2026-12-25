@@ -35,5 +35,9 @@
 ## 面板、悬浮菜单与 Sheet 统一运用规范
 
 - **三档严格分流，禁止混用配方**：公共悬浮菜单、操作卡、对话框和半屏卡按当前材质档位各自走对应光学管线——`SOLID` 走实底色 + `DsElevatedSurfaceTheme`、`FROSTED` 走 `dsDrawFrostedBackdrop` + `dsFrostedOpticalRim`、`LIQUID_GLASS` 走 `dsDrawLiquidCardBackdrop` + `dsLiquidOpticalRim`。展开类浮窗、扩展卡片与 HUD 的可读性底线由 `DsMaterialPreset.expandedFloor`（深 `0.92f` / 浅 `0.96f`）统一兜底，前景文字与图标独立绘制。
+- **超椭圆圆角阶梯与同心嵌套（对齐 FlClash `prism_ui` / iOS 26–27）**：
+  - **统一圆角阶梯（`AgclioDesign.radii`）**：`xs = 4.dp`、`sm = 8.dp`、`md = 16.dp`（输入槽、内嵌块）、`lg = 20.dp`（内容卡、气泡）、`xl / popover = 24.dp`（锚点浮窗）、`cardGroup = 26.dp`（分组设置卡，对应 `AppCorner.listGroup`）、`xxl / sheet / composer = 28.dp`（底部面板与悬浮输入栏）、`alert = 34.dp`（模态确认弹窗）、`pill = 999.dp`（单行胶囊与动作条）。
+  - **G2 连续曲率超椭圆（`DsSquircleShape`）**：大卡片（`DsCard`、`DsGroupedCard`、`DsSettingsGroup`、`DsDashboardCard`）、锚点浮窗（`DsFloatingPopover`）、底部面板（`DsBottomSheet`）与悬浮输入栏（`ChatInputBar`）统一采用 `DsSquircleShape(cornerSmoothing = 0.6f)`，消除标准 1/4 圆弧在 20–28dp 处的折角感；完整胶囊与圆形按钮自动走圆弧快路径保持像素级圆润。
+  - **同心与自适应规则**：嵌套容器遵守 `radii.concentric(outer, inset)`（$R_{\text{内}} = \max(\text{xs}, R_{\text{外}} - \text{inset})$），小尺寸元素用 `radii.fit(shortestSide)` 按 `shortestSide / 3` 向下吸附至标准阶梯。
 - **单层面板原则（严禁卡套卡）**：`DsBottomSheet` / `SettingsSheet` / `DsModalDialog` / `DsSettingsGroup` 本身已是 `Card` 级容器（自动透传 `LocalSurfaceLevel`），内部直接放置表单行、设置项、输入槽或列表项并以 `DsInsetDivider` 分隔；**禁止在半屏 Sheet 或设置分组卡内部再额外包裹一层带圆角与底色的外框卡片**，避免出现双层圆角嵌套与多余留白。
 - **同窗捕获与柔边阴影**：锚点流体弹窗统一挂入 Activity 根部同窗覆盖层（`DsFluidPopupOverlayHost`），与触发器共享同一 Android Window、Choreographer VSync 与 `LayerBackdrop`；独立 Dialog 仍通过屏幕坐标读取已有捕获层且须位于 `dsMaterialSource` 子树之外，无可用背景源时退回原容器实色底。常规弹层沿用 `DS_POPOVER_SHADOW_INSET` 和双层全向 `dsSoftPopoverShadow`；流体弹层用原有动画轮廓裁切背板，与光学边缘和外阴影使用同一帧的几何和透明度。

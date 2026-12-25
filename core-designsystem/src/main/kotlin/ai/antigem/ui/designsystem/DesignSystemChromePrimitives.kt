@@ -637,7 +637,7 @@ fun DsFloatingPopover(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = DsSquircleShape(cornerRadius)
     val base = containerColor ?: dsElevatedFloatingSurfaceColor()
     val fixedDark = LocalDarkWorkspaceUi.current
     val frostedBackdrop = if (backdrop && !opaque && base.alpha > 0f) dsFrostedCardBackdrop() else null

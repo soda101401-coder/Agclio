@@ -75,7 +75,7 @@ fun DsBottomSheet(
     sheetMaxWidth: Dp = 640.dp,
     containerColor: Color = dsSheetContainerColor(),
     contentColor: Color = contentColorFor(containerColor),
-    shape: Shape = RoundedCornerShape(topStart = AgclioDesign.radii.sheet, topEnd = AgclioDesign.radii.sheet),
+    shape: Shape = DsSquircleShape(topStart = AgclioDesign.radii.sheet, topEnd = AgclioDesign.radii.sheet, bottomEnd = 0.dp, bottomStart = 0.dp),
     contentWindowInsets: (@Composable () -> WindowInsets)? = null,
     imePadding: Boolean = true,
     dismissible: Boolean = true,
