@@ -120,4 +120,40 @@ class PopupFluidMotionTest {
         assertEquals(0f, closingBlur.bodyAlpha, 0f)
         assertEquals(6.5f, closingBlur.bodyBlurDp, 0.01f)
     }
+
+    @Test fun interruptedBeforeFirstFrameNeverJumpsToFullOpen() {
+        val placement = PopupFluidPlacement(workspace, workspaceCard, IntOffset(0, 0))
+        val earlyCancel = popupFluidResolveStartPose(
+            lastDrawn = null,
+            settledOpen = false,
+            placement = placement,
+            radiusPx = 66f,
+            density = 3f,
+        )
+        assertEquals(popupFluidClosed(workspace), earlyCancel.pose)
+        assertEquals(0f, earlyCancel.pose.bodyAlpha, 0f)
+
+        val normalClose = popupFluidResolveStartPose(
+            lastDrawn = null,
+            settledOpen = true,
+            placement = placement,
+            radiusPx = 66f,
+            density = 3f,
+        )
+        assertEquals(workspaceCard, normalClose.pose.platter)
+    }
+
+    @Test fun interruptedReopenKeepsShellOpaqueAndCloseFadesShellAndShadowToZero() {
+        val openDuration = POPUP_FLUID_OPEN_MS / 1000f
+        val closeDuration = POPUP_FLUID_CLOSE_MS / 1000f
+
+        // Fresh open fades in from 0; interrupted reopen stays 1.0 (zero card flash)
+        assertEquals(0f, popupFluidShellAlpha(opening = true, interrupted = false, seconds = 0f, duration = openDuration), 0.001f)
+        assertEquals(1f, popupFluidShellAlpha(opening = true, interrupted = true, seconds = 0f, duration = openDuration), 0.001f)
+
+        // Close keeps shell solid mid-flight and dissolves both shell & shadow to 0 before handoff
+        assertEquals(1f, popupFluidShellAlpha(opening = false, interrupted = false, seconds = closeDuration * 0.5f, duration = closeDuration), 0.001f)
+        assertEquals(0f, popupFluidShellAlpha(opening = false, interrupted = false, seconds = closeDuration, duration = closeDuration), 0.001f)
+        assertEquals(0f, popupFluidShadowScale(opening = false, seconds = closeDuration, duration = closeDuration, platterWidth = 100f, bodyWidth = 400f), 0.001f)
+    }
 }

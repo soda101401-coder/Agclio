@@ -5,7 +5,8 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import ai.antigem.theme.LocalDarkWorkspaceUi
 import ai.antigem.theme.isAppInDarkTheme
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -207,6 +208,7 @@ internal fun DsFluidPopupWindowBody(
     val bevelAlpha = dsFloatingBevelTopAlpha(isDark, DsSurfaceRimTier.FLOATING)
     var opening by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
+    var settledOpen by remember { mutableStateOf(false) }
     val frostedBackdrop = dsFrostedCardBackdrop()
     val frostedLayer = if (frostedBackdrop != null) rememberGraphicsLayer() else null
     val frostedBase = dsGroupedCardColor()
@@ -254,35 +256,53 @@ internal fun DsFluidPopupWindowBody(
         }
         val p = placement
         val overlaps = popupFluidOverlapsAnchor(p.control, p.body)
-        val from = lastDrawn[0] ?: PopupFluidSample(if (trigger.represented) {
-            popupFluidOpen(p.control, p.body, radiusPx, densityValue, POPUP_FLUID_OPEN_MS / 1000f)
-        } else popupFluidClosed(p.control), p.origin)
-        capturedBodySize[0] = null
+        val wasMoving = moving
+        val from = popupFluidResolveStartPose(
+            lastDrawn = lastDrawn[0],
+            settledOpen = settledOpen,
+            placement = p,
+            radiusPx = radiusPx,
+            density = densityValue,
+        )
+        // Only invalidate the offscreen body snapshot when entering motion from rest; rapid mid-flight
+        // interrupts reuse the already-clean body-only layer so card chrome never double-paints.
+        if (!wasMoving) {
+            capturedBodySize[0] = null
+        }
+        val isMidFlightInterrupt = wasMoving && lastDrawn[0] != null
+        val closedBeforeVisibleOpen = !expanded && !settledOpen && from.pose.bodyAlpha <= 0.01f
         trigger.remapTouches = true
         Snapshot.withMutableSnapshot {
             seconds = 0f
             opening = expanded
-            interrupted = trigger.represented
+            interrupted = isMidFlightInterrupt
             initial = from
+            lastDrawn[0] = from
+            settledOpen = false
             moving = true
             trigger.represented = true
         }
         val duration = (if (expanded) POPUP_FLUID_OPEN_MS else POPUP_FLUID_CLOSE_MS) / 1000f
-        // Hide the host-window trigger only after the popup window has committed its first frame,
-        // then anchor the animation clock on that handoff vsync so frame 1 never jumps ahead.
-        val start = if (!trigger.takenOver) {
-            withFrameNanos { it }
-            trigger.takenOver = true
-            withFrameNanos { it }
+        if (!closedBeforeVisibleOpen) {
+            // Hide the host-window trigger only after the popup window has committed its first frame,
+            // then anchor the animation clock on that handoff vsync so frame 1 never jumps ahead.
+            val start = if (!trigger.takenOver) {
+                withFrameNanos { it }
+                trigger.takenOver = true
+                withFrameNanos { it }
+            } else {
+                withFrameNanos { it }
+            }
+            while (seconds < duration) {
+                seconds = withFrameNanos { ((it - start) / 1_000_000_000f).coerceAtMost(duration) }
+            }
         } else {
-            withFrameNanos { it }
-        }
-        while (seconds < duration) {
-            seconds = withFrameNanos { ((it - start) / 1_000_000_000f).coerceAtMost(duration) }
+            seconds = duration
         }
         if (!expanded || !overlaps) {
-            // Re-expose the host-window trigger for one vsync while the popup still paints the exact
-            // landed control rect so cross-window handoff never flashes an empty hole.
+            // Re-expose the host-window trigger for one vsync. On close, the popup shell & shadow
+            // have already dissolved to 0 so nothing white covers the real button; on open (!overlaps),
+            // !trigger.takenOver tucks the shader drop inside the settled card so nothing covers the real host button.
             trigger.takenOver = false
             withFrameNanos { it }
         } else {
@@ -290,7 +310,9 @@ internal fun DsFluidPopupWindowBody(
         }
         Snapshot.withMutableSnapshot {
             moving = false
+            settledOpen = expanded
             if (!expanded) {
+                lastDrawn[0] = null
                 trigger.represented = false
                 trigger.takenOver = false
             }
@@ -320,7 +342,8 @@ internal fun DsFluidPopupWindowBody(
             val duration = (if (opening) POPUP_FLUID_OPEN_MS else POPUP_FLUID_CLOSE_MS) / 1000f
             val pose = if (opening) popupFluidOpen(p.control, p.body, radiusPx, densityValue, seconds, from.takeIf { interrupted })
                 else popupFluidReturn(p.control, from, densityValue, seconds)
-            val renderDrop = if (overlaps) pose.drop
+            val paintDetachedTrigger = !overlaps && !trigger.takenOver
+            val renderDrop = if (overlaps || paintDetachedTrigger) pose.drop
                 else popupFluidAttachedDrop(p.control, p.body, opening, seconds, duration, densityValue)
             val dropAlpha = if (overlaps) pose.sourceAlpha else 1f
             lastDrawn[0] = PopupFluidSample(pose, p.origin)
@@ -357,8 +380,19 @@ internal fun DsFluidPopupWindowBody(
                 rimSpec.chromaticRimWidth.toPx(),
                 rimSpec.specularRimWidth.toPx(),
             )
-            val fluidAlpha = if (opening) fluidSmoothStep(0f, .035f, seconds) else 1f
-            val shadowStrength = (pose.platter.width / p.body.width).coerceIn(0f, 1f)
+            val fluidAlpha = popupFluidShellAlpha(
+                opening = opening,
+                interrupted = interrupted,
+                seconds = seconds,
+                duration = duration,
+            )
+            val shadowStrength = popupFluidShadowScale(
+                opening = opening,
+                seconds = seconds,
+                duration = duration,
+                platterWidth = pose.platter.width,
+                bodyWidth = p.body.width,
+            )
             val shadowAlpha = shadowStrength * base.alpha
             shader.setFloatUniform(
                 "shadow",
@@ -446,11 +480,24 @@ internal fun DsFluidPopupWindowBody(
             )
         }
         // Only the small extra geometry bands belong to this Popup, not the whole activity.
+        // Dismiss immediately on pointer-down (matching iOS / Popup outside touch) for crisp interruption.
         if (expanded || moving) Box(Modifier.matchParentSize()) {
             if (space.top > 0) Spacer(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(top)
-                .pointerInput(Unit) { detectTapGestures { tapBand(it, lower = false) } })
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        tapBand(down.position, lower = false)
+                    }
+                })
             if (space.bottom > 0) Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bottom)
-                .pointerInput(Unit) { detectTapGestures { tapBand(it, lower = true) } })
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        tapBand(down.position, lower = true)
+                    }
+                })
         }
     }
 }
@@ -484,6 +531,46 @@ private fun DrawScope.drawFluidSource(
             canvas.restore()
         }
     }
+}
+
+internal fun popupFluidResolveStartPose(
+    lastDrawn: PopupFluidSample?,
+    settledOpen: Boolean,
+    placement: PopupFluidPlacement,
+    radiusPx: Float,
+    density: Float,
+): PopupFluidSample = lastDrawn ?: PopupFluidSample(
+    pose = if (settledOpen) {
+        popupFluidOpen(placement.control, placement.body, radiusPx, density, POPUP_FLUID_OPEN_MS / 1000f)
+    } else {
+        popupFluidClosed(placement.control)
+    },
+    origin = placement.origin,
+)
+
+internal fun popupFluidShellAlpha(
+    opening: Boolean,
+    interrupted: Boolean,
+    seconds: Float,
+    duration: Float,
+): Float = when {
+    opening && !interrupted -> fluidSmoothStep(0f, .035f, seconds)
+    opening -> 1f
+    duration <= 0f -> 0f
+    else -> 1f - fluidSmoothStep(0.78f, 0.98f, (seconds / duration).coerceIn(0f, 1f))
+}
+
+internal fun popupFluidShadowScale(
+    opening: Boolean,
+    seconds: Float,
+    duration: Float,
+    platterWidth: Float,
+    bodyWidth: Float,
+): Float {
+    val raw = (platterWidth / bodyWidth.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    if (opening || duration <= 0f) return raw
+    val absorbed = fluidSmoothStep(0.62f, 0.94f, (seconds / duration).coerceIn(0f, 1f))
+    return raw * (1f - absorbed)
 }
 
 private fun fluidSmoothStep(edge0: Float, edge1: Float, x: Float): Float {
