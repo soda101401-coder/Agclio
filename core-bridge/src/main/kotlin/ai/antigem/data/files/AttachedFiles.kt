@@ -587,5 +587,23 @@ object AttachedFiles {
     }
     @Synchronized fun acceptedHostCopies(context:Context,attachments:List<ChatAttachment>){attachments.forEach{a->localKey(context,a)?.let{releaseDraftHold(it,a.id)}}}
     @Synchronized fun stageCopies(context:Context,owner:ResourceOwner,txn:String,attachments:List<ChatAttachment>){resourceCommand(context,org.json.JSONObject().put("op","stage").put("txn",txn).put("owner",owner.copy(conversationId=txn).json()).put("keys",org.json.JSONArray(resourceKeys(context,attachments))))}
+    /** Durable ownership for an explicitly queued native intent. Do not enqueue
+     * mutable external references and never promise to recover a missing copy. */
+    @Synchronized fun stageOutboxCopies(context:Context,owner:ResourceOwner,txn:String,attachments:List<ChatAttachment>):List<String> {
+        check(attachments.none { it.reference }) { "Offline attachments require a stable uploaded copy" }
+        val physical=attachments.mapNotNull { attachment ->
+            val key=localKey(context,attachment)
+            check(key!=null || !attachment.base64.isNullOrBlank()) { "Offline attachment copy unavailable" }
+            key
+        }.distinct()
+        if(physical.isNotEmpty()) {
+            resourceCommand(context,org.json.JSONObject().put("op","stage").put("txn",txn)
+                .put("owner",owner.copy(conversationId=txn).json()).put("keys",org.json.JSONArray(physical)))
+        }
+        return physical
+    }
+    @Synchronized fun releaseOutboxCopies(context:Context,txn:String) {
+        resourceCommand(context,org.json.JSONObject().put("op","abort").put("txn",txn))
+    }
     @Synchronized fun replaceCopies(context:Context,owner:ResourceOwner,txn:String,attachments:List<ChatAttachment>){resourceCommand(context,org.json.JSONObject().put("op","replace").put("txn",txn).put("owner",owner.json()));acceptedHostCopies(context,attachments)}
 }

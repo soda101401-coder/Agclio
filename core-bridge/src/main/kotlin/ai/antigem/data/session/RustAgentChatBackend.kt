@@ -590,6 +590,42 @@ class RustAgentChatBackend(
         }
     }
 
+    // The existing native owner and filesystem identity are prerequisites.
+    // Direct/remote hosts without a durable host identity cannot silently replay
+    // after a process restart; normal online sends and durable draft recovery remain.
+    private fun outboxBinding(requireTransport:Boolean=true): NativeOutboxBinding? {
+        if (AuthPreferences.isRemoteEndpoint()) return null
+        val app=attachmentContext ?: return null
+        val owner=focus ?: return null
+        if(requireTransport && !isCurrentFocus(owner))return null
+        val route=currentRoute()
+        if(owner.route.profile!=route.profile || owner.route.scope!=route.scope || route.scope.startsWith("dsh-direct:"))return null
+        val snap=lastSnapshot.value?.takeIf { it.key==owner.key } ?: return null
+        val runtime=snap.canonicalMeta.runtimeId?.takeIf(String::isNotBlank) ?: return null
+        val home=ai.antigem.data.local.RustPublicServices.memoryScope(runtime)
+        if(!home.startsWith("session:local:") || !Regex(":true:[0-9]+:[0-9]+$").containsMatchIn(home))return null
+        val hostPath=runCatching { app.filesDir.canonicalPath }.getOrNull() ?: return null
+        val digest=outboxDigest(listOf(hostPath,home,owner.key.profile,owner.key.provider.wire,owner.key.conversationId))
+        return NativeOutboxBinding(owner.key,runtime,digest) {
+            focus===owner && (!requireTransport || isCurrentFocus(owner)) && !AuthPreferences.isRemoteEndpoint() &&
+                currentRoute().let{it.profile==owner.route.profile && it.scope==owner.route.scope} &&
+                ai.antigem.data.local.RustPublicServices.memoryScope(runtime)==home &&
+                lastSnapshot.value?.let { it.key==owner.key && it.canonicalMeta.runtimeId==runtime }==true
+        }
+    }
+    private val offlineControllerDelegate = lazy {
+        attachmentContext?.let { NativeOutboxController(it.applicationContext,client,scope,{outboxBinding(true)},prepareChatHost) }
+    }
+    private val offlineController by offlineControllerDelegate
+    private val emptyOutbox=MutableStateFlow<List<OfflineOutboxEntry>>(emptyList())
+    val offlineOutbox: StateFlow<List<OfflineOutboxEntry>>
+        get()=offlineController?.rows ?: emptyOutbox.asStateFlow()
+    private val emptyOutboxError=MutableStateFlow<String?>(null)
+    val offlineOutboxError: StateFlow<String?> get()=offlineController?.storageError ?: emptyOutboxError.asStateFlow()
+    fun refreshOfflineOutbox() { offlineController?.refreshAndDrain() }
+    suspend fun retryOfflineIntent(id:String):Boolean = offlineController?.retry(id) ?: false
+    suspend fun cancelOfflineIntent(id:String):Boolean = offlineController?.cancel(id) ?: false
+
     private val voiceRoutes=ConcurrentHashMap<String,Route>()
     fun allocateVoiceTurn():String {val id=UUID.randomUUID().toString();voiceRoutes.entries.removeIf{!isCurrentRoute(it.value)};voiceRoutes[id]=currentRoute();return id}
     suspend fun readVoiceTurn(transactionId:String,afterRevision:Long?):Result<VoiceTurnStatus>{
@@ -631,6 +667,9 @@ class RustAgentChatBackend(
         onUnconfirmed: (String) -> Unit = {},
         nativeSlashName: String? = null,
         memoryExtraction: JsonObject? = null,
+        queueOffline: Boolean = false,
+        onQueued: (String) -> Unit = {},
+        queueDisplayText:String = "",
     ): Boolean {
         val text = if (nativeSlashName == null) content.trim() else content
         if (text.isEmpty() && attachments.isEmpty()) return false
@@ -665,6 +704,42 @@ class RustAgentChatBackend(
             claudeTurnParams(target, claudeModel.takeIf { target != null && target === focused },
                 _claudeDraftOptions.value.takeIf { claudeDraft != null }.orEmpty())
         } else JsonObject(emptyMap())
+        if(queueOffline){
+            // Only real native sessions can use automatic deferred dispatch. A
+            // draft must first obtain its authoritative native conversation ID.
+            val binding=outboxBinding(false)?.takeIf{
+                (conversationId.isNullOrBlank() || conversationId==it.key.conversationId) &&
+                    focused?.id==it.key.conversationId && !isDraft(it.key.conversationId)
+            }
+            val controller=offlineController
+            if(binding==null || controller==null || voiceTxnId!=null || nativeSlashName!=null) {
+                onNotSent("Offline queue requires an owned native conversation")
+                return false
+            }
+            val intent=submissionTxnId ?: UUID.randomUUID().toString()
+            val composer=buildJsonObject {
+                put("firstTurn",false)
+                if(provider==ProviderId.AGY){
+                    focused?.workspaceUri?.takeIf(String::isNotBlank)?.let{put("workspaceUri",it)}
+                    focused?.cloudProjectId?.takeIf(String::isNotBlank)?.let{put("projectId",it)}
+                }
+            }
+            val options=if(provider==ProviderId.CLAUDE)claudeOptions
+                else turnConfigParams(provider,_selectedModelId.value,paseoTurnBehavior,deliveryMode)
+            val params=JsonObject(options+("agclioComposer" to composer)+
+                (memoryExtraction?.let{mapOf("agclioMemoryExtraction" to it)}.orEmpty()))
+            scope.launch {
+                try {
+                    controller.enqueue(binding,intent,text,attachments,params,deliveryMode,queueDisplayText)
+                    // Persisted is not native acceptance; do not call native or
+                    // onAccepted callbacks. UI transfers the staged editor draft.
+                    onQueued(intent)
+                    controller.startDelivery(binding)
+                } catch(cancelled:CancellationException){throw cancelled}
+                catch(failure:Exception){onNotSent(failure.message ?: "Offline message could not be stored")}
+            }
+            return true
+        }
         val pendingDraft = focused?.id?.takeIf { isDraft(it) && (conversationId.isNullOrBlank() || conversationId == it) }
         val creationRuntime = if(pendingDraft!=null)selectedRuntimeIntent() else null
         if (pendingDraft != null && !draftSends.add(pendingDraft)) return false
@@ -1002,6 +1077,7 @@ class RustAgentChatBackend(
         draftId = null
         if (provider == ProviderId.CLAUDE) _claudeDraftOptions.value = emptyMap()
         // The store is shared by other providers; never clear their transcript on detach.
+        if(offlineControllerDelegate.isInitialized())offlineController?.clearView()
         lastSnapshot.value = null
         _runState.value = AgentRunSnapshot.IDLE
         _isStreaming.value = false
@@ -1473,6 +1549,12 @@ class RustAgentChatBackend(
             incoming
         }
         lastSnapshot.value = snap
+        if(previous?.key!=snap.key || previous.canonicalMeta.runtimeId!=snap.canonicalMeta.runtimeId || previous.bridgeEpoch!=snap.bridgeEpoch) {
+            // No storage scan/launch per token update. Rehydrate only when a
+            // native binding becomes available or genuinely changes.
+            val pendingFiles=attachmentContext?.let{java.io.File(it.noBackupFilesDir,"native-turn-outbox/v1").list()?.any{it.endsWith(".json")}}==true
+            if(offlineControllerDelegate.isInitialized() || pendingFiles)offlineController?.refreshAndDrain()
+        }
 
         val approvalsChanged = isFreshScope || previous.pendingApprovals !== snap.pendingApprovals
         val compactingChanged = isFreshScope || previous.isCompacting() != snap.isCompacting()
@@ -1545,6 +1627,7 @@ class RustAgentChatBackend(
         if(controlsChanged)refreshAcpControls()
     }
     private fun clearProjection() {
+        if(offlineControllerDelegate.isInitialized())offlineController?.clearView()
         controlCatalogAttempt = null
         catalogRefreshJob?.cancel()
         catalogRefreshJob = null

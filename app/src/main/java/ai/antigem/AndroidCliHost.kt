@@ -40,6 +40,11 @@ internal object AndroidCliHost {
             result.put("exitCode", native.exitCode).put("output", native.output)
         }
         when (kind) {
+            "githubCiRead" -> {
+                check(id == null && requestedRuntime == null && runtime.id == intent.getString("expectedRuntimeId"))
+                val native = GitHubCiHost.read(app, runtime, profile, intent, ::current)
+                for (key in native.keys()) result.put(key, native.get(key))
+            }
             "workspaceGit"->{
                 val native=WorkspaceGitHost.execute(runtime,profile,ownerGeneration,intent,::current)
                 for(key in native.keys()) result.put(key,native.get(key))

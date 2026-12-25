@@ -1395,3 +1395,55 @@ async fn composer_http_dispatch_keeps_session_owned_slash_and_expands_on_other_p
     assert!(store.snapshot(&other).unwrap().messages[0].text.contains("<antigem-expansion command="));
     server.abort();
 }
+
+#[tokio::test]
+async fn outbox_receipt_query_never_dispatches_and_preserves_scope_after_restart() {
+    use axum::{extract::{State,Query},http::{HeaderMap,StatusCode},Json};
+    use super::{read_send_receipt,CommandQuery,types::SessionCommand,turn_receipts};
+    let home=tempfile::tempdir().unwrap();
+    let make=||SessionRuntime::builder_with_home(home.path().to_owned()).build();
+    let key=SessionKey::validated("work",ProviderId::Codex,"offline-thread").unwrap();
+    let body=|text:&str|serde_json::from_value::<SessionCommand>(json!({"command":"send","provider":"codex","conversationId":"offline-thread","clientTxnId":"offline-intent","input":text})).unwrap();
+    async fn read(runtime:SessionRuntime,profile:&str,runtime_id:&str,cmd:SessionCommand)->(StatusCode,Value){
+        let response=read_send_receipt(State(runtime),HeaderMap::new(),Query(CommandQuery{profile:Some(profile.into()),runtime_id:Some(runtime_id.into())}),Json(cmd)).await;
+        let status=response.status();
+        let value=serde_json::from_slice(&axum::body::to_bytes(response.into_body(),16384).await.unwrap()).unwrap();
+        (status,value)
+    }
+    let runtime=make();
+    let ctx=DriverContext::default();
+    let fp=turn_receipts::fingerprint(&key,Some("runtime-a"),&ctx,&json!("original"),&[],&Value::Null,None).unwrap();
+    let (_,missing)=read(runtime.clone(),"work","runtime-a",body("original")).await;
+    assert_eq!(missing["receiptStatus"],"missing");
+    runtime.turn_receipts.reserve(&key,"offline-intent",&fp).unwrap();
+    let (_,reserved)=read(runtime.clone(),"work","runtime-a",body("original")).await;
+    assert_eq!(reserved["receiptStatus"],"unconfirmed");
+    assert!(runtime.turn_receipts.reserve(&key,"offline-intent",&fp).is_err());
+    assert_eq!(read(runtime.clone(),"work","runtime-a",body("different")).await.0,StatusCode::CONFLICT);
+    assert_eq!(read(runtime.clone(),"work","runtime-b",body("original")).await.0,StatusCode::CONFLICT);
+    assert_eq!(read(runtime.clone(),"other","runtime-a",body("original")).await.1["receiptStatus"],"missing");
+    runtime.turn_receipts.accept(&key,"offline-intent",&fp,&json!({"turnId":"native-turn"})).unwrap();
+    drop(runtime);
+    let restored=make();
+    let (_,accepted)=read(restored.clone(),"work","runtime-a",body("original")).await;
+    assert_eq!(accepted["receiptStatus"],"accepted");
+    assert_eq!(accepted["result"]["turnId"],"native-turn");
+    restored.turn_receipts.clear_session(&key).unwrap();
+    assert_eq!(read(restored,"work","runtime-a",body("original")).await.1["receiptStatus"],"missing");
+}
+
+#[tokio::test]
+async fn outbox_resource_confirmation_requires_original_runtime() {
+    use axum::{extract::{State,Query},http::{HeaderMap,StatusCode}};
+    use super::{get_resources,SnapshotQuery};
+    let home=tempfile::tempdir().unwrap();
+    let runtime=SessionRuntime::builder_with_home(home.path().to_owned()).build();
+    let key=SessionKey::validated("work",ProviderId::Codex,"resource-thread").unwrap();
+    let mut snap=SessionSnapshot::empty(key);
+    snap.native_ext=json!({"codexOwner":{"runtimeId":"runtime-a"}});
+    runtime.store().replace_snapshot(snap);
+    let query=|id:&str|Query(SnapshotQuery{profile:Some("work".into()),provider:"codex".into(),
+        conversation_id:"resource-thread".into(),runtime_id:Some(id.into())});
+    assert_eq!(get_resources(State(runtime.clone()),HeaderMap::new(),query("runtime-b")).await.status(),StatusCode::CONFLICT);
+    assert_eq!(get_resources(State(runtime),HeaderMap::new(),query("runtime-a")).await.status(),StatusCode::OK);
+}

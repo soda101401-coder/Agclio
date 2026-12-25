@@ -25,6 +25,7 @@ mod git_runtime;
 mod git_clone;
 mod git_workbench;
 pub(crate) mod worktrees;
+pub(crate) mod comparison;
 pub mod mcp_memory;
 mod mcp_protocol;
 pub mod mcp_team;

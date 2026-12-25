@@ -21,6 +21,7 @@ pub(crate) mod voice_turns;
 mod scheduled_turn;
 mod turn_receipts;
 mod memory_jobs;
+mod github_ci;
 
 #[cfg(test)]
 mod tests;
@@ -139,7 +140,7 @@ pub struct SessionRuntime {
     team_workspace_leases:Option<Arc<dyn Fn(Option<&str>,&str)->bool+Send+Sync>>,
 }
 
-struct CommandLease(Arc<std::sync::atomic::AtomicUsize>);
+pub(crate) struct CommandLease(Arc<std::sync::atomic::AtomicUsize>);
 impl Drop for CommandLease{fn drop(&mut self){self.0.fetch_sub(1,std::sync::atomic::Ordering::AcqRel);}}
 impl Default for SessionRuntime {
     fn default() -> Self {
@@ -178,7 +179,7 @@ impl SessionRuntime {
         }
     }
 
-    fn command_lease(&self)->CommandLease{
+    pub(crate) fn command_lease(&self)->CommandLease{
         let _admission=self.idle_admission.lock().unwrap_or_else(|e|e.into_inner());
         self.active_commands.fetch_add(1,std::sync::atomic::Ordering::AcqRel);
         CommandLease(self.active_commands.clone())
@@ -288,6 +289,7 @@ impl SessionRuntime {
             .route("/api/v2/memory/extraction/test", post(memory_jobs::test))
             .route("/api/v2/sessions", get(list_sessions))
             .route("/api/v2/sessions/snapshot", get(get_snapshot))
+            .route("/api/v2/sessions/receipt", post(read_send_receipt).layer(DefaultBodyLimit::max(MAX_COMMAND_BYTES)))
             .route("/api/local/automation/execute", post(scheduled_turn::execute))
             .route("/api/local/automation/cancel", post(scheduled_turn::cancel))
             .route("/api/v2/voice/turn", get(voice_turns::get_turn))
@@ -315,8 +317,10 @@ impl SessionRuntime {
                     }),
             )
             .merge(auth.routes())
+            .merge(github_ci::routes(self.clone()))
             .merge(provider_selection::routes(self.store.provider_selection_path(),self.host_requests.clone()))
             .merge(crate::services::worktrees::routes(self.clone(),self.workspace_root.clone()))
+            .merge(crate::services::comparison::routes(self.clone(),self.workspace_root.clone()))
             .merge(crate::services::shared_mcp::routes(self.host_requests.clone()))
             .merge(self.voice.routes(self.host_requests.clone()))
             .merge(crate::services::agy_extras::native_extension_routes(
@@ -1223,13 +1227,21 @@ struct SnapshotQuery {
     profile: Option<String>,
     provider: String,
     conversation_id: String,
+    runtime_id: Option<String>,
 }
 
 async fn get_resources(State(runtime):State<SessionRuntime>,headers:HeaderMap,Query(query):Query<SnapshotQuery>)->Response{
-    let ctx=match transport_context(&headers,query.profile,None){Ok(c)=>c,Err(e)=>return err_response(e)};
+    let exact_runtime=query.runtime_id.clone();
+    let ctx=match transport_context(&headers,query.profile,query.runtime_id){Ok(c)=>c,Err(e)=>return err_response(e)};
     let Some(provider)=ProviderId::parse(&query.provider) else{return err_response(DriverError::bad_request("Unsupported provider"));};
     let key=match SessionKey::validated(&ctx.profile,provider,query.conversation_id){Ok(k)=>k,Err(e)=>return err_response(DriverError::bad_request(e))};
+    let _scope_lock=if exact_runtime.is_some(){Some(runtime.lock_session(&key).await)}else{None};
     let snapshot=runtime.store.snapshot(&key);
+    if let Some(expected)=exact_runtime.as_deref(){
+        if snapshot.as_ref().and_then(|s|s.canonical_meta.runtime_id.as_deref())!=Some(expected){
+            return err_response(DriverError::conflict("Native resource owner could not be confirmed"));
+        }
+    }
     match resources::list_native(runtime.store.sync().map(|s|s.home_dir()),&key,snapshot.as_ref()).await{Ok(v)=>Json(v).into_response(),Err(e)=>err_response(DriverError::internal(e.to_string()))}
 }
 
@@ -1368,6 +1380,57 @@ async fn prepare_interactive_composer(
     Ok(Some(result))
 }
 
+/// A product comparison sends a fixed task through the same command path as chat.
+pub(crate) async fn dispatch_comparison_task(runtime:SessionRuntime, headers:HeaderMap,
+    profile:String, runtime_id:Option<String>, key:SessionKey, task:String, txn:String) -> Response {
+    dispatch_command(State(runtime),headers,Query(CommandQuery{profile:Some(profile),runtime_id}),
+        Json(SessionCommand::Send{provider:key.provider,conversation_id:key.conversation_id,
+            input:json!(task),attachments:vec![],params:json!({}),timeout_ms:None,
+            client_txn_id:Some(txn),delivery_mode:None})).await
+}
+
+// Read-only recovery of the exact native admission fingerprint. A missing or
+// reserved row never invokes a driver and does not authorize automatic replay.
+async fn read_send_receipt(
+    State(runtime): State<SessionRuntime>,
+    headers: HeaderMap,
+    Query(query): Query<CommandQuery>,
+    Json(command): Json<SessionCommand>,
+) -> Response {
+    let ctx = match transport_context(&headers, query.profile, query.runtime_id) {
+        Ok(c) => c, Err(e) => return err_response(e),
+    };
+    let SessionCommand::Send {provider, conversation_id, input, attachments, mut params,
+        client_txn_id: Some(id), delivery_mode, ..} = command else {
+        return err_response(DriverError::bad_request("A send intent ID is required"));
+    };
+    if id.is_empty() || id.len()>128 || id.trim()!=id || id.chars().any(char::is_control) ||
+        params.get("clientTxnId").is_some_and(|v|v.as_str()!=Some(id.as_str())) {
+        return err_response(DriverError::bad_request("Invalid send intent ID"));
+    }
+    let key = match SessionKey::validated(&ctx.profile,provider,conversation_id) {
+        Ok(k)=>k,Err(e)=>return err_response(DriverError::bad_request(e)),
+    };
+    let _guard = runtime.lock_session(&key).await;
+    let owner = runtime.store.inspect_snapshot(&key,|s|s.canonical_meta.runtime_id.clone()).flatten();
+    if let (Some(expected),Some(actual))=(ctx.runtime_id.as_deref(),owner.as_deref()){
+        if expected!=actual{return err_response(DriverError::conflict("Session belongs to another runtime"));}
+    }
+    // Same product-only metadata removal as dispatch_command/send.
+    let _ = memory_jobs::take_config(&mut params);
+    let fingerprint=match turn_receipts::fingerprint(&key,ctx.runtime_id.as_deref().or(owner.as_deref()),
+        &ctx,&input,&attachments,&params,delivery_mode.as_ref()) {
+        Ok(f)=>f,Err(_)=>return err_response(DriverError::bad_request("Cannot fingerprint send intent")),
+    };
+    match runtime.turn_receipts.lookup(&key,&id,&fingerprint) {
+        Ok(turn_receipts::Lookup::Accepted(ack))=>Json(json!({"success":true,"receiptStatus":"accepted","result":ack})).into_response(),
+        Ok(turn_receipts::Lookup::Missing)=>Json(json!({"success":true,"receiptStatus":"missing"})).into_response(),
+        Ok(turn_receipts::Lookup::Unconfirmed)=>Json(json!({"success":true,"receiptStatus":"unconfirmed"})).into_response(),
+        Ok(turn_receipts::Lookup::Mismatch)=>err_response(turn_receipts::mismatched()),
+        Err(_)=>err_response(turn_receipts::unconfirmed()),
+    }
+}
+
 async fn dispatch_command(
     State(runtime): State<SessionRuntime>,
     headers: HeaderMap,
@@ -1499,6 +1562,16 @@ async fn dispatch_command(
                 }
             }
             let _session_guard = runtime.lock_session(&key).await;
+            // CI repair uses the ordinary Send path, but its user-reviewed
+            // target workspace must still be this exact non-archived session.
+            // Remove the product-only fence before native params/fingerprint.
+            if let Some(expected)=params.as_object_mut().and_then(|p|p.remove("agclioCiTargetCwd")){
+                if !expected.as_str().is_some_and(|cwd|github_ci::target_matches(&runtime,&key,ctx.runtime_id.as_deref(),cwd)){
+                    let mut error=DriverError::conflict("CI repair target workspace or owner changed");
+                    error.outcome=None;
+                    return err_response(error);
+                }
+            }
             let fingerprint=if let Some(id)=txn_id.as_deref(){
                 let owner=runtime.store.inspect_snapshot(&key,|s|s.canonical_meta.runtime_id.clone()).flatten();
                 let f=match turn_receipts::fingerprint(&key,ctx.runtime_id.as_deref().or(owner.as_deref()),

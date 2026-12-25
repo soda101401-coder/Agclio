@@ -60,11 +60,16 @@ fn git_args(op:&str,args:&Value)->Result<Vec<String>,DriverError>{let field=|nam
  let mut v=match op{
  "identity"=>vec!["rev-parse","--path-format=absolute","--show-toplevel","--git-common-dir"],"list"=>vec!["worktree","list","--porcelain","-z"],
  "check_branch"=>vec!["check-ref-format","--branch",field("branch")?],"branch_exists"=>{let b=field("branch")?;return Ok(vec!["show-ref".into(),"--verify".into(),"--quiet".into(),format!("refs/heads/{b}")])},
+ "branch_head"=>{let b=field("branch")?;if b.starts_with('-'){return Err(DriverError::bad_request("Invalid branch"));}return Ok(vec!["rev-parse".into(),"--verify".into(),format!("refs/heads/{b}")])},
  "status"=>vec!["status","--porcelain=v1","-z","--untracked-files=all","--ignored=matching","--ignore-submodules=none"],"contains_head"=>vec!["for-each-ref","--contains=HEAD","--format=%(refname)"],
  "workbench_status"=>vec!["status","--porcelain=v1","-z","-b","--untracked-files=all"],
  "numstat_staged"=>vec!["diff","--no-ext-diff","--no-textconv","--numstat","-z","--cached"],
  "numstat_unstaged"=>vec!["diff","--no-ext-diff","--no-textconv","--numstat","-z"],
  "head"=>vec!["rev-parse","--verify","--quiet","HEAD"],
+ "comparison_tracked"=>vec!["diff","--no-ext-diff","--no-textconv","--binary","HEAD","--"],
+ "comparison_index"=>vec!["diff","--cached","--no-ext-diff","--no-textconv","--binary","HEAD","--"],
+ "comparison_untracked"=>vec!["ls-files","--others","--exclude-standard","-z"],
+ "ancestor"=>{let base=field("base")?;if !oid(base){return Err(DriverError::bad_request("Invalid Git revision"));}vec!["merge-base","--is-ancestor",base,"HEAD"]},
  "empty_tree"=>vec!["hash-object","-t","tree","--no-filters","/dev/null"],
  "diff_base"=>{let base=field("base")?;if !oid(base){return Err(DriverError::bad_request("Invalid Git revision"));}vec!["diff","--no-ext-diff","--no-textconv",base,"--",file()?]},
  "untracked_exact"=>vec!["ls-files","--others","--exclude-standard","-z","--",file()?],
@@ -216,15 +221,17 @@ async fn operation(s:&StateData,ctx:&DriverContext,req:Request)->Result<Value,Dr
    return Ok(json!({"success":true,"repoRoot":root,"repositoryId":repo_id,"commit":new_head,"pushed":push}));
  }
  if req.operation=="create"{
+  if req.expected_head.as_deref().is_some_and(|expected|expected!=head){return Err(DriverError::conflict("Worktree base changed; refresh before creating"));}
   if !oid(&head)||!head.chars().any(|c|c!='0'){return Err(DriverError::conflict("Create the initial commit before creating a worktree"));}
   let branch=req.branch.as_deref().filter(|v|!v.is_empty()&&!v.starts_with('-')&&!v.chars().any(char::is_control)).ok_or_else(||DriverError::bad_request("Branch required"))?;
   let checked=s.read(ctx,&root,"check_branch",json!({"branch":branch})).await?;if checked.trim()!=branch{return Err(DriverError::bad_request("Invalid branch"));}
-  if let Some(row)=rows.iter().find(|w|!w.detached&&w.branch==branch){if row.prunable||!valid_path(&row.path){return Err(DriverError::conflict("Existing worktree is unavailable"));}return Ok(json!({"success":true,"worktree":row,"reused":true}));}
+  if let Some(row)=rows.iter().find(|w|!w.detached&&w.branch==branch){if row.prunable||!valid_path(&row.path)||req.expected_head.as_deref().is_some_and(|expected|expected!=row.head){return Err(DriverError::conflict("Existing worktree is unavailable or its base changed"));}return Ok(json!({"success":true,"worktree":row,"reused":true}));}
   let parent=rows.iter().find(|w|w.is_main).ok_or_else(||DriverError::conflict("Primary checkout unavailable"))?;let target=sibling(&parent.path,branch)?;
   let(exists,_) = s.git(ctx,&root,"branch_exists",json!({"branch":branch})).await?;
+  if exists&&req.expected_head.is_some()&&s.read(ctx,&root,"branch_head",json!({"branch":branch})).await?.trim()!=head{return Err(DriverError::conflict("Existing branch has a different base"));}
   s.read(ctx,&root,"add",json!({"branch":branch,"target":target,"base":head,"existing":exists})).await?;
   let(_,actual,_,after)=s.probe(ctx,&root).await?;if actual!=common{return Err(DriverError::conflict("Repository changed during native worktree creation"));}
-  let row=after.iter().find(|w|w.path==target&&w.branch==branch&&!w.detached&&oid(&w.head)).ok_or_else(||DriverError::internal("Native worktree creation receipt unavailable; refresh before retry"))?;return Ok(json!({"success":true,"worktree":row,"reused":false}));
+  let row=after.iter().find(|w|w.path==target&&w.branch==branch&&!w.detached&&oid(&w.head)&&req.expected_head.as_deref().is_none_or(|expected|expected==w.head)).ok_or_else(||DriverError::internal("Native worktree creation receipt unavailable; refresh before retry"))?;return Ok(json!({"success":true,"worktree":row,"reused":false}));
  }
  let path=req.path.as_deref().filter(|v|valid_path(v)).ok_or_else(||DriverError::bad_request("Worktree path required"))?;let row=rows.iter().find(|w|w.path==path).ok_or_else(||DriverError::conflict("Worktree is no longer registered"))?;
  if row.prunable{return Err(DriverError::conflict("Missing worktree; repair or restore it in Git"));}
@@ -416,4 +423,54 @@ mod guest_workbench_tests {
         assert_eq!(http.post(&endpoint).json(&commit).send().await.unwrap().status().as_u16(),409);
         worker.abort();server.abort();
     }
+}
+
+/// Comparison orchestration consumes the same native registry, not a second
+/// Git implementation. Each creation carries the caller's confirmed base.
+pub(super) async fn comparison_create(runtime: &SessionRuntime, root: Option<PathBuf>,
+    ctx: &DriverContext, project: &str, repository_id: &str, base: &str, branch: &str)
+    -> Result<String, DriverError> {
+    let s=StateData{runtime:runtime.clone(),root,binding:Default::default()};
+    let request:Request=serde_json::from_value(json!({"operation":"create","project":project,
+        "repositoryId":repository_id,"expectedHead":base,"branch":branch}))
+        .map_err(|_|DriverError::internal("Invalid comparison worktree intent"))?;
+    let receipt=operation(&s,ctx,request).await?;
+    receipt["worktree"]["path"].as_str().map(str::to_owned)
+        .ok_or_else(||DriverError::internal("Worktree creation receipt unavailable"))
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct ComparisonWorktree {
+    pub path:String, pub repository_id:String, pub head:String, pub worktree_id:String,
+    pub branch:String, pub common:String, pub binding:Option<String>,
+    pub tracked_fingerprint:String,pub untracked_names_fingerprint:String,pub untracked_count:usize,
+}
+/// Caller holds the runtime workspace gate. Every observation re-probes Git
+/// and verifies both the registered identity and the original commit ancestry.
+pub(super) async fn comparison_observe(runtime:&SessionRuntime, root:Option<PathBuf>,
+    ctx:&DriverContext, path:&str, repo:&str, branch:&str, base:&str, initial:bool)
+    -> Result<ComparisonWorktree, DriverError> {
+    let s=StateData{runtime:runtime.clone(),root,binding:Default::default()};
+    let (actual,common,head,rows)=s.probe(ctx,path).await?;
+    let row=rows.iter().find(|w|w.is_current).filter(|w|!w.is_main&&!w.detached&&!w.prunable)
+        .ok_or_else(||DriverError::conflict("Comparison needs an independent, registered worktree"))?;
+    if actual!=path || row.repository_id!=repo || row.branch!=branch || !oid(&head) {
+        return Err(DriverError::conflict("Comparison worktree identity changed"));
+    }
+    if initial {
+        if head!=base || !s.read(ctx,path,"status",json!({})).await?.is_empty() {
+            return Err(DriverError::conflict("Comparison must start from clean worktrees at the same base"));
+        }
+    } else {
+        let(ok,_)=s.git(ctx,path,"ancestor",json!({"base":base})).await?;
+        if !ok{return Err(DriverError::conflict("Comparison worktree no longer descends from its base"));}
+    }
+    let tracked=s.read(ctx,path,"comparison_tracked",json!({})).await?;
+    let index=s.read(ctx,path,"comparison_index",json!({})).await?;
+    let untracked=s.read(ctx,path,"comparison_untracked",json!({})).await?;
+    verify_head(&s,ctx,path,&head).await?;
+    let binding=s.binding.lock().unwrap_or_else(|e|e.into_inner()).clone();
+    Ok(ComparisonWorktree{path:actual,repository_id:row.repository_id.clone(),head:head.clone(),
+        worktree_id:row.worktree_id.clone(),branch:row.branch.clone(),common,binding,
+        tracked_fingerprint:hash(&[&head,&tracked,&index]),untracked_names_fingerprint:hash(&[&untracked]),untracked_count:untracked.split('\0').filter(|p|!p.is_empty()).count()})
 }

@@ -212,7 +212,7 @@ impl SessionStore {
 
     /// A recovered display snapshot normalizes an interrupted run to Idle.
     /// Extraction cannot use that synthetic Idle as native completion evidence.
-    pub(super) fn memory_completion_snapshot(&self,key:&SessionKey,epoch:u64)->Option<SessionSnapshot>{
+    pub(crate) fn memory_completion_snapshot(&self,key:&SessionKey,epoch:u64)->Option<SessionSnapshot>{
         if self.bridge_epoch==epoch{return self.snapshot(key)}
         let raw=read_snapshot(&snapshot_file_path(self.persist_dir.as_ref()?,key))?;
         (raw.key==*key&&raw.bridge_epoch==epoch&&raw.run_state.phase==RunPhase::Idle&&

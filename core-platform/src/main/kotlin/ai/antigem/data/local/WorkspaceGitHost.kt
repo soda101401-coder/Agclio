@@ -25,6 +25,69 @@ object WorkspaceGitHost {
         fun branch()=args.getString("branch").also{require(it.isNotBlank()&&!it.startsWith('-')&&it.none(Char::isISOControl)){"Invalid branch"}}
         fun file()=args.getString("file").also{ require(it.isNotEmpty()&&!it.startsWith('/')&&'\u0000' !in it&&it.split('/').all{part->part.isNotEmpty()&&part!="."&&part!=".."}) }
         val operation=intent.getString("operation")
+        if(operation=="comparison_verify"){
+            val values=args.getJSONArray("argv")
+            require(values.length() in 1..64)
+            val argv=(0 until values.length()).map { values.getString(it).also { value ->
+                require(value.length<=2048 && value.none(Char::isISOControl))
+            }}
+            require(argv.first().isNotBlank() && argv.sumOf { it.toByteArray(Charsets.UTF_8).size }<=8192)
+            val timeout=args.getLong("timeoutSeconds")
+            require(timeout in 1L..90L)
+            val expectedCommon=path(args.getString("common"))
+            val expectedHead=args.getString("head")
+            require(expectedHead.length in setOf(40,64) && expectedHead.all { it in "0123456789abcdef" })
+            // Verify the same exact workspace through the native Git registry before running user argv.
+            val clean=listOf("GIT_DIR","GIT_WORK_TREE","GIT_INDEX_FILE","GIT_COMMON_DIR","GIT_OBJECT_DIRECTORY","GIT_ALTERNATE_OBJECT_DIRECTORIES","GIT_CONFIG","GIT_CONFIG_COUNT","GIT_CONFIG_PARAMETERS")
+            val git=listOf("env")+clean.flatMap{listOf("-u",it)}+listOf("git","--no-optional-locks","--literal-pathspecs","-c","core.fsmonitor=false","-c","core.hooksPath=/dev/null")
+            suspend fun confirm() {
+                check(current()&&installIdentity()==installation)
+                val identity=runtime.executeArgv(git+listOf("rev-parse","--path-format=absolute","--show-toplevel","--git-common-dir","HEAD"),
+                    timeoutSeconds=8,workingDir=project,environment=mapOf("GIT_TERMINAL_PROMPT" to "0","LC_ALL" to "C"),maxOutputBytes=8192)
+                check(identity.exitCode==0&&identity.output.lines()==listOf(project,expectedCommon,expectedHead)){"Comparison workspace changed"}
+            }
+            confirm()
+            val sensitive=(System.getenv().keys+runtime.processEnvironmentDefaults().keys).filter { name ->
+                val key=name.uppercase(java.util.Locale.ROOT)
+                key.startsWith("AGCLIO_")||key.startsWith("ANTIGEM_")||
+                    listOf("TOKEN","SECRET","API_KEY","PASSWORD","CREDENTIAL","PRIVATE_KEY").any { it in key }
+            }.toSet()+setOf("AGCLIO_HOST_CONTROL","AGCLIO_AUTH_TOKEN","AGCLIO_BRIDGE_TOKEN","AGCLIO_SESSION_TOKEN")
+            val command=listOf("env")+(clean+sensitive).distinct().flatMap{listOf("-u",it)}+argv
+            val started=System.nanoTime()
+            val execution=runtime.start(RuntimeLaunchRequest(command,project,emptyMap(),redirectErrorStream=true))
+            val process=execution.process
+            val output=ByteArrayOutputStream()
+            val bytes=ByteArray(8192)
+            var truncated=false
+            try {
+                process.outputStream.close()
+                withTimeout(timeout*1000L) {
+                    while(true) {
+                        check(current())
+                        val available=process.inputStream.available()
+                        if(available>0) {
+                            val n=process.inputStream.read(bytes,0,minOf(available,bytes.size))
+                            if(n>0){
+                                val kept=minOf(n,65536-output.size())
+                                if(kept>0)output.write(bytes,0,kept)
+                                if(kept<n)truncated=true
+                            }
+                        }else if(!process.isAlive) break else delay(20)
+                    }
+                }
+                // Unlike collection's synthetic timeout result, exitValue is actual native exit.
+                val exit=process.exitValue()
+                val duration=(System.nanoTime()-started)/1_000_000L
+                check(current()&&installIdentity()==installation)
+                return@withContext JSONObject().put("binding",binding).put("exitCode",exit)
+                    .put("elapsedMs",duration).put("output",output.toString(Charsets.UTF_8.name()))
+                    .put("outputTruncated",truncated)
+            }finally{
+                try{if(process.isAlive)execution.terminateTree()}finally{
+                    runCatching{process.inputStream.close()};runCatching{process.outputStream.close()};runCatching{process.errorStream.close()}
+                }
+            }
+        }
         val command=when(operation){
             "identity"->listOf("rev-parse","--path-format=absolute","--show-toplevel","--git-common-dir")
             "list"->listOf("worktree","list","--porcelain","-z")
@@ -36,6 +99,11 @@ object WorkspaceGitHost {
             "numstat_staged"->listOf("diff","--no-ext-diff","--no-textconv","--numstat","-z","--cached")
             "numstat_unstaged"->listOf("diff","--no-ext-diff","--no-textconv","--numstat","-z")
             "head"->listOf("rev-parse","--verify","--quiet","HEAD")
+            "branch_head"->listOf("rev-parse","--verify","refs/heads/"+branch())
+            "comparison_tracked"->listOf("diff","--no-ext-diff","--no-textconv","--binary","HEAD","--")
+            "comparison_index"->listOf("diff","--cached","--no-ext-diff","--no-textconv","--binary","HEAD","--")
+            "comparison_untracked"->listOf("ls-files","--others","--exclude-standard","-z")
+            "ancestor"->{ val base=args.getString("base");require(base.length in setOf(40,64)&&base.all{it in "0123456789abcdef"});listOf("merge-base","--is-ancestor",base,"HEAD") }
             "empty_tree"->listOf("hash-object","-t","tree","--no-filters","/dev/null")
             "diff_base"->{val base=args.getString("base");require(base.length in setOf(40,64)&&base.all{it in "0123456789abcdefABCDEF"});listOf("diff","--no-ext-diff","--no-textconv",base,"--",file())}
             "untracked_exact"->listOf("ls-files","--others","--exclude-standard","-z","--",file())

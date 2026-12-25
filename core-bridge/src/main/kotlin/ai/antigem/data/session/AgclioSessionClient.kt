@@ -282,7 +282,15 @@ class AgclioSessionClient(
         mayDispatch: () -> Boolean = { true },
     ): Result<JsonElement> = withContext(Dispatchers.IO) {
         runCatching {
-            val body = buildJsonObject {
+            val body = sendTurnBody(key,input,attachments,params,timeoutMs,clientTxnId,deliveryMode)
+            postCommand(key.profile, body, extraHeaders, mayDispatch = mayDispatch)["result"] ?: JsonNull
+        }
+    }
+
+    private fun sendTurnBody(
+        key: SessionKey, input: JsonElement, attachments: List<SessionAttachment>,
+        params: JsonElement, timeoutMs: Long?, clientTxnId: String?, deliveryMode: String?,
+    ): JsonObject = buildJsonObject {
                 put("command", "send")
                 put("provider", key.provider.wire)
                 put("conversationId", key.conversationId)
@@ -301,9 +309,58 @@ class AgclioSessionClient(
                 clientTxnId?.takeIf { it.isNotBlank() }?.let { put("clientTxnId", it) }
                 deliveryMode?.takeIf { it.isNotBlank() }?.let { put("deliveryMode", it) }
             }
-            postCommand(key.profile, body, extraHeaders, mayDispatch = mayDispatch)["result"] ?: JsonNull
-        }
+
+    /** Freeze native transport parameters before the UI can change its model or permission selection.
+     * Codex send preparation is intent-only; it must not be repeated while draining.
+     */
+    internal suspend fun freezeOutboxSend(
+        key: SessionKey,input: JsonElement,attachments: List<SessionAttachment>,params: JsonObject,
+        intentId: String,runtimeId: String,deliveryMode: String?,isCurrent: () -> Boolean,
+    ): JsonObject {
+        check(isCurrent()) { "Original session changed before offline enqueue" }
+        val codex = if (key.provider == ProviderId.CODEX)
+            prepareCodexCommand?.invoke(key.profile,"send",key.conversationId,params) else null
+        check(codex?.generation == null && codex?.finishTeamEnrollment == null &&
+            (codex?.runtimeId == null || codex.runtimeId == runtimeId) &&
+            codex?.isCurrent?.invoke() != false && isCurrent()) { "Native scope changed before offline enqueue" }
+        return sendTurnBody(key,input,attachments,codex?.params ?: params,null,intentId,deliveryMode)
     }
+
+    internal suspend fun deliverOutbox(row: QueuedNativeTurn,isCurrent: () -> Boolean): Result<JsonObject> =
+        withContext(Dispatchers.IO) {
+            runCatching { postCommand(row.key.profile,row.body,emptyMap(),isCurrent,row.runtimeId,prepareHostTransport = false) }
+        }
+
+    // Never add a receipt-only flag to a send request: an older server might
+    // ignore the flag and execute it. A distinct route is safe on old peers.
+    internal suspend fun readOutboxReceipt(row: QueuedNativeTurn,isCurrent: () -> Boolean): Result<JsonObject> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val destination = baseUrl()
+                val url = (destination + "/api/v2/sessions/receipt").toHttpUrl().newBuilder()
+                    .addQueryParameter("profile",row.key.profile).addQueryParameter("runtimeId",row.runtimeId).build()
+                val req = Request.Builder().url(url).applyHeaders(row.key.profile,emptyMap())
+                    .post(SessionRuntimeJson.encodeToString(JsonObject.serializer(),row.body).toRequestBody(JSON_MEDIA_TYPE)).build()
+                executeJson(req) { destination == baseUrl() && isCurrent() }
+            }
+        }
+
+    internal suspend fun confirmOutboxResources(row:QueuedNativeTurn,isCurrent:()->Boolean):Result<Boolean> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val destination=baseUrl()
+                val url=(destination+"/api/v2/resources").toHttpUrl().newBuilder()
+                    .addQueryParameter("profile",row.key.profile)
+                    .addQueryParameter("provider",row.key.provider.wire)
+                    .addQueryParameter("conversationId",row.key.conversationId)
+                    .addQueryParameter("runtimeId",row.runtimeId).build()
+                val request=Request.Builder().url(url).applyHeaders(row.key.profile,emptyMap()).get().build()
+                val response=executeJson(request){destination==baseUrl() && isCurrent()}
+                val keys=(response["references"] as? kotlinx.serialization.json.JsonArray)
+                    ?.mapNotNull{(it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.contentOrNull}?.toSet().orEmpty()
+                isCurrent() && row.resourceKeys.isNotEmpty() && keys.containsAll(row.resourceKeys)
+            }
+        }
 
     suspend fun voiceTurn(profile:String,transactionId:String,afterRevision:Long?,isCurrent:()->Boolean):Result<VoiceTurnStatus> = withContext(Dispatchers.IO) {
         runCatching {
