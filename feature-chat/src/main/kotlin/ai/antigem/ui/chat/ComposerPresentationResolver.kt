@@ -152,7 +152,7 @@ internal fun resolveComposerAvailability(
             else -> R.string.chat_screen_the_server_is_offline_start_it_to
         }
         state.isOpenCodeChat -> when {
-            rustBinaryMissing || (!rustBinaryInstalled && openCodeState == CodexState.NOT_INSTALLED) ->
+            rustBinaryMissing || (!rustBinaryInstalled && openCodeState == OpenCodeState.NOT_INSTALLED) ->
                 R.string.chat_screen_opencode_is_not_installed_on_the_server
             !isRemoteEndpoint -> R.string.composer_agent_not_connected
             openCodeState == OpenCodeState.DISABLED || openCodeState == OpenCodeState.OUTDATED ->
