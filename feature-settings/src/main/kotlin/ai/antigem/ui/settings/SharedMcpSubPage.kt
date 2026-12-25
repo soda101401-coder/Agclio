@@ -1,15 +1,10 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.agy.AgyMcpManager
-import ai.antigem.data.agent.claude.ClaudeConfigManager
-import ai.antigem.data.agent.codex.CodexSessionFacade
-import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.agent.extensions.SharedMcpDefinition
 import ai.antigem.data.agent.extensions.SharedMcpManager
 import ai.antigem.data.agent.extensions.SharedMcpSnapshot
 import ai.antigem.data.agent.extensions.SharedMcpState
-import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.remote.AndroidAutomationMcpPreset
 import ai.antigem.data.remote.AndroidLocalBridgeServer
 import ai.antigem.domain.model.AgentKind
@@ -61,19 +56,11 @@ private fun pairs(text: String, delimiter: Char): Map<String, String> =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SharedMcpContent(
-    agy: AgyMcpManager,
-    claude: ClaudeConfigManager?,
-    codex: CodexSessionFacade?,
-    openCode: OpenCodeSessionFacade?,
-    agents: Set<AgentKind>,
-    dsh: DshChatBackend? = null,
+    manager: SharedMcpManager,
     inventoryRevision: Int = 0,
-    requestAdd:Boolean=false,onAddRequestConsumed:()->Unit={},onBusyChanged:(Boolean)->Unit={}
+    onBusyChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val manager = remember(context, agy, claude, codex, openCode, agents, dsh) {
-        SharedMcpManager(context, agy, claude, codex, openCode, agents, dsh)
-    }
     val bridge = AndroidLocalBridgeServer.instance
     val phone = bridge.androidAutomationPreset()
     val scope = rememberCoroutineScope()
@@ -85,6 +72,7 @@ internal fun SharedMcpContent(
     var snapshot by remember(manager, agyWorkspace) { mutableStateOf<SharedMcpSnapshot?>(null) }
     var busy by remember { mutableStateOf(false) }
     var importBusy by remember { mutableStateOf(false) }
+    var mutating by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf<McpDraft?>(null) }
     var editing by remember { mutableStateOf<SharedMcpDefinition?>(null) }
@@ -102,6 +90,8 @@ internal fun SharedMcpContent(
             return
         }
         busy = true
+        mutating = true
+        onBusyChanged(true)
         failed = false
         lastReceipt = null
         scope.launch {
@@ -112,7 +102,7 @@ internal fun SharedMcpContent(
                 try { refresh() }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { failed = true }
-                finally { busy = false }
+                finally { busy = false; mutating = false; onBusyChanged(importBusy) }
             }
         }
     }
@@ -125,13 +115,12 @@ internal fun SharedMcpContent(
         finally { busy = false }
     }
 
-    LaunchedEffect(requestAdd,busy,importBusy){
-        if(requestAdd&&!busy&&!importBusy){editing=null;draft=McpDraft();onAddRequestConsumed()}
-    }
+    androidx.compose.runtime.SideEffect { onBusyChanged(mutating || importBusy) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onBusyChanged(false) } }
     val addCardDraft = draft?.takeIf { editing == null }
     DsTopBarExpandCard(expanded=addCardDraft!=null,title=stringResource(R.string.codex_mcp_page_add_an_mcp_server),label="agent_mcp_add_card") {
         addCardDraft?.let { initial -> key(initial) {
-            SharedMcpAddContent(manager,initial,agyWorkspace,onDismiss={draft=null},onChanged={scope.launch{try{refresh()}catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){failed=true}}},onBusyChanged={importBusy=it;onBusyChanged(it)})
+            SharedMcpAddContent(manager,initial,agyWorkspace,onDismiss={draft=null},onChanged={scope.launch{try{refresh()}catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){failed=true}}},onBusyChanged={importBusy=it;onBusyChanged(it || mutating)})
         }}
     }
     DsSettingsGroup(2) { index ->

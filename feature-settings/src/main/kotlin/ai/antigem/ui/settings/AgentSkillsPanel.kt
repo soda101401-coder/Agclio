@@ -118,7 +118,7 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
 }
 
 @Composable
-internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean, inventoryRevision: Int = 0, requestAdd:Boolean=false,onAddRequestConsumed:()->Unit={},onBrowse:(()->Unit)?=null,onChanged: () -> Unit = {}) {
+internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean, inventoryRevision: Int = 0, onChanged: () -> Unit = {}, onBusyChanged: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
@@ -129,13 +129,13 @@ internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boole
         val target = remember(runtime.id, remote, endpoint) {
             AgentSkillsClient.Target(if (remote) null else runtime.id, if (remote) endpoint.trimEnd('/') else null)
         }
-        AgentSkillsScopedContent(agent,accent,showAdd,showInstalled,target,inventoryRevision,requestAdd,onAddRequestConsumed,onBrowse,onChanged)
+        AgentSkillsScopedContent(agent,accent,showAdd,showInstalled,target,inventoryRevision,onChanged,onBusyChanged)
     }
 }
 
 @Composable
 private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean,
-    skillsTarget: AgentSkillsClient.Target,inventoryRevision:Int,requestAdd:Boolean,onAddRequestConsumed:()->Unit,onBrowse:(()->Unit)?,onChanged:()->Unit) {
+    skillsTarget: AgentSkillsClient.Target,inventoryRevision:Int,onChanged:()->Unit,onBusyChanged:(Boolean)->Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var skillQuery by remember(agent) { mutableStateOf("") }
@@ -232,7 +232,9 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
             if(text==source.trim()&&!inspecting&&!installing){lastAutoSource=text;find()}
         }
     }
-    LaunchedEffect(requestAdd,showAdd,showInstalled){if(requestAdd&&showAdd&&showInstalled){addSheetOpen=true;onAddRequestConsumed()}}
+    val mutationInFlight = installing || busy.isNotEmpty()
+    androidx.compose.runtime.SideEffect { onBusyChanged(mutationInFlight) }
+    DisposableEffect(Unit) { onDispose { onBusyChanged(false) } }
     var expandedSkills by remember(agent) { mutableStateOf(setOf<String>()) }
     if (showAdd && showInstalled) DsSettingsGroup(1) {
         DsSettingsRow(
@@ -243,7 +245,6 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         )
     }
     val addSkillBody: @Composable () -> Unit = {
-    onBrowse?.let{browse->DsSettingsGroup(1){DsSettingsRow(title=stringResource(R.string.extension_browse_skills),showChevron=true,enabled=!installing,onClick={addSheetOpen=false;localStage=null;found=null;browse()})}}
     SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             DsTextField(

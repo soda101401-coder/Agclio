@@ -98,9 +98,9 @@ internal fun UnifiedExtensionsPlaza(
     onOpenPlugins: (AgentKind) -> Unit,
     onOpenCodexSource: (String) -> Unit,
     onNavigateToInstalled: () -> Unit,
-    onNavigateToInstalledSkills:(Boolean)->Unit,
-    onAddMcp:()->Unit,
-    initialType:PlazaExtensionType=PlazaExtensionType.MCP
+    onNavigateToInstalledSkills: () -> Unit,
+    initialType: PlazaExtensionType = PlazaExtensionType.MCP,
+    onBusyChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -126,10 +126,12 @@ internal fun UnifiedExtensionsPlaza(
 
     var mcpSnapshot by remember { mutableStateOf<SharedMcpSnapshot?>(null) }
     var installedSkillIds by remember(skillsTarget) { mutableStateOf<Set<String>>(emptySet()) }
-    var installedSkillsLoaded by remember(skillsTarget) { mutableStateOf(false) }
     val savedKeyGroups = remember { mutableStateMapOf<String, String>() }
     var openKeyCardId by remember { mutableStateOf<String?>(null) }
     val busyKeys = remember { mutableStateMapOf<String, Boolean>() }
+    val mutationInFlight = busyKeys.values.any { it }
+    androidx.compose.runtime.SideEffect { onBusyChanged(mutationInFlight) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onBusyChanged(false) } }
 
     val catalogQuery = query.trim()
     // Online MCP Registry
@@ -179,7 +181,6 @@ internal fun UnifiedExtensionsPlaza(
         runCatching { mcpManager.snapshot() }.onSuccess { mcpSnapshot = it }
         AgentSkillsClient.list(null, skillsTarget).onSuccess { res ->
             installedSkillIds = res.skills.map { it.id.lowercase() }.toSet()
-            installedSkillsLoaded=true
         }
     }
 
@@ -486,19 +487,6 @@ internal fun UnifiedExtensionsPlaza(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
-        val installed=mcpSnapshot?.definitions
-        DsSettingsGroup(2){index->
-            if(index==0)DsSettingsRow(title=stringResource(R.string.shared_mcp_title),
-                subtitle=installed?.let{stringResource(R.string.extension_installed_count,it.size)},
-                leading={Row(horizontalArrangement=Arrangement.spacedBy(AgclioDesign.spacing.xs)){
-                    if(installed.isNullOrEmpty())androidx.compose.material3.Icon(DsRoundedIcons.Mcp,null)
-                    else installed.take(3).forEach{def->PlazaBrandIcon(def.name,"mcp",size=AgclioDesign.iconSizes.lg)}
-                }},trailing={DsIconButton(DsRoundedIcons.Add,stringResource(R.string.extension_add_mcp),onAddMcp)},onClick=onNavigateToInstalled)
-            else DsSettingsRow(title=stringResource(R.string.extension_skills),icon=DsRoundedIcons.Skills,
-                subtitle=if(installedSkillsLoaded)stringResource(R.string.extension_installed_count,installedSkillIds.size)else null,
-                trailing={DsIconButton(DsRoundedIcons.Add,stringResource(R.string.extension_add_skill),{onNavigateToInstalledSkills(true)})},
-                onClick={onNavigateToInstalledSkills(false)})
-        }
         DsSearchField(
             value = query,
             onValueChange = { query = it },
@@ -680,7 +668,7 @@ internal fun UnifiedExtensionsPlaza(
                 onRetry = { scope.launch { loadTrendingSkills() } },
                 showDetail = { activeDetail = it },
                 onInspectSkillRepo = onInspectSkillRepo,
-                onNavigateToInstalled = {onNavigateToInstalledSkills(false)}
+                onNavigateToInstalled = onNavigateToInstalledSkills
             )
             PlazaExtensionType.PLUGINS -> if (officialDirectory) {
                 ClaudeOfficialPlaza(
