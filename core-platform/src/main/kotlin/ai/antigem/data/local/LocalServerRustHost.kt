@@ -275,7 +275,7 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
                     AuthPreferences.getInstance(selected).observeBridgeEndpoints().map { Unit },
                     AgentPersistentStorage.observeActiveProfile(selected).map { Unit },
                     LocalAgentLifecycleSignal.uiOperations.map { Unit },
-                    LocalCliJobs.busy.map { Unit },
+                    LocalCliJobs.busy.map { Unit }, ComponentTasks.busy.map { Unit },
                     LocalTerminalManager.sessions.flatMapLatest { sessions ->
                         val local = sessions.filterNot { it.serviceOwned }
                         if (local.isEmpty()) flowOf(Unit) else combine(local.map { it.isExited }) { Unit }
@@ -345,16 +345,19 @@ internal fun LocalServerManager.scheduleLocalOperation(
 }
 
 internal suspend fun LocalServerManager.stopForAppExitImpl(context: Context) = withContext(Dispatchers.IO) {
-    // Do not destroy an active environment install or native package transaction.
-    check(!LocalCliJobs.hasActiveOperations() &&
-        LinuxEnvironmentManager.states.value.values.none { it.phase.busy }) {
-        "An environment or CLI installation is still active"
-    }
-    val preceding = synchronized(this@stopForAppExitImpl) {
-        check(!appExitInProgress) { "Application exit is already in progress" }
-        appExitInProgress = true
-        rustHostPaused = true
-        activeJob.also { activeJob = null; it?.cancel() }
+    // ComponentTasks owns actual ACP/DSH/tool/package execution. Check and
+    // close admission under its existing lock, not a potentially empty UI projection.
+    val preceding = synchronized(ComponentTasks.lock) {
+        check(!ComponentTasks.busy.value && !LocalCliJobs.hasActiveOperations() &&
+            LinuxEnvironmentManager.states.value.values.none { it.phase.busy }) {
+            "An environment or component operation is still active"
+        }
+        synchronized(this@stopForAppExitImpl) {
+            check(!appExitInProgress) { "Application exit is already in progress" }
+            appExitInProgress = true
+            rustHostPaused = true
+            activeJob.also { activeJob = null; it?.cancel() }
+        }
     }
     try {
         preceding?.join()
@@ -750,7 +753,7 @@ internal suspend fun LocalServerManager.serveSessionHostRequests(context: Contex
         }
         val heartbeat=flow{while(session.isAlive&&rustHost===session){emit(Unit);delay(15_000)}}
         val events=listOf<Flow<*>>(signal.window,signal.focus,signal.startupWindowUntilMs,signal.uiOperations,
-            RuntimeBindingInventory.activeAgentWork,RuntimeBindingInventory.pendingApprovalsActive,LocalCliJobs.busy,
+            RuntimeBindingInventory.activeAgentWork,RuntimeBindingInventory.pendingApprovalsActive,LocalCliJobs.busy,ComponentTasks.busy,
             LinuxEnvironmentManager.states,LinuxEnvironmentManager.executorChanges,
             AuthPreferences.getInstance(context).observeEnvironmentType(),AgentPersistentStorage.observeActiveProfile(context),
             terminalChanges,LocalAutomationScheduler.runningTaskId,BackgroundChatTurn.receipt,RuntimeSharedBridgeScope.selected)

@@ -9,6 +9,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
@@ -22,6 +24,8 @@ object ComponentTasks {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private data class Task(val job: Job, val group: String?)
     private val tasks = mutableMapOf<String, Task>()
+    private val _busy = MutableStateFlow(false)
+    internal val busy = _busy.asStateFlow()
 
     fun start(
         id: String,
@@ -30,7 +34,10 @@ object ComponentTasks {
         onComplete: (Throwable?) -> Unit,
         operation: suspend () -> Unit
     ): Boolean = synchronized(lock) {
-        if (id in tasks || (exclusiveGroup != null && tasks.values.any { it.group == exclusiveGroup })) {
+        // The app exit admission check uses the same task lock: no late
+        // component install can enter between an idle observation and Exit.
+        if (LocalServerManager.appExitInProgress || id in tasks ||
+            (exclusiveGroup != null && tasks.values.any { it.group == exclusiveGroup })) {
             return@synchronized false
         }
         onStart()
@@ -38,10 +45,12 @@ object ComponentTasks {
         // component operation must not become an uncaught Android exception.
         val job = scope.async(start = CoroutineStart.LAZY) { operation() }
         tasks[id] = Task(job, exclusiveGroup)
+        _busy.value = true
         job.invokeOnCompletion { failure ->
             synchronized(lock) {
                 if (tasks[id]?.job === job) {
                     tasks.remove(id)
+                    _busy.value = tasks.isNotEmpty()
                     onComplete(failure)
                 }
             }

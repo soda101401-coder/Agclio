@@ -10,7 +10,7 @@ import kotlinx.coroutines.withContext
 
 /** Actual Android-side work only. No CLI scheduling or process-stop decision. */
 internal fun processOwnedAndroidWork(): Boolean =
-    LocalAgentLifecycleSignal.uiOperations.value || LocalCliJobs.hasActiveOperations() ||
+    LocalAgentLifecycleSignal.uiOperations.value || ComponentTasks.busy.value || LocalCliJobs.hasActiveOperations() ||
         LinuxEnvironmentManager.states.value.values.any { it.phase.busy } ||
         LocalTerminalManager.sessions.value.any { !it.serviceOwned && !it.isExited.value } ||
         LocalAutomationScheduler.runningTaskId.value != null ||
