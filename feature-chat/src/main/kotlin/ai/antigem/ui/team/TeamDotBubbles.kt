@@ -2,6 +2,7 @@ package ai.antigem.ui.team
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.memory.MemoryBridgeClient
+import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion

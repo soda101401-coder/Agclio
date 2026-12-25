@@ -337,7 +337,7 @@ private fun DotSheetBackButton(onBack: () -> Unit) {
 @Composable
 private fun DotModelSelectableRow(
     group: DotBaseModelGroup,
-    subtitle: String,
+    subtitle: String?,
     pinned: Boolean,
     enabled: Boolean = true,
     showDivider: Boolean,
