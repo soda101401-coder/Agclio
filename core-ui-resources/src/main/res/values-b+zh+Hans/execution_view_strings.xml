@@ -37,4 +37,24 @@
     <string name="agclio_execution_compaction_interrupted">上下文压缩已中断</string>
     <string name="agclio_execution_compaction_before">压缩前 %1$s</string>
     <string name="agclio_execution_compaction_after">压缩后 %1$s</string>
+    <string name="agclio_execution_cat_read">读</string>
+    <string name="agclio_execution_cat_search">搜</string>
+    <string name="agclio_execution_cat_edit">改</string>
+    <string name="agclio_execution_cat_command">命令</string>
+    <string name="agclio_execution_cat_test">测试</string>
+    <string name="agclio_execution_cat_web">联网</string>
+    <string name="agclio_execution_cat_subagent">子任务</string>
+    <string name="agclio_execution_cat_plan">计划</string>
+    <string name="agclio_execution_cat_interaction">交互</string>
+    <string name="agclio_execution_cat_image">图像</string>
+    <string name="agclio_execution_cat_tool">工具</string>
+    <string name="agclio_execution_count_thinking">思考 %1$d</string>
+    <string name="agclio_execution_count_notice">通知 %1$d</string>
+    <string name="agclio_execution_records_title">执行记录</string>
+    <string name="agclio_execution_executed_calls">已调用 %1$d 次</string>
+    <string name="agclio_execution_steps_count">%1$d 步</string>
+    <string name="agclio_execution_items_count">%1$d 项</string>
+    <string name="agclio_execution_in_progress_summary">进行中 · %1$s</string>
+    <string name="agclio_execution_in_progress_steps">进行中 · %1$d 步</string>
+    <string name="agclio_execution_show_more_records">展开其余 %1$d 条记录</string>
 </resources>

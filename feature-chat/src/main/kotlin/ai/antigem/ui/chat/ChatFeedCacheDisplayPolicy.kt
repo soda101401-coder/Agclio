@@ -240,23 +240,33 @@ internal fun ChatFeedItem.isExecutionStep(): Boolean = when (this) {
 }
 
 private fun summarizeCategories(items: List<ChatFeedItem>): List<OperationSummaryCount> {
+    val hasEditTool = items.any { item ->
+        when (item) {
+            is ChatFeedItem.AssistantBlock ->
+                (item.block as? MarkdownBlock.AgentTool)?.toolCall?.toolType == ToolType.EDIT_FILE
+            is ChatFeedItem.Structured ->
+                (item.block as? StructuredBlock.ToolExecution)?.category == ToolSemanticCategory.EDIT_FILE
+            else -> false
+        }
+    }
     val counts = LinkedHashMap<ToolSemanticCategory, Int>()
     for (item in items) {
         if (item.isThinkingStep() || item.isSystemNotice()) continue
-        if (item is ChatFeedItem.Structured && item.block is StructuredBlock.FileDiff &&
-            item.block.id.startsWith("tool_diff_")) continue
         val cat = when (item) {
             is ChatFeedItem.AssistantBlock -> {
-                val tool = (item.block as? MarkdownBlock.AgentTool)?.toolCall
-                tool?.toolType?.toSemanticCategory(tool.name, tool.command) ?: ToolSemanticCategory.OTHER
+                val tool = (item.block as? MarkdownBlock.AgentTool)?.toolCall ?: continue
+                tool.toolType.toSemanticCategory(tool.name, tool.command)
             }
-            is ChatFeedItem.Structured -> when (item.block) {
-                is StructuredBlock.ToolExecution -> item.block.category
-                is StructuredBlock.FileDiff -> ToolSemanticCategory.EDIT_FILE
+            is ChatFeedItem.Structured -> when (val block = item.block) {
+                is StructuredBlock.ToolExecution -> block.category
+                is StructuredBlock.FileDiff -> {
+                    if (block.id.startsWith("tool_diff_") || hasEditTool) continue
+                    ToolSemanticCategory.EDIT_FILE
+                }
                 is StructuredBlock.SubagentActivity -> ToolSemanticCategory.SUBAGENT
-                else -> ToolSemanticCategory.OTHER
+                else -> continue
             }
-            else -> ToolSemanticCategory.OTHER
+            else -> continue
         }
         counts[cat] = (counts[cat] ?: 0) + 1
     }

@@ -52,25 +52,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-private fun formatCategoryCounts(counts: List<OperationSummaryCount>): String = counts
-    .filter { it.count > 0 }
-    .joinToString(" · ") { op ->
-        val prefix = when (op.category) {
-            ToolSemanticCategory.READ_FILE -> "读"
-            ToolSemanticCategory.SEARCH -> "搜"
-            ToolSemanticCategory.EDIT_FILE -> "改"
-            ToolSemanticCategory.RUN_COMMAND -> "命令"
-            ToolSemanticCategory.TEST_BUILD -> "测试"
-            ToolSemanticCategory.MCP -> "MCP"
-            ToolSemanticCategory.WEB -> "联网"
-            ToolSemanticCategory.SUBAGENT -> "子任务"
-            ToolSemanticCategory.PLAN -> "计划"
-            ToolSemanticCategory.INTERACTION -> "交互"
-            ToolSemanticCategory.IMAGE -> "图像"
-            ToolSemanticCategory.OTHER -> "工具"
+@Composable
+private fun formatCategoryCounts(counts: List<OperationSummaryCount>): String {
+    val parts = buildList {
+        for (op in counts) {
+            if (op.count <= 0) continue
+            val prefix = when (op.category) {
+                ToolSemanticCategory.READ_FILE -> stringResource(R.string.agclio_execution_cat_read)
+                ToolSemanticCategory.SEARCH -> stringResource(R.string.agclio_execution_cat_search)
+                ToolSemanticCategory.EDIT_FILE -> stringResource(R.string.agclio_execution_cat_edit)
+                ToolSemanticCategory.RUN_COMMAND -> stringResource(R.string.agclio_execution_cat_command)
+                ToolSemanticCategory.TEST_BUILD -> stringResource(R.string.agclio_execution_cat_test)
+                ToolSemanticCategory.MCP -> "MCP"
+                ToolSemanticCategory.WEB -> stringResource(R.string.agclio_execution_cat_web)
+                ToolSemanticCategory.SUBAGENT -> stringResource(R.string.agclio_execution_cat_subagent)
+                ToolSemanticCategory.PLAN -> stringResource(R.string.agclio_execution_cat_plan)
+                ToolSemanticCategory.INTERACTION -> stringResource(R.string.agclio_execution_cat_interaction)
+                ToolSemanticCategory.IMAGE -> stringResource(R.string.agclio_execution_cat_image)
+                ToolSemanticCategory.OTHER -> stringResource(R.string.agclio_execution_cat_tool)
+            }
+            add("$prefix ${op.count}")
         }
-        "$prefix ${op.count}"
     }
+    return parts.joinToString(" · ")
+}
 
 @Composable
 internal fun executionStateColor(state: ExecutionState): Color =
@@ -345,13 +350,21 @@ fun TurnExecutionSummaryCard(
     hasDetails: Boolean = false,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
-    val countsLabel = remember(categoryCounts, thinkingCount, noticeCount) {
+    val categorySummary = formatCategoryCounts(categoryCounts)
+    val thinkingLabel = if (thinkingCount > 0) {
+        stringResource(R.string.agclio_execution_count_thinking, thinkingCount)
+    } else null
+    val noticeLabel = if (noticeCount > 0) {
+        stringResource(R.string.agclio_execution_count_notice, noticeCount)
+    } else null
+    val countsLabel = remember(categorySummary, thinkingLabel, noticeLabel) {
         listOfNotNull(
-            if (thinkingCount > 0) "思考 $thinkingCount" else null,
-            formatCategoryCounts(categoryCounts).takeIf { it.isNotBlank() },
-            if (noticeCount > 0) "通知 $noticeCount" else null
+            thinkingLabel,
+            categorySummary.takeIf { it.isNotBlank() },
+            noticeLabel
         ).joinToString(" · ")
     }
+    val totalToolCalls = remember(categoryCounts) { categoryCounts.sumOf { it.count } }
     val dark = isAppInDarkTheme()
     val scheme = MaterialTheme.colorScheme
     val contentColors = chatContentColors()
@@ -359,29 +372,35 @@ fun TurnExecutionSummaryCard(
     val isLiveExpanded = isRunning && expanded && content != null && (hasDetails || stepCount > 0)
     val isAnimating = isRunning && !isLiveExpanded && !needsAttention && !AgclioDesign.reducedMotion
     val liveForeground = contentColors.runIndicator(activePhase, agentThinkingForeground(true))
+    val phaseFallbackLabel = activePhase?.let { stringResource(it.compactLabelResource()) }
+        ?: stringResource(R.string.agclio_execution_plan_in_progress)
     val settledTitle = when {
         !isRunning && summaryText.isNotBlank() -> summaryText
+        totalToolCalls > 0 -> stringResource(R.string.agclio_execution_executed_calls, totalToolCalls)
         countsLabel.isNotBlank() -> countsLabel
-        else -> "执行记录"
+        else -> stringResource(R.string.agclio_execution_records_title)
     }
     val primaryTitle = when {
         isLiveExpanded -> when {
-            countsLabel.isNotBlank() -> "进行中 · $countsLabel"
-            stepCount > 0 -> "进行中 · $stepCount 步"
-            else -> summaryText.takeIf { it.isNotBlank() }
-                ?: activePhase?.defaultLabel()
-                ?: "进行中"
+            countsLabel.isNotBlank() -> stringResource(R.string.agclio_execution_in_progress_summary, countsLabel)
+            stepCount > 0 -> stringResource(R.string.agclio_execution_in_progress_steps, stepCount)
+            else -> summaryText.takeIf { it.isNotBlank() } ?: phaseFallbackLabel
         }
-        isRunning -> summaryText.takeIf { it.isNotBlank() }
-            ?: activePhase?.defaultLabel()
-            ?: settledTitle
+        isRunning -> summaryText.takeIf { it.isNotBlank() } ?: phaseFallbackLabel
         else -> settledTitle
     }
     val secondaryCount = when {
-        isRunning -> null
+        isLiveExpanded -> null
+        isRunning -> when {
+            countsLabel.isNotBlank() -> countsLabel
+            stepCount > 0 -> stringResource(R.string.agclio_execution_steps_count, stepCount)
+            else -> null
+        }
         summaryText.isNotBlank() -> null
+        totalToolCalls > 0 && countsLabel.isNotBlank() -> countsLabel
         countsLabel.isNotBlank() -> null
-        else -> "$stepCount 项"
+        stepCount > 0 -> stringResource(R.string.agclio_execution_items_count, stepCount)
+        else -> null
     }
     val chevronRotation = AppMotion.disclosureRotation(expanded && content != null)
     val headerIcon = when {
@@ -431,10 +450,11 @@ fun TurnExecutionSummaryCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
             ) {
+                val hasSecondary = !secondaryCount.isNullOrBlank()
                 DsRollingText(
                     text = primaryTitle,
                     modifier = Modifier
-                        .weight(1f, fill = false)
+                        .then(if (hasSecondary) Modifier else Modifier.weight(1f, fill = false))
                         .agentLabelShimmer(active = isAnimating, color = liveForeground),
                     style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Medium,
@@ -442,9 +462,10 @@ fun TurnExecutionSummaryCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (!secondaryCount.isNullOrBlank()) {
+                if (hasSecondary) {
                     DsRollingText(
                         text = "· $secondaryCount",
+                        modifier = Modifier.weight(1f, fill = false),
                         style = AgclioDesign.typography.rowSubtitle.copy(fontFeatureSettings = "tnum"),
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,

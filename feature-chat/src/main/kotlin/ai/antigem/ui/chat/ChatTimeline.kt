@@ -433,7 +433,8 @@ internal fun ChatTimeline(
                                                 expandedToolRuns = expandedToolRuns,
                                                 expandedLiveTraceKeys = expandedLiveTraceKeys
                                             )
-                                            if (isLiveTrace || feedItem.count > 0 || isExpanded) {
+                                            val isRunningGroup = isLiveTrace || feedItem.isRunning
+                                            if (isRunningGroup || feedItem.count > 0 || isExpanded) {
                                                 val liveSummary = if (isLiveTrace) {
                                                     localizedWorkingStatusLabel(
                                                         workingSnapshot,
@@ -456,7 +457,7 @@ internal fun ChatTimeline(
                                                         failureCount = feedItem.failureCount,
                                                         hasDetails = hasRecords,
                                                         expanded = isExpanded,
-                                                        isRunning = isLiveTrace,
+                                                        isRunning = isRunningGroup,
                                                         onToggle = {
                                                             if (isLiveTrace) {
                                                                 expandedLiveTraceKeys =

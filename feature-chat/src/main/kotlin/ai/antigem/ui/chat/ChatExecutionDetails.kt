@@ -199,7 +199,7 @@ internal fun ExecutionRecordDetails(
                     contentAlignment = Alignment.CenterStart
                 ) {
                     Text(
-                        text = "展开其余 $remainingCount 条记录",
+                        text = stringResource(R.string.agclio_execution_show_more_records, remainingCount),
                         style = AgclioDesign.typography.rowSubtitle,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.primary

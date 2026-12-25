@@ -37,4 +37,24 @@
     <string name="agclio_execution_compaction_interrupted">Context compaction interrupted</string>
     <string name="agclio_execution_compaction_before">Before %1$s</string>
     <string name="agclio_execution_compaction_after">After %1$s</string>
+    <string name="agclio_execution_cat_read">Read</string>
+    <string name="agclio_execution_cat_search">Search</string>
+    <string name="agclio_execution_cat_edit">Edit</string>
+    <string name="agclio_execution_cat_command">Cmd</string>
+    <string name="agclio_execution_cat_test">Test</string>
+    <string name="agclio_execution_cat_web">Web</string>
+    <string name="agclio_execution_cat_subagent">Subtask</string>
+    <string name="agclio_execution_cat_plan">Plan</string>
+    <string name="agclio_execution_cat_interaction">Prompt</string>
+    <string name="agclio_execution_cat_image">Image</string>
+    <string name="agclio_execution_cat_tool">Tool</string>
+    <string name="agclio_execution_count_thinking">Thought %1$d</string>
+    <string name="agclio_execution_count_notice">Notice %1$d</string>
+    <string name="agclio_execution_records_title">Execution trace</string>
+    <string name="agclio_execution_executed_calls">Ran %1$d</string>
+    <string name="agclio_execution_steps_count">%1$d steps</string>
+    <string name="agclio_execution_items_count">%1$d items</string>
+    <string name="agclio_execution_in_progress_summary">Running · %1$s</string>
+    <string name="agclio_execution_in_progress_steps">Running · %1$d steps</string>
+    <string name="agclio_execution_show_more_records">Show %1$d more records</string>
 </resources>
