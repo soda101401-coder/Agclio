@@ -3,6 +3,7 @@ package ai.antigem.data.session
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.localSharedBridgeScope
 import ai.antigem.data.local.routeSharedBridge
 import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
@@ -27,6 +28,16 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.util.EnumMap
 
+/** One Rust auth-catalog observation, retained with its transport authority. */
+data class ScopedRustAuthCatalog internal constructor(
+    internal val sharedScope: String? = null,
+    internal val connectionKey: String? = null,
+    internal val rows: Map<ProviderId, ProviderAuthStatus> = emptyMap(),
+) {
+    internal fun rowsFor(scope: String, connection: String): Map<ProviderId, ProviderAuthStatus> =
+        rows.takeIf { sharedScope == scope && connectionKey == connection }.orEmpty()
+}
+
 /**
  * Single Rust-backed control-plane state store shared across Settings and Chat.
  *
@@ -42,7 +53,7 @@ object RustBridgeControlStore {
     @Volatile private var lastCatalogRefreshAtMs: Long = 0L
     @Volatile private var startupSweptScope: String = ""
     private val startupSweepMutex = Mutex()
-    private val lastTypingPrewarmAtMs = java.util.concurrent.ConcurrentHashMap<ProviderId, Long>()
+    private val lastTypingPrewarmAtMs = java.util.concurrent.ConcurrentHashMap<Triple<String, String, ProviderId>, Long>()
 
     private val client: AgclioV2ServicesClient by lazy {
         AgclioV2ServicesClient(
@@ -76,6 +87,16 @@ object RustBridgeControlStore {
 
     private val _authStatuses = MutableStateFlow<Map<ProviderId, ProviderAuthStatus>>(emptyMap())
     val authStatuses: StateFlow<Map<ProviderId, ProviderAuthStatus>> = _authStatuses.asStateFlow()
+    private val _scopedAuthCatalog = MutableStateFlow(ScopedRustAuthCatalog())
+    val scopedAuthCatalog: StateFlow<ScopedRustAuthCatalog> = _scopedAuthCatalog.asStateFlow()
+
+    fun currentAuthRows(snapshot: ScopedRustAuthCatalog): Map<ProviderId, ProviderAuthStatus> =
+        snapshot.rowsFor(RustPublicServices.sharedBridgeScope(), currentScopeKey())
+
+    private fun publishAuthCatalog(snapshot: ScopedRustAuthCatalog) {
+        _scopedAuthCatalog.value = snapshot
+        _authStatuses.value = snapshot.rows
+    }
 
     private val _modelCatalogs = MutableStateFlow<Map<ProviderId, ModelCatalogSnapshotDto>>(emptyMap())
     val modelCatalogs: StateFlow<Map<ProviderId, ModelCatalogSnapshotDto>> = _modelCatalogs.asStateFlow()
@@ -236,23 +257,33 @@ object RustBridgeControlStore {
      * Speculatively wakes only the currently selected CLI when the user starts typing a
      * non-trivial message, hiding cold-start latency inside typing time without waking peers.
      */
-    suspend fun prewarmForTyping(
-        kind: AgentKind,
-        profile: String? = null,
-    ) {
-        if (!canQueryBridgeNow()) return
-        if (slotFor(kind)?.isWarm == true) return
+    suspend fun prewarmForTyping(kind: AgentKind, profile: String, runtimeId: String) {
+        if (!canQueryBridgeNow() || AuthPreferences.isRemoteEndpoint()) return
+        val scope = RustPublicServices.localSharedBridgeScope(AgclioSessionClient.CAPABILITY) ?: return
+        val connection = currentScopeKey()
         val pid = kind.toProviderId()
+        val key = Triple(scope, runtimeId, pid)
         val now = System.currentTimeMillis()
-        val prev = lastTypingPrewarmAtMs[pid] ?: 0L
+        val prev = lastTypingPrewarmAtMs[key] ?: 0L
         if (now - prev < TYPING_PREWARM_COOLDOWN_MS) return
-        lastTypingPrewarmAtMs[pid] = now
-        val resp = client.prewarmProviders(
+        lastTypingPrewarmAtMs[key] = now
+        val localUrl = AuthPreferences.currentBridgeHttpUrl
+        val routeBound = AgclioV2ServicesClient(baseUrlProvider = { localUrl }, requestAuthorizer = { request ->
+            check(!AuthPreferences.isRemoteEndpoint() && currentScopeKey() == connection &&
+                RustPublicServices.localSharedBridgeScope(AgclioSessionClient.CAPABILITY) == scope) {
+                "Typing prewarm route changed"
+            }
+            RustPublicServices.routeSharedBridge(request, scope, AgclioSessionClient.CAPABILITY)
+        })
+        val resp = routeBound.prewarmProviders(
             providers = listOf(pid),
             mode = "typing",
             profile = profile,
+            runtimeId = runtimeId,
         ).getOrNull() ?: return
-        if (resp.warmedCount > 0) {
+        currentCoroutineContext().ensureActive()
+        if (resp.warmedCount > 0 && currentScopeKey() == connection &&
+            RustPublicServices.localSharedBridgeScope(AgclioSessionClient.CAPABILITY) == scope) {
             refreshLifecycle()
         }
     }
@@ -261,7 +292,7 @@ object RustBridgeControlStore {
         lastRefreshScope = ""
         startupSweptScope = ""
         lastTypingPrewarmAtMs.clear()
-        _authStatuses.value = emptyMap()
+        publishAuthCatalog(ScopedRustAuthCatalog())
         _modelCatalogs.value = emptyMap()
         _preflight.value = null
         lastCatalogRefreshAtMs = 0L
@@ -296,7 +327,7 @@ object RustBridgeControlStore {
             if (scopeChanged) {
                 _preflight.value = null
                 _runtimeSlots.value = emptyMap()
-                _authStatuses.value = emptyMap()
+                publishAuthCatalog(ScopedRustAuthCatalog())
                 _dshPricing.value = null
             }
             _refreshing.value = true
@@ -350,7 +381,7 @@ object RustBridgeControlStore {
             client.getAuthStatuses(profile = profile).mapCatching { resp ->
                 currentCoroutineContext().ensureActive()
                 check(sameScope() && (profile == null || resp.profile == profile)) { "Auth scope changed" }
-                applyAuthList(resp)
+                applyAuthList(resp, scope, connection)
                 _lastUpdatedAtMs.value = System.currentTimeMillis()
                 resp
             }.also { currentCoroutineContext().ensureActive() }
@@ -368,9 +399,13 @@ object RustBridgeControlStore {
     suspend fun updateAuthStatus(request: AuthStatusUpdateRequest, runtimeId: String? = null): Result<ProviderAuthStatus> {
         if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
         val scope = RustPublicServices.sharedBridgeScope()
+        val connection = currentScopeKey()
         return client.updateAuthStatus(request, runtimeId = runtimeId).mapCatching { status ->
-            check(scope == RustPublicServices.sharedBridgeScope() && status.provider == request.provider && (runtimeId == null || status.runtimeId == runtimeId)) { "Auth scope changed" }
-            if (status.runtimeId == null) updateSingleAuth(status)
+            currentCoroutineContext().ensureActive()
+            check(scope == RustPublicServices.sharedBridgeScope() && connection == currentScopeKey() &&
+                status.provider == request.provider && (request.profile == null || request.profile == status.profile) &&
+                (runtimeId == null || status.runtimeId == runtimeId)) { "Auth scope changed" }
+            if (status.runtimeId == null) updateSingleAuth(status, scope, connection)
             _lastUpdatedAtMs.value = System.currentTimeMillis()
             status
         }
@@ -548,7 +583,7 @@ object RustBridgeControlStore {
 
     fun providerIdFor(kind: AgentKind): ProviderId = kind.toProviderId()
 
-    fun authStatusFor(kind: AgentKind): ProviderAuthStatus? = _authStatuses.value[kind.toProviderId()]
+    fun authStatusFor(kind: AgentKind): ProviderAuthStatus? = currentAuthRows(_scopedAuthCatalog.value)[kind.toProviderId()]
 
     fun avatarUrlFor(kind: AgentKind): String? {
         val ext = authStatusFor(kind)?.nativeExt as? JsonObject ?: return null
@@ -583,23 +618,21 @@ object RustBridgeControlStore {
         return if (keepQuotas) incoming.copy(quotas = previous.quotas) else incoming
     }
 
-    private fun applyAuthList(resp: AuthStatusListResponse) {
-        val prev = _authStatuses.value
+    private fun applyAuthList(resp: AuthStatusListResponse, scope: String, connection: String) {
+        val previous = _scopedAuthCatalog.value.rowsFor(scope, connection)
         val map = EnumMap<ProviderId, ProviderAuthStatus>(ProviderId::class.java)
-        resp.statuses.forEach { map[it.provider] = mergeAuthPreservingQuotas(prev[it.provider], it) }
-        resp.status?.let { map[it.provider] = mergeAuthPreservingQuotas(prev[it.provider], it) }
-        if (map.isNotEmpty()) {
-            _authStatuses.value = map
-        }
+        resp.statuses.forEach { map[it.provider] = mergeAuthPreservingQuotas(previous[it.provider], it) }
+        resp.status?.let { map[it.provider] = mergeAuthPreservingQuotas(previous[it.provider], it) }
+        publishAuthCatalog(ScopedRustAuthCatalog(scope, connection, map))
     }
 
-    private fun updateSingleAuth(status: ProviderAuthStatus) {
+    private fun updateSingleAuth(status: ProviderAuthStatus, scope: String, connection: String) {
         if (status.runtimeId != null) return
-        val prev = _authStatuses.value
+        val previous = _scopedAuthCatalog.value.rowsFor(scope, connection)
         val next = EnumMap<ProviderId, ProviderAuthStatus>(ProviderId::class.java)
-        next.putAll(prev)
-        next[status.provider] = mergeAuthPreservingQuotas(prev[status.provider], status)
-        _authStatuses.value = next
+        next.putAll(previous)
+        next[status.provider] = mergeAuthPreservingQuotas(previous[status.provider], status)
+        publishAuthCatalog(ScopedRustAuthCatalog(scope, connection, next))
     }
 }
 

@@ -1,6 +1,11 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.session.PlanEntry
 import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.SessionCanonicalMeta
+import ai.antigem.data.session.SessionPlan
+import ai.antigem.data.session.SessionQueueEntry
+import ai.antigem.domain.model.ExecutionState
 import ai.antigem.data.session.RunPhase
 import ai.antigem.data.session.RunState
 import ai.antigem.data.session.SessionKey
@@ -59,5 +64,45 @@ class ChatSessionChromeTest {
         assertEquals(listOf("hello", "follow up"), idle.promptSuggestions)
         assertEquals("notice", idle.acpNotice)
         assertEquals(ChatSessionChrome(), (null as SessionSnapshot?).toChatSessionChrome())
+    }
+
+    @Test
+    fun queueDetailsAndCountUseTheSameRustProjection() {
+        val base = snapshot(ProviderId.DSH, "{}")
+        val countOnly = base.copy(canonicalMeta = SessionCanonicalMeta(queuedCount = 3)).toChatSessionChrome()
+        assertEquals(3, countOnly.queuedCount)
+        assertTrue(countOnly.queuedMessages.isEmpty())
+
+        val first = SessionQueueEntry("q1", "Actual queued text", canDelete = true)
+        val complete = base.copy(canonicalMeta = SessionCanonicalMeta(
+            queuedCount = 3, queuedItems = listOf(first), queueDetailsComplete = true,
+        )).toChatSessionChrome()
+        assertEquals(1, complete.queuedCount)
+        assertEquals("Actual queued text", complete.queuedMessages.single().text)
+        assertTrue(complete.queuedMessages.single().canDelete)
+        val nextProfile = complete.forSession(base.key.copy(profile = "other"))
+        assertEquals(0, nextProfile.queuedCount)
+        assertTrue(nextProfile.queuedMessages.isEmpty())
+    }
+
+    @Test
+    fun typedPlanWinsForCurrentTurnAndExplicitEmptyDoesNotReviveOldPlan() {
+        val base = snapshot(ProviderId.CODEX, "{}", RunPhase.RUNNING)
+        val oldPlan = SessionPlan("old-turn", entries = listOf(PlanEntry("Finished", "completed")))
+        val current = SessionPlan("new-turn", entries = listOf(PlanEntry("Working", "in_progress")))
+        val updated = base.copy(runState = base.runState.copy(activeTurnId = current.planId), plans = listOf(current, oldPlan))
+        val visible = updated.toChatSessionChrome()
+        assertTrue(visible.hasCanonicalPlan)
+        assertEquals("Working", visible.canonicalPlan?.steps?.single()?.text)
+        assertEquals(ExecutionState.RUNNING, visible.canonicalPlan?.status)
+        assertFalse(visible.forSession(base.key.copy(conversationId = "other")).hasCanonicalPlan)
+        val cleared = updated.copy(plans = listOf(current.copy(entries = emptyList()), oldPlan)).toChatSessionChrome()
+        assertTrue(cleared.hasCanonicalPlan)
+        assertNull(cleared.canonicalPlan)
+        val removed = visible.nextProjection(updated.copy(plans = emptyList()))
+        assertTrue(removed.hasCanonicalPlan)
+        assertNull(removed.canonicalPlan)
+        assertFalse(removed.nextProjection(null).hasCanonicalPlan)
+        assertFalse(removed.nextProjection(updated.copy(bridgeEpoch = 42L, plans = emptyList())).hasCanonicalPlan)
     }
 }

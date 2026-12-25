@@ -84,8 +84,6 @@ fun ChatScreen(
     val contextPosition by ai.antigem.data.preferences.ChatNavStylePrefs.contextPosition.collectAsStateWithLifecycle()
     val capsuleLongPress by ai.antigem.data.preferences.ChatNavStylePrefs.longPressAction.collectAsStateWithLifecycle()
     val systemConnectionState by viewModel.systemConnectionState.collectAsStateWithLifecycle()
-    val rustAuthStatuses by ai.antigem.data.session.RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
-    val rustPreflight by ai.antigem.data.session.RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
     val rawActiveRunSnapshots by viewModel.activeRunStates.collectAsStateWithLifecycle()
     val activeRunSnapshots = ai.antigem.ui.designsystem.rememberDeferredDuringRouteMotion(rawActiveRunSnapshots)
     val activeRunState = focusedChatRunSnapshot(currentConv, activeRunSnapshots)
@@ -464,8 +462,7 @@ fun ChatScreen(
         showContextUsage = showContextUsage && !showTopContext,
         contextAtComposerTop = contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_TOP,
         isDictating = voice.dictating,
-        rustAuthStatuses = rustAuthStatuses,
-        rustPreflight = rustPreflight,
+        rustAuthStatus = statuses.focusedRustAuth,
     )
     val retainBackgroundTurn = rememberChatBackgroundMenuAction(
         viewModel, currentConv, selectedModelId,

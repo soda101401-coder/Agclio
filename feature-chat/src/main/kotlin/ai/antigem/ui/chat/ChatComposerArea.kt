@@ -114,8 +114,7 @@ internal data class ChatComposerUiState(
     val isDictating: Boolean = false,
     val canWakeLocalCli: Boolean = false,
     val swipeQuote: ai.antigem.ui.components.ChatComposerSwipeQuote? = null,
-    val rustAuthStatuses: Map<ai.antigem.data.session.ProviderId, ai.antigem.data.session.ProviderAuthStatus> = emptyMap(),
-    val rustPreflight: ai.antigem.data.session.PreflightResponse? = null,
+    val rustAuthStatus: ai.antigem.data.session.ProviderAuthStatus? = null,
 )
 
 @Stable
@@ -231,7 +230,9 @@ internal fun ChatComposerArea(
     val hasBackendControls = activeControls != null || currentConv?.acpProvider != null
     val messages = state.messages
     val attachments = state.attachments
-    val queuedMessages by viewModel.queuedMessages.collectAsStateWithLifecycle()
+    val observedChrome by viewModel.focusedChatChrome.collectAsStateWithLifecycle()
+    val rustChrome = observedChrome.forSession(viewModel.chatSessionKeyFor(currentConv))
+    val queuedMessages = rustChrome.queuedMessages
     val pendingAcpSend by viewModel.pendingAcpFirstSend.collectAsStateWithLifecycle()
     val acpQueuedMessage = pendingAcpSend?.takeIf { it.conversationId == currentConv?.id }?.message
     val paseoTurnBehavior = state.paseoTurnBehavior
@@ -361,7 +362,7 @@ internal fun ChatComposerArea(
         activeSubagents.count { it.status.isActive },
         visibleRunSnapshot?.activeSubagentCount ?: 0
     )
-    val serverQueuedCount = liveComposerControls?.queuedCount ?: 0
+    val serverQueuedCount = rustChrome.queuedCount
     val collapsedMetaParts = buildList {
         if (latestPlan != null && latestPlan.steps.isNotEmpty()) {
             add("${latestPlan.completedCount}/${latestPlan.steps.size}")
@@ -390,7 +391,8 @@ internal fun ChatComposerArea(
 
     val isInputBlank by remember(inputState) { derivedStateOf { inputState.text.isBlank() } }
     val typingPrewarmAgent: AgentKind? = when {
-        isReadOnlyChat || isPaseoChat || currentConv?.acpProvider != null -> null
+        !state.canWakeLocalCli || !availability.isAuth || state.serverRestarting || isReadOnlyChat ||
+            state.setupEntry?.needsInstall == true || isPaseoChat || currentConv?.acpProvider != null -> null
         state.isClaudeChat -> AgentKind.CLAUDE
         state.isCodexChat -> AgentKind.CODEX
         state.isOpenCodeChat -> AgentKind.OPENCODE
@@ -398,14 +400,15 @@ internal fun ChatComposerArea(
         state.isAgyChat -> AgentKind.AGY
         else -> state.draftAgent
     }
-    LaunchedEffect(typingPrewarmAgent, inputState) {
+    val typingSessionKey = viewModel.chatSessionKeyFor(currentConv)
+    LaunchedEffect(typingPrewarmAgent, typingSessionKey, inputState) {
         val agent = typingPrewarmAgent ?: return@LaunchedEffect
         snapshotFlow { inputState.text.trim().length >= 2 }
             .distinctUntilChanged()
             .collectLatest { hasSubstantialText ->
                 if (hasSubstantialText) {
                     delay(450L)
-                    viewModel.prewarmAgentForTyping(agent)
+                    viewModel.prewarmAgentForTyping(agent, typingSessionKey)
                 }
             }
     }

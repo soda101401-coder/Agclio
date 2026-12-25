@@ -70,7 +70,8 @@ fun agyStatusEntry(
     onRestartServer: (() -> Unit)?,
     notInstalled: Boolean = false,
     onInstall: () -> Unit = {},
-    onOpenSettings: (() -> Unit)? = null
+    onOpenSettings: (() -> Unit)? = null,
+    rustAuthPhase: AuthPhase? = null,
 ): AgentStatusEntry {
     val status = state.status
     val defaultColor = statusColor(status)
@@ -83,16 +84,21 @@ fun agyStatusEntry(
         secondaryAction: AgentStatusAction? = null
     ) = AgentStatusEntry(
         AgentKind.AGY, label, color, detail, action, pending,
-        isReady = status == SystemStatus.READY && !pending && !notInstalled,
+        isReady = status == SystemStatus.READY && !pending && !notInstalled && rustAuthPhase != AuthPhase.SIGNED_OUT,
         needsInstall = notInstalled && !pending,
         secondaryAction = secondaryAction
     )
     val settingsAction = onOpenSettings?.let { AgentStatusAction(stringResource(R.string.agclio_codex_settings_open_settings), it) }
     return when {
         serverRestarting -> entry(stringResource(R.string.main_ui_restarting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
-        isAuthBusy -> entry(stringResource(R.string.claude_settings_screen_signing_in), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_finish_signing_in_with_google_in_your), AgentStatusAction(stringResource(R.string.android_dev_screen_check), onCheckAuth), pending = true)
+        isAuthBusy || rustAuthPhase == AuthPhase.SIGNING_IN -> entry(stringResource(R.string.claude_settings_screen_signing_in), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_finish_signing_in_with_google_in_your), AgentStatusAction(stringResource(R.string.android_dev_screen_check), onCheckAuth), pending = true)
         status == SystemStatus.OFFLINE && inStartupGrace -> entry(stringResource(R.string.main_ui_starting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_starting_the_local_server), pending = true)
         notInstalled -> entry(stringResource(R.string.upgrade_201_agy_not_installed), color = AppColors.warning, detail = stringResource(R.string.agclio_setup_install_detail, "Antigravity"), action = AgentStatusAction(stringResource(R.string.agclio_setup_open_install), onInstall))
+        rustAuthPhase == AuthPhase.SIGNED_OUT -> entry(
+            stringResource(R.string.main_ui_sign_in_required), AppColors.warning,
+            detail = stringResource(R.string.main_ui_sign_in_with_google_to_chat_with),
+            action = AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn),
+        ).copy(isSignedOut = true)
         status == SystemStatus.OFFLINE && state is SystemConnectionState.Connected -> entry(
             stringResource(R.string.settings_offline),
             detail = stringResource(R.string.main_ui_the_antigravity_hub_is_stopped),
@@ -391,11 +397,11 @@ fun dshStatusEntry(
             secondaryAction = if (connected) null else settings,
             isSignedOut = connected && signedOut
         )
-        connected && accountState.signingIn -> AgentStatusEntry(
+        accountState.signingIn -> AgentStatusEntry(
             AgentKind.DSH, stringResource(R.string.agent_secondary_dsh_waiting), muted,
             detail = stringResource(R.string.main_ui_finish_signing_in_in_your_browser), pending = true
         )
-        connected && signedOut -> AgentStatusEntry(
+        signedOut && (connected || runtimeStatus.installed) -> AgentStatusEntry(
             AgentKind.DSH, stringResource(R.string.main_ui_not_signed_in), AppColors.warning,
             detail = stringResource(R.string.agclio_setup_dsh_login),
             action = AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn),
@@ -416,11 +422,15 @@ fun dshStatusEntry(
             AgentKind.DSH, stringResource(R.string.bridge_ui_checking), muted,
             pending = true, secondaryAction = settings
         )
-        else -> AgentStatusEntry(
+        accountState.signedIn || accountState.phase == DshAccountManager.Phase.UNSUPPORTED -> AgentStatusEntry(
             AgentKind.DSH, stringResource(R.string.main_ui_ready), AppColors.success,
             detail = stringResource(R.string.chat_cli_wakes_on_send),
-            isReady = true,
-            secondaryAction = settings
+            isReady = true, secondaryAction = settings,
+        )
+        else -> AgentStatusEntry(
+            AgentKind.DSH, stringResource(R.string.agent_management_state_unknown), muted,
+            detail = stringResource(R.string.chat_cli_wakes_on_send),
+            secondaryAction = settings,
         )
     }
 }

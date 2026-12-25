@@ -123,6 +123,8 @@ internal fun ChatScreenScaffold(
     val workspaceLayoutMode by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayoutMode.collectAsStateWithLifecycle()
     val isTopWorkspaceCard = workspaceLayoutMode == ai.antigem.data.preferences.ChatWorkspaceLayoutMode.TOP_WORKSPACE_WITH_COMPOSER_CARD && !isReadOnlyChat
     val liveRunSnapshot = composerUiState.activeRunState.takeIf { !isReadOnlyChat && it.conversationId == currentConv?.id }
+    val observedRustChrome by viewModel.focusedChatChrome.collectAsStateWithLifecycle()
+    val focusedRustChrome = observedRustChrome.forSession(viewModel.chatSessionKeyFor(currentConv))
     val chromeDerived by produceState(
         initialValue = Pair<ai.antigem.domain.model.StructuredBlock.PlanProgress?, List<ai.antigem.domain.model.StructuredBlock.SubagentActivity>>(
             null,
@@ -132,6 +134,8 @@ internal fun ChatScreenScaffold(
         messages,
         conversations,
         liveRunSnapshot,
+        focusedRustChrome.hasCanonicalPlan,
+        focusedRustChrome.canonicalPlan,
         isReadOnlyChat,
     ) {
         if (isReadOnlyChat) {
@@ -140,7 +144,8 @@ internal fun ChatScreenScaffold(
         }
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val taskMessages = chatChromeTaskMessages(currentConv?.id, messages)
-            val projectedPlan = activeSessionPlan(taskMessages)
+            val projectedPlan = if (focusedRustChrome.hasCanonicalPlan) focusedRustChrome.canonicalPlan
+                else activeSessionPlan(taskMessages)
             val plan = mergeRunSnapshotPlan(projectedPlan, liveRunSnapshot)
             // Token updates do not change which child conversations belong to this chat.
             val hubChildren = hubSubagentConversations(currentConv?.id, conversations)

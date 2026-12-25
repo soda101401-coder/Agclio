@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -58,12 +60,13 @@ internal fun ChatViewModel.observeFocusedRustSnapshots(): SharedFlow<SessionSnap
     val target = store.currentConversation.map { conversation ->
         conversation?.let { it.toProviderId() to it.id }
     }.distinctUntilChanged()
-    return combine(target, endpointChanges) { selected, _ -> selected }
+    val profiles = ai.antigem.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>())
+    return combine(target, endpointChanges, profiles, authPreferences.observeRemoteRequestHeaders()) { selected, _, _, _ -> selected }
         .flatMapLatest { selected ->
             val backend = selected?.first?.let(backendRegistry::rustBackend)
             if (selected == null || backend == null) flowOf(null)
-            else backend.observeFocusedSnapshot(selected.second)
-        }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), replay = 1)
+            else backend.observeFocusedSnapshot(selected.second).onStart { emit(null) }
+        }.buffer(0).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), replay = 1)
 }
 
 internal fun ChatViewModel.buildFocusedSelectedModelIdFlow(): StateFlow<String> = combine(

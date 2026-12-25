@@ -13,6 +13,7 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.RustBridgeControlStore
 import ai.antigem.data.session.SessionKey
 import ai.antigem.data.session.agyHasBackgroundActivity
 import ai.antigem.data.session.toContextWindowState
@@ -338,7 +339,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         chatSessionKeyFor(store.currentConversation.value)==target.key &&
             (focusedRustSnapshots.replayCache.lastOrNull()?.takeIf{it.key==target.key}?.let{designTarget()==target} ?: true)
     internal val focusedChatChrome = focusedRustSnapshots
-        .map { it.toChatSessionChrome() }
+        .scan(ChatSessionChrome()) { previous, snapshot -> previous.nextProjection(snapshot) }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), ChatSessionChrome())
 
@@ -502,13 +503,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             )
         }
     }
-    internal fun prewarmAgentForTyping(agent: AgentKind) {
-        viewModelScope.launch {
-            ai.antigem.data.session.RustBridgeControlStore.prewarmForTyping(
-                kind = agent,
-                profile = rustSessionHub.chatStorageProfile(),
-            )
-        }
+    internal suspend fun prewarmAgentForTyping(agent: AgentKind, expectedSession: SessionKey?) {
+        if (AuthPreferences.isRemoteEndpoint() || agent !in enabledAgents.value) return
+        val chat = store.currentConversation.value
+        if (chat == null && acpPrefs.provider(agent) != null) return
+        if (chatSessionKeyFor(chat) != expectedSession || chat?.readOnly == true || chat?.isCloud == true ||
+            chat?.paseo == true || chat?.acpProvider != null || (chat?.agent ?: newChatAgent.value) != agent ||
+            (agent == AgentKind.DSH && dshRemoteBaseUrl.value.isNotBlank())) return
+        val runtime = RuntimeEnvironments.current(getApplication<Application>())
+        val runtimeId = if (chat == null) runtime.id.takeIf { runtime.isInstalled }
+            else workspaceRuntimeId(chat)
+        if (runtimeId.isNullOrBlank() || RuntimeEnvironments.byId(getApplication<Application>(), runtimeId)?.isInstalled != true) return
+        RustBridgeControlStore.prewarmForTyping(
+            kind = agent,
+            profile = expectedSession?.profile ?: rustSessionHub.chatStorageProfile(),
+            runtimeId = runtimeId,
+        )
     }
     internal fun observeNativeComposerQuota(backend: AgentChatOptionsBackend, model: AiModel): Flow<List<QuotaWindowUi>> =
         observeNativeComposerQuotaImpl(backend, model)
@@ -798,14 +808,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     override fun stopConversationFromNotification(conversationId: String) = stopConversationFromNotificationImpl(conversationId)
     override fun respondApprovalFromNotification(conversationId: String, approve: Boolean) = respondApprovalFromNotificationImpl(conversationId, approve)
 
-    /** Messages sent while the agent was working, waiting to be delivered (queued-messages card). */
-    val queuedMessages = routed({ backend -> when (backend.kind) {
-        AgentKind.AGY -> agyBackend.queuedMessages
-        AgentKind.CLAUDE -> claudeBackend.queuedMessages
-        AgentKind.DSH -> dshBackend.queuedMessages
-        AgentKind.OPENCODE -> openCodeBackend.queuedMessages
-        AgentKind.CODEX -> codexBackend.queuedMessages
-    } }, rustPaseoBackend.queuedMessages, acpFallback = emptyList(), acpRust = { _, rust -> rust.queuedMessages }, started = SharingStarted.WhileSubscribed(5_000))
     fun sendQueuedNow(conversationId: String?, id: String) = sendQueuedNowImpl(conversationId, id)
     fun deleteQueued(conversationId: String?, id: String) = deleteQueuedImpl(conversationId, id)
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) = refreshQuotasImpl(force, showToastFeedback)

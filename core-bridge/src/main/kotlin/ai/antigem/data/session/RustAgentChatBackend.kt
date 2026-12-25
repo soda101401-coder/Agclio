@@ -300,7 +300,8 @@ class RustAgentChatBackend(
     }.stateIn(scope,SharingStarted.Eagerly,emptyList())
 
     fun observeFocusedSnapshot(conversationId: String): Flow<SessionSnapshot?> = lastSnapshot.map { snapshot ->
-        snapshot?.takeIf { it.key == activeKey && it.key.conversationId == conversationId }
+        val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) }
+        snapshot?.takeIf { owner != null && it.key == owner.key && it.key == activeKey }
     }
 
     /** Catalog or focus evidence on this exact Rust connection/profile, not a provider guess. */

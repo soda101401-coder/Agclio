@@ -1,10 +1,11 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.remote.SystemConnectionState
-import ai.antigem.data.remote.SystemStatus
 import ai.antigem.data.session.AuthPhase
+import ai.antigem.data.session.ProviderAuthStatus
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustBridgeControlStore
 import ai.antigem.ui.agents.AgentStatusAction
@@ -115,12 +116,6 @@ internal data class ChatAgentStatuses(
     val agyAcpAccount: ai.antigem.data.agent.acp.AgyAcpAccount?,
     val agyHubEntry: ai.antigem.ui.agents.AgentStatusEntry?,
     val agyEntry: ai.antigem.ui.agents.AgentStatusEntry?,
-    val localRestartHost: (() -> Unit)? = if (!AuthPreferences.isRemoteEndpoint()) {
-        { ai.antigem.data.local.LocalServerManager.startRustHost(context, restart = true) }
-    } else null
-    val claudeRustAuth = rustAuthStatuses[ai.antigem.data.session.ProviderId.CLAUDE]
-    val openCodeRustAuth = rustAuthStatuses[ai.antigem.data.session.ProviderId.OPENCODE]
-    val codexRustAuth = rustAuthStatuses[ai.antigem.data.session.ProviderId.CODEX]
     val claudeEntry: ai.antigem.ui.agents.AgentStatusEntry?,
     val claudeSessionEntry: ai.antigem.ui.agents.AgentStatusEntry?,
     val openCodeEntry: ai.antigem.ui.agents.AgentStatusEntry?,
@@ -136,16 +131,7 @@ internal data class ChatAgentStatuses(
     val agentEntries: List<ai.antigem.ui.agents.AgentStatusEntry>,
     val claudeModelsFailed: Boolean,
     val claudeState: ai.antigem.data.agent.claude.ClaudeStatus,
-    val claudeForeignRuntime = claudeBound && claudeSessionOwner != runtimeSelection.id
-    val claudeOwnerState = if (claudeBound) claudeSessionAccount?.state
-        ?: when {
-            claudeSessionOwner == null -> ai.antigem.data.agent.claude.ClaudeStatus.ERROR
-            claudeForeignRuntime -> claudeState.takeUnless { it == ai.antigem.data.agent.claude.ClaudeStatus.CHECKING }
-                ?: ai.antigem.data.agent.claude.ClaudeStatus.BRIDGE_OFFLINE
-            else -> claudeState.takeUnless { it == ai.antigem.data.agent.claude.ClaudeStatus.CHECKING }
-                ?: ai.antigem.data.agent.claude.ClaudeStatus.CHECKING
-        }
-        else claudeState
+    val claudeOwnerState: ai.antigem.data.agent.claude.ClaudeStatus,
     val claudeChatState: ai.antigem.data.agent.claude.ClaudeStatus,
     val claudeStatus: ai.antigem.data.agent.claude.ClaudeCliStatus?,
     val claudePending: List<ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission>,
@@ -166,6 +152,7 @@ internal data class ChatAgentStatuses(
     val dshRemote: Boolean = false,
     val ownerSetup: AgentStatusEntry? = null,
     val agentChoiceEntry: AgentStatusEntry? = null,
+    val focusedRustAuth: ProviderAuthStatus? = null,
 ) {
     val openClaudeSetup: () -> Unit = { openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
 
@@ -212,6 +199,16 @@ internal fun rememberChatAgentStatuses(
     val focusedCodexAccount = if (mode.isCodex) viewModel.codexFocusedNativeAccount.collectAsStateWithLifecycle().value else null
     val runtimeSelection by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val localEndpoint = !AuthPreferences.isRemoteEndpoint()
+    val activeProfile by remember(context) { AgentPersistentStorage.observeActiveProfile(context) }
+        .collectAsStateWithLifecycle(initialValue = null)
+    val rustAuthCatalog by RustBridgeControlStore.scopedAuthCatalog.collectAsStateWithLifecycle()
+    val rustAuthStatuses = RustBridgeControlStore.currentAuthRows(rustAuthCatalog)
+    fun authFor(provider: ProviderId, ownsRoute: Boolean = true) =
+        localChatAuthStatus(rustAuthStatuses[provider], activeProfile, localEndpoint && ownsRoute && currentConv?.isCloud != true)
+    val localRestartHost: (() -> Unit)? = if (localEndpoint) {
+        { ai.antigem.data.local.LocalServerManager.startRustHost(context, restart = true) }
+    } else null
     val codexOwner = currentConv?.id?.takeIf { mode.isCodex }?.let(viewModel::codexNativeRuntimeId)
     val codexInSelectedRuntime = codexOwner == runtimeSelection.id
     val focusedCodexSnapshot = focusedCodexAccount?.takeIf { it.first == currentConv?.id }?.second
@@ -223,7 +220,15 @@ internal fun rememberChatAgentStatuses(
     val observedDshRuntime by viewModel.dshRuntimeStatus.collectAsStateWithLifecycle()
     val dshRuntimeStatus = observedDshRuntime.takeIf { !dshRemote && it.runtimeId == runtimeSelection.id }
         ?: ai.antigem.data.local.DshLocalRuntime.Status()
-    val dshAccountState by viewModel.dshChatAccountState.collectAsStateWithLifecycle()
+    val observedDshAccount by viewModel.dshChatAccountState.collectAsStateWithLifecycle()
+    val dshRustAuth = authFor(ProviderId.DSH, !dshRemote)
+    val dshAccountState = when (dshRustAuth.authBlock()) {
+        ChatAuthBlock.SIGNING_IN -> observedDshAccount.copy(phase = ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNING_IN, profile = null)
+        ChatAuthBlock.SIGN_IN -> observedDshAccount.copy(phase = ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT, profile = null)
+        null -> if (dshRustAuth?.phase == AuthPhase.SIGNED_IN && !observedDshAccount.signingIn) {
+            observedDshAccount.copy(phase = ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNED_IN)
+        } else observedDshAccount
+    }
     val observedDshConnected by viewModel.dshChatConnected.collectAsStateWithLifecycle()
     val dshConnected = observedDshConnected && (dshRemote || observedDshRuntime.runtimeId == runtimeSelection.id)
     val dshError by viewModel.dshConversationError.collectAsStateWithLifecycle()
@@ -278,13 +283,28 @@ internal fun rememberChatAgentStatuses(
     val claudeSessionOwner = currentConv?.id?.takeIf { mode.isClaude }?.let(viewModel::claudeNativeRuntimeId)
     val claudeBound = mode.isClaude && currentConv?.id?.let(viewModel::claudeRequiresNativeAccount) == true
     val claudeSessionAccount = claudeNativeAccount?.takeIf { it.sessionId == currentConv?.id && it.runtimeId == claudeSessionOwner }
-    val claudeOwnerState = if (claudeBound) claudeSessionAccount?.state
-        ?: if (claudeSessionOwner == null) ai.antigem.data.agent.claude.ClaudeStatus.ERROR else ai.antigem.data.agent.claude.ClaudeStatus.CHECKING
-        else claudeState
-    val claudeChatState = if (
-        ai.antigem.data.agent.claude.ClaudeSessionFacade.providerOf(selectedModelId).isNotEmpty() &&
-        (claudeOwnerState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT || claudeOwnerState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNING_IN)
-    ) ai.antigem.data.agent.claude.ClaudeStatus.READY else claudeOwnerState
+    val claudeForeignRuntime = claudeBound && claudeSessionOwner != null && claudeSessionOwner != runtimeSelection.id
+    val claudeRustAuth = authFor(ProviderId.CLAUDE)
+    val usesClaudeByok = mode.isClaude && ai.antigem.data.agent.claude.ClaudeSessionFacade.providerOf(selectedModelId).isNotEmpty()
+    fun displayClaudeState(state: ai.antigem.data.agent.claude.ClaudeStatus, auth: ProviderAuthStatus?) =
+        when {
+            state == ai.antigem.data.agent.claude.ClaudeStatus.NOT_INSTALLED ||
+                state == ai.antigem.data.agent.claude.ClaudeStatus.BRIDGE_OUTDATED -> state
+            usesClaudeByok -> if (state == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT ||
+                state == ai.antigem.data.agent.claude.ClaudeStatus.SIGNING_IN) ai.antigem.data.agent.claude.ClaudeStatus.READY else state
+            auth.authBlock() == ChatAuthBlock.SIGNING_IN -> ai.antigem.data.agent.claude.ClaudeStatus.SIGNING_IN
+            auth.authBlock() == ChatAuthBlock.SIGN_IN -> ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT
+            else -> state
+        }
+    val claudeOwnerState = when {
+        !claudeBound -> claudeState
+        claudeSessionOwner == null -> ai.antigem.data.agent.claude.ClaudeStatus.ERROR
+        claudeSessionAccount != null -> claudeSessionAccount.state
+        claudeForeignRuntime -> ai.antigem.data.agent.claude.ClaudeStatus.BRIDGE_OFFLINE
+        else -> claudeState
+    }
+    val claudeChatAuth = claudeRustAuth.takeUnless { usesClaudeByok || claudeBound && claudeSessionOwner != runtimeSelection.id }
+    val claudeChatState = displayClaudeState(claudeOwnerState, claudeChatAuth)
     val openClaudeChatLogin = {
         if (claudeForeignRuntime) AppToastHelper.showToast(
             context.getString(R.string.agclio_chat_connection_claude_login_in_runtime, claudeSessionOwner ?: context.getString(R.string.agclio_chat_connection_unknown_runtime)),
@@ -351,37 +371,34 @@ internal fun rememberChatAgentStatuses(
         onResetNativeChildren()
     }
     val showAgyStatus = mode.isAgy || AgentKind.AGY in enabledAgents
-    val rustAuthStatuses by RustBridgeControlStore.authStatuses.collectAsStateWithLifecycle()
-    val rustPreflight by RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
-    val chatAvailableModels by viewModel.availableModels.collectAsStateWithLifecycle()
-    val agyRustPreflight = rustPreflight?.providers?.firstOrNull {
-        it.provider.equals(ProviderId.AGY.wire, ignoreCase = true)
+    val agyRustAuth = authFor(ProviderId.AGY)
+    val codexRustAuth = authFor(ProviderId.CODEX)
+    val openCodeOwner = currentConv?.id?.takeIf { mode.isOpenCode }?.let(viewModel::openCodeNativeRuntimeId)
+    val openCodeRustAuth = authFor(ProviderId.OPENCODE, openCodeOwner == null || openCodeOwner == runtimeSelection.id)
+    val agyIsAcpRoute = isAgyAcpChat || (agyAcpMode && !(mode.isAgy && currentConv?.sessionId?.isNotBlank() == true))
+    val selectedCodexState = when {
+        codexState == ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED ||
+            codexState == ai.antigem.data.agent.codex.CodexState.OUTDATED ||
+            codexState == ai.antigem.data.agent.codex.CodexState.DISABLED -> codexState
+        codexRustAuth.authBlock() == ChatAuthBlock.SIGN_IN -> ai.antigem.data.agent.codex.CodexState.SIGNED_OUT
+        codexRustAuth.authBlock() == ChatAuthBlock.SIGNING_IN -> ai.antigem.data.agent.codex.CodexState.CHECKING
+        else -> codexState
     }
-    val agyRustAuthPhase = rustAuthStatuses[ProviderId.AGY]?.phase?.takeUnless { it == AuthPhase.UNKNOWN }
-        ?: agyRustPreflight?.authPhase
-        ?: AuthPhase.UNKNOWN
-    val localEndpoint = !AuthPreferences.isRemoteEndpoint()
-    val localRustHostRunning = localEndpoint &&
-        rustHostStatus is ai.antigem.data.local.LocalServerStatus.Running
-    val agyAuthenticated = when (agyRustAuthPhase) {
-        AuthPhase.SIGNED_IN -> true
-        AuthPhase.SIGNED_OUT -> false
-        AuthPhase.UNKNOWN -> true.takeIf {
-            agyAuthInfo.email.isNotBlank() || (mode.isAgy && chatAvailableModels.isNotEmpty())
-        }
+    val focusedRustAuth = if (currentConv?.acpProvider != null) null else when {
+        mode.isAgy && !agyIsAcpRoute -> agyRustAuth
+        mode.isClaude -> claudeChatAuth
+        mode.isCodex && (codexOwner == null || codexInSelectedRuntime) -> codexRustAuth
+        mode.isDsh -> dshRustAuth
         else -> null
-    }
-    val effectiveAgyConnectionState = if (
-        systemConnectionState.status == SystemStatus.OFFLINE && localRustHostRunning &&
-        !agyNotInstalled && agyRustPreflight?.binaryInstalled != false && agyAuthenticated != null
-    ) {
-        SystemConnectionState.Connected(hubStatus = "online", isAuth = agyAuthenticated, hasCsrfToken = true)
-    } else {
-        systemConnectionState
     }
     val agyHubEntry = if (showAgyStatus) {
         ai.antigem.ui.agents.agyStatusEntry(
-            state = effectiveAgyConnectionState,
+            state = systemConnectionState,
+            rustAuthPhase = when (agyRustAuth.authBlock()) {
+                ChatAuthBlock.SIGNING_IN -> AuthPhase.SIGNING_IN
+                ChatAuthBlock.SIGN_IN -> AuthPhase.SIGNED_OUT
+                null -> null
+            },
             authInfo = agyAuthInfo,
             isAuthBusy = isAuthBusy,
             inStartupGrace = isInitialGracePeriod,
@@ -405,7 +422,7 @@ internal fun rememberChatAgentStatuses(
         )
     } else null
     val agyEntry = if (showAgyStatus) {
-        if (isAgyAcpChat || (agyAcpMode && !(mode.isAgy && currentConv?.sessionId?.isNotBlank() == true))) {
+        if (agyIsAcpRoute) {
             val missing = rememberMissingAgyCli(
                 runtimeSelection,
                 enabled = isVisible && agyAcpMode && mode.isAgy && !isAgyAcpChat &&
@@ -431,7 +448,7 @@ internal fun rememberChatAgentStatuses(
     } else null
     val claudeEntry = if (mode.isClaude || AgentKind.CLAUDE in enabledAgents) {
         ai.antigem.ui.agents.claudeStatusEntry(
-            state = claudeState,
+            state = displayClaudeState(claudeState, claudeRustAuth),
             status = claudeStatus,
             error = claudeStatusError,
             serverRestarting = serverRestarting || (!AuthPreferences.isRemoteEndpoint() && rustRestarting),
@@ -452,7 +469,7 @@ internal fun rememberChatAgentStatuses(
         onSignIn = openClaudeChatLogin,
         onSetup = { openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) },
         onRestartServer = localRestartHost, onRetry = { viewModel.refreshClaudeChatAccount() },
-        authStatus = claudeRustAuth,
+        authStatus = claudeChatAuth,
     ) else claudeEntry
     val openCodeEntry = if (mode.isOpenCode || AgentKind.OPENCODE in enabledAgents) {
         ai.antigem.ui.agents.openCodeStatusEntry(
@@ -472,7 +489,7 @@ internal fun rememberChatAgentStatuses(
     } else null
     val codexEntry = if (mode.isCodex || AgentKind.CODEX in enabledAgents) {
         ai.antigem.ui.agents.codexStatusEntry(
-            state = codexState,
+            state = selectedCodexState,
             status = codexStatus,
             account = codexAccount,
             serverRestarting = if (nativeCodex) rustRestarting else serverRestarting,
@@ -500,13 +517,8 @@ internal fun rememberChatAgentStatuses(
         onOpenSettings(ChatSettingsRequest(section = SettingsSection.SERVERS))
     }
     val codexSessionEntry = if (codexOwner != null && !codexInSelectedRuntime) {
-        val state = scopedCodexState ?: if (!localRustHostRunning) {
-            ai.antigem.data.agent.codex.CodexState.OFFLINE
-        } else {
-            ai.antigem.data.agent.codex.CodexState.INACTIVE
-        }
         ai.antigem.ui.agents.codexStatusEntry(
-            state = state,
+            state = scopedCodexState ?: ai.antigem.data.agent.codex.CodexState.OFFLINE,
             status = null,
             account = scopedCodexAccount,
             serverRestarting = false,
@@ -515,7 +527,6 @@ internal fun rememberChatAgentStatuses(
             onRestartServer = localRestartHost,
             onRetry = { viewModel.retryAgentConnections(AgentKind.CODEX) },
             onOpenSettings = openOwnerSettings,
-            authStatus = codexRustAuth,
         )
     } else codexEntry
     val linuxInstallStates by ai.antigem.data.local.LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
@@ -619,6 +630,7 @@ internal fun rememberChatAgentStatuses(
     ) else null
     return ChatAgentStatuses(
         agentChoiceEntry = agentChoiceEntry,
+        focusedRustAuth = focusedRustAuth,
         dshRemote = dshRemote,
         ownerSetup = ownerSetup,
         runtimeSelection = runtimeSelection,
@@ -663,7 +675,9 @@ internal fun rememberChatAgentStatuses(
         openCodeModelsFailed = openCodeModelsError != null,
         openCodePending = openCodePending,
         codexState = codexState,
-        codexEffectiveState = if (mode.isCodex) scopedCodexState ?: codexState else codexState,
+        codexEffectiveState = if (mode.isCodex && codexOwner != null && !codexInSelectedRuntime) {
+            scopedCodexState ?: ai.antigem.data.agent.codex.CodexState.OFFLINE
+        } else selectedCodexState,
         codexStatus = codexStatus,
         codexAccount = codexAccount,
         codexModelsFailed = codexModelsError != null,

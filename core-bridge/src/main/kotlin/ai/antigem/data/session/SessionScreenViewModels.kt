@@ -74,6 +74,8 @@ data class StatusHud(
     val compacting: Boolean = false,
     val planMode: Boolean = false,
     val queuedCount: Int = 0,
+    val queuedItems: List<SessionQueueEntry> = emptyList(),
+    val queueDetailsComplete: Boolean = false,
     val pendingApprovalCount: Int = 0,
 )
 
