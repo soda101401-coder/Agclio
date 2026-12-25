@@ -257,20 +257,36 @@ class AcpSessionFacade private constructor(
             version=null,verifiedSession=signedIn,verificationError=status?.error)
     }
 
-    suspend fun probeAgyAccount(targetRuntimeId:String?=null):AgyAcpAccount {
-        val selected=RuntimeEnvironments.current(app);val remote=AuthPreferences.isRemoteEndpoint();val profile=agyProfile()
-        val runtimeId=targetRuntimeId?:selected.id
-        val route=RustPublicServices.sharedBridgeScope()
-        fun current()=remote==AuthPreferences.isRemoteEndpoint()&&profile==agyProfile()&&route==RustPublicServices.sharedBridgeScope()&&
-            (remote||RuntimeEnvironments.current(app).identity==selected.identity&&runtimeId==selected.id)
-        var status:ProviderAuthStatus?=null
-        if(RustPublicServices.hasSharedBridgeCapability(AgclioSessionClient.CAPABILITY)&&
-            (remote||LocalServerManager.currentAgyHubRpcBinding(runtimeId)!=null)){
-            val observed=v2Services.probeProviderAuth(ProviderId.AGY,profile=profile,runtimeId=runtimeId.takeUnless{remote},mayDispatch=::current)
-            observed.exceptionOrNull()?.let{if(it is CancellationException)throw it};status=observed.getOrNull()
-        }
-        check(current()){ "AGY account scope changed" }
-        return agyAccount(status,status?.runtimeId?:runtimeId).also{_agyAcpAccount.value=it}
+    suspend fun probeAgyAccount(targetRuntimeId: String? = null, atRest: Boolean = false): AgyAcpAccount {
+        val selected = RuntimeEnvironments.current(app)
+        val remote = AuthPreferences.isRemoteEndpoint()
+        val profile = agyProfile()
+        val runtimeId = targetRuntimeId ?: selected.id
+        val route = RustPublicServices.sharedBridgeScope()
+        val generation = LocalServerManager.rustHostConnection().generation
+        fun current() = remote == AuthPreferences.isRemoteEndpoint() && profile == agyProfile() &&
+            route == RustPublicServices.sharedBridgeScope() &&
+            (remote || (RuntimeEnvironments.current(app).identity == selected.identity &&
+                runtimeId == selected.id && LocalServerManager.rustHostConnection().generation == generation))
+
+        val probeRuntime = runtimeId.takeUnless { remote }
+        val status = if ((remote || generation != null) && current() &&
+            RustPublicServices.hasSharedBridgeCapability(AgclioSessionClient.CAPABILITY)
+        ) {
+            val observed = when {
+                atRest -> v2Services.getAuthStatus(ProviderId.AGY, profile = profile, runtimeId = probeRuntime)
+                remote || LocalServerManager.currentAgyHubRpcBinding(runtimeId) != null ->
+                    v2Services.probeProviderAuth(ProviderId.AGY, profile = profile, runtimeId = probeRuntime, mayDispatch = ::current)
+                else -> null
+            }
+            observed?.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+            observed?.getOrNull()?.takeIf { status ->
+                status.provider == ProviderId.AGY && status.profile == profile.removePrefix("shared:") &&
+                    (probeRuntime == null || status.runtimeId == probeRuntime)
+            }
+        } else null
+        check(current()) { "AGY account scope changed" }
+        return agyAccount(status, status?.runtimeId ?: runtimeId).also { _agyAcpAccount.value = it }
     }
 
     fun prepareAgyTerminalLogin(): String = UUID.randomUUID().toString()

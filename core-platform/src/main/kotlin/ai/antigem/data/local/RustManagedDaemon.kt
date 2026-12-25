@@ -195,12 +195,14 @@ internal class RustManagedDaemon(
     suspend fun probe(context: Context): State = withContext(Dispatchers.IO) {
         val runtime = currentSupportedRuntime(context)
 
-        val binary = runtime?.let { resolveBinary(context, it) }
+        val installation = runtime?.let { SharedTools.inspectSelectedCli(context, it, spec.cliName) }
+        val binary = installation?.takeIf { it.installed }?.path
         val nativeStatus = runtime?.let {
             runCatching { queryStatus(context, it.id, ensureHost = false) }.getOrNull()
         }
         val nativeSession = nativeStatus?.takeIf { it.running }?.session
         val nativeHost = nativeStatus?.host
+        if (currentSupportedRuntime(context)?.identity != runtime?.identity) return@withContext _state.value
 
         val current = _state.value
         val sameRuntime = current.runtimeId == runtime?.id
@@ -224,9 +226,9 @@ internal class RustManagedDaemon(
             }
             current.copy(
                 phase = nextPhase,
-                installed = binary != null,
-                missingExecutable = runtime != null && binary == null && nextPhase == Phase.STOPPED,
-                binaryPath = binary,
+                installed = installation?.installed ?: (sameRuntime && current.installed),
+                missingExecutable = installation?.installed == false && nextPhase == Phase.STOPPED,
+                binaryPath = if (installation == null && sameRuntime) current.binaryPath else binary,
                 runtimeId = runtime?.id,
                 baseUrl = active?.session?.baseUrl,
                 authority = active?.session?.authority,

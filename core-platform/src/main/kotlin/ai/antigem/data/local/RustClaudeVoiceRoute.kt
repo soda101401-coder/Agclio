@@ -11,7 +11,8 @@ import okhttp3.Request
 class RustClaudeVoiceRoute internal constructor(
     val baseUrl: String,
     val isCurrent: () -> Boolean,
-    val probeLocalLogin: (suspend () -> Unit)?,
+    val profile: String? = null,
+    val runtimeId: String? = null,
     val authorize: suspend (Request) -> Request,
 )
 
@@ -26,7 +27,7 @@ suspend fun captureRustClaudeVoiceRoute(context: Context): RustClaudeVoiceRoute 
                 AuthPreferences.isRemoteEndpoint() && AuthPreferences.currentBridgeHttpUrl == endpoint &&
                     RustPublicServices.sharedBridgeScope() == scope
             }
-            return@withContext RustClaudeVoiceRoute(endpoint, current, null) { request ->
+            return@withContext RustClaudeVoiceRoute(endpoint, current) { request ->
                 check(current()) { "Claude voice connection changed." }
                 RemoteRustCapabilities.instance.authorize(request, scope, "session-runtime-v2").also {
                     check(current()) { "Claude voice connection changed." }
@@ -50,21 +51,8 @@ suspend fun captureRustClaudeVoiceRoute(context: Context): RustClaudeVoiceRoute 
         RustClaudeVoiceRoute(
             baseUrl = host.baseUrl,
             isCurrent = current,
-            probeLocalLogin = {
-                check(current()) { "Claude voice connection changed." }
-                val target = RustClaudeRuntime.terminalTarget(app, null, runtime.id)
-                check(current() && target.runtime.identity == runtime.identity) { "Claude voice connection changed." }
-                val configDir = AgentPersistentStorage.guestAgentDir(
-                    app, runtime, AgentPersistentStorage.AgentScope.CLAUDE, profile,
-                )
-                check(current()) { "Claude voice connection changed." }
-                runtime.executeArgv(
-                    listOf(target.executable, "auth", "status"),
-                    timeoutSeconds = 20,
-                    environment = runtime.processEnvironmentDefaults() + ("CLAUDE_CONFIG_DIR" to configDir),
-                )
-                Unit
-            },
+            profile = profile,
+            runtimeId = runtime.id,
             authorize = { request ->
                 check(current()) { "Claude voice connection changed." }
                 check(request.url.scheme == address.scheme && request.url.host == address.host &&

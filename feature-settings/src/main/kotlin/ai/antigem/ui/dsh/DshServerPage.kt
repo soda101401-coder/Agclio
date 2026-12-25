@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.agent.dsh.DshWebConsoleSession
 import ai.antigem.data.local.DshLocalRuntime
+import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeLibc
 import ai.antigem.data.local.SharedTool
@@ -61,9 +62,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun DshServerPage(backend: DshChatBackend) {
@@ -90,11 +89,7 @@ internal fun DshServerPage(backend: DshChatBackend) {
     var pendingOpenWebConsole by remember { mutableStateOf(false) }
     var consoleUnavailable by remember(connected, remoteBaseUrl, remoteHostHeader) { mutableStateOf(false) }
 
-    LaunchedEffect(backend) {
-        backend.probeLocalEngine()
-    }
-
-    LaunchedEffect(connected, runtimeStatus, webConsoleSession) {
+     LaunchedEffect(connected, runtimeStatus, webConsoleSession) {
         val current = webConsoleSession ?: return@LaunchedEffect
         if (connected && current.isCurrent()) current.awaitReplacement()
         if (webConsoleSession === current) webConsoleSession = null
@@ -105,28 +100,26 @@ internal fun DshServerPage(backend: DshChatBackend) {
         .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
     val nodeToolState = sharedToolStates[SharedTool.NODE]
     val localRuntimeReady = remoteBaseUrl.isBlank() && currentRuntime.isInstalled && currentRuntime.supportsStdio
-    val hasNodeNpm by produceState(
-        initialValue = true,
-        key1 = currentRuntime.id,
-        key2 = localRuntimeReady,
-        key3 = nodeToolState?.inventoryRevision,
+    val environmentStates by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
+    val executors by LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
+    val phase = RuntimeEnvironments.independentDistro(currentRuntime)?.let { environmentStates[it]?.phase }
+    LaunchedEffect(backend, currentRuntime.identity, phase, executors) {
+        backend.probeLocalEngine()
+    }
+    val hasNodeNpm by produceState<Boolean?>(
+        null, currentRuntime.identity, phase, executors, localRuntimeReady, nodeToolState?.inventoryRevision,
     ) {
-        value = if (!localRuntimeReady) {
-            true
-        } else {
-            withContext(Dispatchers.IO) {
-                val resolved = runCatching {
-                    currentRuntime.resolveExecutables(listOf("node", "npm"), currentRuntime.homePath)
-                }.getOrDefault(emptyMap())
-                !resolved["node"].isNullOrBlank() && !resolved["npm"].isNullOrBlank()
-            }
+        value = null
+        if (localRuntimeReady) {
+            val found = SharedTools.inspectSelectedExecutables(context, currentRuntime, listOf("node", "npm"))
+            value = found?.let { "node" in it && "npm" in it }
         }
     }
     val nodeBusy = remoteBaseUrl.isBlank() && nodeToolState?.running == true
     val canInstallPortableNode = SharedTools.supported(context) &&
         RuntimeEnvironments.independentDistro(currentRuntime)?.libc == RuntimeLibc.GLIBC
     val canInstallNativeNode = SharedTools.canInstallNative(currentRuntime, SharedTool.NODE)
-    val showInstallNodePrereq = localRuntimeReady && !hasNodeNpm && (canInstallPortableNode || canInstallNativeNode)
+    val showInstallNodePrereq = localRuntimeReady && hasNodeNpm == false && (canInstallPortableNode || canInstallNativeNode)
 
     val installing = runtimeStatus.phase == DshLocalRuntime.Phase.INSTALLING
     val starting = runtimeStatus.phase == DshLocalRuntime.Phase.STARTING

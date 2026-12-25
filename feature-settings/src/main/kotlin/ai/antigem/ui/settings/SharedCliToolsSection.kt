@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.ui.dsh.DshInstallTransfer
 import ai.antigem.data.local.LocalCliJobs
+import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.SharedToolInventory
 import ai.antigem.data.local.SharedTools
@@ -79,38 +80,32 @@ internal fun CliRepositoryImportSection(
     val dshInstallError = dshRequestError ?: dshCompletion?.error
     var refreshTick by remember { mutableStateOf(0) }
     val revisions = cliJobs.mapValues { it.value.inventoryRevision }
-    val environments by produceState<List<SharedTools.EnvironmentTarget>>(emptyList(), refreshTick, refreshRevision, runtime) {
+    val environmentStates by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
+    val environmentPhases = environmentStates.mapValues { (_, state) -> state.phase }
+    val executorRevision by LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
+    val environments by produceState<List<SharedTools.EnvironmentTarget>>(
+        emptyList(), refreshTick, refreshRevision, runtime.identity, environmentPhases,
+    ) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             SharedTools.installedEnvironments(context)
         }
     }
-    val envStatuses by produceState<Map<String, List<SharedTools.EnvToolStatus>>?>(null, environments, runtime, refreshTick, refreshRevision, revisions, dshCompletion) {
-        val inspected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val ids=SharedTools.cliTools.map{it.id}.toSet()
-            environments.associate { env -> env.id to SharedTools.inspectEnvironment(context,env).filter{it.toolId in ids} }
-        }
-        value = inspected
-        // Only the selected environment needs live PATH/version fallback; known releases are immediate.
-        var current = inspected[runtime.id].orEmpty()
-        val missingIds = current.filter { !it.installed }.map { it.toolId }
-        if (missingIds.isNotEmpty() && runtime.isInstalled && runtime.supportsStdio) {
-            val liveFound = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { runtime.resolveExecutables(missingIds, runtime.homePath) }.getOrDefault(emptyMap())
-            }
-            if (liveFound.isNotEmpty()) {
-                current = current.map { status ->
-                    val foundPath = liveFound[status.toolId]
-                    if (!status.installed && !foundPath.isNullOrBlank()) {
-                        val probe=runCatching{runtime.executeArgv(listOf(foundPath,"--version"),timeoutSeconds=5)}.getOrNull()
-                        status.copy(installed=true,path=foundPath,compatible=probe?.exitCode==0)
-                    } else status
+    val envStatuses by produceState<Map<String, List<SharedTools.EnvToolStatus>>?>(
+        null, environments, executorRevision, refreshTick, refreshRevision, revisions, dshCompletion,
+    ) {
+        value = null
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val ids = SharedTools.cliTools.map { it.id }.toSet()
+            environments.mapNotNull { env ->
+                try {
+                    env.id to SharedTools.inspectEnvironment(context, env).filter { it.toolId in ids }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Failed inspection cannot be shown as “not installed”.
+                    null
                 }
-                value = inspected + (runtime.id to current)
-            }
-        }
-        if (current.any { it.installed && it.compatible && it.version == null }) {
-            val resolved = current.map { SharedTools.readCliVersionForDisplay(runtime, it) }
-            value = inspected + (runtime.id to resolved)
+            }.toMap()
         }
     }
     val cliInventoryResult by produceState<Result<Map<String, SharedToolInventory>>?>(null, refreshTick, refreshRevision, revisions, dshCompletion) {

@@ -4,6 +4,7 @@ import ai.antigem.core.voice.ClaudeVoiceAccess
 import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.local.captureRustClaudeVoiceRoute
 import ai.antigem.data.session.AgclioV2ServicesClient
+import ai.antigem.data.session.ProviderId
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import java.net.Proxy
@@ -28,8 +29,10 @@ internal suspend fun resolveClaudeVoiceAccess(context: Context): Result<ClaudeVo
     val token = if (initial.needsRefresh || initial.status == "expired") {
         // The native status probe is not proof of refresh. Always read back the same login.
         val probe = runCatching {
-            val local = route.probeLocalLogin
-            if (local != null) local() else client.probeClaudeVoiceAuthStatus().getOrThrow()
+            client.probeProviderAuth(
+                ProviderId.CLAUDE, profile = route.profile, runtimeId = route.runtimeId,
+                mayDispatch = route.isCurrent,
+            ).getOrThrow()
         }
         probe.exceptionOrNull()?.let { if (it is CancellationException) throw it }
         checkOwner()

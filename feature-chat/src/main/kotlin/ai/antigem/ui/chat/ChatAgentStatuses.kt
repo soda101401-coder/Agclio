@@ -3,6 +3,7 @@ package ai.antigem.ui.chat
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.SharedTools
 import ai.antigem.data.remote.SystemConnectionState
 import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.ProviderAuthStatus
@@ -691,18 +692,19 @@ internal fun rememberChatAgentStatuses(
 @Composable
 private fun rememberMissingAgyCli(runtime: ai.antigem.data.local.RuntimeEnvironment, enabled: Boolean): Boolean {
     if (!enabled || !runtime.isInstalled || !runtime.supportsStdio) return false
+
+    val context = LocalContext.current
     val job by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "agy") }
         .collectAsStateWithLifecycle(initialValue = null)
-    var missing by remember(runtime.id, job?.running, job?.exitCode) { mutableStateOf(false) }
-    LaunchedEffect(runtime.id, job?.running, job?.exitCode) {
-        if (job?.running == true) return@LaunchedEffect
-        missing = try {
-            !RuntimeEnvironments.hasCli(runtime, "agy")
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // The existing account screen reports and retries probe failures.
-            false
+    val states by ai.antigem.data.local.LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
+    val executors by ai.antigem.data.local.LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
+    val phase = RuntimeEnvironments.independentDistro(runtime)?.let { states[it]?.phase }
+    var missing by remember(runtime.identity, phase, executors, job?.running, job?.inventoryRevision) {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(runtime.identity, phase, executors, job?.running, job?.inventoryRevision) {
+        if (job?.running != true) {
+            missing = SharedTools.inspectSelectedCli(context, runtime, "agy")?.installed == false
         }
     }
     return missing

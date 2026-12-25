@@ -7,6 +7,8 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -139,17 +141,12 @@ object DshLocalRuntime {
     private val _installProgress = MutableStateFlow<InstallProgress?>(null)
     val installProgress: StateFlow<InstallProgress?> = _installProgress.asStateFlow()
 
-    suspend fun readInstalledVersion(context: Context, runtimeId: String, binary: String): String? {
-        val runtime = RuntimeEnvironments.byId(context, runtimeId) ?: return null
-        return try {
-            val result = runtime.executeArgv(listOf(binary, "--version"), timeoutSeconds = 5L)
-            if (result.exitCode == 0) SharedTools.parseCliVersionOutput(result.output) else null
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
+    /** Read the exact pinned DSH package metadata; visiting Settings never starts DSH. */
+    suspend fun readInstalledVersion(context: Context, runtimeId: String, binary: String): String? =
+        withContext(Dispatchers.IO) {
+            val runtime = RuntimeEnvironments.byId(context, runtimeId) ?: return@withContext null
+            SharedTools.versionForResolvedCli(runtime, "dsh", binary)
         }
-    }
 
     private val startGate = DshRuntimeStartGate()
 

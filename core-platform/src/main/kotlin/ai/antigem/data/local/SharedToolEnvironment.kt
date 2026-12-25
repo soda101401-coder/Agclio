@@ -2,12 +2,71 @@ package ai.antigem.data.local
 
 import android.content.Context
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.json.JSONArray
 
 internal data class SharedEnvironmentView(val runtimeId:String,val tools:List<SharedTools.EnvToolStatus>,val binding:SharedTools.Binding)
+
+/**
+ * Null means the selected environment could not be inspected. An empty map means
+ * successful inspection found none of the requested executables.
+ */
+internal suspend fun SharedTools.inspectSelectedExecutablesImpl(
+    context: Context,
+    runtime: RuntimeEnvironment,
+    commands: Collection<String>,
+): Map<String, String>? = inspectSelectedEnvironment(context, runtime) { env ->
+    val request = environmentRequest(context, env).put("commands", JSONArray(commands.distinct()))
+    // Reuse Android's actual agent-data bind. The rootfs does not contain the
+    // app-private ACP package store, and creating it is not a read operation.
+    val agentData = File(context.filesDir.canonicalFile, AgentPersistentStorage.HOST_DIR_NAME)
+    if (java.nio.file.Files.exists(agentData.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+        check(agentData.isDirectory && agentData.canonicalFile == agentData.absoluteFile)
+        request.put("agentDataRoot", agentData.absolutePath)
+    }
+    val found = environmentCommand(context, env, request).getJSONObject("executables")
+    commands.mapNotNull { command -> found.optString(command).takeIf { it.isNotBlank() }?.let { command to it } }
+        .toMap()
+}
+
+/** Installed/path/compatibility/known version from the native worker; no guest subprocess. */
+internal suspend fun SharedTools.inspectSelectedCliImpl(
+    context: Context,
+    runtime: RuntimeEnvironment,
+    toolId: String,
+): SharedTools.EnvToolStatus? = inspectSelectedEnvironment(context, runtime) { env ->
+    readEnvironment(context, env).tools.firstOrNull { it.toolId == toolId }
+}
+
+private suspend fun <T> SharedTools.inspectSelectedEnvironment(
+    context: Context,
+    runtime: RuntimeEnvironment,
+    read: suspend (SharedTools.EnvironmentTarget) -> T,
+): T? = withContext(Dispatchers.IO) {
+    if (!runtime.supportsStdio || !runtime.isInstalled || RuntimeEnvironments.current(context).identity != runtime.identity) {
+        return@withContext null
+    }
+    try {
+        val target = installedEnvironment(context, runtime.id) ?: return@withContext null
+        val distro = checkNotNull(target.distro)
+        val identity = LinuxMaintenanceTransaction.environmentIdentity(context, distro) ?: return@withContext null
+        val executorRevision = LinuxEnvironmentManager.executorChanges.value
+        val receipt = read(target)
+        receipt.takeIf {
+            RuntimeEnvironments.current(context).identity == runtime.identity &&
+                LinuxEnvironmentManager.executorChanges.value == executorRevision &&
+                LinuxMaintenanceTransaction.environmentIdentity(context, distro) == identity
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+}
 
 internal fun SharedTools.environmentRequest(context:Context, env:SharedTools.EnvironmentTarget):JSONObject {
     val distro=checkNotNull(env.distro){"Shared tool inventory requires an independent Linux runtime"}

@@ -51,10 +51,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,8 +63,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import ai.antigem.ui.designsystem.DsExpandableContent
 
 @Composable
@@ -74,6 +70,8 @@ internal fun AcpBuiltInModesCard(
     enabledList: List<AgentKind>,
     preferences: AcpPreferences,
     backend: AcpSessionFacade,
+    runtime: RuntimeEnvironment,
+    executables: Map<String, String>?,
     discovered: List<AcpProvider>,
     registryLoaded: Boolean,
     checking: Boolean,
@@ -92,29 +90,13 @@ internal fun AcpBuiltInModesCard(
             Spacer(Modifier.height(12.dp))
             DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
 
-            val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
-                .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
-            val cliJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsStateWithLifecycle(initialValue = emptyMap())
             val managedAgy = LocalCliJobs.available(context) &&
                 RuntimeEnvironments.independentDistro(runtime)?.libc == RuntimeLibc.GLIBC
             enabledList.forEachIndexed { index, agent ->
                 val builtIn = AcpPreferences.builtIn(agent)
                 var selected by remember(preferences, agent) { mutableStateOf(preferences.selection(agent)) }
-                val agyCompletion = cliJobs["agy"]?.takeUnless { it.running }.takeIf { agent == AgentKind.AGY }
-                val builtInInstalled by produceState<Boolean?>(null, builtIn, runtime, selected, agyCompletion) {
-                    value = null
-                    val bin = builtIn?.command?.firstOrNull()
-                    if (selected == "acp" && bin != null) {
-                        value = withContext(Dispatchers.IO) {
-                            val executor = runtime
-                            executor.isInstalled && executor.supportsStdio && try {
-                                executor.resolveExecutable(bin, executor.homePath)
-                                true
-                            } catch (_: java.io.IOException) {
-                                false
-                            }
-                        }
-                    }
+                val builtInInstalled = builtIn?.command?.firstOrNull()?.let { command ->
+                    if (!runtime.isInstalled) false else executables?.containsKey(command)
                 }
                 val nativeLabel = stringResource(R.string.agclio_acp_overview_native)
                 val options = buildList {
@@ -141,8 +123,8 @@ internal fun AcpBuiltInModesCard(
                         }
                         val builtInCmdLabel = builtIn?.command?.joinToString(" ").orEmpty()
                         val detectionLabel = stringResource(when {
-                            detectedBuiltIn != null -> R.string.agclio_acp_providers_detected
-                            !registryLoaded || checking -> R.string.agclio_acp_providers_checking
+                            detectedBuiltIn != null || builtInInstalled == true -> R.string.agclio_acp_providers_detected
+                            !registryLoaded || checking || builtInInstalled == null -> R.string.agclio_acp_providers_checking
                             else -> R.string.agclio_acp_providers_not_detected
                         })
                         Spacer(Modifier.width(10.dp))
@@ -156,7 +138,7 @@ internal fun AcpBuiltInModesCard(
                                 Text(
                                     text = "$builtInCmdLabel · $detectionLabel",
                                     style = AgclioDesign.typography.rowSubtitle,
-                                    color = if (detectedBuiltIn != null) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (detectedBuiltIn != null || builtInInstalled == true) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
@@ -202,7 +184,7 @@ internal fun AcpInstalledProvidersSection(
     providers: List<AcpProvider>,
     catalogById: Map<String, AcpCatalogEntry>,
     installStates: Map<String, AcpInstallState>,
-    currentRuntime: RuntimeEnvironment,
+    executables: Map<String, String>?,
     preferences: AcpPreferences,
     backend: AcpSessionFacade,
     checking: Boolean,
@@ -227,23 +209,8 @@ internal fun AcpInstalledProvidersSection(
             val installKey = provider.registryId ?: provider.id
             val installState = installStates[installKey]
             val busy = installState?.running == true
-            val executableAvailable by produceState<Boolean?>(null, provider.id, provider.command, provider.managedInstallDir, currentRuntime.id, busy) {
-                value = withContext(Dispatchers.IO) {
-                    val managedOk = provider.managedInstallDir?.let { dir ->
-                        val f = java.io.File(dir)
-                        f.exists() && f.isDirectory
-                    } == true
-                    if (managedOk) return@withContext true
-                    val bin = provider.command.firstOrNull()?.trim().orEmpty()
-                    if (bin.isBlank() || !currentRuntime.isInstalled || !currentRuntime.supportsStdio) return@withContext false
-                    try {
-                        currentRuntime.resolveExecutable(bin, currentRuntime.homePath)
-                        true
-                    } catch (_: Exception) {
-                        false
-                    }
-                }
-            }
+            val command = provider.command.firstOrNull()?.trim()?.takeIf(String::isNotBlank)
+            val executableAvailable = if (command == null) false else executables?.containsKey(command)
             var providerMenuOpen by remember(provider.id) { mutableStateOf(false) }
 
             SettingsContentCard {

@@ -9,6 +9,7 @@ import ai.antigem.data.agent.acp.AcpInstallState
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.acp.AcpProvider
 import ai.antigem.data.local.LocalCliJobs
+import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeLibc
 import ai.antigem.data.local.SharedTool
@@ -61,11 +62,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import ai.antigem.ui.designsystem.DsExpandableContent
 
 internal data class AcpRowAction(
@@ -134,20 +133,14 @@ internal fun AgentTransportModeSection(agent: AgentKind) {
     val managedAgy = LocalCliJobs.available(context) &&
         RuntimeEnvironments.independentDistro(runtime)?.libc == RuntimeLibc.GLIBC
     var selected by remember(preferences, agent) { mutableStateOf(preferences.selection(agent)) }
-    val agyCompletion = cliJobs["agy"]?.takeUnless { it.running }.takeIf { agent == AgentKind.AGY }
-    val builtInInstalled by produceState<Boolean?>(null, builtIn, runtime, selected, agyCompletion) {
+
+    val completion = cliJobs.mapValues { (_, job) -> job.inventoryRevision }
+    val builtInInstalled by produceState<Boolean?>(null, builtIn, runtime, selected, completion) {
         value = null
-        val bin = builtIn?.command?.firstOrNull()
-        if (selected == "acp" && bin != null) {
-            value = withContext(Dispatchers.IO) {
-                val executor = runtime
-                executor.isInstalled && executor.supportsStdio && try {
-                    executor.resolveExecutable(bin, executor.homePath)
-                    true
-                } catch (_: java.io.IOException) {
-                    false
-                }
-            }
+        val command = builtIn?.command?.firstOrNull() ?: return@produceState
+        if (selected == "acp") {
+            value = if (!runtime.isInstalled) false
+            else SharedTools.inspectSelectedExecutables(context, runtime, listOf(command))?.containsKey(command)
         }
     }
 
@@ -194,28 +187,32 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     val nodeToolState = sharedToolStates[SharedTool.NODE]
     val uvToolState = sharedToolStates[SharedTool.UV]
     val envCheckRevision = (nodeToolState?.inventoryRevision ?: 0) + (uvToolState?.inventoryRevision ?: 0)
-    val envInfo by produceState(
-        initialValue = Triple(false, false, false),
-        currentRuntime.id,
-        envCheckRevision,
-    ) {
-        value = withContext(Dispatchers.IO) {
-            val ready = currentRuntime.isInstalled && currentRuntime.supportsStdio
-            if (!ready) return@withContext Triple(false, false, false)
-            val resolved = runCatching {
-                currentRuntime.resolveExecutables(
-                    listOf("npm", "npx", "uv", "uvx"),
-                    currentRuntime.homePath,
-                )
-            }.getOrDefault(emptyMap())
-            val hasNpm = "npm" in resolved && "npx" in resolved
-            val hasUv = "uv" in resolved || "uvx" in resolved
-            Triple(true, hasNpm, hasUv)
-        }
+
+    val cliJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsStateWithLifecycle(initialValue = emptyMap())
+    val cliRevisions = cliJobs.mapValues { (_, job) -> job.inventoryRevision }
+    var resumeRevision by remember { mutableStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumeRevision++ }
+    val commands = buildSet {
+        addAll(listOf("npm", "npx", "uv", "uvx"))
+        providers.mapNotNullTo(this) { it.command.firstOrNull()?.trim()?.takeIf(String::isNotBlank) }
+        if (showBuiltInModes) enabled.mapNotNullTo(this) { AcpPreferences.builtIn(it)?.command?.firstOrNull() }
     }
-    val runtimeReady = envInfo.first
-    val hasNode = envInfo.second
-    val hasUv = envInfo.third
+    val installRevisions = installStates.mapValues { (_, state) -> state.revision }
+    val currentDistro = RuntimeEnvironments.independentDistro(currentRuntime)
+    val phases by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
+    val executorRevision by LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
+    val executableOwner = Triple(currentRuntime.identity, currentDistro?.let { phases[it]?.phase }, executorRevision)
+    val observedExecutables by produceState(
+        initialValue = executableOwner to (null as Map<String, String>?),
+        executableOwner, commands, cliRevisions, envCheckRevision, resumeRevision, installRevisions,
+    ) {
+        value = executableOwner to null
+        value = executableOwner to SharedTools.inspectSelectedExecutables(context, currentRuntime, commands)
+    }
+    val executables = observedExecutables.takeIf { it.first == executableOwner }?.second
+    val runtimeReady = currentRuntime.isInstalled && currentRuntime.supportsStdio
+    val hasNode = executables?.let { "npm" in it && "npx" in it } == true
+    val hasUv = executables?.let { "uv" in it || "uvx" in it } == true
     val isMusl = currentRuntime.capabilities.libc == RuntimeLibc.MUSL
     val runtimeLabel = RuntimeEnvironments.independentDistro(currentRuntime)?.title
         ?: currentRuntime.id.substringAfterLast(':')
@@ -288,8 +285,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         context.getString(R.string.agclio_acp_overview_refreshed, localSummary, source)
     }
 
-    var resumeRevision by remember { mutableStateOf(0) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumeRevision++ }
     LaunchedEffect(currentRuntime.id, currentRuntime.isInstalled, envCheckRevision, resumeRevision) {
         checking = true
         try {
@@ -322,6 +317,8 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             enabledList = enabledList,
             preferences = preferences,
             backend = backend,
+            runtime = currentRuntime,
+            executables = executables,
             discovered = discovered,
             registryLoaded = registryLoaded,
             checking = checking,
@@ -357,7 +354,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 onClick = { editing = AcpProvider(AcpPreferences.newId(), "", emptyList()) },
             )
         )
-        if (runtimeReady && !hasNode && SharedTools.supported(context)) {
+        if (runtimeReady && executables != null && !hasNode && SharedTools.supported(context)) {
             val nodeBusy = nodeToolState?.running == true
             add(
                 AcpRowAction(
@@ -380,7 +377,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 )
             )
         }
-        if (runtimeReady && !hasUv && SharedTools.supported(context)) {
+        if (runtimeReady && executables != null && !hasUv && SharedTools.supported(context)) {
             val uvBusy = uvToolState?.running == true
             add(
                 AcpRowAction(
@@ -435,7 +432,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             providers = providers,
             catalogById = catalogById,
             installStates = installStates,
-            currentRuntime = currentRuntime,
+            executables = executables,
             preferences = preferences,
             backend = backend,
             checking = checking,
@@ -485,14 +482,16 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                             style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Text(
-                            text = listOf(
-                                stringResource(if (hasNode) R.string.agclio_acp_overview_node_ready else R.string.agclio_acp_overview_node_missing),
-                                stringResource(if (hasUv) R.string.agclio_acp_overview_uv_ready else R.string.agclio_acp_overview_uv_missing),
-                            ).joinToString(" · "),
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        if (executables != null) {
+                            Text(
+                                text = listOf(
+                                    stringResource(if (hasNode) R.string.agclio_acp_overview_node_ready else R.string.agclio_acp_overview_node_missing),
+                                    stringResource(if (hasUv) R.string.agclio_acp_overview_uv_ready else R.string.agclio_acp_overview_uv_missing),
+                                ).joinToString(" · "),
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         if (isMusl) {
                             Text(
                                 text = stringResource(R.string.agclio_acp_overview_alpine_guide),

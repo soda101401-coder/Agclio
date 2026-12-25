@@ -5,12 +5,14 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpSessionFacade
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.LocalCliJobs
+import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerManager.AgyHubPreviewPhase
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.SharedToolInventory
+import ai.antigem.data.local.SharedTools
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
@@ -35,10 +37,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.UUID
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -68,7 +68,8 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     val managedInstall = RuntimeEnvironments.supportsManagedAgy(context, runtime)
     val hubStatuses by LocalServerManager.agyHubStatuses.collectAsStateWithLifecycle()
     val hub = hubStatuses[runtime.id]
-    var cliAvailable by remember(runtime.id) { mutableStateOf<Boolean?>(null) }
+    var cliStatus by remember(runtime.identity) { mutableStateOf<SharedTools.EnvToolStatus?>(null) }
+    val cliAvailable = cliStatus?.installed
     val observedAccount by backend.agyAcpAccount.collectAsStateWithLifecycle()
     val account = observedAccount?.takeIf { it.runtimeId == runtime.id && cliAvailable == true && !AuthPreferences.currentRemoteMode }
     var operation by remember { mutableStateOf<Job?>(null) }
@@ -114,20 +115,25 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         }
     }
 
-    fun refresh() = run {
+    fun refresh(liveAuth: Boolean = false) = run {
         val selected = RuntimeEnvironments.current(context)
         if (!selected.isInstalled || !selected.supportsStdio || AuthPreferences.currentRemoteMode) {
-            cliAvailable = null
+            cliStatus = null
             failure = context.getString(R.string.agclio_agy_account_runtime_unavailable)
             return@run
         }
-        cliAvailable = null
-        cliAvailable = RuntimeEnvironments.hasCli(selected, "agy")
-        if (cliAvailable == true) backend.probeAgyAccount(targetRuntimeId = selected.id)
+        cliStatus = null
+        val receipt = SharedTools.inspectSelectedCli(context, selected, "agy")
+        if (RuntimeEnvironments.current(context).identity != selected.identity) return@run
+        cliStatus = receipt
+        if (receipt?.installed == true) backend.probeAgyAccount(targetRuntimeId = selected.id, atRest = !liveAuth)
     }
 
     OnAppResume { if (!installing) refresh() }
-    LaunchedEffect(runtime.id, runtime.isInstalled, installing, installJob?.exitCode) {
+    val environmentStates by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
+    val executorRevision by LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
+    val environmentPhase = RuntimeEnvironments.independentDistro(runtime)?.let { environmentStates[it]?.phase }
+    LaunchedEffect(runtime.identity, environmentPhase, executorRevision, runtime.isInstalled, installing, installJob?.inventoryRevision) {
         releases = null
         confirmVersion = null
         operation?.cancel()
@@ -156,7 +162,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         val canBrowser = account?.offersGoogleLogin == true && runtime.supportsStdio
         val canEnterprise = account?.offersEnterpriseLogin == true && runtime.supportsStdio
         val canTerminal = runtime.isInstalled && runtime.capabilities.supportsPty && runtime.supportsStdio &&
-            runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX)
+            runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX && cliStatus?.compatible == true
         val preferTerminal = canTerminal && !canBrowser
         val useTerminal = if (canTerminal && canBrowser && alternateLogin) !preferTerminal else preferTerminal
         val signedIn = account?.state == "authenticated"
@@ -199,12 +205,13 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                             if (useTerminal) {
                                 run {
                                     check(!AuthPreferences.currentRemoteMode)
-                                    check(runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX))
+                                    check(runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX)
                                     val selected = runtime
-                                    val bin = withContext(Dispatchers.IO) {
-                                        RuntimeEnvironments.resolveManagedCli(selected, "agy") ?: selected.resolveExecutable("agy", selected.homePath)
+                                    val installed = SharedTools.inspectSelectedCli(context, selected, "agy")
+                                    val bin = requireNotNull(installed?.takeIf { it.installed && it.compatible }?.path) {
+                                        "AGY executable is not available in the selected environment"
                                     }
-                                    check(RuntimeEnvironments.current(context).id == selected.id)
+                                    check(RuntimeEnvironments.current(context).identity == selected.identity)
                                     val token = backend.prepareAgyTerminalLogin()
                                     try {
                                         val id = "agy-login-" + UUID.randomUUID()
@@ -310,9 +317,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         }
 
         // 2. Consolidated CLI & Version metadata section below Account
-        val selectedVersion = if (managedInstall && !installing) {
-            releases?.active ?: ai.antigem.ui.settings.managedCliVersion("agy", runtime.id, installJob?.inventoryRevision ?: 0L)
-        } else null
+        val selectedVersion = cliStatus?.version.takeUnless { installing }
         val hubPhaseText = when (hub?.phase) {
             AgyHubPreviewPhase.READY -> hub?.lsVersion?.let { stringResource(R.string.agclio_agy_account_service_version, it) }
                 ?: stringResource(R.string.agclio_agy_account_running)
@@ -472,6 +477,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                     try {
                         LocalCliJobs.selectInstalledVersion(context, "agy", version, runtime.identity)
                         releases = LocalCliJobs.installedReleases(context, "agy")
+                        cliStatus = SharedTools.inspectSelectedCli(context, runtime, "agy")
                         backend.probeAgyAccount(targetRuntimeId = runtime.id)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -496,7 +502,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             terminal = null
             terminalOperation?.let(backend::finishAgyTerminalLogin)
             terminalOperation = null
-            refresh()
+            refresh(liveAuth = true)
         }
         DarkWorkspaceTheme {
             DsFullScreenDialog(

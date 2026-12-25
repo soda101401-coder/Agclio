@@ -928,15 +928,6 @@ class AgclioV2ServicesClient(
         }
     }
 
-    /** Managed Claude daemon status, using the same pinned authorizer as its voice-token read. */
-    suspend fun probeClaudeVoiceAuthStatus(): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val req = Request.Builder().url("${baseUrl()}/api/claude/status").get().build()
-            executeRawSuccess(req)
-            Unit
-        }
-    }
-
     // ── WebPreview, DSH Pricing & Extensions Marketplace ─────────────────────
 
     suspend fun verifyDesignTarget(target:ai.antigem.data.webpreview.DesignTarget):Unit=withContext(Dispatchers.IO){

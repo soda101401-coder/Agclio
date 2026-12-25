@@ -262,10 +262,14 @@ object SharedTools {
         return AcpDistributionChoice(reply.getString("kind"),reply.takeIf{it.has("index")}?.getInt("index"),reply.getString("bucket"))
     }
 
-    // Management-page fallback for CLI binaries installed outside the app's versioned repository.
-    // Do not run a subprocess for known versions, or during Agent startup.
-    suspend fun readCliVersionForDisplay(runtime: RuntimeEnvironment, status: EnvToolStatus): EnvToolStatus =
-        readCliVersionForDisplayImpl(runtime, status)
+    suspend fun inspectSelectedExecutables(
+        context: Context,
+        runtime: RuntimeEnvironment,
+        commands: Collection<String>,
+    ): Map<String, String>? = inspectSelectedExecutablesImpl(context, runtime, commands)
+
+    suspend fun inspectSelectedCli(context: Context, runtime: RuntimeEnvironment, toolId: String): EnvToolStatus? =
+        inspectSelectedCliImpl(context, runtime, toolId)
 
     internal fun parseCliVersionOutput(output: String): String? = parseCliVersionOutputImpl(output)
 

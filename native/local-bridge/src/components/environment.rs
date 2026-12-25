@@ -4,10 +4,13 @@ use serde::{Deserialize,Serialize};use serde_json::{Value,json};
 use std::{collections::{BTreeMap,VecDeque},fs::{self,File},io::{self,Read,Write},os::unix::fs::{MetadataExt,PermissionsExt},path::{Path,PathBuf}};
 const LOCAL:&str="/opt/agclio/kernel-tools";
 const SDK:&str="/opt/agclio/sdk-components/.sdk-views";
+const AGENT_DATA: &str = "/opt/agclio/agent-data";
 const HOME_BINS:&[&str]=&[".local/bin",".codex/packages/standalone/current/bin",".opencode/bin",".gemini/bin",".bun/bin",".npm-global/bin"];
 const SYSTEM:&[&str]=&["/usr/local/sbin","/usr/local/bin","/usr/sbin","/usr/bin","/sbin","/bin"];
 #[derive(Deserialize)]#[serde(rename_all="camelCase",deny_unknown_fields)]pub(super) struct Request{
  runtime_id:String,root:PathBuf,abi:String,libc:String,#[serde(default)]crest_backing:bool,#[serde(default)]exact:Option<Exact>,#[serde(default)]activation:Option<Activation>,
+ #[serde(default)]commands:Vec<String>,
+ #[serde(default)]agent_data_root:Option<PathBuf>,
 }
 #[derive(Deserialize)]#[serde(rename_all="camelCase",deny_unknown_fields)]struct Exact{tool:String,path:String}
 #[derive(Deserialize)]#[serde(rename_all="camelCase",deny_unknown_fields)]struct Activation{tool:String,version:String}
@@ -18,10 +21,66 @@ fn regular(path:&Path)->bool{fs::symlink_metadata(path).is_ok_and(|m|m.file_type
 fn executable(path:&Path)->bool{fs::metadata(path).is_ok_and(|m|m.is_file()&&m.permissions().mode()&0o111!=0)}
 fn small_text(path:&Path,max:usize)->Option<String>{if !regular(path){return None;}let mut f=File::open(path).ok()?;if f.metadata().ok()?.len()>max as u64{return None;}let mut s=String::new();f.read_to_string(&mut s).ok()?;Some(s)}
 // Guest absolute symlinks are resolved *inside* root. The actual Crest .l2s backing store is accepted only when the trusted Android host identifies the active executor and the direct backing file exists in this same root.
-fn resolve(root:&Path,guest:&str,crest:bool)->Option<PathBuf>{
- if !guest.starts_with('/')||guest.contains('\0'){return None;}let mut pending:VecDeque<String>=guest.split('/').map(str::to_owned).collect();let mut current=root.to_owned();let mut links=0;let mut steps=0;
- while let Some(part)=pending.pop_front(){steps+=1;if steps>1024{return None;}match part.as_str(){""|"."=>{},".."=>{if current!=root{current.pop();}},_=>{let candidate=current.join(part);let meta=fs::symlink_metadata(&candidate).ok()?;if meta.file_type().is_symlink(){links+=1;if links>40{return None;}let target=fs::read_link(candidate).ok()?;let store=root.join(".l2s");let backing=crest&&target.is_absolute()&&target.parent()==Some(store.as_path())&&target.file_name().and_then(|v|v.to_str()).and_then(|v|v.strip_prefix(".l2s.")).is_some_and(|v|!v.is_empty()&&v.bytes().all(|b|b.is_ascii_digit()))&&fs::symlink_metadata(&store).is_ok_and(|m|m.is_dir())&&regular(&target);if target.is_absolute(){current=root.to_owned();}let target=if backing{target.strip_prefix(root).ok()?}else{target.as_path()};for p in target.to_str()?.split('/').rev(){pending.push_front(p.into());}}else{if !pending.is_empty()&&!meta.is_dir(){return None;}current=candidate;}}}}
- if current.starts_with(root)&&current.canonicalize().ok().as_ref()==Some(&current){Some(current)}else{None}
+fn resolve(root: &Path, guest: &str, crest: bool) -> Option<PathBuf> {
+    resolve_bound(root, guest, crest, None)
+}
+
+fn bound_path(root: &Path, guest: &Path, agent_data: Option<&Path>) -> Option<PathBuf> {
+    if let Some(bound) = agent_data {
+        if let Ok(suffix) = guest.strip_prefix(AGENT_DATA) {
+            return Some(bound.join(suffix));
+        }
+    }
+    Some(root.join(guest.strip_prefix("/").ok()?))
+}
+
+fn resolve_bound(root: &Path, guest: &str, crest: bool, agent_data: Option<&Path>) -> Option<PathBuf> {
+    if !guest.starts_with('/') || guest.contains('\0') { return None; }
+    let mut pending: VecDeque<String> = guest.split('/').map(str::to_owned).collect();
+    let mut current = PathBuf::from("/");
+    let mut links = 0;
+    let mut steps = 0;
+    while let Some(part) = pending.pop_front() {
+        steps += 1;
+        if steps > 1024 { return None; }
+        match part.as_str() {
+            "" | "." => {},
+            ".." => { if current != Path::new("/") { current.pop(); } },
+            _ => {
+                let guest_candidate = current.join(part);
+                let candidate = bound_path(root, &guest_candidate, agent_data)?;
+                let meta = match fs::symlink_metadata(&candidate) {
+                    Ok(meta) => meta,
+                    // The Android owner creates these parents when mounting agent-data.
+                    // Inspection can follow that known mount without creating directories.
+                    Err(error) if error.kind() == io::ErrorKind::NotFound && agent_data.is_some()
+                        && Path::new(AGENT_DATA).starts_with(&guest_candidate) && !pending.is_empty() => {
+                        current = guest_candidate;
+                        continue;
+                    }
+                    Err(_) => return None,
+                };
+                if meta.file_type().is_symlink() {
+                    links += 1;
+                    if links > 40 { return None; }
+                    let target = fs::read_link(candidate).ok()?;
+                    let store = root.join(".l2s");
+                    let backing = crest && target.is_absolute() && target.parent() == Some(store.as_path())
+                        && target.file_name().and_then(|v| v.to_str()).and_then(|v| v.strip_prefix(".l2s."))
+                            .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+                        && fs::symlink_metadata(&store).is_ok_and(|m| m.is_dir()) && regular(&target);
+                    if target.is_absolute() { current = PathBuf::from("/"); }
+                    let target = if backing { target.strip_prefix(root).ok()? } else { target.as_path() };
+                    for part in target.to_str()?.split('/').rev() { pending.push_front(part.into()); }
+                } else {
+                    if !pending.is_empty() && !meta.is_dir() { return None; }
+                    current = guest_candidate;
+                }
+            }
+        }
+    }
+    let physical = bound_path(root, &current, agent_data)?;
+    (physical.canonicalize().ok().as_ref() == Some(&physical)).then_some(physical)
 }
 fn guest(root:&Path,host:&Path)->Option<String>{Some(format!("/{}",host.strip_prefix(root).ok()?.to_str()?))}
 fn direct_dir(root:&Path,name:&str,crest:bool)->Option<PathBuf>{let p=resolve(root,name,crest)?;(guest(root,&p)?.as_str()==name&&p.is_dir()).then_some(p)}
@@ -46,10 +105,31 @@ fn status(root:&Path,req:&Request,tool:&str,p:&Path,path:String,version:Option<S
 }
 fn cli(root:&Path,req:&Request,tool:&str,portable_node:Option<&Path>)->Status{
  for dir in HOME_BINS{let rel=format!("/root/{dir}/{tool}");let Some(file)=resolve(root,&rel,req.crest_backing).filter(|p|executable(p))else{continue;};if let Some((version,payload))=managed(root,tool,&file){let Some(path)=guest(root,&payload)else{continue;};return status(root,req,tool,&payload,path,Some(version),true);}
- let legacy=if *dir==".local/bin"{small_text(&root.join("root/.local/share/agclio/installed").join(format!("{tool}.version")),129).map(|s|s.trim().to_owned()).filter(|s|store::is_valid_segment(s))}else{None};return status(root,req,tool,&file,rel,legacy.clone(),legacy.is_some());}
- for path in ["/usr/local/bin","/usr/bin"]{let entry=format!("{path}/{tool}");if let Some(file)=resolve(root,&entry,req.crest_backing).filter(|p|executable(p)){return status(root,req,tool,&file,entry,None,false);}}
+ // A legacy tool.version marker is not tied to this specific external executable.
+ return status(root,req,tool,&file,rel,None,false);}
+ for path in SYSTEM{let entry=format!("{path}/{tool}");if let Some(file)=resolve(root,&entry,req.crest_backing).filter(|p|executable(p)){return status(root,req,tool,&file,entry,None,false);}}
  if let Some(release)=portable_node{let file=release.join("bin").join(tool);if let Some(path)=guest(root,&file){if let Some(file)=resolve(root,&path,req.crest_backing).filter(|p|executable(p)){return status(root,req,tool,&file,path,None,false);}}}
  Status::missing(tool)
+}
+/// Inspect the same guest PATH that is returned to the launch planner, without executing a shell.
+fn executable_on_path(
+    root: &Path, path: &[String], command: &str, crest: bool, agent_data: Option<&Path>,
+) -> Option<String> {
+    if command.is_empty() || command.len() > 4096 || command.contains('\0') {
+        return None;
+    }
+    let exists = |candidate: &str| {
+        resolve_bound(root, candidate, crest, agent_data).is_some_and(|file| executable(&file))
+    };
+    if command.starts_with('/') {
+        return exists(command).then(|| command.to_owned());
+    }
+    // Explicit relative paths use the same guest home as the settings/ACP launcher.
+    if command.contains('/') {
+        let candidate = format!("/root/{command}");
+        return exists(&candidate).then_some(candidate);
+    }
+    path.iter().map(|dir| format!("{dir}/{command}")).find(|candidate| exists(candidate))
 }
 fn sdk(root:&Path,req:&Request)->Option<Value>{if req.libc!="glibc"{return None;}let dir=direct_dir(root,SDK,req.crest_backing)?;let id=small_text(&dir.join("selected"),64)?;if !store::is_valid_sha256(&id){return None;}let guest_root=format!("{SDK}/{id}");let p=direct_dir(root,&guest_root,req.crest_backing)?;let build_tools=format!("{guest_root}/build-tools/36.0.0");if !resolve(root,&format!("{build_tools}/aapt2"),req.crest_backing).is_some_and(|p|executable(&p))||!resolve(root,&format!("{build_tools}/lib/d8.jar"),req.crest_backing).is_some_and(|p|regular(&p)){return None;}let ndk=format!("{guest_root}/ndk/28.2.13676358");let build=resolve(root,&ndk,req.crest_backing).is_some_and(|p|p.is_dir());let compiler=format!("{guest_root}/ndk-compiler/28.2.13676358");let has_compiler=resolve(root,&compiler,req.crest_backing).is_some_and(|p|p.is_dir());Some(json!({"hostRoot":p,"guestRoot":guest_root,"guestNdkCompiler":if build{Some(ndk.clone())}else if has_compiler{Some(compiler)}else{None},"guestNdkBuild":build.then_some(ndk)}))}
 fn activate(root:&Path,req:&Request,activation:&Activation)->io::Result<()>{
@@ -72,15 +152,81 @@ pub(super) fn inspect(req:Request)->io::Result<Value>{
  for tool in ALL_CLI_TOOLS{statuses.push(cli(&root,&req,tool,node.as_deref()));}
  let sdk=sdk(&root,&req);if let Some(layout)=sdk.as_ref(){if let Some(path)=layout["guestRoot"].as_str(){let build=format!("{path}/build-tools/36.0.0");prefixes.push(build.clone());let p=format!("{build}/aapt2");if let Some(file)=resolve(&root,&p,req.crest_backing).filter(|p|executable(p)){statuses.push(status(&root,&req,"android-build-tools",&file,p,None,true));}}}
  if !statuses.iter().any(|s|s.tool_id=="android-build-tools"){statuses.push(Status::missing("android-build-tools"));}
- prefixes.extend(HOME_BINS.iter().map(|dir|format!("/root/{dir}")));prefixes.extend(SYSTEM.iter().map(|s|s.to_string()));Ok(json!({"runtimeId":req.runtime_id,"tools":statuses,"portablePaths":portable_paths,"nativePaths":native_paths,"path":prefixes.join(":"),"sdk":sdk}))
+ prefixes.extend(HOME_BINS.iter().map(|dir|format!("/root/{dir}")));prefixes.extend(SYSTEM.iter().map(|s|s.to_string()));
+ let agent_data = req.agent_data_root.as_deref();
+ if let Some(bound) = agent_data {
+     if bound.canonicalize()? != bound || !fs::symlink_metadata(bound)?.is_dir() {
+         return Err(invalid("Invalid agent-data scope"));
+     }
+ }
+ let executables: BTreeMap<&str, String> = req.commands.iter().filter_map(|command| {
+     executable_on_path(&root, &prefixes, command, req.crest_backing, agent_data)
+         .map(|path| (command.as_str(), path))
+ }).collect();
+ Ok(json!({"runtimeId":req.runtime_id,"tools":statuses,"executables":executables,"portablePaths":portable_paths,"nativePaths":native_paths,"path":prefixes.join(":"),"sdk":sdk}))
 }
 // Pure registry route selection from official ACP distribution data. The host performs actual native extraction/npm/uv, never silently installs a different architecture.
 pub(super) fn acp_route(v:&Value)->io::Result<Value>{let libc=v["libc"].as_str().ok_or_else(||invalid("Missing ACP target libc"))?;let abi=v["abi"].as_str().unwrap_or("");let platforms=match (abi,libc){("arm64-v8a","musl")=>vec!["linux-aarch64-musl"],("arm64-v8a","glibc")=>vec!["linux-aarch64","linux-aarch64-musl"],("x86_64","musl")=>vec!["linux-x86_64-musl"],("x86_64","glibc")=>vec!["linux-x86_64","linux-x86_64-musl"],_=>vec![]};
  if let Some(rows)=v["binaries"].as_array(){for platform in platforms{if let Some((index,_))=rows.iter().enumerate().find(|(_,r)|r["platform"]==platform&&r["archiveUrl"].as_str().is_some_and(|s|s.starts_with("https://"))){return Ok(json!({"kind":"binary","index":index,"bucket":platform}));}}}
  if v["npx"]==true{return Ok(json!({"kind":"npx","bucket":"npx"}));}if v["uvx"]==true{return Ok(json!({"kind":"uvx","bucket":format!("uvx-{libc}")}));}Err(invalid("Registry has no distribution compatible with this runtime"))}
-#[cfg(test)]mod tests{use super::*;fn req(root:&Path,id:&str)->Request{Request{runtime_id:format!("app:linux:{id}"),root:root.into(),abi:"arm64-v8a".into(),libc:"glibc".into(),crest_backing:false,exact:None,activation:None}}
+#[cfg(test)]mod tests{use super::*;fn req(root:&Path,id:&str)->Request{Request{runtime_id:format!("app:linux:{id}"),root:root.into(),abi:"arm64-v8a".into(),libc:"glibc".into(),crest_backing:false,exact:None,activation:None,commands:Vec::new(),agent_data_root:None}}
  fn executable_fixture(path:&Path){fs::create_dir_all(path.parent().unwrap()).unwrap();fs::write(path,b"#!/bin/sh\nexit 0\n").unwrap();fs::set_permissions(path,fs::Permissions::from_mode(0o700)).unwrap();}
  #[test]fn guest_plan_uses_selected_version_not_repository_or_other_runtime(){let a=tempfile::tempdir().unwrap();let b=tempfile::tempdir().unwrap();let path=a.path().join("opt/agclio/kernel-tools/node/v1/bin/node");executable_fixture(&path);fs::write(a.path().join("opt/agclio/kernel-tools/node/selected"),"v1").unwrap();let view=inspect(req(a.path(),"one")).unwrap();assert!(view["path"].as_str().unwrap().starts_with("/opt/agclio/kernel-tools/node/v1/bin:"));assert_eq!(view["portablePaths"]["node"],"/opt/agclio/kernel-tools/node/v1");let other=inspect(req(b.path(),"two")).unwrap();assert!(other["portablePaths"]["node"].is_null());assert!(!other["path"].as_str().unwrap().contains("kernel-tools/node"));}
  #[test]fn guest_absolute_symlink_and_exact_generation_are_real(){let a=tempfile::tempdir().unwrap();let p=a.path().join("root/.local/share/agclio/cli/opencode/v2/01234567-1234-1234-1234-012345678901/package/opencode");executable_fixture(&p);fs::create_dir_all(a.path().join("root/.local/bin")).unwrap();std::os::unix::fs::symlink(guest(a.path(),&p).unwrap(),a.path().join("root/.local/bin/opencode")).unwrap();let view=inspect(req(a.path(),"one")).unwrap();let row=view["tools"].as_array().unwrap().iter().find(|r|r["toolId"]=="opencode").unwrap();assert_eq!(row["version"],"v2");assert_eq!(row["compatible"],true);assert_eq!(row["path"].as_str(),guest(a.path(),&p).as_deref());}
+ #[test]
+ fn at_rest_inventory_resolves_actual_paths_without_running_payloads() {
+     let root = tempfile::tempdir().unwrap();
+     let other = tempfile::tempdir().unwrap();
+     let launcher = root.path().join("root/.local/bin/npm");
+     executable_fixture(&launcher);
+     fs::write(&launcher, b"#!/bin/sh\nexit 99\n").unwrap();
+     executable_fixture(&root.path().join("bin/npx"));
+     executable_fixture(&root.path().join("root/kit/custom-acp"));
+     let mut query = req(root.path(), "one");
+     query.commands = vec!["npm".into(), "npx".into(), "./kit/custom-acp".into(),
+         "/usr/bin/npm".into(), other.path().join("executable").display().to_string()];
+     executable_fixture(&other.path().join("executable"));
+     let view = inspect(query).unwrap();
+     assert_eq!(view["runtimeId"], "app:linux:one");
+     assert_eq!(view["executables"], json!({
+         "npm": "/root/.local/bin/npm", "npx": "/bin/npx",
+         "./kit/custom-acp": "/root/./kit/custom-acp",
+     }));
+     let mut query = req(other.path(), "two");
+     query.commands = vec!["npm".into(), "npx".into(), "./kit/custom-acp".into()];
+     assert_eq!(inspect(query).unwrap()["executables"], json!({}));
+ }
+ #[test]
+ fn observes_mounted_acp_install_and_uninstall_in_the_right_root() {
+     let root = tempfile::tempdir().unwrap();
+     let mount = tempfile::tempdir().unwrap();
+     let file = mount.path().join("acp-tools/tool/releases/one/native");
+     executable_fixture(&file);
+     let relative = mount.path().join("acp-tools/tool/releases/one/bin");
+     fs::create_dir(&relative).unwrap();
+     std::os::unix::fs::symlink("../native", relative.join("command")).unwrap();
+     let command = "/opt/agclio/agent-data/acp-tools/tool/releases/one/bin/command";
+     let mut query = req(root.path(), "one");
+     query.agent_data_root = Some(mount.path().to_owned());
+     query.commands = vec![command.to_owned()];
+     assert_eq!(inspect(query).unwrap()["executables"][command], command);
+     fs::remove_file(&file).unwrap();
+     let mut query = req(root.path(), "one");
+     query.agent_data_root = Some(mount.path().to_owned());
+     query.commands = vec![command.to_owned()];
+     assert_eq!(inspect(query).unwrap()["executables"], json!({}));
+ }
+ #[test]
+ fn external_replacement_does_not_inherit_an_unbound_version_marker() {
+     let root = tempfile::tempdir().unwrap();
+     executable_fixture(&root.path().join("root/.local/bin/opencode"));
+     let marker = root.path().join("root/.local/share/agclio/installed/opencode.version");
+     fs::create_dir_all(marker.parent().unwrap()).unwrap();
+     fs::write(marker, "1.2.3").unwrap();
+     let view = inspect(req(root.path(), "replacement")).unwrap();
+     let row = view["tools"].as_array().unwrap().iter().find(|row| row["toolId"] == "opencode").unwrap();
+     assert_eq!(row["installed"], true);
+     assert!(row["version"].is_null());
+ }
  #[test]fn acp_route_never_falls_back_to_wrong_arch(){let v=json!({"libc":"musl","abi":"arm64-v8a","binaries":[{"platform":"linux-x86_64","archiveUrl":"https://example.com/x"},{"platform":"linux-aarch64","archiveUrl":"https://example.com/a"}],"npx":true});assert_eq!(acp_route(&v).unwrap()["kind"],"npx");let mut no=v;no["npx"]=json!(false);assert!(acp_route(&no).is_err());}
 }
