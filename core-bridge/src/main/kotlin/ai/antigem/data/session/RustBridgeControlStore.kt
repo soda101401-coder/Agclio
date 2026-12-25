@@ -98,6 +98,9 @@ object RustBridgeControlStore {
     private val _modelCatalogs = MutableStateFlow<Map<ProviderId, ModelCatalogSnapshotDto>>(emptyMap())
     val modelCatalogs: StateFlow<Map<ProviderId, ModelCatalogSnapshotDto>> = _modelCatalogs.asStateFlow()
 
+    private val _controlCatalogs = MutableStateFlow<Map<ProviderId, ProviderControlCatalogResponse>>(emptyMap())
+    val controlCatalogs: StateFlow<Map<ProviderId, ProviderControlCatalogResponse>> = _controlCatalogs.asStateFlow()
+
     private val _preflight = MutableStateFlow<PreflightResponse?>(null)
     val preflight: StateFlow<PreflightResponse?> = _preflight.asStateFlow()
 
@@ -172,7 +175,9 @@ object RustBridgeControlStore {
         if (!canQueryBridgeNow()) return
         val now = System.currentTimeMillis()
         val missingCatalog = providers.any { kind ->
-            _modelCatalogs.value[kind.toProviderId()]?.models.isNullOrEmpty()
+            val pid = kind.toProviderId()
+            _modelCatalogs.value[pid]?.models.isNullOrEmpty() ||
+                _controlCatalogs.value[pid]?.catalog?.configOptions.isNullOrEmpty()
         }
         val staleForRefocus = refocusAwayMs >= REFOCUS_STALE_MS && (now - _lastUpdatedAtMs.value) >= REFOCUS_STALE_MS
         val stalePeriodic = (now - lastCatalogRefreshAtMs) >= PERIODIC_REFRESH_MS
@@ -182,12 +187,13 @@ object RustBridgeControlStore {
         val targets = if (providers.isNotEmpty()) providers.map { it.toProviderId() } else listOf(
             ProviderId.AGY, ProviderId.CLAUDE, ProviderId.CODEX, ProviderId.OPENCODE, ProviderId.DSH
         )
+        val effectiveProfile = profile?.takeIf { it.isNotBlank() } ?: "default"
         val scope = ModelCatalogBridgeClient.storageScope()
-        if (!ModelCatalogBridgeClient.canAttempt(scope)) return
+        val canReadModels = ModelCatalogBridgeClient.canAttempt(scope)
         val captured = captureScope()
         withContext(Dispatchers.IO) {
             coroutineScope {
-                val jobs = targets.map { pid ->
+                val modelJobs = if (canReadModels) targets.map { pid ->
                     pid to async {
                         ModelCatalogBridgeClient.getCatalog(
                             provider = pid.wire,
@@ -195,19 +201,39 @@ object RustBridgeControlStore {
                             allowColdStart = false,
                         )
                     }
+                } else emptyList()
+                val controlJobs = targets.map { pid ->
+                    pid to async {
+                        sessionClient.providerControls(
+                            profile = effectiveProfile,
+                            provider = pid,
+                            allowWake = false,
+                        )
+                    }
                 }
-                val merged = EnumMap<ProviderId, ModelCatalogSnapshotDto>(ProviderId::class.java)
-                merged.putAll(_modelCatalogs.value)
-                var changed = false
-                for ((pid, deferred) in jobs) {
+                val mergedModels = EnumMap<ProviderId, ModelCatalogSnapshotDto>(ProviderId::class.java)
+                mergedModels.putAll(_modelCatalogs.value)
+                var modelsChanged = false
+                for ((pid, deferred) in modelJobs) {
                     val snap = deferred.await().getOrNull() ?: continue
-                    if (snap.models.isNotEmpty() && merged[pid] != snap) {
-                        merged[pid] = snap
-                        changed = true
+                    if (snap.models.isNotEmpty() && mergedModels[pid] != snap) {
+                        mergedModels[pid] = snap
+                        modelsChanged = true
+                    }
+                }
+                val mergedControls = EnumMap<ProviderId, ProviderControlCatalogResponse>(ProviderId::class.java)
+                mergedControls.putAll(_controlCatalogs.value)
+                var controlsChanged = false
+                for ((pid, deferred) in controlJobs) {
+                    val snap = deferred.await().getOrNull() ?: continue
+                    if (snap.catalog.configOptions.isNotEmpty() && mergedControls[pid] != snap) {
+                        mergedControls[pid] = snap
+                        controlsChanged = true
                     }
                 }
                 if (isSameScope(captured)) {
-                    if (changed) _modelCatalogs.value = merged
+                    if (modelsChanged) _modelCatalogs.value = mergedModels
+                    if (controlsChanged) _controlCatalogs.value = mergedControls
                     lastCatalogRefreshAtMs = System.currentTimeMillis()
                 }
             }
@@ -262,6 +288,7 @@ object RustBridgeControlStore {
                 startupSweptScope = lockedScope
             }
             if (resp.warmedCount > 0) {
+                lastCatalogRefreshAtMs = 0L
                 refreshAll(force = true, profile = profile)
             }
         }
@@ -308,6 +335,7 @@ object RustBridgeControlStore {
         lastTypingPrewarmAtMs.clear()
         publishAuthCatalog(ScopedRustAuthCatalog())
         _modelCatalogs.value = emptyMap()
+        _controlCatalogs.value = emptyMap()
         _preflight.value = null
         lastCatalogRefreshAtMs = 0L
         _runtimeSlots.value = emptyMap()

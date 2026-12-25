@@ -157,17 +157,24 @@ internal data class ChatAgentStatuses(
 ) {
     val openClaudeSetup: () -> Unit = { openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
 
-    fun engineStatus(mode: ChatAgentMode): ai.antigem.ui.agents.AgentStatusEntry? = when {
-        ownerSetup != null -> ownerSetup
-        localRuntimeEntry != null && !(mode.isDsh && dshRemote) -> localRuntimeEntry
-        agentChoiceEntry != null -> agentChoiceEntry
-        isAgyAcpChat && agyEntry?.requiresSetup == true -> agyEntry
-        mode.isAgy -> agyEntry
-        mode.isClaude -> claudeSessionEntry?.takeUnless { claudeChatState != claudeOwnerState && !serverRestarting }
-        mode.isOpenCode -> openCodeEntry
-        mode.isCodex -> codexSessionEntry
-        mode.isDsh -> dshEntry
-        else -> null
+    fun engineStatus(mode: ChatAgentMode): ai.antigem.ui.agents.AgentStatusEntry? {
+        if (ownerSetup != null) return ownerSetup
+        if (localRuntimeEntry != null && !(mode.isDsh && dshRemote)) return localRuntimeEntry
+        if (agentChoiceEntry != null) return agentChoiceEntry
+        if (isAgyAcpChat && agyEntry?.requiresSetup == true) return agyEntry
+        val raw = when {
+            mode.isAgy -> agyEntry
+            mode.isClaude -> claudeSessionEntry?.takeUnless { claudeChatState != claudeOwnerState && !serverRestarting }
+            mode.isOpenCode -> openCodeEntry
+            mode.isCodex -> codexSessionEntry
+            mode.isDsh -> dshEntry
+            else -> null
+        } ?: return null
+        val isRemote = AuthPreferences.isRemoteEndpoint() || (mode.isDsh && dshRemote)
+        // In local Rust-hosted mode, CLIs wake transparently on send; never block the chat
+        // screen with manual "offline / start server / restart" prompts. Only surface
+        // actionable setup or login prompts (needsInstall, isSignedOut, or active sign-in).
+        return if (isRemote || raw.requiresSetup || (raw.pending && raw.action != null)) raw else null
     }
 }
 

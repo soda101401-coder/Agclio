@@ -99,6 +99,9 @@ internal fun chatDisplayModel(
                     val bareSelected = selectedModelId.substringAfter(':', selectedModelId)
                     models.find { it.id.substringAfter(':', it.id).equals(bareSelected, ignoreCase = true) }
                 } else null
+                ?: if (models.isNotEmpty() && (selectedModelId.isBlank() || selectedModelId == "default")) {
+                    models.firstOrNull { it.isDefault } ?: models.first()
+                } else null
             val retainedCodexLabel = if (mode.isCodex) {
                 val handoff = conversation?.firstPromptHandoff
                 var label by remember(codexModelScope, handoff?.draftId ?: conversation?.id, selectedModelId) {
