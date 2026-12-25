@@ -111,6 +111,12 @@ impl HostRequests {
    if !valid_profile(&request.profile)||request.conversation_id.as_deref().is_some_and(|id|!valid_conversation_id(id))||request.runtime_id.as_deref().is_some_and(|id|id.is_empty()||id.trim()!=id||id.chars().any(char::is_control)) {return Err(DriverError::bad_request("Invalid host capability scope"));}
    if !request.intent.is_object(){return Err(DriverError::bad_request("Host capability intent must be structured"));}
    let binding = self.capture_binding(&request).await?;
+   if let Some(expected)=request.intent.get("expectedRuntimeStamp").filter(|stamp|!stamp.is_null()){
+       let captured=binding.as_ref().and_then(|stamp|serde_json::to_value(stamp).ok());
+       if captured.as_ref()!=Some(expected){
+           return Err(DriverError::conflict("Android runtime selection changed before native command"));
+       }
+   }
    let id=self.inner.seq.fetch_add(1,Ordering::Relaxed);let(tx,rx)=oneshot::channel();
    {let mut q=self.inner.state.lock().unwrap_or_else(|e|e.into_inner());if q.slots.len()>=MAX_PENDING{return Err(DriverError::unavailable("Host capability queue is busy"))}q.ids.push_back(id);q.slots.insert(id,Pending{request,binding,claimed:false,expires:std::time::Instant::now()+Duration::from_secs(150),result:tx});}
    let _guard=PendingGuard{broker:self.clone(),id}; self.inner.notify.notify_one();

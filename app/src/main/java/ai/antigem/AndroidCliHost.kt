@@ -77,15 +77,34 @@ internal object AndroidCliHost {
                 val receipt = NativeStorageScope.agyConfigHome(app, runtime, profile)
                 for (key in receipt.keys()) result.put(key, receipt.get(key))
             }
+            "nativeCliExec" -> {
+                check(provider == "agy" && id == null && runtime.id == intent.getString("expectedRuntimeId"))
+                check(runtime.isInstalled && runtime.supportsStdio && current())
+                val args = intent.getJSONArray("argv")
+                check(args.length() in 1..8)
+                val argv = (0 until args.length()).map { args.getString(it).also { value ->
+                    check(value.length in 1..512 && value.none(Char::isISOControl))
+                } }
+                val timeout = intent.getLong("timeoutSeconds")
+                check(timeout in 1L..90L)
+                // Program identity is resolved by the OS host, never supplied
+                // as an argv element by the application or broker request.
+                val executable = RuntimeEnvironments.resolveManagedCli(runtime, "agy")
+                    ?: runtime.resolveExecutable("agy", runtime.homePath, emptyMap())
+                check(current())
+                val linuxProfile = profile.takeIf { RuntimeEnvironments.independentDistro(runtime) != null }
+                val mounts = linuxProfile?.let { mapOf("XDG_CONFIG_HOME" to
+                    AgentPersistentStorage.guestXdgConfigDir(app, runtime, it)) }.orEmpty()
+                val native = runtime.executeArgv(listOf(executable) + argv, timeoutSeconds = timeout,
+                    workingDir = runtime.homePath, environment = mounts, storageProfile = linuxProfile,
+                    maxOutputBytes = 512 * 1024)
+                check(current())
+                result.put("exitCode", native.exitCode).put("output", native.output)
+            }
             "agyNativeExtensions" -> {
-                check(provider == "agy" && requestedRuntime != null)
-                if(intent.getString("operation")=="nativeConfig") {
-                    val native=ai.antigem.data.agent.agy.AgyNativeConfigManager(app).executeHostConfig(runtime,profile,intent,::current)
-                    result.put("observation",native)
-                } else {
-                    val native = ai.antigem.data.agent.agy.AgyNativePluginManager(app).executeHostNative(runtime, profile, intent, ::current)
-                    for (key in native.keys()) if (key != "runtimeId") result.put(key,native.get(key))
-                }
+                check(provider == "agy" && requestedRuntime != null && intent.getString("operation") == "nativeConfig")
+                val native=ai.antigem.data.agent.agy.AgyNativeConfigManager(app).executeHostConfig(runtime,profile,intent,::current)
+                result.put("observation",native)
             }
             "sharedMcpCredentials"->{check(provider=="acp");result.put("definitions",SharedMcpCatalogStore.revealGrantedRecords(intent.getJSONArray("definitions")))}
             "sharedMcpNative"->result.put("observation",ai.antigem.data.agent.extensions.executeSharedMcpNative(app,runtime,profile,provider,intent,::current))

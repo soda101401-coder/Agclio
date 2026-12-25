@@ -747,6 +747,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         onOutcome = if (pendingId == null) onOutcome else { result ->
             if (result == SendMessageResult.REJECTED || result == SendMessageResult.CANCELLED_ORIGIN_CHANGED) draftStore.releasePending(pendingId)
             onOutcome?.invoke(result)
+            Unit
         },
         allowAcpConnectionWait = allowAcpConnectionWait,
         contextMode = contextMode,

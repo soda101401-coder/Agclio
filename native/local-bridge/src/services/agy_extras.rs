@@ -39,6 +39,8 @@ mod workspace_security;
 
 #[path = "agy_extras/native_cache.rs"]
 mod native_cache;
+#[path = "agy_extras/native_commands.rs"]
+mod native_commands;
 #[path = "agy_extras/native_config_fs.rs"]
 mod native_config_fs;
 #[path = "agy_extras/native_config_scope.rs"]
@@ -62,10 +64,6 @@ const POLICY_UNSPECIFIED: &str = "AGENT_SETTING_POLICY_UNSPECIFIED";
 const RPC_TIMEOUT: Duration = Duration::from_secs(15);
 const STREAM_TIMEOUT: Duration = Duration::from_secs(8);
 
-const OFFICIAL_MARKETPLACES: &[&str] = &[
-    "antigravity-plugins-official",
-    "antigravity-plugins-partners",
-];
 
 static ID_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -845,7 +843,7 @@ pub(crate) fn is_valid_plugin_identifier(raw: &str) -> bool {
 }
 
 pub(crate) fn resolve_plugin_target(
-    action: &str,
+    _action: &str,
     target: &str,
     marketplace: Option<&str>,
 ) -> Result<String, String> {
@@ -864,70 +862,9 @@ pub(crate) fn resolve_plugin_target(
         if !is_valid_plugin_identifier(m) {
             return Err(format!("invalid marketplace identifier: {m}"));
         }
-        if action == "install" && !OFFICIAL_MARKETPLACES.contains(&m) {
-            return Ok(format!("{name_part}@{m}"));
-        }
         return Ok(format!("{name_part}@{m}"));
     }
     Ok(name_part.to_owned())
-}
-
-fn parse_plugins_json(raw: &str) -> Vec<AgyNativePluginDto> {
-    let trimmed = raw.trim();
-    let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
-        return Vec::new();
-    };
-    let arr = val
-        .as_array()
-        .or_else(|| val.get("plugins").and_then(Value::as_array));
-    let Some(items) = arr else {
-        return Vec::new();
-    };
-    items
-        .iter()
-        .filter_map(|item| {
-            let name = item.get("name").and_then(Value::as_str)?.trim().to_owned();
-            if name.is_empty() {
-                return None;
-            }
-            let mut components = BTreeMap::new();
-            if let Some(comp_obj) = item.get("components").and_then(Value::as_object) {
-                for (k, v) in comp_obj {
-                    let vals = parse_string_array(Some(v));
-                    components.insert(k.clone(), vals);
-                }
-            }
-            Some(AgyNativePluginDto {
-                name,
-                version: item
-                    .get("version")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                enabled: item.get("enabled").and_then(Value::as_bool),
-                source: item
-                    .get("source")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                components,
-                path: item.get("path").and_then(Value::as_str).map(str::to_owned),
-                disabled_by_admin: item
-                    .get("disabledByAdmin")
-                    .or_else(|| item.get("disabled_by_admin"))
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-                kill_switched: item
-                    .get("killSwitched")
-                    .or_else(|| item.get("kill_switched"))
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-                disabled_reason: item
-                    .get("disabledReason")
-                    .or_else(|| item.get("disabled_reason"))
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-            })
-        })
-        .collect()
 }
 
 #[derive(Clone)]
@@ -971,25 +908,18 @@ async fn host_extension_in_scope(
     }
     Ok(receipt)
 }
-fn confirmed_plugin_list(receipt:&Value)->Result<Vec<AgyNativePluginDto>,Response>{
-    serde_json::from_value(receipt["plugins"].clone()).map_err(|_|reply_msg(StatusCode::BAD_GATEWAY,"Native AGY plugin list not confirmed"))
-}
 async fn get_plugins(State(state):State<NativeExtensionsState>,headers:HeaderMap,Query(q):Query<HubQuery>)->Response {
-    let receipt=match host_extension(&state,&headers,q.runtime_id,json!({"operation":"pluginList"})).await{Ok(v)=>v,Err(e)=>return e};
-    let plugins=match confirmed_plugin_list(&receipt){Ok(v)=>v,Err(e)=>return e};
-    reply_ok(&AgyPluginsResponse{success:true,runtime_id:receipt["runtimeId"].as_str().unwrap_or_default().to_owned(),plugins})
+    match native_commands::plugins(&state,&headers,q.runtime_id).await {
+        Ok((runtime_id,plugins))=>reply_ok(&AgyPluginsResponse{success:true,runtime_id,plugins}),Err(e)=>e
+    }
 }
 async fn post_plugins(State(state):State<NativeExtensionsState>,headers:HeaderMap,Json(req):Json<AgyPluginActionRequest>)->Response {
     let action=req.action.trim().to_ascii_lowercase();
     if !matches!(action.as_str(),"install"|"enable"|"disable"|"uninstall"){return reply_msg(StatusCode::BAD_REQUEST,"Unsupported native plugin action");}
     let target=match resolve_plugin_target(&action,&req.target,req.marketplace.as_deref()){Ok(v)=>v,Err(e)=>return reply_msg(StatusCode::BAD_REQUEST,e)};
-    let receipt=match host_extension(&state,&headers,req.runtime_id,json!({"operation":"pluginChange","action":action,"target":target})).await{Ok(v)=>v,Err(e)=>return e};
-    let plugins=match confirmed_plugin_list(&receipt){Ok(v)=>v,Err(e)=>return e};
-    let (name,source)=target.split_once('@').map(|(n,m)|(n,Some(m))).unwrap_or((&target,None));
-    let matching:Vec<_>=plugins.iter().filter(|p|p.name==name && source.is_none_or(|s|p.source.as_deref()==Some(s))).collect();
-    let confirmed=match action.as_str(){"uninstall"=>matching.is_empty(),"install"=>matching.len()==1,"enable"=>matching.len()==1 && matching[0].enabled==Some(true)&&!matching[0].disabled_by_admin&&!matching[0].kill_switched,"disable"=>matching.len()==1&&matching[0].enabled==Some(false),_=>false};
-    if !confirmed{return reply_msg(StatusCode::CONFLICT,"AGY plugin result unconfirmed; refresh native list before retrying");}
-    reply_ok(&AgyPluginActionResponse{success:true,action,target,output:receipt["output"].as_str().unwrap_or_default().to_owned(),plugins})
+    match native_commands::change_plugin(&state,&headers,req.runtime_id,&action,&target).await {
+        Ok((output,plugins))=>reply_ok(&AgyPluginActionResponse{success:true,action,target,output,plugins}),Err(e)=>e,
+    }
 }
 #[derive(Deserialize)]#[serde(rename_all="camelCase")]
 struct NativeConfigRequest { runtime_id:String,operation:String,kind:Option<String>,name:Option<String>,workspace:Option<String>,fingerprint:Option<String>,text:Option<String> }
@@ -1020,11 +950,11 @@ async fn native_config(State(state):State<NativeExtensionsState>,headers:HeaderM
 #[derive(Deserialize)]#[serde(rename_all="camelCase")]
 struct NativeMcpChange {runtime_id:String,name:String,enabled:bool}
 async fn get_native_mcp(State(state):State<NativeExtensionsState>,headers:HeaderMap,Query(q):Query<HubQuery>)->Response{
-    match host_extension(&state,&headers,q.runtime_id,json!({"operation":"mcpList"})).await{Ok(v)=>reply_ok(&json!({"success":true,"runtimeId":v["runtimeId"],"output":v["output"]})),Err(e)=>e}
+    match native_commands::mcp(&state,&headers,q.runtime_id,None).await{Ok((runtime,output))=>reply_ok(&json!({"success":true,"runtimeId":runtime,"output":output})),Err(e)=>e}
 }
 async fn post_native_mcp(State(state):State<NativeExtensionsState>,headers:HeaderMap,Json(req):Json<NativeMcpChange>)->Response{
     if !is_valid_plugin_identifier(&req.name){return reply_msg(StatusCode::BAD_REQUEST,"Invalid native MCP name");}
-    match host_extension(&state,&headers,Some(req.runtime_id),json!({"operation":"mcpChange","name":req.name,"enabled":req.enabled})).await{Ok(v)=>reply_ok(&json!({"success":true,"runtimeId":v["runtimeId"],"output":v["output"]})),Err(e)=>e}
+    match native_commands::mcp(&state,&headers,Some(req.runtime_id),Some((&req.name,req.enabled))).await{Ok((runtime,output))=>reply_ok(&json!({"success":true,"runtimeId":runtime,"output":output})),Err(e)=>e}
 }
 
 // ============================================================================
@@ -1217,9 +1147,9 @@ mod tests {
 
     #[test]
     fn parses_plugin_list_and_cloud_project_json() {
-        let plugins = parse_plugins_json(
-            r#"[{"name":"git-helper","version":"1.2.0","enabled":true,"components":{"skills":["diff"]}}]"#,
-        );
+        let plugins = native_commands::parse_plugins(
+            r#"[{"name":"git-helper","version":"1.2.0","enabled":true,"skills":["diff"]}]"#,
+        ).unwrap();
         assert_eq!(plugins.len(), 1);
         assert_eq!(plugins[0].name, "git-helper");
         assert_eq!(plugins[0].components.get("skills"), Some(&vec!["diff".to_owned()]));
