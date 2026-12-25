@@ -309,4 +309,19 @@ class Ios27MotionTest {
         glide.at(200f, t100 + 600_000_000L)
         assertTrue(glide.isAt(200f))
     }
+
+    @Test
+    fun unifiedSpatialSpringsAndOpticalSpecsRespectPhysicsAndReducedMotion() {
+        assertTrue(AppMotion.Springs.pagePush(false) is androidx.compose.animation.core.SpringSpec<*>)
+        assertTrue(AppMotion.Springs.listRowEnter(false) is androidx.compose.animation.core.SpringSpec<*>)
+        assertTrue(AppMotion.Springs.predictiveBackCommit(false) is androidx.compose.animation.core.SpringSpec<*>)
+
+        assertEquals(0L, TargetBasedAnimation(AppMotion.Springs.pagePush(true), Float.VectorConverter, 0f, 1f).durationNanos)
+        assertEquals(0L, TargetBasedAnimation(AppMotion.Springs.listRowEnter(true), Float.VectorConverter, 0f, 1f).durationNanos)
+        assertEquals(0L, TargetBasedAnimation(AppMotion.Springs.predictiveBackCommit(true), Float.VectorConverter, 0f, 1f).durationNanos)
+
+        assertEquals(0, AppMotion.Optical.fadeIn<Float>(reducedMotion = true).durationMillis)
+        assertEquals(0, AppMotion.Optical.colorTransition<Float>(reducedMotion = true).durationMillis)
+        assertEquals(AppMotion.Durations.NORMAL, AppMotion.Optical.themeCrossFade(reducedMotion = false).durationMillis)
+    }
 }
