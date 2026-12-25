@@ -37,6 +37,9 @@ pub(crate) use account::project_models as project_native_models;
 #[path = "agy_extras/workspace_security.rs"]
 mod workspace_security;
 
+#[path = "agy_extras/native_cache.rs"]
+mod native_cache;
+
 const REMOTE_BACKEND: &str = "BACKEND_TYPE_REMOTE_AICODE";
 const SANDBOX_AUTO_EXEC: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX";
 const REVIEW_AUTO_EXEC: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF";
@@ -924,20 +927,44 @@ fn parse_plugins_json(raw: &str) -> Vec<AgyNativePluginDto> {
 }
 
 #[derive(Clone)]
-struct NativeExtensionsState { broker:Option<HostRequests>, locks:ProfileLocks }
-pub(crate) fn native_extension_routes<S:Clone+Send+Sync+'static>(broker:Option<HostRequests>)->Router<S>{
+struct NativeExtensionsState {
+    broker: Option<HostRequests>,
+    home_dir: Option<PathBuf>,
+    locks: ProfileLocks,
+}
+pub(crate) fn native_extension_routes<S: Clone + Send + Sync + 'static>(
+    broker: Option<HostRequests>,
+    home_dir: Option<PathBuf>,
+) -> Router<S> {
     Router::new().route("/api/v2/agy/plugins",get(get_plugins).post(post_plugins))
         .route("/api/v2/agy/native-mcp",get(get_native_mcp).post(post_native_mcp))
         .route("/api/v2/agy/native-config",post(native_config))
-        .with_state(NativeExtensionsState{broker,locks:ProfileLocks::new()})
+        .with_state(NativeExtensionsState { broker, home_dir, locks: ProfileLocks::new() })
 }
 async fn host_extension(state:&NativeExtensionsState,headers:&HeaderMap,runtime:Option<String>,intent:Value)->Result<Value,Response>{
     let profile=resolve_profile(headers).map_err(reply_err)?;
     let runtime=runtime.filter(|v|!v.trim().is_empty()).ok_or_else(||reply_msg(StatusCode::BAD_REQUEST,"Explicit AGY extension runtime required"))?;
-    let broker=state.broker.as_ref().ok_or_else(||reply_msg(StatusCode::SERVICE_UNAVAILABLE,"AGY trusted OS host unavailable"))?;
-    let lock=state.locks.for_profile(&profile); let _guard=lock.write().await;
-    let receipt=broker.request(HostRequest{provider:ProviderId::Agy,profile,runtime_id:Some(runtime.clone()),conversation_id:None,kind:"agyNativeExtensions".into(),intent}).await.map_err(crate::session_runtime::err_response)?;
-    if receipt["runtimeId"].as_str()!=Some(runtime.as_str()) {return Err(reply_msg(StatusCode::CONFLICT,"AGY extension owner changed"));}
+    let lock = state.locks.for_profile(&profile);
+    let _guard = lock.write().await;
+    host_extension_in_scope(state, &profile, &runtime, intent).await
+}
+async fn host_extension_in_scope(
+    state: &NativeExtensionsState, profile: &str, runtime: &str, intent: Value,
+) -> Result<Value, Response> {
+    let broker = state.broker.as_ref().ok_or_else(|| {
+        reply_msg(StatusCode::SERVICE_UNAVAILABLE, "AGY trusted OS host unavailable")
+    })?;
+    let receipt = broker.request(HostRequest {
+        provider: ProviderId::Agy,
+        profile: profile.to_owned(),
+        runtime_id: Some(runtime.to_owned()),
+        conversation_id: None,
+        kind: "agyNativeExtensions".to_owned(),
+        intent,
+    }).await.map_err(crate::session_runtime::err_response)?;
+    if receipt["runtimeId"].as_str() != Some(runtime) {
+        return Err(reply_msg(StatusCode::CONFLICT, "AGY extension owner changed"));
+    }
     Ok(receipt)
 }
 fn confirmed_plugin_list(receipt:&Value)->Result<Vec<AgyNativePluginDto>,Response>{
@@ -963,6 +990,9 @@ async fn post_plugins(State(state):State<NativeExtensionsState>,headers:HeaderMa
 #[derive(Deserialize)]#[serde(rename_all="camelCase")]
 struct NativeConfigRequest { runtime_id:String,operation:String,kind:Option<String>,name:Option<String>,workspace:Option<String>,fingerprint:Option<String>,text:Option<String> }
 async fn native_config(State(state):State<NativeExtensionsState>,headers:HeaderMap,Json(req):Json<NativeConfigRequest>)->Response {
+    if req.operation == "readMcpCache" {
+        return native_cache::observe(&state, &headers, req).await;
+    }
     if !matches!(req.operation.as_str(),"inspect"|"save"|"listNames"|"listAgentDefinitions") || (req.operation!="listAgentDefinitions" && req.kind.as_deref().is_none_or(str::is_empty)) {
         return reply_msg(StatusCode::BAD_REQUEST,"Invalid native configuration operation");
     }

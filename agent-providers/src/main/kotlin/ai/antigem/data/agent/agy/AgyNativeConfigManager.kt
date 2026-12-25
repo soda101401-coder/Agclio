@@ -126,6 +126,24 @@ class AgyNativeConfigManager(context: Context) {
         verify(runtime,requireSelection);check(this.profile()==profile && receipt["profile"]?.jsonPrimitive?.contentOrNull==profile)
         return receipt
     }
+    internal suspend fun readMcpCache(expected: AgyNativeConfigSnapshot, server: String): JsonObject {
+        check(expected.kind == AgyNativeConfigKind.MCP && AgyNativeConfigTarget.validName(server))
+        val intent = buildJsonObject {
+            put("operation", "readMcpCache")
+            put("kind", expected.kind.name)
+            put("name", server)
+            put("fingerprint", expected.fingerprint)
+            expected.target.workspace?.let { put("workspace", it) }
+        }
+        val runtime = runtime()
+        check(runtime.id == expected.runtimeId) { "运行环境已切换，请刷新配置。" }
+        val observation = request(runtime, expected.profile, intent, requireSelection = true)
+        check(observation["configPath"]?.jsonPrimitive?.contentOrNull == expected.path) {
+            "原生配置已变化，请重新读取。"
+        }
+        return checkNotNull(observation["cache"] as? JsonObject)
+    }
+
     private fun targetIntent(operation:String,target:AgyNativeConfigTarget)=buildJsonObject {
         put("operation",operation);put("kind",target.kind.name);target.name?.let{put("name",it)};target.workspace?.let{put("workspace",it)}
     }
@@ -138,13 +156,21 @@ class AgyNativeConfigManager(context: Context) {
         fun field(name:String)=intent.optString(name).takeUnless{intent.isNull(name)||it.isBlank()}
         fun projected(value:AgyNativeConfigSnapshot)=org.json.JSONObject().put("profile",profile).put("path",value.path).put("text",value.text).put("exists",value.exists).put("fingerprint",value.fingerprint)
         val operation=intent.getString("configOperation")
+        val requireSharedAgentMounts = intent.optBoolean("requireSharedAgentMounts")
+        check(!requireSharedAgentMounts || (operation == "inspect" &&
+            field("kind") == AgyNativeConfigKind.MCP.name &&
+            RuntimeEnvironments.independentDistro(runtime) != null)) {
+            "AGY MCP cache requires the Linux profile mounts."
+        }
         val result=when(operation) {
             "listAgentDefinitions" -> org.json.JSONObject().put("profile",profile).put("output",listAgentDefinitionsHost(runtime,field("workspace")))
             "listNames" -> org.json.JSONObject().put("profile",profile).put("names",org.json.JSONArray(gate.withLock { listNamesUnlocked(runtime,AgyNativeConfigKind.valueOf(intent.getString("kind")),field("workspace")) }))
             "inspect","save" -> {
                 val target=AgyNativeConfigTarget(AgyNativeConfigKind.valueOf(intent.getString("kind")),field("name"),field("workspace"))
-                val before=inspectHost(target,runtime.id)
-                if(operation=="inspect")projected(before) else {
+                val before=inspectHost(target, runtime.id, profile.takeIf { requireSharedAgentMounts })
+                if(operation=="inspect") projected(before).apply {
+                    if (requireSharedAgentMounts) put("sharedAgentMounts", true)
+                } else {
                     check(before.profile==profile && before.fingerprint==intent.getString("fingerprint")) { "Native config revision changed" }
                     projected(saveHost(before,intent.getString("text"),runtime.id))
                 }
@@ -282,13 +308,21 @@ class AgyNativeConfigManager(context: Context) {
     }
 
     private suspend fun read(runtime: RuntimeEnvironment, target: AgyNativeConfigTarget,
-        requireSelection: Boolean = true): AgyNativeConfigSnapshot {
+        requireSelection: Boolean = true, strictStorageProfile: String? = null): AgyNativeConfigSnapshot {
         verify(runtime, requireSelection)
         val readProfile=profile()
         val kind = target.kind
         val path = targetPath(runtime, target)
         val sh = runtime.resolveExecutable("sh", runtime.homePath)
-        val result = runtime.executeArgv(listOf(sh, "-c", READ, "agy-config", path), timeoutSeconds = 15)
+        check(strictStorageProfile == null || strictStorageProfile == readProfile)
+        // The existing Linux launch contract refuses degraded storage when a
+        // caller explicitly requires a profile XDG directory. Pin that same
+        // profile for the runtime's .gemini bind, not the mutable selection.
+        val mountRequirement = strictStorageProfile?.let { profile ->
+            mapOf("XDG_CONFIG_HOME" to AgentPersistentStorage.guestXdgConfigDir(app, runtime, profile))
+        }.orEmpty()
+        val result = runtime.executeArgv(listOf(sh, "-c", READ, "agy-config", path), timeoutSeconds = 15,
+            environment = mountRequirement, storageProfile = strictStorageProfile)
         verify(runtime, requireSelection)
         check(profile()==readProfile)
         check(result.exitCode == 0) { "无法读取 CLI 原生配置（退出码 ${result.exitCode}）。符号链接或超限文件请使用终端。" }
@@ -349,11 +383,12 @@ class AgyNativeConfigManager(context: Context) {
         val runtime=boundRuntime(runtimeId);val profile=profile();snapshot(runtime,profile,target,request(runtime,profile,targetIntent("inspect",target)))
     }
     internal suspend fun inspectHost(kind:AgyNativeConfigKind,runtimeId:String)=inspectHost(AgyNativeConfigTarget(kind),runtimeId)
-    internal suspend fun inspectHost(target:AgyNativeConfigTarget,runtimeId:String):AgyNativeConfigSnapshot =
+    internal suspend fun inspectHost(target:AgyNativeConfigTarget,runtimeId:String,
+        strictStorageProfile: String? = null):AgyNativeConfigSnapshot =
         withContext(Dispatchers.IO) {
             gate.withLock {
                 val runtime = boundRuntime(runtimeId)
-                read(runtime, target, requireSelection = false)
+                read(runtime, target, requireSelection = false, strictStorageProfile = strictStorageProfile)
             }
         }
 

@@ -102,11 +102,13 @@ sealed class RuntimeEnvironment {
 
     /** One-shot argv execution through the same supervised stdio entry as protocol processes. */
     suspend fun executeArgv(argv: List<String>, timeoutSeconds: Long = 60,
-        workingDir: String = homePath, environment: Map<String, String> = emptyMap()): LocalCommandResult =
+        workingDir: String = homePath, environment: Map<String, String> = emptyMap(),
+        storageProfile: String? = null): LocalCommandResult =
         withContext(Dispatchers.IO) {
             require(timeoutSeconds > 0)
             val started = System.nanoTime()
-            val execution = start(RuntimeLaunchRequest(argv, workingDir, environment, redirectErrorStream = true))
+            val execution = start(RuntimeLaunchRequest(argv, workingDir, environment, redirectErrorStream = true,
+                storageProfile = storageProfile))
             collectRuntimeCommand(execution, started, timeoutSeconds, trimOutput = true) {}
         }
 

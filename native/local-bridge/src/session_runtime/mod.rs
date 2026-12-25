@@ -291,7 +291,10 @@ impl SessionRuntime {
             .merge(crate::services::worktrees::routes(self.clone(),self.workspace_root.clone()))
             .merge(crate::services::shared_mcp::routes(self.host_requests.clone()))
             .merge(self.voice.routes(self.host_requests.clone()))
-            .merge(crate::services::agy_extras::native_extension_routes(self.host_requests.clone()));
+            .merge(crate::services::agy_extras::native_extension_routes(
+                self.host_requests.clone(),
+                self.store.sync().map(|sync| sync.home_dir().clone()),
+            ));
         if let Some(broker)=self.host_requests.as_ref(){routes.merge(broker.routes())}else{routes}
     }
 }
