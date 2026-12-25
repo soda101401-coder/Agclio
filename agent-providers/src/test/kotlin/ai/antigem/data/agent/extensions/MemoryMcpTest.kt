@@ -5,8 +5,6 @@ import ai.antigem.domain.model.AgentKind
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -36,16 +34,6 @@ class MemoryMcpTest {
         assertTrue(memoryMcpMatches(endpoint, AgentKind.CODEX, codex))
         assertTrue(memoryMcpMatches(endpoint, AgentKind.OPENCODE, openCode))
         assertTrue(memoryMcpMatches(endpoint, AgentKind.DSH, dsh))
-    }
-
-    @Test
-    fun genericAcpProjectionUsesTheSameEndpointAndHeaders() {
-        val entry = memoryMcpAcpEntry(endpoint)
-        assertEquals(AGCLIO_MEMORY_MCP_NAME, entry["name"]?.jsonPrimitive?.content)
-        assertEquals(endpoint.url, entry["url"]?.jsonPrimitive?.content)
-        assertEquals(endpoint.headers.keys, entry["headers"]?.jsonArray?.map {
-            it.jsonObject["name"]!!.jsonPrimitive.content
-        }?.toSet())
     }
 
     @Test

@@ -162,27 +162,6 @@ data class TurnUsageStats(
 
     val totalTokens: Int
         get() = inputTokens + outputTokens + reasoningTokens + cacheReadTokens + cacheWriteTokens
-
-    fun toLegacyTokenUsage(): TokenUsage = TokenUsage(
-        promptTokens = inputTokens,
-        outputTokens = outputTokens,
-        cachedTokens = cacheReadTokens,
-        cacheCreationTokens = cacheWriteTokens,
-        totalTokens = totalTokens,
-        durationMs = durationMs,
-        isEstimated = source == MetricSource.ESTIMATED,
-        costUsd = costUsd,
-        costCurrency = costCurrency,
-        costDetail = costDetail,
-        quotaDeltaLabel = quotaDeltaLabel,
-        model = modelId,
-        reasoningTokens = reasoningTokens,
-        requestCount = requestCount,
-        source = source,
-        updatedAtMs = updatedAtMs,
-        firstTokenLatencyMs = firstTokenLatencyMs,
-        tokensPerSecond = tokensPerSecond
-    )
 }
 
 @Serializable

@@ -3,7 +3,6 @@ package ai.antigem.data.agent.extensions
 import ai.antigem.domain.model.AgentKind
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,14 +15,6 @@ class WebPreviewMcpSyncTest {
         url = "http://127.0.0.1:20817/web-preview",
         headers = mapOf("X-Device-Id" to "dev-123"),
     )
-
-    @Test
-    fun `acp entry carries http type name url and sorted headers`() {
-        val entry = webPreviewMcpAcpEntry(sampleEndpoint)
-        assertEquals("http", entry["type"]?.jsonPrimitive?.content)
-        assertEquals(WEB_PREVIEW_MCP_NAME, entry["name"]?.jsonPrimitive?.content)
-        assertEquals(sampleEndpoint.url, entry["url"]?.jsonPrimitive?.content)
-    }
 
     @Test
     fun `looksLikeAgclio matches only loopback web-preview urls`() {

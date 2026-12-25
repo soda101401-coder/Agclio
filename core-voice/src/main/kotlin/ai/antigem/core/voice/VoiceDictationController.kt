@@ -225,6 +225,76 @@ class VoiceDictationController(
 
     private fun zh(): Boolean = java.util.Locale.getDefault().language == "zh"
 
+    private fun stopRecognizerOrError(recognizer: SpeechRecognizer) {
+        runCatching { recognizer.stopListening() }.onFailure {
+            finishSystemError(
+                it.message?.takeIf { m -> m.isNotBlank() }
+                    ?: if (zh()) "无法停止语音识别。" else "Unable to stop speech recognition."
+            )
+        }
+    }
+
+    private fun buildRecognitionListener(
+        isCurrent: () -> Boolean,
+        stopGate: OfflineSpeechStopGate,
+        onReady: () -> Unit,
+        onErrorCode: (Int) -> Unit,
+    ): RecognitionListener = object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) = onReady()
+        override fun onBeginningOfSpeech() = onReady()
+        override fun onBufferReceived(buffer: ByteArray?) = Unit
+        override fun onEvent(eventType: Int, params: Bundle?) = Unit
+
+        override fun onRmsChanged(rmsdB: Float) {
+            if (!isCurrent()) return
+            val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+            _amplitudeFlow.value = normalized
+        }
+
+        override fun onEndOfSpeech() {
+            if (!isCurrent()) return
+            stopGate.ended()
+            _amplitudeFlow.value = 0f
+        }
+
+        override fun onPartialResults(partialResults: Bundle?) {
+            if (!isCurrent()) return
+            onReady()
+            if (!isCurrent()) return
+            val text = partialResults
+                ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (text.isNotEmpty()) {
+                _state.update { it.copy(partialText = text) }
+                onPartialCallback?.invoke(text)
+            }
+        }
+
+        override fun onResults(results: Bundle?) {
+            if (!isCurrent()) return
+            val text = results
+                ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            val finalCallback = onFinalCallback
+            cleanupRecognizer()
+            _state.value = DictationState(isRecording = false, partialText = text)
+            if (text.isNotEmpty()) {
+                finalCallback?.invoke(text)
+            } else {
+                reportError(if (zh()) "未检测到语音。" else "No speech detected.")
+            }
+        }
+
+        override fun onError(error: Int) {
+            if (!isCurrent()) return
+            onErrorCode(error)
+        }
+    }
+
     private fun startStandardSystemRecognizer(config: DictationRequestConfig) {
         mainHandler.post {
             if (activeConfig !== config) return@post
@@ -252,14 +322,7 @@ class VoiceDictationController(
             }
             val stopGate = OfflineSpeechStopGate()
             fun isCurrent() = activeConfig === config && speechRecognizer === recognizer
-            fun stopReadyRecognizer() {
-                runCatching { recognizer.stopListening() }.onFailure {
-                    finishSystemError(
-                        it.message?.takeIf { m -> m.isNotBlank() }
-                            ?: if (zh()) "无法停止语音识别。" else "Unable to stop speech recognition."
-                    )
-                }
-            }
+            fun stopReadyRecognizer() = stopRecognizerOrError(recognizer)
             stopSystemListening = {
                 if (isCurrent() && stopGate.requestStop()) stopReadyRecognizer()
             }
@@ -267,73 +330,28 @@ class VoiceDictationController(
                 if (isCurrent() && stopGate.ready()) stopReadyRecognizer()
             }
 
-            recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) = onReady()
-                override fun onBeginningOfSpeech() = onReady()
-                override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEvent(eventType: Int, params: Bundle?) = Unit
-
-                override fun onRmsChanged(rmsdB: Float) {
-                    if (activeConfig !== config || speechRecognizer !== recognizer) return
-                    val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
-                    _amplitudeFlow.value = normalized
-                }
-
-                override fun onEndOfSpeech() {
-                    if (!isCurrent()) return
-                    stopGate.ended()
-                    _amplitudeFlow.value = 0f
-                }
-
-                override fun onPartialResults(partialResults: Bundle?) {
-                    if (!isCurrent()) return
-                    onReady()
-                    if (!isCurrent()) return
-                    val text = partialResults
-                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()
-                        ?.trim()
-                        .orEmpty()
-                    if (text.isNotEmpty()) {
-                        _state.update { it.copy(partialText = text) }
-                        onPartialCallback?.invoke(text)
+            recognizer.setRecognitionListener(
+                buildRecognitionListener(
+                    isCurrent = ::isCurrent,
+                    stopGate = stopGate,
+                    onReady = ::onReady,
+                    onErrorCode = { error ->
+                        val fallbackText = _state.value.partialText.trim()
+                        val finalCallback = onFinalCallback
+                        cleanupRecognizer()
+                        if (error == SpeechRecognizer.ERROR_NO_MATCH && fallbackText.isNotEmpty()) {
+                            _state.value = DictationState(isRecording = false, partialText = fallbackText)
+                            finalCallback?.invoke(fallbackText)
+                        } else if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                            error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
+                        ) {
+                            _state.value = DictationState(isRecording = false, error = null, needsVoiceModelSetup = true)
+                        } else {
+                            reportError(mapRecognizerError(error))
+                        }
                     }
-                }
-
-                override fun onResults(results: Bundle?) {
-                    if (activeConfig !== config || speechRecognizer !== recognizer) return
-                    val text = results
-                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()
-                        ?.trim()
-                        .orEmpty()
-                    val finalCallback = onFinalCallback
-                    cleanupRecognizer()
-                    _state.value = DictationState(isRecording = false, partialText = text)
-                    if (text.isNotEmpty()) {
-                        finalCallback?.invoke(text)
-                    } else {
-                        reportError(if (zh()) "未检测到语音。" else "No speech detected.")
-                    }
-                }
-
-                override fun onError(error: Int) {
-                    if (!isCurrent()) return
-                    val fallbackText = _state.value.partialText.trim()
-                    val finalCallback = onFinalCallback
-                    cleanupRecognizer()
-                    if (error == SpeechRecognizer.ERROR_NO_MATCH && fallbackText.isNotEmpty()) {
-                        _state.value = DictationState(isRecording = false, partialText = fallbackText)
-                        finalCallback?.invoke(fallbackText)
-                    } else if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
-                        error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
-                    ) {
-                        _state.value = DictationState(isRecording = false, error = null, needsVoiceModelSetup = true)
-                    } else {
-                        reportError(mapRecognizerError(error))
-                    }
-                }
-            })
+                )
+            )
 
             runCatching { recognizer.startListening(intent) }.onFailure {
                 finishSystemError(
@@ -380,14 +398,7 @@ class VoiceDictationController(
             val stopGate = OfflineSpeechStopGate()
             var preparing = true
             fun isCurrent() = activeConfig === config && speechRecognizer === recognizer
-            fun stopReadyRecognizer() {
-                runCatching { recognizer.stopListening() }.onFailure {
-                    finishSystemError(
-                        it.message?.takeIf { m -> m.isNotBlank() }
-                            ?: if (zh()) "无法停止语音识别。" else "Unable to stop speech recognition."
-                    )
-                }
-            }
+            fun stopReadyRecognizer() = stopRecognizerOrError(recognizer)
             stopSystemListening = {
                 if (isCurrent() && stopGate.requestStop()) stopReadyRecognizer()
             }
@@ -410,82 +421,37 @@ class VoiceDictationController(
                 }
             }
 
-            recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) = onReady()
-                override fun onBeginningOfSpeech() = onReady()
-                override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEvent(eventType: Int, params: Bundle?) = Unit
-
-                override fun onRmsChanged(rmsdB: Float) {
-                    if (activeConfig !== config || speechRecognizer !== recognizer) return
-                    val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
-                    _amplitudeFlow.value = normalized
-                }
-
-                override fun onEndOfSpeech() {
-                    if (!isCurrent()) return
-                    stopGate.ended()
-                    _amplitudeFlow.value = 0f
-                }
-
-                override fun onPartialResults(partialResults: Bundle?) {
-                    if (!isCurrent()) return
-                    onReady()
-                    if (!isCurrent()) return
-                    val text = partialResults
-                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()
-                        ?.trim()
-                        .orEmpty()
-                    if (text.isNotEmpty()) {
-                        _state.update { it.copy(partialText = text) }
-                        onPartialCallback?.invoke(text)
-                    }
-                }
-
-                override fun onResults(results: Bundle?) {
-                    if (activeConfig !== config || speechRecognizer !== recognizer) return
-                    val text = results
-                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()
-                        ?.trim()
-                        .orEmpty()
-                    val finalCallback = onFinalCallback
-                    cleanupRecognizer()
-                    _state.value = DictationState(isRecording = false, partialText = text)
-                    if (text.isNotEmpty()) {
-                        finalCallback?.invoke(text)
-                    } else {
-                        reportError(if (zh()) "未检测到语音。" else "No speech detected.")
-                    }
-                }
-
-                override fun onError(error: Int) {
-                    if (!isCurrent()) return
-                    if (preparing) {
-                        if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
-                            error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
-                            error == SpeechRecognizer.ERROR_CLIENT ||
-                            error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
-                        ) {
-                            preparing = false
-                            fallbackToStandardOrError(mapRecognizerError(error))
+            recognizer.setRecognitionListener(
+                buildRecognitionListener(
+                    isCurrent = ::isCurrent,
+                    stopGate = stopGate,
+                    onReady = ::onReady,
+                    onErrorCode = { error ->
+                        if (preparing) {
+                            if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                                error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                                error == SpeechRecognizer.ERROR_CLIENT ||
+                                error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
+                            ) {
+                                preparing = false
+                                fallbackToStandardOrError(mapRecognizerError(error))
+                            } else {
+                                finishSystemError(mapRecognizerError(error))
+                            }
                         } else {
-                            finishSystemError(mapRecognizerError(error))
+                            val fallbackText = _state.value.partialText.trim()
+                            val finalCallback = onFinalCallback
+                            cleanupRecognizer()
+                            if (error == SpeechRecognizer.ERROR_NO_MATCH && fallbackText.isNotEmpty()) {
+                                _state.value = DictationState(isRecording = false, partialText = fallbackText)
+                                finalCallback?.invoke(fallbackText)
+                            } else {
+                                reportError(mapRecognizerError(error))
+                            }
                         }
-                        return
                     }
-                    val fallbackText = _state.value.partialText.trim()
-                    val finalCallback = onFinalCallback
-                    cleanupRecognizer()
-                    if (error == SpeechRecognizer.ERROR_NO_MATCH && fallbackText.isNotEmpty()) {
-                        _state.value = DictationState(isRecording = false, partialText = fallbackText)
-                        finalCallback?.invoke(fallbackText)
-                    } else {
-                        reportError(mapRecognizerError(error))
-                    }
-                }
-            })
+                )
+            )
 
             val timeout = Runnable {
                 if (preparing && isCurrent()) {

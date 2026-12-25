@@ -8,12 +8,9 @@ import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import android.content.Context
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.put
 import java.net.URI
 
 /** The one built-in MCP registration shared by every local Agent host. */
@@ -35,19 +32,6 @@ internal fun memoryMcpConfig(endpoint: MemoryMcpEndpoint, agent: AgentKind): Jso
         ),
         agent,
     )
-
-/** Standard ACP `session/new` representation of the same HTTP MCP server. */
-internal fun memoryMcpAcpEntry(endpoint: MemoryMcpEndpoint): JsonObject = buildJsonObject {
-    put("type", "http")
-    put("name", AGCLIO_MEMORY_MCP_NAME)
-    put("url", endpoint.url)
-    put("headers", JsonArray(endpoint.headers.toSortedMap().map { (name, value) ->
-        buildJsonObject {
-            put("name", name)
-            put("value", value)
-        }
-    }))
-}
 
 /** Only an exact endpoint/configuration match is managed by Agclio. */
 internal fun memoryMcpMatches(endpoint: MemoryMcpEndpoint, agent: AgentKind, actual: JsonObject): Boolean =

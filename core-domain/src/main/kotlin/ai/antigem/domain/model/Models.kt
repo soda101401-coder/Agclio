@@ -367,34 +367,6 @@ data class AiModel(
     }
 }
 
-enum class ThinkingLevel(val label: String, val tokens: Int, val description: String) {
-    OFF("Off", 0, "0 tokens • Direct response (no reasoning)"),
-    LOW("Low", 1024, "1,024 tokens (~4,000 chars) • Quick logic"),
-    MEDIUM("Med", 4096, "4,096 tokens (~16,000 chars) • Standard"),
-    HIGH("High", 8192, "8,192 tokens (~32,000 chars) • Deep thinking"),
-    CUSTOM("Custom", 0, "Custom token budget")
-}
-
-data class ThinkingPreference(
-    val level: ThinkingLevel = ThinkingLevel.MEDIUM,
-    val customTokens: Int = 4096
-) {
-    val activeTokens: Int
-        get() = if (level == ThinkingLevel.CUSTOM) customTokens else level.tokens
-
-    val isEnabled: Boolean
-        get() = level != ThinkingLevel.OFF && activeTokens > 0
-
-    val displaySummary: String
-        get() = when (level) {
-            ThinkingLevel.OFF -> "Thinking: Off"
-            ThinkingLevel.LOW -> "Thinking: Low (1K)"
-            ThinkingLevel.MEDIUM -> "Thinking: Med (4K)"
-            ThinkingLevel.HIGH -> "Thinking: High (8K)"
-            ThinkingLevel.CUSTOM -> "Thinking: Custom (${activeTokens})"
-        }
-}
-
 @Serializable
 data class QuotaWindowInfo(
     val window: String = "5h",

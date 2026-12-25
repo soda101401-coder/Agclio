@@ -393,47 +393,14 @@ internal fun TeamDotTopHeader(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    if (targetMode == TeamDotMode.COORDINATOR) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .clip(CircleShape),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            AgentBrandLogo(
-                                                agent = state.coordinatorAgent,
-                                                size = 18.dp,
-                                            )
-                                        }
-                                    } else if (state.groupAvatarEmoji.isNotBlank()) {
-                                        TeamDotAvatarBadge(
-                                            avatarText = state.groupAvatarEmoji,
-                                            agentKind = null,
-                                            size = 22.dp,
-                                        )
-                                    } else if (members.isNotEmpty()) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy((-6).dp),
-                                        ) {
-                                            members.take(3).forEach { member ->
-                                                TeamDotAvatarBadge(
-                                                    avatarText = member.avatarEmoji,
-                                                    agentKind = member.agentKind,
-                                                    size = 20.dp,
-                                                )
-                                            }
-                                        }
-                                    }
-                                    DsRollingText(
-                                        text = if (targetMode == TeamDotMode.GROUP_CHAT) {
-                                            groupHeaderLabel
-                                        } else "Dot",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
+                                    TeamDotHeaderIdentity(
+                                        isGroup = targetMode != TeamDotMode.COORDINATOR,
+                                        coordinatorAgent = state.coordinatorAgent,
+                                        groupAvatarEmoji = state.groupAvatarEmoji,
+                                        members = members,
+                                        groupLabel = groupHeaderLabel,
                                         direction = lastSwipeDir,
+                                        wrapCoordinatorInCircle = true,
                                     )
                                 }
                             }
@@ -492,6 +459,65 @@ internal fun TeamDotTopHeader(
                 }
             }
         },
+    )
+}
+
+@Composable
+private fun TeamDotHeaderIdentity(
+    isGroup: Boolean,
+    coordinatorAgent: AgentKind,
+    groupAvatarEmoji: String,
+    members: List<GroupMemberConfig>,
+    groupLabel: String,
+    direction: Int = 1,
+    wrapCoordinatorInCircle: Boolean = false,
+) {
+    if (!isGroup) {
+        if (wrapCoordinatorInCircle) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                AgentBrandLogo(
+                    agent = coordinatorAgent,
+                    size = 18.dp,
+                )
+            }
+        } else {
+            AgentBrandLogo(
+                agent = coordinatorAgent,
+                size = 18.dp,
+            )
+        }
+    } else if (groupAvatarEmoji.isNotBlank()) {
+        TeamDotAvatarBadge(
+            avatarText = groupAvatarEmoji,
+            agentKind = null,
+            size = 22.dp,
+        )
+    } else if (members.isNotEmpty()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy((-6).dp),
+        ) {
+            members.take(3).forEach { member ->
+                TeamDotAvatarBadge(
+                    avatarText = member.avatarEmoji,
+                    agentKind = member.agentKind,
+                    size = 20.dp,
+                )
+            }
+        }
+    }
+    DsRollingText(
+        text = if (isGroup) groupLabel else "Dot",
+        style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        direction = direction,
     )
 }
 
@@ -597,37 +623,13 @@ internal fun TeamDotPullDownHudOverlay(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                if (!inGroup) {
-                                    AgentBrandLogo(
-                                        agent = state.coordinatorAgent,
-                                        size = 18.dp,
-                                    )
-                                } else if (state.groupAvatarEmoji.isNotBlank()) {
-                                    TeamDotAvatarBadge(
-                                        avatarText = state.groupAvatarEmoji,
-                                        agentKind = null,
-                                        size = 22.dp,
-                                    )
-                                } else if (members.isNotEmpty()) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy((-6).dp),
-                                    ) {
-                                        members.take(3).forEach { member ->
-                                            TeamDotAvatarBadge(
-                                                avatarText = member.avatarEmoji,
-                                                agentKind = member.agentKind,
-                                                size = 20.dp,
-                                            )
-                                        }
-                                    }
-                                }
-                                DsRollingText(
-                                    text = if (inGroup) groupHeaderLabel else "Dot",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
+                                TeamDotHeaderIdentity(
+                                    isGroup = inGroup,
+                                    coordinatorAgent = state.coordinatorAgent,
+                                    groupAvatarEmoji = state.groupAvatarEmoji,
+                                    members = members,
+                                    groupLabel = groupHeaderLabel,
+                                    wrapCoordinatorInCircle = false,
                                 )
                             }
                         }

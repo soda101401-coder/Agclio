@@ -43,11 +43,6 @@ object ChatDisplayPrefs {
     private val _paseoTurnBehavior = MutableStateFlow("steer")
     val paseoTurnBehavior: StateFlow<String> = _paseoTurnBehavior.asStateFlow()
 
-    fun setChatPet(enabled: Boolean) {
-        _chatPet.value = enabled
-        prefs?.edit()?.putBoolean(KEY_CHAT_PET, enabled)?.apply()
-    }
-
     fun setBusyDeliveryMode(mode: String) {
         val normalized = if (mode == "steer") "steer" else "followUp"
         _busyDeliveryMode.value = normalized

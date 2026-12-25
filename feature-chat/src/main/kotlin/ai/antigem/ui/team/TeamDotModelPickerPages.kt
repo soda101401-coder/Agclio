@@ -126,15 +126,7 @@ internal fun DotModelProvidersPage(
             stringResource(R.string.team_dot_models_title)
         },
         modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
-        leading = {
-            DsCircleIconButton(
-                icon = DsRoundedIcons.Back,
-                contentDescription = stringResource(R.string.team_dot_hub_back_cd),
-                onClick = onBack,
-                size = 34.dp,
-                iconSize = 18.dp,
-            )
-        },
+        leading = { DotSheetBackButton(onBack) },
     )
 
     DsSheetScrollColumn(
@@ -190,27 +182,16 @@ internal fun DotModelProvidersPage(
                     val option = group.representative
                     val isPinned = option.groupMemberId in pinnedKeySet
                     val enabled = !isGroup || group.isSelected || selectedMemberIds.size < TeamDotPreferences.MAX_GROUP_MEMBERS
-                    DotFlatSelectableRow(
-                        title = group.baseName,
+                    DotModelSelectableRow(
+                        group = group,
                         subtitle = buildModelSubtitle(
                             providerPrefix = "${providerDisplayName(option.agentKind)} (${agentDisplayName(option.agentKind)})",
                             variantCount = group.variantCount,
                         ),
-                        selected = group.isSelected,
+                        pinned = isPinned,
                         enabled = enabled,
                         showDivider = idx < matched.lastIndex,
-                        leading = {
-                            AgentBrandLogo(
-                                agent = option.agentKind,
-                                size = 22.dp,
-                            )
-                        },
-                        trailingExtra = {
-                            DotPinActionButton(
-                                pinned = isPinned,
-                                onClick = { onTogglePinnedModel(option) },
-                            )
-                        },
+                        onTogglePinnedModel = onTogglePinnedModel,
                         onClick = {
                             if (isGroup) onToggleGroupMember(option) else onSelectModel(option)
                         },
@@ -266,23 +247,12 @@ internal fun DotModelProvidersPage(
                 )
                 pinnedGroups.forEachIndexed { idx, group ->
                     val option = group.representative
-                    DotFlatSelectableRow(
-                        title = group.baseName,
+                    DotModelSelectableRow(
+                        group = group,
                         subtitle = "${providerDisplayName(option.agentKind)} (${agentDisplayName(option.agentKind)})",
-                        selected = group.isSelected,
+                        pinned = true,
                         showDivider = idx < pinnedGroups.lastIndex,
-                        leading = {
-                            AgentBrandLogo(
-                                agent = option.agentKind,
-                                size = 22.dp,
-                            )
-                        },
-                        trailingExtra = {
-                            DotPinActionButton(
-                                pinned = true,
-                                onClick = { onTogglePinnedModel(option) },
-                            )
-                        },
+                        onTogglePinnedModel = onTogglePinnedModel,
                         onClick = { onSelectModel(option) },
                     )
                 }
@@ -353,6 +323,50 @@ internal fun DotModelProvidersPage(
     }
 }
 
+@Composable
+private fun DotSheetBackButton(onBack: () -> Unit) {
+    DsCircleIconButton(
+        icon = DsRoundedIcons.Back,
+        contentDescription = stringResource(R.string.team_dot_hub_back_cd),
+        onClick = onBack,
+        size = 34.dp,
+        iconSize = 18.dp,
+    )
+}
+
+@Composable
+private fun DotModelSelectableRow(
+    group: DotBaseModelGroup,
+    subtitle: String,
+    pinned: Boolean,
+    enabled: Boolean = true,
+    showDivider: Boolean,
+    onTogglePinnedModel: (TeamDotModelOption) -> Unit,
+    onClick: () -> Unit,
+) {
+    val option = group.representative
+    DotFlatSelectableRow(
+        title = group.baseName,
+        subtitle = subtitle,
+        selected = group.isSelected,
+        enabled = enabled,
+        showDivider = showDivider,
+        leading = {
+            AgentBrandLogo(
+                agent = option.agentKind,
+                size = 22.dp,
+            )
+        },
+        trailingExtra = {
+            DotPinActionButton(
+                pinned = pinned,
+                onClick = { onTogglePinnedModel(option) },
+            )
+        },
+        onClick = onClick,
+    )
+}
+
 /**
  * Level 2: Flat, cardless single-provider model list.
  * Zero background tint & zero selected-only font weight on selected rows (strictly matching 06912ec4).
@@ -392,15 +406,7 @@ internal fun DotProviderModelsPage(
         title = "${providerDisplayName(provider)} · ${agentDisplayName(provider)}",
         subtitle = providerSubtitle(provider),
         modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
-        leading = {
-            DsCircleIconButton(
-                icon = DsRoundedIcons.Back,
-                contentDescription = stringResource(R.string.team_dot_hub_back_cd),
-                onClick = onBack,
-                size = 34.dp,
-                iconSize = 18.dp,
-            )
-        },
+        leading = { DotSheetBackButton(onBack) },
     )
 
     DsSheetScrollColumn(
@@ -429,25 +435,14 @@ internal fun DotProviderModelsPage(
                 val memberHandle = if (isGroup) {
                     state.groupMembers.firstOrNull { it.memberId == option.groupMemberId }?.mentionHandle
                 } else null
-                DotFlatSelectableRow(
-                    title = group.baseName,
+                DotModelSelectableRow(
+                    group = group,
                     subtitle = memberHandle?.let { "@$it" }
                         ?: buildModelSubtitle(providerPrefix = null, variantCount = group.variantCount),
-                    selected = group.isSelected,
+                    pinned = isPinned,
                     enabled = enabled,
                     showDivider = idx < providerModels.lastIndex,
-                    leading = {
-                        AgentBrandLogo(
-                            agent = option.agentKind,
-                            size = 22.dp,
-                        )
-                    },
-                    trailingExtra = {
-                        DotPinActionButton(
-                            pinned = isPinned,
-                            onClick = { onTogglePinnedModel(option) },
-                        )
-                    },
+                    onTogglePinnedModel = onTogglePinnedModel,
                     onClick = {
                         if (isGroup) onToggleGroupMember(option) else onSelectModel(option)
                     },

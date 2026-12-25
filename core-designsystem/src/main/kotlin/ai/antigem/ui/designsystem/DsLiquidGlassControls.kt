@@ -301,11 +301,12 @@ internal fun DsLiquidSwitchImpl(
 
             val baseThumb = lerp(uncheckedThumb, checkedThumb, on)
             val nonGlassThumb = lerp(baseThumb, Color.White, if (useFrostedLift) lift * 0.72f else lift)
-            val solidAlpha = when {
-                useGlassLift -> (1f - lift * 1.15f).coerceIn(0f, 1f)
-                useFrostedLift -> lerpFloat(1f, if (isDark) 0.74f else 0.80f, lift)
-                else -> 1f
-            }
+            val solidAlpha = glassControlSolidAlpha(
+                lift = lift,
+                useGlassLift = useGlassLift,
+                useFrostedLift = useFrostedLift,
+                frostedLiftAlpha = if (isDark) 0.74f else 0.80f,
+            )
             if (solidAlpha > 0.01f) {
                 val drawColor = if (useGlassLift) baseThumb else nonGlassThumb
                 drawRoundRect(
@@ -315,19 +316,17 @@ internal fun DsLiquidSwitchImpl(
                     cornerRadius = CornerRadius(thumbRadius, thumbRadius),
                 )
             }
-            if (!useGlassLift && lift > 0.01f) {
-                drawGlassSpecularRim(
-                    left = left,
-                    top = top,
-                    width = thumbW,
-                    height = thumbH,
-                    radiusPx = thumbRadius,
-                    liftProgress = lift * (if (useFrostedLift) 0.88f else 0.65f),
-                    isDark = isDark,
-                    highlightGain = if (useFrostedLift) 0.90f else 0.70f,
-                    strokeWidthPx = DS_PRISM_HAIRLINE_WIDTH.toPx(),
-                )
-            }
+            drawThumbSpecularRimIfNeeded(
+                left = left,
+                top = top,
+                width = thumbW,
+                height = thumbH,
+                radiusPx = thumbRadius,
+                lift = lift,
+                useGlassLift = useGlassLift,
+                useFrostedLift = useFrostedLift,
+                isDark = isDark,
+            )
         }
 
         if (backdrop != null && thumbGeometry != null) {
@@ -571,11 +570,12 @@ internal fun DsLiquidSliderImpl(
                 liftProgress = lift,
             )
 
-            val solidAlpha = when {
-                useGlassLift -> (1f - lift * 1.15f).coerceIn(0f, 1f)
-                useFrostedLift -> lerpFloat(1f, if (isDark) 0.72f else 0.78f, lift)
-                else -> 1f
-            }
+            val solidAlpha = glassControlSolidAlpha(
+                lift = lift,
+                useGlassLift = useGlassLift,
+                useFrostedLift = useFrostedLift,
+                frostedLiftAlpha = if (isDark) 0.72f else 0.78f,
+            )
             if (solidAlpha > 0.01f) {
                 drawRoundRect(
                     color = restingThumbColor.copy(alpha = restingThumbColor.alpha * solidAlpha * alphaScale),
@@ -591,19 +591,17 @@ internal fun DsLiquidSliderImpl(
                     style = androidx.compose.ui.graphics.drawscope.Stroke(width = DS_PRISM_HAIRLINE_WIDTH.toPx()),
                 )
             }
-            if (!useGlassLift && lift > 0.01f) {
-                drawGlassSpecularRim(
-                    left = left,
-                    top = top,
-                    width = thumbW,
-                    height = thumbH,
-                    radiusPx = thumbRadius,
-                    liftProgress = lift * (if (useFrostedLift) 0.88f else 0.65f),
-                    isDark = isDark,
-                    highlightGain = if (useFrostedLift) 0.90f else 0.70f,
-                    strokeWidthPx = DS_PRISM_HAIRLINE_WIDTH.toPx(),
-                )
-            }
+            drawThumbSpecularRimIfNeeded(
+                left = left,
+                top = top,
+                width = thumbW,
+                height = thumbH,
+                radiusPx = thumbRadius,
+                lift = lift,
+                useGlassLift = useGlassLift,
+                useFrostedLift = useFrostedLift,
+                isDark = isDark,
+            )
         }
 
         if (backdrop != null && thumbGeometry != null) {
@@ -613,6 +611,43 @@ internal fun DsLiquidSliderImpl(
                 isDark = isDark,
             )
         }
+    }
+}
+
+private fun glassControlSolidAlpha(
+    lift: Float,
+    useGlassLift: Boolean,
+    useFrostedLift: Boolean,
+    frostedLiftAlpha: Float,
+): Float = when {
+    useGlassLift -> (1f - lift * 1.15f).coerceIn(0f, 1f)
+    useFrostedLift -> lerpFloat(1f, frostedLiftAlpha, lift)
+    else -> 1f
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawThumbSpecularRimIfNeeded(
+    left: Float,
+    top: Float,
+    width: Float,
+    height: Float,
+    radiusPx: Float,
+    lift: Float,
+    useGlassLift: Boolean,
+    useFrostedLift: Boolean,
+    isDark: Boolean,
+) {
+    if (!useGlassLift && lift > 0.01f) {
+        drawGlassSpecularRim(
+            left = left,
+            top = top,
+            width = width,
+            height = height,
+            radiusPx = radiusPx,
+            liftProgress = lift * (if (useFrostedLift) 0.88f else 0.65f),
+            isDark = isDark,
+            highlightGain = if (useFrostedLift) 0.90f else 0.70f,
+            strokeWidthPx = DS_PRISM_HAIRLINE_WIDTH.toPx(),
+        )
     }
 }
 

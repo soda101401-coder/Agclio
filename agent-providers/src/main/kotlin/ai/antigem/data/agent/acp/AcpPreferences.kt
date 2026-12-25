@@ -25,7 +25,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import ai.antigem.domain.model.AgentKind
-import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
@@ -270,12 +269,6 @@ class AcpPreferences private constructor(context: Context) {
             instance ?: AcpPreferences(context.applicationContext).also { instance = it }
         }
 
-        internal fun decodeProviders(saved: String?, legacy: String?): List<AcpProvider> =
-            saved?.let { runCatching { Json.decodeFromString<List<AcpProvider>>(it) }.getOrNull() }
-                ?: listOfNotNull(legacy?.let {
-                    runCatching { Json.decodeFromString<AcpProvider>(it).copy(id = "custom") }.getOrNull()
-                })
-
         fun newId(): String = "provider:${java.util.UUID.randomUUID()}"
 
         fun builtIn(agent: AgentKind): AcpProvider? = when (agent) {
@@ -287,24 +280,3 @@ class AcpPreferences private constructor(context: Context) {
         }
     }
 }
-
-internal fun detectedAcpProviders(runtimeId: String, found: List<AcpProvider>): List<AcpProvider> {
-    val builtInRegistryIds = AgentKind.entries.mapNotNull { AcpPreferences.builtIn(it)?.registryId }.toSet()
-    return found.asSequence()
-        .filter { it.id.isBlank() && !it.usesAgyAccount && it.registryId !in builtInRegistryIds && it.command.isNotEmpty() }
-        .distinctBy { it.registryId ?: it.command.joinToString("\u0000") }
-        .map { provider ->
-            val key = provider.registryId ?: provider.command.joinToString("\u0000")
-            val id = UUID.nameUUIDFromBytes("$runtimeId\u0000$key".toByteArray())
-            provider.copy(id = "provider:local:$id", detectedRuntimeId = runtimeId)
-        }.toList()
-}
-
-internal fun mergeAcpProviders(configured: List<AcpProvider>, detected: List<AcpProvider>): List<AcpProvider> =
-    configured + detected.filterNot { local ->
-        configured.any { saved ->
-            (saved.detectedRuntimeId == null || saved.detectedRuntimeId == local.detectedRuntimeId) &&
-                (saved.id == local.id || saved.command == local.command ||
-                    local.registryId != null && saved.registryId == local.registryId)
-        }
-    }

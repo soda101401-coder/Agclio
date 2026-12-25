@@ -416,38 +416,7 @@ fun CodeBlock(
                     .heightIn(min = 220.dp, max = 450.dp)
                     .background(MaterialTheme.colorScheme.surface)
             ) {
-                key(reloadKey) {
-                    val previewHtml = remember(code, isDark) {
-                        prepareHtmlForPreview(code, isDark = isDark)
-                    }
-                    AndroidView(
-                        factory = { ctx ->
-                            ChatWebViewCache.ensureWholeDocumentDrawEnabled()
-                            WebView(ctx).apply {
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.loadWithOverviewMode = true
-                                settings.useWideViewPort = true
-                                settings.builtInZoomControls = true
-                                settings.displayZoomControls = false
-                                tag = previewHtml
-                                loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
-                            }
-                        },
-                        update = { webView ->
-                            if (webView.tag != previewHtml) {
-                                webView.tag = previewHtml
-                                webView.loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                HtmlPreviewWebView(code = code, isDark = isDark, reloadKey = reloadKey)
             }
         } else {
             // Ultra-fast windowed syntax-highlighted code rendering (0.5ms layout, zero frame drops)
@@ -626,38 +595,7 @@ fun CodeBlock(
                             .padding(top = headerHeight)
                             .background(MaterialTheme.colorScheme.surface)
                     ) {
-                        key(reloadKey) {
-                            val previewHtml = remember(code, isDark) {
-                                prepareHtmlForPreview(code, isDark = isDark)
-                            }
-                            AndroidView(
-                                factory = { ctx ->
-                                    ChatWebViewCache.ensureWholeDocumentDrawEnabled()
-                                    WebView(ctx).apply {
-                                        layoutParams = ViewGroup.LayoutParams(
-                                            ViewGroup.LayoutParams.MATCH_PARENT,
-                                            ViewGroup.LayoutParams.MATCH_PARENT
-                                        )
-                                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                                        settings.javaScriptEnabled = true
-                                        settings.domStorageEnabled = true
-                                        settings.loadWithOverviewMode = true
-                                        settings.useWideViewPort = true
-                                        settings.builtInZoomControls = true
-                                        settings.displayZoomControls = false
-                                        tag = previewHtml
-                                        loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
-                                    }
-                                },
-                                update = { webView ->
-                                    if (webView.tag != previewHtml) {
-                                        webView.tag = previewHtml
-                                        webView.loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
-                                    }
-                                },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                        HtmlPreviewWebView(code = code, isDark = isDark, reloadKey = reloadKey)
                     }
                 } else {
                     // Fullscreen Code view with line numbers gutter
@@ -823,6 +761,46 @@ private fun CodePreviewSelector(
             options = options,
             selected = selected,
             onSelect = onSelect
+        )
+    }
+}
+
+@Composable
+private fun HtmlPreviewWebView(
+    code: String,
+    isDark: Boolean,
+    reloadKey: Int
+) {
+    key(reloadKey) {
+        val previewHtml = remember(code, isDark) {
+            prepareHtmlForPreview(code, isDark = isDark)
+        }
+        AndroidView(
+            factory = { ctx ->
+                ChatWebViewCache.ensureWholeDocumentDrawEnabled()
+                WebView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.loadWithOverviewMode = true
+                    settings.useWideViewPort = true
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    tag = previewHtml
+                    loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
+                }
+            },
+            update = { webView ->
+                if (webView.tag != previewHtml) {
+                    webView.tag = previewHtml
+                    webView.loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
+                }
+            },
+            modifier = Modifier.fillMaxSize()
         )
     }
 }

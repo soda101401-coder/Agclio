@@ -177,41 +177,16 @@ private fun EmbeddedPlanChecklist(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Box(
+                PlanExecutionStatusGlyph(
+                    isRunning = isRunning,
+                    isDone = isDone,
+                    isWaiting = isWaiting,
+                    isFailed = isFailed,
+                    activityColor = contentColors.activity,
+                    clearRunningSemantics = true,
                     modifier = Modifier.size(14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    when {
-                        isRunning -> DsBlockScanIndicator(
-                            modifier = Modifier.clearAndSetSemantics { },
-                            color = contentColors.activity,
-                            blockCount = 3,
-                            blockWidth = 3.dp,
-                            blockHeight = 7.dp,
-                            blockSpacing = 1.5.dp,
-                            lift = 1.5.dp,
-                            cornerRadius = 1.dp,
-                            delayMillis = 0
-                        )
-                        isDone -> Icon(
-                            imageVector = DsRoundedIcons.Check,
-                            contentDescription = null,
-                            tint = contentColors.success,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        isWaiting -> Icon(
-                            imageVector = DsRoundedIcons.Warning,
-                            contentDescription = null,
-                            tint = contentColors.warning,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        isFailed -> Icon(
-                            imageVector = DsRoundedIcons.ExecutionFailed,
-                            contentDescription = null,
-                            tint = contentColors.error,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        else -> Box(
+                    idleContent = {
+                        Box(
                             modifier = Modifier
                                 .size(11.dp)
                                 .border(
@@ -221,7 +196,7 @@ private fun EmbeddedPlanChecklist(
                                 )
                         )
                     }
-                }
+                )
                 Text(
                     text = step.text.trim(),
                     fontSize = 13.sp,
@@ -370,47 +345,23 @@ fun SubagentActivityCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
-            Box(
+            PlanExecutionStatusGlyph(
+                isRunning = isRunning,
+                isDone = isDone,
+                isWaiting = isWaiting,
+                isFailed = isFailed,
+                activityColor = contentColors.collaboration,
+                clearRunningSemantics = false,
                 modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon),
-                contentAlignment = Alignment.Center
-            ) {
-                when {
-                    isRunning -> DsBlockScanIndicator(
-                        color = contentColors.collaboration,
-                        blockCount = 3,
-                        blockWidth = 3.dp,
-                        blockHeight = 7.dp,
-                        blockSpacing = 1.5.dp,
-                        lift = 1.5.dp,
-                        cornerRadius = 1.dp,
-                        delayMillis = 0
-                    )
-                    isDone -> Icon(
-                        imageVector = DsRoundedIcons.Check,
-                        contentDescription = null,
-                        tint = contentColors.success,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    isWaiting -> Icon(
-                        imageVector = DsRoundedIcons.Warning,
-                        contentDescription = null,
-                        tint = contentColors.warning,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    isFailed -> Icon(
-                        imageVector = DsRoundedIcons.ExecutionFailed,
-                        contentDescription = null,
-                        tint = contentColors.error,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    else -> Icon(
+                idleContent = {
+                    Icon(
                         imageVector = DsRoundedIcons.Agent,
                         contentDescription = null,
                         tint = statusColor,
                         modifier = Modifier.size(14.dp)
                     )
                 }
-            }
+            )
             Text(
                 text = title,
                 style = AgclioDesign.typography.rowSubtitle.copy(
@@ -483,6 +434,57 @@ fun SubagentActivityCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PlanExecutionStatusGlyph(
+    isRunning: Boolean,
+    isDone: Boolean,
+    isWaiting: Boolean,
+    isFailed: Boolean,
+    activityColor: androidx.compose.ui.graphics.Color,
+    clearRunningSemantics: Boolean,
+    modifier: Modifier = Modifier,
+    idleContent: @Composable () -> Unit
+) {
+    val contentColors = chatContentColors()
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            isRunning -> DsBlockScanIndicator(
+                modifier = if (clearRunningSemantics) Modifier.clearAndSetSemantics { } else Modifier,
+                color = activityColor,
+                blockCount = 3,
+                blockWidth = 3.dp,
+                blockHeight = 7.dp,
+                blockSpacing = 1.5.dp,
+                lift = 1.5.dp,
+                cornerRadius = 1.dp,
+                delayMillis = 0
+            )
+            isDone -> Icon(
+                imageVector = DsRoundedIcons.Check,
+                contentDescription = null,
+                tint = contentColors.success,
+                modifier = Modifier.size(13.dp)
+            )
+            isWaiting -> Icon(
+                imageVector = DsRoundedIcons.Warning,
+                contentDescription = null,
+                tint = contentColors.warning,
+                modifier = Modifier.size(13.dp)
+            )
+            isFailed -> Icon(
+                imageVector = DsRoundedIcons.ExecutionFailed,
+                contentDescription = null,
+                tint = contentColors.error,
+                modifier = Modifier.size(13.dp)
+            )
+            else -> idleContent()
         }
     }
 }

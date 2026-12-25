@@ -222,36 +222,18 @@ internal fun TopBarAgentDropdownPopover(
                 )
                 customAcpProviders.forEach { provider ->
                     key(provider.id) {
-                        val isSelected = provider.id == selectedCustomAcpId
-                        DsActionItem(
-                            text = { Text(provider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        CustomAcpProviderMenuItem(
+                            provider = provider,
+                            selected = provider.id == selectedCustomAcpId,
+                            interactive = interactive,
                             onClick = { closeWithAction { onSelectCustomAcp(provider) } },
-                            enabled = interactive,
-                            selected = isSelected,
-                            leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                            leadingIcon = {
-                                ai.antigem.ui.components.AcpAgentIcon(
-                                    registryId = provider.registryId,
-                                    name = provider.name,
-                                    iconUrl = provider.iconUrl,
-                                    containerSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                                    iconSize = 13.dp,
-                                )
-                            }
                         )
                     }
                 }
                 if (onOpenAcpSettings != null) {
-                    ai.antigem.ui.designsystem.DsHairlineDivider(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                    DsActionItem(
-                        text = { Text(stringResource(R.string.agclio_chat_shell_manage_acp)) },
-                        enabled = interactive,
+                    ManageAcpSettingsMenuItem(
+                        interactive = interactive,
                         onClick = { closeWithAction(onOpenAcpSettings) },
-                        leadingIcon = {
-                            Icon(DsRoundedIcons.Settings, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
-                        }
                     )
                 }
             } else {
@@ -300,61 +282,76 @@ internal fun TopBarAgentDropdownPopover(
                             },
                         )
                         if (activeProvider != null) {
-                            DsActionItem(
-                                text = { Text(activeProvider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                onClick = { closeWithAction { onSelectCustomAcp(activeProvider) } },
-                                enabled = interactive,
+                            CustomAcpProviderMenuItem(
+                                provider = activeProvider,
                                 selected = true,
-                                leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                                leadingIcon = {
-                                    ai.antigem.ui.components.AcpAgentIcon(
-                                        registryId = activeProvider.registryId,
-                                        name = activeProvider.name,
-                                        iconUrl = activeProvider.iconUrl,
-                                        containerSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                                        iconSize = 13.dp,
-                                    )
-                                }
+                                interactive = interactive,
+                                onClick = { closeWithAction { onSelectCustomAcp(activeProvider) } },
                             )
                         }
                     } else {
                         customAcpProviders.forEach { provider ->
                             key(provider.id) {
-                                val isSelected = provider.id == selectedCustomAcpId
-                                DsActionItem(
-                                    text = { Text(provider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                CustomAcpProviderMenuItem(
+                                    provider = provider,
+                                    selected = provider.id == selectedCustomAcpId,
+                                    interactive = interactive,
                                     onClick = { closeWithAction { onSelectCustomAcp(provider) } },
-                                    enabled = interactive,
-                                    selected = isSelected,
-                                    leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                                    leadingIcon = {
-                                        ai.antigem.ui.components.AcpAgentIcon(
-                                            registryId = provider.registryId,
-                                            name = provider.name,
-                                            iconUrl = provider.iconUrl,
-                                            containerSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                                            iconSize = 13.dp,
-                                        )
-                                    }
                                 )
                             }
                         }
                     }
                     if (onOpenAcpSettings != null) {
-                        ai.antigem.ui.designsystem.DsHairlineDivider(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                        DsActionItem(
-                            text = { Text(stringResource(R.string.agclio_chat_shell_manage_acp)) },
-                            enabled = interactive,
+                        ManageAcpSettingsMenuItem(
+                            interactive = interactive,
                             onClick = { closeWithAction(onOpenAcpSettings) },
-                            leadingIcon = {
-                                Icon(DsRoundedIcons.Settings, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
-                            }
                         )
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun CustomAcpProviderMenuItem(
+    provider: ai.antigem.data.agent.acp.AcpProvider,
+    selected: Boolean,
+    interactive: Boolean,
+    onClick: () -> Unit,
+) {
+    DsActionItem(
+        text = { Text(provider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        onClick = onClick,
+        enabled = interactive,
+        selected = selected,
+        leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+        leadingIcon = {
+            ai.antigem.ui.components.AcpAgentIcon(
+                registryId = provider.registryId,
+                name = provider.name,
+                iconUrl = provider.iconUrl,
+                containerSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                iconSize = 13.dp,
+            )
+        }
+    )
+}
+
+@Composable
+private fun ManageAcpSettingsMenuItem(
+    interactive: Boolean,
+    onClick: () -> Unit,
+) {
+    ai.antigem.ui.designsystem.DsHairlineDivider(
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+    )
+    DsActionItem(
+        text = { Text(stringResource(R.string.agclio_chat_shell_manage_acp)) },
+        enabled = interactive,
+        onClick = onClick,
+        leadingIcon = {
+            Icon(DsRoundedIcons.Settings, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
+        }
+    )
 }

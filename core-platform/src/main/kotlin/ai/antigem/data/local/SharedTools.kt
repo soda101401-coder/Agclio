@@ -273,18 +273,6 @@ object SharedTools {
 
     internal fun parseCliVersionOutput(output: String): String? = parseCliVersionOutputImpl(output)
 
-    /** Direct O(1) lookup for whether a non-SDK development tool (node, git, python, etc.)
-     * is already installed in the given environment's fixed bin directories. */
-    fun inspectEnvironmentDevTool(context: Context, env: EnvironmentTarget, tool: SharedTool): EnvToolStatus =
-        inspectEnvironmentDevToolImpl(context, env, tool)
-
-    /** Import or retain a verified Paseo npm tree through the component worker. */
-    suspend fun restorePaseoPackage(context: Context, fingerprint: String, version: String, candidate: File): Boolean =
-        restorePaseoPackageImpl(context, fingerprint, version, candidate)
-
-    suspend fun retainPaseoPackage(context: Context, fingerprint: String, version: String, source: File) =
-        retainPaseoPackageImpl(context, fingerprint, version, source)
-
     /** Rust owns release selection, download, import and launcher generation.
      * The caller holds the existing environment use lease. */
     internal suspend fun deployCli(

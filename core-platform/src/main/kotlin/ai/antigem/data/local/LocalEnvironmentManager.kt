@@ -42,9 +42,6 @@ object LocalEnvironmentManager {
     /** Explicit installation of the pinned, terminal-only Termux archive. */
     fun isTermuxInstalled(context: Context): Boolean = FixedTermuxArchive.installed(context)
 
-    fun getBootstrapArch(): String =
-        if (ai.antigem.data.preferences.AppBuildConfig.targetAbi == "x86_64") "x86_64" else "aarch64"
-
     fun formatFileSize(bytes: Long): String {
         if (bytes <= 0) return "0 B"
         val units = arrayOf("B", "KB", "MB", "GB", "TB")

@@ -326,9 +326,6 @@ object BuiltInThemes {
     private const val BLUE_ACCENT_LIGHT = "blue_accent_light"
     private const val BLUE_ACCENT_DARK = "blue_accent_dark"
 
-    /** How many themes at the top of each side's list are marked as recommended (the first is the default). */
-    const val RECOMMENDED_COUNT = 1
-
     private val oneDarkSyntax = listOf(0xFFC678DD, 0xFFE5C07B, 0xFF98C379, 0xFFD19A66, 0xFF7F848E, 0xFF61AFEF, 0xFFE5C07B, 0xFFABB2BF)
     private val syntaxKeys = listOf("syntax_keyword", "syntax_type", "syntax_string", "syntax_number", "syntax_comment", "syntax_function", "syntax_annotation", "syntax_punctuation")
 

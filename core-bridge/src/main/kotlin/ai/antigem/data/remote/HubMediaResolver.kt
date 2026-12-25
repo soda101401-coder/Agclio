@@ -34,9 +34,7 @@ object HubMediaResolver {
         val bytes: ByteArray,
         val mime: String,
         val hubDocument: Boolean = false
-    ) {
-        fun toDataUri(): String = "data:$mime;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}"
-    }
+    )
 
     private val imageRamCache: LruCache<String, CachedImage> by lazy {
         object : LruCache<String, CachedImage>(32 * 1024 * 1024) {
@@ -123,15 +121,6 @@ object HubMediaResolver {
     fun isBridgeFileUrl(uri: String): Boolean =
         uri.startsWith(ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/claude/attachments/") ||
             uri.startsWith(ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/attachments/project/")
-
-    /** Downloads a bridge file with the authenticated client (null when it is gone or the bridge is offline). */
-    suspend fun fetchBridgeFile(url: String): ByteArray? = withContext(Dispatchers.IO) {
-        runCatching {
-            BridgeHttpClient.client.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
-                if (resp.isSuccessful) resp.body?.bytes() else null
-            }
-        }.getOrNull()
-    }
 
     /** Saves a bridge file into the app cache (to open it with another app or the file viewer), straight to disk. */
     suspend fun downloadBridgeFile(context: Context, url: String, name: String): File? = withContext(Dispatchers.IO) {

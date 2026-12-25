@@ -8,12 +8,9 @@ import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import android.provider.Settings
 import kotlinx.coroutines.delay
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.put
 import java.net.URI
 
 internal const val WEB_PREVIEW_MCP_NAME = WebPreviewMcp.SERVER_NAME
@@ -70,18 +67,6 @@ internal fun webPreviewMcpConfig(endpoint: WebPreviewMcpEndpoint, agent: AgentKi
         ),
         agent,
     )
-
-internal fun webPreviewMcpAcpEntry(endpoint: WebPreviewMcpEndpoint): JsonObject = buildJsonObject {
-    put("type", "http")
-    put("name", WEB_PREVIEW_MCP_NAME)
-    put("url", endpoint.url)
-    put("headers", JsonArray(endpoint.headers.toSortedMap().map { (name, value) ->
-        buildJsonObject {
-            put("name", name)
-            put("value", value)
-        }
-    }))
-}
 
 internal fun webPreviewMcpMatches(endpoint: WebPreviewMcpEndpoint, agent: AgentKind, actual: JsonObject): Boolean =
     matchesMcpConfig(webPreviewMcpConfig(endpoint, agent), actual)

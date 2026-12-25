@@ -205,18 +205,6 @@ object AgentAccountVault {
         return ""
     }
 
-    /**
-     * Reads any locally cached OAuth / JWT avatar URL (`picture`, `avatar_url`, `id_token.picture`)
-     * from [provider]'s local credential files without making any network requests.
-     */
-    suspend fun extractAvatarUrlFromCredentials(context: Context, provider: VaultProvider): String? =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val snap = captureLiveSnapshot(context, provider) ?: return@runCatching null
-                extractAvatarUrlFromSnapshot(snap).takeIf { it.isNotBlank() }
-            }.getOrNull()
-        }
-
     private data class LiveSnapshot(
         val primaryBytes: ByteArray,
         val extraFiles: Map<String, ByteArray>,
@@ -420,49 +408,6 @@ object AgentAccountVault {
     }
 
     /**
-     * Automatic write-back & auto-cache for signed-in sessions:
-     * - If live credentials exist and match an existing slot by email/label but have a newer fingerprint
-     *   (OAuth refresh token rotation), writes the rotated token back to the vault.
-     * - If live credentials exist and are not yet saved in any slot, auto-caches them so a later
-     *   credential drop can be recovered with one tap.
-     */
-    suspend fun autoSyncCurrentIfSignedIn(
-        context: Context,
-        provider: VaultProvider,
-        label: String = "",
-        email: String = "",
-        plan: String = "",
-    ): VaultState = withContext(Dispatchers.IO) {
-        lockFor(provider).withLock {
-            val live = captureLiveSnapshot(context, provider)
-            if (live != null) {
-                val existing = readAllRawSlots(context, provider)
-                val alreadyExact = existing.any { (_, obj) -> obj.optString("fingerprint") == live.fingerprint }
-                if (!alreadyExact && existing.size < MAX_SLOTS_PER_PROVIDER) {
-                    val normalizedEmail = email.trim().lowercase()
-                    val matched = existing.firstOrNull { (_, obj) ->
-                        val objEmail = obj.optString("email").trim().lowercase()
-                        normalizedEmail.isNotBlank() && objEmail == normalizedEmail
-                    }
-                    val slotId = matched?.second?.optString("id")?.takeIf { it.isNotBlank() }
-                        ?: deriveSlotId(email, label, live.fingerprint)
-                    val resolvedLabel = label.trim()
-                        .ifBlank { email.trim() }
-                        .ifBlank { matched?.second?.optString("label").orEmpty() }
-                        .ifBlank { "${provider.displayName} 账号" }
-                    val resolvedEmail = email.trim().ifBlank { matched?.second?.optString("email").orEmpty() }
-                    val resolvedPlan = plan.trim().ifBlank { matched?.second?.optString("plan").orEmpty() }
-                    val savedAt = matched?.second?.optLong("savedAt")?.takeIf { it > 0L }
-                    runCatching {
-                        writeSlotLocked(context, provider, slotId, resolvedLabel, resolvedEmail, resolvedPlan, live, savedAt)
-                    }
-                }
-            }
-            buildStateLocked(context, provider)
-        }
-    }
-
-    /**
      * Switches to [slotId] atomically:
      * 1. Writes back any unsaved/rotated live credentials first so the current account is never lost.
      * 2. Atomically writes the target slot's credentials (`0600`) onto the live path without calling `/logout`.
@@ -525,26 +470,6 @@ object AgentAccountVault {
             }
         }
     }
-
-    /** Restores the most recently used saved slot for one-tap recovery after a credential drop. */
-    suspend fun restoreLatest(context: Context, provider: VaultProvider): Result<VaultState> =
-        withContext(Dispatchers.IO) {
-            val state = loadState(context, provider)
-            val latest = state.slots.firstOrNull()
-                ?: return@withContext Result.failure(IllegalStateException("没有可恢复的已保存账号"))
-            switchTo(context, provider, latest.id)
-        }
-
-    suspend fun deleteSlot(context: Context, provider: VaultProvider, slotId: String): Result<VaultState> =
-        withContext(Dispatchers.IO) {
-            lockFor(provider).withLock {
-                runCatching {
-                    val file = File(vaultDir(context, provider), "$slotId.json")
-                    if (file.exists()) file.delete()
-                    buildStateLocked(context, provider)
-                }
-            }
-        }
 
     // ---- AGY cold-Hub helpers (direct read/restore of ~/.gemini/antigem-accounts) ----
 

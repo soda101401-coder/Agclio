@@ -437,13 +437,6 @@ class AuthPreferences(context: Context) {
         }
     }
 
-    suspend fun saveEnabledModelIds(ids: Set<String>) {
-        context.dataStore.edit { prefs ->
-            prefs[ENABLED_MODELS] = ids
-        }
-    }
-
-
     suspend fun saveChatFontScale(scale: Float) {
         context.dataStore.edit { prefs ->
             prefs[CHAT_FONT_SCALE] = scale
@@ -691,18 +684,6 @@ class AuthPreferences(context: Context) {
     suspend fun saveShowContextUsage(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[SHOW_CONTEXT_USAGE] = enabled
-        }
-    }
-
-    suspend fun savePreferredModel(modelId: String, modelKey: String = "", displayName: String = "") {
-        context.dataStore.edit { prefs ->
-            prefs[PREFERRED_MODEL_ID] = modelId
-            if (modelKey.isNotBlank()) {
-                prefs[PREFERRED_MODEL_KEY] = modelKey
-            }
-            if (displayName.isNotBlank()) {
-                prefs[PREFERRED_MODEL_NAME] = displayName
-            }
         }
     }
 

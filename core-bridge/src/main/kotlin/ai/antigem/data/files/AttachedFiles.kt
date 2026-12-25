@@ -97,10 +97,6 @@ object AttachedFiles {
 
     internal fun rootDir(context: Context): File = File(context.filesDir, LOCAL_ROOT)
     private fun blobsDir(context: Context): File = File(rootDir(context), BLOBS_SUBDIR)
-    private fun blobFile(context: Context, blobName: String): File {
-        require(BLOB_NAME.matches(blobName))
-        return File(blobsDir(context), blobName)
-    }
 
     private fun localDirectory(context: Context, id: String): File {
         require(LOCAL_ID.matches(id))
@@ -212,17 +208,8 @@ object AttachedFiles {
     private fun digest(value: String): String =
         MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).digestHex()
 
-    // Persist the digest of the same padded, unwrapped Base64 used for native echo matching.
-    private fun digestBase64Payload(input: InputStream): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        Base64.getEncoder().wrap(DigestOutputStream(OutputStream.nullOutputStream(), digest)).use { input.copyTo(it) }
-        return digest.digest().digestHex()
-    }
-
     private fun ByteArray.digestHex(): String = toHexString()
 
-    private fun messageHash(agent: String, messageId: String): String = digest("$agent:$messageId")
-    private fun messageFile(context: Context, hash: String) = File(context.filesDir, "$LOCAL_ROOT/$MESSAGES_SUBDIR/$hash.json")
     private val messageSerializer = kotlinx.serialization.builtins.ListSerializer(MessageCopy.serializer())
 
     /** Only remove the exact generated text block, at a message-block boundary. */

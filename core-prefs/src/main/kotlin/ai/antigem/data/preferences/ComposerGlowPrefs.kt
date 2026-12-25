@@ -127,11 +127,6 @@ object ComposerGlowPrefs {
         _config.value = ComposerGlowConfig(presetId = presetId, customArgbColors = customColors)
     }
 
-    fun selectPreset(presetId: String) {
-        val next = _config.value.copy(presetId = presetId)
-        persist(next)
-    }
-
     private fun persist(next: ComposerGlowConfig) {
         _config.value = next
         prefs?.edit()?.apply {

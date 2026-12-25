@@ -104,19 +104,6 @@ object RustPermissionManager {
         val collaborationMode: JSONObject?,
     )
 
-    data class ClaudeEffortControlResult(
-        val effort: String?,
-        val spawnEffort: String,
-    )
-
-    data class ClaudeThinkingControlResult(
-        val enabled: Boolean,
-        val sendLive: Boolean,
-        val maxThinkingTokens: Int,
-        val thinkingDisplay: String?,
-        val spawnThinking: String,
-    )
-
     /** Build native Codex permission and collaboration parameters. */
     suspend fun codexPermissionParams(
         context: Context,
@@ -145,63 +132,6 @@ object RustPermissionManager {
             )
         }
 
-    /** Validate Claude permission mode against negotiated capability flags in Rust. */
-    suspend fun claudePermissionParams(
-        context: Context,
-        mode: String,
-        customProvider: Boolean,
-        supportsAutoMode: Boolean,
-    ): Result<String> = callParams(
-        context,
-        JSONObject()
-            .put("agent", "claude")
-            .put("mode", mode)
-            .put("customProvider", customProvider)
-            .put("supportsAutoMode", supportsAutoMode),
-    ).map { data ->
-        data.optString("mode", mode)
-    }
-
-    /** Validate & resolve Claude effort control payload in Rust. */
-    suspend fun claudeEffortControl(context: Context, level: String?): Result<ClaudeEffortControlResult> =
-        callEndpoint(
-            context,
-            "/api/local/cli/controls/claude",
-            JSONObject()
-                .put("kind", "effort")
-                .apply { if (level != null) put("level", level) },
-        ).map { data ->
-            ClaudeEffortControlResult(
-                effort = data.optNullableString("effort"),
-                spawnEffort = data.optString("spawnEffort", "default"),
-            )
-        }
-
-    /** Resolve Claude thinking budget and live/spawn control payload in Rust. */
-    suspend fun claudeThinkingControl(
-        context: Context,
-        enabled: Boolean,
-        customProvider: Boolean,
-        customThinkingBudget: Int,
-    ): Result<ClaudeThinkingControlResult> =
-        callEndpoint(
-            context,
-            "/api/local/cli/controls/claude",
-            JSONObject()
-                .put("kind", "thinking")
-                .put("enabled", enabled)
-                .put("customProvider", customProvider)
-                .put("customThinkingBudget", customThinkingBudget.coerceAtLeast(0)),
-        ).map { data ->
-            ClaudeThinkingControlResult(
-                enabled = data.optBoolean("enabled", enabled),
-                sendLive = data.optBoolean("sendLive", true),
-                maxThinkingTokens = data.optInt("maxThinkingTokens", 0),
-                thinkingDisplay = data.optNullableString("thinkingDisplay"),
-                spawnThinking = data.optString("spawnThinking", if (enabled) "on" else "off"),
-            )
-        }
-
     /** Parse Codex server-confirmed effective permission payload in Rust. */
     suspend fun codexEffectivePermission(
         context: Context,
@@ -227,23 +157,6 @@ object RustPermissionManager {
             sandboxType = eff.optNullableString("sandboxType"),
         )
     }
-
-    /** Build OpenCode session `permissions` rule array JSON for `(mode, agent)`. */
-    suspend fun openCodeEffectiveMode(context: Context, rules: JSONArray?, agent: String): Result<String?> =
-        callParams(context, JSONObject()
-            .put("agent", "opencode-effective")
-            .put("agentMode", agent)
-            .apply { rules?.let { put("rules", it) } }
-        ).map { it.optNullableString("mode") }
-
-    suspend fun openCodePermissionRules(context: Context, mode: String, agent: String): Result<JSONArray?> =
-        callParams(
-            context,
-            JSONObject()
-                .put("agent", "opencode")
-                .put("mode", mode)
-                .put("agentMode", agent),
-        ).map { data -> data.optJSONArray("permissions") }
 
     /** Resolve AGY Hub preset (`inherit`, `manual`, `wide`, `auto`) to native policy enum values. */
     suspend fun agyHubPreset(context: Context, preset: String): Result<AgyHubPresetResult> =
@@ -319,18 +232,6 @@ object RustPermissionManager {
                 codexMode?.let { put("codexMode", it) }
             },
     ).map { data -> parseAcpLaunchResult(data) }
-
-    /** Blocking bridge for synchronous IO-thread ACP launch paths; ensures the Rust host is running. */
-    fun acpLaunchPermissionsBlocking(
-        context: Context,
-        providerId: String,
-        applyPermissionMode: Boolean,
-        agyFullAccess: Boolean = false,
-        openCodeMode: String? = null,
-        codexMode: String? = null,
-    ): Result<AcpLaunchPermissionResult> = kotlinx.coroutines.runBlocking {
-        acpLaunchPermissions(context, providerId, applyPermissionMode, agyFullAccess, openCodeMode, codexMode)
-    }
 
     private fun parseAcpLaunchResult(data: JSONObject): AcpLaunchPermissionResult {
         val envObj = data.optJSONObject("extraEnv")

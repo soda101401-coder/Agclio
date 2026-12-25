@@ -369,6 +369,67 @@ private fun appendFormattedContent(
     inlineContentMap.putAll(nested.inlineContent)
 }
 
+private fun appendResolvedLinkPill(
+    builder: AnnotatedString.Builder,
+    linkTitle: String,
+    linkUrl: String,
+    isConversation: Boolean,
+    isFile: Boolean,
+    isDark: Boolean,
+    muted: Boolean,
+    density: Density?,
+    fileLinkHandler: FileLinkHandler?,
+    inlineContentMap: MutableMap<String, InlineTextContent>
+) {
+    if (isConversation) {
+        val convId = linkUrl.removePrefix("conversation://").substringBefore("#").substringBefore("/").trim()
+        val displayLabel = if (linkTitle.isNotBlank() && !linkTitle.startsWith("conversation://", ignoreCase = true)) {
+            linkTitle
+        } else {
+            "Chat #${convId.take(8)}"
+        }
+        appendConversationPill(
+            builder = builder,
+            displayLabel = displayLabel,
+            convId = convId,
+            isDark = isDark,
+            muted = muted,
+            density = density,
+            fileLinkHandler = fileLinkHandler,
+            inlineContentMap = inlineContentMap
+        )
+    } else if (isFile) {
+        val cleanPath = linkUrl.removePrefix("file://").substringBefore("#")
+        val fileName = java.io.File(cleanPath).name.ifBlank { cleanPath }
+        val displayLabel = if (linkTitle.isBlank() || linkTitle.startsWith("file://", ignoreCase = true) || linkTitle.startsWith("/")) {
+            fileName
+        } else {
+            linkTitle
+        }
+        appendReferencePill(
+            builder = builder,
+            displayLabel = displayLabel,
+            targetPath = linkUrl,
+            isDark = isDark,
+            muted = muted,
+            density = density,
+            fileLinkHandler = fileLinkHandler,
+            inlineContentMap = inlineContentMap
+        )
+    } else {
+        appendWebPill(
+            builder = builder,
+            displayLabel = linkTitle.ifBlank { linkUrl },
+            targetUrl = linkUrl,
+            isDark = isDark,
+            muted = muted,
+            density = density,
+            fileLinkHandler = fileLinkHandler,
+            inlineContentMap = inlineContentMap
+        )
+    }
+}
+
 internal fun buildRichAnnotatedString(
     text: String,
     globalStrikethrough: Boolean = false,
@@ -422,107 +483,36 @@ internal fun buildRichAnnotatedString(
             // a relative path (no scheme) is a file in the chat's project folder; the link handler resolves it
             val isRelativeFile = !linkUrl.contains("://") && !linkUrl.startsWith("/")
             val isFile = linkUrl.startsWith("file://", ignoreCase = true) || linkUrl.startsWith("/") || isRelativeFile
-
-            if (isConversation) {
-                val convId = linkUrl.removePrefix("conversation://").substringBefore("#").substringBefore("/").trim()
-                val displayLabel = if (linkTitle.isNotBlank() && !linkTitle.startsWith("conversation://", ignoreCase = true)) {
-                    linkTitle
-                } else {
-                    "Chat #${convId.take(8)}"
-                }
-
-                appendConversationPill(
-                    builder = builder,
-                    displayLabel = displayLabel,
-                    convId = convId,
-                    isDark = isDark,
-                    muted = muted,
-                    density = density,
-                    fileLinkHandler = fileLinkHandler,
-                    inlineContentMap = inlineContentMap
-                )
-            } else if (isFile) {
-                val cleanPath = linkUrl.removePrefix("file://").substringBefore("#")
-                val fileName = java.io.File(cleanPath).name.ifBlank { cleanPath }
-                val displayLabel = if (linkTitle.isBlank() || linkTitle.startsWith("file://", ignoreCase = true) || linkTitle.startsWith("/")) {
-                    fileName
-                } else {
-                    linkTitle
-                }
-
-                appendReferencePill(
-                    builder = builder,
-                    displayLabel = displayLabel,
-                    targetPath = linkUrl,
-                    isDark = isDark,
-                    muted = muted,
-                    density = density,
-                    fileLinkHandler = fileLinkHandler,
-                    inlineContentMap = inlineContentMap
-                )
-            } else {
-                appendWebPill(
-                    builder = builder,
-                    displayLabel = linkTitle.ifBlank { linkUrl },
-                    targetUrl = linkUrl,
-                    isDark = isDark,
-                    muted = muted,
-                    density = density,
-                    fileLinkHandler = fileLinkHandler,
-                    inlineContentMap = inlineContentMap
-                )
-            }
+            appendResolvedLinkPill(
+                builder = builder,
+                linkTitle = linkTitle,
+                linkUrl = linkUrl,
+                isConversation = isConversation,
+                isFile = isFile,
+                isDark = isDark,
+                muted = muted,
+                density = density,
+                fileLinkHandler = fileLinkHandler,
+                inlineContentMap = inlineContentMap
+            )
         } else if (fullMatch.startsWith("<a", ignoreCase = true)) {
             // HTML Link <a href="url">title</a>
             val linkUrl = matcher.group(5) ?: ""
             val linkTitle = matcher.group(6) ?: ""
             val isConversation = linkUrl.startsWith("conversation://", ignoreCase = true)
             val isFile = linkUrl.startsWith("file://", ignoreCase = true) || linkUrl.startsWith("/")
-
-            if (isConversation) {
-                val convId = linkUrl.removePrefix("conversation://").substringBefore("#").substringBefore("/").trim()
-                val displayLabel = if (linkTitle.isNotBlank() && !linkTitle.startsWith("conversation://", ignoreCase = true)) {
-                    linkTitle
-                } else {
-                    "Chat #${convId.take(8)}"
-                }
-
-                appendConversationPill(
-                    builder = builder,
-                    displayLabel = displayLabel,
-                    convId = convId,
-                    isDark = isDark,
-                    muted = muted,
-                    density = density,
-                    fileLinkHandler = fileLinkHandler,
-                    inlineContentMap = inlineContentMap
-                )
-            } else if (isFile) {
-                val cleanPath = linkUrl.removePrefix("file://").substringBefore("#")
-                val fileName = java.io.File(cleanPath).name.ifBlank { cleanPath }
-                val displayLabel = if (linkTitle.isBlank() || linkTitle.startsWith("file://", ignoreCase = true) || linkTitle.startsWith("/")) fileName else linkTitle
-                appendReferencePill(
-                    builder = builder,
-                    displayLabel = displayLabel,
-                    targetPath = linkUrl,
-                    isDark = isDark,
-                    muted = muted,
-                    density = density,
-                    fileLinkHandler = fileLinkHandler,
-                    inlineContentMap = inlineContentMap
-                )
-            } else {
-                appendWebPill(
-                    builder = builder,
-                    displayLabel = linkTitle.ifBlank { linkUrl },
-                    targetUrl = linkUrl,
-                    isDark = isDark,
-                    muted = muted,
-                    density = density,
-                    fileLinkHandler = fileLinkHandler,
-                    inlineContentMap = inlineContentMap
-                )
-            }
+            appendResolvedLinkPill(
+                builder = builder,
+                linkTitle = linkTitle,
+                linkUrl = linkUrl,
+                isConversation = isConversation,
+                isFile = isFile,
+                isDark = isDark,
+                muted = muted,
+                density = density,
+                fileLinkHandler = fileLinkHandler,
+                inlineContentMap = inlineContentMap
+            )
         } else if (fullMatch.startsWith("<") && fullMatch.endsWith(">") && WEB_LINK.matches(fullMatch.substring(1, fullMatch.length - 1))) {
             val target = fullMatch.substring(1, fullMatch.length - 1)
             appendWebPill(builder, target, target, isDark, muted, density, fileLinkHandler, inlineContentMap)

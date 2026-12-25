@@ -1,7 +1,6 @@
 package ai.antigem.data.agent.codex
 
 import ai.antigem.data.agent.BackgroundTurnPhase
-import ai.antigem.data.agent.acp.acpBackgroundTerminal
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.*
@@ -33,12 +32,5 @@ class CodexBackgroundEvidenceTest {
             obj("""{"type":"active","activeFlags":["waitingOnApproval"]}"""), turns))
         assertEquals(BackgroundTurnPhase.NATIVE_RUNNING, codexBackgroundEvidence(thread, key,
             obj("""{"type":"active","activeFlags":[]}"""), turns))
-    }
-
-    @Test fun acpNeedsAnActualPromptReceipt() {
-        assertNull(acpBackgroundTerminal(null))
-        assertNull(acpBackgroundTerminal("a_vendored_unknown_value"))
-        assertEquals(BackgroundTurnPhase.COMPLETED, acpBackgroundTerminal("end_turn"))
-        assertEquals(BackgroundTurnPhase.INTERRUPTED, acpBackgroundTerminal("cancelled"))
     }
 }

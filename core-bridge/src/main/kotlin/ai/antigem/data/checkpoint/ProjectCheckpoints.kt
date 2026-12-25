@@ -395,15 +395,6 @@ object ProjectCheckpoints {
 
     private val background = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
-    /**
-     * [beforeTurn] without waiting for it: for a message sent while the agent is still working (its reply keeps
-     * streaming meanwhile; such a checkpoint is marked mid-turn).
-     */
-    fun beforeTurnInBackground(agent: AgentKind, chatId: String, workspaceUri: String?, key: String, title: String, storage: String = scope()) {
-        if (!valid(storage) || !mayCheckpoint(workspaceUri, storage)) return
-        background.launch { beforeTurn(agent, chatId, workspaceUri, key, title, midTurn = true, storage = storage) }
-    }
-
     /** Another id of the same message (Codex's turn id, known once the turn started). */
     suspend fun bind(workspaceUri: String?, checkpoint: CheckpointSummary, key: String) {
         val path = pathOf(workspaceUri) ?: return

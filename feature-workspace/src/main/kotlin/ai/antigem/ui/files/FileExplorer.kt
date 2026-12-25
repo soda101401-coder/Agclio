@@ -105,78 +105,89 @@ fun FileExplorer(
 ) {
     val dialogSnackbar = if (inDialog) remember { SnackbarHostState() } else null
     val activeSnackbar = dialogSnackbar ?: ai.antigem.ui.components.LocalSnackbarHostState.current
-    CompositionLocalProvider(ai.antigem.ui.components.LocalSnackbarHostState provides activeSnackbar) {
-        FileExplorerBody(
-            stateKey = stateKey,
-            onClose = onClose,
-            modifier = modifier,
-            initialPath = initialPath,
-            isVisible = isVisible,
-            inDialog = inDialog,
-            title = title,
-            confirmLabel = confirmLabel,
-            onConfirmFolder = onConfirmFolder,
-            onPickFile = onPickFile,
-            onPickFiles = onPickFiles,
-            pickFilesLabel = pickFilesLabel,
-            saveFileName = saveFileName,
-            onSave = onSave,
-            onOpenedInIde = onOpenedInIde,
-            onOpenFolderInIde = onOpenFolderInIde,
-            onProjectCreated = onProjectCreated,
-            showClipboard = showClipboard,
-            allowPhoneTab = allowPhoneTab,
-            initialSide = initialSide,
-            onConfirmFolderAt = onConfirmFolderAt,
-            allowHomeDestination = allowHomeDestination
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FileExplorerBody(
-    stateKey: String,
-    onClose: () -> Unit,
-    modifier: Modifier,
-    initialPath: String?,
-    isVisible: Boolean,
-    inDialog: Boolean,
-    title: String?,
-    confirmLabel: String,
-    onConfirmFolder: ((String) -> Unit)?,
-    onPickFile: ((ExplorerEntry) -> Unit)?,
-    onPickFiles: ((List<ExplorerEntry>) -> Unit)?,
-    pickFilesLabel: String,
-    saveFileName: String?,
-    onSave: ((folder: String, name: String) -> Unit)?,
-    onOpenedInIde: (() -> Unit)?,
-    onOpenFolderInIde: ((String) -> Unit)?,
-    onProjectCreated: ((ProjectItem) -> Unit)?,
-    showClipboard: Boolean,
-    allowPhoneTab: Boolean,
-    initialSide: ExplorerSide,
-    onConfirmFolderAt: ((String, ExplorerSide) -> Unit)?,
-    allowHomeDestination: Boolean
-) {
-    val state = rememberFileExplorerState(
+    val config = FileExplorerConfig(
         stateKey = stateKey,
-        initialPath = initialPath,
-        inDialog = inDialog,
-        allowPhoneTab = allowPhoneTab,
-        initialSide = initialSide,
-        allowHomeDestination = allowHomeDestination,
-        showClipboard = showClipboard,
-        saveFileName = saveFileName,
         onClose = onClose,
+        modifier = modifier,
+        initialPath = initialPath,
+        isVisible = isVisible,
+        inDialog = inDialog,
+        title = title,
+        confirmLabel = confirmLabel,
         onConfirmFolder = onConfirmFolder,
         onPickFile = onPickFile,
         onPickFiles = onPickFiles,
+        pickFilesLabel = pickFilesLabel,
+        saveFileName = saveFileName,
         onSave = onSave,
         onOpenedInIde = onOpenedInIde,
         onOpenFolderInIde = onOpenFolderInIde,
         onProjectCreated = onProjectCreated,
-        onConfirmFolderAt = onConfirmFolderAt
+        showClipboard = showClipboard,
+        allowPhoneTab = allowPhoneTab,
+        initialSide = initialSide,
+        onConfirmFolderAt = onConfirmFolderAt,
+        allowHomeDestination = allowHomeDestination,
+    )
+    CompositionLocalProvider(ai.antigem.ui.components.LocalSnackbarHostState provides activeSnackbar) {
+        FileExplorerBody(config)
+    }
+}
+
+private data class FileExplorerConfig(
+    val stateKey: String,
+    val onClose: () -> Unit,
+    val modifier: Modifier,
+    val initialPath: String?,
+    val isVisible: Boolean,
+    val inDialog: Boolean,
+    val title: String?,
+    val confirmLabel: String,
+    val onConfirmFolder: ((String) -> Unit)?,
+    val onPickFile: ((ExplorerEntry) -> Unit)?,
+    val onPickFiles: ((List<ExplorerEntry>) -> Unit)?,
+    val pickFilesLabel: String,
+    val saveFileName: String?,
+    val onSave: ((folder: String, name: String) -> Unit)?,
+    val onOpenedInIde: (() -> Unit)?,
+    val onOpenFolderInIde: ((String) -> Unit)?,
+    val onProjectCreated: ((ProjectItem) -> Unit)?,
+    val showClipboard: Boolean,
+    val allowPhoneTab: Boolean,
+    val initialSide: ExplorerSide,
+    val onConfirmFolderAt: ((String, ExplorerSide) -> Unit)?,
+    val allowHomeDestination: Boolean,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FileExplorerBody(config: FileExplorerConfig) {
+    val stateKey = config.stateKey
+    val onClose = config.onClose
+    val modifier = config.modifier
+    val isVisible = config.isVisible
+    val inDialog = config.inDialog
+    val title = config.title
+    val confirmLabel = config.confirmLabel
+    val pickFilesLabel = config.pickFilesLabel
+    val state = rememberFileExplorerState(
+        stateKey = config.stateKey,
+        initialPath = config.initialPath,
+        inDialog = config.inDialog,
+        allowPhoneTab = config.allowPhoneTab,
+        initialSide = config.initialSide,
+        allowHomeDestination = config.allowHomeDestination,
+        showClipboard = config.showClipboard,
+        saveFileName = config.saveFileName,
+        onClose = config.onClose,
+        onConfirmFolder = config.onConfirmFolder,
+        onPickFile = config.onPickFile,
+        onPickFiles = config.onPickFiles,
+        onSave = config.onSave,
+        onOpenedInIde = config.onOpenedInIde,
+        onOpenFolderInIde = config.onOpenFolderInIde,
+        onProjectCreated = config.onProjectCreated,
+        onConfirmFolderAt = config.onConfirmFolderAt
     )
 
     val routeSettled by rememberRouteMotionSettled()

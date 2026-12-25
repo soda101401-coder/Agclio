@@ -105,35 +105,10 @@ internal fun SharedTools.parseCliVersionOutputImpl(output: String): String? {
     return output.lineSequence().mapNotNull { pattern.matchEntire(it)?.groupValues?.get(1) }.firstOrNull()
 }
 
-internal fun SharedTools.inspectEnvironmentDevToolImpl(context:Context,env:EnvironmentTarget,tool:SharedTool):EnvToolStatus =
-    readEnvironmentBlocking(context,env).tools.firstOrNull{it.toolId==tool.id}
-        ?: EnvToolStatus(env.id,tool.id,false,null,null,false,false)
-
 private fun SharedTools.cliReleaseQuery(env: EnvironmentTarget, requestedVersion: String?): JSONObject =
     JSONObject().put("abi", env.abi).put("libc", env.libc.name.lowercase())
         .put("allowGlibcLoader", env.supportsGlibcLoader)
         .put("version", requestedVersion)
-
-internal suspend fun SharedTools.restorePaseoPackageImpl(context: Context, fingerprint: String, version: String, candidate: File): Boolean =
-    paseoPackage(context, "restore", fingerprint, version, candidate)
-
-internal suspend fun SharedTools.retainPaseoPackageImpl(context: Context, fingerprint: String, version: String, source: File) {
-    check(paseoPackage(context, "retain", fingerprint, version, source))
-}
-
-private suspend fun SharedTools.paseoPackage(
-    context: Context, action: String, fingerprint: String, version: String, path: File,
-): Boolean {
-    val request = JSONObject().put("action", action).put("fingerprint", fingerprint)
-        .put("version", version).put("path", path.absolutePath)
-    val result = ComponentTasks.execute(context, listOf("paseo", "--service-package-json=$request"), 3600)
-    return when (result.exitCode) {
-        0 -> true
-        3 -> false
-        else -> throw ComponentTasks.CommandFailed(result.exitCode,
-            result.output.takeLast(2048).ifBlank { "Paseo package operation failed" })
-    }
-}
 
 internal suspend fun SharedTools.deployCliImpl(
     context: Context, toolId: String, env: EnvironmentTarget, requestedVersion: String?,

@@ -322,28 +322,16 @@ private fun TrajectoryTabContent(
                     key = { _, rec -> "rec-${rec.seq}" },
                     contentType = { _, _ -> "trajectory_row" },
                 ) { index, rec ->
-                    val isFirst = index == 0
-                    val isLast = index == rows.lastIndex
-                    val topRadius = if (isFirst) AgclioDesign.radii.lg else 0.dp
-                    val bottomRadius = if (isLast) AgclioDesign.radii.lg else 0.dp
-                    Surface(
-                        color = cardColor,
-                        shape = RoundedCornerShape(
-                            topStart = topRadius,
-                            topEnd = topRadius,
-                            bottomStart = bottomRadius,
-                            bottomEnd = bottomRadius,
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                    GroupedTrajectoryRowContainer(
+                        index = index,
+                        lastIndex = rows.lastIndex,
+                        cardColor = cardColor,
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            if (index > 0) DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.md))
-                            TrajectoryRecordRow(
-                                record = rec,
-                                expanded = expandedSeq == rec.seq,
-                                onClick = { onToggleExpand(rec.seq) }
-                            )
-                        }
+                        TrajectoryRecordRow(
+                            record = rec,
+                            expanded = expandedSeq == rec.seq,
+                            onClick = { onToggleExpand(rec.seq) }
+                        )
                     }
                 }
             }
@@ -701,22 +689,12 @@ private fun TimingLedgerTabContent(snapshot: DshTrajectorySnapshot) {
                 key = { _, row -> "turn-ledger-${row.turn}" },
                 contentType = { _, _ -> "turn_ledger_row" },
             ) { index, row ->
-                val topRadius = if (index == 0) AgclioDesign.radii.lg else 0.dp
-                val bottomRadius = if (index == snapshot.turnLedger.lastIndex) AgclioDesign.radii.lg else 0.dp
-                Surface(
-                    color = cardColor,
-                    shape = RoundedCornerShape(
-                        topStart = topRadius,
-                        topEnd = topRadius,
-                        bottomStart = bottomRadius,
-                        bottomEnd = bottomRadius,
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                GroupedTrajectoryRowContainer(
+                    index = index,
+                    lastIndex = snapshot.turnLedger.lastIndex,
+                    cardColor = cardColor,
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        if (index > 0) DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.md))
-                        TurnLedgerRow(row)
-                    }
+                    TurnLedgerRow(row)
                 }
             }
         }
@@ -733,24 +711,40 @@ private fun TimingLedgerTabContent(snapshot: DshTrajectorySnapshot) {
                 key = { _, row -> "tool-timing-${row.toolName}" },
                 contentType = { _, _ -> "tool_timing_row" },
             ) { index, row ->
-                val topRadius = if (index == 0) AgclioDesign.radii.lg else 0.dp
-                val bottomRadius = if (index == snapshot.toolLedger.lastIndex) AgclioDesign.radii.lg else 0.dp
-                Surface(
-                    color = cardColor,
-                    shape = RoundedCornerShape(
-                        topStart = topRadius,
-                        topEnd = topRadius,
-                        bottomStart = bottomRadius,
-                        bottomEnd = bottomRadius,
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                GroupedTrajectoryRowContainer(
+                    index = index,
+                    lastIndex = snapshot.toolLedger.lastIndex,
+                    cardColor = cardColor,
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        if (index > 0) DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.md))
-                        ToolTimingRow(row)
-                    }
+                    ToolTimingRow(row)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun GroupedTrajectoryRowContainer(
+    index: Int,
+    lastIndex: Int,
+    cardColor: Color,
+    content: @Composable () -> Unit,
+) {
+    val topRadius = if (index == 0) AgclioDesign.radii.lg else 0.dp
+    val bottomRadius = if (index == lastIndex) AgclioDesign.radii.lg else 0.dp
+    Surface(
+        color = cardColor,
+        shape = RoundedCornerShape(
+            topStart = topRadius,
+            topEnd = topRadius,
+            bottomStart = bottomRadius,
+            bottomEnd = bottomRadius,
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (index > 0) DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.md))
+            content()
         }
     }
 }

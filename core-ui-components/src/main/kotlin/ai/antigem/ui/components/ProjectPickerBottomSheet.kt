@@ -61,14 +61,7 @@ fun ProjectPickerDialog(
     showBoundHint: Boolean = !editable,
     onDismiss: () -> Unit
 ) {
-    val openFolderLabel = stringResource(R.string.workspace_picker_open_folder)
-    val gitRepoLabel = stringResource(R.string.workspace_picker_git_repo)
-    val createCloudLabel = stringResource(R.string.workspace_picker_create_cloud)
-    val addActions = buildList<Triple<ImageVector, String, () -> Unit>> {
-        if (editable) add(Triple(DsRoundedIcons.FolderOpen, "$openFolderLabel…", onBrowseFolder))
-        onCloneRepo?.takeIf { editable }?.let { add(Triple(DsRoundedIcons.Download, "$gitRepoLabel…", it)) }
-        onCreateCloud?.let { add(Triple(DsRoundedIcons.Cloud, "$createCloudLabel…", it)) }
-    }
+    val addActions = rememberWorkspaceAddActions(editable, onBrowseFolder, onCloneRepo, onCreateCloud)
     var showAddSubmenu by remember { mutableStateOf(false) }
 
     DsBottomSheet(
@@ -162,8 +155,7 @@ private fun ProjectPickerSheetBody(
 ) {
     val colors = MaterialTheme.colorScheme
     val manageLabel = stringResource(R.string.workspace_picker_manage)
-    val listedProjects = if (activeProject != null && projects.none { it.path == activeProject.path })
-        listOf(activeProject) + projects else projects
+    val listedProjects = listProjectsWithActive(projects, activeProject)
     val projectInstructionsLabel = stringResource(R.string.project_context_title)
     Column(
         modifier = Modifier
@@ -333,15 +325,8 @@ fun ProjectPickerContent(
     inline: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
-    val openFolderLabel = stringResource(R.string.workspace_picker_open_folder)
-    val gitRepoLabel = stringResource(R.string.workspace_picker_git_repo)
-    val createCloudLabel = stringResource(R.string.workspace_picker_create_cloud)
     val manageLabel = stringResource(R.string.workspace_picker_manage)
-    val addActions = buildList<Triple<ImageVector, String, () -> Unit>> {
-        if (editable) add(Triple(DsRoundedIcons.FolderOpen, "$openFolderLabel…", onBrowseFolder))
-        onCloneRepo?.takeIf { editable }?.let { add(Triple(DsRoundedIcons.Download, "$gitRepoLabel…", it)) }
-        onCreateCloud?.let { add(Triple(DsRoundedIcons.Cloud, "$createCloudLabel…", it)) }
-    }
+    val addActions = rememberWorkspaceAddActions(editable, onBrowseFolder, onCloneRepo, onCreateCloud)
     var showAddSubmenu by remember { mutableStateOf(false) }
 
     DsMorphingContent(
@@ -408,8 +393,7 @@ fun ProjectPickerContent(
                 )
             }
         }
-        val listedProjects = if (activeProject != null && projects.none { it.path == activeProject.path })
-            listOf(activeProject) + projects else projects
+        val listedProjects = listProjectsWithActive(projects, activeProject)
         LazyColumn(
             modifier = Modifier.weight(1f, fill = false).fillMaxWidth().selectableGroup(),
             contentPadding = PaddingValues(bottom = 4.dp)
@@ -579,3 +563,30 @@ fun WorkspacePickerRow(
         }
     )
 }
+
+@Composable
+private fun rememberWorkspaceAddActions(
+    editable: Boolean,
+    onBrowseFolder: () -> Unit,
+    onCloneRepo: (() -> Unit)?,
+    onCreateCloud: (() -> Unit)?,
+): List<Triple<ImageVector, String, () -> Unit>> {
+    val openFolderLabel = stringResource(R.string.workspace_picker_open_folder)
+    val gitRepoLabel = stringResource(R.string.workspace_picker_git_repo)
+    val createCloudLabel = stringResource(R.string.workspace_picker_create_cloud)
+    return buildList {
+        if (editable) add(Triple(DsRoundedIcons.FolderOpen, "$openFolderLabel…", onBrowseFolder))
+        onCloneRepo?.takeIf { editable }?.let { add(Triple(DsRoundedIcons.Download, "$gitRepoLabel…", it)) }
+        onCreateCloud?.let { add(Triple(DsRoundedIcons.Cloud, "$createCloudLabel…", it)) }
+    }
+}
+
+private fun listProjectsWithActive(
+    projects: List<ProjectItem>,
+    activeProject: ProjectItem?,
+): List<ProjectItem> =
+    if (activeProject != null && projects.none { it.path == activeProject.path }) {
+        listOf(activeProject) + projects
+    } else {
+        projects
+    }

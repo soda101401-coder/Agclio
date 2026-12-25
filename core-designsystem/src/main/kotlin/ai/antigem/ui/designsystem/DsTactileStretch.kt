@@ -494,30 +494,7 @@ fun Modifier.dsTactileShell(
     val preset = state.preset
 
     val transformed = this.graphicsLayer {
-        val pullLimit = DsTactilePhysics.elasticPullLimit(
-            widthPx = size.width,
-            heightPx = size.height,
-            maxPullPx = preset.maxTranslationDp.dp.toPx(),
-        )
-        val stretchFraction = when (preset) {
-            DsTactilePreset.JELLY_CARD -> 0.11f
-            DsTactilePreset.CARD -> 0.06f
-            DsTactilePreset.CAPSULE -> 0.12f
-            DsTactilePreset.BUTTON -> 0.10f
-        }
-        val t = DsTactilePhysics.computeContinuousStretch(
-            lift = state.pressProgress,
-            pullX = state.offsetX,
-            pullY = state.offsetY,
-            limitPx = pullLimit,
-            widthPx = size.width,
-            heightPx = size.height,
-            maxGrowthPx = AppMotion.ElasticPress.MAX_PRESS_GROWTH_DP.dp.toPx(),
-            maxStretchFraction = stretchFraction,
-            poissonRatio = if (preset == DsTactilePreset.CARD) 0.24f else 0.32f,
-            followFraction = 0.78f,
-            contentParallax = preset.contentParallax,
-        )
+        val t = computeTactileTransform(state, preset)
         transformOrigin = TransformOrigin(t.pivotX, t.pivotY)
         translationX = t.shellTranslationX
         translationY = t.shellTranslationY
@@ -586,36 +563,43 @@ fun Modifier.dsTactileContent(
     if (!enabled || reducedMotion) return this
     val preset = state.preset
     return this.graphicsLayer {
-        val pullLimit = DsTactilePhysics.elasticPullLimit(
-            widthPx = size.width,
-            heightPx = size.height,
-            maxPullPx = preset.maxTranslationDp.dp.toPx(),
-        )
-        val stretchFraction = when (preset) {
-            DsTactilePreset.JELLY_CARD -> 0.11f
-            DsTactilePreset.CARD -> 0.06f
-            DsTactilePreset.CAPSULE -> 0.12f
-            DsTactilePreset.BUTTON -> 0.10f
-        }
-        val t = DsTactilePhysics.computeContinuousStretch(
-            lift = state.pressProgress,
-            pullX = state.offsetX,
-            pullY = state.offsetY,
-            limitPx = pullLimit,
-            widthPx = size.width,
-            heightPx = size.height,
-            maxGrowthPx = AppMotion.ElasticPress.MAX_PRESS_GROWTH_DP.dp.toPx(),
-            maxStretchFraction = stretchFraction,
-            poissonRatio = if (preset == DsTactilePreset.CARD) 0.24f else 0.32f,
-            followFraction = 0.78f,
-            contentParallax = preset.contentParallax,
-        )
+        val t = computeTactileTransform(state, preset)
         transformOrigin = TransformOrigin.Center
         translationX = t.contentTranslationX
         translationY = t.contentTranslationY
         scaleX = t.contentScale
         scaleY = t.contentScale
     }
+}
+
+private fun androidx.compose.ui.graphics.GraphicsLayerScope.computeTactileTransform(
+    state: DsTactileState,
+    preset: DsTactilePreset,
+): DsTactileTransform {
+    val pullLimit = DsTactilePhysics.elasticPullLimit(
+        widthPx = size.width,
+        heightPx = size.height,
+        maxPullPx = preset.maxTranslationDp.dp.toPx(),
+    )
+    val stretchFraction = when (preset) {
+        DsTactilePreset.JELLY_CARD -> 0.11f
+        DsTactilePreset.CARD -> 0.06f
+        DsTactilePreset.CAPSULE -> 0.12f
+        DsTactilePreset.BUTTON -> 0.10f
+    }
+    return DsTactilePhysics.computeContinuousStretch(
+        lift = state.pressProgress,
+        pullX = state.offsetX,
+        pullY = state.offsetY,
+        limitPx = pullLimit,
+        widthPx = size.width,
+        heightPx = size.height,
+        maxGrowthPx = AppMotion.ElasticPress.MAX_PRESS_GROWTH_DP.dp.toPx(),
+        maxStretchFraction = stretchFraction,
+        poissonRatio = if (preset == DsTactilePreset.CARD) 0.24f else 0.32f,
+        followFraction = 0.78f,
+        contentParallax = preset.contentParallax,
+    )
 }
 
 internal object LiftSnapReachedException : Exception()

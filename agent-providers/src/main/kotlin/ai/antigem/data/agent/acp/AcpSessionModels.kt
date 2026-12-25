@@ -1,6 +1,5 @@
 package ai.antigem.data.agent.acp
 
-import ai.antigem.data.agent.BackgroundTurnPhase
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,13 +11,6 @@ import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-
-/** Pure terminal stop-reason mapping (kept for CodexBackgroundEvidenceTest). */
-internal fun acpBackgroundTerminal(stopReason: String?): BackgroundTurnPhase? = when (stopReason) {
-    "end_turn" -> BackgroundTurnPhase.COMPLETED
-    "cancelled", "max_tokens", "max_turn_requests", "refusal" -> BackgroundTurnPhase.INTERRUPTED
-    else -> null
-}
 
 enum class AcpDraftModelsPhase { LOADING, READY, UNSUPPORTED, FAILED }
 
