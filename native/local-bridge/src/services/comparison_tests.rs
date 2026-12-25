@@ -10,6 +10,7 @@ use std::time::Duration;
 struct Fixture {
     store: SessionStore,
     sends: Arc<AtomicUsize>,
+    barrier: Option<Arc<tokio::sync::Barrier>>,
 }
 impl ProviderDriver for Fixture {
     fn id(&self) -> ProviderId {
@@ -52,6 +53,18 @@ impl ProviderDriver for Fixture {
         Box::pin(async move {
             self.sends.fetch_add(1, Ordering::Relaxed);
             let mut snap = self.store.snapshot(key).unwrap();
+            if let Some(barrier) = self.barrier.as_ref() {
+                snap.messages=serde_json::from_value(json!([
+                    {"id":"user","role":"user","text":input.as_str().unwrap(),"streaming":false,"turnId":"native-turn"}
+                ])).unwrap();
+                snap.run_state.phase = RunPhase::Running;
+                snap.run_state.active_turn_id = Some("native-turn".into());
+                self.store.replace_snapshot(snap);
+                barrier.wait().await;
+                snap = self.store.snapshot(key).unwrap();
+                snap.run_state.phase = RunPhase::Idle;
+                snap.run_state.active_turn_id = None;
+            }
             snap.messages=serde_json::from_value(json!([
                 {"id":"user","role":"user","text":input.as_str().unwrap(),"streaming":false,"turnId":"native-turn"},
                 {"id":"answer","role":"assistant","text":"implemented","streaming":false,"turnId":"native-turn"}
@@ -133,6 +146,7 @@ async fn real_git_two_alternatives_and_explicit_scoped_checks() {
     let driver = Fixture {
         store: builder.store(),
         sends: sends.clone(),
+        barrier: None,
     };
     let runtime = builder.register_driver(Arc::new(driver)).build();
     let router: Router<()> = routes(runtime.clone(), Some(projects.clone()))
@@ -299,4 +313,231 @@ fn synthetic_idle_and_old_receipt_never_certify_completion() {
     assert!(!completed_task(&a, &s, "task"));
     a.native_turn_id = None;
     assert!(!completed_task(&a, &s, "task"));
+}
+
+// Parallel dispatch uses actual native Git worktrees and the existing dispatcher
+// for two fixture providers. The barrier cannot open unless both provider
+// send futures have entered; this is not simply two accepted-then-idle replies.
+#[tokio::test]
+async fn desktop_parallel_overlaps_native_turns_and_preserves_both_receipts() {
+    use std::time::Duration;
+    let tmp = tempfile::tempdir().unwrap();
+    let projects = tmp.path().join("projects");
+    let project = projects.join("repo");
+    std::fs::create_dir_all(&project).unwrap();
+    git(&project, &["init", "-q"]);
+    git(&project, &["config", "user.name", "Comparison"]);
+    git(
+        &project,
+        &["config", "user.email", "comparison@example.invalid"],
+    );
+    std::fs::write(project.join("tracked"), "base").unwrap();
+    git(&project, &["add", "tracked"]);
+    git(&project, &["commit", "-qm", "base"]);
+    let head = git(&project, &["rev-parse", "HEAD"]);
+    let home = tmp.path().join("home");
+    let builder =
+        SessionRuntime::builder_with_home(home.clone()).with_workspace_root(projects.clone());
+    let sends = Arc::new(AtomicUsize::new(0));
+    let barrier = Arc::new(tokio::sync::Barrier::new(3));
+    let driver = Fixture {
+        store: builder.store(),
+        sends: sends.clone(),
+        barrier: Some(barrier.clone()),
+    };
+    let runtime = builder.register_driver(Arc::new(driver)).build();
+    let router: Router<()> = routes(runtime.clone(), Some(projects.clone()))
+        .merge(worktrees::routes(runtime.clone(), Some(projects.clone())));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let url = format!("{base}/api/v2/workspaces/comparisons");
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+    let (_, listing) = call(
+        &client,
+        &format!("{base}/api/v2/workspaces/worktrees"),
+        json!({"operation":"list","project":project}),
+    )
+    .await;
+    let mut prepare = intent("prepare");
+    prepare["dispatchMode"] = json!("parallel");
+    prepare["project"] = json!(project);
+    prepare["repositoryId"] = listing["repositoryId"].clone();
+    prepare["baseSha"] = json!(head);
+    prepare["task"] = json!("Fix source");
+    prepare["checks"] = json!([{"label":"Check","argv":["true"],"timeoutSeconds":5}]);
+    let (code, record) = call(&client, &url, prepare.clone()).await;
+    assert_eq!(code, 200, "{record}");
+    assert_eq!(record["comparison"]["parallelDispatchSupported"], true);
+    assert_eq!(record["comparison"]["plan"]["dispatchMode"], "parallel");
+    let mut conflicting = prepare.clone();
+    conflicting["dispatchMode"] = json!("serial");
+    assert_eq!(call(&client, &url, conflicting).await.0, 409);
+    let key0 = SessionKey::validated("default", ProviderId::Codex, "parallel-a").unwrap();
+    let key1 = (0..100)
+        .map(|i| {
+            SessionKey::validated("default", ProviderId::Codex, format!("parallel-b-{i}")).unwrap()
+        })
+        .find(|key| runtime.session_lock_shard(key) != runtime.session_lock_shard(&key0))
+        .unwrap();
+    let keys = [key0, key1];
+    for (slot, key) in keys.iter().enumerate() {
+        let mut snap = SessionSnapshot::empty(key.clone());
+        snap.native_ext = json!({"cwd":record["comparison"]["alternatives"][slot]["path"]});
+        runtime.store().replace_snapshot(snap);
+        let mut bind = intent("bind");
+        bind["slot"] = json!(slot);
+        bind["provider"] = json!("codex");
+        bind["conversationId"] = json!(key.conversation_id);
+        let (code, r) = call(&client, &url, bind).await;
+        assert_eq!(code, 200, "{r}");
+    }
+    let spawn_send = |slot: usize| {
+        let client = client.clone();
+        let url = url.clone();
+        tokio::spawn(async move {
+            let mut d = intent("dispatch");
+            d["slot"] = json!(slot);
+            call(&client, &url, d).await
+        })
+    };
+    let a = spawn_send(0);
+    let wait_running = |key: SessionKey| {
+        let rt = runtime.clone();
+        async move {
+            tokio::time::timeout(Duration::from_secs(5), async move {
+                loop {
+                    if rt
+                        .store()
+                        .snapshot(&key)
+                        .is_some_and(|s| s.run_state.phase == RunPhase::Running)
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+    };
+    wait_running(keys[0].clone()).await;
+    let state = call(&client, &url, intent("get")).await.1;
+    assert_eq!(
+        state["comparison"]["alternatives"][0]["dispatch"],
+        "reserved"
+    );
+    assert_eq!(
+        state["comparison"]["alternatives"][0]["nativeTaskComplete"],
+        false
+    );
+    assert_eq!(
+        call(&client, &url, prepare.clone()).await.1["comparison"]["alternatives"][0]["dispatch"],
+        "reserved"
+    );
+    let mut repeat = intent("dispatch");
+    repeat["slot"] = json!(0);
+    assert_eq!(call(&client, &url, repeat).await.0, 409);
+    let mut verify = intent("verify");
+    verify["slot"] = json!(0);
+    verify["requestId"] = json!("early");
+    verify["confirm"] = json!(true);
+    assert_eq!(call(&client, &url, verify).await.0, 409);
+    let mut select = intent("select");
+    select["slot"] = json!(0);
+    assert_eq!(call(&client, &url, select).await.0, 409);
+    let b = spawn_send(1);
+    wait_running(keys[1].clone()).await;
+    assert_eq!(
+        runtime.store().snapshot(&keys[0]).unwrap().run_state.phase,
+        RunPhase::Running
+    );
+    assert_eq!(sends.load(Ordering::Relaxed), 2);
+    // Neither fixture may complete until the test observes both genuinely in flight.
+    tokio::time::timeout(Duration::from_secs(5), barrier.wait())
+        .await
+        .unwrap();
+    let (ca, ra) = a.await.unwrap();
+    let (cb, rb) = b.await.unwrap();
+    assert_eq!(ca, 200, "{ra}");
+    assert_eq!(cb, 200, "{rb}");
+    let final_record = call(&client, &url, intent("get")).await.1;
+    for slot in 0..2 {
+        assert_eq!(
+            final_record["comparison"]["alternatives"][slot]["dispatch"],
+            "accepted"
+        );
+        assert_eq!(
+            final_record["comparison"]["alternatives"][slot]["nativeTaskComplete"],
+            true
+        );
+    }
+    // Proof of persistence (not just each HTTP request's local projection).
+    let service = Service {
+        runtime: runtime.clone(),
+        root: Some(projects),
+        home: Some(home),
+        gate: Arc::new(Mutex::new(())),
+    };
+    let ctx = transport_context(&HeaderMap::new(), Some("default".into()), None).unwrap();
+    let stored = service.load(&ctx, "fixture").unwrap();
+    assert!(
+        stored
+            .alternatives
+            .iter()
+            .all(|a| a.dispatch == Dispatch::Accepted)
+    );
+    server.abort();
+}
+#[tokio::test]
+async fn old_plan_is_serial_and_android_or_unknown_owner_rejects_parallel() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let plan:Plan=serde_json::from_value(json!({"project":"/fixture","repositoryId":"a".repeat(64),"baseSha":"b".repeat(40),"task":"fix","checks":[]})).unwrap();
+    assert_eq!(plan.dispatch_mode, DispatchMode::Serial);
+    let old:Request=serde_json::from_value(json!({"operation":"prepare","profile":"default","comparisonId":"old","project":"/fixture","repositoryId":"a".repeat(64),"baseSha":"b".repeat(40),"task":"fix","checks":[]})).unwrap();
+    assert!(matches!(
+        old.operation,
+        Operation::Prepare {
+            dispatch_mode: DispatchMode::Serial,
+            ..
+        }
+    ));
+    let broker = crate::session_runtime::host_requests::HostRequests::new_android(
+        "a".repeat(64),
+        "b".repeat(32),
+    )
+    .unwrap();
+    let rt = SessionRuntime::builder_with_home(home.clone())
+        .with_host_requests(broker)
+        .build();
+    let router: Router<()> = routes(rt, Some(tmp.path().to_owned()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!(
+        "http://{}/api/v2/workspaces/comparisons",
+        listener.local_addr().unwrap()
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let p = json!({"operation":"prepare","profile":"default","runtimeId":"desktop-spoof","comparisonId":"blocked","project":"/fixture",
+        "repositoryId":"a".repeat(64),"baseSha":"b".repeat(40),"task":"fix","checks":[{"label":"unit","argv":["true"],"timeoutSeconds":1}],"dispatchMode":"parallel"});
+    let (c, r) = call(&client, &url, p).await;
+    assert_eq!(c, 501, "{r}");
+    assert!(!home.join("workspace-comparisons-v1").exists());
+    let unknown = Service {
+        runtime: SessionRuntime::builder_with_home(home.clone()).build(),
+        root: None,
+        home: Some(home),
+        gate: Arc::new(Mutex::new(())),
+    };
+    assert!(!unknown.parallel_allowed());
+    server.abort();
 }

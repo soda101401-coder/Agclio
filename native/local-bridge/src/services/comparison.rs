@@ -6,7 +6,7 @@ use super::{
     worktrees::{self, ComparisonWorktree},
 };
 use crate::session_runtime::{
-    SessionRuntime, dispatch_comparison_task,
+    SessionRuntime,
     driver::{DriverContext, DriverError},
     err_response, transport_context,
     types::{ProviderId, RunPhase, SessionKey, SessionSnapshot, UsageSummary},
@@ -39,6 +39,8 @@ struct Check {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Plan {
+    #[serde(default)]
+    dispatch_mode: DispatchMode,
     project: String,
     repository_id: String,
     base_sha: String,
@@ -130,6 +132,8 @@ struct Request {
 )]
 enum Operation {
     Prepare {
+        #[serde(default)]
+        dispatch_mode: DispatchMode,
         project: String,
         repository_id: String,
         base_sha: String,
@@ -366,6 +370,7 @@ impl Service {
     fn view(&self, ctx: &DriverContext, r: &Record) -> Result<Value, DriverError> {
         let mut value = projection(r)?;
         value["paseoFreshCreateSupported"] = json!(false);
+        value["parallelDispatchSupported"] = json!(self.parallel_allowed());
         for (i, a) in r.alternatives.iter().enumerate() {
             value["alternatives"][i]["nativeSessionBound"] = json!(self.snapshot(ctx, a).is_ok());
             value["alternatives"][i]["nativeTaskComplete"] =
@@ -380,6 +385,11 @@ impl Service {
         plan: Plan,
     ) -> Result<Record, DriverError> {
         validate_plan(&plan)?;
+        if plan.dispatch_mode == DispatchMode::Parallel && !self.parallel_allowed() {
+            return Err(DriverError::not_implemented(
+                "Parallel comparison requires a confirmed standalone desktop/remote host",
+            ));
+        }
         let mut record = if self.path(ctx, id)?.exists() {
             let r = self.load(ctx, id)?;
             if r.plan != plan {
@@ -593,6 +603,7 @@ async fn execute(s: Service, headers: HeaderMap, req: Request) -> Result<Value, 
     }
     let r = match req.operation {
         Operation::Prepare {
+            dispatch_mode,
             project,
             repository_id,
             base_sha,
@@ -603,6 +614,7 @@ async fn execute(s: Service, headers: HeaderMap, req: Request) -> Result<Value, 
                 &ctx,
                 &id,
                 Plan {
+                    dispatch_mode,
                     project,
                     repository_id,
                     base_sha,
@@ -664,104 +676,7 @@ async fn execute(s: Service, headers: HeaderMap, req: Request) -> Result<Value, 
                     }
                 }
                 Operation::Dispatch { slot } => {
-                    checked_slot(slot)?;
-                    if r.alternatives.iter().any(|a| a.key.is_none()) {
-                        return Err(DriverError::conflict("Bind both native sessions first"));
-                    }
-                    if r.selected.is_some() {
-                        return Err(DriverError::conflict(
-                            "Comparison has already been selected",
-                        ));
-                    }
-                    let _workspace = s.runtime.workspace_read_guard().await;
-                    if r.alternatives[slot].dispatch == Dispatch::Accepted {
-                        s.snapshot(&ctx, &r.alternatives[slot])?;
-                    } else {
-                        if r.alternatives[slot].dispatch == Dispatch::Unconfirmed
-                            || r.alternatives[slot].dispatch == Dispatch::Reserved
-                        {
-                            // Recovery is transparent rather than blindly replayed. Existing regular
-                            // session send receipt remains authoritative for explicit inspection.
-                            return Err(DriverError::conflict(
-                                "Previous comparison send is unconfirmed; inspect its native session",
-                            ));
-                        }
-                        let other = &r.alternatives[1 - slot];
-                        let other_snapshot = s.snapshot(&ctx, other)?;
-                        if !idle(&other_snapshot)
-                            || (other.dispatch != Dispatch::NotSent
-                                && !s.observed_task(&ctx, other, &r.plan.task))
-                        {
-                            return Err(DriverError::conflict(
-                                "Wait for the other native alternative to finish",
-                            ));
-                        }
-                        s.observe(&ctx, &r, slot, true).await?;
-                        let snap = s.snapshot(&ctx, &r.alternatives[slot])?;
-                        if !idle(&snap) || snap.messages.iter().any(|m| m.role == "user") {
-                            return Err(DriverError::conflict("Alternative is no longer fresh"));
-                        }
-                        let txn = result_digest(&r, slot);
-                        r.alternatives[slot].dispatch = Dispatch::Reserved;
-                        r.alternatives[slot].before_revision = Some(snap.revision);
-                        r.alternatives[slot].before_epoch = Some(snap.bridge_epoch);
-                        s.save(&ctx, &r)?;
-                        let response = dispatch_comparison_task(
-                            s.runtime.clone(),
-                            headers,
-                            ctx.profile.clone(),
-                            ctx.runtime_id.clone(),
-                            snap.key,
-                            r.plan.task.clone(),
-                            txn,
-                        )
-                        .await;
-                        let status = response.status();
-                        let body = axum::body::to_bytes(response.into_body(), 2 * 1024 * 1024)
-                            .await
-                            .ok()
-                            .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
-                        let accepted = status.is_success()
-                            && body.as_ref().is_some_and(|b| {
-                                b["success"] == true
-                                    && (b["receiptDurable"] == true
-                                        || b["deduplicated"] == true
-                                            && b["receiptRecovered"] == true)
-                            });
-                        // Only the underlying native dispatcher can classify a confirmed non-dispatch.
-                        // Rejection or transport failure is reported explicitly, not assumed success.
-                        let rejected = body.as_ref().is_some_and(|b| {
-                            matches!(
-                                b["outcome"].as_str(),
-                                Some("notDispatched" | "notSupported")
-                            )
-                        });
-                        if accepted {
-                            if let Some(b) = body.as_ref() {
-                                r.alternatives[slot].native_turn_id = b["result"]["turnId"]
-                                    .as_str()
-                                    .or_else(|| b["result"]["result"]["turn"]["id"].as_str())
-                                    .or_else(|| b["result"]["turn"]["id"].as_str())
-                                    .filter(|id| !id.is_empty())
-                                    .map(str::to_owned);
-                            }
-                        }
-                        r.alternatives[slot].dispatch = if accepted {
-                            Dispatch::Accepted
-                        } else if rejected {
-                            Dispatch::NotSent
-                        } else {
-                            Dispatch::Unconfirmed
-                        };
-                        s.save(&ctx, &r)?;
-                        if !accepted {
-                            return Err(DriverError::conflict(if rejected {
-                                "Native comparison send rejected; inspect session controls"
-                            } else {
-                                "Native comparison send unconfirmed; inspect its session"
-                            }));
-                        }
-                    }
+                    s.dispatch(&ctx, &mut r, slot, headers, gate).await?;
                 }
                 Operation::Verify {
                     slot,
@@ -980,6 +895,9 @@ impl Service {
     }
 }
 
+#[path = "comparison_dispatch.rs"]
+mod dispatch;
+use dispatch::DispatchMode;
 #[path = "comparison_exec.rs"]
 mod executor;
 #[cfg(test)]
