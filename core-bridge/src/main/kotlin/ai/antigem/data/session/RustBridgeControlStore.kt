@@ -137,6 +137,15 @@ object RustBridgeControlStore {
     private val _lastUpdatedAtMs = MutableStateFlow(0L)
     val lastUpdatedAtMs: StateFlow<Long> = _lastUpdatedAtMs.asStateFlow()
 
+    private val _lastControlError = MutableStateFlow<String?>(null)
+    val lastControlError: StateFlow<String?> = _lastControlError.asStateFlow()
+
+    private fun captureScope(): Pair<String, String> =
+        RustPublicServices.sharedBridgeScope() to currentScopeKey()
+
+    private fun isSameScope(captured: Pair<String, String>): Boolean =
+        captured.first == RustPublicServices.sharedBridgeScope() && captured.second == currentScopeKey()
+
     private fun canQueryBridgeNow(): Boolean {
         if (AuthPreferences.isRemoteEndpoint()) {
             return AuthPreferences.currentBridgeHttpUrl.isNotBlank()
@@ -175,6 +184,7 @@ object RustBridgeControlStore {
         )
         val scope = ModelCatalogBridgeClient.storageScope()
         if (!ModelCatalogBridgeClient.canAttempt(scope)) return
+        val captured = captureScope()
         withContext(Dispatchers.IO) {
             coroutineScope {
                 val jobs = targets.map { pid ->
@@ -196,10 +206,10 @@ object RustBridgeControlStore {
                         changed = true
                     }
                 }
-                if (changed) {
-                    _modelCatalogs.value = merged
+                if (isSameScope(captured)) {
+                    if (changed) _modelCatalogs.value = merged
+                    lastCatalogRefreshAtMs = System.currentTimeMillis()
                 }
-                lastCatalogRefreshAtMs = System.currentTimeMillis()
             }
         }
     }
@@ -327,6 +337,7 @@ object RustBridgeControlStore {
                 publishAuthCatalog(ScopedRustAuthCatalog())
                 _dshPricing.value = null
             }
+            val captured = captureScope()
             _refreshing.value = true
             try {
                 withContext(Dispatchers.IO) {
@@ -339,26 +350,40 @@ object RustBridgeControlStore {
                         val contextSyncDef = async { runCatching { ai.antigem.data.context.GlobalContext.syncFromRust(profile ?: "default") } }
 
                         var anySuccess = false
+                        var firstError: String? = null
                         preflightDef.await().onSuccess { resp ->
-                            if (_preflight.value != resp) _preflight.value = resp
-                            if (_lifecyclePolicy.value != resp.lifecycle) _lifecyclePolicy.value = resp.lifecycle
-                            anySuccess = true
-                        }
-                        authDef.await().onSuccess { anySuccess = true }
+                            if (isSameScope(captured)) {
+                                if (_preflight.value != resp) _preflight.value = resp
+                                if (_lifecyclePolicy.value != resp.lifecycle) _lifecyclePolicy.value = resp.lifecycle
+                                anySuccess = true
+                            }
+                        }.onFailure { err -> if (firstError == null) firstError = err.message }
+                        authDef.await()
+                            .onSuccess { if (isSameScope(captured)) anySuccess = true }
+                            .onFailure { err -> if (firstError == null) firstError = err.message }
                         lifecycleDef.await().onSuccess { resp ->
-                            if (_lifecyclePolicy.value != resp.lifecycle) _lifecyclePolicy.value = resp.lifecycle
-                            if (_runtimeSlots.value != resp.runtimes) _runtimeSlots.value = resp.runtimes
-                            anySuccess = true
-                        }
+                            if (isSameScope(captured)) {
+                                if (_lifecyclePolicy.value != resp.lifecycle) _lifecyclePolicy.value = resp.lifecycle
+                                if (_runtimeSlots.value != resp.runtimes) _runtimeSlots.value = resp.runtimes
+                                anySuccess = true
+                            }
+                        }.onFailure { err -> if (firstError == null) firstError = err.message }
                         dshPricingDef.await().onSuccess { resp ->
-                            if (_dshPricing.value != resp) _dshPricing.value = resp
-                            anySuccess = true
-                        }
+                            if (isSameScope(captured)) {
+                                if (_dshPricing.value != resp) _dshPricing.value = resp
+                                anySuccess = true
+                            }
+                        }.onFailure { err -> if (firstError == null) firstError = err.message }
                         slashSyncDef.await()
                         contextSyncDef.await()
-                        if (anySuccess) {
-                            lastRefreshScope = scopeKey
-                            _lastUpdatedAtMs.value = System.currentTimeMillis()
+                        if (isSameScope(captured)) {
+                            if (anySuccess) {
+                                lastRefreshScope = scopeKey
+                                _lastUpdatedAtMs.value = System.currentTimeMillis()
+                                _lastControlError.value = null
+                            } else if (firstError != null) {
+                                _lastControlError.value = firstError
+                            }
                         }
                     }
                 }
@@ -410,18 +435,24 @@ object RustBridgeControlStore {
 
     suspend fun refreshDshPricing(currency: String = "CNY"): Result<DshPricingV2Response> {
         if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        val captured = captureScope()
         return client.dshPricing(currency = currency).onSuccess { resp ->
-            _dshPricing.value = resp
-            _lastUpdatedAtMs.value = System.currentTimeMillis()
+            if (isSameScope(captured)) {
+                _dshPricing.value = resp
+                _lastUpdatedAtMs.value = System.currentTimeMillis()
+            }
         }
     }
 
     suspend fun refreshLifecycle(): Result<RuntimeLifecycleResponse> {
         if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        val captured = captureScope()
         return client.getRuntimeLifecycleWithStatus().onSuccess { resp ->
-            _lifecyclePolicy.value = resp.lifecycle
-            _runtimeSlots.value = resp.runtimes
-            _lastUpdatedAtMs.value = System.currentTimeMillis()
+            if (isSameScope(captured)) {
+                _lifecyclePolicy.value = resp.lifecycle
+                _runtimeSlots.value = resp.runtimes
+                _lastUpdatedAtMs.value = System.currentTimeMillis()
+            }
         }
     }
 
@@ -431,14 +462,19 @@ object RustBridgeControlStore {
         strategy:String?=null,
     ): Result<RuntimeLifecyclePolicy> {
         if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        val captured = captureScope()
         val result = client.setRuntimeLifecycle(RuntimeLifecycleUpdateRequest(mode = mode, idleReapSecs = idleReapSecs,strategy=strategy))
         result.onSuccess { updated ->
-            _lifecyclePolicy.value = updated
-            client.getRuntimeLifecycleWithStatus().onSuccess { resp ->
-                _lifecyclePolicy.value = resp.lifecycle
-                _runtimeSlots.value = resp.runtimes
+            if (isSameScope(captured)) {
+                _lifecyclePolicy.value = updated
+                client.getRuntimeLifecycleWithStatus().onSuccess { resp ->
+                    if (isSameScope(captured)) {
+                        _lifecyclePolicy.value = resp.lifecycle
+                        _runtimeSlots.value = resp.runtimes
+                    }
+                }
+                _lastUpdatedAtMs.value = System.currentTimeMillis()
             }
-            _lastUpdatedAtMs.value = System.currentTimeMillis()
         }
         return result
     }
@@ -453,17 +489,23 @@ object RustBridgeControlStore {
         generation: Long? = null,
     ): Result<AgyConfigV2Response> {
         if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        val captured = captureScope()
         return client.agyConfig(runtimeId = runtimeId, generation = generation).onSuccess { resp ->
-            _agyConfig.value = resp.config
-            _lastUpdatedAtMs.value = System.currentTimeMillis()
+            if (isSameScope(captured)) {
+                _agyConfig.value = resp.config
+                _lastUpdatedAtMs.value = System.currentTimeMillis()
+            }
         }
     }
 
     suspend fun updateAgyConfig(request: AgyConfigUpdateV2Request): Result<AgyConfigV2Response> {
         if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        val captured = captureScope()
         return client.updateAgyConfig(request).onSuccess { resp ->
-            _agyConfig.value = resp.config
-            _lastUpdatedAtMs.value = System.currentTimeMillis()
+            if (isSameScope(captured)) {
+                _agyConfig.value = resp.config
+                _lastUpdatedAtMs.value = System.currentTimeMillis()
+            }
         }
     }
 
@@ -495,20 +537,23 @@ object RustBridgeControlStore {
             _agyCloudError.value = err.message
             return Result.failure(err)
         }
+        val captured = captureScope()
         _agyCloudLoading.value = true
         return try {
             client.agyCloudProjects(runtimeId = runtimeId, generation = generation)
                 .onSuccess { list ->
-                    _agyCloudProjects.value = list
-                    _agyCloudError.value = null
-                    val selected = _selectedAgyCloudProjectId.value
-                    if (selected != null && list.none { it.id == selected }) {
-                        _selectedAgyCloudProjectId.value = null
+                    if (isSameScope(captured)) {
+                        _agyCloudProjects.value = list
+                        _agyCloudError.value = null
+                        val selected = _selectedAgyCloudProjectId.value
+                        if (selected != null && list.none { it.id == selected }) {
+                            _selectedAgyCloudProjectId.value = null
+                        }
+                        _lastUpdatedAtMs.value = System.currentTimeMillis()
                     }
-                    _lastUpdatedAtMs.value = System.currentTimeMillis()
                 }
                 .onFailure { err ->
-                    _agyCloudError.value = err.message
+                    if (isSameScope(captured)) _agyCloudError.value = err.message
                 }
         } finally {
             _agyCloudLoading.value = false
@@ -534,14 +579,17 @@ object RustBridgeControlStore {
         cacheOnly: Boolean = false,
     ): Result<MarketplaceV2Response> {
         if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        val captured = captureScope()
         return client.extensionsMarketplace(
             source = source,
             query = query,
             refresh = refresh,
             cacheOnly = cacheOnly,
         ).onSuccess { resp ->
-            _marketplace.value = resp
-            _lastUpdatedAtMs.value = System.currentTimeMillis()
+            if (isSameScope(captured)) {
+                _marketplace.value = resp
+                _lastUpdatedAtMs.value = System.currentTimeMillis()
+            }
         }
     }
 
@@ -549,9 +597,12 @@ object RustBridgeControlStore {
         request: MarketplaceMutationV2Request,
     ): Result<MarketplaceV2Response> {
         if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        val captured = captureScope()
         return client.mutateExtensionsMarketplace(request).onSuccess { resp ->
-            _marketplace.value = resp
-            _lastUpdatedAtMs.value = System.currentTimeMillis()
+            if (isSameScope(captured)) {
+                _marketplace.value = resp
+                _lastUpdatedAtMs.value = System.currentTimeMillis()
+            }
         }
     }
 

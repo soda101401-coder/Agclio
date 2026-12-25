@@ -788,7 +788,15 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
         override fun onMessage(webSocket: WebSocket, text: String) {
             val frame = runCatching {
                 SessionRuntimeJson.decodeFromString(WsServerFrame.serializer(), text)
-            }.getOrNull() ?: return
+            }.getOrElse { err ->
+                synchronized(lock) {
+                    if (!isCurrentSocketLocked(webSocket)) return
+                    android.util.Log.w("AgclioSessionClient", "Malformed WS frame (${err.javaClass.simpleName}): ${err.message}")
+                    _lastError.value = "Session stream decode error"
+                    _resyncRequests.tryEmit(selectedKey)
+                }
+                return
+            }
             synchronized(lock) {
                 if (!isCurrentSocketLocked(webSocket)) return
                 val expectedKey = selectedKey
@@ -806,8 +814,15 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
                     }
                     is WsServerFrame.Resync -> {
                         if (frame.key != expectedKey || frame.snapshot.key != expectedKey) return
+                        frame.reason.takeIf { it.isNotBlank() }?.let { reason ->
+                            android.util.Log.i("AgclioSessionClient", "Session resync (${frame.key.conversationId}): $reason")
+                        }
                         val cur = _snapshot.value
-                        if (cur != null && cur.bridgeEpoch == frame.snapshot.bridgeEpoch && frame.snapshot.revision < cur.revision) return
+                        val epochChanged = cur != null &&
+                            frame.snapshot.bridgeEpoch != 0L &&
+                            cur.bridgeEpoch != 0L &&
+                            frame.snapshot.bridgeEpoch != cur.bridgeEpoch
+                        if (cur != null && cur.key == expectedKey && !epochChanged && frame.snapshot.revision < cur.revision) return
                         _snapshot.value = frame.snapshot
                         _healthyFrames.value = _healthyFrames.value + 1L
                     }

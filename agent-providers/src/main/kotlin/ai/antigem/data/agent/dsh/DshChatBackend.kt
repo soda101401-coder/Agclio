@@ -209,9 +209,9 @@ class DshChatBackend(
     override val isStreaming: StateFlow<Boolean> = chatState(service.isStreaming, nativeChat?.backend?.isStreaming)
 
     private val _isLoadingConversation = MutableStateFlow(false)
-    override val isLoadingConversation: StateFlow<Boolean> = _isLoadingConversation.asStateFlow()
+    override val isLoadingConversation: StateFlow<Boolean> = chatState(_isLoadingConversation.asStateFlow(), nativeChat?.backend?.isLoadingConversation)
 
-    override val conversationError: StateFlow<String?> get() = service.error
+    override val conversationError: StateFlow<String?> = chatState(service.error, nativeChat?.backend?.conversationError)
     override val availableModels: StateFlow<List<AiModel>> = chatState(service.availableModels, nativeChat?.models)
     override val selectedModelId: StateFlow<String> = chatState(service.selectedModelId, nativeChat?.backend?.selectedModelId)
 

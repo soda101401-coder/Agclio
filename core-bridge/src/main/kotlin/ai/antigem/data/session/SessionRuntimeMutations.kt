@@ -190,15 +190,22 @@ internal fun RustAgentChatBackend.dispatchNativeConversationAction(id: String, a
         return
     }
     val route = currentRoute()
+    val focusedOwner = focus?.takeIf { it.key.conversationId == id && isCurrentFocus(it) }
     val owner = focus
-    val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
+    val key = focusedOwner?.key ?: SessionKey(profile = route.profile, provider = provider, conversationId = id)
+    fun stillValid(): Boolean = if (focusedOwner != null) isCurrentFocus(focusedOwner) else isCurrentRoute(route)
     scope.launch {
-        if (!isCurrentRoute(route)) return@launch
-        client.nativeAction(key, action = action, params = params, extraHeaders = headersForSession(key))
-            .onFailure { err ->
-                if (err is CancellationException) throw err
-                if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
-            }
+        if (!stillValid()) return@launch
+        client.nativeAction(
+            key = key,
+            action = action,
+            params = params,
+            extraHeaders = headersForSession(key),
+            mayDispatch = ::stillValid,
+        ).onFailure { err ->
+            if (err is CancellationException) throw err
+            if (stillValid() && focus === owner) store.conversationError.value = err.message
+        }
     }
 }
 

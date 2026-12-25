@@ -438,14 +438,28 @@ class RustAgentChatBackend(
             activeKey?.let { selectModel(it.conversationId, modelId) }
             return
         }
-        if (provider != ProviderId.DSH || draftId != null) _selectedModelId.value = modelId
-        val key = activeKey ?: return
+        val owner = focus?.takeIf { isCurrentFocus(it) }
+        if (owner == null) {
+            if (draftId != null) _selectedModelId.value = modelId
+            return
+        }
+        val key = owner.key
         scope.launch {
             client.setConfig(
                 key = key,
                 patch = buildJsonObject { put("model", modelId) },
                 extraHeaders = headersForSession(key),
-            )
+                mayDispatch = { isCurrentFocus(owner) },
+            ).onSuccess {
+                if (isCurrentFocus(owner) && provider != ProviderId.DSH) {
+                    _selectedModelId.value = modelId
+                }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                if (isCurrentFocus(owner)) {
+                    store.conversationError.value = err.message ?: "Failed to update model"
+                }
+            }
         }
     }
 
@@ -471,15 +485,28 @@ class RustAgentChatBackend(
                 ?.let { selectOption(conversationId, it.control.id, modelId) }
             return
         }
-        if (provider == ProviderId.DSH && draftId == conversationId) return selectModel(modelId)
-        if (provider != ProviderId.DSH) _selectedModelId.value = modelId
-        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = conversationId)
+        if (isDraft(conversationId)) {
+            _selectedModelId.value = modelId
+            return
+        }
+        val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) } ?: return
+        val key = owner.key
         scope.launch {
             client.setConfig(
                 key = key,
                 patch = buildJsonObject { put("model", modelId) },
                 extraHeaders = headersForSession(key),
-            )
+                mayDispatch = { isCurrentFocus(owner) },
+            ).onSuccess {
+                if (isCurrentFocus(owner) && provider != ProviderId.DSH) {
+                    _selectedModelId.value = modelId
+                }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                if (isCurrentFocus(owner)) {
+                    store.conversationError.value = err.message ?: "Failed to update model"
+                }
+            }
         }
     }
 
@@ -1238,13 +1265,20 @@ class RustAgentChatBackend(
             return
         }
         if (provider == ProviderId.ACP || provider == ProviderId.PASEO || option != null) return
-        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = conversationId)
+        val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) } ?: return
+        val key = owner.key
         scope.launch {
             client.setConfig(
                 key = key,
                 patch = buildJsonObject { put(optionId, choiceId) },
                 extraHeaders = headersForSession(key),
-            )
+                mayDispatch = { isCurrentFocus(owner) },
+            ).onFailure { err ->
+                if (err is CancellationException) throw err
+                if (isCurrentFocus(owner)) {
+                    store.conversationError.value = err.message ?: "Failed to update option"
+                }
+            }
         }
     }
 
@@ -1281,7 +1315,9 @@ class RustAgentChatBackend(
             )
             return
         }
-        val key = SessionKey(profile = profileProvider(), provider = provider, conversationId = conversationId)
+        val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) } ?: return
+        val snapEpoch = lastSnapshot.value?.takeIf { it.key == owner.key }?.bridgeEpoch ?: return
+        val key = owner.key
         scope.launch {
             client.respondApproval(
                 key = key,
@@ -1289,9 +1325,10 @@ class RustAgentChatBackend(
                 result = result,
                 error = error,
                 extraHeaders = headersForSession(key),
+                mayDispatch = { isCurrentFocus(owner) && lastSnapshot.value?.bridgeEpoch == snapEpoch },
             ).onFailure { err ->
                 if (err is CancellationException) throw err
-                if (activeKey?.conversationId == conversationId) {
+                if (isCurrentFocus(owner)) {
                     store.conversationError.value = err.message ?: "Failed to respond to approval"
                 }
             }
@@ -1482,7 +1519,7 @@ class RustAgentChatBackend(
             _isStreaming.value = run.phase.isActive
             if (snap.runState.error != null) {
                 store.conversationError.value = snap.runState.error
-            } else if (previous?.runState?.error != null) {
+            } else if (previous?.runState?.error != null && store.conversationError.value == previous.runState.error) {
                 store.conversationError.value = null
             }
         }

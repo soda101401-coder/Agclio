@@ -108,13 +108,26 @@ private fun ChatViewModel.submitControlRequest(key: ComposerControlKey, option: 
             val current = _composerControlMutations.value[key] ?: return@launch
             if (current.inFlight?.operationId != request.operationId) return@launch
             val next = current.complete(request, state)
+            val rejectedReason = (state as? AgentControlWriteState.Rejected)?.reason?.takeIf { it.isNotBlank() }
             if (captureControlBinding(key.surface, option) != request.binding) {
                 _composerControlMutations.update { it - key }
+                if (rejectedReason != null) {
+                    ai.antigem.ui.components.AppToastHelper.showToast(
+                        rejectedReason,
+                        ai.antigem.ui.components.ChatToastType.ERROR,
+                    )
+                }
                 return@launch
             }
+            val detached = next.inFlight == null && key.surface !in visibleControlSurfaces
             _composerControlMutations.update {
-                if (next.inFlight == null && key.surface !in visibleControlSurfaces) it - key
-                else it + (key to next)
+                if (detached) it - key else it + (key to next)
+            }
+            if (detached && rejectedReason != null) {
+                ai.antigem.ui.components.AppToastHelper.showToast(
+                    rejectedReason,
+                    ai.antigem.ui.components.ChatToastType.ERROR,
+                )
             }
             next.inFlight?.let { submitControlRequest(key, option, it) }
         }
