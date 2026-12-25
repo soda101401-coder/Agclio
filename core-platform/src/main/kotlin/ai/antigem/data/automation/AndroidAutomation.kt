@@ -116,6 +116,7 @@ object AndroidAutomation {
                             failure,
                         )
                     }
+                Unit
             }
         }
         return if (result.isSuccess) awaitAccessibilityEnabled(context) else result
