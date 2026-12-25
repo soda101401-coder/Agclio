@@ -43,6 +43,11 @@ class DesignSystemTest {
             assertEquals(1f, disabledFill.alpha, 0.001f)
             val resolved = dsReadableForeground(disabledFill, surface.copy(alpha = 0.38f), 3f)
             assertTrue(ThemeTokens.contrast(disabledFill, resolved.compositeOver(disabledFill)) >= 3f)
+            val mutedDisabled = dsDisabledActionForeground(disabledFill, Color.White, 3f)
+            val fullContrast = ThemeTokens.contrast(disabledFill, dsReadableForeground(disabledFill, Color.White))
+            val mutedContrast = ThemeTokens.contrast(disabledFill, mutedDisabled)
+            assertTrue(mutedContrast >= 3f)
+            assertTrue(mutedContrast < fullContrast)
         }
     }
 

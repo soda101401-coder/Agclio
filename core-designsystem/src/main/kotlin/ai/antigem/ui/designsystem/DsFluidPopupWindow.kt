@@ -3,7 +3,9 @@ package ai.antigem.ui.designsystem
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import ai.antigem.theme.DsSurfaceLevel
 import ai.antigem.theme.LocalDarkWorkspaceUi
+import ai.antigem.theme.LocalSurfaceLevel
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -508,6 +510,7 @@ internal fun DsFluidPopupWindowBody(
             Box(Modifier.padding(top = top, bottom = bottom).then(bodyHit)) {
                 CompositionLocalProvider(
                     LocalFluidPopupBody provides true,
+                    LocalSurfaceLevel provides DsSurfaceLevel.Card,
                     content = content,
                 )
             }

@@ -194,7 +194,7 @@ fun DsNotificationCard(
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.surface,
+                                    tint = dsReadableForeground(dsStatusContentColor(tone), Color.White),
                                     modifier = Modifier.size(9.dp)
                                 )
                             }

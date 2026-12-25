@@ -2,6 +2,9 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.Ios27Motion
+import ai.antigem.theme.DsElevatedSurfaceTheme
+import ai.antigem.theme.DsSurfaceLevel
+import ai.antigem.theme.LocalSurfaceLevel
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
@@ -35,6 +38,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -244,7 +248,17 @@ internal fun DsConfirmDialogImpl(
                                         color = colors.onSurfaceVariant,
                                     )
                                 }
-                                content?.invoke(this)
+                                if (content != null) {
+                                    DsElevatedSurfaceTheme {
+                                        CompositionLocalProvider(LocalSurfaceLevel provides DsSurfaceLevel.Card) {
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                                                content = content,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                         Spacer(Modifier.height(AgclioDesign.spacing.lg))
@@ -398,7 +412,7 @@ private fun DsAlertCapsuleButton(
     val foreground = if (enabled) {
         dsReadableForeground(animatedFill, preferredFg)
     } else {
-        dsReadableForeground(animatedFill, scheme.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled), minimum = 3f)
+        dsDisabledActionForeground(animatedFill, preferredFg, minimum = 3f)
     }
 
     Box(

@@ -810,7 +810,7 @@ internal fun MinimizedVoiceBar(
                 size = 34.dp,
                 iconSize = 16.dp,
                 containerColor = AppColors.danger,
-                contentColor = Color.White,
+                contentColor = MaterialTheme.colorScheme.onError,
                 border = null
             )
         }

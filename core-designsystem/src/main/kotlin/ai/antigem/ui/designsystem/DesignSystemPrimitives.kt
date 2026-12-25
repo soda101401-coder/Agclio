@@ -67,7 +67,9 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.theme.DsSurfaceLevel
 import ai.antigem.theme.LocalDarkWorkspaceUi
+import ai.antigem.theme.LocalSurfaceLevel
 
 /**
  * 公共设计系统纯视觉基础原语（0 业务依赖）。
@@ -84,9 +86,24 @@ fun dsElevatedFloatingSurfaceColor(): Color =
     if (isAppInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
     else MaterialTheme.colorScheme.surfaceContainerLowest
 
-/** 分组卡片使用当前主题的前景表面色。 */
+/** Current host surface color at [LocalSurfaceLevel] for tonal controls and disabled fills. */
 @Composable
-fun dsGroupedCardColor(): Color = if (LocalDarkWorkspaceUi.current) MaterialTheme.colorScheme.surfaceContainer else AppColors.current.card
+fun dsCurrentSurfaceColor(): Color {
+    val level = LocalSurfaceLevel.current
+    val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
+    return level.colorOf(MaterialTheme.colorScheme, isDark)
+}
+
+/** 分组卡片使用当前层级的下一级表面色，保证嵌套卡片/弹窗在深浅模式下自动分层。 */
+@Composable
+fun dsGroupedCardColor(): Color {
+    val level = LocalSurfaceLevel.current
+    val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
+    return when (level) {
+        DsSurfaceLevel.Page -> if (LocalDarkWorkspaceUi.current) MaterialTheme.colorScheme.surfaceContainer else AppColors.current.card
+        else -> level.next().colorOf(MaterialTheme.colorScheme, isDark)
+    }
+}
 
 /** 主操作使用当前主题的配对语义色；内置主题保持黑白高对比度。 */
 @Composable
@@ -154,11 +171,13 @@ fun DsCard(
         tonalElevation = AgclioDesign.elevation.flat,
         shadowElevation = dsStaticCardShadow(isDark, containerColor, flat)
     ) {
-        DsSpacedColumn(
-            modifier = Modifier.padding(contentPadding),
-            verticalSpacing = AgclioDesign.spacing.sm,
-            content = content
-        )
+        CompositionLocalProvider(LocalSurfaceLevel provides LocalSurfaceLevel.current.next()) {
+            DsSpacedColumn(
+                modifier = Modifier.padding(contentPadding),
+                verticalSpacing = AgclioDesign.spacing.sm,
+                content = content
+            )
+        }
     }
 }
 
@@ -196,11 +215,13 @@ fun DsGroupedCard(
             tonalElevation = AgclioDesign.elevation.flat,
             shadowElevation = dsStaticCardShadow(isDark, containerColor)
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(contentPadding),
-                verticalArrangement = verticalArrangement,
-                content = content
-            )
+            CompositionLocalProvider(LocalSurfaceLevel provides LocalSurfaceLevel.current.next()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(contentPadding),
+                    verticalArrangement = verticalArrangement,
+                    content = content
+                )
+            }
         }
         return
     }
@@ -228,7 +249,10 @@ fun DsGroupedCard(
             shadowElevation = dsStaticCardShadow(isDark, containerColor),
             content = {}
         )
-        CompositionLocalProvider(LocalContentColor provides contentColor) {
+        CompositionLocalProvider(
+            LocalContentColor provides contentColor,
+            LocalSurfaceLevel provides LocalSurfaceLevel.current.next()
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -271,11 +295,13 @@ fun DsSettingsGroup(
         tonalElevation = AgclioDesign.elevation.flat,
         shadowElevation = shadow
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            repeat(count) { index ->
-                Box(Modifier.fillMaxWidth()) { item(index) }
-                if (index < count - 1) {
-                    DsInsetDivider(startIndent = dividerStartIndent)
+        CompositionLocalProvider(LocalSurfaceLevel provides LocalSurfaceLevel.current.next()) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                repeat(count) { index ->
+                    Box(Modifier.fillMaxWidth()) { item(index) }
+                    if (index < count - 1) {
+                        DsInsetDivider(startIndent = dividerStartIndent)
+                    }
                 }
             }
         }

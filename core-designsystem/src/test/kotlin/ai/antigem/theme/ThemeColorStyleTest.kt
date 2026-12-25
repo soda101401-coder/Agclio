@@ -173,6 +173,35 @@ class ThemeColorStyleTest {
         }
     }
 
+    @Test
+    fun deepSaturatedAccents_lockPureWhiteForegroundAcrossLightAndDark() {
+        val whiteTextSeeds = listOf(0xFFF44847L, META_BLUE_ACCENT_SEED, 0xFFCB30E0L, 0xFFFF2D55L)
+        for (isDark in listOf(false, true)) {
+            val base = if (isDark) darkColorScheme() else lightColorScheme()
+            for (style in listOf(ThemeColorStyle.VIVID, ThemeColorStyle.TINTED, ThemeColorStyle.SOFT)) {
+                for (seed in whiteTextSeeds) {
+                    val scheme = derivePrismColorScheme(base, seed, isDark, style, pureBlack = false)
+                    assertEquals(
+                        "Expected PureWhite onPrimary for seed=0x${seed.toString(16)} dark=$isDark style=$style",
+                        Color.White,
+                        scheme.onPrimary
+                    )
+                    assertTrue(ThemeTokens.contrast(scheme.primary, scheme.onPrimary) >= 4.5f)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun surfaceLevels_remainDistinctAcrossAllFourTiers() {
+        for (isDark in listOf(false, true)) {
+            val base = if (isDark) darkColorScheme() else lightColorScheme()
+            val scheme = derivePrismColorScheme(base, META_BLUE_ACCENT_SEED, isDark, ThemeColorStyle.VIVID, pureBlack = false)
+            val colors = DsSurfaceLevel.entries.map { it.colorOf(scheme, isDark) }
+            assertEquals("Expected 4 distinct surface tiers for isDark=$isDark", 4, colors.distinct().size)
+        }
+    }
+
     private fun chroma(c: Color): Float = max(c.red, max(c.green, c.blue)) - min(c.red, min(c.green, c.blue))
 
     private fun isAchromatic(c: Color): Boolean =

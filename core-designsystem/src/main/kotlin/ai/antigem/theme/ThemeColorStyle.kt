@@ -2,6 +2,7 @@ package ai.antigem.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -94,6 +95,12 @@ enum class DsSurfaceLevel {
         Inset -> scheme.surfaceContainerHighest
     }
 }
+
+/**
+ * Current surface nesting tier provided by page/modal/card containers so nested cards,
+ * inputs, and tonal controls step cleanly across Page -> Card -> Block -> Inset in both modes.
+ */
+val LocalSurfaceLevel = compositionLocalOf { DsSurfaceLevel.Page }
 
 /**
  * Lifts every dark surface slot up one tier,
@@ -248,15 +255,20 @@ fun derivePrismColorScheme(
         4.5f
     )
 
-    // Derive primary / secondary / tertiary accents tuned to style & contrast.
+    // Derive primary accent + restrained neutral-aligned secondary/tertiary (single-accent 2-tone discipline).
     val isCalibratedMetaBlue = seedArgb == META_BLUE_ACCENT_SEED && style == ThemeColorStyle.VIVID
+    val whitePreferred = !isAchromaticSeed && prefersWhiteOnAccent(seedHsl)
     val primary = when {
         isCalibratedMetaBlue -> if (isDark) Color(0xFF0070EC) else Color(0xFF0064D4)
         !hasCustomSeed && isAchromaticSeed -> if (isDark) Color(0xFFE8E8EE) else Color(0xFF1C1C21)
-        else -> tuneAccent(seedHsl, isDark, style, hueShift = 0f, satScale = 1f)
+        else -> tuneAccent(seedHsl, isDark, style, hueShift = 0f, satScale = 1f, preferWhite = whitePreferred)
     }
-    val adjustedPrimary = if (isCalibratedMetaBlue) primary else ensureReadablePrimary(primary, isDark)
-    val onPrimary = if (isCalibratedMetaBlue) PureWhite else pickOnColor(adjustedPrimary)
+    val adjustedPrimary = if (isCalibratedMetaBlue) {
+        primary
+    } else {
+        ensureReadablePrimary(primary, isDark, preferWhite = whitePreferred)
+    }
+    val onPrimary = if (isCalibratedMetaBlue) PureWhite else pickOnColor(adjustedPrimary, preferWhite = whitePreferred)
 
     val primaryContainerMix = when (style) {
         ThemeColorStyle.SOFT -> if (isDark) 0.22f else 0.14f
@@ -270,28 +282,26 @@ fun derivePrismColorScheme(
         4.5f
     )
 
-    val secondary = if (!hasCustomSeed && isAchromaticSeed) {
-        if (isDark) Color(0xFFC2C2CC) else Color(0xFF474750)
-    } else {
-        tuneAccent(seedHsl, isDark, style, hueShift = 16f, satScale = 0.72f)
-    }
-    val adjustedSecondary = ensureReadablePrimary(secondary, isDark)
-    val onSecondary = pickOnColor(adjustedSecondary)
-    val secondaryContainer = lerp(container, adjustedSecondary, if (isDark) 0.24f else 0.15f)
-    val onSecondaryContainer = ensureContrast(
-        lerp(adjustedSecondary, if (isDark) PureWhite else PureInk, if (isDark) 0.58f else 0.52f),
-        secondaryContainer,
-        4.5f
+    // Keep secondary neutral so secondary actions never compete with the single primary accent.
+    val secondaryBase = if (isDark) Color(0xFFB8B9C2) else Color(0xFF4A4B54)
+    val adjustedSecondary = ensureReadablePrimary(
+        lerp(secondaryBase, tintColor, surfaceTintAmount * 1.2f),
+        isDark,
+        preferWhite = !isDark
     )
+    val onSecondary = pickOnColor(adjustedSecondary, preferWhite = !isDark)
+    val secondaryContainer = containerHigh
+    val onSecondaryContainer = ensureContrast(onSurface, secondaryContainer, 4.5f)
 
+    // Keep tertiary aligned with the primary hue at softer saturation instead of introducing an unrelated hue.
     val tertiary = if (!hasCustomSeed && isAchromaticSeed) {
         if (isDark) Color(0xFF9E9EAA) else Color(0xFF63636E)
     } else {
-        tuneAccent(seedHsl, isDark, style, hueShift = -28f, satScale = 0.78f)
+        tuneAccent(seedHsl, isDark, style, hueShift = 0f, satScale = 0.62f, preferWhite = whitePreferred)
     }
-    val adjustedTertiary = ensureReadablePrimary(tertiary, isDark)
-    val onTertiary = pickOnColor(adjustedTertiary)
-    val tertiaryContainer = lerp(container, adjustedTertiary, if (isDark) 0.24f else 0.15f)
+    val adjustedTertiary = ensureReadablePrimary(tertiary, isDark, preferWhite = whitePreferred)
+    val onTertiary = pickOnColor(adjustedTertiary, preferWhite = whitePreferred)
+    val tertiaryContainer = lerp(container, adjustedTertiary, if (isDark) 0.20f else 0.13f)
     val onTertiaryContainer = ensureContrast(
         lerp(adjustedTertiary, if (isDark) PureWhite else PureInk, if (isDark) 0.58f else 0.52f),
         tertiaryContainer,
@@ -301,7 +311,7 @@ fun derivePrismColorScheme(
     val inverseSurface = onSurface
     val inverseOnSurface = ensureContrast(surface, inverseSurface, 7.0f)
     val inversePrimary = ensureContrast(
-        tuneAccent(seedHsl, !isDark, style, hueShift = 0f, satScale = 0.9f),
+        tuneAccent(seedHsl, !isDark, style, hueShift = 0f, satScale = 0.9f, preferWhite = whitePreferred),
         inverseSurface,
         4.5f
     )
@@ -543,12 +553,23 @@ private fun fromHsl(h: Float, s: Float, l: Float): Color {
     )
 }
 
+/**
+ * Cool/deep saturated hue families (red, pink, purple, indigo, blue) are optically expected to carry
+ * crisp white labels in both light and dark modes; naturally luminous hues (orange, yellow, green, gray)
+ * carry near-black ink so they remain vibrant without turning muddy.
+ */
+private fun prefersWhiteOnAccent(seed: Hsl): Boolean {
+    if (seed.s < 0.08f) return false
+    return (seed.h >= 325f || seed.h <= 14f) || (seed.h in 195f..325f)
+}
+
 private fun tuneAccent(
     seed: Hsl,
     isDark: Boolean,
     style: ThemeColorStyle,
     hueShift: Float,
-    satScale: Float
+    satScale: Float,
+    preferWhite: Boolean = false
 ): Color {
     val hue = seed.h + hueShift
     val isNeutral = seed.s < 0.08f
@@ -556,23 +577,35 @@ private fun tuneAccent(
         seed.s
     } else {
         val baseSat = when (style) {
-            ThemeColorStyle.VIVID -> seed.s.coerceIn(0.45f, 0.92f)
-            ThemeColorStyle.TINTED -> (seed.s * 0.86f).coerceIn(0.36f, 0.80f)
-            ThemeColorStyle.SOFT -> (seed.s * 0.52f).coerceIn(0.20f, 0.48f)
+            ThemeColorStyle.VIVID -> seed.s.coerceIn(0.45f, 0.95f)
+            ThemeColorStyle.TINTED -> (seed.s * 0.86f).coerceIn(0.36f, 0.82f)
+            ThemeColorStyle.SOFT -> (seed.s * 0.54f).coerceIn(0.20f, 0.50f)
             ThemeColorStyle.MONOCHROME -> 0f
         }
         (baseSat * satScale).coerceIn(0f, 0.95f)
     }
-    val targetLightness = when (style) {
-        ThemeColorStyle.VIVID -> if (isDark) seed.l.coerceIn(0.58f, 0.72f) else seed.l.coerceIn(0.36f, 0.52f)
-        ThemeColorStyle.TINTED -> if (isDark) seed.l.coerceIn(0.60f, 0.73f) else seed.l.coerceIn(0.36f, 0.50f)
-        ThemeColorStyle.SOFT -> if (isDark) seed.l.coerceIn(0.62f, 0.75f) else seed.l.coerceIn(0.40f, 0.52f)
-        ThemeColorStyle.MONOCHROME -> if (isDark) 0.92f else 0.10f
+    val targetLightness = if (preferWhite && style != ThemeColorStyle.MONOCHROME) {
+        when (style) {
+            ThemeColorStyle.VIVID -> if (isDark) (seed.l + 0.04f).coerceIn(0.42f, 0.49f) else seed.l.coerceIn(0.36f, 0.46f)
+            ThemeColorStyle.TINTED -> if (isDark) (seed.l + 0.03f).coerceIn(0.42f, 0.48f) else seed.l.coerceIn(0.36f, 0.45f)
+            ThemeColorStyle.SOFT -> if (isDark) (seed.l + 0.02f).coerceIn(0.40f, 0.46f) else seed.l.coerceIn(0.38f, 0.46f)
+            ThemeColorStyle.MONOCHROME -> if (isDark) 0.92f else 0.10f
+        }
+    } else {
+        when (style) {
+            ThemeColorStyle.VIVID -> if (isDark) seed.l.coerceIn(0.58f, 0.72f) else seed.l.coerceIn(0.48f, 0.58f)
+            ThemeColorStyle.TINTED -> if (isDark) seed.l.coerceIn(0.60f, 0.73f) else seed.l.coerceIn(0.48f, 0.58f)
+            ThemeColorStyle.SOFT -> if (isDark) seed.l.coerceIn(0.62f, 0.75f) else seed.l.coerceIn(0.50f, 0.60f)
+            ThemeColorStyle.MONOCHROME -> if (isDark) 0.92f else 0.10f
+        }
     }
     return fromHsl(hue, targetSat, targetLightness)
 }
 
-private fun pickOnColor(background: Color): Color {
+private fun pickOnColor(background: Color, preferWhite: Boolean = false): Color {
+    if (preferWhite && ThemeTokens.contrast(background, PureWhite) >= 4.5f) {
+        return PureWhite
+    }
     return if (ThemeTokens.contrast(background, PureInk) >= ThemeTokens.contrast(background, PureWhite)) {
         PureInk
     } else {
@@ -582,18 +615,20 @@ private fun pickOnColor(background: Color): Color {
 
 /**
  * Ensures [color] has at least 4.5:1 contrast against its optimal on-color (white or near-black),
- * nudging lightness slightly if it lands in the awkward mid-luminance dead zone.
+ * nudging lightness along the intended contrast polarity so white-text accents never bleach into
+ * pastel-with-black-text.
  */
-private fun ensureReadablePrimary(color: Color, isDark: Boolean): Color {
-    val bestOn = pickOnColor(color)
-    if (ThemeTokens.contrast(color, bestOn) >= 4.5f) return color
+private fun ensureReadablePrimary(color: Color, isDark: Boolean, preferWhite: Boolean = false): Color {
+    val targetOn = if (preferWhite) PureWhite else pickOnColor(color)
+    if (ThemeTokens.contrast(color, targetOn) >= 4.5f) return color
     val hsl = toHsl(color)
-    val direction = if (isDark) 1f else -1f
+    val direction = if (preferWhite) -1f else if (isDark) 1f else -1f
     var l = hsl.l
-    repeat(14) {
-        l = (l + direction * 0.03f).coerceIn(0.14f, 0.88f)
+    repeat(20) {
+        l = (l + direction * 0.02f).coerceIn(0.14f, 0.88f)
         val candidate = fromHsl(hsl.h, hsl.s, l)
-        if (ThemeTokens.contrast(candidate, pickOnColor(candidate)) >= 4.5f) {
+        val checkOn = if (preferWhite) PureWhite else pickOnColor(candidate)
+        if (ThemeTokens.contrast(candidate, checkOn) >= 4.5f) {
             return candidate
         }
     }

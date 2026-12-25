@@ -3,6 +3,7 @@ package ai.antigem.ui.designsystem
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.ThemeTokens
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import ai.antigem.theme.LocalReducedMotion
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.zIndex
@@ -51,6 +52,20 @@ internal fun dsDisabledActionFill(fill: Color, surface: Color, strength: Float):
     if (fill.alpha == 1f && surface.alpha == 1f) fill.copy(alpha = strength).compositeOver(surface)
     else fill.copy(alpha = fill.alpha * strength)
 
+/**
+ * Muted yet legible foreground for disabled buttons: preserves monochrome white/black polarity
+ * without snapping back to 100% full-strength ink on mid-tone disabled fills.
+ */
+internal fun dsDisabledActionForeground(fill: Color, preferred: Color, minimum: Float = 3.0f): Color {
+    if (fill.alpha < 1f) return preferred.copy(alpha = preferred.alpha * 0.50f)
+    val base = dsReadableForeground(fill, preferred, minimum = 4.5f)
+    for (mute in floatArrayOf(0.45f, 0.36f, 0.28f, 0.18f, 0.08f, 0f)) {
+        val candidate = lerp(base, fill, mute)
+        if (ThemeTokens.contrast(fill, candidate) >= minimum) return candidate
+    }
+    return base
+}
+
 // Rendering and adaptive action-group measurement share the same visual defaults.
 @Composable
 private fun buttonLabelStyle(kind: DsButtonKind, compact: Boolean) = MaterialTheme.typography.labelLarge.copy(
@@ -87,12 +102,13 @@ fun DsButton(
         null -> kind == DsButtonKind.TEXT
     }
     val resolvedMinHeight = minHeight ?: if (compact) 36.dp else AgclioDesign.sizes.touchTarget
+    val hostSurface = dsCurrentSurfaceColor()
     val base = containerColor ?: when (kind) {
         DsButtonKind.PRIMARY -> dsHighContrastFill()
         DsButtonKind.SECONDARY, DsButtonKind.OUTLINE ->
-            dsTonalActionFill(dsGroupedCardColor(), scheme.onSurface, lightweight = false)
+            dsTonalActionFill(hostSurface, scheme.onSurface, lightweight = false)
         DsButtonKind.TEXT ->
-            dsTonalActionFill(dsGroupedCardColor(), scheme.onSurface, lightweight = true)
+            dsTonalActionFill(hostSurface, scheme.onSurface, lightweight = true)
         DsButtonKind.DANGER -> scheme.error
     }
     val preferredForeground = contentColor ?: when (kind) {
@@ -101,9 +117,9 @@ fun DsButton(
         DsButtonKind.TEXT -> scheme.onSurfaceVariant
         else -> scheme.onSurface
     }
-    val paintedFill = if (enabled) base else dsDisabledActionFill(base, scheme.surface, AgclioDesign.alpha.disabled)
+    val paintedFill = if (enabled) base else dsDisabledActionFill(base, hostSurface, AgclioDesign.alpha.disabled)
     val tint = if (enabled) dsReadableForeground(paintedFill, preferredForeground)
-        else dsReadableForeground(paintedFill, scheme.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled), minimum = 3f)
+        else dsDisabledActionForeground(paintedFill, preferredForeground, minimum = 3f)
     val interaction = remember { MutableInteractionSource() }
     val padding = buttonHorizontalPadding(compact)
     val clickableEnabled = enabled && inputEnabled && !loading

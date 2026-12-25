@@ -4,6 +4,9 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.DsElevatedSurfaceTheme
+import ai.antigem.theme.DsSurfaceLevel
+import ai.antigem.theme.LocalSurfaceLevel
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -165,8 +168,13 @@ fun DsModalDialog(
             tonalElevation = AgclioDesign.elevation.flat,
             shadowElevation = AgclioDesign.elevation.flat,
             border = border,
-            content = content
-        )
+        ) {
+            DsElevatedSurfaceTheme {
+                CompositionLocalProvider(LocalSurfaceLevel provides DsSurfaceLevel.Card) {
+                    content()
+                }
+            }
+        }
     }
 }
 
