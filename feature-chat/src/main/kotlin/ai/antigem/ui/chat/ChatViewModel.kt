@@ -477,8 +477,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 snap.models.map { it.toAiModel(defaultModelId = snap.defaultModelId) }
             }
             .distinctUntilChanged()
-        return combine(backend.availableModels, facadeFlow, cachedFlow) { rust, facade, cached ->
-            rust.ifEmpty { facade }.ifEmpty { cached }
+        return combine(backend.availableModels, cachedFlow, facadeFlow) { rust, cached, facade ->
+            rust.ifEmpty { cached }.ifEmpty { facade }
         }
     }
 
@@ -514,9 +514,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         native = { backend ->
             val v2 = buildUnifiedRustQuotasFlow(backend.kind.toProviderId(), backend.selectedModelId)
             when (backend.kind) {
-                AgentKind.AGY -> combine(agyBackend.quotas, v2) { detailed, rust -> detailed.ifEmpty { rust } }
-                AgentKind.CLAUDE -> combine(claudeQuotas, v2) { detailed, rust -> detailed.ifEmpty { rust } }
-                AgentKind.CODEX -> combine(codexQuotas, v2) { detailed, rust -> detailed.ifEmpty { rust } }
+                AgentKind.AGY -> combine(v2, agyBackend.quotas) { rust, detailed -> rust.ifEmpty { detailed } }
+                AgentKind.CLAUDE -> combine(v2, claudeQuotas) { rust, detailed -> rust.ifEmpty { detailed } }
+                AgentKind.CODEX -> combine(v2, codexQuotas) { rust, detailed -> rust.ifEmpty { detailed } }
                 AgentKind.OPENCODE, AgentKind.DSH -> v2
             }
         },
@@ -687,7 +687,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (nativeTerminalOpen != open) {
             nativeTerminalOpen = open
             terminalBoundary++
-            if (open) cancelPendingAcpFirstSend()
         }
     }
 
@@ -715,7 +714,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val recallSendGate = Mutex()
     internal val sendEpoch = java.util.concurrent.atomic.AtomicLong(0L)
     internal val pendingAcpUploads = mutableSetOf<String>()
-    internal val pendingAcpFirstSend = MutableStateFlow<PendingAcpFirstSend?>(null)
     enum class ChatContextMode { STANDARD, DOT_IM }
 
     fun sendMessage(
@@ -837,7 +835,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val showArchivedChats: StateFlow<Boolean> = _showArchivedChats.asStateFlow()
     fun setShowArchivedChats(on: Boolean) { _showArchivedChats.value = on }
     fun stopStreaming() {
-        store.currentConversation.value?.id?.let { cancelPendingAcpFirstSend(conversationId = it) }
         backendRegistry.stopStreaming(store.currentConversation.value)
     }
     override fun stopConversationFromNotification(conversationId: String) = stopConversationFromNotificationImpl(conversationId)

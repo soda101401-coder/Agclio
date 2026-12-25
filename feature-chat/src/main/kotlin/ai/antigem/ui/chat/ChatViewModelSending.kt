@@ -10,7 +10,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.acp.AcpFirstPrompt
-import ai.antigem.data.agent.acp.AcpOpeningSession
 import ai.antigem.data.context.DotSessionProfile
 import ai.antigem.data.context.DotSessionProfileRegistry
 import ai.antigem.data.local.LocalAgentLifecycleSignal
@@ -138,8 +137,7 @@ internal fun ChatViewModel.sendMessageImpl(
     val origin = currentSendOrigin()
     if (voiceTurn != null) {
         // A phone call owns an immediate turn. Reject instead of submitting after the call ends.
-        if (_isUploadingAttachment.value || origin.attachmentIds.isNotEmpty() ||
-            pendingAcpFirstSend.value?.conversationId?.let { it == origin.conversationId } == true) {
+        if (_isUploadingAttachment.value || origin.attachmentIds.isNotEmpty()) {
             return SendMessageResult.REJECTED
         }
         return sendNow(
@@ -151,9 +149,6 @@ internal fun ChatViewModel.sendMessageImpl(
     val focus = attachmentFocus()
     val app = getApplication<Application>()
     val runtimeIdentity = origin.localRuntimeId?.let { RuntimeEnvironments.current(app).identity }
-    // Capture this particular attempt before suspending for uploads; a replacement
-    // or a later reconnect must not receive the already-submitted message.
-    val opening: AcpOpeningSession? = null
     val pending = origin.attachmentIds.mapNotNull(uploadJobs::get)
     val acpUploadKey = origin.conversationId?.takeIf { origin.acpProvider != null }
     if (acpUploadKey != null && acpUploadKey in pendingAcpUploads) {
@@ -162,7 +157,7 @@ internal fun ChatViewModel.sendMessageImpl(
     if (pending.isEmpty() && !_isUploadingAttachment.value) {
         return submitPreparedMessage(
             content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
-            allowAcpConnectionWait, opening, contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue,
+            allowAcpConnectionWait, contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue,
         )
     }
     if (acpUploadKey != null) pendingAcpUploads.add(acpUploadKey)
@@ -185,7 +180,7 @@ internal fun ChatViewModel.sendMessageImpl(
             }
             submitPreparedMessage(
                 content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
-                allowAcpConnectionWait, opening, contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue,
+                allowAcpConnectionWait, contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue,
             )
         } finally {
             if (acpUploadKey != null) pendingAcpUploads.remove(acpUploadKey)
@@ -203,7 +198,6 @@ private fun ChatViewModel.submitPreparedMessage(
     onUndelivered: ((String, String) -> Unit)?,
     onOutcome: ((SendMessageResult) -> Unit)?,
     allowAcpConnectionWait: Boolean,
-    opening: AcpOpeningSession?,
     contextMode: ChatContextMode = ChatContextMode.STANDARD,
     dotSystemContext: String? = null,
     dotDisableTools: Boolean = true,
@@ -211,9 +205,6 @@ private fun ChatViewModel.submitPreparedMessage(
     requestOfflineQueue: Boolean = false,
 ): SendMessageResult {
     val acpId = origin.conversationId?.takeIf { origin.acpProvider != null }
-    if (acpId != null && pendingAcpFirstSend.value?.conversationId == acpId) {
-        return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
-    }
     // Pace only the first custom shortcut lookup. Existing app/native task
     // routes do not use the Kotlin catalogue and must not depend on its readiness.
     val needsShortcutCatalog = !origin.paseo && PromptExpansion.needsCatalog(content) && run {
@@ -242,19 +233,13 @@ private fun ChatViewModel.submitPreparedMessage(
                 onOutcome?.invoke(SendMessageResult.CANCELLED_ORIGIN_CHANGED)
             } else {
                 submitPreparedMessage(content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
-                    allowAcpConnectionWait, opening, contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue)
+                    allowAcpConnectionWait, contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue)
             }
         }
         return SendMessageResult.QUEUED_FOR_CONNECTION
     }
     val isRustAcpSession = acpId != null && (isAcpDraftId(acpId) || backendRegistry.rustBackend(ProviderId.ACP) != null)
     if (acpId != null && allowAcpConnectionWait && !isRustAcpSession) {
-        if (opening != null) {
-            val result = checkSendOrigin(origin) ?: deferFirstAcpSend(opening, content, origin, onUndelivered, onOutcome)
-            if (result != SendMessageResult.QUEUED_FOR_CONNECTION) onOutcome?.invoke(result)
-            return result
-        }
-        // A stale connecting indicator must not implicitly launch a new connection.
         val live = acpBackend.controls(acpId)
         if (live?.connection != AgentConnection.READY || !live.canSend) {
             agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_wait_draft))
@@ -893,10 +878,6 @@ internal fun ChatViewModel.sendQueuedNowImpl(conversationId: String?, id: String
 
 
 internal fun ChatViewModel.deleteQueuedImpl(conversationId: String?, id: String) {
-    if (conversationId != null && pendingAcpFirstSend.value?.message?.id == id) {
-        cancelPendingAcpFirstSend(conversationId, id)
-        return
-    }
     val conversation = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return
     if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.PASEO) {
         if(rustPaseoBackend.queuedMessages.value.any{it.id==id&&it.canDelete})rustPaseoBackend.dispatchNativeAction(conversation.id,"withdrawQueueItem",buildJsonObject{put("messageId",id)})

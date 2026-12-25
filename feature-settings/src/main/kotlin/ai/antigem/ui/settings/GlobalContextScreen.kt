@@ -80,18 +80,7 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexSessionFacade? =
     val entries by GlobalContext.entries.collectAsStateWithLifecycle()
     var showBuiltIn by remember { mutableStateOf(false) }
     var showDeliveryPreview by remember { mutableStateOf(false) }
-    var nativeFile by remember { mutableStateOf<Pair<String, AgyNativeConfigTarget>?>(null) }
     var editing by remember { mutableStateOf<GlobalContext.Entry?>(null) }
-    var nativePage by remember { mutableStateOf(false) }
-    var codexConfig by remember { mutableStateOf(false) }
-    if (codexConfig && codex != null) {
-        CodexInstructionSettingsPage(codex, onDismiss = { codexConfig = false })
-        return
-    }
-    if (nativePage) {
-        NativeGlobalContextPage(onBack = { nativePage = false })
-        return
-    }
     DsSettingsSubPage {
         DsSettingsGroup(3) { index ->
             when (index) {
@@ -166,9 +155,6 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexSessionFacade? =
 
     if (showBuiltIn) BuiltInContextEditor(onDismiss = { showBuiltIn = false })
     if (showDeliveryPreview) DeliveryContextPreview(onDismiss = { showDeliveryPreview = false })
-    nativeFile?.let { (label, target) ->
-        NativeContextFileEditor(label, target, onDismiss = { nativeFile = null })
-    }
 
     editing?.let { e ->
         EntryEditor(
@@ -489,150 +475,3 @@ internal fun EntryEditor(
     }
 }
 
-
-@Composable
-private fun NativeGlobalContextPage(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val publisher = remember(context) { NativeGlobalContextPublisher(context) }
-    val entries by GlobalContext.entries.collectAsStateWithLifecycle()
-    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    key(runtime.id) {
-        NativeGlobalContextRuntimePage(runtime.id, publisher, entries, onBack)
-    }
-}
-
-@Composable
-private fun NativeGlobalContextRuntimePage(
-    runtimeId: String,
-    publisher: NativeGlobalContextPublisher,
-    entries: List<GlobalContext.Entry>,
-    onBack: () -> Unit
-) {
-    val resources = LocalResources.current
-    val scope = rememberCoroutineScope()
-    var target by remember { mutableStateOf(NativeGlobalContextTarget.CODEX) }
-    val nativeEntries = remember(entries) { entries.filter { it.enabled && it.nativeOnly && it.text.isNotBlank() } }
-    var preview by remember(target, nativeEntries) { mutableStateOf<NativeGlobalContextPublisher.Preview?>(null) }
-    val pageOperation = rememberSettingsOperation()
-    val busy by pageOperation.busy
-    var message by remember(target) { mutableStateOf<String?>(null) }
-    var messageTone by remember(target) { mutableStateOf(DsStatusTone.NEUTRAL) }
-    var confirm by remember(target, nativeEntries) { mutableStateOf(false) }
-    var revision by remember { mutableIntStateOf(0) }
-    var observations by remember(nativeEntries, revision) { mutableStateOf<Map<NativeGlobalContextTarget, NativeGlobalContextObservation>>(emptyMap()) }
-    val checking = observations.size < NativeGlobalContextTarget.entries.size
-    LaunchedEffect(runtimeId, nativeEntries, revision, busy) {
-        if (!busy) {
-            for (destination in NativeGlobalContextTarget.entries) {
-                if (observations.containsKey(destination)) continue
-                val result = publisher.observe(destination, runtimeId, nativeEntries)
-                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                observations = observations + (destination to result)
-            }
-        }
-    }
-    fun inspect(remove: Boolean) {
-        pageOperation.launch(scope, onStart = { preview = null; message = null }) {
-            try { preview = publisher.preview(target, remove, expectedRuntimeId = runtimeId) }
-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (failure: Exception) { messageTone = DsStatusTone.DANGER; message = failure.message ?: resources.getString(R.string.agclio_context_ui_read_failed) }
-        }
-    }
-    DsSettingsSubPage {
-        DsSettingsGroup(1) {
-            DsSettingsRow(title = stringResource(R.string.agclio_context_ui_back_global), enabled = !busy, onClick = onBack)
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(
-                title = stringResource(R.string.agclio_context_ui_sync_native_status),
-                subtitle = stringResource(R.string.agclio_context_ui_enabled_native_count, entries.count { it.nativeOnly && it.enabled && it.text.isNotBlank() })
-            )
-            if (checking && !busy) ai.antigem.ui.designsystem.DsLoadingRow(stringResource(R.string.agclio_context_ui_checking_targets))
-            DsSettingsGroup(NativeGlobalContextTarget.entries.size) { index ->
-                val destination = NativeGlobalContextTarget.entries[index]
-                val observation = observations[destination]
-                val state = observation?.state
-                val stateLabel = state?.let { nativeGlobalContextStateLabel(it) }
-                val label = if (observation?.diagnostic != null && state != NativeGlobalContextState.UNAVAILABLE)
-                    stringResource(R.string.agclio_context_ui_unconfirmed_path, stateLabel.orEmpty()) else stateLabel ?: stringResource(R.string.agclio_context_ui_checking)
-                Column(Modifier.fillMaxWidth()) {
-                    DsSettingsRow(
-                        title = destination.label,
-                        subtitle = label,
-                        enabled = !busy,
-                        trailing = { DsAnimatedSelectionCheck(selected = destination == target) },
-                        onClick = { if (!busy) target = destination }
-                    )
-                    observation?.let { item ->
-                        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            item.path?.let { SelectionContainer { Text(it, style = AgclioDesign.typography.rowSubtitle) } }
-                            item.diagnostic?.let { ai.antigem.ui.designsystem.DsHintBanner(text = it,
-                                tone = if (state == NativeGlobalContextState.UNAVAILABLE) DsStatusTone.DANGER else DsStatusTone.WARNING) }
-                        }
-                    }
-                }
-            }
-            ai.antigem.ui.designsystem.DsActionPair(
-                secondaryLabel = stringResource(R.string.agclio_context_ui_preview_remove), primaryLabel = stringResource(R.string.agclio_context_ui_preview_sync),
-                onSecondary = { inspect(true) }, onPrimary = { inspect(false) },
-                primaryEnabled = !busy, secondaryEnabled = !busy)
-        }
-        preview?.let { p ->
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                DsSectionHeader(stringResource(R.string.agclio_context_ui_current_block), subtitle = p.snapshot.path)
-                ContextMarkdownPreview(p.before.orEmpty())
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                DsSectionHeader(stringResource(R.string.agclio_context_ui_updated_block))
-                ContextMarkdownPreview(p.after.orEmpty())
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                DsButton(
-                    text = stringResource(R.string.agclio_context_ui_confirm_write),
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !busy && p.changed,
-                    onClick = { confirm = true }
-                )
-                if (!p.changed) SettingsSectionFooter(stringResource(R.string.agclio_context_ui_in_sync_no_write))
-            }
-        }
-        if (busy) ai.antigem.ui.designsystem.DsLoadingRow(stringResource(R.string.agclio_context_ui_checking_instructions))
-        message?.let { ai.antigem.ui.designsystem.DsHintBanner(text = it, tone = messageTone) }
-    }
-    if (confirm) DsConfirmDialog(title = stringResource(R.string.agclio_context_ui_sync_confirm_title),
-        message = stringResource(R.string.agclio_context_ui_sync_confirm_detail),
-        confirmLabel = stringResource(R.string.agclio_context_ui_write), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = !busy && preview?.changed == true, onDismiss = { confirm = false },
-        onConfirm = {
-            confirm = false
-            val p = preview
-            if (!busy && p?.changed == true) {
-                pageOperation.launch(scope) {
-                    try {
-                        val result = publisher.publish(p)
-                        preview = null
-                        messageTone = DsStatusTone.SUCCESS
-                        message = resources.getString(R.string.agclio_context_ui_sync_success, result.path)
-                        revision++
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                    catch (failure: Exception) {
-                        preview = null
-                        messageTone = DsStatusTone.DANGER
-                        message = failure.message ?: resources.getString(R.string.agclio_context_ui_sync_failed)
-                        revision++
-                    }
-                }
-            }
-        })
-}
-
-@Composable
-private fun nativeGlobalContextStateLabel(state: NativeGlobalContextState): String = stringResource(when (state) {
-    NativeGlobalContextState.NO_INSTRUCTIONS -> R.string.agclio_context_ui_state_no_instructions
-    NativeGlobalContextState.NOT_PUBLISHED -> R.string.agclio_context_ui_state_not_published
-    NativeGlobalContextState.IN_SYNC -> R.string.agclio_context_ui_state_in_sync
-    NativeGlobalContextState.UPDATE_REQUIRED -> R.string.agclio_context_ui_state_update_required
-    NativeGlobalContextState.REMOVE_REQUIRED -> R.string.agclio_context_ui_state_remove_required
-    NativeGlobalContextState.UNAVAILABLE -> R.string.agclio_context_ui_state_unavailable
-})

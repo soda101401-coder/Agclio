@@ -16,7 +16,6 @@ internal fun ChatViewModel.stopConversationFromNotificationImpl(conversationId: 
         if (focused?.id != conversationId && conversations.value.none { it.id == conversationId }) return@launch
         val target = backendRegistry.findConversation(conversationId, focused) ?: return@launch
         if (dotIsolatedRegistry.isIsolated(target)) return@launch
-        cancelPendingAcpFirstSend(conversationId = target.id)
         backendRegistry.stopStreaming(target)
     }
 }

@@ -64,14 +64,11 @@ internal fun ChatComposerQuickModelPopoverHost(
     modelMenuTrigger: DsPopupTriggerState,
 ) {
     if (!quickModelOpen || quickAnchor == null || composerWidthPx <= 0 || state.isPaseoChat || state.isReadOnlyChat) return
-    val claudeInfos by viewModel.focusedClaudeModelInfos.collectAsStateWithLifecycle()
     val allModelsLabel = stringResource(R.string.chat_quick_model_all_models)
     val quickEntries = remember(
         allModelsLabel,
         currentConv?.acpProvider,
         activeControls?.models,
-        state.isClaudeChat,
-        claudeInfos,
         quickModels,
         activeQuickModelId
     ) {
@@ -81,13 +78,6 @@ internal fun ChatComposerQuickModelPopoverHost(
                     id = m.id,
                     name = m.displayName.ifBlank { m.id },
                     family = m.family
-                )
-            }
-            state.isClaudeChat && claudeInfos.isNotEmpty() -> claudeInfos.filterNot { it.disabled }.map { m ->
-                QuickModelEntry(
-                    id = m.value,
-                    name = m.displayName.ifBlank { m.value },
-                    family = ModelFamily.CLAUDE
                 )
             }
             else -> quickModels.map { m ->
@@ -133,9 +123,14 @@ internal fun composerControlSource(
     modelControlsReady: Boolean,
     isAgyAcp: Boolean,
     hasNativeOptions: Boolean,
+    hasCachedRustOptions: Boolean = false,
 ): ComposerControlSource = when {
     !modelControlsReady -> ComposerControlSource.UNAVAILABLE
-    hasBackendControls -> if (activeControls == null) ComposerControlSource.UNAVAILABLE else ComposerControlSource.ROUTED
+    hasBackendControls -> when {
+        activeControls != null -> ComposerControlSource.ROUTED
+        hasNativeOptions && hasCachedRustOptions -> ComposerControlSource.NATIVE_OPTIONS
+        else -> ComposerControlSource.UNAVAILABLE
+    }
     isAgyAcp -> ComposerControlSource.AGY_ACP_DRAFT
     hasNativeOptions -> ComposerControlSource.NATIVE_OPTIONS
     else -> ComposerControlSource.UNAVAILABLE
@@ -156,16 +151,6 @@ internal fun ChatComposerModelControls(
     isUploadingAttachment: Boolean,
 ) {
     if (!state.isModelPopoverOpen || state.isReadOnlyChat || composerSpan.isEmpty() || activeModelAnchor == null) return
-    // Periodically refresh AGY plan/license status while the model/quota popover is open;
-    // leaving composition on dismiss cancels the coroutine cleanly.
-    if (state.isAgyChat) {
-        LaunchedEffect(state.activeConversationKey) {
-            while (isActive) {
-                viewModel.checkAgyAuthStatus(userInitiated = false)
-                delay(30_000L)
-            }
-        }
-    }
     val context = LocalContext.current
     val currentConv = state.currentConv
     val draftAgent = state.draftAgent
@@ -205,7 +190,7 @@ internal fun ChatComposerModelControls(
     val effectiveControls = (if(rustSession) unifiedControls ?: activeControls else activeControls)?.takeIf { it.conversationId == currentConv?.id }
     val routedOwner = hasBackendControls || rustSession
     val modelControlsReady = resolveComposerAvailability(state, effectiveControls, routedOwner).controlsReady
-    val source = composerControlSource(effectiveControls, routedOwner, modelControlsReady, isAgyAcp, nativeOptionsBackend != null)
+    val source = composerControlSource(effectiveControls, routedOwner, modelControlsReady, isAgyAcp, nativeOptionsBackend != null, cachedRustOptions.isNotEmpty())
     val sections = when (source) {
         ComposerControlSource.UNAVAILABLE, ComposerControlSource.AGY_ACP_DRAFT -> ComposerCardSections()
         ComposerControlSource.ROUTED -> {

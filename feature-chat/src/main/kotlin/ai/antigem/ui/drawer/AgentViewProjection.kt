@@ -36,10 +36,7 @@ internal fun Conversation.isNeedsYou(
     if (phase == AgentRunPhase.WAITING_APPROVAL || phase == AgentRunPhase.WAITING_INPUT ||
         childWait == AgentRunPhase.WAITING_APPROVAL || childWait == AgentRunPhase.WAITING_INPUT
     ) return true
-    val native = !paseo && acpProvider == null
-    return phase == null && native &&
-        (agent == AgentKind.DSH || agent == AgentKind.AGY) &&
-        (awaitingApproval || waitingStepCount > 0)
+    return phase == null && (awaitingApproval || waitingStepCount > 0)
 }
 
 internal fun Conversation.isWorkingEffective(
@@ -52,7 +49,7 @@ internal fun Conversation.isWorkingEffective(
             phase != AgentRunPhase.WAITING_APPROVAL &&
             phase != AgentRunPhase.WAITING_INPUT
     }
-    return isRunning && (isHubOnline || agent != AgentKind.AGY)
+    return isRunning
 }
 
 /**

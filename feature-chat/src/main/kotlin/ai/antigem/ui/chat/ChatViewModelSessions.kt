@@ -22,13 +22,7 @@ internal fun ChatViewModel.prepareHistoryStop(conversation: Conversation): (() -
     if (dotIsolatedRegistry.isIsolated(conversation)) return null
     val backend = backendRegistry.rustBackendFor(conversation) ?: return null
     return backend.prepareHistoryStop(conversation) {
-        if (dotIsolatedRegistry.isIsolated(conversation)) false
-        else {
-            if (conversation.acpProvider != null && !conversation.paseo) {
-                cancelPendingAcpFirstSend(conversationId = conversation.id)
-            }
-            true
-        }
+        !dotIsolatedRegistry.isIsolated(conversation)
     }
 }
 
@@ -132,9 +126,6 @@ internal fun ChatViewModel.selectChatWorkspaceImpl(project: ai.antigem.data.daem
     if (!applyChatWorkspace(project?.path.orEmpty()) { failure = it }) {
         agentUiHooks.onErrorMessage(failure ?: "当前会话的工作区无法切换，请新建会话或使用原生工作目录设置。")
         return false
-    }
-    if (conversation?.workspaceUri != store.currentConversation.value?.workspaceUri) {
-        conversation?.id?.let { cancelPendingAcpFirstSend(conversationId = it) }
     }
     ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(project)
     return true

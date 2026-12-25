@@ -108,8 +108,7 @@ internal fun resolveComposerAvailability(
         else -> systemState.status != ai.antigem.data.remote.SystemStatus.UNAUTHENTICATED
     }
     val controlsReady = !state.serverRestarting && isAuth && when {
-        hasBackendControls -> activeControls != null &&
-            (activeControls.connection == AgentConnection.READY || (canWake && activeControls.options.isNotEmpty()))
+        hasBackendControls -> activeControls?.connection == AgentConnection.READY || canWake
         state.isPaseoChat -> state.paseoConnected
         state.isClaudeChat -> (claudeChatState == ClaudeStatus.READY && isAuth) || (canWake && isAuth)
         state.isCodexChat -> (codexState.isComposerOnline || canWake) && isAuth
@@ -121,6 +120,7 @@ internal fun resolveComposerAvailability(
         state.setupEntry != null -> state.setupEntry.detail ?: state.setupEntry.label
         else -> null
     }
+    val isRemoteEndpoint = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     val offlineRes = when {
         hasBackendControls -> R.string.composer_agent_not_connected
         state.isDshChat -> when (state.dshRuntimeStatus.phase) {
@@ -131,6 +131,7 @@ internal fun resolveComposerAvailability(
         state.isCodexChat -> when {
             codexState == CodexState.NOT_INSTALLED ->
                 R.string.chat_screen_codex_is_not_installed_on_the_server
+            !isRemoteEndpoint -> R.string.composer_agent_not_connected
             codexState == CodexState.DISABLED || codexState == CodexState.OUTDATED ->
                 R.string.chat_screen_restart_the_server_to_use_codex
             else -> R.string.chat_screen_the_server_is_offline_start_it_to
@@ -138,6 +139,7 @@ internal fun resolveComposerAvailability(
         state.isOpenCodeChat -> when {
             openCodeState == OpenCodeState.NOT_INSTALLED ->
                 R.string.chat_screen_opencode_is_not_installed_on_the_server
+            !isRemoteEndpoint -> R.string.composer_agent_not_connected
             openCodeState == OpenCodeState.DISABLED || openCodeState == OpenCodeState.OUTDATED ->
                 R.string.chat_screen_restart_the_server_to_use_opencode
             else -> R.string.chat_screen_the_server_is_offline_start_it_to
@@ -145,11 +147,13 @@ internal fun resolveComposerAvailability(
         state.isClaudeChat -> when {
             claudeState == ClaudeStatus.NOT_INSTALLED ->
                 R.string.chat_screen_claude_code_is_not_installed_set_it
+            !isRemoteEndpoint -> R.string.composer_agent_not_connected
             claudeState == ClaudeStatus.BRIDGE_OUTDATED ->
                 R.string.chat_screen_restart_the_local_server_to_use_claude
             else -> R.string.chat_screen_the_local_server_is_offline_start_it
         }
         agyMissing -> R.string.upgrade_201_chat_antigravity_not_installed
+        !isRemoteEndpoint -> R.string.composer_agent_not_connected
         else -> R.string.chat_screen_server_is_offline_start_the_server_to
     }
     return ComposerAvailability(

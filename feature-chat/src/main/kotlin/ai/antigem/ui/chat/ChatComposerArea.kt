@@ -249,8 +249,6 @@ internal fun ChatComposerArea(
         } else null
     val outboxActions = rememberCoroutineScope()
     val localHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
-    val pendingAcpSend by viewModel.pendingAcpFirstSend.collectAsStateWithLifecycle()
-    val acpQueuedMessage = pendingAcpSend?.takeIf { it.conversationId == currentConv?.id }?.message
     val paseoTurnBehavior = state.paseoTurnBehavior
     val activeConversationKey = state.activeConversationKey
     val latestConversationKey by rememberUpdatedState(activeConversationKey)
@@ -383,7 +381,7 @@ internal fun ChatComposerArea(
         activeControls.approval == null
 
     val isPlanModeActive by viewModel.isFocusedPlanModeActive.collectAsStateWithLifecycle()
-    val allQueuedMessages = if (acpQueuedMessage == null) queuedMessages else queuedMessages + acpQueuedMessage
+    val allQueuedMessages = queuedMessages
     val hasBlockingComposerOverlay = requestPhase != null ||
         allQueuedMessages.isNotEmpty() || offlineRows.isNotEmpty() || offlineError!=null ||
         !availability.isOnline ||

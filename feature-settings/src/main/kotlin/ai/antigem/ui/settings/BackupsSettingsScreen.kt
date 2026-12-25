@@ -345,7 +345,7 @@ internal fun BackupsSettingsScreen(
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
                 showStopServerDialog = false
-                LocalServerManager.stopServer()
+                LocalServerManager.stopRustHost()
             },
             onDismiss = { showStopServerDialog = false }
         )
@@ -359,7 +359,7 @@ internal fun BackupsSettingsScreen(
             confirmLabel = stringResource(R.string.settings_dialog_stop_server),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
-                LocalServerManager.stopServer()
+                LocalServerManager.stopRustHost()
                 showServerRunningAlert = null
                 AppToastHelper.showToast(context.getString(R.string.settings_stop_and_rerun, actionName))
             },

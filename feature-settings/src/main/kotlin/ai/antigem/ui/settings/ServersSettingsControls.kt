@@ -247,21 +247,14 @@ internal fun RustHostControls() {
     val scope = rememberCoroutineScope()
     val status by LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
     val connection = LocalServerManager.rustHostConnection()
-    val lifecyclePolicy by ai.antigem.data.session.RustBridgeControlStore.lifecyclePolicy.collectAsStateWithLifecycle()
     val runtimeSlots by ai.antigem.data.session.RustBridgeControlStore.runtimeSlots.collectAsStateWithLifecycle()
     val preflight by ai.antigem.data.session.RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
     val lastControlError by ai.antigem.data.session.RustBridgeControlStore.lastControlError.collectAsStateWithLifecycle()
-    var updatingLifecycle by remember { mutableStateOf(false) }
     var version by remember(connection.generation, status) { mutableStateOf<String?>(null) }
     LaunchedEffect(connection.generation, status) {
         version = LocalServerManager.rustHostVersion(connection.generation)
         if (status is LocalServerStatus.Running) {
             ai.antigem.data.session.RustBridgeControlStore.refreshAll()
-        }
-    }
-    LaunchedEffect(status) {
-        if (status is LocalServerStatus.Stopped || status is LocalServerStatus.Idle) {
-            LocalServerManager.startRustHost(context, restart = false)
         }
     }
     val label = when (status) {
@@ -285,7 +278,6 @@ internal fun RustHostControls() {
     }
     val hasDiagnostics = allSlots.isNotEmpty() || envTools.isNotEmpty() || version != null || (AppBuildConfig.isDebug && connection.baseUrl != null)
     var showDiagnostics by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    val runtimeModeUpdateFailed = stringResource(R.string.settings_runtime_mode_update_failed)
     DsGroupedCard {
         Column(
             modifier = Modifier
@@ -303,42 +295,6 @@ internal fun RustHostControls() {
             } ?: lastControlError?.takeIf { running && it.isNotBlank() }?.let { err ->
                 DsHintBanner(text = err, tone = DsStatusTone.WARNING)
             }
-        }
-        if (running) {
-            DsHairlineDivider()
-            ai.antigem.ui.designsystem.DsOptionRow(
-                title = stringResource(R.string.settings_runtime_mode_title),
-                options = listOf(
-                    ai.antigem.ui.designsystem.DsSegmentOption(
-                        ai.antigem.data.session.RuntimeLifecycleMode.ON_DEMAND,
-                        stringResource(R.string.settings_runtime_mode_on_demand),
-                    ),
-                    ai.antigem.ui.designsystem.DsSegmentOption(
-                        ai.antigem.data.session.RuntimeLifecycleMode.KEEP_WARM,
-                        stringResource(R.string.settings_runtime_mode_keep_warm),
-                    ),
-                ),
-                selected = lifecyclePolicy.mode,
-                enabled = !updatingLifecycle,
-                onSelect = { targetMode ->
-                    if (targetMode != lifecyclePolicy.mode) {
-                        scope.launch {
-                            updatingLifecycle = true
-                            try {
-                                ai.antigem.data.session.RustBridgeControlStore.updateLifecyclePolicy(mode = targetMode)
-                                    .onFailure { err ->
-                                        ai.antigem.ui.components.AppToastHelper.showToast(
-                                            err.message ?: runtimeModeUpdateFailed,
-                                            ai.antigem.ui.components.ChatToastType.ERROR,
-                                        )
-                                    }
-                            } finally {
-                                updatingLifecycle = false
-                            }
-                        }
-                    }
-                },
-            )
         }
         if (hasDiagnostics) {
             DsHairlineDivider()
