@@ -192,6 +192,10 @@ pub(super) struct Stage {
     cleanup: bool,
 }
 impl Stage {
+    pub(super) fn path_under(&self, directory: &Path) -> std::path::PathBuf {
+        directory.join(OsStr::from_bytes(self.name.as_bytes()))
+    }
+
     pub fn new(parent: &File) -> io::Result<Self> {
         for _ in 0..32 {
             let name = CString::new(format!(".agclio-stage-{}-{}", std::process::id(),

@@ -17,7 +17,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::{Arc, atomic::{AtomicU64, Ordering}},
+    sync::{Arc, Weak, atomic::{AtomicU64, Ordering}},
     time::Duration,
 };
 use tokio::{
@@ -45,6 +45,7 @@ struct PersistencePlan {
 
 pub(super) struct Binding {
     generation: u64,
+    current: Weak<RwLock<Option<Arc<Binding>>>>,
     core: PathBuf,
     root: PathBuf,
     plan: GitPlan,
@@ -134,7 +135,7 @@ impl GitRuntime {
         }
         let generation = state.next.fetch_add(1, Ordering::Relaxed);
         *current = Some(Arc::new(Binding {
-            generation, core: core.clone(), root: state.root.clone(), plan,
+            generation, current: Arc::downgrade(&state.current), core: core.clone(), root: state.root.clone(), plan,
         }));
         Json(json!({"success": true, "generation": generation.to_string()})).into_response()
     }
@@ -167,6 +168,15 @@ impl GitRuntime {
 /// checkpoint binding is independent from ordinary Git UI operations.
 pub(super) fn captured()->Option<Arc<Binding>>{BINDING.try_with(Arc::clone).ok()}
 impl Binding{
+    // Serialize only the final atomic publication with binding replacement.
+    pub(super) async fn while_current<T>(&self, action: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        let owner = self.current.upgrade().ok_or_else(|| io::Error::other("Git runtime owner stopped"))?;
+        let current = owner.read().await;
+        if !current.as_ref().is_some_and(|b| b.generation == self.generation) {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "Git runtime changed during clone"));
+        }
+        action()
+    }
     pub(super) fn persistence_identity(&self)->Option<(&str,&str)>{
         self.plan.persistence.as_ref().map(|p|(p.environment.as_str(),p.home_identity.as_str()))
     }
@@ -260,7 +270,7 @@ pub(super) async fn run_owned_live(binding: Arc<Binding>, dir: &str, args: &[&st
     let mut argv = binding.plan.argv.clone();
     argv.extend(["-C".to_owned(), guest.to_string_lossy().into_owned()]);
     argv.extend(args.iter().map(|v| (*v).to_owned()));
-    let deadline = if args.iter().any(|arg| matches!(*arg, "push" | "pull" | "fetch")) { 600 } else { 90 };
+    let deadline = if args.iter().any(|arg| matches!(*arg, "push" | "pull" | "fetch" | "clone")) { 600 } else { 90 };
     // Let the supervised Git process finish independently of the HTTP caller.
     let sender=sender.cloned();
     tokio::spawn(async move {
@@ -339,5 +349,113 @@ async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u6
                 _ => Err(io::Error::other("Git command timed out")),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod clone_route_tests {
+    use super::*;
+    use axum::{routing::post, Router};
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    // Runtime Core's stdio contract is exercised at the real HTTP route.
+    // This fixture selects a script instead of a credentialed remote Git.
+    const CORE: &str = r#"#!/usr/bin/python3
+import json, os, pathlib, struct, sys, time
+print("AGCLIO/1", sys.argv[2], sys.argv[3], flush=True)
+request = json.loads(sys.stdin.buffer.read(struct.unpack(">I", sys.stdin.buffer.read(4))[0]))
+argv = request["argv"]
+base = pathlib.Path(argv[argv.index("-C")+1])
+assert request["owned_tree"] and argv[-5:-3] == ["clone", "--progress"] and argv[-1] == "checkout"
+assert request["env"]["GIT_TERMINAL_PROMPT"] == "0"
+checkout = base / "checkout"
+checkout.mkdir()
+(checkout / ".git").mkdir()
+operation = argv[-2].split("/")[-1]
+(checkout / "from-selected-runtime").write_text(request["env"]["MARKER"])
+print("Receiving objects: 45% (45/100)", file=sys.stderr, flush=True)
+if operation in ("switch.git", "cancel.git"):
+    time.sleep(1.5 if operation == "switch.git" else 30)
+elif operation == "conflict.git":
+    (base.parent / "conflict").mkdir()
+    (base.parent / "conflict" / "original").write_text("keep")
+elif operation == "fail.git":
+    print("authentication failed", file=sys.stderr, flush=True)
+    sys.exit(128)
+"#;
+
+    async fn cleanup(root: &Path) {
+        timeout(Duration::from_secs(5), async {
+            loop {
+                if !fs::read_dir(root).unwrap().any(|x| x.unwrap().file_name().to_string_lossy().starts_with(".agclio-stage-")) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }).await.expect("clone stage was not cleaned");
+    }
+
+    #[tokio::test]
+    async fn managed_clone_streams_publishes_only_success_and_fences_owner() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("projects");
+        fs::create_dir(&root).unwrap();
+        let core = fixture.path().join("runtime-core");
+        fs::write(&core, CORE).unwrap();
+        fs::set_permissions(&core, fs::Permissions::from_mode(0o700)).unwrap();
+        let runtime = GitRuntime {
+            core: Some(core), root: root.clone(), current: Arc::new(RwLock::new(None)),
+            next: Arc::new(AtomicU64::new(1)),
+        };
+        let router = Router::new().route("/api/git/clone", post(super::super::git_clone::route))
+            .route_layer(axum::middleware::from_fn_with_state(runtime.clone(), GitRuntime::route))
+            .route("/api/local/git/bind", post(GitRuntime::bind)).with_state(runtime);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap(); });
+        let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(10)).build().unwrap();
+        let bind = |marker: &'static str| {
+            let request = http.post(format!("{base}/api/local/git/bind")).json(&json!({
+                "argv":["/usr/bin/git"], "cwd":root, "guest_root":root,
+                "env":{"GIT_TERMINAL_PROMPT":"0", "MARKER":marker},
+            }));
+            async move {
+                let value: serde_json::Value = request.send().await.unwrap().json().await.unwrap();
+                value["generation"].as_str().unwrap().to_owned()
+            }
+        };
+        let use_clone = |generation: &str, name: &str| {
+            http.post(format!("{base}/api/git/clone"))
+                .header("x-agclio-git-generation", generation)
+                .header("accept","application/x-ndjson")
+                .json(&json!({"url":format!("https://example.invalid/{name}.git"),"name":name}))
+        };
+        let old = bind("first").await;
+        let output = use_clone(&old,"success").send().await.unwrap().text().await.unwrap();
+        assert!(output.contains("Receiving objects: 45%") && output.contains("\"success\":true"), "{output}");
+        assert_eq!(fs::read_to_string(root.join("success/from-selected-runtime")).unwrap(), "first");
+        cleanup(&root).await;
+        let output = use_clone(&old,"fail").send().await.unwrap().text().await.unwrap();
+        assert!(output.contains("authentication failed") && output.contains("\"success\":false"), "{output}");
+        assert!(!root.join("fail").exists());
+        cleanup(&root).await;
+        let output = use_clone(&old,"conflict").send().await.unwrap().text().await.unwrap();
+        assert!(output.contains("\"success\":false"), "{output}");
+        assert_eq!(fs::read_to_string(root.join("conflict/original")).unwrap(), "keep");
+        cleanup(&root).await;
+        let mut switching = use_clone(&old,"switch").send().await.unwrap();
+        assert!(switching.chunk().await.unwrap().is_some());
+        let new = bind("second").await;
+        let output = switching.text().await.unwrap();
+        assert!(output.contains("Git runtime changed during clone"), "{output}");
+        assert!(!root.join("switch").exists());
+        cleanup(&root).await;
+        assert_eq!(use_clone(&old,"stale").send().await.unwrap().status(), StatusCode::CONFLICT);
+        let mut cancelled = use_clone(&new,"cancel").send().await.unwrap();
+        assert!(cancelled.chunk().await.unwrap().is_some());
+        drop(cancelled);
+        cleanup(&root).await;
+        assert!(!root.join("cancel").exists());
+        server.abort();
     }
 }

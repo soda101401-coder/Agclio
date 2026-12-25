@@ -18,6 +18,8 @@ struct GitFileStatus {
     old_path: Option<String>,
     status: String,
     staged: bool,
+    additions: u32,
+    deletions: u32,
 }
 
 #[derive(Serialize)]
@@ -39,7 +41,7 @@ struct GitCommitLog {
     is_unpushed: bool,
 }
 
-fn is_allowed_git_url(raw: &str) -> bool {
+pub(super) fn is_allowed_git_url(raw: &str) -> bool {
     let trimmed = raw.trim();
     if trimmed.is_empty()
         || trimmed.starts_with('-')
@@ -177,7 +179,14 @@ pub struct ProjectQuery {
     pub project: String,
 }
 
-pub async fn git_status(Query(q): Query<ProjectQuery>) -> Response {
+#[derive(Deserialize)]
+pub struct GitStatusQuery {
+    project: String,
+    #[serde(default)]
+    stats: bool,
+}
+
+pub async fn git_status(Query(q): Query<GitStatusQuery>) -> Response {
     if !Path::new(&q.project).is_dir() {
         return (
             StatusCode::BAD_REQUEST,
@@ -185,7 +194,7 @@ pub async fn git_status(Query(q): Query<ProjectQuery>) -> Response {
         )
             .into_response();
     }
-    let (ok, out, error) = match run_git(&q.project, &["rev-parse", "--is-inside-work-tree"]).await {
+    let (ok, out, error) = match super::git_workbench::read(&q.project, &["rev-parse", "--is-inside-work-tree"]).await {
         Ok(result) => result,
         Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"success": false, "error": error}))).into_response(),
     };
@@ -209,7 +218,7 @@ pub async fn git_status(Query(q): Query<ProjectQuery>) -> Response {
         .into_response();
     }
 
-    let branch_out = match run_git(&q.project, &["status", "--porcelain=v1", "-z", "-b"]).await {
+    let branch_out = match super::git_workbench::read(&q.project, &["status", "--porcelain=v1", "-z", "-b"]).await {
         Ok((true, out, _)) => out,
         other => return action_response(other),
     };
@@ -268,6 +277,8 @@ pub async fn git_status(Query(q): Query<ProjectQuery>) -> Response {
                 old_path: None,
                 status: "U".to_owned(),
                 staged: false,
+                additions: 0,
+                deletions: 0,
             });
             continue;
         }
@@ -277,6 +288,8 @@ pub async fn git_status(Query(q): Query<ProjectQuery>) -> Response {
                 old_path: old_path.clone(),
                 status: x.to_string(),
                 staged: true,
+                additions: 0,
+                deletions: 0,
             });
         }
         if y != ' ' && y != '?' {
@@ -285,10 +298,24 @@ pub async fn git_status(Query(q): Query<ProjectQuery>) -> Response {
                 old_path,
                 status: y.to_string(),
                 staged: false,
+                additions: 0,
+                deletions: 0,
             });
         }
     }
 
+    if q.stats {
+        for (files, staged) in [(&mut staged_files, true), (&mut unstaged_files, false)] {
+            if files.is_empty() { continue; }
+            let stats = match super::git_workbench::numstat(&q.project, staged).await {
+                Ok(stats) => stats,
+                Err(error) => return action_response(Err(error)),
+            };
+            for file in files {
+                (file.additions, file.deletions) = stats.get(&file.path).copied().unwrap_or_default();
+            }
+        }
+    }
     let unpushed_count = if tracking.is_empty() && !branch_out.starts_with("## No commits yet on ") {
         match run_git(&q.project, &["rev-list", "--count", "HEAD", "--not", "--remotes"]).await {
             Ok((true, out, _)) => out.trim().parse::<i64>().unwrap_or(0),
@@ -326,9 +353,11 @@ pub struct GitActionReq {
     pub message: String,
     #[serde(default)]
     pub create: bool,
+    #[serde(default)]
+    pub reset_index: bool,
 }
 
-fn action_response(res: Result<(bool, String, String), String>) -> Response {
+pub(super) fn action_response(res: Result<(bool, String, String), String>) -> Response {
     match res {
         Ok((true, stdout, stderr)) => Json(json!({
             "success": true,
@@ -349,45 +378,6 @@ fn action_response(res: Result<(bool, String, String), String>) -> Response {
 
 pub async fn git_init(Json(req): Json<GitActionReq>) -> Response {
     action_response(run_git(&req.project, &["init"]).await)
-}
-
-#[derive(Deserialize)]
-pub struct GitCloneReq {
-    pub url: String,
-    pub destination: String,
-}
-
-pub async fn git_clone(Json(req): Json<GitCloneReq>) -> Response {
-    if crate::bootstrap::runtime_core().is_some() {
-        return (StatusCode::NOT_IMPLEMENTED, Json(json!({"success": false, "error": "Clone is not yet migrated to the selected runtime"}))).into_response();
-    }
-    if !is_allowed_git_url(&req.url) {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"success": false, "error": "Unsupported or invalid git repository URL"})),
-        )
-            .into_response();
-    }
-    if let Err(err) = validate_standalone_path(&req.destination, true) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({"success": false, "error": err})),
-        )
-            .into_response();
-    }
-    let output = Command::new("git")
-        .args(["clone", "--", req.url.trim(), &req.destination])
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .output()
-        .await;
-    match output {
-        Ok(o) => action_response(Ok((
-            o.status.success(),
-            String::from_utf8_lossy(&o.stdout).into_owned(),
-            String::from_utf8_lossy(&o.stderr).into_owned(),
-        ))),
-        Err(e) => action_response(Err(e.to_string())),
-    }
 }
 
 pub async fn git_config_get(Query(q): Query<ProjectQuery>) -> Response {
@@ -551,7 +541,13 @@ pub async fn git_discard(Json(req): Json<GitActionReq>) -> Response {
             other => return action_response(other),
         };
         let result = if tracked {
-            run_git(&req.project, &["restore", "--worktree", "--", path]).await
+            if req.reset_index {
+                // Workbench asks to discard the staged edit too. Do not
+                // silently use the current (staged) content as source.
+                run_git(&req.project, &["restore", "--source=HEAD", "--staged", "--worktree", "--", path]).await
+            } else {
+                run_git(&req.project, &["restore", "--worktree", "--", path]).await
+            }
         } else {
             // -f (not -ff) respects nested repositories; ignored files are
             // excluded by default. Never run a repository-wide clean.
@@ -636,18 +632,27 @@ pub struct GitDiffQuery {
     pub path: String,
     #[serde(default)]
     pub staged: bool,
+    #[serde(default)]
+    pub head: bool,
 }
 
 pub async fn git_diff(Query(q): Query<GitDiffQuery>) -> Response {
     let mut args = vec!["diff", "--no-ext-diff", "--no-textconv"];
-    if q.staged {
+    let revision;
+    if q.head {
+        revision = match super::git_workbench::head_or_empty(&q.project).await {
+            Ok(revision) => revision,
+            Err(error) => return action_response(Err(error)),
+        };
+        args.push(&revision);
+    } else if q.staged {
         args.push("--cached");
     }
     if !q.path.is_empty() {
         args.push("--");
         args.push(&q.path);
     }
-    let mut diff = match run_git(&q.project, &args).await {
+    let mut diff = match super::git_workbench::read(&q.project, &args).await {
         Ok((true, diff, _)) => diff,
         other => return action_response(other),
     };

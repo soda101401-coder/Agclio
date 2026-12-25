@@ -174,11 +174,13 @@ fun GitCloneDialog(
             var clonedPath: String? = null
             val startedAt = System.currentTimeMillis()
             val runClone: suspend ((String) -> Unit) -> Pair<Int, Long> = { sink ->
-                if (ai.antigem.data.local.LocalGitClone.available(context)) {
-                    val r = ai.antigem.data.local.LocalGitClone.run(context, trimmedUrl, projectName.trim()) { line ->
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { sink(line) }
+                if (ai.antigem.data.daemon.GitApiClient.supportsLiveRemote()) {
+                    val r = ai.antigem.data.daemon.GitApiClient.cloneLocal(trimmedUrl, projectName.trim()) { line ->
+                        launch(kotlinx.coroutines.Dispatchers.Main.immediate) { sink(line) }
                     }
-                    r.exitCode to r.durationMs
+                    r.clonedPath?.let { sink(CLONED_PATH_MARKER + it) }
+                    if (!r.success && r.error.isNotBlank()) sink(r.error)
+                    (if (r.success && r.clonedPath != null) 0 else 1) to (System.currentTimeMillis() - startedAt)
                 } else if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
                     val code = ai.antigem.data.remote.AgyBridgeService.instance
                         .cloneRepository(trimmedUrl, projectName.trim(), onLine = sink)

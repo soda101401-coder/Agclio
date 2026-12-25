@@ -30,19 +30,27 @@ object RustPublicServices {
     object IdeRequest
     data class EditorRequest(val scope: String)
     object GitRequest
-    data class GitConnection(val scope: String)
-    fun gitConnectionScope(): String {
+    data class GitConnection(val scope: String, val runtimeId: String? = null)
+    fun gitConnectionScope(runtimeId: String? = null): String {
         val connection = editorConnectionScope()
         if (AuthPreferences.isRemoteEndpoint()) return connection
         val context = app ?: return "$connection:unavailable"
-        val runtime = RuntimeEnvironments.current(context)
+        val runtime = if (runtimeId == null) RuntimeEnvironments.current(context)
+            else RuntimeEnvironments.byId(context, runtimeId) ?: return "$connection:unavailable"
         val home = runCatching { persistenceHomeIdentity(context, runtime) }.getOrDefault("unavailable")
-        return "$connection:${runtime.id}:$home"
+        return "$connection:${runtime.id}:$home:${LinuxEnvironmentManager.executorChanges.value}:${AgentPersistentStorage.activeProfile(context)}"
+    }
+
+    fun gitOwnsSharedProject(context: Context, path: String): Boolean {
+        val root = LocalEnvironmentManager.getProjectsDir(context).absoluteFile.toPath()
+        val canonical = File(context.filesDir.canonicalFile, "home/projects").toPath()
+        val selected = File(RuntimeEnvironments.hostProjectPath(context, path.removePrefix("file://"))).toPath()
+        return selected.isAbsolute && (selected.startsWith(root) || selected.startsWith(canonical))
     }
 
     private fun validateGitConnection(request: Request) {
         val scope = request.tag(GitConnection::class.java) ?: return
-        if (scope.scope != gitConnectionScope()) throw IOException("Git 所属连接或运行环境已切换，请刷新仓库。")
+        if (scope.scope != gitConnectionScope(scope.runtimeId)) throw IOException("Git 所属连接或运行环境已切换，请刷新仓库。")
     }
     object ExplorerRequest
     data class MemoryRequest(val scope: String, val namespace: String = "default")
@@ -487,6 +495,10 @@ object RustPublicServices {
         if (fileService) {
             if (!LocalServerManager.rustHostAvailable(context))
                 throw IOException("本地文件服务不可用。")
+        } else if (git && request.tag(GitConnection::class.java)?.runtimeId != null) {
+            val runtime = RuntimeEnvironments.byId(context, checkNotNull(request.tag(GitConnection::class.java)?.runtimeId))
+            if (runtime == null || !localServicesAvailable(context, runtime))
+                throw IOException("绑定的 Git 运行环境不可用。")
         } else if (!managesLocal(context)) {
             throw IOException("Rust 公共服务不可用，请检查本地运行环境。")
         }
@@ -947,7 +959,7 @@ object RustPublicServices {
     private val gitReads = setOf("status", "config", "branches", "diff", "log",
         "commit/details", "commit/diff", "commit/content")
     private val gitWrites = setOf("init", "config", "checkout", "branch/create", "stage", "unstage", "discard",
-        "commit", "push", "pull", "stash", "stash/pop")
+        "commit", "push", "pull", "stash", "stash/pop", "clone")
 
     private fun gitProjectPath(context: Context, raw: String): String {
         val selected = File(projectPath(context, raw.removePrefix("file://"), false))
@@ -976,14 +988,20 @@ object RustPublicServices {
             val json = try { JSONObject(buffer.readUtf8()) } catch (e: Exception) {
                 throw IOException("无效 Git 请求。", e)
             }
-            json.put("project", gitProjectPath(context, json.optString("project")))
+            if (operation != "clone" || json.has("destination")) {
+                if (operation == "clone") json.put("destination", projectPath(context, json.getString("destination"), false))
+                else json.put("project", gitProjectPath(context, json.optString("project")))
+            }
             builder.method(request.method, json.toString().toRequestBody("application/json".toMediaType()))
         }
         // Both environments use the same Rust Git request generation and
         // process supervisor. Only the launch prefix and project mapping vary.
         val binding = try {
             runBlocking(Dispatchers.IO) {
-                val runtime = RuntimeEnvironments.current(context)
+                val requested = request.tag(GitConnection::class.java)?.runtimeId
+                fun selected() = if (requested == null) RuntimeEnvironments.current(context)
+                    else RuntimeEnvironments.byId(context, requested) ?: throw IOException("Git 运行环境不可用。")
+                val runtime = selected()
                 check(runtime.isInstalled && runtime.supportsStdio)
                 val identity = runtime.identity
                 val executable = runtime.resolveExecutable("git", runtime.homePath)
@@ -1010,7 +1028,7 @@ object RustPublicServices {
                 }
                 val session = LocalServerManager.ensureRustHost(context)
                 check("git-runtime-binding" in session.capabilities) { "Rust 宿主缺少 Git 运行绑定能力。" }
-                check(managesLocal(context) && RuntimeEnvironments.current(context).identity == identity) {
+                check(!AuthPreferences.isRemoteEndpoint() && localServicesAvailable(context, runtime) && selected().identity == identity) {
                     "运行环境已切换，请重试。"
                 }
                 validateGitConnection(request)

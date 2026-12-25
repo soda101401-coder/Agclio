@@ -22,6 +22,8 @@ pub(crate) mod extensions_gateway;
 mod fs_guest;
 pub mod git;
 mod git_runtime;
+mod git_clone;
+mod git_workbench;
 pub(crate) mod worktrees;
 pub mod mcp_memory;
 mod mcp_protocol;
@@ -132,7 +134,7 @@ impl PublicServices {
         let git_router = Router::new()
             .route("/api/git/status", get(git::git_status))
             .route("/api/git/init", post(git::git_init))
-            .route("/api/git/clone", post(git::git_clone))
+            .route("/api/git/clone", post(git_clone::route))
             .route(
                 "/api/git/config",
                 get(git::git_config_get).post(git::git_config_set),

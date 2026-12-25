@@ -4,6 +4,8 @@ import ai.antigem.core.resources.R
 
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.daemon.GitApiClient
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import ai.antigem.data.session.WorkspaceWorktreesClient
@@ -51,10 +53,22 @@ sealed class GitInspectException(message: String, val rawDetail: String? = null)
 }
 
 /**
- * Pure-Kotlin Git workbench repository backed by the active runtime's `git` CLI (`executeArgv`, no shell interpolation).
+ * Workbench projection; shared projects always run through scoped Rust Git.
+ * Guest-private compatibility stays explicit until it has a Rust mount contract.
  */
 object WorkspaceGitRepository {
-    private val BRANCH_VALID = Regex("^[a-zA-Z0-9._/-]{1,80}$")
+    private fun connection(runtime: RuntimeEnvironment) =
+        RustPublicServices.GitConnection(RustPublicServices.gitConnectionScope(runtime.id), runtime.id)
+
+    private fun checkConnection(connection: RustPublicServices.GitConnection) {
+        check(!AuthPreferences.isRemoteEndpoint() &&
+            connection.scope == RustPublicServices.gitConnectionScope(connection.runtimeId)) {
+            "Git 所属连接或运行环境已切换，请刷新仓库。"
+        }
+    }
+
+    private fun shared(context: Context, path: String) = !AuthPreferences.isRemoteEndpoint() &&
+        RustPublicServices.gitOwnsSharedProject(context, path)
 
     private fun isMissingRuntime(text: String): Boolean {
         val lower = text.lowercase()
@@ -96,6 +110,44 @@ object WorkspaceGitRepository {
         if(AuthPreferences.isRemoteEndpoint()){
             val (reply,worktrees)=worktreeList(context,workspacePath.removePrefix("file://"),runtime)
             return@runCatching GitRepoSnapshot(reply.getValue("repoRoot").jsonPrimitive.content,worktrees.firstOrNull{it.isCurrent}?.branch.orEmpty(),0,0,emptyList(),worktrees,reply.getValue("repositoryId").jsonPrimitive.content,statusKnown=false)
+        }
+        if (shared(context, workspacePath)) {
+            val scope = connection(runtime)
+            checkConnection(scope)
+            val status = GitApiClient.getStatus(workspacePath, stats = true, connection = scope)
+                ?: error(context.getString(R.string.agclio_git_workbench_status_failed))
+            checkConnection(scope)
+            status.error?.let { detail ->
+                when {
+                    isMissingRuntime(detail) -> throw GitInspectException.RuntimeMissing(
+                        context.getString(R.string.workspace_guidance_git_runtime_missing_title), detail,
+                    )
+                    isMissingGitCli(null, detail) -> throw GitInspectException.GitCliMissing(
+                        context.getString(R.string.workspace_guidance_git_cli_missing_title), detail,
+                    )
+                    else -> error(detail)
+                }
+            }
+            if (!status.isGitRepo) throw GitInspectException.NotRepository(
+                context.getString(R.string.agclio_git_workbench_not_repo),
+            )
+            val dir = RuntimeEnvironments.projectPathForRuntime(context, runtime, workspacePath.removePrefix("file://"))
+            val (reply, worktrees) = worktreeList(context, dir, runtime)
+            checkConnection(scope)
+            val tracked = (status.stagedFiles + status.unstagedFiles).groupBy { it.path }.map { (path, rows) ->
+                val code = listOf("A", "D", "R").firstOrNull { candidate -> rows.any { it.status == candidate } } ?: "M"
+                GitFileChange(path, code, rows.any { it.staged }, false,
+                    rows.sumOf { it.additions }, rows.sumOf { it.deletions })
+            }
+            return@runCatching GitRepoSnapshot(
+                repoRoot = reply.getValue("repoRoot").jsonPrimitive.content,
+                branch = status.branch.ifBlank { "HEAD" },
+                ahead = status.ahead,
+                behind = status.behind,
+                changes = tracked + status.untrackedFiles.map { GitFileChange(it.path, "?", false, true) },
+                worktrees = worktrees,
+                repositoryId = reply.getValue("repositoryId").jsonPrimitive.content,
+            )
         }
         suspend fun read(subcommand: List<String>, workingDir: String) =
             runtime.executeArgv(
@@ -220,6 +272,13 @@ object WorkspaceGitRepository {
         context: Context, repoRoot: String, change: GitFileChange,
         runtime: RuntimeEnvironment = RuntimeEnvironments.current(context),
     ): Result<String> = runCatching {
+        if (shared(context, repoRoot)) {
+            val scope = connection(runtime)
+            val diff = GitApiClient.getDiff(repoRoot, change.path, head = !change.untracked, connection = scope)
+                ?: error(context.getString(R.string.agclio_git_workbench_diff_failed))
+            checkConnection(scope)
+            return@runCatching diff.diff.ifBlank { context.getString(R.string.agclio_git_workbench_no_text_diff) }
+        }
         if (change.untracked) {
             val res = runtime.executeArgv(listOf("head", "-c", "32768", "--", change.path), timeoutSeconds = 10, workingDir = repoRoot)
             var lineCount = 0
@@ -265,6 +324,15 @@ object WorkspaceGitRepository {
         context: Context, repoRoot: String, change: GitFileChange,
         runtime: RuntimeEnvironment = RuntimeEnvironments.current(context),
     ): Result<Unit> = runCatching {
+        if (shared(context, repoRoot)) {
+            val scope = connection(runtime)
+            check(GitApiClient.discard(repoRoot, listOf(change.path), resetIndex = change.staged, connection = scope)) {
+                context.getString(if (change.untracked) R.string.agclio_git_workbench_delete_untracked_failed
+                    else R.string.agclio_git_workbench_restore_failed)
+            }
+            checkConnection(scope)
+            return@runCatching
+        }
         if (change.untracked) {
             val res = runtime.executeArgv(listOf("git", "clean", "-f", "--", change.path), timeoutSeconds = 15, workingDir = repoRoot)
             if (res.exitCode != 0) error(res.output.ifBlank { context.getString(R.string.agclio_git_workbench_delete_untracked_failed) })
@@ -283,6 +351,21 @@ object WorkspaceGitRepository {
     ): Result<String> = runCatching {
         val cleanMsg = message.trim()
         require(cleanMsg.isNotEmpty()) { context.getString(R.string.agclio_git_workbench_commit_message_required) }
+        if (shared(context, repoRoot)) {
+            val scope = connection(runtime)
+            check(GitApiClient.stage(repoRoot, connection = scope)) {
+                context.getString(R.string.agclio_git_workbench_git_add_failed)
+            }
+            checkConnection(scope)
+            val committed = GitApiClient.commitDetailed(repoRoot, cleanMsg, scope)
+            check(committed.success) { committed.error.ifBlank { context.getString(R.string.agclio_git_workbench_git_commit_failed) } }
+            checkConnection(scope)
+            if (!push) return@runCatching context.getString(R.string.agclio_git_workbench_committed, cleanMsg)
+            val pushed = GitApiClient.pushBound(repoRoot, scope)
+            check(pushed.success) { pushed.error.ifBlank { context.getString(R.string.agclio_git_workbench_git_push_failed) } }
+            checkConnection(scope)
+            return@runCatching context.getString(R.string.agclio_git_workbench_pushed, cleanMsg)
+        }
         val addRes = runtime.executeArgv(listOf("git", "add", "-A"), timeoutSeconds = 20, workingDir = repoRoot)
         if (addRes.exitCode != 0) error(addRes.output.ifBlank { context.getString(R.string.agclio_git_workbench_git_add_failed) })
         val commitRes = runtime.executeArgv(listOf("git", "commit", "-m", cleanMsg), timeoutSeconds = 30, workingDir = repoRoot)
