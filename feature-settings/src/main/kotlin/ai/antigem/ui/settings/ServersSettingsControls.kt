@@ -257,6 +257,11 @@ internal fun RustHostControls() {
             ai.antigem.data.session.RustBridgeControlStore.refreshAll()
         }
     }
+    LaunchedEffect(status) {
+        if (status is LocalServerStatus.Stopped || status is LocalServerStatus.Idle) {
+            LocalServerManager.startRustHost(context, restart = false)
+        }
+    }
     val label = when (status) {
         is LocalServerStatus.Running -> R.string.rust_host_running
         is LocalServerStatus.Starting -> R.string.rust_host_starting

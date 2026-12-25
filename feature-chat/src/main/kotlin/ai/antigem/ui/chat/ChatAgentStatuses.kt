@@ -214,7 +214,27 @@ internal fun rememberChatAgentStatuses(
     val rustAuthStatuses = RustBridgeControlStore.currentAuthRows(rustAuthCatalog)
     fun authFor(provider: ProviderId, ownsRoute: Boolean = true) =
         localChatAuthStatus(rustAuthStatuses[provider], activeProfile, localEndpoint && ownsRoute && currentConv?.isCloud != true)
-    val localRestartHost: (() -> Unit)? = null
+    val statusActionScope = rememberCoroutineScope()
+    val localRestartHost: (() -> Unit)? = if (localEndpoint) {
+        {
+            statusActionScope.launch {
+                try {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(context)
+                        RustBridgeControlStore.refreshAll(force = true)
+                    }
+                    viewModel.retryConnections()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    AppToastHelper.showToast(
+                        failure.message ?: context.getString(R.string.main_ui_the_local_server_is_not_running),
+                        ChatToastType.ERROR,
+                    )
+                }
+            }
+        }
+    } else null
     val codexOwner = currentConv?.id?.takeIf { mode.isCodex }?.let(viewModel::codexNativeRuntimeId)
     val codexInSelectedRuntime = codexOwner == runtimeSelection.id
     val focusedCodexSnapshot = focusedCodexAccount?.takeIf { it.first == currentConv?.id }?.second
@@ -381,7 +401,7 @@ internal fun rememberChatAgentStatuses(
     val codexRustPreflight = preflightFor(ProviderId.CODEX)
     val localRustHostRunning = localEndpoint &&
         rustHostStatus is ai.antigem.data.local.LocalServerStatus.Running
-    val agyWaking = false
+    var agyWaking by remember { mutableStateOf(false) }
     val effectiveAgyConnectionState = when {
         systemConnectionState.status != ai.antigem.data.remote.SystemStatus.OFFLINE -> systemConnectionState
         !localRustHostRunning || agyNotInstalled -> systemConnectionState
@@ -440,11 +460,37 @@ internal fun rememberChatAgentStatuses(
             authInfo = agyAuthInfo,
             isAuthBusy = isAuthBusy,
             inStartupGrace = isInitialGracePeriod || agyWaking,
-            serverRestarting = if (localEndpoint) rustRestarting else serverRestarting,
+            serverRestarting = if (localEndpoint) (rustRestarting || agyWaking) else serverRestarting,
             onSignIn = { viewModel.loginToAgyHub() },
             onCheckAuth = { viewModel.checkAgyAuthStatus(userInitiated = true) },
             onRetry = { viewModel.retryConnections() },
-            onRestartServer = null,
+            onRestartServer = if (localEndpoint) {
+                {
+                    if (!agyWaking) {
+                        agyWaking = true
+                        statusActionScope.launch {
+                            try {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(context)
+                                    ai.antigem.data.local.LocalServerManager.prepareAgyChat(context, runtimeSelection.id)
+                                    RustBridgeControlStore.refreshAll(force = true)
+                                }
+                                viewModel.checkAgyAuthStatus(userInitiated = true)
+                                viewModel.retryConnections()
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                AppToastHelper.showToast(
+                                    failure.message ?: context.getString(R.string.main_ui_the_local_server_is_not_running),
+                                    ChatToastType.ERROR,
+                                )
+                            } finally {
+                                agyWaking = false
+                            }
+                        }
+                    }
+                }
+            } else null,
             notInstalled = agyNotInstalled,
             onInstall = {
                 onOpenSettings(ChatSettingsRequest(section = SettingsSection.AGY_CLI, agyUseAcp = false))

@@ -45,7 +45,7 @@ internal fun ChatViewModel.applyAgentsImpl(agents: Set<AgentKind>) {
             return
         }
     }
-    if (!AuthPreferences.isRemoteEndpoint()) {
+    if (!AuthPreferences.isRemoteEndpoint() && (!firstChoice || ai.antigem.data.local.LocalServerManager.rustHostConnection().generation != null)) {
         if (_isApplyingAgents.value) return
         viewModelScope.launch {
             _isApplyingAgents.value = true
@@ -69,24 +69,47 @@ internal fun ChatViewModel.applyAgentsImpl(agents: Set<AgentKind>) {
 private fun ChatViewModel.applyAgentSelectionToView(agents: Set<AgentKind>, before: Set<AgentKind>, firstChoice: Boolean, authoritative: Boolean) {
     val app = getApplication<Application>()
     if (!authoritative) agentPrefs.setEnabled(agents)
-    if (newChatAgent.value !in agents) claudePrefs.setNewChatAgent(if (AgentKind.AGY in agents) AgentKind.AGY else agents.first())
-    // In local mode, Rust owns all CLI lifecycles; Kotlin only projects UI selection.
-    if (AuthPreferences.isRemoteEndpoint()) {
-        if (AgentKind.AGY in agents && AgentKind.AGY !in before) agyBackend.start()
-        if (AgentKind.CLAUDE in agents) {
-            claudeBackend.start()
-            claudeAccount.refreshStatus()
+    val localRuntime = if (!AuthPreferences.isRemoteEndpoint()) RuntimeEnvironments.current(app) else null
+    fun canStartLocal(agent: AgentKind): Boolean {
+        val rt = localRuntime ?: return true
+        if (agent == AgentKind.DSH && ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(app)) return true
+        return RuntimeEnvironments.isAgentCliInstalledSync(rt, agent)
+    }
+    if (!authoritative && localRuntime != null) {
+        for (agent in agents - before) {
+            if (canStartLocal(agent)) {
+                ai.antigem.data.local.LocalAgentLifecycleSignal.reenable(app, agent, localRuntime.id)
+            }
         }
-        if (AgentKind.OPENCODE in agents) openCodeBackend.start() else openCodeBackend.stop()
-        if (AgentKind.CODEX in agents) codexBackend.start() else codexBackend.stop()
     }
-    if (AgentKind.DSH in agents && ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(app)) {
-        dshBackend.start(userInitiated = false)
-    } else if (AgentKind.DSH !in agents && ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(app)) {
-        dshBackend.stop(stopLocalEngine = false)
+    if (newChatAgent.value !in agents) claudePrefs.setNewChatAgent(if (AgentKind.AGY in agents) AgentKind.AGY else agents.first())
+    if (AgentKind.AGY in agents && AgentKind.AGY !in before && canStartLocal(AgentKind.AGY)) agyBackend.start()
+    if (AgentKind.CLAUDE in agents) {
+        if (canStartLocal(AgentKind.CLAUDE)) claudeBackend.start()
+        claudeAccount.refreshStatus()
     }
+    if (AgentKind.OPENCODE in agents) {
+        if (canStartLocal(AgentKind.OPENCODE)) openCodeBackend.start()
+    } else openCodeBackend.stop()
+    if (AgentKind.CODEX in agents) {
+        if (canStartLocal(AgentKind.CODEX)) codexBackend.start()
+    } else codexBackend.stop()
+    if (AgentKind.DSH in agents) {
+        if (ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(app)) {
+            dshBackend.start(userInitiated = false)
+        }
+    } else dshBackend.stop(stopLocalEngine = true)
     val cur = store.currentConversation.value
     if (cur == null || (cur.acpProvider == null && cur.agent !in agents)) startNewChat()
+    if (authoritative) return
+    if (!AuthPreferences.isRemoteEndpoint()) {
+        val server = ai.antigem.data.local.LocalServerManager
+        if (firstChoice) {
+            server.autoStartOnAppLaunch(app)
+        } else if (before != agents && RuntimeEnvironments.current(app).isInstalled) {
+            server.startServer(app)
+        }
+    }
 }
 
 
