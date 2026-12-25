@@ -1,6 +1,7 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
 import ai.antigem.theme.Ios27Motion
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.activity.compose.BackHandler
