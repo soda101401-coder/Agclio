@@ -596,6 +596,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
     }
     if (dialogs.showDshGoalDialog && mode.isDsh && !isReadOnlyChat) {
         val dshGoal by viewModel.dshGoalState.collectAsStateWithLifecycle()
+        androidx.compose.runtime.LaunchedEffect(currentConv?.id) { viewModel.refreshDshGoal() }
         ai.antigem.ui.dsh.DshGoalDialog(
             goal = dshGoal,
             onEditGoal = viewModel::editDshGoal,

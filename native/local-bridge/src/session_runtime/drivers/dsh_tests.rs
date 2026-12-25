@@ -96,6 +96,12 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
                         {"ns":"readback","revision":5,"value":{"models":["readback"]}}
                     ]}),
                     "session/list" => json!({ "items": [{ "sessionId": "sess-1", "title": "Mux Chat", "running": false }] }),
+                    "goals/get" => json!({"goal":{"id":"goal-1","revision":4,"objective":"native goal","phase":"active"}}),
+                    "goals/edit" => json!({"ok":true}),
+                    "agentTeams/setEnabled" => json!({"ok":true}),
+                    "session/projections" => json!({"kind":"sequenced","values":{"agentTeam":{"enabled":true,"tasks":[]}}}),
+                    "sessionReferenceResolver/candidates" => json!([{"sessionId":"other","mention":"@session:other"}]),
+                    "sessionStatus/mark" => json!({"ok":true}),
                     "session/create" => json!({ "sessionId": "sess-1", "agentPreset": "standard" }),
                     "session/fork" => {
                         let at = body["payload"]["args"]["request"]["atSeq"].as_i64().unwrap();
@@ -166,6 +172,24 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
     assert_eq!(snap.native_ext["modelSelection"]["lastUsed"]["model"], "used");
     assert!(snap.native_ext["modelSelection"]["next"].get("reasoningEffort").is_none());
     assert_eq!(snap.native_ext["permissions"]["currentValue"], "read");
+    let goal=driver.native_action(&ctx,&created.key,"goal_get",json!({})).await.unwrap();
+    assert_eq!(goal["id"],"goal-1");
+    assert_eq!(store.snapshot(&created.key).unwrap().native_ext["goal"]["revision"],4);
+    let edited=driver.native_action(&ctx,&created.key,"goal_edit",json!({"id":"goal-1","revision":4,"objective":"native goal"})).await.unwrap();
+    assert_eq!(edited["id"],"goal-1");
+    assert_eq!(driver.native_action(&ctx,&created.key,"agent_team_set_enabled",json!({"enabled":true})).await.unwrap()["enabled"],true);
+    assert_eq!(store.snapshot(&created.key).unwrap().native_ext["agentTeam"]["enabled"],true);
+    assert_eq!(driver.native_action(&ctx,&created.key,"session_ref_candidates",json!({"query":"other"})).await.unwrap()[0]["sessionId"],"other");
+    driver.native_action(&ctx,&created.key,"session_mark_unread",json!({})).await.unwrap();
+    let foreign_row=SessionKey::validated("work",ProviderId::Dsh,"not-in-catalog").unwrap();
+    assert!(driver.native_action(&ctx,&foreign_row,"session_mark_unread",json!({})).await.is_err());
+    let wire=seen_rpcs.lock().unwrap();
+    assert!(wire.iter().any(|(ep,args)|ep=="goals/edit"&&args==&json!({"agentId":"sess-1","ref":{"id":"goal-1","revision":4},"request":{"objective":"native goal"}})));
+    assert!(wire.iter().any(|(ep,args)|ep=="agentTeams/setEnabled"&&args==&json!({"sessionId":"sess-1","enabled":true})));
+    assert!(wire.iter().any(|(ep,args)|ep=="sessionReferenceResolver/candidates"&&args==&json!({"sessionId":"sess-1","query":"other"})));
+    assert_eq!(wire.iter().filter(|(ep,_)|ep=="sessionStatus/mark").count(),1);
+    drop(wire);
+
     assert_eq!(snap.native_ext["dshQueue"][0], json!({
         "id":"q-1","placement":"queued","text":"Queued","attachmentCount":1
     }));

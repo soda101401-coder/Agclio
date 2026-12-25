@@ -79,6 +79,9 @@ internal suspend fun DshBackendService.connectLocalImpl(
     if (DshLocalRuntime.usesRemoteEndpoint(context)) {
         return@connect Result.failure(IOException("DSH is configured for a remote server"))
     }
+    if (nativeSettingsOwner != null) {
+        return@connect Result.failure(IOException("Local DSH uses the Rust provider gateway"))
+    }
     if (!userInitiated && !canAutoStartLocal()) return@connect Result.failure(DshLocalRuntime.ExplicitlyStopped())
     if (userInitiated) {
         connectionTransitions.transition(generation) { userDisconnected.set(false) }
@@ -377,6 +380,7 @@ internal fun DshBackendService.isRecoverableLocalTransportFailure(e: Exception):
 
 private suspend fun DshBackendService.ensureRpcBinding(allowOnDemandWake: Boolean = false): ReadyDshRpc? {
     if (DshLocalRuntime.usesRemoteEndpoint(context)) return rpc?.let { ReadyDshRpc(it, null) }
+    if (nativeSettingsOwner != null) return null
     if (!canAutoStartLocal(allowOnDemandWake = allowOnDemandWake)) return null
     currentLocalRpc()?.let { return it }
     if (!DshLocalRuntime.isAgentEnabled(context)) return null

@@ -180,16 +180,16 @@ class DshChatBackend(
     val queuedMessages: StateFlow<List<QueuedMessage>> = chatState(service.queuedMessages, nativeChat?.queue)
     val permissionPresets: StateFlow<List<DshPermissionPreset>> = chatState(service.permissionPresets, nativeChat?.permissionPresets)
     val activePermissionPreset: StateFlow<String> = chatState(service.activePermissionPreset, nativeChat?.activePermission)
-    val defaultPermissionPreset: StateFlow<String> get() = service.defaultPermissionPreset
+    val defaultPermissionPreset: StateFlow<String> = chatState(service.defaultPermissionPreset, nativeChat?.defaultPermissionPreset)
 
     suspend fun setDefaultPermissionPreset(preset: String): Result<Unit> =
-        service.setDefaultPermissionPreset(preset)
+        localChat()?.setDefaultPermissionPreset(preset) ?: service.setDefaultPermissionPreset(preset)
     val agentPresets: StateFlow<List<DshAgentPreset>> = chatState(service.agentPresets, nativeChat?.agentPresets)
     val activeAgentPreset: StateFlow<String> = chatState(service.activeAgentPreset, nativeChat?.activeAgent)
     val planModeActive: StateFlow<Boolean> = chatState(service.planModeActive, nativeChat?.plan)
-    val actionCards: StateFlow<List<DshActionCard>> get() = service.actionCards
-    val goalState: StateFlow<DshGoalState?> get() = service.goalState
-    val agentTeamState: StateFlow<DshAgentTeamState?> get() = service.agentTeamState
+    val actionCards: StateFlow<List<DshActionCard>> = chatState(service.actionCards, nativeChat?.actionCards)
+    val goalState: StateFlow<DshGoalState?> = chatState(service.goalState, nativeChat?.goalState)
+    val agentTeamState: StateFlow<DshAgentTeamState?> = chatState(service.agentTeamState, nativeChat?.agentTeamState)
     val backgroundJobs: StateFlow<List<DshBackgroundJob>> get() = service.backgroundJobs
     val schedules: StateFlow<List<DshScheduleEntry>> get() = service.schedules
     val accountAlert: StateFlow<DshAccountAlert?> get() = service.accountAlert
@@ -460,7 +460,12 @@ class DshChatBackend(
         limit: Int = 50
     ): Result<List<DshMarketPlugin>> = service.searchMarket(url, text, offset, limit)
 
-    suspend fun describeSettings(): Result<List<DshSettingsNamespace>> = service.describeSettings()
+    suspend fun describeSettings(): Result<List<DshSettingsNamespace>> {
+        val native = localChat()
+        return service.describeSettings().onSuccess { rows ->
+            if (native != null && localChat() === native) native.acceptPermissionSettings(rows)
+        }
+    }
 
     suspend fun mutateSettings(
         ns: String,
@@ -496,20 +501,21 @@ class DshChatBackend(
     suspend fun unsetCredential(ref: String): Result<Unit> =
         service.unsetCredential(ref)
 
-    suspend fun editGoal(objective: String): Result<DshGoalState?> = service.editGoal(objective)
-    suspend fun pauseGoal(): Result<DshGoalState?> = service.pauseGoal()
-    suspend fun resumeGoal(): Result<DshGoalState?> = service.resumeGoal()
-    suspend fun clearGoal(): Result<Unit> = service.clearGoal()
-    suspend fun setAgentTeamEnabled(enabled: Boolean): Result<Unit> = service.setAgentTeamEnabled(enabled)
+    suspend fun refreshGoal(): Result<DshGoalState?> = localChat()?.refreshGoal() ?: Result.success(service.goalState.value)
+    suspend fun editGoal(objective: String): Result<DshGoalState?> = localChat()?.goalAction("goal_edit", objective) ?: service.editGoal(objective)
+    suspend fun pauseGoal(): Result<DshGoalState?> = localChat()?.goalAction("goal_pause") ?: service.pauseGoal()
+    suspend fun resumeGoal(): Result<DshGoalState?> = localChat()?.goalAction("goal_resume") ?: service.resumeGoal()
+    suspend fun clearGoal(): Result<Unit> = localChat()?.goalAction("goal_clear")?.map { Unit } ?: service.clearGoal()
+    suspend fun setAgentTeamEnabled(enabled: Boolean): Result<Unit> = localChat()?.setAgentTeamEnabled(enabled) ?: service.setAgentTeamEnabled(enabled)
     fun followJobOutput(jobId: String, from: Long? = null): Flow<DshJobOutputFrame>? = service.followJobOutput(jobId, from)
-    suspend fun killJob(jobId: String): Result<String> = service.killJob(jobId)
+    suspend fun killJob(jobId: String): Result<String> = localChat()?.killJob(jobId) ?: service.killJob(jobId)
     fun watchConnectorAccounts(): Flow<List<DshConnectorAccount>>? = service.watchConnectorAccounts()
     suspend fun startConnectorOperation(key: String, operation: String): Result<String> =
         service.startConnectorOperation(key, operation)
     suspend fun cancelConnectorOperation(key: String, id: String): Result<Unit> =
         service.cancelConnectorOperation(key, id)
     suspend fun sessionRefCandidates(query: String): Result<List<DshSessionRefCandidate>> =
-        service.sessionRefCandidates(query)
+        localChat()?.sessionRefCandidates(query) ?: service.sessionRefCandidates(query)
 
     fun dismissAccountAlert() = service.dismissAccountAlert()
 
@@ -543,9 +549,9 @@ class DshChatBackend(
     suspend fun scheduleHistory(id: String, limit: Int = 15): Result<List<DshScheduleDelivery>> =
         service.scheduleHistory(id, limit)
 
-    suspend fun markSessionUnread(sessionId: String): Result<Unit> = service.markSessionUnread(sessionId)
+    suspend fun markSessionUnread(sessionId: String): Result<Unit> = localChat()?.markSessionUnread(sessionId) ?: service.markSessionUnread(sessionId)
 
-    suspend fun refreshModelCatalog(): Result<DshModelCatalog> = service.refreshModelCatalog()
+    suspend fun refreshModelCatalog(): Result<DshModelCatalog> = localChat()?.refreshModelCatalog() ?: service.refreshModelCatalog()
 
     suspend fun configuredMcpServers(): Result<Map<String, JsonObject>> = service.configuredMcpServers()
 

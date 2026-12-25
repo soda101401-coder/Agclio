@@ -1,5 +1,19 @@
 use super::*;
 
+fn goal_projection(reply: &Value) -> Result<Value, DriverError> {
+    let goal = reply.get("goal").unwrap_or(reply);
+    if goal.is_null() || goal.as_object().is_some_and(|map|map.is_empty()) { return Ok(Value::Null); }
+    let mut goal = goal.as_object().cloned().ok_or_else(||DriverError::internal("Malformed DSH goal reply"))?;
+    if !goal.get("id").and_then(Value::as_str).is_some_and(|id|!id.is_empty()) ||
+        !goal.get("revision").is_some_and(|rev|rev.as_i64().is_some()) {
+        return Err(DriverError::internal("Incomplete DSH goal receipt"));
+    }
+    if !goal.contains_key("activation") {
+        if let Some(activation)=reply.get("activation") { goal.insert("activation".to_owned(),activation.clone()); }
+    }
+    Ok(Value::Object(goal))
+}
+
 impl ProviderDriver for DshDriver {
     fn pin_voice_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
         let mut pinned=ctx.clone();
@@ -84,6 +98,9 @@ impl ProviderDriver for DshDriver {
                 "goal_resume".to_owned(),
                 "goal_clear".to_owned(),
                 "job_kill".to_owned(),
+                "agent_team_set_enabled".to_owned(),
+                "session_ref_candidates".to_owned(),
+                "session_mark_unread".to_owned(),
                 "settings_owner".to_owned(), "plugin_bundles".to_owned(), "plugin_entries".to_owned(), "plugin_registries".to_owned(),"plugin_market_indexes".to_owned(),"plugin_market_search".to_owned(),"plugin_cancel_install".to_owned(),"connector_start".to_owned(),"connector_cancel".to_owned(),
                 "mcp_configured".to_owned(),"mcp_upsert".to_owned(),"mcp_rename".to_owned(),"mcp_remove".to_owned(),"mcp_enabled".to_owned(),"mcp_probe".to_owned(),"mcp_restart".to_owned(),
                 "plugins_list".to_owned(),
@@ -587,9 +604,19 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
             let scoped_team=matches!(action,"team_scope_probe"|"team_scope_attach"|"team_close");
             let mut pinned=ctx.clone();if scoped_team||params.get("generation").is_some(){pinned.host_requests=None;}let ctx=&pinned;
             let session_action = matches!(action, "team_scope_attach"|"team_close"|"action_card" | "update_queue" | "goal_get" | "goal_edit" |
-                "goal_pause" | "goal_resume" | "goal_clear" | "job_kill" | "list_commands" | "execute_command" | "list_skills" |
+                "goal_pause" | "goal_resume" | "goal_clear" | "job_kill" | "agent_team_set_enabled" | "session_ref_candidates" | "list_commands" | "execute_command" | "list_skills" |
                 "fork_edit_message" | "regenerate_message");
-            let ep = if session_action || session_owner(&self.store, key).is_some() {
+            let ep = if action == "session_mark_unread" {
+                // Catalog rows may never have been opened. Establish native proof of the
+                // row at the explicitly selected endpoint, without adopting a new session owner.
+                let ep = if ctx.runtime_id.is_none() && ctx.instance_id.is_none() && session_owner(&self.store,key).is_some() {
+                    self.resolve_session_endpoint(ctx,key,Some(&params),false).await?
+                } else { self.resolve_endpoint(ctx, Some(&params)).await? };
+                if session_owner(&self.store,key).is_some_and(|owner| !owner.same_origin(&ep.owner)) {
+                    return Err(DriverError::conflict("DSH session belongs to another endpoint"));
+                }
+                ep
+            } else if session_action || session_owner(&self.store, key).is_some() {
                 let ep = self.resolve_session_endpoint(ctx, key, Some(&params), false).await?;
                 if session_action { self.ensure_session_follow(&ep, key).await?; }
                 ep
@@ -662,14 +689,63 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                     }
                     Ok(reply)
                 }
-                "goal_get" => self.call_rpc(&ep, "goals/get", json!({ "sessionId": key.conversation_id })).await,
-                "goal_edit" => self.call_rpc(&ep, "goals/edit", json!({
-                    "agentId": key.conversation_id, "ref": { "id": params["id"], "revision": params["revision"] }, "request": { "objective": params["objective"] }
-                })).await,
-                "goal_pause" => self.call_rpc(&ep, "goals/pause", json!({ "agentId": key.conversation_id, "ref": { "id": params["id"], "revision": params["revision"] } })).await,
-                "goal_resume" => self.call_rpc(&ep, "goals/resume", json!({ "agentId": key.conversation_id, "ref": { "id": params["id"], "revision": params["revision"] } })).await,
-                "goal_clear" => self.call_rpc(&ep, "goals/clear", json!({ "agentId": key.conversation_id, "ref": { "id": params["id"], "revision": params["revision"] } })).await,
+                "goal_get" | "goal_edit" | "goal_pause" | "goal_resume" | "goal_clear" => {
+                    let previous = self.store.inspect_snapshot(key, |snapshot| snapshot.native_ext["goal"].clone()).unwrap_or(Value::Null);
+                    if action != "goal_get" {
+                        let id = params["id"].as_str().filter(|value| !value.is_empty())
+                            .ok_or_else(|| DriverError::bad_request("DSH goal id is required"))?;
+                        let revision = params["revision"].as_i64()
+                            .ok_or_else(|| DriverError::bad_request("DSH goal revision is required"))?;
+                        let method = match action {
+                            "goal_edit" => "goals/edit",
+                            "goal_pause" => "goals/pause",
+                            "goal_resume" => "goals/resume",
+                            _ => "goals/clear",
+                        };
+                        let mut args = json!({"agentId":key.conversation_id,"ref":{"id":id,"revision":revision}});
+                        if action == "goal_edit" { args["request"] = json!({"objective":params["objective"]}); }
+                        self.call_rpc(&ep, method, args).await?;
+                    }
+                    // Refresh after an accepted mutation; never synthesize a goal or claim
+                    // that an uncertain receipt cleared it. Only this owned session is updated.
+                    self.check_endpoint_live(&ep).await?;
+                    let reply = self.call_rpc(&ep, "goals/get", json!({"sessionId":key.conversation_id})).await?;
+                    self.check_endpoint_live(&ep).await?;
+                    let projected = goal_projection(&reply)?;
+                    let expected_owner = serde_json::to_value(&ep.owner).map_err(|_|DriverError::internal("DSH owner serialization failed"))?;
+                    self.store.apply_delta_if(key, SessionDelta::NativeExtPatched { patch:json!({"goal":projected}) },
+                        |current| current.is_some_and(|snapshot| snapshot.native_ext["dshOwner"] == expected_owner &&
+                            snapshot.native_ext["goal"] == previous));
+                    Ok(projected)
+                }
                 "job_kill" => self.call_rpc(&ep, "job/kill", json!({ "request": { "sessionId": key.conversation_id, "jobId": params["jobId"] } })).await,
+                "agent_team_set_enabled" => {
+                    let enabled = params["enabled"].as_bool().ok_or_else(||DriverError::bad_request("DSH team state required"))?;
+                    let previous = self.store.inspect_snapshot(key, |snapshot| snapshot.native_ext["agentTeam"].clone()).unwrap_or(Value::Null);
+                    self.call_rpc(&ep,"agentTeams/setEnabled",json!({"sessionId":key.conversation_id,"enabled":enabled})).await?;
+                    self.check_endpoint_live(&ep).await?;
+                    let reply=self.call_rpc(&ep,"session/projections",json!({"request":{"sessionId":key.conversation_id}})).await?;
+                    self.check_endpoint_live(&ep).await?;
+                    let team=reply["values"]["agentTeam"].clone();
+                    if team["enabled"].as_bool()!=Some(enabled) { return Err(DriverError::conflict("DSH did not confirm the team setting")); }
+                    let owner=serde_json::to_value(&ep.owner).map_err(|_|DriverError::internal("DSH owner serialization failed"))?;
+                    self.store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"agentTeam":team})},
+                        |current|current.is_some_and(|snapshot|snapshot.native_ext["dshOwner"]==owner && snapshot.native_ext["agentTeam"]==previous));
+                    Ok(team)
+                }
+                "session_ref_candidates" => self.call_rpc(&ep,"sessionReferenceResolver/candidates",json!({
+                    "sessionId":key.conversation_id,"query":params["query"].as_str().unwrap_or("")
+                })).await,
+                "session_mark_unread" => {
+                    let catalog=self.call_rpc(&ep,"session/list",json!({"_request":{}})).await?;
+                    let present=catalog["items"].as_array().is_some_and(|rows|rows.iter().any(|item|
+                        item["sessionId"].as_str().or_else(||item["id"].as_str())==Some(key.conversation_id.as_str())));
+                    if !present || session_owner(&self.store,key).is_some_and(|owner|!owner.same_origin(&ep.owner)) {
+                        return Err(DriverError::conflict("DSH session is not in this catalog"));
+                    }
+                    self.check_endpoint_live(&ep).await?;
+                    self.call_rpc(&ep,"sessionStatus/mark",json!({"sessionId":key.conversation_id,"action":{"type":"unread"}})).await
+                }
                 "settings_owner" => { self.check_endpoint_live(&ep).await?;let generation=match &ep.owner{EndpointOwner::Hosted{generation,..}|EndpointOwner::Direct{generation,..}=>generation};Ok(json!({"generation":generation})) },
                 "plugin_bundles" => self.call_rpc(&ep,"pluginManager/listBundles",json!({})).await,
                 "plugin_entries" => self.call_rpc(&ep,"pluginManager/listPlugins",json!({})).await,
@@ -1037,5 +1113,18 @@ fn approval_outcome(pending: &ApprovalItem, result: &Value, error: Option<&Value
             Ok(json!({"kind":"result","value":{"answers":answers}}))
         }
         _ => Err(DriverError::conflict("DSH interaction was not observed on a native event stream")),
+    }
+}
+
+#[cfg(test)]
+mod dsh_goal_projection_tests {
+    use super::*;
+    #[test]
+    fn preserves_native_goal_revision_and_explicit_absence() {
+        assert_eq!(goal_projection(&json!({"goal":{"id":"g","revision":4,"objective":"do it"},"activation":"now"})).unwrap(),
+            json!({"id":"g","revision":4,"objective":"do it","activation":"now"}));
+        assert_eq!(goal_projection(&json!({"goal":null})).unwrap(),Value::Null);
+        assert!(goal_projection(&json!({"goal":{"id":"g"}})).is_err());
+        assert!(goal_projection(&json!({"success":true})).is_err());
     }
 }

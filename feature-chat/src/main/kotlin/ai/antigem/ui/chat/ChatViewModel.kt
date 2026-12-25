@@ -1169,6 +1169,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val dshConversationError get() = dshBackend.conversationError
     internal val dshPendingInteractions get() = dshBackend.pendingInteractions
     internal val dshGoalState get() = dshBackend.goalState
+    internal suspend fun refreshDshGoal() = dshBackend.refreshGoal()
     internal suspend fun editDshGoal(objective: String) = dshBackend.editGoal(objective)
     internal suspend fun pauseDshGoal() = dshBackend.pauseGoal()
     internal suspend fun resumeDshGoal() = dshBackend.resumeGoal()

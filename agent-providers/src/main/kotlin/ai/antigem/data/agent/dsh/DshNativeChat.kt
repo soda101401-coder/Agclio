@@ -29,6 +29,13 @@ import ai.antigem.domain.model.QueuedMessageDelivery
 import ai.antigem.protocol.dsh.DshAccountStatus
 import ai.antigem.protocol.dsh.DshAgentPreset
 import ai.antigem.protocol.dsh.DshExtensionsProtocol
+import ai.antigem.protocol.dsh.DshGoalState
+import ai.antigem.protocol.dsh.DshActionCard
+import ai.antigem.protocol.dsh.DshSettingsNamespace
+import ai.antigem.protocol.dsh.DshSettingsOp
+import ai.antigem.protocol.dsh.DshAgentTeamState
+import ai.antigem.protocol.dsh.DshTeamTask
+import ai.antigem.protocol.dsh.DshSessionRefCandidate
 import ai.antigem.protocol.dsh.DshModelCatalog
 import ai.antigem.protocol.dsh.DshModelSpec
 import ai.antigem.protocol.dsh.DshProviderCatalog
@@ -118,6 +125,60 @@ class DshNativeChat(
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), DshPendingInteractions())
 
     val plan = backend.nativeExt.map { it.obj("plan").bool("active") == true }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
+    val goalState: StateFlow<DshGoalState?> = combine(current, backend.nativeExt) { chat, wire ->
+        if (chat == null || backend.dshFocusToken(chat.id) == null) null
+        else DshExtensionsProtocol.decodeGoalState(wire.objOrNull()?.get("goal"))
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
+    val actionCards: StateFlow<List<DshActionCard>> = combine(current, backend.nativeExt) { chat, wire ->
+        if (chat == null || backend.dshFocusToken(chat.id) == null) emptyList()
+        else wire.objOrNull().array("actionCards").mapNotNull { item ->
+            val card = item as? JsonObject ?: return@mapNotNull null
+            val id = card.str("cardId") ?: return@mapNotNull null
+            DshActionCard(id, card.int("turn") ?: 0, card.str("action").orEmpty(),
+                card.str("title").orEmpty(), card.str("brief").orEmpty(),
+                card["details"] as? JsonObject ?: JsonObject(emptyMap()), card.str("phase"))
+        }
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _defaultPermissionPreset = MutableStateFlow("")
+    val defaultPermissionPreset = _defaultPermissionPreset.asStateFlow()
+    fun acceptPermissionSettings(rows: List<DshSettingsNamespace>) {
+        val permission = rows.firstOrNull { it.ns == "permission" } ?: return
+        _defaultPermissionPreset.value = permission.user.str("defaultPreset").orEmpty()
+    }
+
+    suspend fun setDefaultPermissionPreset(preset: String): Result<Unit> = withSettingsOwner("extensions", false) { call ->
+        val value = preset.trim()
+        val before = DshExtensionsProtocol.decodeSettingsNamespaces(call("settings_describe", JsonObject(emptyMap())))
+            .firstOrNull { it.ns == "permission" } ?: throw IllegalStateException("DSH permission settings unavailable")
+        check(before.writable) { "DSH permission settings are read-only" }
+        val revision = checkNotNull(before.revision)
+        val op = if (value.isBlank()) DshSettingsOp.Unset(listOf("defaultPreset"))
+            else DshSettingsOp.Set(listOf("defaultPreset"), JsonPrimitive(value))
+        val receipt = call("settings_mutate", buildJsonObject {
+            put("ns", "permission")
+            put("expectedRevision", revision)
+            put("ops", buildJsonArray { add(op.toJson()) })
+        })
+        val after = checkNotNull(DshExtensionsProtocol.decodeSettingsNamespace(receipt))
+        check(after.ns == "permission" && after.revision != null) { "DSH permission setting unconfirmed" }
+        val user = after.user
+        check(if (value.isBlank()) user != null && user["defaultPreset"] == null
+            else after.value.str("defaultPreset") == value) { "DSH permission setting unconfirmed" }
+        _defaultPermissionPreset.value = value
+    }
+
+    val agentTeamState: StateFlow<DshAgentTeamState?> = combine(current, backend.nativeExt) { chat, wire ->
+        val team = wire.objOrNull()?.get("agentTeam") as? JsonObject
+        if (chat == null || backend.dshFocusToken(chat.id) == null || team == null) null
+        else DshAgentTeamState(enabled = team.bool("enabled") == true, tasks = team.array("tasks").mapNotNull { item ->
+            val task = item as? JsonObject ?: return@mapNotNull null
+            val id = task.str("id") ?: return@mapNotNull null
+            DshTeamTask(id = id, subject = task.str("subject") ?: id,
+                description = task.str("description").orEmpty(), status = task.str("status") ?: "pending",
+                owner = task.str("owner"), ready = task.bool("ready") != false)
+        })
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
     val queue = backend.queuedMessages
     private val draftControls = MutableStateFlow<Pair<String, JsonObject>?>(null)
 
@@ -464,6 +525,96 @@ class DshNativeChat(
             put("itemId", itemId)
             put("action", buildJsonObject { put("kind", if (remove) "remove" else "steer") })
         })
+    }
+
+    /** One native owner and UI focus for the entire read/mutation. No legacy mux fallback. */
+    private suspend fun <T> withFocusedNative(
+        block: suspend (DshSettingsCall) -> T,
+    ): Result<T> = runCatching {
+        val id = currentId() ?: throw IllegalStateException("No active DSH session")
+        val focus = checkNotNull(backend.dshFocusToken(id))
+        val boundProfile = profile()
+        val selected = runtime()
+        val owner = backend.nativeExt.value.obj("dshOwner")
+        val generation = checkNotNull(owner.str("generation")) { "DSH session owner unavailable" }
+        val runtimeId = owner.str("runtimeId")
+        val instance = if (owner.str("kind") == "direct") generation else runtimeId
+        checkNotNull(instance) { "DSH session owner unavailable" }
+        val route = RustPublicServices.sharedBridgeScope()
+        val host = LocalServerManager.rustHostConnection().generation
+        fun current() = backend.dshFocusToken(id) === focus && profile() == boundProfile &&
+            selected == runtime() && backend.nativeExt.value.obj("dshOwner") == owner &&
+            RustPublicServices.sharedBridgeScope() == route && LocalServerManager.rustHostConnection().generation == host
+        val key = SessionKey(boundProfile, ProviderId.DSH, id)
+        block { action, params ->
+            check(current()) { "DSH session changed" }
+            val result = client.nativeAction(key, action, JsonObject(params + ("generation" to JsonPrimitive(generation))),
+                extraHeaders = header(instance), mayDispatch = ::current, runtimeId = runtimeId,
+                prepareHostTransport = false).getOrThrow()
+            check(current()) { "DSH session changed" }
+            result
+        }
+    }.onFailure { it.rethrowCancellation() }
+
+    suspend fun refreshGoal(): Result<DshGoalState?> = withFocusedNative { call ->
+        DshExtensionsProtocol.decodeGoalState(call("goal_get", JsonObject(emptyMap())))
+    }
+
+    suspend fun goalAction(action: String, objective: String? = null): Result<DshGoalState?> = withFocusedNative { call ->
+        val goal = DshExtensionsProtocol.decodeGoalState(backend.nativeExt.value.objOrNull()?.get("goal"))
+            ?: DshExtensionsProtocol.decodeGoalState(call("goal_get", JsonObject(emptyMap())))
+            ?: throw IllegalStateException("No active DSH goal")
+        val receipt = call(action, buildJsonObject {
+            put("id", goal.id)
+            put("revision", goal.revision)
+            objective?.let { put("objective", it) }
+        })
+        DshExtensionsProtocol.decodeGoalState(receipt)
+    }
+
+    suspend fun killJob(jobId: String): Result<String> = withFocusedNative { call ->
+        val reply = call("job_kill", buildJsonObject { put("jobId", jobId) })
+        (reply as? JsonObject).str("outcome") ?: throw IllegalStateException("DSH job termination was not confirmed")
+    }
+
+    suspend fun setAgentTeamEnabled(enabled: Boolean): Result<Unit> = withFocusedNative { call ->
+        call("agent_team_set_enabled", buildJsonObject { put("enabled", enabled) })
+        Unit
+    }
+
+    suspend fun sessionRefCandidates(query: String): Result<List<DshSessionRefCandidate>> = withFocusedNative { call ->
+        DshExtensionsProtocol.decodeSessionRefCandidates(call("session_ref_candidates", buildJsonObject { put("query", query) }))
+    }
+
+    /** A history row belongs to a catalog, not necessarily the focused session. Rust
+     * verifies it still exists at this exact native endpoint before marking it. */
+    suspend fun markSessionUnread(id: String): Result<Unit> = runCatching {
+        val boundProfile = profile()
+        val selected = runtime()
+        val isDirect = remoteRoute?.configured() == true
+        val route = RustPublicServices.sharedBridgeScope()
+        val host = LocalServerManager.rustHostConnection().generation
+        val remote = remoteRoute?.identity()?.first
+        fun current() = backend.ownsKnownSession(id) && profile() == boundProfile && runtime() == selected &&
+            remoteRoute?.identity()?.first == remote && RustPublicServices.sharedBridgeScope() == route &&
+            LocalServerManager.rustHostConnection().generation == host
+        check(current()) { "DSH session catalog changed" }
+        val runtimeId = selected.takeUnless { isDirect }
+        val receipt = client.nativeAction(SessionKey(boundProfile, ProviderId.DSH, "settings"), "settings_owner",
+            extraHeaders = header(selected), mayDispatch = ::current, runtimeId = runtimeId,
+            prepareHostTransport = false).getOrThrow() as? JsonObject
+        val generation = checkNotNull(receipt.str("generation"))
+        check(current()) { "DSH session catalog changed" }
+        client.nativeAction(SessionKey(boundProfile, ProviderId.DSH, id), "session_mark_unread",
+            buildJsonObject { put("generation", generation) }, extraHeaders = header(selected),
+            mayDispatch = ::current, runtimeId = runtimeId, prepareHostTransport = false).getOrThrow()
+        check(current()) { "DSH session catalog changed" }
+        backend.refreshSessions()
+        Unit
+    }.onFailure { it.rethrowCancellation() }
+
+    suspend fun refreshModelCatalog(): Result<DshModelCatalog> = withSettingsOwner("extensions", false) { call ->
+        DshProtocol.decodeModelCatalog(call("list_models", JsonObject(emptyMap()))).also { catalog.value = it }
     }
 
     suspend fun slash(line: String): Result<JsonElement> {
