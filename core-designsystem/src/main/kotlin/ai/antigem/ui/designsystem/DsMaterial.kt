@@ -364,9 +364,10 @@ internal fun dsFloatingBevelTopAlpha(isDark: Boolean, tier: DsSurfaceRimTier): F
     (if (isDark) 0.18f else 0.44f) * dsSurfaceRimAlphaScale(tier)
 
 /**
- * Sculpted 3D inner bevel for filled capsule buttons:
- * combines a continuous 0.67dp horizontal outer hairline on light fills with a two-band inner
- * specular chamfer + soft volume cushion so buttons read as tactile 3D objects rather than flat strokes.
+ * Tier-aware optical rim for filled capsule buttons:
+ * - SOLID: crisp 0.67dp hairline on neutral fills (zero fake 2.5D step).
+ * - FROSTED: aligns cleanly with Agclio's restored 2-layer frosted optical rim.
+ * - LIQUID_GLASS: applies the crystalline 0.67dp outer hairline + exponential specular rim.
  */
 @Composable
 internal fun Modifier.dsButtonInnerBevel(
@@ -376,80 +377,36 @@ internal fun Modifier.dsButtonInnerBevel(
 ): Modifier {
     if (!enabled || fillColor.alpha <= 0.01f) return this
     val isDarkTheme = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
-    val isDarkFill = fillColor.luminance() < 0.35f
-    return drawWithCache {
-        if (size.width <= 0f || size.height <= 0f) {
-            onDrawWithContent { drawContent() }
-        } else {
-            val outline = shape.createOutline(size, layoutDirection, this)
-            val clipOutlinePath = Path().apply { addOutline(outline) }
-            val bevelStroke = Stroke(width = (0.55.dp * 2f).toPx())
-            val cushionStroke = Stroke(width = (1.8.dp * 2f).toPx())
-            if (isDarkFill) {
-                val rimBrush = Brush.verticalGradient(
-                    0.00f to Color.White.copy(alpha = if (isDarkTheme) 0.24f else 0.26f),
-                    0.42f to Color.White.copy(alpha = 0.08f),
-                    1.00f to Color.White.copy(alpha = 0.06f),
-                    startY = 0f,
-                    endY = size.height,
-                )
-                val cushionBrush = Brush.verticalGradient(
-                    0.00f to Color.White.copy(alpha = 0.07f),
-                    0.40f to Color.Transparent,
-                    1.00f to Color.Black.copy(alpha = 0.14f),
-                    startY = 0f,
-                    endY = size.height,
-                )
-                onDrawWithContent {
-                    drawContent()
-                    clipPath(clipOutlinePath) {
-                        drawOutline(outline = outline, brush = cushionBrush, style = cushionStroke)
-                        drawOutline(outline = outline, brush = rimBrush, style = bevelStroke)
+    val isAccentFill = fillColor.luminance() < 0.35f
+    return when (ThemeManager.glassMaterialStyle) {
+        GlassMaterialStyle.FROSTED -> dsFrostedOpticalRim(
+            shape = shape,
+            isDark = isDarkTheme,
+            isAccentFill = isAccentFill,
+        )
+        GlassMaterialStyle.LIQUID_GLASS -> dsLiquidOpticalRim(
+            shape = shape,
+            isDark = isDarkTheme,
+            isAccentFill = isAccentFill,
+        )
+        GlassMaterialStyle.SOLID -> {
+            if (isAccentFill && !isDarkTheme) return this
+            drawWithCache {
+                if (size.width <= 0f || size.height <= 0f) {
+                    onDrawWithContent { drawContent() }
+                } else {
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    val clipOutlinePath = Path().apply { addOutline(outline) }
+                    val stroke = Stroke(width = (DS_PRISM_HAIRLINE_WIDTH * 2f).toPx())
+                    val borderColor = if (isDarkTheme) {
+                        Color.White.copy(alpha = if (isAccentFill) 0.08f else 0.09f)
+                    } else {
+                        Color(0xFF0F172A).copy(alpha = 0.09f)
                     }
-                }
-            } else {
-                val outerStroke = Stroke(width = (DS_PRISM_HAIRLINE_WIDTH * 2f).toPx())
-                val outerBrush = dsPrismHairlineBrush(
-                    width = size.width,
-                    height = size.height,
-                    tint = if (isDarkTheme) Color.White else Color.Black,
-                    alphas = dsPrismHairlineAlphas(isDark = isDarkTheme, tier = DsSurfaceRimTier.TACTILE),
-                )
-                val insetPx = DS_PRISM_HAIRLINE_WIDTH.toPx()
-                val innerSize = androidx.compose.ui.geometry.Size(
-                    (size.width - insetPx * 2f).coerceAtLeast(0f),
-                    (size.height - insetPx * 2f).coerceAtLeast(0f),
-                )
-                val innerOutline = if (innerSize.width > 0f && innerSize.height > 0f) {
-                    shape.createOutline(innerSize, layoutDirection, this)
-                } else null
-                val innerClipPath = innerOutline?.let { Path().apply { addOutline(it) } }
-                val innerH = innerSize.height.coerceAtLeast(1f)
-                val innerBrush = Brush.verticalGradient(
-                    0.00f to Color.White.copy(alpha = if (isDarkTheme) 0.20f else 0.48f),
-                    0.42f to Color.White.copy(alpha = if (isDarkTheme) 0.06f else 0.12f),
-                    1.00f to Color.White.copy(alpha = if (isDarkTheme) 0.05f else 0.14f),
-                    startY = 0f,
-                    endY = innerH,
-                )
-                val cushionBrush = Brush.verticalGradient(
-                    0.00f to Color.White.copy(alpha = if (isDarkTheme) 0.06f else 0.13f),
-                    0.40f to Color.Transparent,
-                    1.00f to Color.Black.copy(alpha = if (isDarkTheme) 0.08f else 0.03f),
-                    startY = 0f,
-                    endY = innerH,
-                )
-                onDrawWithContent {
-                    drawContent()
-                    clipPath(clipOutlinePath) {
-                        drawOutline(outline = outline, brush = outerBrush, style = outerStroke)
-                        if (innerOutline != null && innerClipPath != null) {
-                            inset(insetPx) {
-                                clipPath(innerClipPath) {
-                                    drawOutline(outline = innerOutline, brush = cushionBrush, style = cushionStroke)
-                                    drawOutline(outline = innerOutline, brush = innerBrush, style = bevelStroke)
-                                }
-                            }
+                    onDrawWithContent {
+                        drawContent()
+                        clipPath(clipOutlinePath) {
+                            drawOutline(outline = outline, color = borderColor, style = stroke)
                         }
                     }
                 }

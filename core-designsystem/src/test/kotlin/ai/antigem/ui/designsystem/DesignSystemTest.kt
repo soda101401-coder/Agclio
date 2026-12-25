@@ -303,13 +303,13 @@ class DesignSystemTest {
     }
 
     @Test
-    fun frostedAndLiquidOpticalSpecs_useSingleLayerChromaticRimWithRestrainedDarkHighlights() {
+    fun frostedAndLiquidOpticalSpecs_separateRestoredTwoLayerFrostedFromCrystallineLiquid() {
         val frostedDark = dsFrostedOpticalSpec(isDark = true)
         val frostedLight = dsFrostedOpticalSpec(isDark = false)
         val liquidDark = dsLiquidOpticalRimSpec(isDark = true)
         val liquidLight = dsLiquidOpticalRimSpec(isDark = false)
 
-        // Calibrated milky frosted backdrop: restrained ambient saturation, high veil opacity, OLED graphite lift
+        // Preserved calibrated frosted backdrop tuning
         assertTrue(frostedDark.backdropSaturation in 1.04f..1.16f)
         assertTrue(frostedLight.backdropSaturation in 1.04f..1.14f)
         assertTrue(frostedDark.veilAlphaScale >= 0.88f)
@@ -317,21 +317,22 @@ class DesignSystemTest {
         assertTrue(frostedDark.graphiteLiftAlpha > 0f)
         assertEquals(0f, frostedLight.graphiteLiftAlpha, 0.0001f)
 
-        // Restrained dark-mode specular + chromatic color-dodge rim (zero over-bright neon glow)
-        assertTrue(frostedDark.specularPrimaryAlpha <= 0.24f)
-        assertTrue(frostedDark.specularPrimaryAlpha > frostedDark.specularSecondaryAlpha)
-        assertTrue(frostedDark.chromaticPrimaryAlpha > frostedDark.chromaticSecondaryAlpha)
-        assertTrue(frostedDark.chromaticSecondaryAlpha > frostedDark.chromaticMidAlpha && frostedDark.chromaticMidAlpha > 0f)
+        // Restored early 2-layer frosted optical rim: whisper-soft 3-band groove + 1.15dp outer ring
+        assertEquals(1.15f, frostedDark.outerRingWidth.value, 0.001f)
+        assertEquals(1.15f, frostedLight.outerRingWidth.value, 0.001f)
+        assertTrue(frostedDark.innerGrooveOuterAlpha < frostedDark.innerGrooveMidAlpha)
+        assertTrue(frostedDark.innerGrooveMidAlpha < frostedDark.innerGrooveInnerAlpha)
+        assertTrue(frostedLight.innerGrooveInnerAlpha <= 0.025f)
+        assertTrue(frostedDark.outerRingStop0 > frostedDark.outerRingStop4 && frostedDark.outerRingStop4 > frostedDark.outerRingStop2)
+        assertTrue(frostedLight.outerRingStop0 >= 0.90f)
 
-        // Crisp light-mode rim
-        assertTrue(frostedLight.specularPrimaryAlpha >= 0.88f)
-        assertTrue(frostedLight.chromaticPrimaryAlpha > frostedLight.chromaticSecondaryAlpha)
-
-        // Liquid glass shares the same single-layer chromatic grammar with slightly sharper specular edge
-        assertTrue(liquidDark.specularPrimaryAlpha <= 0.26f)
-        assertTrue(liquidDark.chromaticPrimaryAlpha > frostedDark.chromaticPrimaryAlpha)
-        assertTrue(liquidLight.chromaticPrimaryAlpha > frostedLight.chromaticPrimaryAlpha)
-        assertTrue(liquidLight.specularPrimaryAlpha > liquidLight.specularSecondaryAlpha)
+        // Liquid glass: 0.67dp side-weighted outer dark hairline + exponential luminous tail + crisp specular rim
+        assertEquals(DS_PRISM_HAIRLINE_WIDTH.value, liquidDark.outerHairlineWidth.value, 0.001f)
+        assertTrue(liquidDark.outerHairlineSideAlpha > liquidDark.outerHairlineFlatAlpha)
+        assertTrue(liquidLight.outerHairlineSideAlpha > liquidLight.outerHairlineFlatAlpha)
+        assertTrue(liquidDark.luminousTailWidth.value >= 3.0f && liquidDark.luminousTailPrimaryAlpha > 0f)
+        assertTrue(liquidDark.specularPrimaryAlpha > liquidDark.specularSecondaryAlpha)
+        assertTrue(liquidLight.specularPrimaryAlpha >= 0.85f)
     }
 
     @Test
