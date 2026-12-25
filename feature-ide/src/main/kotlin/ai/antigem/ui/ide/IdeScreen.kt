@@ -122,7 +122,6 @@ fun IdeScreen(
     var currentMatchIndex by remember { mutableIntStateOf(-1) }
     val tabListState = rememberLazyListState()
 
-    var showRunMenu by remember { mutableStateOf(false) }
     var showAddProfileDialog by remember { mutableStateOf(false) }
     var selectedProfileName by remember { mutableStateOf<String?>(null) }
     // The IDE's run goes through RunManager (so the Run panel shows it too); closing the runner here still stops it

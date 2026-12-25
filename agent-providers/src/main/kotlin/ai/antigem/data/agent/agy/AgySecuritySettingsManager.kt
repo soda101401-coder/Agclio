@@ -78,19 +78,6 @@ class AgySecuritySettingsManager(
     private val store: ChatSessionStore
 ) {
 
-    /**
-     * Metadata describing Antigravity CLI 1.6.0 Auto-mode MCP read-only auto-approval behavior:
-     * on consumer accounts in Auto mode, MCP tools advertising `readOnlyHint: true` and not
-     * `destructiveHint: true` are auto-approved while continuing to enforce explicit `Deny`/`Ask` rules.
-     */
-    data class McpReadOnlyAutoApprovalInfo(
-        val eligibleInCurrentMode: Boolean,
-        val autoExecutionPolicy: String,
-        val respectsExplicitDenyAndAskRules: Boolean = true,
-        val requiresReadOnlyHint: Boolean = true,
-        val excludesDestructiveHint: Boolean = true
-    )
-
     private val _conversationError = store.conversationError
     @Volatile private var settingsHub: String? = null
     @Volatile private var settingsOrigin: AgyHubPinnedOperation? = null
@@ -569,20 +556,6 @@ class AgySecuritySettingsManager(
             return unspecified
         val policy = project?.autoExecutionPolicy ?: _globalSecuritySettings.value?.autoExecutionPolicy ?: unspecified
         return commandPolicyWithoutLocalSandbox(policy, localSandboxDisabled() && conversation?.isCloud != true)
-    }
-
-    fun mcpReadOnlyAutoApprovalInfo(
-        conversation: Conversation?,
-        isConsumerAccount: Boolean = true
-    ): McpReadOnlyAutoApprovalInfo {
-        val policy = commandPolicy(conversation)
-        val isAutoMode = policy == "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO" ||
-            policy == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" ||
-            policy == SANDBOX_POLICY
-        return McpReadOnlyAutoApprovalInfo(
-            eligibleInCurrentMode = isConsumerAccount && isAutoMode,
-            autoExecutionPolicy = policy
-        )
     }
 
     fun updateProjectReview(project: AgyHubClient.ProjectItem, review: String, onComplete: ((Boolean) -> Unit)? = null) =

@@ -550,13 +550,3 @@ internal suspend fun CodexSessionFacade.refreshFocusedNativeAccountImpl(threadId
         _focusedNativeAccount.value = snapshot?.let { threadId to it }
     }
 }
-
-internal suspend fun CodexSessionFacade.verifyNativeTuiHandoffImpl(threadId: String): Result<Unit> = runCatching {
-    requireCurrentCodexThread(threadId)
-    val raw = client.rpc("thread/read", buildJsonObject { put("threadId", threadId) }, timeoutMs = 5_000).getOrThrow()
-    val thread = raw.obj().o("thread")
-    check(thread.str("id") == threadId) { "无法确认当前 Codex 会话身份。" }
-    check(thread.o("status").str("type") in setOf("idle", "notLoaded")) {
-        "官方服务尚未确认会话空闲，请等待任务结束或打开独立终端。"
-    }
-}

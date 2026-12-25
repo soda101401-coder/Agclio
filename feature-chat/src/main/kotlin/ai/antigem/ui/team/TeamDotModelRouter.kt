@@ -202,39 +202,3 @@ internal object TeamDotModelRouter {
         }
     }
 }
-
-/**
- * Snapshot-and-restore helper for Voice Calls (mirrors [ai.antigem.ui.chat.PhoneCallReasoning]).
- * Temporarily routes a Team Dot voice call onto the fast low-latency model and restores the
- * user's previous agent/model cleanly as soon as the call ends.
- */
-internal class PhoneCallModelSwap(private val viewModel: ChatViewModel) {
-    private data class Snapshot(
-        val agent: AgentKind,
-        val modelId: String,
-        val conversationId: String?,
-    )
-
-    private var saved: Snapshot? = null
-
-    fun applyFastVoiceModel(target: TeamDotFastVoiceTarget, conversationId: String?) {
-        val current = viewModel.currentConversation.value ?: return
-        if (current.id != conversationId || current.agent != target.agentKind || current.readOnly ||
-            current.acpProvider != null || current.paseo || current.isCloud
-        ) return
-        val backend = viewModel.backendRegistry.backendOf(current.agent)
-        val previous = backend.selectedModelId.value
-        if (previous.isBlank() || target.modelId.isBlank() || previous == target.modelId) return
-        saved = Snapshot(current.agent, previous, current.id)
-        viewModel.selectModelForConversation(current.id, target.modelId)
-    }
-
-    fun restore() {
-        val snap = saved ?: return
-        saved = null
-        val current = viewModel.currentConversation.value ?: return
-        if (current.agent == snap.agent && (current.id == snap.conversationId ||
-            current.firstPromptHandoff?.draftId == snap.conversationId)
-        ) viewModel.selectModelForConversation(current.id, snap.modelId)
-    }
-}

@@ -54,9 +54,7 @@ class OpenCodePreferences(context: Context) {
     }
 
     /** A missing key inherits configuration; an empty stored value explicitly selects the default. */
-    fun hasVariantPreference(modelId: String): Boolean = prefs.contains(KEY_VARIANT_PREFIX + modelId)
     fun variantFor(modelId: String): String? = prefs.getString(KEY_VARIANT_PREFIX + modelId, null)?.takeIf { it.isNotEmpty() }
-    fun clearVariant(modelId: String) { prefs.edit().remove(KEY_VARIANT_PREFIX + modelId).apply() }
 
     fun setVariant(modelId: String, variant: String?) {
         if (modelId.isBlank()) return

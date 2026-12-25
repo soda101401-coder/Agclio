@@ -818,22 +818,6 @@ class TeamControlClient(
         return raw.optJSONObject("task")?.let(TeamControlTask::fromJson)
     }
 
-    suspend fun transitionTask(
-        taskId: String,
-        status: TeamControlTaskStatus,
-        assignedSessionId: String? = null,
-        expectedHost: RustLocalBridge.Session? = null,
-    ): TeamControlTask? {
-        val host = resolveHost(expectedHost) ?: return null
-        val body = JSONObject()
-            .put("action", "transition")
-            .put("task_id", taskId)
-            .put("status", status.name)
-        if (!assignedSessionId.isNullOrBlank()) body.put("assigned_session_id", assignedSessionId)
-        val raw = RustPublicServices.teamControlTasks(appContext, body, host) ?: return null
-        return raw.optJSONObject("task")?.let(TeamControlTask::fromJson)
-    }
-
     companion object {
         const val CAPABILITY_TEAM_CONTROL = "team-control-v1"
     }

@@ -197,23 +197,11 @@ object RustPublicServices {
         expectedHost: RustLocalBridge.Session? = null,
     ): JSONObject? = teamControlPostImpl(context, "/api/local/team/control/mailbox", body, expectedHost)
 
-    suspend fun teamControlSubscriptions(
-        context: Context,
-        body: JSONObject,
-        expectedHost: RustLocalBridge.Session? = null,
-    ): JSONObject? = teamControlPostImpl(context, "/api/local/team/control/subscriptions", body, expectedHost)
-
     suspend fun teamControlTasks(
         context: Context,
         body: JSONObject,
         expectedHost: RustLocalBridge.Session? = null,
     ): JSONObject? = teamControlPostImpl(context, "/api/local/team/control/tasks", body, expectedHost)
-
-    suspend fun teamControlCheckpoints(
-        context: Context,
-        body: JSONObject,
-        expectedHost: RustLocalBridge.Session? = null,
-    ): JSONObject? = teamControlPostImpl(context, "/api/local/team/control/checkpoints", body, expectedHost)
 
     /** Stable runtime-visible location for a new app-owned attachment. */
     fun chatUploadFolder(id: String, runtimeId: String? = null): String? {

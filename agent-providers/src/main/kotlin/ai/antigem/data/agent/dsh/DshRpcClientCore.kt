@@ -253,34 +253,6 @@ internal suspend fun DshRpcClient.setTypedPermissionPreset(sessionId: String, pr
 internal fun dshConfirmedPermissionPreset(reply: JsonObject?): String? =
     (reply?.get("currentValue") as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
 
-internal suspend fun DshRpcClient.openSessionFollowImpl(
-    sessionId: String,
-    assistantStream: Boolean,
-    activate: Boolean,
-    minMessages: Int,
-    minTurns: Int,
-    maxMessages: Int
-): DshMuxClient.StreamHandle {
-    val args = requestArgs {
-        put("address", buildJsonObject {
-            put("kind", JsonPrimitive("session"))
-            put("sessionId", JsonPrimitive(sessionId))
-        })
-        if (activate) {
-            put("activate", JsonPrimitive(true))
-        }
-        if (assistantStream) {
-            put("assistantStream", JsonPrimitive(true))
-        }
-        put("turnWindow", buildJsonObject {
-            put("minMessages", JsonPrimitive(minMessages))
-            put("minTurns", JsonPrimitive(minTurns))
-        })
-        put("maxMessages", JsonPrimitive(maxMessages))
-    }
-    return mux.openStream("session/follow", args)
-}
-
 internal fun DshRpcClient.followSessionStatusImpl(): Flow<DshSessionReadFrame> =
     watchStream("sessionStatus/follow", initialBackoffMs = 500L) { DshExtensionsProtocol.decodeSessionReadFrame(it) }
 

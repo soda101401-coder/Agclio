@@ -54,7 +54,6 @@ class AgyMcpManager(
     val mcpServers: StateFlow<List<McpServerState>> = _mcpServers.asStateFlow()
 
     private val _adminDisabledServers = MutableStateFlow<Set<String>>(emptySet())
-    val adminDisabledServers: StateFlow<Set<String>> = _adminDisabledServers.asStateFlow()
 
     private val _isMcpLoading = MutableStateFlow(false)
     val isMcpLoading: StateFlow<Boolean> = _isMcpLoading.asStateFlow()
@@ -115,7 +114,6 @@ class AgyMcpManager(
     // Page-scoped subscriber. Config-only rows are merged by the existing
     // loader; native rows are never inferred from the config file.
     private val _nativeMcpSnapshot = MutableStateFlow<AgyMcpService.Snapshot?>(null)
-    val nativeMcpSnapshot = _nativeMcpSnapshot.asStateFlow()
     private val _nativeMcpStreamError = MutableStateFlow<String?>(null)
     val nativeMcpStreamError = _nativeMcpStreamError.asStateFlow()
 

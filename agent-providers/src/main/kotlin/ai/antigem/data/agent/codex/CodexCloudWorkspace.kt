@@ -95,21 +95,6 @@ object CodexCloudWorkspace {
         return true
     }
 
-    fun removeEnv(context: Context, id: String) {
-        val current = load(context).filterNot { it.id == id }
-        persist(context, current)
-        if (canSyncWithRust()) {
-            syncScope.launch {
-                v2Client.mutateCodexCloudWorkspaces(
-                    ai.antigem.data.session.CodexCloudWorkspaceMutationV2Request(
-                        action = "delete",
-                        id = id,
-                    )
-                )
-            }
-        }
-    }
-
     private fun persist(context: Context, list: List<CodexCloudEnv>) {
         val arr = JSONArray()
         list.forEach { env ->

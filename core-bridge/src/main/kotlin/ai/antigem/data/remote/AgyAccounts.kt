@@ -66,9 +66,6 @@ object AgyAccounts {
     var replyRunning: () -> Boolean = { false }
     @Volatile var replyRunningForRuntime: (String) -> Boolean = { replyRunning() }
 
-    @Volatile
-    var versionChanging: Boolean = false
-
     /**
      * After "Add account" cleared the login: the next account that signs in is saved on its own. Only for that
      * sign-in; forgotten once used.
@@ -99,16 +96,6 @@ object AgyAccounts {
         )
     }
     private fun managedHub() = LocalServerManager.ownsAgyHub() || RemoteServerManager.usesManagedRustAgy()
-
-    fun observeSignedOutForAutoSave() {
-        val target = saveTarget()
-        pendingSave.updateAndGet { if (it?.target == target) it.copy(signedOutObserved = true) else it }
-    }
-
-    fun cancelPendingAutoSave() {
-        val target = saveTarget()
-        pendingSave.updateAndGet { if (it?.target == target) null else it }
-    }
 
     private fun base() = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
 
@@ -165,19 +152,6 @@ object AgyAccounts {
             if (!r.isSuccessful || !o.optBoolean("success")) error(o.optString("error").ifBlank { "桥接返回了 HTTP ${r.code}" })
             return parse(o)
         }
-    }
-
-    /** Fresh account observation for execution preflight. A pending account operation invalidates the result. */
-    suspend fun currentForExecution(): Current? {
-        if (_busy.value || AuthPreferences.currentRemoteMode) return null
-        val endpoint = base()
-        val generation = accountGeneration.get()
-        val rust = LocalServerManager.ownsAgyHub()
-        val runtimeId = if (rust) LocalServerManager.agyHubPreviewStatus.value.runtimeId else null
-        val result = kotlinx.coroutines.withContext(Dispatchers.IO) { call(null, endpoint = endpoint, runtimeId = runtimeId).current }
-        return result.takeIf { generation == accountGeneration.get() && !_busy.value &&
-            !AuthPreferences.currentRemoteMode && base() == endpoint && rust == LocalServerManager.ownsAgyHub() &&
-            (!rust || (it.error.isNullOrBlank() && LocalServerManager.agyHubPreviewStatus.value.runtimeId == runtimeId)) }
     }
 
     private val refreshRevision = java.util.concurrent.atomic.AtomicLong()
@@ -325,26 +299,6 @@ object AgyAccounts {
         perform("save", JSONObject().put("expectedSaveEmail", email), accountChanged = false, onDone, automatic)
     }
 
-    /**
-     * Automatically saves a normally signed-in AGY account once per (scope, email) when the Hub
-     * confirms it is not yet cached, preventing credential loss without requiring "Add account".
-     */
-    fun autoSaveIfUnsaved(email: String, onDone: (Throwable?) -> Unit = {}) {
-        val trimmed = email.trim()
-        if (trimmed.isBlank() || _busy.value) return
-        val st = _state.value ?: return
-        if (!st.supported || st.saveBlocked || st.current.saved) return
-        val rust = LocalServerManager.ownsAgyHub()
-        val runtimeId = if (rust) LocalServerManager.agyHubPreviewStatus.value.runtimeId else null
-        if (rust && LocalServerManager.currentAgyHubRpcBinding(runtimeId) == null) return
-        val key = "${selectedScope()}|${trimmed.lowercase()}"
-        if (!autoSavedScopeEmails.add(key)) return
-        perform("save", JSONObject().put("expectedSaveEmail", trimmed), accountChanged = false, onDone = { err ->
-            if (err != null) autoSavedScopeEmails.remove(key)
-            onDone(err)
-        }, automatic = false)
-    }
-
     fun switchTo(
         email: String,
         saveCurrent: Boolean = false,
@@ -385,17 +339,6 @@ object AgyAccounts {
             }
         }
         perform("switch", JSONObject().put("email", email).put("saveCurrent", saveCurrent).put("force", force), accountChanged = true, onDone)
-    }
-
-    /** Add account: agy is signed out here (no logout call, so saved copies stay valid), ready for another sign-in. */
-    fun clearForNewSignIn(saveCurrent: Boolean = false, force: Boolean = false, onDone: (Throwable?) -> Unit = {}) {
-        val target = saveTarget()
-        perform("clear", JSONObject().put("saveCurrent", saveCurrent).put("force", force), accountChanged = true, onDone = { err ->
-            val current = saveTarget()
-            if (err == null && current.copy(localGeneration = target.localGeneration, hostGeneration = target.hostGeneration) == target)
-                pendingSave.set(PendingSave(current))
-            onDone(err)
-        })
     }
 
     fun delete(email: String, onDone: (Throwable?) -> Unit = {}) {

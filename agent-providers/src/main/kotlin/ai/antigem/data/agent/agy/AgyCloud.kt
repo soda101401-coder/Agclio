@@ -7,8 +7,6 @@ import ai.antigem.data.remote.services.withAgyHubAccount
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyAccounts
-import exa.language_server_pb.AuthMode
-import exa.language_server_pb.AuthResult
 import exa.language_server_pb.BackendType
 import exa.language_server_pb.CreateProjectRequest
 import exa.language_server_pb.DeleteProjectRequest
@@ -71,9 +69,6 @@ object AgyCloud {
         val origin: ResourceOrigin? = null
     )
 
-    /** GitHub is not connected to the account's cloud agents yet (the repo list needs it). */
-    class GitHubNotConnected : Exception("GitHub 还没连接到你的 Antigravity 云智能体。")
-
     /** Current Antigravity sign-in mode or license does not support cloud agents (fail fast, no retry). */
     class UnsupportedCloudAccountException(message: String) : Exception(message)
 
@@ -128,37 +123,6 @@ object AgyCloud {
         RustBridgeControlStore.agyCloudProjectName(id) ?: id?.let { pid -> _projects.value.firstOrNull { it.id == pid }?.name }
 
     // ------------------------------------------------------------------------------------------------ auth & warm-up guards
-
-    /**
-     * Evaluates the Hub's native [AuthResult] to fail fast on sign-in modes or licenses that cannot run cloud agents
-     * (enterprise/classic, pay-as-you-go, ADC/WIF, GEMINI_API_KEY, unauthenticated, or ineligible accounts).
-     */
-    fun unsupportedAuthReason(auth: AuthResult?): String? {
-        if (auth == null) return null
-        if (!auth.has_valid_auth) {
-            return "当前账号尚未完成 Antigravity 登录，无法使用云智能体。"
-        }
-        if (auth.wif_provider.isNotBlank()) {
-            return "当前账号使用 Workforce Identity Federation (WIF) 登录，不支持云智能体。请改用开通 Google AI Pro 或 Ultra 的个人 Google 账号。"
-        }
-        when (auth.auth_mode) {
-            AuthMode.AUTH_MODE_GEMINI_API_KEY ->
-                return "当前使用 GEMINI_API_KEY 登录，不支持云智能体。请改用开通 Google AI Pro 或 Ultra 的个人 Google 账号。"
-            AuthMode.AUTH_MODE_BUSINESS_AGENT_PLATFORM_PAYGO ->
-                return "当前使用 Google Cloud 按量付费（Pay-as-you-go）模式，不支持云智能体。请改用开通 Google AI Pro 或 Ultra 的个人 Google 账号。"
-            AuthMode.AUTH_MODE_BUSINESS_LICENSED_ENTERPRISE,
-            AuthMode.AUTH_MODE_ENTERPRISE_GATEWAY ->
-                return "当前为企业版授权（Gemini Enterprise / Enterprise Gateway），不支持云智能体。请改用开通 Google AI Pro 或 Ultra 的个人 Google 账号。"
-            AuthMode.AUTH_MODE_PERSONAL_CONSUMER,
-            AuthMode.AUTH_MODE_UNSPECIFIED -> Unit
-        }
-        if (auth.ineligible != null || auth.license_required != null || auth.tos_violation != null || auth.project_required != null) {
-            val detail = auth.ui_message.trim()
-            return if (detail.isNotEmpty()) detail
-            else "当前账号暂不符合云智能体使用条件，需要开通 Google AI Pro 或 Ultra 的个人 Google 账号。"
-        }
-        return null
-    }
 
     /**
      * Explicit non-retryable FAILED_PRECONDITION / eligibility / auth-mode / admin-policy errors that must fail fast
@@ -302,9 +266,6 @@ object AgyCloud {
     }
 
     // ------------------------------------------------------------------------------------------------ paused environment & resume
-
-    fun environmentState(conversationId: String): CloudEnvironmentState =
-        _environmentStates.value[conversationId] ?: CloudEnvironmentState.UNKNOWN
 
     /**
      * Detects Hub / remote-agent responses indicating that a cloud conversation's VM environment is paused,

@@ -214,11 +214,6 @@ object RustBridgeControlStore {
         }
     }
 
-    fun cachedModelsFor(kind: AgentKind): List<AiModel> {
-        val snap = _modelCatalogs.value[kind.toProviderId()] ?: return emptyList()
-        return snap.models.map { it.toAiModel(defaultModelId = snap.defaultModelId) }
-    }
-
     /**
      * Startup sequential warm-and-park sweep for enabled providers that lack a fresh Rust
      * At-Rest control/auth snapshot. Runs at most once per bridge scope (concurrency = 1
@@ -509,13 +504,6 @@ object RustBridgeControlStore {
         }
     }
 
-    suspend fun updatePaseoConfig(request: PaseoV2ConfigUpdateRequest): Result<PaseoV2Config> {
-        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
-        return client.paseoUpdateConfig(request).onSuccess {
-            _lastUpdatedAtMs.value = System.currentTimeMillis()
-        }
-    }
-
     // ---- AGY Cloud Projects (/api/v2/agy/cloud/projects) ----
 
     fun setAgyCloudEnabled(enabled: Boolean) {
@@ -606,14 +594,6 @@ object RustBridgeControlStore {
         }
     }
 
-    suspend fun readProviderCapabilities(
-        provider: ProviderId? = null,
-        profile: String = "default",
-    ): Result<List<ProviderCapabilities>> {
-        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
-        return sessionClient.providerCapabilities(profile = profile, provider = provider)
-    }
-
     suspend fun readProviderControls(
         provider: ProviderId,
         profile: String = "default",
@@ -641,16 +621,6 @@ object RustBridgeControlStore {
             if (!value.isNullOrBlank()) return value
         }
         return null
-    }
-
-    fun preflightFor(kind: AgentKind): PreflightProviderStatus? {
-        val wire = kind.toProviderId().wire
-        return _preflight.value?.providers?.firstOrNull { it.provider.equals(wire, ignoreCase = true) }
-    }
-
-    fun slotFor(kind: AgentKind): RuntimeSlotState? {
-        val wire = kind.toProviderId().wire
-        return _runtimeSlots.value[wire]
     }
 
     private fun mergeAuthPreservingQuotas(

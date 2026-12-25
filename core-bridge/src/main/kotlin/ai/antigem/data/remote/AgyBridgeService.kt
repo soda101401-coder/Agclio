@@ -159,9 +159,6 @@ class AgyBridgeService(
     internal val _systemConnectionState = MutableStateFlow<SystemConnectionState>(SystemConnectionState.Offline)
     val systemConnectionState: StateFlow<SystemConnectionState> = _systemConnectionState.asStateFlow()
 
-    internal val _connectionState = MutableStateFlow(BridgeConnectionState.CONNECTING)
-    val connectionState: StateFlow<BridgeConnectionState> = _connectionState.asStateFlow()
-
     private val _hubStatus = MutableStateFlow(AgyHubStatus())
     val hubStatus: StateFlow<AgyHubStatus> = _hubStatus.asStateFlow()
 
@@ -224,28 +221,6 @@ class AgyBridgeService(
         _agyAccountEvents.tryEmit(Unit)
     }
 
-    /**
-     * Suspends until the IDE Bridge (:1234) is connected and online, or returns false on timeout.
-     */
-    suspend fun awaitBridgeReady(timeoutMs: Long = 8000L): Boolean {
-        if (_systemConnectionState.value.isBridgeOnline) return true
-        return withTimeoutOrNull(timeoutMs) {
-            _systemConnectionState.first { it.isBridgeOnline }
-            true
-        } ?: false
-    }
-
-    /**
-     * Suspends until the Antigravity Hub (:1235) is fully ready and online, or returns false on timeout.
-     */
-    suspend fun awaitHubReady(timeoutMs: Long = 8000L): Boolean {
-        if (_systemConnectionState.value.isHubOnline) return true
-        return withTimeoutOrNull(timeoutMs) {
-            _systemConnectionState.first { it.isHubOnline }
-            true
-        } ?: false
-    }
-
     fun recomputeSystemConnectionState() {
         val localOwned = LocalServerManager.ownsAgyHub()
         val host = if (localOwned) LocalServerManager.rustHostConnection() else null
@@ -266,17 +241,6 @@ class AgyBridgeService(
             hasCsrfToken = hasCsrf,
             bridgeUrl = if (localOwned) host?.baseUrl.orEmpty() else AuthPreferences.currentBridgeHttpUrl
         )
-    }
-
-    fun updateAuthState(isAuth: Boolean, isChecking: Boolean = false) {
-        currentAuthState = isAuth
-        currentAuthChecking = isChecking
-        recomputeSystemConnectionState()
-    }
-
-    fun updateAuthChecking(isChecking: Boolean) {
-        currentAuthChecking = isChecking
-        recomputeSystemConnectionState()
     }
 
     internal fun rustHubStatus(): AgyHubStatus? {
@@ -316,7 +280,6 @@ class AgyBridgeService(
     fun resetState() {
         remoteBinding = null
         isBridgeConnected = false
-        _connectionState.value = BridgeConnectionState.OFFLINE_ERROR
         _hubStatus.value = AgyHubStatus(status = "stopped")
         currentHubStatus = "stopped"
         currentHubError = null
@@ -329,10 +292,6 @@ class AgyBridgeService(
     fun notifyLocalStopped() {
         resetState()
     }
-
-    /** Compatibility for external bridges that do not return native login confirmation. */
-    suspend fun captureManagedLoginConfirmation(): (suspend () -> Boolean)? =
-        captureManagedLoginConfirmationImpl()
 
     internal fun isCurrentRemoteHubBinding(binding: RemoteHubBinding, strictAccount: Boolean): Boolean =
         isCurrentRemoteHubBindingImpl(binding, strictAccount)
@@ -357,12 +316,6 @@ class AgyBridgeService(
 
     suspend fun checkServerHealth(httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl): Boolean =
         checkServerHealthImpl(httpBaseUrl)
-
-    /** The Rust supervisor is an independent status source, not a child of
-     * the Go websocket. Handoff cancels the obsolete monitor. */
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    fun monitorHubStatus(wsUrl: String = AuthPreferences.currentBridgeWsUrl): Flow<AgyHubStatus> =
-        monitorHubStatusImpl(wsUrl)
 
     suspend fun downloadConversationArchive(
         conversationId: String,

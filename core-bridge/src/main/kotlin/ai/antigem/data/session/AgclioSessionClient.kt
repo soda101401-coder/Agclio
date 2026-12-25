@@ -663,8 +663,6 @@ internal class SessionCommandFailure(
     val notAccepted = outcome == "notDispatched" || outcome == "rejected" || outcome == "notSupported"
     val isRuntimeSleeping = wakeRequired || driverCode.equals("RUNTIME_SLEEPING", ignoreCase = true)
     val isAuthRequired = driverCode.equals("AUTH_REQUIRED", ignoreCase = true)
-    val isQuotaExhausted = errorCode == AgclioSessionClient.ERR_QUOTA_EXHAUSTED
-    val isMcpHeaderMismatch = errorCode == AgclioSessionClient.ERR_MCP_HEADER_MISMATCH
     val isUnsupportedProtocolVersion = errorCode == AgclioSessionClient.ERR_UNSUPPORTED_PROTOCOL_VERSION
 }
 

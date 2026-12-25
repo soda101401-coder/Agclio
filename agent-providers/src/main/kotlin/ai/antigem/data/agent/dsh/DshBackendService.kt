@@ -532,7 +532,6 @@ class DshBackendService(
 
     companion object {
         internal const val TAG = "DshBackendService"
-        internal const val DEFAULT_SESSION_TITLE = "DeepSeek DSH"
         internal const val MCP_MANAGER_NAMESPACE = "mcp-manager"
         internal val REFRESH_TRIGGER_EVENTS = setOf(
             "api-session/added",

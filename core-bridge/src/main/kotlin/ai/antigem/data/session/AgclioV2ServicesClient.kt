@@ -155,38 +155,6 @@ class AgclioV2ServicesClient(
         }
     }
 
-    suspend fun startAuthLogin(
-        request: AuthLoginRequest,
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<ProviderAuthStatus> = withContext(Dispatchers.IO) {
-        runCatching {
-            val body = SessionRuntimeJson.encodeToString(request).toRequestBody(JSON_MEDIA_TYPE)
-            val req = Request.Builder()
-                .url("${baseUrl()}/api/v2/auth/login")
-                .applyHeaders(profile = request.profile, extraHeaders = extraHeaders)
-                .post(body)
-                .build()
-            val raw = executeCheckedEnvelope(req)
-            SessionRuntimeJson.decodeFromString(AuthStatusResponse.serializer(), raw).status
-        }
-    }
-
-    suspend fun logoutAuth(
-        request: AuthLogoutRequest,
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<ProviderAuthStatus> = withContext(Dispatchers.IO) {
-        runCatching {
-            val body = SessionRuntimeJson.encodeToString(request).toRequestBody(JSON_MEDIA_TYPE)
-            val req = Request.Builder()
-                .url("${baseUrl()}/api/v2/auth/logout")
-                .applyHeaders(profile = request.profile, extraHeaders = extraHeaders)
-                .post(body)
-                .build()
-            val raw = executeCheckedEnvelope(req)
-            SessionRuntimeJson.decodeFromString(AuthStatusResponse.serializer(), raw).status
-        }
-    }
-
     /** Dispatch a provider's genuine native authentication command, not an optimistic catalog update.
      * Native payloads are preserved. Only the selected provider/runtime receives the credentials.
      * A lost receipt is not a reason to replay a login or credential mutation. */
@@ -326,40 +294,6 @@ class AgclioV2ServicesClient(
         }
     }
 
-    suspend fun upsertSlashCommand(
-        command: SlashCommandEntryDto,
-        profile: String = "default",
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<SlashCommandsResponse> = postSlashMutation(
-        payload = buildJsonObject {
-            put("command", SessionRuntimeJson.encodeToJsonElement(command))
-        },
-        profile = profile,
-        extraHeaders = extraHeaders,
-    )
-
-    suspend fun replaceSlashCommands(
-        commands: List<SlashCommandEntryDto>,
-        profile: String = "default",
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<SlashCommandsResponse> = postSlashMutation(
-        payload = buildJsonObject {
-            put("commands", SessionRuntimeJson.encodeToJsonElement(commands))
-        },
-        profile = profile,
-        extraHeaders = extraHeaders,
-    )
-
-    suspend fun deleteSlashCommand(
-        name: String,
-        profile: String = "default",
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<SlashCommandsResponse> = postSlashMutation(
-        payload = buildJsonObject { put("delete", name) },
-        profile = profile,
-        extraHeaders = extraHeaders,
-    )
-
     internal suspend fun postSlashMutation(
         payload: JsonObject,
         profile: String,
@@ -438,23 +372,6 @@ class AgclioV2ServicesClient(
                 .build()
             val raw = executeCheckedEnvelope(req)
             SessionRuntimeJson.decodeFromString(GlobalContextsResponse.serializer(), raw)
-        }
-    }
-
-    suspend fun expandPrompt(
-        request: ExpandPromptRequest,
-        profile: String = request.profile ?: "default",
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<ExpandPromptResponse> = withContext(Dispatchers.IO) {
-        runCatching {
-            val body = SessionRuntimeJson.encodeToString(request).toRequestBody(JSON_MEDIA_TYPE)
-            val req = Request.Builder()
-                .url("${baseUrl()}/api/v2/prompts/expand")
-                .applyHeaders(profile = profile, extraHeaders = extraHeaders)
-                .post(body)
-                .build()
-            val raw = executeRawSuccess(req)
-            SessionRuntimeJson.decodeFromString(ExpandPromptResponse.serializer(), raw)
         }
     }
 

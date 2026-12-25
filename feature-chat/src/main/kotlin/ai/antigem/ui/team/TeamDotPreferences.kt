@@ -92,20 +92,6 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         }
     }
 
-    fun setVoiceFastMode(autoFast: Boolean, agent: AgentKind? = null, modelId: String = "") {
-        update { prev ->
-            if (autoFast) {
-                prev.copy(voiceAutoFastModel = true, voiceAgent = null, voiceModelId = "")
-            } else {
-                prev.copy(
-                    voiceAutoFastModel = false,
-                    voiceAgent = agent ?: prev.voiceAgent,
-                    voiceModelId = modelId.ifBlank { prev.voiceModelId },
-                )
-            }
-        }
-    }
-
     fun setGroupRoutingPolicy(policy: GroupRoutingPolicy) {
         update { prev -> prev.copy(groupRoutingPolicy = policy) }
     }

@@ -641,7 +641,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun startNewChat(agent: AgentKind) = startNewChatInternal(agent, nativeOnly = false)
     fun startNewAcpChat(provider: ai.antigem.data.agent.acp.AcpProvider) = startNewAcpChatImpl(provider)
     fun startCloudChat(projectId: String) = startCloudChatImpl(projectId)
-    fun switchAgyProtocol(expectedId: String?, useAcp: Boolean): Boolean = switchAgyProtocolImpl(expectedId, useAcp)
     suspend fun enterTeamMode(expectedId: String?, agent: AgentKind, modelId: String): Boolean = enterTeamModeImpl(expectedId, agent, modelId)
     suspend fun enterTeamModeForProvider(expectedId: String?, providerId: String, modelId: String): Boolean = enterTeamModeForProviderImpl(expectedId, providerId, modelId)
     fun leaveTeamMode(expectedId: String?, plan: Boolean? = null): Boolean = leaveTeamModeImpl(expectedId, plan)
@@ -1368,10 +1367,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     fun restoreFailedDraft(conversationId: String, text: String, liveDraft: androidx.compose.ui.text.input.TextFieldValue?, storageKey: String = composerDraftScope(conversationId)) =
         draftStore.restoreFailedSubmission(storageKey, text, liveDraft)
-
-    fun addAttachment(attachment: ChatAttachment) {
-        _attachments.value = _attachments.value + attachment
-    }
 
     internal var sharedConversationLoadJob: Job? = null
     fun loadSharedConversationFromUri(context: Context, uri: Uri) = loadSharedConversationFromUriImpl(context, uri)

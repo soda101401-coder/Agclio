@@ -62,7 +62,6 @@ class AgyPluginsManager(
     val installedPlugins: StateFlow<List<InstalledPluginDto>> = _installedPlugins.asStateFlow()
 
     private val _pluginStates = MutableStateFlow<Map<String, HubPluginState>>(emptyMap())
-    val pluginStates: StateFlow<Map<String, HubPluginState>> = _pluginStates.asStateFlow()
 
     private val _isInstalledPluginsLoading = MutableStateFlow(false)
     val isInstalledPluginsLoading: StateFlow<Boolean> = _isInstalledPluginsLoading.asStateFlow()
@@ -80,7 +79,6 @@ class AgyPluginsManager(
     val deletingPluginId: StateFlow<String?> = _deletingPluginId.asStateFlow()
 
     private val _togglingPluginId = MutableStateFlow<String?>(null)
-    val togglingPluginId: StateFlow<String?> = _togglingPluginId.asStateFlow()
 
     private val _pluginActionStatusMessage = MutableStateFlow<String?>(null)
     val pluginActionStatusMessage: StateFlow<String?> = _pluginActionStatusMessage.asStateFlow()

@@ -249,24 +249,6 @@ class PaseoV2Controller(
         }
     }
 
-    suspend fun prepareLocalSession(runtimeId: String? = null): String? {
-        val stamp=scopeNow();val client=pinned()
-        configMutex.withLock { readAuthority(client,stamp) }
-        val config = _connectionConfig.value
-        if (AuthPreferences.isRemoteEndpoint() || config.mode != PaseoConnectionMode.AUTO) return null
-        check(config.enabled) { "Paseo 未启用。" }
-        val bridge = AuthPreferences.currentBridgeHttpUrl
-        val runtime = runtimeId?.let { checkNotNull(RuntimeEnvironments.byId(app, it)) { "Paseo 会话所属运行环境不可用" } }
-            ?: RuntimeEnvironments.current(app)
-        RustPaseoRuntime.ensureStarted(app, runtime)
-        val current = _connectionConfig.value
-        check(scopeNow()==stamp && current.enabled && current.mode == config.mode &&
-            !AuthPreferences.isRemoteEndpoint() && AuthPreferences.currentBridgeHttpUrl == bridge &&
-            (if (runtimeId == null) RuntimeEnvironments.current(app).identity else RuntimeEnvironments.byId(app, runtimeId)?.identity) == runtime.identity) { "Paseo 运行环境已切换。" }
-        scope.launch { refreshStatusAndConfig(); if (_connected.value) refreshDirectory() }
-        return runtime.id
-    }
-
     suspend fun prepareTeam(providerId: String): Boolean {
         if (!_connected.value && !reconnectSelected(wakeLocalDaemon=true))throw IllegalStateException(_startupError.value?:"Paseo 未连接。")
         val stamp=scopeNow();val client=pinned();configMutex.withLock{readAuthority(client,stamp)}

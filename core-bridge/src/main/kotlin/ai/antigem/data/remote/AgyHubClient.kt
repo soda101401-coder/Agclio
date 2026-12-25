@@ -6,7 +6,6 @@ import ai.antigem.data.remote.services.*
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.McpServerState
 import kotlinx.coroutines.flow.Flow
-import kotlinx.serialization.json.Json
 
 /**
  * Unified high-performance native facade for Antigravity (AGY) Hub.
@@ -16,12 +15,6 @@ import kotlinx.serialization.json.Json
 class AgyHubClient {
     companion object {
         const val TAG = "AgyHubClient"
-
-        val agyJson = Json {
-            ignoreUnknownKeys = true
-            isLenient = true
-            coerceInputValues = true
-        }
 
         fun normalizeToolName(name: String): String = when (name.lowercase().trim()) {
             "web_search", "search_web", "search" -> "web_search"

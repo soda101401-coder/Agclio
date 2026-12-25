@@ -61,31 +61,6 @@ data class BridgeConfigFrame(
     val setting_sources: String? = null,
 )
 
-// ---------------------------------------------------------------- outgoing (app → claude)
-
-@Serializable
-data class ClaudeOutgoingMessage(
-    val content: List<ClaudeContentBlock>,
-    val role: String = "user"
-)
-
-@Serializable
-data class ClaudeControlRequestBody(
-    val subtype: String,
-    val model: String? = null,
-    val mode: String? = null,
-    val max_thinking_tokens: Int? = null,
-    val thinking_display: String? = null,
-    val cancel_queued: Boolean? = null,
-    val settings: JsonObject? = null,
-    val user_message_id: String? = null,
-    val message_uuid: String? = null,
-    val dry_run: Boolean? = null,
-    /** `generate_session_title`: what the chat is about, and whether to save the title in the chat's transcript. */
-    val description: String? = null,
-    val persist: Boolean? = null
-)
-
 // ---------------------------------------------------------------- content blocks (both directions)
 
 @Serializable
@@ -179,23 +154,6 @@ data class ClaudeIncomingControlRequest(
 )
 
 // ---------------------------------------------------------------- bridge REST
-
-@Serializable
-data class ClaudeSessionSummary(
-    val id: String,
-    val title: String = "",
-    val last_prompt: String = "",
-    val cwd: String = "",
-    val created_at: Long = 0,
-    val updated_at: Long = 0,
-    val live: Boolean = false,
-    val busy: Boolean = false,
-    val archived: Boolean = false,
-    /** A subagent's transcript (read-only), started by chat or subagent [parent_id]; [agent_type] e.g. "Explore". */
-    val subagent: Boolean = false,
-    val parent_id: String = "",
-    val agent_type: String = ""
-)
 
 @Serializable
 data class ClaudeModelInfo(

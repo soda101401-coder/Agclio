@@ -53,11 +53,6 @@ class CodexLocalTeam internal constructor(private val codex: CodexSessionFacade)
             }) runtime.stopRoot(id,"codex")
     }
 
-    internal fun onThreadDeleted(id: String) {
-        runtime.stopRoot(id,"codex")
-        runtime.setWakeUnconfirmed(id,false,"codex")
-    }
-
     internal fun onBindingsChanged() = runtime.retireUnavailableBindings()
 
     private fun sessionClient(binding:RustCodexRuntime.Binding)=AgclioSessionClient({binding.session.baseUrl},{mapOf(binding.session.authHeaderName to "1")})

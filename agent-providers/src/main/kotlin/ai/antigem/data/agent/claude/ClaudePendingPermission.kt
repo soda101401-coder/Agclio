@@ -65,14 +65,7 @@ data class ClaudePendingPermission(
 private fun JsonObject.text(key: String): String? =
     (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 
-/** Minimal type namespace preserved for callers referencing `ClaudeTranscript.PendingPermission` / `CacheInfo`. */
+/** Minimal type namespace preserved for callers referencing `ClaudeTranscript.PendingPermission`. */
 object ClaudeTranscript {
     typealias PendingPermission = ClaudePendingPermission
-
-    data class CacheInfo(
-        val anchorMs: Long,
-        val ttlMs: Long,
-        val recacheTokens: Long,
-        val compacted: Boolean = false,
-    )
 }

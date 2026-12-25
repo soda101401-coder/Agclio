@@ -64,7 +64,6 @@ class DotGroupRuntime internal constructor(
     private val members = ConcurrentHashMap<MemberKey, MemberSlot>()
     private val _activeTurnCount = MutableStateFlow(0)
     val activeTurnCount: StateFlow<Int> = _activeTurnCount.asStateFlow()
-    val hasActiveTurns: Boolean get() = _activeTurnCount.value > 0
 
     fun supports(kind: AgentKind): Boolean =
         !AuthPreferences.isRemoteEndpoint() && providers.any { kind in it.kinds }

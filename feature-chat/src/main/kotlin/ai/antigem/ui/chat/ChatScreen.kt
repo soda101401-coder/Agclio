@@ -358,9 +358,7 @@ fun ChatScreen(
         speakingMessageId = voice.speakingId
     )
     val latestCurrentConvId by rememberUpdatedState(currentConv?.id)
-    val latestIsAcp by rememberUpdatedState(mode.isAcp)
     val latestIsCodex by rememberUpdatedState(mode.isCodex)
-    val latestIsReadOnlyChat by rememberUpdatedState(isReadOnlyChat)
     val timelineCallbacks = remember(
         commands.handleClaudeCommand,
         commands.handleCodexCommand,

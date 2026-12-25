@@ -203,20 +203,6 @@ class DshRpcClient(
     suspend fun setPermissionPreset(sessionId: String, preset: String): String? =
         setPermissionPresetImpl(sessionId, preset)
 
-    /**
-     * Opens `session/follow` on `/api/remote.mux` for [sessionId].
-     * Emits raw follow frames (`snapshot`, `event`, `assistant-stream`).
-     */
-    suspend fun openSessionFollow(
-        sessionId: String,
-        assistantStream: Boolean = true,
-        activate: Boolean = true,
-        minMessages: Int = 50,
-        minTurns: Int = 2,
-        maxMessages: Int = 500
-    ): DshMuxClient.StreamHandle =
-        openSessionFollowImpl(sessionId, assistantStream, activate, minMessages, minTurns, maxMessages)
-
     // ── Models & Optional API-Key Credentials ───────────────────────────────
 
     suspend fun listModels(): DshModelCatalog = listModelsImpl()

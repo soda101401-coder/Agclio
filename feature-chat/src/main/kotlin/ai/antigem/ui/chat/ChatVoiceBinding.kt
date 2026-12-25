@@ -364,7 +364,6 @@ internal fun rememberChatVoiceBinding(
         if (configured == VoiceModeEngine.AUTO) VoiceModeEngine.AGENT_CASCADED else configured
 
     val reasoning = remember(viewModel) { PhoneCallReasoning(viewModel) }
-    val voiceModelSwap = remember(viewModel) { ai.antigem.ui.team.PhoneCallModelSwap(viewModel) }
     val controller = remember(viewModel, lifecycle) {
         var activeController: VoiceModeSessionController? = null
         activeController = VoiceModeSessionController(
@@ -513,7 +512,6 @@ internal fun rememberChatVoiceBinding(
             dotVoiceCallActive = false
             releaseVoiceReceipt()
             reasoning.restore()
-            voiceModelSwap.restore()
         }
     }
 
@@ -521,7 +519,6 @@ internal fun rememberChatVoiceBinding(
         dotVoiceCallActive = false
         releaseVoiceReceipt()
         reasoning.restore()
-        voiceModelSwap.restore()
         origin = null
         codexVoiceThreadId = null
         beforeTurn = null

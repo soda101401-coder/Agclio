@@ -741,10 +741,6 @@ class BridgeApiException(
         get() = wakeRequired || code.equals("RUNTIME_SLEEPING", ignoreCase = true)
     val isAuthRequired: Boolean
         get() = code.equals("AUTH_REQUIRED", ignoreCase = true) || httpStatus == 401
-    val isCliNotFound: Boolean
-        get() = code.equals("CLI_NOT_FOUND", ignoreCase = true)
-    val isStartupTimeout: Boolean
-        get() = code.equals("STARTUP_TIMEOUT", ignoreCase = true)
 }
 
 @Serializable
@@ -768,14 +764,7 @@ data class PreflightProviderStatus(
     val authPhase: AuthPhase = AuthPhase.UNKNOWN,
     val authError: String? = null,
     val nextAction: String = "probe_or_login",
-) {
-    /** Maps Rust AuthPhase into the canonical ACP v2 UI auth state. */
-    fun canonicalAuthState(): String = when (authPhase) {
-        AuthPhase.SIGNED_IN -> "authenticated"
-        AuthPhase.SIGNED_OUT, AuthPhase.EXPIRED, AuthPhase.ERROR -> "unauthenticated"
-        AuthPhase.UNKNOWN, AuthPhase.SIGNING_IN -> "unknown"
-    }
-}
+)
 
 @Serializable
 data class PreflightResponse(

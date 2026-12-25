@@ -895,34 +895,6 @@ class RustAgentChatBackend(
         }
     }
 
-    fun cancelToolCall(toolCallId: String) {
-        if (provider != ProviderId.ACP || toolCallId.isBlank()) return
-        val key = activeKey ?: return
-        scope.launch {
-            val headers = runCatching { sessionCommandHeaders(key.conversationId) }.getOrDefault(headersForSession(key))
-            client.nativeAction(
-                key = key,
-                action = "tool_call/cancel",
-                params = buildJsonObject { put("toolCallId", toolCallId) },
-                extraHeaders = headers,
-            )
-        }
-    }
-
-    fun cancelTerminal(terminalId: String) {
-        if (provider != ProviderId.ACP || terminalId.isBlank()) return
-        val key = activeKey ?: return
-        scope.launch {
-            val headers = runCatching { sessionCommandHeaders(key.conversationId) }.getOrDefault(headersForSession(key))
-            client.nativeAction(
-                key = key,
-                action = "terminal/cancel",
-                params = buildJsonObject { put("terminalId", terminalId) },
-                extraHeaders = headers,
-            )
-        }
-    }
-
     fun respondCurrentApproval(
         conversationId: String,
         approval: ApprovalItem,
@@ -1086,7 +1058,6 @@ class RustAgentChatBackend(
     fun compactConversation(id: String, params: JsonElement = JsonObject(emptyMap()), onFailure: (String) -> Unit = {}): Boolean =
         compactNativeConversation(id, params, onFailure)
 
-    fun revertConversation(id: String, params: JsonElement = JsonObject(emptyMap())) = revertNativeConversation(id, params)
 
     suspend fun revertCurrentOpenCode(id: String, params: JsonElement): Result<JsonElement> =
         revertFocusedOpenCodeNative(id, params)

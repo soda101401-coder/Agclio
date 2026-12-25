@@ -392,14 +392,6 @@ class ClaudeConfigManager(
             it.servers
         }
 
-    suspend fun addNativeMcp(request: ClaudeMcpAddRequest, runtimeId: String) {
-        check(client.addMcpServer(request, runtimeId).getOrThrow().success) { "Claude MCP add failed" }
-    }
-
-    suspend fun removeNativeMcp(name: String, runtimeId: String) {
-        check(client.removeMcpServer(name, "user", null, runtimeId).getOrThrow().success) { "Claude MCP remove failed" }
-    }
-
     fun mcpTargetKey(cwd: String?, targetRuntimeId: String?): Pair<String, String?> =
         (targetRuntimeId?.let { "local:$it" } ?: client.settingsScope()) to cwd
 

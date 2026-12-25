@@ -598,8 +598,6 @@ class DshChatBackend(
         }
     }
 
-    fun startChat() { localChat()?.let { it.refresh(userInitiated = true); return }; start(autoInstallIfMissing = false) }
-
     fun refreshModels() {
         localChat()?.let { it.refresh(); return }
         if (remoteBaseUrl.value.isNotBlank()) return onAppForegrounded()

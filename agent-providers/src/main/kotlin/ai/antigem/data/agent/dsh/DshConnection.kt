@@ -136,36 +136,6 @@ class DshConnection(
         if (replaySafe) executeWithEofRetry(::execute) else execute()
     }
 
-    /**
-     * Streams raw bytes to an authenticated Host HTTP route (e.g. `POST /api/session/uploadFileBinary`).
-     * Returns `(statusCode, responseText)` so callers can detect 404 fallback cleanly.
-     */
-    suspend fun postBytes(
-        path: String,
-        bytes: ByteArray,
-        query: Map<String, String> = emptyMap()
-    ): Pair<Int, String> = withContext(Dispatchers.IO) {
-        val qs = if (query.isEmpty()) "" else {
-            query.entries.joinToString("&", prefix = "?") { (k, v) ->
-                "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
-            }
-        }
-        val normalizedPath = if (path.startsWith("/")) path else "/$path"
-        val uploadClient = httpClient.newBuilder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .writeTimeout(10, TimeUnit.MINUTES)
-            .readTimeout(10, TimeUnit.MINUTES)
-            .build()
-        val req = baseRequestBuilder("$baseUrl$normalizedPath$qs")
-            .post(bytes.toRequestBody(OCTET_STREAM_MEDIA_TYPE))
-            .header("Accept", "application/json")
-            .build()
-        uploadClient.newCall(req).execute().use { resp ->
-            resp.code to resp.body?.string().orEmpty()
-        }
-    }
-
     private val wsClient: OkHttpClient by lazy {
         httpClient.newBuilder()
             .readTimeout(30, TimeUnit.SECONDS)
@@ -243,7 +213,6 @@ class DshConnection(
 
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-        private val OCTET_STREAM_MEDIA_TYPE = "application/octet-stream".toMediaType()
         private val HTTP_DATE_PATTERNS = arrayOf(
             "EEE, dd MMM yyyy HH:mm:ss zzz",
             "EEE, dd-MMM-yy HH:mm:ss zzz"

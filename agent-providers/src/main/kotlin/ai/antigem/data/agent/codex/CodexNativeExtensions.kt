@@ -10,7 +10,6 @@ import ai.antigem.data.agent.opencode.str
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -104,11 +103,6 @@ internal fun CodexSessionFacade.nativeChildStatus(status: JsonObject?, latestTur
 
 internal fun CodexSessionFacade.rememberNativeChild(id: String, parentId: String) {
     if (id != parentId && nativeChildParents.size < 2048) nativeChildParents[id] = parentId
-}
-
-internal fun CodexSessionFacade.invalidateNativeChildren(parentId: String?) {
-    if (parentId != null && parentId == wantedId)
-        _nativeChildrenRevision.update { it + 1 }
 }
 
 internal suspend fun CodexSessionFacade.nativeChildrenImpl(parentId: String) : Result<NativeChildInventory> = runCatching {

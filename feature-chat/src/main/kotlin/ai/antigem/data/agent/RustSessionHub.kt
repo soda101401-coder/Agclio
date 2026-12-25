@@ -14,11 +14,8 @@ import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.session.TeamControlClient
 import ai.antigem.data.session.toProviderId
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import java.util.EnumMap
 
 /**
@@ -185,16 +182,6 @@ class RustSessionHub(
 
     @Synchronized
     fun allInitializedBackends(): List<RustAgentChatBackend> = backends.values.toList()
-
-    fun runStatesFor(providers: Collection<ProviderId>): Flow<List<AgentRunSnapshot>> {
-        val list = providers.map { backend(it).runState }
-        return combine(list) { it.toList() }
-    }
-
-    @Synchronized
-    fun detachAll() {
-        backends.values.forEach { it.detach() }
-    }
 
     @Synchronized
     fun detachAllExcept(keep: ProviderId?) {

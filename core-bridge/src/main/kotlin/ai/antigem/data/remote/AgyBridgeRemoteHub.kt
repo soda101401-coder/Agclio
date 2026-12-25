@@ -42,24 +42,6 @@ internal suspend fun AgyBridgeService.remoteHubCall(
         }
     }
 
-internal suspend fun AgyBridgeService.captureManagedLoginConfirmationImpl(): (suspend () -> Boolean)? {
-    if (LocalServerManager.ownsAgyHub() || !RemoteServerManager.usesManagedRustAgy()) return null
-    val binding = checkNotNull(remoteBinding?.takeIf { it.selected() } ?: currentRemoteHubBinding()) {
-        "Remote Hub login binding unavailable"
-    }
-    return {
-        fun sameHub(observed: RemoteHubBinding) = observed.selected() &&
-            observed.generation == binding.generation && observed.csrf == binding.csrf &&
-            observed.base == binding.base && observed.header == binding.header &&
-            observed.endpoint == binding.endpoint && observed.edge == binding.edge
-        fun confirmed(observed: RemoteHubBinding) = observed.auth.loggedIn == true &&
-            (binding.auth.loggedIn != true || (observed.auth.accountIdentity != null &&
-                observed.auth.accountIdentity != binding.auth.accountIdentity))
-        val observed = remoteBindings.first { it != null && (!sameHub(it) || confirmed(it)) }
-        observed != null && sameHub(observed) && confirmed(observed)
-    }
-}
-
 internal fun AgyBridgeService.isCurrentRemoteHubBindingImpl(binding: RemoteHubBinding, strictAccount: Boolean): Boolean {
     val current = remoteBinding ?: return false
     return binding.selected() && current.selected() &&

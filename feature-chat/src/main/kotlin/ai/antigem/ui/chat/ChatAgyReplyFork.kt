@@ -7,12 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
-
-private val agyForkStep = Regex("step-[0-9]{1,20}")
-private fun isAgyForkStepId(value: String): Boolean = agyForkStep.matches(value)
 
 @Composable
 internal fun rememberAgyReplyFork(

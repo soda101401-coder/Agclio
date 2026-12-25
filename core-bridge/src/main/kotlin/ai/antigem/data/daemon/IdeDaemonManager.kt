@@ -309,11 +309,6 @@ object IdeDaemonManager {
         }
     }
 
-    fun updateTabFromDisk(path: String, diskContent: String, diskHash: String = ""): TabDiskUpdateResult {
-        val finalHash = diskHash.ifBlank { computeSha256(diskContent) }
-        return applyTabFromDisk(path, diskContent, finalHash)
-    }
-
     suspend fun updateTabFromDiskAsync(path: String, diskContent: String, diskHash: String = ""): TabDiskUpdateResult =
         withContext(Dispatchers.Default) {
             val finalHash = diskHash.ifBlank { computeSha256(diskContent) }

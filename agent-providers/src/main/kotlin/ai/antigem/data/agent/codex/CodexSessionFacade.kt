@@ -119,8 +119,6 @@ class CodexSessionFacade(
     internal val effortSelectionRevision = java.util.concurrent.atomic.AtomicLong()
     internal val modelSelectionRevision = java.util.concurrent.atomic.AtomicLong()
     internal val planSelectionRevision = java.util.concurrent.atomic.AtomicLong()
-    internal fun controlRevisions() = Triple(modelSelectionRevision.get(), effortSelectionRevision.get(), planSelectionRevision.get())
-    internal var nativeControlsRevision = 0L
     @Volatile internal var modelEfforts: Map<String, List<String>> = emptyMap()
     @Volatile internal var modelEffortDescriptions: Map<String, Map<String, String>> = emptyMap()
     @Volatile internal var modelDefaultEffort: Map<String, String> = emptyMap()
@@ -184,8 +182,6 @@ class CodexSessionFacade(
         onComplete: (Boolean) -> Unit,
     ) = selectConfirmedChatOptionImpl(conversationId, modelId, optionId, choiceId, onComplete)
 
-    internal val _lastPlan = MutableStateFlow<String?>(null)
-    val lastPlan: StateFlow<String?> = _lastPlan.asStateFlow()
     internal val _slashCommands = MutableStateFlow(BUILTIN_COMMANDS)
     val slashCommands = combine(_slashCommands, nativeModePresets, currentConversation) { commands, presets, conv ->
         val canPlan = codexCanStagePlan(conv?.id, presets)
@@ -205,8 +201,6 @@ class CodexSessionFacade(
     internal val wantedId: String?
         get() = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id
     internal val created = java.util.Collections.synchronizedSet(HashSet<String>())
-    internal val _answeringRequests = MutableStateFlow<Set<String>>(emptySet())
-    val answeringRequests = _answeringRequests.asStateFlow()
     internal var loopJob: Job? = null
     internal var limitsJob: Job? = null
     internal var lastNativeLoginNotice:Triple<String,Long,String>?=null
@@ -286,7 +280,6 @@ class CodexSessionFacade(
     data class NativeThreadAccount(val state: CodexState, val account: CodexAccount?, val limits: CodexRateLimits?)
     suspend fun nativeThreadAccount(threadId: String): NativeThreadAccount? = nativeThreadAccountImpl(threadId)
     suspend fun refreshFocusedNativeAccount(threadId: String) = refreshFocusedNativeAccountImpl(threadId)
-    suspend fun verifyNativeTuiHandoff(threadId: String): Result<Unit> = verifyNativeTuiHandoffImpl(threadId)
     suspend fun interrupt(threadId: String): Result<Unit> = runCatching {
         val binding = RustCodexRuntime.existingBinding(application, nativeRuntimeId(threadId))
         client.rpc("turn/interrupt", buildJsonObject { put("threadId", threadId) }, timeoutMs = 5_000, binding = binding).getOrThrow()
@@ -314,17 +307,6 @@ class CodexSessionFacade(
     }
 
     fun selectNativeServiceTier(tier: String?) = selectNativeServiceTierImpl(tier)
-
-    suspend fun switchModelOf(threadId: String, modelId: String): Result<Unit> = runCatching {
-        val conv = conversations.value.firstOrNull { it.id == threadId }
-        val cwd = conv?.let { executionDirectory(it) }
-        val binding = RustCodexRuntime.existingBinding(application, nativeRuntimeId(threadId))
-        client.rpc("thread/config/update", buildJsonObject {
-            put("threadId", threadId)
-            put("model", modelId)
-            cwd?.let { put("cwd", it) }
-        }, timeoutMs = 10_000, binding = binding).getOrThrow()
-    }
 
     fun setPersistentMode(conversationId: String, modelId: String, enabled: Boolean) =
         setPersistentModeImpl(conversationId, modelId, enabled)
@@ -543,21 +525,9 @@ class CodexSessionFacade(
         rustBackend.respondApproval(key, result = payload)
     }
 
-    fun replyCommandDecision(key: String, decision: JsonElement) {
-        val pending = pendingApprovals.value.firstOrNull { it.key == key } ?: return
-        val reply = codexApprovalDecision(pending, decision) ?: return
-        answerRequest(key, reply)
-    }
-
     fun approve(key: String, always: Boolean = false) {
         val pending = pendingApprovals.value.firstOrNull { it.key == key } ?: return
         val reply = codexApprovalReply(pending, allow = true, forSession = always) ?: return
-        answerRequest(key, reply)
-    }
-
-    fun approveRule(key: String) {
-        val pending = pendingApprovals.value.firstOrNull { it.key == key } ?: return
-        val reply = codexApprovalRuleReply(pending) ?: return
         answerRequest(key, reply)
     }
 
@@ -568,12 +538,6 @@ class CodexSessionFacade(
             base.forEach { (k, v) -> put(k, v) }
             put("feedback", feedback)
         } else base
-        answerRequest(key, reply)
-    }
-
-    fun replyElicitation(key: String, action: String, content: JsonObject?) {
-        val pending = pendingApprovals.value.firstOrNull { it.key == key } ?: return
-        val reply = codexElicitationResponse(pending.params, action, content) ?: return
         answerRequest(key, reply)
     }
 
