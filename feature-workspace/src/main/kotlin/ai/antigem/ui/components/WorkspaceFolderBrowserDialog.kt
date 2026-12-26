@@ -10,19 +10,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.antigem.data.daemon.IdeApiClient
@@ -35,13 +31,12 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.DsTopBarExpandButton
-import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsCompactRow
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIcon
@@ -50,9 +45,16 @@ import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
+import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.DsTopBarIconButton
+import ai.antigem.ui.designsystem.dsSheetHeightCap
 import androidx.compose.material.icons.outlined.FolderOpen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -60,7 +62,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.files.copyText
@@ -152,6 +153,64 @@ fun WorkspaceFolderBrowserDialog(
         }
     }
 
+    val scopeHint = if (isLocalMode) {
+        stringResource(
+            if (useExternalStorage) R.string.workspace_storage_external_hint
+            else R.string.workspace_storage_internal_hint
+        )
+    } else null
+    val unconfirmed = unconfirmedCreateParent != null
+    val created = unconfirmedSeedFolder
+    val dismissNewFolder: () -> Unit = {
+        if (!isCreatingFolder) {
+            showNewFolderDialog = false
+            unconfirmedCreateParent?.let { (parent, external) -> loadDir(parent, external) }
+        }
+    }
+    val confirmNewFolder: () -> Unit = {
+        if (created != null) {
+            showNewFolderDialog = false
+            loadDir(created.first, created.second)
+        } else if (!isCreatingFolder && !unconfirmed && newFolderName.isNotBlank()) {
+            val trimmed = newFolderName.trim()
+            val parent = currentPath
+            val external = useExternalStorage
+            val target = File(parent, trimmed).absolutePath
+            val shouldSeed = createAgentsMd
+            val seedText = initialInstructions.trim().ifBlank { "# $trimmed\n\n" }
+            isCreatingFolder = true
+            scope.launch {
+                try {
+                    val ok = if (external) PhoneSource.create(parent, trimmed, isDir = true).ok
+                    else FileExplorerApi.createWorkspaceFolder(target, request.editorScope)
+                    ensureActive()
+                    if (!ok) {
+                        unconfirmedCreateParent = parent to external
+                        return@launch
+                    }
+                    val seedSaved = !shouldSeed || run {
+                        val agentsPath = File(target, "AGENTS.md").absolutePath
+                        if (external) withContext(Dispatchers.IO) {
+                            runCatching { File(agentsPath).writeText(seedText) }.isSuccess
+                        } else runCatching {
+                            IdeApiClient.saveFile(agentsPath, seedText, force = true)
+                        }.getOrDefault(false)
+                    }
+                    ensureActive()
+                    if (seedSaved) {
+                        showNewFolderDialog = false
+                        loadDir(target, external)
+                    } else {
+                        if (initialInstructions.isBlank()) initialInstructions = seedText
+                        unconfirmedSeedFolder = target to external
+                    }
+                } finally {
+                    isCreatingFolder = false
+                }
+            }
+        }
+    }
+
     DsFullScreenDialog(
         onDismissRequest = onDismiss,
         systemBarSurfaceColor = MaterialTheme.colorScheme.background
@@ -166,33 +225,26 @@ fun WorkspaceFolderBrowserDialog(
                     onNavigateBack = onDismiss,
                     containerColor = MaterialTheme.colorScheme.background,
                     actions = {
-                        DsIconButton(
+                        DsTopBarIconButton(
                             icon = DsIconKind.Back.vector,
-                            label = stringResource(R.string.file_details_dialog_parent_directory),
+                            contentDescription = stringResource(R.string.file_details_dialog_parent_directory),
                             onClick = {
                                 if (!isLoading && errorMessage == null && parentPath.isNotBlank()) {
                                     loadDir(parentPath)
                                 }
                             },
-                            enabled = parentPath.isNotBlank() && !isLoading && errorMessage == null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            iconSize = DsRoundedIcons.toolbarSize
+                            enabled = parentPath.isNotBlank() && !isLoading && errorMessage == null
                         )
-                        DsTopBarExpandButton(
-                            expanded = showNewFolderDialog,
-                            onToggle = {
-                                if (showNewFolderDialog) {
-                                    if (!isCreatingFolder) {
-                                        showNewFolderDialog = false
-                                        unconfirmedCreateParent?.let { (parent, external) -> loadDir(parent, external) }
-                                    }
-                                } else if (!isLoading && errorMessage == null) {
+                        DsTopBarIconButton(
+                            icon = DsRoundedIcons.Add,
+                            contentDescription = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
+                            onClick = {
+                                if (!isLoading && errorMessage == null) {
                                     newFolderName = ""
                                     showNewFolderDialog = true
                                 }
                             },
-                            contentDescription = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
-                            enabled = (!isLoading && errorMessage == null) || (showNewFolderDialog && !isCreatingFolder)
+                            enabled = !isLoading && errorMessage == null,
                         )
                     }
                 )
@@ -257,157 +309,6 @@ fun WorkspaceFolderBrowserDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                val haptic = LocalHapticFeedback.current
-                val scopeHint = if (isLocalMode) {
-                    stringResource(
-                        if (useExternalStorage) R.string.workspace_storage_external_hint
-                        else R.string.workspace_storage_internal_hint
-                    )
-                } else null
-                val unconfirmed = unconfirmedCreateParent != null
-                val created = unconfirmedSeedFolder
-                val dismissNewFolder = {
-                    if (!isCreatingFolder) {
-                        showNewFolderDialog = false
-                        unconfirmedCreateParent?.let { (parent, external) -> loadDir(parent, external) }
-                    }
-                }
-                val confirmNewFolder = {
-                    if (created != null) {
-                        showNewFolderDialog = false
-                        loadDir(created.first, created.second)
-                    } else if (!isCreatingFolder && !unconfirmed && newFolderName.isNotBlank()) {
-                        val trimmed = newFolderName.trim()
-                        val parent = currentPath
-                        val external = useExternalStorage
-                        val target = File(parent, trimmed).absolutePath
-                        val shouldSeed = createAgentsMd
-                        val seedText = initialInstructions.trim().ifBlank { "# $trimmed\n\n" }
-                        isCreatingFolder = true
-                        scope.launch {
-                            try {
-                                val ok = if (external) PhoneSource.create(parent, trimmed, isDir = true).ok
-                                else FileExplorerApi.createWorkspaceFolder(target, request.editorScope)
-                                ensureActive()
-                                if (!ok) {
-                                    unconfirmedCreateParent = parent to external
-                                    return@launch
-                                }
-                                val seedSaved = !shouldSeed || run {
-                                    val agentsPath = File(target, "AGENTS.md").absolutePath
-                                    if (external) withContext(Dispatchers.IO) {
-                                        runCatching { File(agentsPath).writeText(seedText) }.isSuccess
-                                    } else runCatching {
-                                        IdeApiClient.saveFile(agentsPath, seedText, force = true)
-                                    }.getOrDefault(false)
-                                }
-                                ensureActive()
-                                if (seedSaved) {
-                                    showNewFolderDialog = false
-                                    loadDir(target, external)
-                                } else {
-                                    if (initialInstructions.isBlank()) initialInstructions = seedText
-                                    unconfirmedSeedFolder = target to external
-                                }
-                            } finally {
-                                isCreatingFolder = false
-                            }
-                        }
-                    }
-                }
-                DsTopBarExpandCard(
-                    expanded = showNewFolderDialog,
-                    title = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
-                    subtitle = if (created == null) stringResource(R.string.workspace_folder_browser_dialog_create_folder_inside, currentPath) else null,
-                    modifier = Modifier.padding(top = if (showNewFolderDialog) AgclioDesign.spacing.sm else 0.dp),
-                    label = "workspace_folder_new_card"
-                ) {
-                    DsSpacedColumn(
-                        verticalSpacing = AgclioDesign.spacing.sm,
-                        modifier = Modifier
-                            .heightIn(max = 280.dp)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        DsTextField(
-                            value = newFolderName,
-                            onValueChange = { newFolderName = it },
-                            placeholder = stringResource(R.string.workspace_picker_folder_name),
-                            supportingText = scopeHint,
-                            readOnly = isCreatingFolder || created != null,
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        if (unconfirmed) {
-                            DsHintBanner(
-                                text = stringResource(R.string.workspace_folder_creation_unconfirmed),
-                                tone = DsStatusTone.WARNING
-                            )
-                        }
-                        if (created != null) {
-                            DsHintBanner(
-                                text = stringResource(R.string.workspace_folder_instructions_save_unconfirmed),
-                                tone = DsStatusTone.WARNING,
-                                actionLabel = stringResource(R.string.copy_text),
-                                onAction = { copyText(context, initialInstructions) }
-                            )
-                        }
-                        if (created == null) Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                                .toggleable(
-                                    value = createAgentsMd,
-                                    enabled = !isCreatingFolder,
-                                    role = Role.Checkbox,
-                                    onValueChange = { checked ->
-                                        if (!isCreatingFolder) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            createAgentsMd = checked
-                                        }
-                                    }
-                                )
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            DsCheckbox(
-                                checked = createAgentsMd,
-                                onCheckedChange = null,
-                                modifier = Modifier.size(AgclioDesign.sizes.touchTarget)
-                            )
-                            Text(
-                                text = stringResource(R.string.workspace_folder_create_agents_md),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        DsExpandableContent(expanded = createAgentsMd) {
-                            DsTextField(
-                                value = initialInstructions,
-                                onValueChange = { initialInstructions = it },
-                                placeholder = stringResource(R.string.workspace_folder_agents_md_placeholder),
-                                readOnly = isCreatingFolder,
-                                singleLine = false,
-                                minLines = 3,
-                                maxLines = 6,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                    DsActionPair(
-                        secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                        primaryLabel = stringResource(
-                            if (created == null) R.string.workspace_folder_browser_dialog_create
-                            else R.string.workspace_picker_open_folder
-                        ),
-                        onSecondary = dismissNewFolder,
-                        onPrimary = confirmNewFolder,
-                        secondaryEnabled = !isCreatingFolder,
-                        primaryEnabled = !isCreatingFolder && !unconfirmed && (created != null || newFolderName.isNotBlank()),
-                        primaryLoading = isCreatingFolder
                     )
                 }
 
@@ -494,6 +395,93 @@ fun WorkspaceFolderBrowserDialog(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    if (showNewFolderDialog) {
+        val seedLabel = stringResource(R.string.workspace_folder_create_agents_md)
+        val confirmLabel = stringResource(
+            if (created == null) R.string.workspace_folder_browser_dialog_create
+            else R.string.workspace_picker_open_folder,
+        )
+        DsBottomSheet(onDismiss = dismissNewFolder, imePadding = true, dismissible = !isCreatingFolder) {
+            Column(
+                Modifier.fillMaxWidth().dsSheetHeightCap(0.85f).padding(horizontal = AgclioDesign.spacing.lg),
+            ) {
+                DsSheetHeader(
+                    title = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
+                    subtitle = if (created == null) {
+                        stringResource(R.string.workspace_folder_browser_dialog_create_folder_inside, currentPath)
+                    } else null,
+                ) {
+                    DsIconButton(
+                        icon = DsRoundedIcons.Close,
+                        label = stringResource(R.string.accounts_ui_cancel),
+                        enabled = !isCreatingFolder,
+                        onClick = dismissNewFolder,
+                    )
+                    DsIconButton(
+                        icon = DsRoundedIcons.Check,
+                        label = confirmLabel,
+                        enabled = !isCreatingFolder && !unconfirmed && (created != null || newFolderName.isNotBlank()),
+                        loading = isCreatingFolder,
+                        onClick = confirmNewFolder,
+                    )
+                }
+                DsSheetScrollColumn(
+                    contentPadding = PaddingValues(bottom = AgclioDesign.spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                ) {
+                    if (unconfirmed) {
+                        DsHintBanner(
+                            text = stringResource(R.string.workspace_folder_creation_unconfirmed),
+                            tone = DsStatusTone.WARNING,
+                        )
+                    }
+                    if (created != null) {
+                        DsHintBanner(
+                            text = stringResource(R.string.workspace_folder_instructions_save_unconfirmed),
+                            tone = DsStatusTone.WARNING,
+                            actionLabel = stringResource(R.string.copy_text),
+                            onAction = { copyText(context, initialInstructions) },
+                        )
+                    }
+                    DsFormFieldRow(
+                        label = stringResource(R.string.workspace_picker_folder_name),
+                        value = newFolderName,
+                        onValueChange = { newFolderName = it },
+                        enabled = !isCreatingFolder && created == null && !unconfirmed,
+                        required = true,
+                    )
+                    if (created == null) {
+                        DsSettingsRow(
+                            title = seedLabel,
+                            enabled = !isCreatingFolder && !unconfirmed,
+                            trailing = {
+                                DsSwitch(
+                                    checked = createAgentsMd,
+                                    onCheckedChange = { createAgentsMd = it },
+                                    enabled = !isCreatingFolder && !unconfirmed,
+                                    modifier = Modifier.semantics { contentDescription = seedLabel },
+                                )
+                            },
+                        )
+                    }
+                    DsExpandableContent(expanded = createAgentsMd) {
+                        DsTextField(
+                            value = initialInstructions,
+                            onValueChange = { initialInstructions = it },
+                            placeholder = stringResource(R.string.workspace_folder_agents_md_placeholder),
+                            readOnly = isCreatingFolder || created != null || unconfirmed,
+                            singleLine = false,
+                            minLines = 3,
+                            maxLines = 6,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    scopeHint?.let { DsSectionFooter(text = it) }
                 }
             }
         }
