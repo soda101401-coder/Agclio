@@ -114,6 +114,11 @@ internal fun LocalServerManager.startRustHostImpl(context: Context, restart: Boo
                 rustHostPaused = false
                 startRustHostLocked(app)
             }
+            // Unblock waiting callers as soon as the replacement host is running;
+            // secondary service recovery can proceed without stalling new requests.
+            rustHostRestarting = false
+            rustHostRestartDeferred = null
+            gate.complete(Unit)
             restoreLocalServices(app, retired)
         } finally {
             rustHostRestarting = false
@@ -321,7 +326,8 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
     } catch (failure: Exception) {
         runCatching { rustHost?.close() }
             .onFailure { failure.addSuppressed(it) }
-        if (rustHost?.processExited != false) rustHost = retired
+        // retired was already closed before attachment; never restore a closed dead handle.
+        if (rustHost?.processExited != false) rustHost = null
         teamHost.value = null
         publishRustHostStatus(LocalServerStatus.Error(failure.message ?: "Rust host startup failed"))
         throw failure

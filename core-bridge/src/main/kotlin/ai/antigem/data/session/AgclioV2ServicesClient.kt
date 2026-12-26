@@ -46,6 +46,10 @@ class AgclioV2ServicesClient(
     companion object {
         const val PROFILE_HEADER = "x-agclio-persistence-environment"
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
+        private val WAKE_SAFE_AUTH_ACTIONS = setOf(
+            "status", "rate_limits", "login-state", "login-start",
+            "integrations", "oauth_status", "oauth_start", "credentials",
+        )
 
         fun forPinnedSharedBridge(nativeHostTimeoutSeconds:Long?=null): AgclioV2ServicesClient {
             val url=AuthPreferences.currentBridgeHttpUrl
@@ -184,7 +188,7 @@ class AgclioV2ServicesClient(
             val raw=executeRawSuccess(request,authorizer={ req ->
                 check(mayDispatch()) { "Authentication owner changed" }
                 (requestAuthorizer?.invoke(req)?:req).also { check(mayDispatch()) { "Authentication owner changed" } }
-            },allowWakeRetry=false)
+            },allowWakeRetry=allowHostWake && action in WAKE_SAFE_AUTH_ACTIONS)
             check(mayDispatch()) { "Authentication owner changed" }
             val envelope=SessionRuntimeJson.parseToJsonElement(raw).jsonObject
             if(envelope["success"]?.jsonPrimitive?.booleanOrNull!=true)throw parseBridgeFailure(envelope,"Native authentication request failed")

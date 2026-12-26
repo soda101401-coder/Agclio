@@ -167,7 +167,7 @@ fun RustProviderAuthControlsCard(
                 actions = buildList {
                     if(onOpenNativeLogin != null && effectivePhase != AuthPhase.SIGNED_IN) add(DsAction(
                         label = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_agy_account_sign_in),
-                        onClick=onOpenNativeLogin,kind=DsButtonKind.PRIMARY,enabled=bridgeReady && !(probing || refreshing),leadingIcon=DsRoundedIcons.Login
+                        onClick=onOpenNativeLogin,kind=DsButtonKind.PRIMARY,enabled=(!AuthPreferences.isRemoteEndpoint() || bridgeReady) && !(probing || refreshing),leadingIcon=DsRoundedIcons.Login
                     ))
                     add(DsAction(label=stringResource(R.string.agclio_acp_dialog_refresh),kind=DsButtonKind.SECONDARY,enabled=bridgeReady && !(probing || refreshing),loading=probing || refreshing,
                         leadingIcon=DsRoundedIcons.Refresh,onClick={

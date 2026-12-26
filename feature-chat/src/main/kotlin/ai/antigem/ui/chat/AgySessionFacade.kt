@@ -352,7 +352,8 @@ class AgySessionFacade(
             return
         }
         val binding = runtimeId?.let(LocalServerManager::currentAgyHubRpcBinding)
-        accountRead = scope.launch(pinned) {
+        var launched: Job? = null
+        launched = scope.launch(pinned) {
             _isAuthBusy.value = showAuthBusy
             try {
                 if (!pinned.isCurrentAccount(runtimeId)) return@launch
@@ -398,9 +399,13 @@ class AgySessionFacade(
                         if (reportFailure) error.message?.let(_authFeedbackMessage::tryEmit)
                     }
             } finally {
-                if (isActive) _isAuthBusy.value = false
+                if (accountRead === launched) {
+                    accountRead = null
+                    _isAuthBusy.value = false
+                }
             }
         }
+        accountRead = launched
     }
 
     fun loginToAgyHub() {
@@ -423,14 +428,17 @@ class AgySessionFacade(
                     .getOrElse { it.message?.let(_authFeedbackMessage::tryEmit); return@launch }
                 withContext(pinned) { agyHubClient.login() }
                     .onSuccess { result ->
-                        if (result == null) return@onSuccess
+                        if (result == null) {
+                            checkAgyAuthStatus(userInitiated = false)
+                            return@onSuccess
+                        }
                         if (result.signedIn) {
                             _pendingLoginUrl.value = null
                             agyBridgeService.clearNativeLoginFeedback()
                             checkAgyAuthStatus(userInitiated = true)
-                        } else if (!result.message.isNullOrBlank() || !result.verificationUrl.isNullOrBlank()) {
+                        } else {
                             _agyLoginIssue.value = AgyLoginIssue(
-                                message = result.message.orEmpty().ifBlank { "Sign-in requires verification" },
+                                message = result.message.orEmpty().ifBlank { "登录未完成，请重试或检查浏览器授权状态。" },
                                 verificationUrl = result.verificationUrl,
                             )
                         }

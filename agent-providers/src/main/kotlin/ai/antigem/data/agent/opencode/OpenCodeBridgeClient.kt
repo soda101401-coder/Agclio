@@ -476,7 +476,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             fun current()=route==ai.antigem.data.local.RustPublicServices.sharedBridgeScope()&&target.native==!AuthPreferences.isRemoteEndpoint()&&(if(target.native)binding!=null&&binding.host.generation==ai.antigem.data.local.LocalServerManager.rustHostConnection().generation&&profile==ai.antigem.data.local.AgentPersistentStorage.activeProfile(checkNotNull(app))else target.base==AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))
             val args=kotlinx.serialization.json.buildJsonObject{params.forEach{(k,v)->put(k,v)};target.directory?.let{put("directory",kotlinx.serialization.json.JsonPrimitive(it))}}
             val headers=binding?.let{mapOf("X-Agclio-OpenCode-Generation" to it.generation)}.orEmpty()
-            val result=ai.antigem.data.session.AgclioV2ServicesClient.forPinnedSharedBridge().providerAuthAction(ai.antigem.data.session.ProviderId.OPENCODE,action,args,profile,target.runtimeId,headers,::current).getOrThrow()
+            val result=ai.antigem.data.session.AgclioV2ServicesClient.forPinnedSharedBridge(nativeHostTimeoutSeconds = 90L).providerAuthAction(ai.antigem.data.session.ProviderId.OPENCODE,action,args,profile,target.runtimeId,headers,::current).getOrThrow()
             checkLocation(target,true);check(current()){ "OpenCode authentication owner changed" };Result.success(result)
         }catch(cancelled:CancellationException){throw cancelled}catch(failure:Exception){Result.failure(failure)}
     }

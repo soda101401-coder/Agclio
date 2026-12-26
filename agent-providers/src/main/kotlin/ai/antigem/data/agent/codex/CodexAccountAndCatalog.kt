@@ -60,6 +60,7 @@ internal suspend fun CodexSessionFacade.refreshStatusImpl(showProgress: Boolean)
                 return
             }
             if (!usesRust || RustCodexRuntime.existingBinding(application) != null) refreshAccount()
+            else if (_state.value == CodexState.CHECKING) _state.value = CodexState.INACTIVE
         }
         .onFailure { e ->
             val inactiveIdle = usesRust && !isFocusedDefaultChat() && RustCodexRuntime.existingBinding(application) == null
@@ -145,10 +146,12 @@ internal fun CodexSessionFacade.limitsOfImpl(o: JsonObject?) : CodexRateLimits? 
 private fun CodexSessionFacade.nativeAuthScope():String=defaultAccountScope()+":"+ai.antigem.data.local.RustPublicServices.sharedBridgeScope()+":"+if(AuthPreferences.isRemoteEndpoint())"default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(application)
 private fun CodexSessionFacade.nativeAuthHeaders(binding:RustCodexRuntime.Binding?)=binding?.let{mapOf(AgclioSessionClient.CODEX_GENERATION_HEADER to it.generation.toString())}.orEmpty()
 private suspend fun CodexSessionFacade.nativeAuthAction(action:String,params:JsonObject,binding:RustCodexRuntime.Binding?,generation:Long?=binding?.generation):Result<JsonElement>{
-    val scope=nativeAuthScope();val profile=binding?.profile?:"default";val runtime=binding?.runtime?.id
+    val scope=nativeAuthScope()
+    val profile=binding?.profile?:if(AuthPreferences.isRemoteEndpoint())"default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(application)
+    val runtime=binding?.runtime?.id
     fun current()=scope==nativeAuthScope()&&controlsDefault(binding)
     val data=JsonObject(params+(generation?.let{mapOf("generation" to JsonPrimitive(it))}?:emptyMap()))
-    return AgclioV2ServicesClient.forPinnedSharedBridge().providerAuthAction(ProviderId.CODEX,action,data,profile,runtime,nativeAuthHeaders(binding),::current)
+    return AgclioV2ServicesClient.forPinnedSharedBridge(nativeHostTimeoutSeconds = 90L).providerAuthAction(ProviderId.CODEX,action,data,profile,runtime,nativeAuthHeaders(binding),::current)
 }
 internal fun CodexSessionFacade.nativeLoginEvents(binding:RustCodexRuntime.Binding?):kotlinx.coroutines.flow.Flow<JsonObject>{
     val scope=nativeAuthScope();return nativeAuthMessages(ProviderId.CODEX,"login-watch",binding?.profile?:"default",binding?.runtime?.id,extraHeaders=nativeAuthHeaders(binding),mayDispatch={scope==nativeAuthScope()&&controlsDefault(binding)})
@@ -163,7 +166,10 @@ internal fun CodexSessionFacade.projectNativeLogin(transaction:JsonObject,bindin
     if(id!=null&&(id==previous?.loginId||id==requestedId)&&active?.loginId!=id){
         val notice=Triple(scope,generation,id);if(lastNativeLoginNotice==notice)return;lastNativeLoginNotice=notice
         if(completed.str("success")=="true")finishSuccessfulLogin(binding)
-        else completed.str("error")?.takeIf{it!="Login was not completed"}?.let{_toasts.tryEmit("Codex 登录失败：$it")}
+        else {
+            val detail = completed.str("error")?.takeIf { it.isNotBlank() && it != "Login was not completed" }
+            _toasts.tryEmit(if (detail != null) "Codex 登录失败：$detail" else "Codex 登录未完成，请重试。")
+        }
     }
 }
 internal fun CodexSessionFacade.publishLogin() {

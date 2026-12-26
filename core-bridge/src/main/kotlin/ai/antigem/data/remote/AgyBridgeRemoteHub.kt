@@ -1,7 +1,11 @@
 package ai.antigem.data.remote
 
 import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.routeSharedBridge
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.session.AgclioSessionClient
 import ai.antigem.data.remote.AgyBridgeService.HubUpgradeRejected
 import ai.antigem.data.remote.AgyBridgeService.RemoteHubBinding
 import kotlinx.coroutines.Dispatchers
@@ -273,10 +277,21 @@ internal suspend fun AgyBridgeService.forwardLoginCallbackImpl(
 ): Result<String> = withContext(Dispatchers.IO) {
     try {
         val payload = JSONObject().put("url", callbackUrl.trim()).toString()
-        val request = Request.Builder()
+        val rawRequest = Request.Builder()
             .url("${httpBaseUrl.trimEnd('/')}/api/auth/forward-callback")
             .post(payload.toRequestBody(jsonMediaType))
             .build()
+        val request = if (AuthPreferences.isRemoteEndpoint()) {
+            runCatching {
+                RustPublicServices.routeSharedBridge(
+                    rawRequest,
+                    RustPublicServices.sharedBridgeScope(),
+                    AgclioSessionClient.CAPABILITY,
+                )
+            }.getOrDefault(rawRequest)
+        } else {
+            rawRequest
+        }
         client.newCall(request).execute().use { response ->
             val obj = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
             if (obj?.optBoolean("success", false) == true) {

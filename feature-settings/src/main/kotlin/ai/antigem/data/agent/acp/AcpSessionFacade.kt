@@ -319,10 +319,12 @@ class AcpSessionFacade private constructor(
             val selected=RuntimeEnvironments.current(app);val remote=AuthPreferences.isRemoteEndpoint();val profile=agyProfile()
             fun selectedStillCurrent()=remote==AuthPreferences.isRemoteEndpoint()&&profile==agyProfile()&&
                 (remote||RuntimeEnvironments.current(app).identity==selected.identity)
-            if(!remote&&LocalServerManager.ownsAgyHub()&&LocalServerManager.currentAgyHubRpcBinding(selected.id)==null){
+            if(!remote){
                 LocalServerManager.prepareLocalChatHost(app)
                 check(selectedStillCurrent()){ "AGY authentication scope changed" }
-                LocalServerManager.prepareAgyChat(app,selected.id)
+                if(LocalServerManager.ownsAgyHub()&&LocalServerManager.currentAgyHubRpcBinding(selected.id)==null){
+                    LocalServerManager.prepareAgyChat(app,selected.id)
+                }
             }
             val route=RustPublicServices.sharedBridgeScope();val hostGeneration=LocalServerManager.rustHostConnection().generation
             fun current()=selectedStillCurrent()&&route==RustPublicServices.sharedBridgeScope()&&(remote||LocalServerManager.rustHostConnection().generation==hostGeneration)
@@ -335,7 +337,7 @@ class AcpSessionFacade private constructor(
             _agyLoginUrl.value=null
             val observed=pinned.probeProviderAuth(ProviderId.AGY,profile=profile,runtimeId=receipt.runtimeId,mayDispatch=::current).getOrThrow()
             val generation=((observed.nativeExt as? JsonObject)?.get("generation") as? JsonPrimitive)?.longOrNull
-            check(current()&&observed.runtimeId==receipt.runtimeId&&observed.profile==profile&&generation==receipt.generation){"AGY authentication owner changed"}
+            check(current()&&observed.runtimeId==receipt.runtimeId&&observed.profile==profile.removePrefix("shared:")&&generation==receipt.generation){"AGY authentication owner changed"}
             val confirmed=agyAccount(observed,receipt.runtimeId)
             _agyAcpAccount.value=confirmed
             RustBridgeControlStore.refreshAuthStatuses(profile)

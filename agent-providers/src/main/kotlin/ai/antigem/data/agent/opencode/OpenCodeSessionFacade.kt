@@ -583,7 +583,14 @@ class OpenCodeSessionFacade(
             }
             val pending = starting.copy(attempt = attempt, starting = false)
             replace(starting, pending)
+            val deadlineMs = attempt.expiresAt?.takeIf { it > System.currentTimeMillis() }
+                ?: (System.currentTimeMillis() + 15 * 60_000L)
+            var consecutiveFailures = 0
             while (providerSignIn(location, integrationId) === pending) {
+                if (System.currentTimeMillis() >= deadlineMs) {
+                    replace(pending, pending.copy(error = "登录已超时，请重试。"))
+                    return@launch
+                }
                 val observed = client.oauthStatus(integrationId, attempt.id, location)
                 if (providerSignIn(location, integrationId) !== pending) return@launch
                 val error = observed.exceptionOrNull()
@@ -598,9 +605,15 @@ class OpenCodeSessionFacade(
                         replace(pending, pending.copy(error = actual.message))
                         return@launch
                     }
-                    else -> if (error is OpenCodeLocationChangedException) {
-                        replace(pending, pending.copy(error = error.message))
-                        return@launch
+                    OpenCodeAuth.AttemptStatus.Pending -> {
+                        consecutiveFailures = 0
+                    }
+                    null -> {
+                        consecutiveFailures++
+                        if (error is OpenCodeLocationChangedException || consecutiveFailures >= 5) {
+                            replace(pending, pending.copy(error = error?.message ?: "无法查询登录状态，请重试。"))
+                            return@launch
+                        }
                     }
                 }
                 delay(1_500)
@@ -615,13 +628,12 @@ class OpenCodeSessionFacade(
 
     fun cancelProviderSignIn(location: OpenCodeBridgeClient.McpLocation, integrationId: String) {
         val entry = providerSignIn(location, integrationId) ?: return
+        _providerSignIns.value = _providerSignIns.value.filterNot { it === entry }
         val attempt = entry.attempt ?: return
         scope.launch {
-            client.cancelOAuth(integrationId, attempt.id, location).onSuccess {
-                _providerSignIns.value = _providerSignIns.value.filterNot { it === entry }
-            }.onFailure { error ->
+            client.cancelOAuth(integrationId, attempt.id, location).onFailure { error ->
                 if (error is CancellationException) throw error
-                if (providerSignIn(location, integrationId) === entry) _toasts.tryEmit(error.message ?: "无法取消登录。")
+                _toasts.tryEmit(error.message ?: "无法通知服务端取消登录。")
             }
         }
     }

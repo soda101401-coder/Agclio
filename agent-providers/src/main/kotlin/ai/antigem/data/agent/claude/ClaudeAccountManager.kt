@@ -32,6 +32,7 @@ class ClaudeAccountManager(
     private val _failure = MutableStateFlow<ClaudeStatus?>(null)
     private val _checking = MutableStateFlow(false)
     private var accountChanging = false
+    private var loginStartJob: Job? = null
 
     private val _usage = MutableStateFlow<ClaudeUsageInfo?>(null)
     val usage: StateFlow<ClaudeUsageInfo?> = _usage.asStateFlow()
@@ -274,31 +275,35 @@ class ClaudeAccountManager(
         invalidateAccountQuota()
         val runtime = client.settingsRuntimeId()
         val origin = client.settingsScope()
-        scope.launch {
-            if (origin != client.settingsScope()) { accountChanging = false; _isBusy.value = false; return@launch }
-            client.startLogin(method, runtime)
-                .onSuccess { resp ->
-                    val st = resp.login
-                    if (origin != client.settingsScope()) {
-                        if (st != null) scope.launch { client.cancelLogin(st.login_id) }
-                        accountChanging = false
-                        _isBusy.value = false
-                        return@onSuccess
+        loginStartJob?.cancel()
+        loginStartJob = scope.launch {
+            var handedOffToPoll = false
+            try {
+                if (origin != client.settingsScope()) return@launch
+                client.startLogin(method, runtime)
+                    .onSuccess { resp ->
+                        val st = resp.login
+                        if (origin != client.settingsScope()) {
+                            if (st != null) scope.launch { client.cancelLogin(st.login_id) }
+                            return@onSuccess
+                        }
+                        if (resp.success && st != null) {
+                            _login.value = st
+                            handedOffToPoll = true
+                            pollLogin(st.login_id, origin)
+                        } else {
+                            _messages.tryEmit("登录无法启动：${resp.error ?: "unknown error"}")
+                        }
                     }
-                    if (resp.success && st != null) {
-                        _login.value = st
-                        pollLogin(st.login_id, origin)
-                    } else {
-                        _messages.tryEmit("登录无法启动：${resp.error ?: "unknown error"}")
-                        accountChanging = false
-                        _isBusy.value = false
+                    .onFailure {
+                        _messages.tryEmit("登录无法启动：${it.message}")
                     }
-                }
-                .onFailure {
-                    _messages.tryEmit("登录无法启动：${it.message}")
+            } finally {
+                if (!handedOffToPoll) {
                     accountChanging = false
                     _isBusy.value = false
                 }
+            }
         }
     }
 
@@ -314,14 +319,24 @@ class ClaudeAccountManager(
 
     fun cancelLogin() {
         val id = _login.value?.login_id
+        loginStartJob?.cancel()
+        loginStartJob = null
         pollJob?.cancel()
         _login.value = null
         _isBusy.value = false
-        if (id != null) scope.launch {
-            client.cancelLogin(id)
+        if (id != null) {
+            scope.launch {
+                try {
+                    client.cancelLogin(id)
+                } finally {
+                    accountChanging = false
+                    refreshStatus()
+                    onAccountChanged()
+                }
+            }
+        } else {
             accountChanging = false
             refreshStatus()
-            onAccountChanged()
         }
     }
 
@@ -334,13 +349,16 @@ class ClaudeAccountManager(
             statusJob?.cancel()
             accountChanging = true
             invalidateAccountQuota()
-            client.logout(runtime)
-                .onSuccess {
-                    if (it.success) _messages.tryEmit("已退出 Claude 登录") else _messages.tryEmit("退出登录失败：${it.error}")
-                }
-                .onFailure { _messages.tryEmit("退出登录失败：${it.message}") }
-            accountChanging = false
-            _isBusy.value = false
+            try {
+                client.logout(runtime)
+                    .onSuccess {
+                        if (it.success) _messages.tryEmit("已退出 Claude 登录") else _messages.tryEmit("退出登录失败：${it.error}")
+                    }
+                    .onFailure { _messages.tryEmit("退出登录失败：${it.message}") }
+            } finally {
+                accountChanging = false
+                _isBusy.value = false
+            }
             refreshStatus()
             onAccountChanged()
         }
@@ -350,6 +368,7 @@ class ClaudeAccountManager(
         pollJob?.cancel()
         pollJob = scope.launch {
             val deadline = android.os.SystemClock.elapsedRealtime() + 15 * 60_000L
+            var consecutiveFailures = 0
             while (isActive && _login.value?.login_id == id) {
                 delay(1500)
                 if (origin != client.settingsScope() || android.os.SystemClock.elapsedRealtime() >= deadline) {
@@ -360,7 +379,21 @@ class ClaudeAccountManager(
                     refreshStatus()
                     return@launch
                 }
-                val st = client.loginState(id).getOrNull()?.login ?: continue
+                val stateResult = client.loginState(id)
+                val st = stateResult.getOrNull()?.login
+                if (st == null) {
+                    consecutiveFailures++
+                    if (consecutiveFailures >= 5) {
+                        _messages.tryEmit("登录状态查询失败：${stateResult.exceptionOrNull()?.message ?: "无法连接到本地服务"}")
+                        _login.value = null
+                        accountChanging = false
+                        _isBusy.value = false
+                        refreshStatus()
+                        return@launch
+                    }
+                    continue
+                }
+                consecutiveFailures = 0
                 if (_login.value?.login_id != id || origin != client.settingsScope()) continue
                 _login.value = st
                 when (st.state) {

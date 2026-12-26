@@ -337,7 +337,7 @@ class ClaudeBridgeClient(
                 val generation=if(AuthPreferences.isRemoteEndpoint())null else ai.antigem.data.local.LocalServerManager.rustHostConnection().generation
                 val current:()->Boolean={scope==settingsScope()&&(generation==null||generation==ai.antigem.data.local.LocalServerManager.rustHostConnection().generation)}
                 check(current()){"Claude authentication owner changed"}
-                val data=ai.antigem.data.session.AgclioV2ServicesClient.forPinnedSharedBridge().providerAuthAction(ai.antigem.data.session.ProviderId.CLAUDE,operation,
+                val data=ai.antigem.data.session.AgclioV2ServicesClient.forPinnedSharedBridge(nativeHostTimeoutSeconds = 90L).providerAuthAction(ai.antigem.data.session.ProviderId.CLAUDE,operation,
                     ai.antigem.data.session.SessionRuntimeJson.parseToJsonElement(args.toString()).jsonObject,profile,runtimeId,mayDispatch=current).getOrThrow()
                 return Result.success(ClaudeJson.decodeFromString<T>(data.toString()))
             }

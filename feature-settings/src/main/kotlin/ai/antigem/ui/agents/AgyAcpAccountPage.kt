@@ -97,11 +97,16 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 if (RuntimeEnvironments.current(context).id != runtimeId) {
                     failure = context.getString(R.string.agclio_agy_account_runtime_changed)
                 }
+            } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+                failure = if (login) context.getString(R.string.agclio_agy_account_timeout)
+                else timeout.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.agclio_agy_account_probe_failed)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                val detail = error.message?.takeIf { it.isNotBlank() }
                 failure = when {
                     login && error.cause is kotlinx.coroutines.TimeoutCancellationException -> context.getString(R.string.agclio_agy_account_timeout)
+                    detail != null -> detail
                     login -> context.getString(R.string.agclio_agy_account_incomplete)
                     else -> context.getString(R.string.agclio_agy_account_probe_failed)
                 }
