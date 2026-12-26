@@ -73,6 +73,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -245,7 +246,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         )
     }
     val addSkillBody: @Composable () -> Unit = {
-    SettingsContentCard {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             DsTextField(
                 value = source,
@@ -274,10 +275,22 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 loading = inspecting
             )
         }
-        if(skillsTarget.remoteUrl==null&&skillsTarget.runtimeId!=null)DsSettingsGroup(2){index->
-            DsSettingsRow(title=stringResource(if(index==0)R.string.extension_import_skill_file else R.string.extension_import_skill_folder),showChevron=true,enabled=!inspecting&&!installing,onClick={
-                if(captureLocalOwner()){if(index==0)documentPicker.launch(arrayOf("text/*","application/octet-stream"))else directoryPicker.launch(null)}
-            })
+        if (skillsTarget.remoteUrl == null && skillsTarget.runtimeId != null) {
+            DsSettingsRow(
+                title = stringResource(R.string.extension_import_skill_file),
+                showChevron = true,
+                enabled = !inspecting && !installing,
+                onClick = {
+                    if (captureLocalOwner()) documentPicker.launch(arrayOf("text/*", "application/octet-stream"))
+                }
+            )
+            DsInsetDivider()
+            DsSettingsRow(
+                title = stringResource(R.string.extension_import_skill_folder),
+                showChevron = true,
+                enabled = !inspecting && !installing,
+                onClick = { if (captureLocalOwner()) directoryPicker.launch(null) }
+            )
         }
         if (inspecting) DsLoadingRow(label = stringResource(R.string.agclio_skills_inspecting))
         findError?.let {
@@ -376,7 +389,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     }
     }
     if (showAdd && !showInstalled) {
-        addSkillBody()
+        SettingsContentCard { addSkillBody() }
     }
     if (showAdd && showInstalled && addSheetOpen) {
         SettingsSheet(
@@ -395,9 +408,9 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 // The storage path is secondary to the installed count.
             }
         }
-        var showLocation by remember(agent){mutableStateOf(false)}
-        ai.antigem.ui.designsystem.DsDisclosureHeader(title=stringResource(R.string.agent_skills_panel_directory),expanded=showLocation,onToggle={showLocation=!showLocation},compact=true)
-        ai.antigem.ui.designsystem.DsExpandableContent(expanded=showLocation){AgentCliPath(dir,title=stringResource(R.string.agent_skills_panel_directory))}
+        if (dir.isNotBlank()) {
+            AgentCliPath(dir, title = stringResource(R.string.agent_skills_panel_directory))
+        }
         if (!loading) loadError?.let {
             DsHintBanner(
                 text = it,
@@ -722,5 +735,3 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
         }
     }
 }
-
-

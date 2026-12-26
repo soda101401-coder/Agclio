@@ -10,18 +10,18 @@ import ai.antigem.data.remote.AndroidLocalBridgeServer
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -118,10 +118,31 @@ internal fun SharedMcpContent(
     androidx.compose.runtime.SideEffect { onBusyChanged(mutating || importBusy) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onBusyChanged(false) } }
     val addCardDraft = draft?.takeIf { editing == null }
-    DsTopBarExpandCard(expanded=addCardDraft!=null,title=stringResource(R.string.codex_mcp_page_add_an_mcp_server),label="agent_mcp_add_card") {
-        addCardDraft?.let { initial -> key(initial) {
-            SharedMcpAddContent(manager,initial,agyWorkspace,onDismiss={draft=null},onChanged={scope.launch{try{refresh()}catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){failed=true}}},onBusyChanged={importBusy=it;onBusyChanged(it || mutating)})
-        }}
+    addCardDraft?.let { initial ->
+        key(initial) {
+            DsBottomSheet(onDismiss = { draft = null }, dismissible = !importBusy) {
+                DsSheetScrollColumn(
+                    contentPadding = PaddingValues(AgclioDesign.spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                ) {
+                    DsSheetHeader(title = stringResource(R.string.codex_mcp_page_add_an_mcp_server))
+                    SharedMcpAddContent(
+                        manager = manager,
+                        initial = initial,
+                        workspace = agyWorkspace,
+                        onDismiss = { draft = null },
+                        onChanged = {
+                            scope.launch {
+                                try { refresh() }
+                                catch (cancelled: CancellationException) { throw cancelled }
+                                catch (_: Exception) { failed = true }
+                            }
+                        },
+                        onBusyChanged = { importBusy = it; onBusyChanged(it || mutating) }
+                    )
+                }
+            }
+        }
     }
     DsSettingsGroup(2) { index ->
         when (index) {
@@ -129,14 +150,10 @@ internal fun SharedMcpContent(
                 title = stringResource(R.string.shared_mcp_add),
                 icon = DsRoundedIcons.Add,
                 enabled = !busy&&!importBusy,
-                expanded = addCardDraft != null,
+                showChevron = true,
                 onClick = {
-                    if (addCardDraft != null) {
-                        draft = null
-                    } else {
-                        editing = null
-                        draft = McpDraft()
-                    }
+                    editing = null
+                    draft = McpDraft()
                 }
             )
             else -> Box {
@@ -259,197 +276,216 @@ internal fun SharedMcpContent(
             snapshot?.nativeAgyEnabled?.get(activeDef.id)
         } else null
 
+        fun setAdvancedTarget(provider:String, enabled:Boolean){
+            val targetScope=runCatching{manager.activationScope(agyWorkspace,activeDef.remote)}.getOrNull()?:return
+            val candidates=(targetScope.targets+manager.ownedTargets(activeDef,targetScope)).distinct()
+            val target=candidates.firstOrNull{it.provider==provider && (provider!="agy"||it.workspace==agyWorkspace)}?:return
+            perform{lastReceipt=manager.setEnabledForScope(activeDef.id,targetScope,enabled,listOf(target))}
+        }
         DsBottomSheet(
             onDismiss = { selectedDefId = null },
-            skipPartiallyExpanded = true
+            dismissible = !showAdvanced
         ) {
-            DsSheetScrollColumn(
-                contentPadding = PaddingValues(
-                    horizontal = AgclioDesign.spacing.lg,
-                    vertical = AgclioDesign.spacing.md
-                ),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-            ) {
-                Text(
-                    text = activeDef.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                val detailRows = buildList {
-                    add(
-                        DsKeyValueItem(
-                            label = stringResource(R.string.ordinary_mcp_transport),
-                            value = if (activeDef.remote) "HTTP" else stringResource(R.string.claude_settings_screen_stdio)
-                        )
-                    )
-                    if (activeDef.remote && activeDef.url.isNotBlank()) {
-                        add(DsKeyValueItem("URL", activeDef.url, monospace = true))
-                    } else if (!activeDef.remote && activeDef.command.isNotEmpty()) {
-                        add(
-                            DsKeyValueItem(
-                                label = stringResource(R.string.agy_cloud_ui_command),
-                                value = activeDef.command.joinToString(" "),
-                                monospace = true
-                            )
-                        )
-                    }
-                    if (activeDef.nativeName.isNotBlank() && activeDef.nativeName != activeDef.name) {
-                        add(DsKeyValueItem("ID", activeDef.nativeName, monospace = true))
-                    }
-                }
-                DsKeyValueCard(rows = detailRows)
-
-                if (oldPhoneAddress) {
-                    DsHintBanner(
-                        text = stringResource(
-                            if (canEdit) R.string.phone_preset_old_address
-                            else R.string.phone_preset_old_address_assigned
-                        ),
-                        tone = DsStatusTone.WARNING
-                    )
-                }
-
-                fun setAdvancedTarget(provider:String, enabled:Boolean){
-                    val targetScope=runCatching{manager.activationScope(agyWorkspace,activeDef.remote)}.getOrNull()?:return
-                    val candidates=(targetScope.targets+manager.ownedTargets(activeDef,targetScope)).distinct()
-                    val target=candidates.firstOrNull{it.provider==provider && (provider!="agy"||it.workspace==agyWorkspace)}?:return
-                    perform{lastReceipt=manager.setEnabledForScope(activeDef.id,targetScope,enabled,listOf(target))}
-                }
-                DsSettingsGroup(1){DsSettingsRow(title=stringResource(R.string.shared_mcp_advanced),expanded=showAdvanced,onClick={showAdvanced=!showAdvanced})}
-                DsExpandableContent(expanded=showAdvanced){
-    if (nativeAgy) {
-        SettingsSection(
-            footer = if (agyWorkspace == null) "AGY 分配写入官方全局 MCP 文件；其他 Agent 的作用域不变。"
-            else "AGY 分配写入当前工作区 .agents/mcp_config.json；其他 Agent 的作用域不变。"
-        ) {
-            DsAdaptiveSlidingSelector(
-                options = listOf(
-                    DsSegmentOption(false, "AGY 全局"),
-                    DsSegmentOption(true, "AGY 工作区", enabled = projectPath != null)
-                ),
-                selected = workspaceScope,
-                onSelect = { if (!busy && (!it || projectPath != null)) workspaceScope = it },
-                enabled = !busy
-            )
-        }
-    }
-                val assignmentRows = buildList<@Composable () -> Unit> {
-                    AgentKind.entries.forEach { agent ->
-                        val state = states[agent] ?: SharedMcpState.UNAVAILABLE
-                        val action = state.sharedMcpChipAction(oldPhoneAddress)
-                        val checked = state.isSelectedForSharedMcp()
-                        val rowEnabled = !busy && action != null
-                        add {
-                            val statusNote = when (state) {
-                                SharedMcpState.MISSING -> stringResource(R.string.shared_mcp_pending_sync, agentName(agent))
-                                SharedMcpState.PENDING_SESSION -> stringResource(R.string.shared_mcp_next_session, agentName(agent))
-                                else -> null
+            BackHandler(enabled = showAdvanced) { showAdvanced = false }
+            DsMorphingContent(
+                targetState = showAdvanced,
+                modifier = Modifier.fillMaxWidth(),
+                direction = { _, to -> if (to) 1 else -1 },
+                label = "shared_mcp_detail_route"
+            ) { advanced ->
+                DsSheetScrollColumn(
+                    contentPadding = PaddingValues(
+                        horizontal = AgclioDesign.spacing.lg,
+                        vertical = AgclioDesign.spacing.md
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                ) {
+                    if (advanced) {
+                        DsSheetHeader(
+                            title = stringResource(R.string.shared_mcp_advanced),
+                            leading = {
+                                DsTopBarIconButton(
+                                    icon = DsRoundedIcons.Back,
+                                    contentDescription = stringResource(R.string.agent_approval_panel_back),
+                                    onClick = { showAdvanced = false }
+                                )
                             }
-                            DsSettingsRow(
-                                title = agentName(agent),
-                                subtitle = statusNote,
-                                enabled = rowEnabled,
-                                trailing = {
-                                    DsSwitch(
-                                        checked = checked,
+                        )
+                        if (nativeAgy) {
+                            SettingsSection(
+                                footer = if (agyWorkspace == null) "AGY 分配写入官方全局 MCP 文件；其他 Agent 的作用域不变。"
+                                else "AGY 分配写入当前工作区 .agents/mcp_config.json；其他 Agent 的作用域不变。"
+                            ) {
+                                DsAdaptiveSlidingSelector(
+                                    options = listOf(
+                                        DsSegmentOption(false, "AGY 全局"),
+                                        DsSegmentOption(true, "AGY 工作区", enabled = projectPath != null)
+                                    ),
+                                    selected = workspaceScope,
+                                    onSelect = { if (!busy && (!it || projectPath != null)) workspaceScope = it },
+                                    enabled = !busy
+                                )
+                            }
+                        }
+                        val assignmentRows = buildList<@Composable () -> Unit> {
+                            AgentKind.entries.forEach { agent ->
+                                val state = states[agent] ?: SharedMcpState.UNAVAILABLE
+                                val action = state.sharedMcpChipAction(oldPhoneAddress)
+                                val checked = state.isSelectedForSharedMcp()
+                                val rowEnabled = !busy && action != null
+                                add {
+                                    val statusNote = when (state) {
+                                        SharedMcpState.MISSING -> stringResource(R.string.shared_mcp_pending_sync, agentName(agent))
+                                        SharedMcpState.PENDING_SESSION -> stringResource(R.string.shared_mcp_next_session, agentName(agent))
+                                        else -> null
+                                    }
+                                    DsSettingsRow(
+                                        title = agentName(agent),
+                                        subtitle = statusNote,
                                         enabled = rowEnabled,
-                                        onCheckedChange = {
+                                        trailing = {
+                                            DsSwitch(
+                                                checked = checked,
+                                                enabled = rowEnabled,
+                                                onCheckedChange = {
+                                                    if (action != null) setAdvancedTarget(agent.name.lowercase(java.util.Locale.ROOT), action)
+                                                }
+                                            )
+                                        },
+                                        onClick = {
                                             if (action != null) setAdvancedTarget(agent.name.lowercase(java.util.Locale.ROOT), action)
                                         }
                                     )
-                                },
-                                onClick = {
-                                    if (action != null) setAdvancedTarget(agent.name.lowercase(java.util.Locale.ROOT), action)
                                 }
-                            )
-                        }
-                    }
-                    if (snapshot?.acpAvailable == true) {
-                        val acpChecked = activeDef.id in snapshot?.acpAssigned.orEmpty()
-                        val acpEnabled = !busy && (!oldPhoneAddress || acpChecked)
-                        add {
-                            val acpTitle = if (AndroidAutomationMcpPreset.isAppPreset(activeDef.url, activeDef.headers))
-                                stringResource(R.string.phone_acp_http_only) else "通用 ACP"
-                            DsSettingsRow(
-                                title = acpTitle,
-                                enabled = acpEnabled,
-                                trailing = {
-                                    DsSwitch(
-                                        checked = acpChecked,
+                            }
+                            if (snapshot?.acpAvailable == true) {
+                                val acpChecked = activeDef.id in snapshot?.acpAssigned.orEmpty()
+                                val acpEnabled = !busy && (!oldPhoneAddress || acpChecked)
+                                add {
+                                    val acpTitle = if (AndroidAutomationMcpPreset.isAppPreset(activeDef.url, activeDef.headers))
+                                        stringResource(R.string.phone_acp_http_only) else "通用 ACP"
+                                    DsSettingsRow(
+                                        title = acpTitle,
                                         enabled = acpEnabled,
-                                        onCheckedChange = { setAdvancedTarget("acp", !acpChecked) }
-                                    )
-                                },
-                                onClick = { setAdvancedTarget("acp", !acpChecked) }
-                            )
-                        }
-                    }
-                }
-                DsSettingsGroup(assignmentRows.size) { index -> assignmentRows[index]() }
-                }
-
-                val sheetActions = buildList<@Composable () -> Unit> {
-                    AgentKind.entries.filter { states[it] == SharedMcpState.MISSING }.forEach { agent ->
-                        add {
-                            DsSettingsRow(
-                                title = stringResource(R.string.shared_mcp_clear_pending, agentName(agent)),
-                                icon = DsRoundedIcons.Delete,
-                                enabled = !busy,
-                                onClick = { setAdvancedTarget(agent.name.lowercase(java.util.Locale.ROOT), false) }
-                            )
-                        }
-                    }
-                    if (agyNativeEnabled != null) {
-                        add {
-                            DsSettingsRow(
-                                title = if (agyNativeEnabled) "停用 AGY 原生配置" else "启用 AGY 原生配置",
-                                icon = DsRoundedIcons.Mcp,
-                                enabled = !busy,
-                                onClick = { perform { manager.setNativeAgyEnabled(activeDef.id, !agyNativeEnabled, agyWorkspace) } }
-                            )
-                        }
-                    }
-                    if (canEdit) {
-                        add {
-                            DsSettingsRow(
-                                title = stringResource(R.string.shared_mcp_edit),
-                                icon = DsRoundedIcons.Edit,
-                                showChevron = true,
-                                enabled = !busy,
-                                onClick = {
-                                    selectedDefId = null
-                                    editing = activeDef
-                                    draft = McpDraft(
-                                        name = activeDef.name,
-                                        remote = activeDef.remote,
-                                        url = if (oldPhoneAddress) phone?.url ?: activeDef.url else activeDef.url,
-                                        headers = activeDef.headers.entries.joinToString("\n") { it.key + ": " + it.value },
-                                        command = formatMcpCommand(activeDef.command),
-                                        env = activeDef.env.entries.joinToString("\n") { it.key + "=" + it.value },
-                                        isNew = false
+                                        trailing = {
+                                            DsSwitch(
+                                                checked = acpChecked,
+                                                enabled = acpEnabled,
+                                                onCheckedChange = { setAdvancedTarget("acp", !acpChecked) }
+                                            )
+                                        },
+                                        onClick = { setAdvancedTarget("acp", !acpChecked) }
                                     )
                                 }
+                            }
+                        }
+                        assignmentRows.forEachIndexed { index, row ->
+                            if (index > 0) DsInsetDivider()
+                            row()
+                        }
+                    } else {
+                        DsSheetHeader(title = activeDef.name)
+                        val detailRows = buildList {
+                            add(
+                                DsKeyValueItem(
+                                    label = stringResource(R.string.ordinary_mcp_transport),
+                                    value = if (activeDef.remote) "HTTP" else stringResource(R.string.claude_settings_screen_stdio)
+                                )
+                            )
+                            if (activeDef.remote && activeDef.url.isNotBlank()) {
+                                add(DsKeyValueItem("URL", activeDef.url, monospace = true))
+                            } else if (!activeDef.remote && activeDef.command.isNotEmpty()) {
+                                add(
+                                    DsKeyValueItem(
+                                        label = stringResource(R.string.agy_cloud_ui_command),
+                                        value = activeDef.command.joinToString(" "),
+                                        monospace = true
+                                    )
+                                )
+                            }
+                            if (activeDef.nativeName.isNotBlank() && activeDef.nativeName != activeDef.name) {
+                                add(DsKeyValueItem("ID", activeDef.nativeName, monospace = true))
+                            }
+                        }
+                        detailRows.forEachIndexed { index, item ->
+                            if (index > 0) DsInsetDivider()
+                            DsKeyValueRow(label = item.label, value = item.value, monospaceValue = item.monospace)
+                        }
+                        if (oldPhoneAddress) {
+                            DsHintBanner(
+                                text = stringResource(
+                                    if (canEdit) R.string.phone_preset_old_address
+                                    else R.string.phone_preset_old_address_assigned
+                                ),
+                                tone = DsStatusTone.WARNING
                             )
                         }
-                    }
-                    if (canRemove) {
-                        add {
-                            DsSettingsRow(
-                                title = stringResource(R.string.shared_mcp_remove),
-                                icon = DsRoundedIcons.Delete,
-                                destructive = true,
-                                enabled = !busy,
-                                onClick = { selectedDefId = null; removing = activeDef }
-                            )
+                        DsSettingsRow(
+                            title = stringResource(R.string.shared_mcp_advanced),
+                            showChevron = true,
+                            onClick = { showAdvanced = true }
+                        )
+                        val sheetActions = buildList<@Composable () -> Unit> {
+                            AgentKind.entries.filter { states[it] == SharedMcpState.MISSING }.forEach { agent ->
+                                add {
+                                    DsSettingsRow(
+                                        title = stringResource(R.string.shared_mcp_clear_pending, agentName(agent)),
+                                        icon = DsRoundedIcons.Delete,
+                                        enabled = !busy,
+                                        onClick = { setAdvancedTarget(agent.name.lowercase(java.util.Locale.ROOT), false) }
+                                    )
+                                }
+                            }
+                            if (agyNativeEnabled != null) {
+                                add {
+                                    DsSettingsRow(
+                                        title = if (agyNativeEnabled) "停用 AGY 原生配置" else "启用 AGY 原生配置",
+                                        icon = DsRoundedIcons.Mcp,
+                                        enabled = !busy,
+                                        onClick = { perform { manager.setNativeAgyEnabled(activeDef.id, !agyNativeEnabled, agyWorkspace) } }
+                                    )
+                                }
+                            }
+                            if (canEdit) {
+                                add {
+                                    DsSettingsRow(
+                                        title = stringResource(R.string.shared_mcp_edit),
+                                        icon = DsRoundedIcons.Edit,
+                                        showChevron = true,
+                                        enabled = !busy,
+                                        onClick = {
+                                            selectedDefId = null
+                                            editing = activeDef
+                                            draft = McpDraft(
+                                                name = activeDef.name,
+                                                remote = activeDef.remote,
+                                                url = if (oldPhoneAddress) phone?.url ?: activeDef.url else activeDef.url,
+                                                headers = activeDef.headers.entries.joinToString("\n") { it.key + ": " + it.value },
+                                                command = formatMcpCommand(activeDef.command),
+                                                env = activeDef.env.entries.joinToString("\n") { it.key + "=" + it.value },
+                                                isNew = false
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                            if (canRemove) {
+                                add {
+                                    DsSettingsRow(
+                                        title = stringResource(R.string.shared_mcp_remove),
+                                        icon = DsRoundedIcons.Delete,
+                                        destructive = true,
+                                        enabled = !busy,
+                                        onClick = { selectedDefId = null; removing = activeDef }
+                                    )
+                                }
+                            }
+                        }
+                        sheetActions.forEach { row ->
+                            DsInsetDivider()
+                            row()
                         }
                     }
-                }
-                if (sheetActions.isNotEmpty()) {
-                    DsSettingsGroup(sheetActions.size) { idx -> sheetActions[idx]() }
                 }
             }
         }

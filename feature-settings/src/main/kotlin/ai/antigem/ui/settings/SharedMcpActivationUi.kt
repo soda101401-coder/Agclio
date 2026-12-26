@@ -11,16 +11,16 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Text
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.net.URI
@@ -44,7 +44,6 @@ internal fun requiresExplicitDeviceTargets(url:String):Boolean = runCatching {
 /** Captured once for the confirmation surface. A profile/runtime change is rejected by the manager. */
 internal class SharedMcpActivation(val scope:SharedMcpScope?,initial:List<SharedMcpTarget>){
     var selected by mutableStateOf(initial.distinct())
-    var custom by mutableStateOf(initial.isEmpty())
     val ready:Boolean get()=scope!=null&&selected.isNotEmpty()
 }
 
@@ -66,30 +65,38 @@ internal fun rememberSharedMcpActivation(
     SharedMcpActivation(scope,initial)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SharedMcpScopePicker(activation:SharedMcpActivation,enabled:Boolean=true){
-    val scope=activation.scope
-    if(scope==null){DsHintBanner(stringResource(R.string.shared_mcp_failure),tone=DsStatusTone.WARNING);return}
-    val names=activation.selected.map { sharedMcpProviderLabel(it.provider) }.distinct().joinToString(", ")
-    DsSettingsGroup(1){
-        DsSettingsRow(title=stringResource(R.string.shared_mcp_apply_scope),
-            subtitle=stringResource(R.string.shared_mcp_apply_context,scope.runtimeLabel,scope.profile),
-            trailingText=stringResource(R.string.shared_mcp_target_count,activation.selected.size),
-            expanded=activation.custom,enabled=enabled,onClick={activation.custom=!activation.custom})
+internal fun SharedMcpScopePicker(activation: SharedMcpActivation, enabled: Boolean = true) {
+    val scope = activation.scope
+    if (scope == null) {
+        DsHintBanner(stringResource(R.string.shared_mcp_failure), tone = DsStatusTone.WARNING)
+        return
     }
-    if(names.isNotEmpty())SettingsSectionFooter(names)
-    DsExpandableContent(expanded=activation.custom){
-        FlowRow(modifier=Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(AgclioDesign.spacing.sm),verticalArrangement=Arrangement.spacedBy(AgclioDesign.spacing.sm)){
-            scope.targets.forEach{target->
-                val checked=target in activation.selected
-                val label=sharedMcpProviderLabel(target.provider)+if(target.workspace!=null)" · "+stringResource(R.string.shared_mcp_workspace_scope)else ""
-                DsPresetChip(label,checked,{activation.selected=if(checked)activation.selected-target else activation.selected+target},enabled=enabled)
+    DsSettingsRow(
+        title = stringResource(R.string.shared_mcp_apply_scope),
+        subtitle = stringResource(R.string.shared_mcp_apply_context, scope.runtimeLabel, scope.profile),
+        trailingText = stringResource(R.string.shared_mcp_target_count, activation.selected.size)
+    )
+    scope.targets.forEachIndexed { index, target ->
+        if (index > 0) DsInsetDivider()
+        val checked = target in activation.selected
+        DsSettingsRow(
+            title = sharedMcpProviderLabel(target.provider),
+            subtitle = if (target.workspace != null) stringResource(R.string.shared_mcp_workspace_scope) else null,
+            modifier = Modifier.semantics {
+                role = Role.Checkbox
+                toggleableState = ToggleableState(checked)
+            },
+            enabled = enabled,
+            trailing = { DsCheckbox(checked = checked, onCheckedChange = null, enabled = enabled) },
+            onClick = {
+                activation.selected = if (checked) activation.selected - target else activation.selected + target
             }
-        }
+        )
     }
-    if(!activation.ready)SettingsSectionFooter(stringResource(R.string.shared_mcp_select_targets))
-    else SettingsSectionFooter(stringResource(R.string.shared_mcp_activation_note))
+    SettingsSectionFooter(
+        stringResource(if (activation.ready) R.string.shared_mcp_activation_note else R.string.shared_mcp_select_targets)
+    )
 }
 
 internal fun SharedMcpTargetReceipt.displayStatus(context:Context):String=context.getString(when(state){
@@ -121,7 +128,7 @@ internal fun SharedMcpActivationSheet(
     var failed by remember(definition.id){mutableStateOf(false)}
     DsBottomSheet(onDismiss={if(!busy)onDismiss()},skipPartiallyExpanded=true,dismissible=!busy){
         DsSheetScrollColumn(contentPadding=PaddingValues(AgclioDesign.spacing.lg),verticalArrangement=Arrangement.spacedBy(AgclioDesign.spacing.md)){
-            Text(definition.name,style=MaterialTheme.typography.titleLarge)
+            DsSheetHeader(title = definition.name)
             SharedMcpScopePicker(activation,!busy)
             if(failed)DsHintBanner(stringResource(R.string.shared_mcp_failure),tone=DsStatusTone.DANGER)
             DsActionPair(secondaryLabel=stringResource(R.string.accounts_ui_cancel),
