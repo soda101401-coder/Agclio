@@ -7,6 +7,20 @@ fn check_control_owner(consent: Option<u64>, actual: Option<u64>) -> Result<(), 
     Ok(())
 }
 
+fn permission_catalog_cwd<'a>(requested: Option<&'a str>, canonical: Option<&'a str>, live: bool) -> Result<Option<&'a str>, DriverError> {
+    fn valid(path: &str) -> bool {
+        std::path::Path::new(path).is_absolute() && !path.chars().any(char::is_control) &&
+            !std::path::Path::new(path).components().any(|part| matches!(part, std::path::Component::ParentDir))
+    }
+    if requested.is_some_and(|p| !valid(p)) || canonical.is_some_and(|p| !valid(p)) {
+        return Err(DriverError::bad_request("Invalid Codex catalog working directory"));
+    }
+    if live && requested.is_some() && requested != canonical {
+        return Err(DriverError::conflict("Codex catalog working directory does not match the native thread"));
+    }
+    Ok(if live { canonical } else { requested })
+}
+
 impl CodexDriver {
     async fn ready_provider_context(&self,ctx:&DriverContext,allow_prepare:bool)->Result<DriverContext,DriverError>{
         let mut scoped=ctx.clone();
@@ -311,18 +325,21 @@ impl ProviderDriver for CodexDriver {
         })
     })}
 
-    fn control_catalog<'a>(&'a self, ctx: &'a DriverContext, key: Option<&'a SessionKey>, _cwd: Option<&'a str>) -> BoxFuture<'a, Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
+    fn control_catalog<'a>(&'a self, ctx: &'a DriverContext, key: Option<&'a SessionKey>, cwd: Option<&'a str>) -> BoxFuture<'a, Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
         Box::pin(async move {
             use crate::session_runtime::types::{ConfigOption,ProviderControlCatalog};
             let mut scoped=if let Some(key)=key{self.session_context(ctx,key,false)?}else{self.ready_provider_context(ctx,true).await?};
             if key.is_some() && matches!(&self.source,CodexSource::Hosted(_)){scoped.codex_generation=Some(self.resolve_codex(&scoped)?.generation());}
-            let model_provider=if let Some(key)=key {
+            let (model_provider, native_cwd)=if let Some(key)=key {
                 let reply=self.rpc(&scoped,"thread/read",json!({"threadId":key.conversation_id}),Duration::from_secs(30)).await?;
                 let r=extract_rpc_result(&reply)?;
-                r["thread"]["modelProvider"].as_str().or_else(||r["modelProvider"].as_str()).filter(|m|!m.is_empty()&&*m!="null").map(str::to_owned)
-            }else{None};
+                (r["thread"]["modelProvider"].as_str().or_else(||r["modelProvider"].as_str()).filter(|m|!m.is_empty()&&*m!="null").map(str::to_owned),
+                 r["thread"]["cwd"].as_str().filter(|cwd| !cwd.is_empty()).map(str::to_owned))
+            }else{(None,None)};
             let models=self.native_model_catalog(&scoped,model_provider.as_deref()).await?;
             let snapshot=key.and_then(|key|self.store.snapshot(key));
+            let canonical_cwd=native_cwd.as_deref().or_else(||snapshot.as_ref().and_then(|s|s.canonical_meta.cwd.as_deref()));
+            let permissions_cwd=permission_catalog_cwd(cwd, canonical_cwd, key.is_some())?;
             let observed=|id:&str| snapshot.as_ref().and_then(|s|s.config_options.iter().find(|o|o.id==id)).map(|o|o.value.clone()).unwrap_or(Value::Null);
             let current_model=observed("model");
             let selected=current_model.as_str().or_else(||models.iter().find(|m|m["isDefault"]==true).and_then(|m|m["id"].as_str()));
@@ -368,7 +385,7 @@ impl ProviderDriver for CodexDriver {
             let mut profiles=Vec::new();let mut cursor=None::<String>;let mut seen=HashSet::new();
             loop {
                 let mut params=json!({"limit":100});if let Some(token)=cursor.as_ref(){params["cursor"]=json!(token);}
-                if let Some(cwd)=snapshot.as_ref().and_then(|s|s.canonical_meta.cwd.as_deref()){params["cwd"]=json!(cwd);}
+                if let Some(cwd)=permissions_cwd { params["cwd"]=json!(cwd); }
                 match self.rpc(&scoped,"permissionProfile/list",params,Duration::from_secs(30)).await.and_then(|r|extract_rpc_result(&r).cloned()) {
                     Ok(body)=>{let Some(rows)=body["data"].as_array() else {errors.push(json!({"control":"permissionProfile","message":"Invalid permission profile catalog"}));profiles.clear();break;};profiles.extend(rows.iter().filter(|r|r["allowed"]==true && r["id"].as_str().is_some()).cloned());cursor=body["nextCursor"].as_str().filter(|s|!s.is_empty()&&*s!="null").map(str::to_owned);if let Some(token)=cursor.as_ref(){if !seen.insert(token.clone()){errors.push(json!({"control":"permissionProfile","message":"Repeated native cursor"}));profiles.clear();break;}}else{break;}},
                     Err(e)=>{errors.push(json!({"control":"permissionProfile","message":e.message}));profiles.clear();break;}
@@ -993,5 +1010,22 @@ mod control_owner_fence_tests {
         assert!(check_control_owner(Some(8),Some(8)).is_ok());
         assert!(check_control_owner(Some(8),Some(9)).is_err());
         assert!(check_control_owner(Some(8),None).is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod permission_catalog_cwd_tests {
+    use super::permission_catalog_cwd;
+
+    #[test]
+    fn draft_and_live_use_the_same_working_directory() {
+        for work in ["/workspace/a", "/workspace/b"] {
+            assert_eq!(permission_catalog_cwd(Some(work), None, false).unwrap(), Some(work));
+            assert_eq!(permission_catalog_cwd(None, Some(work), true).unwrap(), Some(work));
+        }
+        assert!(permission_catalog_cwd(Some("/workspace/b"), Some("/workspace/a"), true).is_err());
+        assert!(permission_catalog_cwd(Some("../a"), None, false).is_err());
+        assert!(permission_catalog_cwd(Some("/workspace/../a"), None, false).is_err());
     }
 }

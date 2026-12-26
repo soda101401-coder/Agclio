@@ -30,9 +30,17 @@ data class ScopedRustAuthCatalog internal constructor(
     internal val sharedScope: String? = null,
     internal val connectionKey: String? = null,
     internal val rows: Map<ProviderId, ProviderAuthStatus> = emptyMap(),
+    internal val runtimeRows: Map<Triple<String, ProviderId, String>, ProviderAuthStatus> = emptyMap(),
 ) {
     internal fun rowsFor(scope: String, connection: String): Map<ProviderId, ProviderAuthStatus> =
         rows.takeIf { sharedScope == scope && connectionKey == connection }.orEmpty()
+
+    internal fun runtimeRowsFor(scope: String, connection: String) =
+        runtimeRows.takeIf { sharedScope == scope && connectionKey == connection }.orEmpty()
+
+    internal fun controlRow(scope: String, connection: String, profile: String, provider: ProviderId, runtime: String?) =
+        if (runtime == null) rowsFor(scope, connection)[provider]?.takeIf { it.profile == profile && it.runtimeId == null }
+        else runtimeRowsFor(scope, connection)[Triple(profile, provider, runtime)]
 }
 
 /**
@@ -232,14 +240,13 @@ object RustBridgeControlStore {
         val scope = RustPublicServices.localSharedBridgeScope(AgclioSessionClient.CAPABILITY) ?: return
         val connection = currentScopeKey()
         val pid = kind.toProviderId()
-        val key = Triple(scope, "$profile\u0000$runtimeId\u0000${cwd.orEmpty()}", pid)
+        val key = Triple(scope, "$connection\u0000$profile\u0000$runtimeId\u0000${cwd.orEmpty()}", pid)
         // The visible-chat request and explicit panel request await the same scoped
         // native prepare. A cache-only GET never enters this method.
         selectedPrepareLocks.computeIfAbsent(key) { Mutex() }.withLock {
             val now = System.currentTimeMillis()
             val prev = lastTypingPrewarmAtMs[key] ?: 0L
             if (now - prev < TYPING_PREWARM_COOLDOWN_MS) return@withLock
-            lastTypingPrewarmAtMs[key] = now
             val localUrl = AuthPreferences.currentBridgeHttpUrl
             val routeBound = AgclioV2ServicesClient(baseUrlProvider = { localUrl }, requestAuthorizer = { request ->
                 check(!AuthPreferences.isRemoteEndpoint() && currentScopeKey() == connection &&
@@ -258,6 +265,7 @@ object RustBridgeControlStore {
             currentCoroutineContext().ensureActive()
             if (resp.warmedCount > 0 && currentScopeKey() == connection &&
                 RustPublicServices.localSharedBridgeScope(AgclioSessionClient.CAPABILITY) == scope) {
+                lastTypingPrewarmAtMs[key] = System.currentTimeMillis()
                 refreshLifecycle()
             }
         }
@@ -377,11 +385,29 @@ object RustBridgeControlStore {
         }
     }
 
-    suspend fun readScopedAuthStatus(provider: ProviderId, runtimeId: String): Result<ProviderAuthStatus> {
+    suspend fun readScopedAuthStatus(
+        provider: ProviderId, runtimeId: String, profile: String? = null,
+        probe: Boolean = false, mayPublish: () -> Boolean = { true },
+    ): Result<ProviderAuthStatus> {
         if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
-        val scope = RustPublicServices.sharedBridgeScope()
-        return client.getAuthStatus(provider, runtimeId = runtimeId).mapCatching { status ->
-            check(scope == RustPublicServices.sharedBridgeScope() && status.runtimeId == runtimeId && status.provider == provider) { "Auth scope changed" }
+        val captured = captureScope()
+        fun current() = isSameScope(captured) && mayPublish()
+        if (!current()) return Result.failure(IllegalStateException("Auth scope changed"))
+        val pinned = AgclioV2ServicesClient.forPinnedSharedBridge()
+        val result = if (probe) pinned.updateAuthStatus(AuthStatusUpdateRequest(provider, profile, probeOnly = true),
+            runtimeId = runtimeId, requireNative = true)
+            else pinned.getAuthStatus(provider, profile = profile, runtimeId = runtimeId)
+        currentCoroutineContext().ensureActive()
+        if (probe && result.isFailure && profile != null && current()) {
+            // Unknown is not the previous account. Retire only the exact observation;
+            // a failed probe must not authorize old staged choices under a changed login.
+            forgetRuntimeAuth(profile.removePrefix("shared:"), provider, runtimeId, captured)
+        }
+        return result.mapCatching { status ->
+            currentCoroutineContext().ensureActive()
+            check(current() && status.runtimeId == runtimeId && status.provider == provider &&
+                (profile == null || status.profile == profile.removePrefix("shared:"))) { "Auth scope changed" }
+            updateSingleAuth(status, captured.first, captured.second)
             status
         }
     }
@@ -394,7 +420,7 @@ object RustBridgeControlStore {
             check(scope == RustPublicServices.sharedBridgeScope() && connection == currentScopeKey() &&
                 status.provider == request.provider && (request.profile == null || request.profile == status.profile) &&
                 (runtimeId == null || status.runtimeId == runtimeId)) { "Auth scope changed" }
-            if (status.runtimeId == null) updateSingleAuth(status, scope, connection)
+            updateSingleAuth(status, scope, connection)
             _lastUpdatedAtMs.value = System.currentTimeMillis()
             status
         }
@@ -585,10 +611,10 @@ object RustBridgeControlStore {
 
     /** Account identity for response fences only; never use this to infer live session readiness. */
     internal fun controlAccountBinding(profile: String, provider: ProviderId, runtime: String?): String? {
-        val row = currentAuthRows(_scopedAuthCatalog.value)[provider]?.takeIf {
-            it.profile == profile && it.runtimeId == runtime
-        } ?: return null
-        val nativeAccountId = ((row.nativeExt as? JsonObject)?.get("accountId") as? JsonPrimitive)?.contentOrNull
+        val row = _scopedAuthCatalog.value.controlRow(RustPublicServices.sharedBridgeScope(), currentScopeKey(),
+            profile.removePrefix("shared:"), provider, runtime) ?: return null
+        val ext = row.nativeExt as? JsonObject
+        val nativeAccountId = ((ext?.get("accountId") ?: ext?.get("serverId")) as? JsonPrimitive)?.contentOrNull
         return listOf(row.phase.name, nativeAccountId, row.email, row.accountLabel, row.authMode).joinToString("\u0000") { it.orEmpty() }
     }
 
@@ -617,21 +643,42 @@ object RustBridgeControlStore {
         return if (keepQuotas) incoming.copy(quotas = previous.quotas) else incoming
     }
 
+    @Synchronized
     private fun applyAuthList(resp: AuthStatusListResponse, scope: String, connection: String) {
         val previous = _scopedAuthCatalog.value.rowsFor(scope, connection)
         val map = EnumMap<ProviderId, ProviderAuthStatus>(ProviderId::class.java)
         resp.statuses.forEach { map[it.provider] = mergeAuthPreservingQuotas(previous[it.provider], it) }
         resp.status?.let { map[it.provider] = mergeAuthPreservingQuotas(previous[it.provider], it) }
-        publishAuthCatalog(ScopedRustAuthCatalog(scope, connection, map))
+        publishAuthCatalog(ScopedRustAuthCatalog(scope, connection, map,
+            _scopedAuthCatalog.value.runtimeRowsFor(scope, connection)))
     }
 
+    @Synchronized
+    private fun forgetRuntimeAuth(profile: String, provider: ProviderId, runtime: String, scope: Pair<String, String>) {
+        if (!isSameScope(scope)) return
+        val previous = _scopedAuthCatalog.value
+        val rows = previous.runtimeRowsFor(scope.first, scope.second)
+        val key = Triple(profile, provider, runtime)
+        if (key in rows) publishAuthCatalog(ScopedRustAuthCatalog(scope.first, scope.second,
+            previous.rowsFor(scope.first, scope.second), rows - key))
+    }
+
+    @Synchronized
     private fun updateSingleAuth(status: ProviderAuthStatus, scope: String, connection: String) {
-        if (status.runtimeId != null) return
+        if (!isSameScope(scope to connection)) return
         val previous = _scopedAuthCatalog.value.rowsFor(scope, connection)
+        val scopedRows = _scopedAuthCatalog.value.runtimeRowsFor(scope, connection)
+        val runtime = status.runtimeId
+        if (runtime != null) {
+            val key = Triple(status.profile, status.provider, runtime)
+            publishAuthCatalog(ScopedRustAuthCatalog(scope, connection, previous,
+                scopedRows + (key to mergeAuthPreservingQuotas(scopedRows[key], status))))
+            return
+        }
         val next = EnumMap<ProviderId, ProviderAuthStatus>(ProviderId::class.java)
         next.putAll(previous)
         next[status.provider] = mergeAuthPreservingQuotas(previous[status.provider], status)
-        publishAuthCatalog(ScopedRustAuthCatalog(scope, connection, next))
+        publishAuthCatalog(ScopedRustAuthCatalog(scope, connection, next, scopedRows))
     }
 }
 

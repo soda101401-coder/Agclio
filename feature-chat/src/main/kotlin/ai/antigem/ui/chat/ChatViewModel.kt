@@ -527,7 +527,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         agent: AgentKind,
         expectedSession: SessionKey?,
         expectedRuntimeId: String,
-    ) {
+        checkOnly: Boolean = false,
+    ): Boolean {
         val app = getApplication<Application>()
         val profile = rustSessionHub.chatStorageProfile()
         val bridgeScope = RustPublicServices.sharedBridgeScope()
@@ -544,9 +545,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             return selected.isInstalled && selected.supportsStdio && selected.id == expectedRuntimeId &&
                 owner == expectedRuntimeId && (expectedSession == null || expectedSession.profile == profile)
         }
-        if (!ownsSelectedRoute()) return
+        if (!ownsSelectedRoute()) return false
+        if (checkOnly) return true
         ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(app)
-        if (!ownsSelectedRoute()) return
+        if (!ownsSelectedRoute()) return false
         // Reuse the Rust single-provider native prepare and its cooldown; the
         // screen does not create sessions, start processes itself or guess readiness.
         RustBridgeControlStore.prewarmForTyping(
@@ -557,6 +559,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 it.workingDirectory ?: it.workspaceUri?.removePrefix("file://")
             }?.takeIf(String::isNotBlank),
         )
+        return ownsSelectedRoute()
     }
 
     internal suspend fun prepareVisibleAcpDraft(expectedId: String, expectedRuntimeId: String) {

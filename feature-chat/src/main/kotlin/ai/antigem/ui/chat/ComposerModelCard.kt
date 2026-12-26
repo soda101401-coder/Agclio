@@ -105,6 +105,7 @@ internal fun ComposerModelCardPopover(
     extraActions: List<Pair<String, () -> Unit>> = emptyList(),
     onOpenFullPicker: () -> Unit,
     onOpenAcpSessionSettings: (() -> Unit)? = null,
+    retryControlRead: Pair<String, () -> Unit>? = null,
     onDismiss: () -> Unit,
 ) {
     var exit by remember { mutableStateOf<PopoverExit?>(null) }
@@ -341,7 +342,7 @@ internal fun ComposerModelCardPopover(
                     val acpSettingsLabel = stringResource(R.string.acp_composer_session_settings)
                     val actions = listOfNotNull(onOpenAcpSessionSettings?.let {
                         acpSettingsLabel to { exit = PopoverExit.OPEN_ACP_SETTINGS }
-                    }) + extraActions
+                    }) + extraActions + listOfNotNull(retryControlRead)
                     if (actions.isNotEmpty()) {
                         DsHairlineDivider(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
@@ -350,7 +351,9 @@ internal fun ComposerModelCardPopover(
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.md))
                                     .clickable(enabled = exit == null, role = Role.Button) {
-                                        exit = PopoverExit.DISMISS
+                                        // A retry refreshes this same panel; dismissing
+                                        // would cancel the catalog request before it starts.
+                                        if (onAction !== retryControlRead?.second) exit = PopoverExit.DISMISS
                                         onAction()
                                     }.padding(horizontal = 6.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically

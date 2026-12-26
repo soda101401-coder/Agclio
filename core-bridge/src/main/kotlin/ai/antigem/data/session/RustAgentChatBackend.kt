@@ -182,7 +182,14 @@ class RustAgentChatBackend(
         val route = currentRoute()
         val id = conversationId?.takeUnless(::isDraft)
         val key = id?.let { SessionKey(route.profile, provider, it) }
-        val routedHeaders = headers.ifEmpty { if (key == null) extraHeadersProvider() else headersForSession(key) }
+        val routedHeaders = headers.ifEmpty {
+            when {
+                key != null -> headersForSession(key)
+                provider == ProviderId.DSH && route.scope.startsWith("dsh-direct:") && allowWake && !cacheOnly ->
+                    sessionCommandHeaders(conversationId, start = true)
+                else -> extraHeadersProvider()
+            }
+        }
         val focusBefore = focus
         val authorityBefore=focusBefore?.let{owner->lastSnapshot.value?.takeIf{it.key==key}?.let{catalogAuthority(it,owner)}}
         val attempt = Any()

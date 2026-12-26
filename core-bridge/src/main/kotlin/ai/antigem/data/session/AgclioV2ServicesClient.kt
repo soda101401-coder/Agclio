@@ -142,6 +142,7 @@ class AgclioV2ServicesClient(
         request: AuthStatusUpdateRequest,
         extraHeaders: Map<String, String> = emptyMap(),
         runtimeId: String? = null,
+        requireNative: Boolean = false,
     ): Result<ProviderAuthStatus> = withContext(Dispatchers.IO) {
         runCatching {
             val body = SessionRuntimeJson.encodeToString(request).toRequestBody(JSON_MEDIA_TYPE)
@@ -151,6 +152,12 @@ class AgclioV2ServicesClient(
                 .post(body)
                 .build()
             val raw = executeCheckedEnvelope(req)
+            if (requireNative) {
+                val receipt = SessionRuntimeJson.parseToJsonElement(raw).jsonObject
+                check(receipt["source"]?.jsonPrimitive?.contentOrNull == "native") {
+                    receipt["probeError"]?.jsonPrimitive?.contentOrNull ?: "Native account observation unavailable"
+                }
+            }
             SessionRuntimeJson.decodeFromString(AuthStatusResponse.serializer(), raw).status
         }
     }
