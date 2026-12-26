@@ -58,14 +58,48 @@ internal fun SharedTools.canImportPortableToolImpl(context: Context, tool: Share
         runtime.distro.libc == RuntimeLibc.GLIBC && version(context, tool) != null
 }
 
+private suspend fun SharedTools.verifyPortableNodeRuntime(
+    app: Context,
+    runtime: RuntimeEnvironment.IndependentLinux,
+    guestReleaseDir: String,
+    tool: SharedTool,
+) {
+    val nodeBin = "$guestReleaseDir/${tool.entryPath}"
+    val binDir = nodeBin.substringBeforeLast('/')
+    val npmBin = "$binDir/npm"
+    val probeEnv = mapOf("PATH" to "$binDir:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+
+    NativeToolPackages.ensureNodeSharedLibrary(app, runtime) { line ->
+        update(tool, SharedToolState(running = true, extracting = true, message = line))
+    }
+
+    var nodeProbe = runtime.executeArgvLive(listOf(nodeBin, "--version"), environment = probeEnv) {}
+    if (nodeProbe.exitCode != 0 && NativeToolPackages.isMissingLibatomicError(nodeProbe.output)) {
+        val repaired = NativeToolPackages.ensureNodeSharedLibrary(app, runtime, forceInstall = true) { line ->
+            update(tool, SharedToolState(running = true, extracting = true, message = line))
+        }
+        if (repaired) {
+            nodeProbe = runtime.executeArgvLive(listOf(nodeBin, "--version"), environment = probeEnv) {}
+        }
+    }
+    check(nodeProbe.exitCode == 0 && nodeProbe.output.isNotBlank()) {
+        "Node.js 运行验证失败 (${nodeProbe.exitCode}): ${nodeProbe.output.takeLast(512)}"
+    }
+    val npmProbe = runtime.executeArgvLive(listOf(npmBin, "--version"), environment = probeEnv) {}
+    check(npmProbe.exitCode == 0 && npmProbe.output.isNotBlank()) {
+        "npm 运行验证失败 (${npmProbe.exitCode}): ${npmProbe.output.takeLast(512)}"
+    }
+}
+
 private suspend fun SharedTools.importPortableReleaseIntoGuest(
     app: Context,
-    distro: LinuxTerminalRuntime,
+    runtime: RuntimeEnvironment.IndependentLinux,
     tool: SharedTool,
     requestedVersion: String? = null,
 ): String = withContext(Dispatchers.IO) {
+    val distro = runtime.distro
     LinuxEnvironmentLease.use(app, distro).use {
-        val importedVersion = LinuxPreparationGate.withLock(app, distro) {
+        val (importedVersion, guestReleaseDir) = LinuxPreparationGate.withLock(app, distro) {
             val release = (if (requestedVersion == null) activeRelease(root(app), tool)
                 else verifiedRelease(File(root(app), "${tool.id}/$TARGET"), tool, requestedVersion))
                 ?: error("软件仓库没有可导入的指定发行包")
@@ -75,7 +109,10 @@ private suspend fun SharedTools.importPortableReleaseIntoGuest(
             val guestRoot = LinuxEnvironmentManager.rootfs(app, distro).canonicalFile
             val dir = File(guestRoot, guest.removePrefix("/")).parentFile!!
             check(dir.canonicalFile == dir.absoluteFile && dir.toPath().startsWith(guestRoot.toPath()))
-            release.name
+            release.name to guest
+        }
+        if (tool == SharedTool.NODE && runtime.isInstalled && runtime.supportsStdio) {
+            verifyPortableNodeRuntime(app, runtime, guestReleaseDir, tool)
         }
         activateEnvironmentTool(app,distro,tool,importedVersion)
         importedVersion
@@ -87,7 +124,7 @@ internal suspend fun SharedTools.autoImportToEnvironment(app: Context, tool: Sha
     check(runtime.identity==origin){"Target environment changed"}
     if (!runtime.isInstalled || runtime.distro.libc != RuntimeLibc.GLIBC) return null
     if (!tool.sdkData && tool != SharedTool.ANDROID_BUILD_TOOLS && tool != SharedTool.GIT) {
-        val version = importPortableReleaseIntoGuest(app, runtime.distro, tool, requestedVersion)
+        val version = importPortableReleaseIntoGuest(app, runtime, tool, requestedVersion)
         return "${runtime.distro.title}: 已自动导入 $version"
     }
     if (tool.sdkData || tool == SharedTool.ANDROID_BUILD_TOOLS) {
@@ -111,7 +148,7 @@ internal fun SharedTools.importPortableToolImpl(context: Context, tool: SharedTo
     val runtime = RuntimeEnvironments.current(app) as? RuntimeEnvironment.IndependentLinux ?: return
     if (tool.sdkData || tool == SharedTool.ANDROID_BUILD_TOOLS || runtime.distro.libc != RuntimeLibc.GLIBC) return
     startJob(tool, exclusiveGroup = "native-packages:${runtime.id}") {
-        val importedVersion = importPortableReleaseIntoGuest(app, runtime.distro, tool)
+        val importedVersion = importPortableReleaseIntoGuest(app, runtime, tool)
         SharedToolState(message = "${runtime.distro.title}: 已导入 $importedVersion")
     }
 }
@@ -137,7 +174,7 @@ internal fun SharedTools.importAllStoreToolsToCurrentEnvironmentImpl(context: Co
         for (tool in pending) {
             update(tool, SharedToolState(running = true, extracting = true, message = "正在离线导入到 ${runtime.distro.title}…"))
             try {
-                val imported = importPortableReleaseIntoGuest(app, runtime.distro, tool)
+                val imported = importPortableReleaseIntoGuest(app, runtime, tool)
                 count++
                 if (tool != anchor) {
                     update(tool, SharedToolState(message = "${runtime.distro.title}: 已导入 $imported"))

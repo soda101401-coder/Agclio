@@ -64,6 +64,8 @@
     <string name="run_notification_tool_count">%1$d 次</string>
     <string name="reply_usage_title">执行统计</string>
     <string name="reply_usage_short">统计</string>
+    <string name="reply_usage_turn_empty">本条回复暂无单次用量数据</string>
+    <string name="reply_usage_view_session">查看会话统计</string>
     <string name="reply_usage_elapsed">执行耗时</string>
     <string name="reply_usage_steps">执行步骤</string>
     <string name="reply_usage_input">输入</string>

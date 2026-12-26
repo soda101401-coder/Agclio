@@ -581,7 +581,7 @@ private fun TokenUsage.toTurnUsageStats(message: ChatMessage): TurnUsageStats = 
     isLive = message.isStreaming
 )
 
-private fun TurnUsageStats.toTokenUsage(fallbackStepCount: Int = 0): TokenUsage = TokenUsage(
+internal fun TurnUsageStats.toTokenUsage(fallbackStepCount: Int = 0): TokenUsage = TokenUsage(
     promptTokens = inputTokens,
     outputTokens = outputTokens,
     reasoningTokens = reasoningTokens,

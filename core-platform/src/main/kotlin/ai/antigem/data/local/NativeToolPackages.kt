@@ -31,13 +31,62 @@ internal object NativeToolPackages {
 
     internal fun githubCliPackage(manager: String): String = if (manager == "apk") "github-cli" else "gh"
 
+    internal fun isMissingLibatomicError(output: String): Boolean =
+        output.contains("libatomic.so.1", ignoreCase = true) &&
+            output.contains("cannot open shared object file", ignoreCase = true)
+
+    internal fun hasLibatomicSharedLibrary(rootfs: File): Boolean = listOf(
+        "usr/lib/aarch64-linux-gnu/libatomic.so.1",
+        "lib/aarch64-linux-gnu/libatomic.so.1",
+        "usr/lib/x86_64-linux-gnu/libatomic.so.1",
+        "usr/lib64/libatomic.so.1",
+        "usr/lib/libatomic.so.1",
+        "lib/libatomic.so.1",
+    ).any { rel -> Files.exists(File(rootfs, rel).toPath(), NOFOLLOW_LINKS) }
+
+    /**
+     * Official Node.js Linux ARM64 tarballs dynamically link `libatomic.so.1`, which minimal
+     * rootfs images do not pre-install. Ensures the distro's `libatomic` package is present.
+     */
+    internal suspend fun ensureNodeSharedLibrary(
+        context: Context,
+        runtime: RuntimeEnvironment,
+        forceInstall: Boolean = false,
+        onLine: suspend (String) -> Unit = {},
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (runtime !is RuntimeEnvironment.IndependentLinux || !runtime.isInstalled || !runtime.supportsStdio) {
+            return@withContext false
+        }
+        val rootfs = LinuxEnvironmentManager.rootfs(context, runtime.distro)
+        if (!forceInstall && hasLibatomicSharedLibrary(rootfs)) {
+            return@withContext true
+        }
+        val manager = runtime.capabilities.packageManager ?: return@withContext false
+        val pkgName = when (manager) {
+            "apt" -> "libatomic1"
+            "apk", "dnf" -> "libatomic"
+            else -> return@withContext false
+        }
+        onLine("检测到缺少 libatomic.so.1，正在安装系统运行库 $pkgName…")
+        installRawPackages(
+            context = context,
+            origin = runtime,
+            packageNames = listOf(pkgName),
+            cachedOnly = false,
+            refreshFirst = false,
+            upgradePackage = null,
+            onLine = onLine,
+        )
+        true
+    }
+
     // APT refuses even download-only installs while a previous dpkg transaction is pending.
     private fun interruptedDpkg(result: LocalCommandResult): Boolean =
         result.exitCode > 0 && result.output.contains("dpkg was interrupted", ignoreCase = true) &&
             result.output.contains("dpkg --configure -a")
 
     internal suspend fun runAptWithDpkgRecovery(argv: List<String>, dpkg: String,
-        run: suspend (List<String>) -> LocalCommandResult, onLine: (String) -> Unit): LocalCommandResult {
+        run: suspend (List<String>) -> LocalCommandResult, onLine: suspend (String) -> Unit): LocalCommandResult {
         val first = run(argv)
         if (!interruptedDpkg(first)) return first
         onLine("检测到未完成的 dpkg 安装，正在恢复软件包配置…")
@@ -268,7 +317,7 @@ internal object NativeToolPackages {
             val result = when (manager) {
                 "apt" -> {
                     val argv = listOf("$bin/apt-get", "-y", "remove") + packageNames
-                    runAptWithDpkgRecovery(argv, "$bin/dpkg", { run(it) }, onLine)
+                    runAptWithDpkgRecovery(argv, "$bin/dpkg", { run(it) }, { onLine(it) })
                 }
                 "apk" -> run(listOf("/sbin/apk", "del") + packageNames)
                 "dnf" -> run(listOf("/usr/bin/dnf", "-y", "remove") + packageNames)
@@ -429,6 +478,116 @@ internal object NativeToolPackages {
         )
     }
 
+    private suspend fun installRawPackages(
+        context: Context,
+        origin: RuntimeEnvironment,
+        packageNames: List<String>,
+        cachedOnly: Boolean,
+        refreshFirst: Boolean,
+        upgradePackage: String?,
+        onLine: suspend (String) -> Unit,
+    ) = withContext(Dispatchers.IO) {
+        val runtime = origin
+        val termux = runtime is RuntimeEnvironment.Termux
+        val prefix = if (termux) LocalEnvironmentManager.getPrefixDir(context).canonicalPath else ""
+        val manager = if (termux) "apt" else runtime.capabilities.packageManager ?: error("目标环境没有原生包管理器")
+        val nativePath = if (termux) "$prefix/bin:/system/bin" else "/usr/sbin:/usr/bin:/sbin:/bin"
+        val nativeEnv = mapOf("PATH" to nativePath, "DEBIAN_FRONTEND" to "noninteractive") +
+            if (manager == "apt") mapOf("LC_ALL" to "C") else emptyMap()
+        val bin = if (termux) "$prefix/bin" else "/usr/bin"
+
+        suspend fun run(argv: List<String>, asRoot: Boolean = true): LocalCommandResult {
+            currentCoroutineContext().ensureActive()
+            val env = if (termux) "$prefix/bin/env" else "/usr/bin/env"
+            val clean = listOf(env, "-u", "GIT_EXEC_PATH", "-u", "GIT_TEMPLATE_DIR", "-u", "GIT_SSL_CAINFO")
+            return runtime.executeArgvLive(clean + argv, environment = nativeEnv) { onLine(it) }
+        }
+
+        fun checkedResult(argv: List<String>, result: LocalCommandResult): LocalCommandResult =
+            result.also {
+                check(it.exitCode == 0) { argv.first() + " 执行失败 (" + it.exitCode + "): " + it.output.takeLast(2048) }
+            }
+
+        suspend fun checked(argv: List<String>, asRoot: Boolean = true): LocalCommandResult =
+            checkedResult(argv, run(argv, asRoot))
+
+        RuntimeEnvironments.withUse(runtime) {
+            check(RuntimeEnvironments.byId(context, origin.id)?.isInstalled == true) { "目标环境已移除" }
+            when (manager) {
+                "apt" -> {
+                    val cache = if (termux) "$prefix/var/cache/agclio-native/apt" else "/var/cache/agclio-native/apt"
+                    val apt = "$bin/apt-get"
+                    checked(listOf("$bin/mkdir", "-p", "$cache/partial"))
+                    val hostCache = guestCache(runtime, cache)
+                    val store = packageCacheStore(context, runtime, "apt")
+                    if (hostCache != null && store != null) copyAptArchives(store, hostCache)
+                    val options = listOf(apt, "-o", "Dir::Cache::archives=$cache",
+                        "-o", "APT::Keep-Downloaded-Packages=true",
+                        "-o", "Binary::apt::APT::Keep-Downloaded-Packages=true")
+                    suspend fun aptInstall(argv: List<String>) =
+                        runAptWithDpkgRecovery(argv, "$bin/dpkg", { run(it) }, onLine)
+                    if (!cachedOnly) {
+                        val download = options + listOf("-y", "--no-remove", "--download-only", "install") + packageNames
+                        val result = downloadAptArchives(refreshFirst = refreshFirst, refresh = {
+                            val strict = if (refreshFirst) listOf("-o", "APT::Update::Error-Mode=any") else emptyList()
+                            checked(options + strict + "update")
+                        }) { aptInstall(download) }
+                        checkedResult(download, result)
+                        if (hostCache != null && store != null) copyAptArchives(hostCache, store)
+                    }
+                    val install = options + listOf("-y", "--no-remove", "--no-download", "install") + packageNames
+                    checkedResult(install, aptInstall(install))
+                }
+                "apk" -> {
+                    val cache = "/var/cache/agclio-native/apk"
+                    checked(listOf("/bin/mkdir", "-p", cache))
+                    val hostCache = guestCache(runtime, cache)
+                    val store = packageCacheStore(context, runtime, "apk")
+                    if (hostCache != null && store != null) copyApkArchives(store, hostCache)
+                    val args = listOf("/sbin/apk", "--cache-dir", cache, "--cache-packages")
+                    if (!cachedOnly) checked(args + "update")
+                    val offline = if (cachedOnly) listOf("--no-network") else emptyList()
+                    val upgrade = if (refreshFirst) listOf("--upgrade") else emptyList()
+                    checked(args + offline + "add" + upgrade + packageNames)
+                    if (hostCache != null && store != null) copyApkArchives(hostCache, store)
+                }
+                "dnf" -> {
+                    // Detect the actual installed DNF generation rather than assuming
+                    // a particular image's package manager survived a system upgrade.
+                    val dnfVersion = checked(listOf("/usr/bin/dnf", "--version")).output
+                    val dnf5 = dnfVersion.lineSequence().any { line ->
+                        val value = line.trim()
+                        value.startsWith("dnf5 version", ignoreCase = true) ||
+                            value.startsWith("dnf5 ", ignoreCase = true)
+                    }
+                    val family = if (dnf5) "dnf5" else "dnf4"
+                    val cache = "/var/cache/agclio-native/$family"
+                    checked(listOf("/usr/bin/mkdir", "-p", cache))
+                    val hostCache = guestCache(runtime, cache)
+                    val store = packageCacheStore(context, runtime, family)
+                    if (hostCache != null && store != null) copyRpmArchives(store, hostCache)
+                    val cacheOption = if (dnf5) "system_cachedir" else "cachedir"
+                    val args = listOf("/usr/bin/dnf", "-y", "--setopt=keepcache=True",
+                        "--setopt=$cacheOption=$cache")
+                    val options = when {
+                        cachedOnly -> listOf("--cacheonly")
+                        refreshFirst -> listOf("--refresh")
+                        else -> emptyList()
+                    }
+                    val updateInstalled = if (upgradePackage != null) {
+                        val query = run(listOf("$bin/rpm", "-q", "--quiet", upgradePackage), asRoot = false)
+                        check(query.exitCode in 0..1) { "无法检查已安装的 $upgradePackage 软件包：" + query.output.takeLast(512) }
+                        query.exitCode == 0
+                    } else false
+                    if (updateInstalled) checked(args + options + listOf("upgrade", checkNotNull(upgradePackage)))
+                    else checked(args + options + "install" + packageNames)
+                    if (hostCache != null && store != null) copyRpmArchives(hostCache, store)
+                }
+                else -> error("不支持的原生包管理器：$manager")
+            }
+        }
+    }
+
     private suspend fun installPackage(context: Context, origin: RuntimeEnvironment, tool: SharedTool?,
         shell: TerminalShells.Choice?, cachedOnly: Boolean, onLine: (String) -> Unit,
         githubCli: Boolean = false): String = withContext(Dispatchers.IO) {
@@ -465,80 +624,16 @@ internal object NativeToolPackages {
         suspend fun checked(argv: List<String>, asRoot: Boolean = true): LocalCommandResult =
             checkedResult(argv, run(argv, asRoot))
 
-        suspend fun transaction(): String {
-            check(RuntimeEnvironments.byId(context, origin.id)?.isInstalled == true) { "目标环境已移除" }
-            when (manager) {
-                "apt" -> {
-                    val cache = if (termux) "$prefix/var/cache/agclio-native/apt" else "/var/cache/agclio-native/apt"
-                    val apt = "$bin/apt-get"
-                    checked(listOf("$bin/mkdir", "-p", "$cache/partial"))
-                    val hostCache = guestCache(runtime, cache)
-                    val store = packageCacheStore(context, runtime, "apt")
-                    if (hostCache != null && store != null) copyAptArchives(store, hostCache)
-                    val options = listOf(apt, "-o", "Dir::Cache::archives=$cache",
-                        "-o", "APT::Keep-Downloaded-Packages=true",
-                        "-o", "Binary::apt::APT::Keep-Downloaded-Packages=true")
-                    suspend fun aptInstall(argv: List<String>) =
-                        runAptWithDpkgRecovery(argv, "$bin/dpkg", { run(it) }, onLine)
-                    if (!cachedOnly) {
-                        val download = options + listOf("-y", "--no-remove", "--download-only", "install") + packageNames
-                        val result = downloadAptArchives(refreshFirst = refreshGit, refresh = {
-                            val strict = if (refreshGit) listOf("-o", "APT::Update::Error-Mode=any") else emptyList()
-                            checked(options + strict + "update")
-                        }) { aptInstall(download) }
-                        checkedResult(download, result)
-                        if (hostCache != null && store != null) copyAptArchives(hostCache, store)
-                    }
-                    val install = options + listOf("-y", "--no-remove", "--no-download", "install") + packageNames
-                    checkedResult(install, aptInstall(install))
-                }
-                "apk" -> {
-                    val cache = "/var/cache/agclio-native/apk"
-                    checked(listOf("/bin/mkdir", "-p", cache))
-                    val hostCache = guestCache(runtime, cache)
-                    val store = packageCacheStore(context, runtime, "apk")
-                    if (hostCache != null && store != null) copyApkArchives(store, hostCache)
-                    val args = listOf("/sbin/apk", "--cache-dir", cache, "--cache-packages")
-                    if (!cachedOnly) checked(args + "update")
-                    val offline = if (cachedOnly) listOf("--no-network") else emptyList()
-                    val upgrade = if (refreshGit) listOf("--upgrade") else emptyList()
-                    checked(args + offline + "add" + upgrade + packageNames)
-                    if (hostCache != null && store != null) copyApkArchives(hostCache, store)
-                }
-                "dnf" -> {
-                    // Detect the actual installed DNF generation rather than assuming
-                    // a particular image's package manager survived a system upgrade.
-                    val dnfVersion = checked(listOf("/usr/bin/dnf", "--version")).output
-                    val dnf5 = dnfVersion.lineSequence().any { line ->
-                        val value = line.trim()
-                        value.startsWith("dnf5 version", ignoreCase = true) ||
-                            value.startsWith("dnf5 ", ignoreCase = true)
-                    }
-                    val family = if (dnf5) "dnf5" else "dnf4"
-                    val cache = "/var/cache/agclio-native/$family"
-                    checked(listOf("/usr/bin/mkdir", "-p", cache))
-                    val hostCache = guestCache(runtime, cache)
-                    val store = packageCacheStore(context, runtime, family)
-                    if (hostCache != null && store != null) copyRpmArchives(store, hostCache)
-                    val cacheOption = if (dnf5) "system_cachedir" else "cachedir"
-                    val args = listOf("/usr/bin/dnf", "-y", "--setopt=keepcache=True",
-                        "--setopt=$cacheOption=$cache")
-                    val options = when {
-                        cachedOnly -> listOf("--cacheonly")
-                        refreshGit -> listOf("--refresh")
-                        else -> emptyList()
-                    }
-                    val updateInstalled = if (refreshGit) {
-                        val query = run(listOf("$bin/rpm", "-q", "--quiet", "git"), asRoot = false)
-                        check(query.exitCode in 0..1) { "无法检查已安装的 Git 软件包：" + query.output.takeLast(512) }
-                        query.exitCode == 0
-                    } else false
-                    if (updateInstalled) checked(args + options + listOf("upgrade", "git"))
-                    else checked(args + options + "install" + packageNames)
-                    if (hostCache != null && store != null) copyRpmArchives(hostCache, store)
-                }
-                else -> error("不支持的原生包管理器：$manager")
-            }
+        RuntimeEnvironments.withUse(runtime) {
+            installRawPackages(
+                context = context,
+                origin = origin,
+                packageNames = packageNames,
+                cachedOnly = cachedOnly,
+                refreshFirst = refreshGit,
+                upgradePackage = if (refreshGit) "git" else null,
+                onLine = { onLine(it) },
+            )
             val executable = when {
                 githubCli -> "$bin/gh"
                 tool != null -> "$bin/" + binaryName(tool, termux)
@@ -553,8 +648,7 @@ internal object NativeToolPackages {
                 // Only a successful native execution may supersede a portable projection.
                 recordGuestTool(LinuxEnvironmentManager.rootfs(context, runtime.distro), runtime.distro, tool, version)
             }
-            return origin.id + " 原生安装并执行成功：" + version
+            origin.id + " 原生安装并执行成功：" + version
         }
-        RuntimeEnvironments.withUse(runtime) { transaction() }
     }
 }

@@ -64,6 +64,8 @@
     <string name="run_notification_tool_count">%1$d</string>
     <string name="reply_usage_title">Run statistics</string>
     <string name="reply_usage_short">Stats</string>
+    <string name="reply_usage_turn_empty">No per-reply usage data recorded for this message</string>
+    <string name="reply_usage_view_session">View session statistics</string>
     <string name="reply_usage_elapsed">Elapsed time</string>
     <string name="reply_usage_steps">Execution steps</string>
     <string name="reply_usage_input">Input</string>

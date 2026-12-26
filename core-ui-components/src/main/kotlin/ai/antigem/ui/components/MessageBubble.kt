@@ -355,19 +355,20 @@ fun AssistantMessageFooter(
     isSpeaking: Boolean = false,
     onToggleSpeak: ((ChatMessage, String) -> Unit)? = null
 ) {
-    val usage = message.tokenUsage
+    val usage = message.tokenUsage ?: message.turnUsage?.toTokenUsage()
     val responseText = remember(message.content, message.structuredBlocks) { responseTextForActions(message) }
     val payload = message.rawContent ?: message.rawPayload
     val viewPayload = onViewRawPayload?.let { open ->
         payload?.takeIf(String::isNotBlank)?.let { raw -> { open(raw) } }
     }
-    val responseDurationMs = message.replyDurationMs ?: usage?.durationMs?.takeIf { it > 0L }
+    val responseDurationMs = message.replyDurationMs
+        ?: message.turnUsage?.durationMs?.takeIf { it > 0L }
+        ?: usage?.durationMs?.takeIf { it > 0L }
     val hasTelemetry = message.nativeReportedTokens != null || usage != null || (responseDurationMs != null && responseDurationMs > 0L)
     val canSelectText = diagnosticText == null && responseText.isNotBlank()
-    val hasDetailsSheet = hasTelemetry || canSelectText || viewPayload != null || (onShowArtifacts != null && artifactsCount > 0)
+    val hasDetailsSheet = hasTelemetry || viewPayload != null || (onShowArtifacts != null && artifactsCount > 0) || onOpenReplyTelemetry != null
 
     var showDetailsSheet by remember(message.id) { mutableStateOf(false) }
-    var showSelectText by remember(message.id) { mutableStateOf(false) }
     var confirmRetry by remember(message.id) { mutableStateOf(false) }
 
     val showDurationLink = diagnosticText == null && responseDurationMs != null && responseDurationMs > 0L
@@ -381,7 +382,7 @@ fun AssistantMessageFooter(
             top = AgclioDesign.spacing.xxs,
             bottom = AgclioDesign.spacing.xxs
         ),
-        showSelection = false,
+        showSelection = canSelectText,
         readingModeCopy = diagnosticText == null,
         quoteText = diagnosticText,
         copyLabel = if (diagnosticText == null) R.string.message_bubble_copy_message else R.string.markdown_content_copy_error_details,
@@ -440,21 +441,12 @@ fun AssistantMessageFooter(
         ReplyActionsAndDetailsSheet(
             message = message,
             usage = usage,
-            onSelectText = if (canSelectText) ({ showSelectText = true }) else null,
-            isSpeaking = isSpeaking,
-            onToggleSpeak = if (diagnosticText == null && onToggleSpeak != null && responseText.isNotBlank()) {
-                { onToggleSpeak(message, responseText) }
-            } else null,
             onShowArtifacts = onShowArtifacts,
             artifactsCount = artifactsCount,
             onViewPayload = viewPayload,
             onOpenFullTelemetry = onOpenReplyTelemetry?.let { open -> { open(message) } },
             onDismiss = { showDetailsSheet = false }
         )
-    }
-
-    if (showSelectText) {
-        SelectTextSheet(content = responseText) { showSelectText = false }
     }
 }
 

@@ -7,9 +7,10 @@ import ai.antigem.domain.model.TokenUsage
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsCard
-import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import androidx.compose.foundation.clickable
@@ -150,9 +151,6 @@ private fun ReplyQuickActionTile(
 internal fun ReplyActionsAndDetailsSheet(
     message: ChatMessage,
     usage: TokenUsage?,
-    onSelectText: (() -> Unit)?,
-    isSpeaking: Boolean,
-    onToggleSpeak: (() -> Unit)?,
     onShowArtifacts: (() -> Unit)?,
     artifactsCount: Int,
     onViewPayload: (() -> Unit)?,
@@ -160,34 +158,15 @@ internal fun ReplyActionsAndDetailsSheet(
     onDismiss: () -> Unit,
 ) {
     val nativeCounters = message.nativeReportedTokens
-    val responseDurationMs = message.replyDurationMs ?: usage?.durationMs?.takeIf { it > 0L }
+    val responseDurationMs = message.replyDurationMs
+        ?: message.turnUsage?.durationMs?.takeIf { it > 0L }
+        ?: usage?.durationMs?.takeIf { it > 0L }
     val effectiveSource = usage?.let {
         if (it.isEstimated && it.source == MetricSource.EXACT) MetricSource.ESTIMATED else it.source
     } ?: MetricSource.EXACT
+    val hasTurnTelemetry = nativeCounters != null || usage != null || (responseDurationMs != null && responseDurationMs > 0L)
 
     val quickActions = buildList {
-        if (onSelectText != null) {
-            add(
-                ReplyQuickAction(
-                    icon = DsIconKind.SelectAll.vector,
-                    label = stringResource(R.string.message_bubble_select_text),
-                    onClick = {
-                        onDismiss()
-                        onSelectText()
-                    },
-                )
-            )
-        }
-        if (onToggleSpeak != null) {
-            add(
-                ReplyQuickAction(
-                    icon = if (isSpeaking) DsRoundedIcons.Stop else DsRoundedIcons.VolumeUp,
-                    label = stringResource(if (isSpeaking) R.string.voice_stop_reading else R.string.voice_read_aloud),
-                    active = isSpeaking,
-                    onClick = onToggleSpeak,
-                )
-            )
-        }
         if (onShowArtifacts != null && artifactsCount > 0) {
             add(
                 ReplyQuickAction(
@@ -261,7 +240,7 @@ internal fun ReplyActionsAndDetailsSheet(
                 }
             }
 
-            if (nativeCounters != null || usage != null || (responseDurationMs != null && responseDurationMs > 0L)) {
+            if (hasTurnTelemetry) {
                 TurnUsageTotals(usage, nativeCounters)
                 TurnUsageDetailsBody(
                     usage = usage,
@@ -271,17 +250,31 @@ internal fun ReplyActionsAndDetailsSheet(
                     nativeCounters = nativeCounters,
                     responseDurationMs = responseDurationMs,
                 )
+            } else {
+                DsGroupedCard {
+                    Text(
+                        text = stringResource(R.string.reply_usage_turn_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(AgclioDesign.spacing.md),
+                    )
+                }
             }
 
             if (onOpenFullTelemetry != null) {
-                CleanStatRow(
-                    label = stringResource(R.string.reply_usage_short),
-                    value = "›",
-                    onClick = {
-                        onDismiss()
-                        onOpenFullTelemetry()
-                    },
-                )
+                DsGroupedCard {
+                    DsSettingsRow(
+                        title = stringResource(R.string.reply_usage_view_session),
+                        icon = DsRoundedIcons.Usage,
+                        showChevron = true,
+                        onClick = {
+                            onDismiss()
+                            onOpenFullTelemetry()
+                        },
+                    )
+                }
             }
         }
     }

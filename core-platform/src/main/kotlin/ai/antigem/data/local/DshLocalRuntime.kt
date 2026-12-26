@@ -460,6 +460,7 @@ object DshLocalRuntime {
                 }
                 var lastFailure: String? = null
                 var installedOk = false
+                var attemptedLibatomicRepair = false
                 _installProgress.value = InstallProgress(runtime.id, InstallStage.DOWNLOAD)
                 for ((idx, registry) in registries.withIndex()) {
                     val sourceLabel = registry ?: "自定义 npm registry"
@@ -495,6 +496,29 @@ object DshLocalRuntime {
                         break
                     }
                     var output = RustManagedDaemon.redactSensitive(result.output)
+                    if (!attemptedLibatomicRepair && NativeToolPackages.isMissingLibatomicError(output)) {
+                        attemptedLibatomicRepair = true
+                        onProgressLine("检测到缺少 libatomic.so.1，正在自动补齐系统运行库并重试…")
+                        val repaired = NativeToolPackages.ensureNodeSharedLibrary(
+                            context = app,
+                            runtime = runtime,
+                            forceInstall = true,
+                            onLine = onProgressLine,
+                        )
+                        if (repaired) {
+                            val retryResult = runtime.executeArgvLive(
+                                argv = buildInstallArgv(DshNpmInstall.engineOptions),
+                                workingDir = runtime.homePath,
+                                environment = installEnv,
+                            ) { line -> onProgressLine(RustManagedDaemon.redactSensitive(line)) }
+                            if (retryResult.exitCode == 0) {
+                                installedOk = true
+                                break
+                            }
+                            result = retryResult
+                            output = RustManagedDaemon.redactSensitive(retryResult.output)
+                        }
+                    }
                     val engineMismatch = DshNpmInstall.engineMismatchDetails(output)
                     if (engineMismatch != null) {
                         onProgressLine("Node.js 版本与 engines 不匹配，正在跳过严格校验重试…")
