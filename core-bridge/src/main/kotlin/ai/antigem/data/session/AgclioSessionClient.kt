@@ -429,6 +429,7 @@ class AgclioSessionClient(
         patch: JsonElement,
         extraHeaders: Map<String, String> = emptyMap(),
         mayDispatch: () -> Boolean = { true },
+        persistDefault: Boolean = false,
     ): Result<JsonElement> = withContext(Dispatchers.IO) {
         runCatching {
             val body = buildJsonObject {
@@ -436,9 +437,40 @@ class AgclioSessionClient(
                 put("provider", key.provider.wire)
                 put("conversationId", key.conversationId)
                 put("patch", patch)
+                if (persistDefault) put("persistDefault", true)
             }
             postCommand(key.profile, body, extraHeaders, mayDispatch)["result"] ?: JsonNull
         }
+    }
+
+    suspend fun saveProviderDefault(
+        profile: String,
+        provider: ProviderId,
+        runtimeId: String?,
+        configId: String,
+        value: JsonElement,
+        modelId: String? = null,
+        modelScoped: Boolean? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = buildJsonObject {
+                put("profile", profile)
+                put("provider", provider.wire)
+                runtimeId?.takeIf(String::isNotBlank)?.let { put("runtimeId", it) }
+                put("configId", configId)
+                put("value", value)
+                modelId?.takeIf(String::isNotBlank)?.let { put("modelId", it) }
+                modelScoped?.let { put("modelScoped", it) }
+            }
+            val req = Request.Builder()
+                .url(baseUrl() + "/api/v2/providers/defaults")
+                .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .applyHeaders(profile, extraHeaders)
+                .build()
+            executeJson(req)
+            Unit
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     suspend fun deleteSession(

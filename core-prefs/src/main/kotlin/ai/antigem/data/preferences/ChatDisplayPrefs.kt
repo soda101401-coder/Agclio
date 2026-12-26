@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 enum class ChatVisualStyle { MINIMAL, STANDARD, ENGINEERING }
 
+/** Controls whether quick-panel changes also persist as provider defaults (Paseo style) or stay session-only. */
+enum class QuickControlPersistenceMode { PERSIST_DEFAULTS, SESSION_ONLY }
+
 object ChatDisplayPrefs {
     private const val PREFS_NAME = "chat_display_policy"
     private const val KEY_CHAT_PET = "chat_pet"
@@ -24,6 +27,7 @@ object ChatDisplayPrefs {
     private const val KEY_SHOW_INTERMEDIATE = "show_intermediate"
     private const val KEY_BUSY_DELIVERY_MODE = "busy_delivery_mode"
     private const val KEY_PASEO_TURN_BEHAVIOR = "paseo_turn_behavior"
+    private const val KEY_QUICK_CONTROL_PERSISTENCE = "quick_control_persistence"
 
     @Volatile
     private var prefs: android.content.SharedPreferences? = null
@@ -42,6 +46,14 @@ object ChatDisplayPrefs {
 
     private val _paseoTurnBehavior = MutableStateFlow("steer")
     val paseoTurnBehavior: StateFlow<String> = _paseoTurnBehavior.asStateFlow()
+
+    private val _quickControlPersistence = MutableStateFlow(QuickControlPersistenceMode.PERSIST_DEFAULTS)
+    val quickControlPersistence: StateFlow<QuickControlPersistenceMode> = _quickControlPersistence.asStateFlow()
+
+    fun setQuickControlPersistence(mode: QuickControlPersistenceMode) {
+        _quickControlPersistence.value = mode
+        prefs?.edit()?.putString(KEY_QUICK_CONTROL_PERSISTENCE, mode.name)?.apply()
+    }
 
     fun setBusyDeliveryMode(mode: String) {
         val normalized = if (mode == "steer") "steer" else "followUp"
@@ -73,6 +85,9 @@ object ChatDisplayPrefs {
             "interrupt" -> "interrupt"
             else -> "steer"
         }
+        val persistenceName = sp.getString(KEY_QUICK_CONTROL_PERSISTENCE, QuickControlPersistenceMode.PERSIST_DEFAULTS.name)
+        _quickControlPersistence.value = QuickControlPersistenceMode.entries.firstOrNull { it.name == persistenceName }
+            ?: QuickControlPersistenceMode.PERSIST_DEFAULTS
         val styleName = sp.getString(KEY_STYLE, null)
         _visualStyle.value = if (styleName == "EXPRESSIVE") ChatVisualStyle.STANDARD
             else ChatVisualStyle.entries.firstOrNull { it.name == styleName } ?: ChatVisualStyle.MINIMAL

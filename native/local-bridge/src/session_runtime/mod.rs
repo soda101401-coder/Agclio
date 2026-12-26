@@ -2,6 +2,7 @@
 //! and provider command execution across all clients.
 
 pub mod at_rest_catalog;
+pub mod provider_defaults;
 pub mod auth_catalog;
 pub(crate) mod cli_stop_idle;
 pub(crate) mod inventory_receipt;
@@ -123,6 +124,7 @@ pub struct SessionRuntime {
     drivers: Arc<HashMap<ProviderId, Arc<dyn ProviderDriver>>>,
     auth: auth_catalog::AuthCatalog,
     at_rest_controls: at_rest_catalog::AtRestControlCatalog,
+    provider_defaults: provider_defaults::ProviderDefaultsStore,
     shutdown: Option<tokio::sync::watch::Receiver<bool>>,
     lifecycle: Arc<std::sync::RwLock<RuntimeLifecyclePolicy>>,
     lifecycle_path:Option<std::path::PathBuf>,
@@ -158,6 +160,7 @@ impl SessionRuntime {
             drivers: HashMap::new(),
             auth: auth_catalog::AuthCatalog::new(),
             at_rest_controls: at_rest_catalog::AtRestControlCatalog::new(),
+            provider_defaults: provider_defaults::ProviderDefaultsStore::new(),
             shutdown: None,
             lifecycle: Arc::new(std::sync::RwLock::new(RuntimeLifecyclePolicy::default())),lifecycle_path:None,
             runtime_status: None,
@@ -173,6 +176,7 @@ impl SessionRuntime {
             drivers: HashMap::new(),
             auth: auth_catalog::AuthCatalog::with_home_dir(home_dir.clone()),
             at_rest_controls: at_rest_catalog::AtRestControlCatalog::with_home_dir(home_dir.clone()),
+            provider_defaults: provider_defaults::ProviderDefaultsStore::with_home_dir(home_dir.clone()),
             shutdown: None,
             lifecycle: Arc::new(std::sync::RwLock::new(load_runtime_policy(&home_dir))),lifecycle_path:Some(home_dir.join("runtime-lifecycle-policy.json")),
             runtime_status: None,
@@ -285,6 +289,7 @@ impl SessionRuntime {
         let routes: Router<S> = Router::new()
             .route("/api/v2/providers", get(list_provider_capabilities))
             .route("/api/v2/providers/controls", get(get_provider_controls))
+            .route("/api/v2/providers/defaults", get(get_provider_defaults).post(post_provider_defaults))
             .route("/api/v2/providers/opencode/plugins/install",post(install_opencode_plugin))
             .route("/api/v2/providers/prewarm", post(post_providers_prewarm))
             .route("/api/v2/auth/status", post(post_provider_auth_status))
@@ -348,6 +353,7 @@ pub struct SessionRuntimeBuilder {
     drivers: HashMap<ProviderId, Arc<dyn ProviderDriver>>,
     auth: auth_catalog::AuthCatalog,
     at_rest_controls: at_rest_catalog::AtRestControlCatalog,
+    provider_defaults: provider_defaults::ProviderDefaultsStore,
     shutdown: Option<tokio::sync::watch::Receiver<bool>>,
     lifecycle: Arc<std::sync::RwLock<RuntimeLifecyclePolicy>>,
     lifecycle_path:Option<std::path::PathBuf>,
@@ -403,6 +409,7 @@ impl SessionRuntimeBuilder {
             drivers: Arc::new(self.drivers),
             auth: self.auth,
             at_rest_controls: self.at_rest_controls,
+            provider_defaults: self.provider_defaults,
             shutdown: self.shutdown,
             lifecycle: self.lifecycle,lifecycle_path:self.lifecycle_path,host_work:self.host_work,
             runtime_status: self.runtime_status,
@@ -610,6 +617,9 @@ async fn get_provider_controls(
         if let Some(cached) = runtime.at_rest_controls.get_scoped(&ctx.profile, provider, ctx.runtime_id.as_deref(), scope.as_deref()) {
             let current = key.as_ref().and_then(|key| runtime.store.snapshot(key));
             let mut catalog = cached.catalog.clone();
+            if key.is_none() {
+                runtime.provider_defaults.apply_to_catalog(&ctx.profile, provider, ctx.runtime_id.as_deref(), &mut catalog);
+            }
             if let Some(snapshot) = current.as_ref() {
                 for option in &snapshot.config_options {
                     if !catalog.config_options.iter().any(|candidate| candidate.id == option.id) {
@@ -682,9 +692,81 @@ async fn get_provider_controls(
         };
         updated_at_ms = Some(persisted.updated_at_ms);
     }
+    if key.is_none() {
+        runtime.provider_defaults.apply_to_catalog(&ctx.profile, provider, ctx.runtime_id.as_deref(), &mut catalog);
+    }
     let snapshot_values=current.as_ref().map(|s|s.config_options.iter().map(|o|(o.id.clone(),o.value.clone())).collect::<serde_json::Map<String,serde_json::Value>>());
     Json(json!({"success":true,"profile":ctx.profile,"catalog":catalog,"source":source,"freshness":freshness,"updatedAtMs":updated_at_ms,"catalogError":error,
         "snapshotRevision":current.as_ref().map(|s|s.revision),"snapshotEpoch":current.as_ref().map(|s|s.bridge_epoch),"snapshotValues":snapshot_values})).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveProviderDefaultRequest {
+    #[serde(default)]
+    profile: Option<String>,
+    provider: ProviderId,
+    #[serde(default)]
+    runtime_id: Option<String>,
+    config_id: String,
+    value: serde_json::Value,
+    #[serde(default)]
+    model_id: Option<String>,
+    #[serde(default)]
+    model_scoped: Option<bool>,
+}
+
+async fn get_provider_defaults(
+    State(runtime): State<SessionRuntime>,
+    headers: HeaderMap,
+    Query(query): Query<ListQuery>,
+) -> Response {
+    let ctx = match transport_context(&headers, query.profile, query.runtime_id) {
+        Ok(ctx) => ctx,
+        Err(err) => return err_response(err),
+    };
+    let Some(provider) = query.provider.as_deref().and_then(ProviderId::parse) else {
+        return err_response(DriverError::bad_request("provider is required"));
+    };
+    let defaults = runtime
+        .provider_defaults
+        .get(&ctx.profile, provider, ctx.runtime_id.as_deref());
+    Json(json!({
+        "success": true,
+        "profile": ctx.profile,
+        "provider": provider,
+        "defaults": defaults,
+    }))
+    .into_response()
+}
+
+async fn post_provider_defaults(
+    State(runtime): State<SessionRuntime>,
+    headers: HeaderMap,
+    Json(req): Json<SaveProviderDefaultRequest>,
+) -> Response {
+    let ctx = match transport_context(&headers, req.profile, req.runtime_id) {
+        Ok(ctx) => ctx,
+        Err(err) => return err_response(err),
+    };
+    match runtime.provider_defaults.upsert_option(
+        &ctx.profile,
+        req.provider,
+        ctx.runtime_id.as_deref(),
+        &req.config_id,
+        req.value,
+        req.model_id.as_deref(),
+        req.model_scoped,
+    ) {
+        Ok(saved) => Json(json!({
+            "success": true,
+            "profile": ctx.profile,
+            "provider": req.provider,
+            "defaults": saved,
+        }))
+        .into_response(),
+        Err(msg) => err_response(DriverError::bad_request(msg)),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
@@ -1515,6 +1597,7 @@ async fn dispatch_command(
     let _workspace_admission=if matches!(&command,SessionCommand::Create{..}|SessionCommand::Resume{..}){Some(runtime.workspace_read_guard().await)}else{None};
     match command {
         SessionCommand::Create { provider, mut params } => {
+            runtime.provider_defaults.merge_into_draft_controls(&ctx.profile, provider, ctx.runtime_id.as_deref(), &mut params);
             if let Err(error) = draft_controls::create(provider, &mut params) { return err_response(error); }
             // Remove the product-only extraction configuration before native RPC.
             let extraction=memory_jobs::take_config(&mut params);
@@ -1645,6 +1728,9 @@ async fn dispatch_command(
                 Some(f)
             }else{None};
             // Fingerprint above covers the original frozen intent, not its provider-specific projection.
+            if params["agclioComposer"]["firstTurn"] == true {
+                runtime.provider_defaults.merge_into_draft_controls(&ctx.profile, provider, ctx.runtime_id.as_deref(), &mut params);
+            }
             if let Err(error) = draft_controls::turn(provider, &mut params) { return err_response(error); }
             // Application voice receipt binds to the exact existing native send.
             let voice_txn=match voice_turns::take_tracked(&mut params,runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers))){Ok(v)=>v,Err(e)=>return err_response(e)};
@@ -1795,6 +1881,7 @@ async fn dispatch_command(
             provider,
             conversation_id,
             patch,
+            persist_default,
         } => {
             let key = match SessionKey::validated(&ctx.profile, provider, conversation_id) {
                 Ok(k) => k,
@@ -1805,8 +1892,37 @@ async fn dispatch_command(
                 Err(e) => return err_response(e),
             };
             let _session_guard = runtime.lock_session(&key).await;
-            match driver.set_config(&ctx, &key, patch).await {
-                Ok(reply) => Json(json!({ "success": true, "result": reply })).into_response(),
+            match driver.set_config(&ctx, &key, patch.clone()).await {
+                Ok(reply) => {
+                    if persist_default {
+                        if let Some(config_id) = patch.get("configId").and_then(|v| v.as_str()) {
+                            let value = patch.get("value").cloned().unwrap_or(serde_json::Value::Null);
+                            let model_id = patch
+                                .get("expectedModel")
+                                .and_then(|v| v.as_str())
+                                .map(str::to_owned)
+                                .or_else(|| {
+                                    runtime.store.snapshot(&key).and_then(|snap| {
+                                        snap.config_options
+                                            .iter()
+                                            .find(|o| o.id == "model" || o.category == "model")
+                                            .and_then(|o| o.value.as_str())
+                                            .map(str::to_owned)
+                                    })
+                                });
+                            let _ = runtime.provider_defaults.upsert_option(
+                                &ctx.profile,
+                                provider,
+                                ctx.runtime_id.as_deref(),
+                                config_id,
+                                value,
+                                model_id.as_deref(),
+                                None,
+                            );
+                        }
+                    }
+                    Json(json!({ "success": true, "result": reply })).into_response()
+                }
                 Err(e) => err_response(e),
             }
         }

@@ -504,6 +504,23 @@ class RustAgentChatBackend(
         else if (provider == ProviderId.DSH && modelScoped && _selectedModelId.value.isBlank() && selectedModel.isNotBlank()) {
             _selectedModelId.value = selectedModel
         }
+        if (ai.antigem.data.preferences.ChatDisplayPrefs.quickControlPersistence.value ==
+            ai.antigem.data.preferences.QuickControlPersistenceMode.PERSIST_DEFAULTS
+        ) {
+            val persistedModel = if (modelControl) choiceId else selectedModel.takeIf(String::isNotBlank)
+            scope.launch {
+                client.saveProviderDefault(
+                    profile = owner.profile,
+                    provider = provider,
+                    runtimeId = owner.runtimeId,
+                    configId = option.id,
+                    value = native,
+                    modelId = persistedModel,
+                    modelScoped = modelScoped,
+                    extraHeaders = extraHeadersProvider(),
+                )
+            }
+        }
         return true
     }
 
@@ -1596,7 +1613,9 @@ class RustAgentChatBackend(
                 put("configId",request.optionId);put("value",rawValue)
                 expectedDshModel?.let{put("expectedModel",it)}
             }
-            client.setConfig(key=owner.key,patch=patch,extraHeaders=headersForSession(owner.key),mayDispatch=::current).fold(
+            val persistAsDefault = ai.antigem.data.preferences.ChatDisplayPrefs.quickControlPersistence.value ==
+                ai.antigem.data.preferences.QuickControlPersistenceMode.PERSIST_DEFAULTS
+            client.setConfig(key=owner.key,patch=patch,extraHeaders=headersForSession(owner.key),mayDispatch=::current,persistDefault=persistAsDefault).fold(
                 onSuccess = { result ->
                     if(isCurrentFocus(owner))lastSnapshot.value?.takeIf{it.key==owner.key}?.let{refreshBoundControlCatalog(it,force=true)}
                     onComplete(if(!isCurrentFocus(owner))AgentControlWriteState.Rejected() else if(((result as? JsonObject)?.get("deferred") as? JsonPrimitive)?.booleanOrNull==true)AgentControlWriteState.PreparedForNextTurn else AgentControlWriteState.AwaitingNative)

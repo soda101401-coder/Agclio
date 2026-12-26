@@ -450,6 +450,12 @@
     <string name="agclio_chat_quota_5h">5 小时</string>
     <string name="agclio_chat_quota_7d">7 天</string>
     <string name="agclio_chat_show_context_usage">显示上下文用量</string>
+    <string name="agclio_quick_control_scope_section">快捷面板默认同步</string>
+    <string name="agclio_quick_control_scope_title">快捷面板修改生效范围</string>
+    <string name="agclio_quick_control_persist_default">同步为默认</string>
+    <string name="agclio_quick_control_session_only">仅当前会话</string>
+    <string name="agclio_quick_control_persist_default_summary">在聊天快捷面板中切换的模型、推理档位与模式会自动保存为默认，新建会话直接沿用。</string>
+    <string name="agclio_quick_control_session_only_summary">聊天快捷面板中的修改仅对当前会话生效，新建会话保持已保存的默认配置。</string>
     <string name="agclio_chat_history">历史记录</string>
     <string name="agclio_chat_group_workspace">按工作区分组</string>
     <string name="agclio_chat_view_prompt">查看发送内容</string>

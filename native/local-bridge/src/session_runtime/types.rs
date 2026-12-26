@@ -596,6 +596,8 @@ pub enum SessionCommand {
         conversation_id: String,
         #[serde(default)]
         patch: Value,
+        #[serde(default, rename = "persistDefault")]
+        persist_default: bool,
     },
     Delete {
         provider: ProviderId,

@@ -450,6 +450,12 @@
     <string name="agclio_chat_quota_5h">5 hours</string>
     <string name="agclio_chat_quota_7d">7 days</string>
     <string name="agclio_chat_show_context_usage">Show context usage</string>
+    <string name="agclio_quick_control_scope_section">Quick panel defaults</string>
+    <string name="agclio_quick_control_scope_title">Quick panel changes</string>
+    <string name="agclio_quick_control_persist_default">Save as default</string>
+    <string name="agclio_quick_control_session_only">Current chat only</string>
+    <string name="agclio_quick_control_persist_default_summary">Model, reasoning, and mode changes in the chat quick panel are saved as defaults and reused in new chats.</string>
+    <string name="agclio_quick_control_session_only_summary">Changes in the chat quick panel apply only to the current chat. New chats keep your saved defaults.</string>
     <string name="agclio_chat_history">History</string>
     <string name="agclio_chat_group_workspace">Group by workspace</string>
     <string name="agclio_chat_view_prompt">View sent content</string>

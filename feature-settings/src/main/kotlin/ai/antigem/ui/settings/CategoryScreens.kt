@@ -120,6 +120,17 @@ internal fun ChatSettingsScreen(
         DsSegmentOption(ai.antigem.data.preferences.ChatWorkspaceLayoutMode.BOTTOM_CAPSULES_WITH_ISLAND, stringResource(R.string.agclio_workspace_layout_island)),
         DsSegmentOption(ai.antigem.data.preferences.ChatWorkspaceLayoutMode.TOP_WORKSPACE_WITH_COMPOSER_CARD, stringResource(R.string.agclio_workspace_layout_top_card))
     )
+    val quickControlPersistence by ai.antigem.data.preferences.ChatDisplayPrefs.quickControlPersistence.collectAsStateWithLifecycle()
+    val quickControlPersistenceOptions = listOf(
+        DsSegmentOption(
+            ai.antigem.data.preferences.QuickControlPersistenceMode.PERSIST_DEFAULTS,
+            stringResource(R.string.agclio_quick_control_persist_default),
+        ),
+        DsSegmentOption(
+            ai.antigem.data.preferences.QuickControlPersistenceMode.SESSION_ONLY,
+            stringResource(R.string.agclio_quick_control_session_only),
+        ),
+    )
 
     SettingsPageBody {
         SettingsSection(title = stringResource(R.string.agclio_chat_display)) {
@@ -193,6 +204,25 @@ internal fun ChatSettingsScreen(
                         )
                     }
                 }
+            }
+        }
+
+        SettingsSection(
+            title = stringResource(R.string.agclio_quick_control_scope_section),
+            footer = stringResource(
+                if (quickControlPersistence == ai.antigem.data.preferences.QuickControlPersistenceMode.PERSIST_DEFAULTS)
+                    R.string.agclio_quick_control_persist_default_summary
+                else
+                    R.string.agclio_quick_control_session_only_summary
+            ),
+        ) {
+            DsSettingsGroup(1, containerColor = cardBg) {
+                ChatInlineSelectorRow(
+                    title = stringResource(R.string.agclio_quick_control_scope_title),
+                    options = quickControlPersistenceOptions,
+                    selected = quickControlPersistence,
+                    onSelect = ai.antigem.data.preferences.ChatDisplayPrefs::setQuickControlPersistence,
+                )
             }
         }
 
