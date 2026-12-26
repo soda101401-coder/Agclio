@@ -287,10 +287,6 @@ internal fun ChatViewModel.sendNow(
         voiceTurn == null && contextMode == ChatContextMode.STANDARD && !origin.pendingIsDraft &&
         !content.trimStart().startsWith("/") && deliveryMode != "steer" &&
         offlineQueueBackend(store.currentConversation.value)!=null
-    if(requestOfflineQueue && !queueOffline) {
-        agentUiHooks.onErrorMessage("当前会话暂不支持离线排队，请等待连接恢复后重试。")
-        return SendMessageResult.REJECTED
-    }
     val batchAttachments = _attachments.value.filter { it.id in origin.attachmentIds }
     if (batchAttachments.map { it.id }.toSet() != origin.attachmentIds) {
         agentUiHooks.onErrorMessage("部分附件已失效或被移除，请重新添加后再发送。")
