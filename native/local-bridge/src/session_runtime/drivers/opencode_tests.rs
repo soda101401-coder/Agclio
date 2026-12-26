@@ -52,6 +52,12 @@ async fn spawn_mock_opencode() -> (OpenCodeDriver, Arc<Mutex<Vec<(String, String
                     return (StatusCode::OK, Json(pending));
                 }
             }
+            if method == "POST" && path == "/api/session/ses-1/prompt" {
+                return (StatusCode::OK, Json(json!({ "data": {
+                    "id": "msg-native", "sessionID": "ses-1",
+                    "type": "user", "delivery": "steer", "payload": {"text":"Check image"}
+                } })));
+            }
             if path.ends_with("/event") {
                 return (StatusCode::OK, Json(json!({})));
             }
@@ -298,4 +304,80 @@ async fn recovery_restores_pending_requests_only_for_their_own_session() {
     let rows = recorded.lock().unwrap();
     assert!(rows.iter().any(|(method, path, _)| method == "POST" && path == "/api/question/q-live/reply?directory=%2Fwork%2Fdemo"));
     assert!(rows.iter().all(|(_, path, _)| !path.contains("cached-idle")));
+}
+
+
+#[tokio::test]
+async fn native_admission_failure_does_not_resend_the_same_bridge_transaction() {
+    use crate::session_runtime::SessionRuntime;
+    use axum::{body::Bytes, response::IntoResponse, routing::{get, post}};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let sent = Arc::new(AtomicUsize::new(0));
+    let injected = sent.clone();
+    let native = Router::new()
+        .route("/api/event", get(|| async { Json(json!({})) }))
+        .route("/api/command", get(|| async { Json(json!({"data":[{"name":"test"}]})) }))
+        .route("/api/session/ses-1/command", post(|| async { StatusCode::NO_CONTENT }))
+        .route("/api/session/ses-1/prompt", post(move |bytes: Bytes| {
+            let sent = injected.clone();
+            async move {
+                let input: Value = serde_json::from_slice(&bytes).unwrap();
+                sent.fetch_add(1, Ordering::SeqCst);
+                match input["text"].as_str().unwrap() {
+                    // Every byte was consumed and native recorded the input. Drop the
+                    // HTTP connection before writing response headers, not before input.
+                    "lost after admission" => panic!("injected native response disconnect"),
+                    "empty reply" => StatusCode::OK.into_response(),
+                    "foreign receipt" => Json(json!({"data":{"id":"msg-other","sessionID":"other"}})).into_response(),
+                    _ => Json(json!({"data":{"id":"msg-accepted","sessionID":"ses-1","admittedSeq":1}})).into_response(),
+                }
+            }
+        }));
+    let native_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = native_listener.local_addr().unwrap().port();
+    let native_server = tokio::spawn(async move { axum::serve(native_listener, native).await.unwrap(); });
+    let home = tempfile::tempdir().unwrap();
+    let builder = SessionRuntime::builder_with_home(home.path().to_path_buf());
+    let proxy = OpenCodeProxy::managed().unwrap();
+    proxy.publish_for_runtime("linux-runtime-a", port, "secret", "gen-1").unwrap();
+    let driver = Arc::new(OpenCodeDriver::new(proxy, builder.store()));
+    let runtime = builder.register_driver(driver).build();
+    let bridge: Router = runtime.routes();
+    let bridge_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/api/v2/sessions/command?profile=default", bridge_listener.local_addr().unwrap());
+    let bridge_server = tokio::spawn(async move { axum::serve(bridge_listener, bridge).await.unwrap(); });
+    let http = Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+    let send = |id: &'static str, input: &'static str| {
+        let request = http.post(&url).header("x-agclio-opencode-generation", "gen-1")
+            .json(&json!({"command":"send","provider":"opencode","conversationId":"ses-1",
+                          "input":input,"clientTxnId":id}));
+        async move {
+            let reply = request.send().await.unwrap();
+            let status = reply.status();
+            (status, reply.json::<Value>().await.unwrap())
+        }
+    };
+
+    for (id, input, count) in [
+        ("lost-txn", "lost after admission", 1),
+        ("empty-txn", "empty reply", 2),
+        ("foreign-txn", "foreign receipt", 3),
+    ] {
+        let (failed, error) = send(id, input).await;
+        assert!(failed.is_server_error(), "{failed}: {error}");
+        assert!(error.get("outcome").is_none(), "{error}");
+        let (duplicate, retry) = send(id, input).await;
+        assert_eq!(duplicate, StatusCode::CONFLICT, "{retry}");
+        assert_eq!(sent.load(Ordering::SeqCst), count);
+    }
+    let (status, ordinary) = send("ok", "valid native reply").await;
+    assert_eq!(status, StatusCode::OK, "{ordinary}");
+    assert_eq!(ordinary["result"]["data"]["id"], "msg-accepted");
+    let (status, command) = send("cmd", "/test").await;
+    assert_eq!(status, StatusCode::OK, "{command}");
+    assert_eq!(command["result"]["accepted"], true);
+    assert_eq!(sent.load(Ordering::SeqCst), 4);
+    bridge_server.abort();
+    native_server.abort();
 }

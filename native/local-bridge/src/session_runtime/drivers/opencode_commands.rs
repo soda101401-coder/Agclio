@@ -302,6 +302,41 @@ impl OpenCodeDriver {
     }
 }
 
+fn native_turn_receipt(
+    status: StatusCode,
+    body: Value,
+    route: &str,
+    session_id: &str,
+) -> Result<Value, DriverError> {
+    if route == "command" && status == StatusCode::NO_CONTENT {
+        // Unlike prompt admission, this native command contract acknowledges in the status.
+        return Ok(json!({ "accepted": true }));
+    }
+    if route == "prompt" && status == StatusCode::OK {
+        let admitted = unwrap_data(&body);
+        // Both V2 admission representations identify the durable native input and its
+        // owning session. Neither a generic ok object nor an empty 2xx is that receipt.
+        if admitted["sessionID"].as_str() == Some(session_id)
+            && admitted["id"].as_str().is_some_and(|id| !id.trim().is_empty())
+        {
+            return Ok(body);
+        }
+    }
+    if status.is_success() {
+        return Err(DriverError::internal(format!(
+            "OpenCode {route} did not return a native admission receipt (HTTP {status})"
+        )));
+    }
+    let mut error = error_from_status(status, &body, route);
+    error.status = status;
+    // Only definite pre-execution native rejections may release the submission.
+    // A timeout, conflict or an intermediary failure is not proof of non-delivery.
+    if !matches!(status.as_u16(), 400 | 401 | 403 | 404 | 405 | 415 | 422) {
+        error.outcome = None;
+    }
+    Err(error)
+}
+
 impl ProviderDriver for OpenCodeDriver {
     fn install_native_plugin<'a>(&'a self,ctx:&'a DriverContext,directory:&'a str,spec:&'a str)->BoxFuture<'a,Result<Value,DriverError>>{
         Box::pin(async move{self.install_plugin(ctx,directory,spec).await})
@@ -553,32 +588,26 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
                 .or_else(|| params["cwd"].as_str());
             let (tail, body) = Self::native_input(&base, &password, &client, dir, body).await?;
             let url = append_directory_query(&format!("{base}/session/{}/{tail}", encode_seg(&key.conversation_id)), dir);
-            let started = self.store.apply_delta(
+            let before = self.store.snapshot(key).map(|snapshot| snapshot.revision);
+            let limit = Duration::from_millis(timeout_ms.unwrap_or(60_000).clamp(1, 600_000));
+            let (status, response) = Self::request_json_with_delivery(
+                &client, Method::POST, url, &password, Some(&body), limit, true,
+            ).await?;
+            let receipt = native_turn_receipt(status, response, tail, &key.conversation_id)?;
+            // A native SSE event can arrive before its HTTP receipt. Never overwrite a
+            // newer ready/error/terminal event with a late optimistic Running state.
+            self.store.apply_delta_if(
                 key,
                 SessionDelta::RunStateChanged {
                     run_state: RunState {
                         phase: RunPhase::Running,
-                        active_turn_id: None,
-                        status_text: None,
-                        error: None,
+                        ..RunState::default()
                     },
                 },
+                |snapshot| snapshot.map(|s| s.revision) == before,
             );
-            let limit = Duration::from_millis(timeout_ms.unwrap_or(60_000).clamp(1, 600_000));
-            let reply = Self::request_json(&client, Method::POST, url, &password, Some(&body), limit).await
-                .and_then(|(status, body)| {
-                    if status.is_success() { Ok(body) } else { Err(error_from_status(status, &body, "prompt")) }
-                });
-            let resp_body = reply.inspect_err(|error| {
-                self.store.apply_delta_if(key, SessionDelta::RunStateChanged {
-                    run_state: RunState { phase: RunPhase::Error, error: Some(error.message.clone()), ..RunState::default() },
-                }, |snapshot| snapshot.is_some_and(|snapshot| snapshot.revision == started.revision));
-            })?;
-            Ok(if resp_body.is_null() {
-                json!({ "accepted": true })
-            } else {
-                resp_body
-            })
+            Ok(receipt)
+        })
         })
     }
 

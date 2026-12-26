@@ -496,6 +496,18 @@ impl OpenCodeDriver {
         body: Option<&Value>,
         timeout: Duration,
     ) -> Result<(StatusCode, Value), DriverError> {
+        Self::request_json_with_delivery(client, method, url, auth, body, timeout, false).await
+    }
+
+    async fn request_json_with_delivery(
+        client: &Client,
+        method: Method,
+        url: String,
+        auth: &OpenCodeAuth,
+        body: Option<&Value>,
+        timeout: Duration,
+        turn_submission: bool,
+    ) -> Result<(StatusCode, Value), DriverError> {
         let cacheable = method == Method::GET && is_etag_catalog_route(&url);
         let cached = if cacheable {
             catalog_etag_cache()
@@ -519,7 +531,16 @@ impl OpenCodeDriver {
         let resp = req
             .send()
             .await
-            .map_err(|e| DriverError::unavailable(e.to_string()))?;
+            .map_err(|e| {
+                let definitely_unsent = e.is_builder() || e.is_connect();
+                let mut error = DriverError::unavailable(e.to_string());
+                if turn_submission && !definitely_unsent {
+                    // The peer may have admitted the user input before losing the response.
+                    // Keep the bridge transaction reserved; do not allow a second native write.
+                    error.outcome = None;
+                }
+                error
+            })?;
         let status = resp.status();
         if status == StatusCode::NOT_MODIFIED {
             if let Some((_, cached_value)) = cached {
