@@ -14,5 +14,5 @@
     <string name="agclio_native_memory_review_excerpt_exists">Original excerpt still present</string>
     <string name="agclio_native_memory_review_excerpt_missing">Original excerpt not found</string>
     <string name="agclio_native_memory_review_excerpt_unknown">Original excerpt status unknown</string>
-    <string name="agclio_native_memory_review_more">See Shared Memory for the remaining %1$d.</string>
+    <string name="agclio_native_memory_read_original">Read original</string>
 </resources>

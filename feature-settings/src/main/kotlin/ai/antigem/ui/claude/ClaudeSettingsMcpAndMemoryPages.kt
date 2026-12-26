@@ -8,7 +8,6 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.theme.QuotaAmber
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
-import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -24,9 +23,11 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBarExpandButton
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.settings.AgentCliPath
 import ai.antigem.ui.settings.AgentMcpPresetUi
@@ -35,6 +36,8 @@ import ai.antigem.ui.settings.AgyPluginLogo
 import ai.antigem.ui.settings.CatalogLogoResolver
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.SettingsSheet
+import ai.antigem.ui.settings.NativeMemorySourceDialog
 import ai.antigem.ui.settings.SettingsTopBarActions
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -418,8 +421,8 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
     val projectName = cwd?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.claude_memory_settings_default_workspace)
     var scope by remember { mutableStateOf("user") }
     var text by remember { mutableStateOf("") }
-    var openNote by remember { mutableStateOf<String?>(null) }
-    var noteToDelete by remember { mutableStateOf<String?>(null) }
+    var openNote by remember(cwd) { mutableStateOf<String?>(null) }
+    var noteToDelete by remember(cwd) { mutableStateOf<String?>(null) }
     var noteToShare by remember(cwd) { mutableStateOf<Triple<String, ai.antigem.data.agent.claude.ClaudeAutoMemoryFile, String>?>(null) }
     val storageScope = remember(cwd, auto) { ai.antigem.data.memory.MemoryBridgeClient.storageScope() }
     LaunchedEffect(cwd) { deps.config.loadMemory(scope, if (scope == "project") cwd else null) }
@@ -477,52 +480,15 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
             else -> {
                 DsSettingsGroup(a.files.size) { idx ->
                     val f = a.files[idx]
-                    val open = openNote == f.name
                     val modifiedLabel = remember(f.modified) {
                         java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(f.modified))
                     }
-                    Column(Modifier.fillMaxWidth()) {
-                        DsSettingsRow(
-                            title = f.name,
-                            subtitle = modifiedLabel,
-                            expanded = open,
-                            onClick = { openNote = if (open) null else f.name }
-                        )
-                        DsExpandableContent(expanded = open) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                            ) {
-                                DsInsetBlock(Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = f.content,
-                                        style = AgclioDesign.typography.codeBlock,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(AgclioDesign.spacing.sm)
-                                    )
-                                }
-                                val canShare = cwd != null && cwd.startsWith("/") && cwd != "/" && f.content.isNotBlank() &&
-                                    !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
-                                if (canShare) {
-                                    DsActionPair(
-                                        secondaryLabel = stringResource(R.string.browser_screen_delete),
-                                        primaryLabel = stringResource(R.string.claude_memory_settings_copy_public),
-                                        onSecondary = { noteToDelete = f.name },
-                                        onPrimary = { noteToShare = Triple(a.dir, f, storageScope) }
-                                    )
-                                } else {
-                                    DsButton(
-                                        text = stringResource(R.string.browser_screen_delete),
-                                        kind = DsButtonKind.DANGER,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        onClick = { noteToDelete = f.name }
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    DsSettingsRow(
+                        title = f.name,
+                        subtitle = modifiedLabel,
+                        showChevron = true,
+                        onClick = { openNote = f.name },
+                    )
                 }
                 AgentCliPath(a.dir, title = stringResource(R.string.claude_memory_settings_directory))
             }
@@ -598,26 +564,65 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
         }
     }
 
+    val a = auto
+    if (a != null && a.error == null && noteToShare == null) {
+        a.files.firstOrNull { it.name == openNote }?.let { f ->
+            val canShare = cwd != null && cwd.startsWith("/") && cwd != "/" && f.content.isNotBlank() &&
+                !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
+            NativeMemorySourceDialog(
+                title = f.name,
+                sourceText = f.content,
+                onDismiss = { openNote = null },
+                actions = {
+                    if (canShare) {
+                        DsTopBarIconButton(
+                            icon = DsRoundedIcons.Copy,
+                            contentDescription = stringResource(R.string.claude_memory_settings_copy_public),
+                            onClick = { noteToShare = Triple(a.dir, f, storageScope) },
+                        )
+                    }
+                    DsTopBarIconButton(
+                        icon = DsRoundedIcons.Delete,
+                        contentDescription = stringResource(R.string.browser_screen_delete),
+                        onClick = { noteToDelete = f.name },
+                    )
+                },
+            )
+        }
+    }
+
     noteToShare?.let { (sourceDir, note, capturedScope) ->
         val origin = remember(sourceDir, note) {
             ai.antigem.data.memory.NativeMemoryOrigin.capture(
                 "claude", "auto-memory", sourceDir + "/" + note.name, note.content, note.content)
         }
         val review = ai.antigem.ui.settings.rememberNativeMemoryReview(origin, cwd, note.content, capturedScope)
-        DsConfirmDialog(
+        SettingsSheet(
             title = stringResource(R.string.claude_memory_settings_share_native),
-            message = stringResource(R.string.claude_memory_settings_share_native_message, note.name),
-            confirmLabel = stringResource(R.string.copy_text),
-            dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            confirmEnabled = review.ready && cwd != null,
-            onConfirm = {
-                val project = cwd
-                if (project != null) deps.config.shareAutoMemory(project, sourceDir, note, capturedScope)
-                noteToShare = null
-            },
             onDismiss = { noteToShare = null },
-            content = { ai.antigem.ui.settings.NativeMemoryReviewContent(review) }
-        )
+            leading = {
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Close,
+                    contentDescription = stringResource(R.string.accounts_ui_cancel),
+                    onClick = { noteToShare = null },
+                )
+            },
+            headerActions = {
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Copy,
+                    contentDescription = stringResource(R.string.copy_text),
+                    enabled = review.ready && cwd != null,
+                    onClick = {
+                        val project = cwd
+                        if (project != null) deps.config.shareAutoMemory(project, sourceDir, note, capturedScope)
+                        noteToShare = null
+                    },
+                )
+            },
+        ) {
+            DsSectionFooter(text = stringResource(R.string.claude_memory_settings_share_native_message, note.name))
+            ai.antigem.ui.settings.NativeMemoryReviewContent(review)
+        }
     }
 
     noteToDelete?.let { name ->
@@ -629,6 +634,7 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
             destructive = true,
             onConfirm = {
                 deps.config.deleteAutoMemory(cwd, name)
+                if (openNote == name) openNote = null
                 noteToDelete = null
             },
             onDismiss = { noteToDelete = null }

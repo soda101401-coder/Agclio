@@ -4,14 +4,16 @@ import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsCompactSearchField
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
-import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSheetHeader
@@ -20,10 +22,15 @@ import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBarIconButton
+import ai.antigem.ui.designsystem.dsSheetHeightCap
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +38,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -170,80 +176,153 @@ internal fun TeamDotAddMemberSheet(
 ) {
     var customNickname by remember { mutableStateOf("") }
     var customRole by remember { mutableStateOf("") }
+    var choosingModel by remember { mutableStateOf(false) }
+    var modelQuery by remember { mutableStateOf("") }
     val memberCounts = remember(currentMembers) {
         currentMembers.groupingBy { it.baseModelKey }.eachCount()
     }
+    val horizontalPadding = AgclioDesign.spacing.screenHorizontal
+    val visibleOptions = remember(options, modelQuery) {
+        val query = modelQuery.trim()
+        if (query.isEmpty() || options.size < 10) options else options.filter { option ->
+            option.displayName.contains(query, ignoreCase = true) ||
+                option.modelId.contains(query, ignoreCase = true) ||
+                providerDisplayName(option.agentKind).contains(query, ignoreCase = true)
+        }
+    }
+
+    fun backToForm() {
+        choosingModel = false
+    }
 
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
+        BackHandler(enabled = choosingModel, onBack = ::backToForm)
         DsSheetHeader(
-            title = stringResource(R.string.team_dot_add_member_title),
-            subtitle = stringResource(R.string.team_dot_add_member_subtitle),
-        )
-        DsSheetScrollColumn(
-            contentPadding = PaddingValues(
-                horizontal = AgclioDesign.spacing.screenHorizontal,
-                vertical = AgclioDesign.spacing.md,
+            title = stringResource(
+                if (choosingModel) R.string.team_dot_add_member_pick_model else R.string.team_dot_add_member_title,
             ),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-        ) {
-            DsFormGroup {
-                DsFormFieldRow(
-                    label = stringResource(R.string.team_dot_member_nickname_optional),
-                    value = customNickname,
-                    onValueChange = { customNickname = it.take(TeamDotPreferences.MAX_MEMBER_NAME_CHARS) },
-                    placeholder = stringResource(R.string.team_dot_member_nickname_hint),
+            subtitle = if (choosingModel) null else stringResource(R.string.team_dot_add_member_subtitle),
+            leading = {
+                DsTopBarIconButton(
+                    icon = if (choosingModel) DsRoundedIcons.Back else DsRoundedIcons.Close,
+                    contentDescription = stringResource(
+                        if (choosingModel) R.string.agent_approval_panel_back else R.string.team_dot_clear_history_cancel,
+                    ),
+                    onClick = { if (choosingModel) backToForm() else onDismiss() },
                 )
-                DsFormFieldRow(
-                    label = stringResource(R.string.team_dot_member_role_label),
-                    value = customRole,
-                    onValueChange = { customRole = it.take(TeamDotPreferences.MAX_MEMBER_ROLE_TITLE_CHARS) },
-                    placeholder = stringResource(R.string.team_dot_member_role_placeholder),
-                    showDivider = false,
-                )
-            }
-            DsSectionHeader(title = stringResource(R.string.team_dot_add_member_pick_model))
-            if (options.isEmpty()) {
-                DsEmptyState(
-                    icon = DsRoundedIcons.Model,
-                    title = stringResource(R.string.team_dot_add_member_empty),
-                    kind = DsEmptyStateKind.INLINE,
-                )
-            } else {
-                DsSettingsGroup(count = options.size) { index ->
-                    val opt = options[index]
-                    val existingCount = memberCounts[opt.groupMemberId] ?: 0
-                    DsSettingsRow(
-                        title = opt.displayName,
-                        subtitle = if (existingCount > 0) {
-                            stringResource(R.string.team_dot_add_member_in_group_count, existingCount)
-                        } else {
-                            providerDisplayName(opt.agentKind)
-                        },
-                        leading = {
-                            AgentBrandLogo(agent = opt.agentKind, size = 22.dp)
-                        },
-                        trailing = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        if (existingCount > 0) R.string.team_dot_add_member_clone else R.string.team_dot_add_member_invite,
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
+            },
+        )
+        DsMorphingContent(
+            targetState = choosingModel,
+            modifier = Modifier.fillMaxWidth(),
+            direction = { _, to -> if (to) 1 else -1 },
+            label = "team_invite_model_route",
+        ) { showingModels ->
+            if (showingModels) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .dsSheetHeightCap(0.78f)
+                        .padding(horizontal = horizontalPadding),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                ) {
+                    if (options.size >= 10) {
+                        DsCompactSearchField(
+                            value = modelQuery,
+                            onValueChange = { modelQuery = it },
+                            placeholder = stringResource(R.string.team_dot_models_search_placeholder),
+                            clearDescription = stringResource(R.string.team_dot_models_search_clear_cd),
+                            onRequestFocus = {},
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (visibleOptions.isEmpty()) {
+                        DsEmptyState(
+                            icon = DsRoundedIcons.Model,
+                            title = stringResource(
+                                if (options.isEmpty()) R.string.team_dot_add_member_empty
+                                else R.string.team_dot_models_search_empty,
+                            ),
+                            kind = if (options.isEmpty()) DsEmptyStateKind.INLINE else DsEmptyStateKind.SEARCH,
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                            contentPadding = PaddingValues(bottom = AgclioDesign.spacing.md),
+                        ) {
+                            itemsIndexed(visibleOptions) { index, opt ->
+                                if (index > 0) DsInsetDivider()
+                                val existingCount = memberCounts[opt.groupMemberId] ?: 0
+                                DsSettingsRow(
+                                    title = opt.displayName,
+                                    subtitle = if (existingCount > 0) {
+                                        stringResource(R.string.team_dot_add_member_in_group_count, existingCount)
+                                    } else {
+                                        providerDisplayName(opt.agentKind)
+                                    },
+                                    leading = { AgentBrandLogo(agent = opt.agentKind, size = 22.dp) },
+                                    trailing = {
+                                        Text(
+                                            text = stringResource(
+                                                if (existingCount > 0) R.string.team_dot_add_member_clone
+                                                else R.string.team_dot_add_member_invite,
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    },
+                                    onClick = {
+                                        if (choosingModel) {
+                                            choosingModel = false
+                                            onAddMember(opt, customNickname, customRole)
+                                            onDismiss()
+                                        }
+                                    },
                                 )
                             }
-                        },
-                        onClick = {
-                            onAddMember(opt, customNickname, customRole)
-                            onDismiss()
-                        },
-                    )
+                        }
+                    }
+                }
+            } else {
+                DsSheetScrollColumn(
+                    contentPadding = PaddingValues(
+                        horizontal = horizontalPadding,
+                        vertical = AgclioDesign.spacing.md,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                ) {
+                    DsFormGroup {
+                        DsFormFieldRow(
+                            label = stringResource(R.string.team_dot_member_nickname_optional),
+                            value = customNickname,
+                            onValueChange = { customNickname = it.take(TeamDotPreferences.MAX_MEMBER_NAME_CHARS) },
+                            placeholder = stringResource(R.string.team_dot_member_nickname_hint),
+                        )
+                        DsFormFieldRow(
+                            label = stringResource(R.string.team_dot_member_role_label),
+                            value = customRole,
+                            onValueChange = { customRole = it.take(TeamDotPreferences.MAX_MEMBER_ROLE_TITLE_CHARS) },
+                            placeholder = stringResource(R.string.team_dot_member_role_placeholder),
+                            showDivider = false,
+                        )
+                    }
+                    if (options.isEmpty()) {
+                        DsEmptyState(
+                            icon = DsRoundedIcons.Model,
+                            title = stringResource(R.string.team_dot_add_member_empty),
+                            kind = DsEmptyStateKind.INLINE,
+                        )
+                    } else {
+                        DsSettingsRow(
+                            title = stringResource(R.string.team_dot_add_member_pick_model),
+                            icon = DsRoundedIcons.Model,
+                            showChevron = true,
+                            onClick = { choosingModel = true },
+                        )
+                    }
+                    DsSectionFooter(text = stringResource(R.string.team_dot_add_member_footer))
                 }
             }
-            DsSectionFooter(text = stringResource(R.string.team_dot_add_member_footer))
         }
     }
 }

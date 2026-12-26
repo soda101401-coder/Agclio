@@ -12,9 +12,15 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTopBarIconButton
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.settings.AgentCatalogText
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsPageBody
+import ai.antigem.ui.settings.NativeMemorySourceDialog
+import ai.antigem.ui.settings.SettingsSheet
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -116,6 +121,7 @@ internal fun CodexNativeMemoryPage(backend: CodexSessionFacade) {
     var statusError by remember { mutableStateOf<String?>(null) }
     var summary by remember { mutableStateOf<CodexSessionFacade.NativeMemorySummary?>(null) }
     var summaryError by remember { mutableStateOf<String?>(null) }
+    var sourceToRead by remember(backend) { mutableStateOf<CodexSessionFacade.NativeMemorySummary?>(null) }
     var pendingSetting by remember { mutableStateOf<Pair<Boolean, Boolean>?>(null) }
     var shareSource by remember { mutableStateOf<CodexSessionFacade.NativeMemorySummary?>(null) }
     var excerpt by remember { mutableStateOf("") }
@@ -215,20 +221,20 @@ internal fun CodexNativeMemoryPage(backend: CodexSessionFacade) {
                 when {
                     initialReadPending -> DsLoadingRow(stringResource(R.string.agclio_codex_settings_stored_loading))
                     summaryText != null -> {
-                        SelectionContainer {
-                            Text(summaryText, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        DsButton(
-                            text = stringResource(R.string.agclio_codex_settings_copy_shared),
-                            kind = DsButtonKind.SECONDARY,
-                            minHeight = 36.dp,
-                            modifier = Modifier.fillMaxWidth(),
+                        DsSettingsRow(
+                            title = stringResource(R.string.agclio_native_memory_read_original),
+                            showChevron = true,
+                            onClick = { sourceToRead = summary },
+                        )
+                        DsSettingsRow(
+                            title = stringResource(R.string.agclio_codex_settings_copy_shared),
                             enabled = !loading,
+                            showChevron = true,
                             onClick = {
                                 shareSource = summary
                                 excerpt = ""
                                 shareNotice = null
-                            }
+                            },
                         )
                     }
                     else -> {
@@ -282,29 +288,62 @@ internal fun CodexNativeMemoryPage(backend: CodexSessionFacade) {
         val review = ai.antigem.ui.settings.rememberNativeMemoryReview(origin, null, sourceText, original.storageScope)
         val valid = excerpt.trim().let { it.isNotBlank() && it.toByteArray(Charsets.UTF_8).size <= 32 * 1024 &&
             original.summary?.contains(it) == true }
-        DsConfirmDialog(title = stringResource(R.string.agclio_codex_settings_share_title),
-            message = stringResource(R.string.agclio_codex_settings_share_warning),
-            confirmLabel = stringResource(R.string.agclio_codex_settings_save_excerpt), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = valid && review.ready && !loading,
+        SettingsSheet(
+            title = stringResource(R.string.agclio_codex_settings_share_title),
             onDismiss = { shareSource = null },
-            onConfirm = {
-                val text = excerpt
-                shareSource = null
-                excerpt = ""
-                loading = true
-                scope.launch {
-                    try {
-                        backend.shareNativeMemoryExcerpt(original, text).onSuccess {
-                            shareNotice = context.getString(if (it) R.string.agclio_codex_settings_shared_saved else R.string.agclio_codex_settings_shared_unchanged)
-                        }.onFailure { shareNotice = it.message ?: context.getString(R.string.agclio_codex_settings_share_failed) }
-                    } finally { loading = false }
-                }
+            leading = {
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Close,
+                    contentDescription = stringResource(R.string.accounts_ui_cancel),
+                    onClick = { shareSource = null },
+                )
             },
-            content = {
-                ai.antigem.ui.settings.NativeMemoryReviewContent(review)
-                ai.antigem.ui.designsystem.DsTextField(value = excerpt, onValueChange = { excerpt = it },
-                    singleLine = false, minLines = 4, maxLines = 12, label = stringResource(R.string.agclio_codex_settings_excerpt),
-                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-                if (excerpt.isNotBlank() && !valid) Text(stringResource(R.string.agclio_codex_settings_excerpt_invalid))
-            })
+            headerActions = {
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Check,
+                    contentDescription = stringResource(R.string.agclio_codex_settings_save_excerpt),
+                    enabled = valid && review.ready && !loading,
+                    onClick = {
+                        val text = excerpt
+                        shareSource = null
+                        excerpt = ""
+                        loading = true
+                        scope.launch {
+                            try {
+                                backend.shareNativeMemoryExcerpt(original, text).onSuccess {
+                                    shareNotice = context.getString(if (it) R.string.agclio_codex_settings_shared_saved else R.string.agclio_codex_settings_shared_unchanged)
+                                }.onFailure { shareNotice = it.message ?: context.getString(R.string.agclio_codex_settings_share_failed) }
+                            } finally { loading = false }
+                        }
+                    },
+                )
+            },
+        ) {
+            DsSectionFooter(text = stringResource(R.string.agclio_codex_settings_share_warning))
+            ai.antigem.ui.settings.NativeMemoryReviewContent(review)
+            DsSettingsRow(
+                title = stringResource(R.string.agclio_native_memory_read_original),
+                showChevron = true,
+                onClick = { sourceToRead = original },
+            )
+            DsTextField(
+                value = excerpt,
+                onValueChange = { excerpt = it },
+                singleLine = false,
+                minLines = 4,
+                maxLines = 12,
+                label = stringResource(R.string.agclio_codex_settings_excerpt),
+                isError = excerpt.isNotBlank() && !valid,
+                supportingText = if (excerpt.isNotBlank() && !valid)
+                    stringResource(R.string.agclio_codex_settings_excerpt_invalid) else null,
+            )
+        }
+    }
+    sourceToRead?.let { original ->
+        NativeMemorySourceDialog(
+            title = stringResource(R.string.agclio_codex_settings_stored_memory),
+            sourceText = original.summary.orEmpty(),
+            onDismiss = { sourceToRead = null },
+        )
     }
 }

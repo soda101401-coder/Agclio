@@ -4,11 +4,17 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.data.memory.NativeMemoryOrigin
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import kotlinx.coroutines.CancellationException
 
@@ -64,26 +70,35 @@ internal fun NativeMemoryReviewContent(state: NativeMemoryReviewState) {
             kind = DsEmptyStateKind.INLINE)
         return
     }
-    val changed = state.copies.count { it.sourceChanged }
-    val edited = state.copies.count { it.publicEdited }
-    val missing = state.copies.count { it.originalExcerptPresent == false }
-    DsHintBanner(
-        text = stringResource(R.string.agclio_native_memory_review_summary, state.copies.size, changed, edited),
-        tone = if (changed > 0 || edited > 0 || missing > 0) DsStatusTone.WARNING else DsStatusTone.NEUTRAL,
-    )
-    var expanded by remember(state.copies) { mutableStateOf(false) }
-    DsGroupedCard {
-        DsSettingsRow(
-            title = stringResource(R.string.agclio_native_memory_review_comparison),
-            subtitle = stringResource(R.string.agclio_native_memory_review_records, state.copies.size),
-            expanded = expanded,
-            onClick = { expanded = !expanded },
+    val (changed, edited, missing) = remember(state.copies) {
+        Triple(
+            state.copies.count { it.sourceChanged },
+            state.copies.count { it.publicEdited },
+            state.copies.count { it.originalExcerptPresent == false },
         )
-        DsExpandableContent(expanded = expanded) {
-            Column(Modifier.fillMaxWidth()) {
-                val visible = state.copies.take(20)
-                visible.forEach { copy ->
-                    ai.antigem.ui.designsystem.DsHairlineDivider()
+    }
+    val summary = stringResource(
+        R.string.agclio_native_memory_review_summary, state.copies.size, changed, edited,
+    )
+    if (changed > 0 || edited > 0 || missing > 0) {
+        DsHintBanner(text = summary, tone = DsStatusTone.WARNING)
+    } else {
+        DsSectionFooter(text = summary)
+    }
+    var showComparison by remember(state) { mutableStateOf(false) }
+    DsSettingsRow(
+        title = stringResource(R.string.agclio_native_memory_review_comparison),
+        subtitle = stringResource(R.string.agclio_native_memory_review_records, state.copies.size),
+        showChevron = true,
+        onClick = { showComparison = true },
+    )
+    if (showComparison) {
+        NativeMemoryReader(
+            title = stringResource(R.string.agclio_native_memory_review_comparison),
+            onDismiss = { showComparison = false },
+        ) { padding ->
+            LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = padding) {
+                items(state.copies, key = { it.noteId }) { copy ->
                     DsSettingsRow(
                         title = copy.name,
                         subtitle = listOf(
@@ -99,14 +114,61 @@ internal fun NativeMemoryReviewContent(state: NativeMemoryReviewState) {
                                 true -> stringResource(R.string.agclio_native_memory_review_excerpt_exists)
                                 false -> stringResource(R.string.agclio_native_memory_review_excerpt_missing)
                                 null -> stringResource(R.string.agclio_native_memory_review_excerpt_unknown)
-                            }
-                        ).joinToString(" · ")
+                            },
+                        ).joinToString(" · "),
+                        subtitleMaxLines = 4,
                     )
+                    DsHairlineDivider()
                 }
             }
         }
     }
-    if (expanded && state.copies.size > 20) {
-        SettingsSectionFooter(stringResource(R.string.agclio_native_memory_review_more, state.copies.size - 20))
+}
+
+@Composable
+internal fun NativeMemorySourceDialog(
+    title: String,
+    sourceText: String,
+    onDismiss: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    NativeMemoryReader(title = title, onDismiss = onDismiss, actions = actions) { padding ->
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding)) {
+            SelectionContainer {
+                Text(text = sourceText, style = AgclioDesign.typography.codeBlock)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NativeMemoryReader(
+    title: String,
+    onDismiss: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    DsFullScreenDialog(onDismissRequest = onDismiss) {
+        DsPageFrame(
+            overlayHeader = true,
+            header = {
+                DsTopBar(
+                    title = title,
+                    navigationIcon = DsRoundedIcons.Back,
+                    navigationDescription = stringResource(R.string.agent_approval_panel_back),
+                    onNavigateBack = onDismiss,
+                    actions = actions,
+                )
+            },
+        ) {
+            content(
+                PaddingValues(
+                    start = AgclioDesign.spacing.lg,
+                    top = LocalPageHeaderHeight.current + AgclioDesign.spacing.sm,
+                    end = AgclioDesign.spacing.lg,
+                    bottom = AgclioDesign.spacing.lg,
+                )
+            )
+        }
     }
 }
