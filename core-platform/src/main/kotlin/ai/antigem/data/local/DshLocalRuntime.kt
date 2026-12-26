@@ -245,7 +245,7 @@ object DshLocalRuntime {
     private val daemon = RustManagedDaemon(
         spec = RustManagedDaemon.Spec(
             id = "dsh",
-            displayName = "DeepSeek Harness (dsh)",
+            displayName = "DeepSeek Harness",
             cliName = "dsh",
             processLabel = "dsh web",
             npmPackage = NPM_PACKAGE,
@@ -391,7 +391,7 @@ object DshLocalRuntime {
         "base=\$(CDPATH= cd -- \"\$(dirname -- \"\$0\")/..\" && pwd)\n" +
         "entry=\"\$base/node_modules/.bin/dsh\"\n" +
         "if [ ! -e \"\$entry\" ]; then\n" +
-        "    echo \"DeepSeek Harness (dsh) package is incomplete: missing \$entry\" >&2\n" +
+        "    echo \"DeepSeek Harness package is incomplete: missing \$entry\" >&2\n" +
         "    exit 127\n" +
         "fi\n" +
         "if ! command -v node >/dev/null 2>&1; then\n" +
@@ -463,7 +463,7 @@ object DshLocalRuntime {
                 _installProgress.value = InstallProgress(runtime.id, InstallStage.DOWNLOAD)
                 for ((idx, registry) in registries.withIndex()) {
                     val sourceLabel = registry ?: "自定义 npm registry"
-                    onProgressLine("正在从 $sourceLabel 下载 $NPM_PACKAGE 到独立目录（完成后自动归档至公共软件仓库）…")
+                    onProgressLine("正在从 $sourceLabel 下载 $NPM_PACKAGE…")
                     fun buildInstallArgv(engineFlags: List<String>) = buildList {
                         add(npm)
                         add("install")
@@ -497,7 +497,7 @@ object DshLocalRuntime {
                     var output = RustManagedDaemon.redactSensitive(result.output)
                     val engineMismatch = DshNpmInstall.engineMismatchDetails(output)
                     if (engineMismatch != null) {
-                        onProgressLine("检测到当前 Node.js 版本与 $NPM_PACKAGE 声明的 engines 不完全匹配（EBADENGINE），将跳过 engines 严格校验重试安装…")
+                        onProgressLine("Node.js 版本与 engines 不匹配，正在跳过严格校验重试…")
                         val relaxedResult = runtime.executeArgvLive(
                             argv = buildInstallArgv(DshNpmInstall.relaxedEngineOptions),
                             workingDir = runtime.homePath,
@@ -538,12 +538,12 @@ object DshLocalRuntime {
                 SharedTools.captureDshPackageToStore(app, env, hostStageDir, detectedVersion)
             }
             _installProgress.value = InstallProgress(runtime.id, InstallStage.IMPORT, publishedVersion)
-            onProgressLine("已写入公共软件仓库（$publishedVersion），正在导入到 ${env.title}…")
+            onProgressLine("已写入公共软件仓库 $publishedVersion，正在导入到 ${env.title}…")
             val imported = SharedTools.importCliToEnvironment(app, "dsh", env, requestedVersion = publishedVersion, force = true)
             if (!imported.success || imported.executablePath.isNullOrBlank()) {
                 return Result.failure(IOException(imported.message.ifBlank { "导入 DSH 到 ${env.title} 失败" }))
             }
-            onProgressLine("已导入 dsh $publishedVersion 到 ${env.title}（其他兼容环境可直接离线导入）")
+            onProgressLine("已导入 dsh $publishedVersion 到 ${env.title}")
             Result.success(imported.executablePath)
         } catch (cancelled: CancellationException) {
             throw cancelled

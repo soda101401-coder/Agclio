@@ -420,7 +420,7 @@ object AppStorageCleaner {
                 found += RedundantToolItem(
                     id = "legacy-termux-usr",
                     kind = RedundantToolKind.RETIRED_LOCAL_RUNTIME,
-                    title = "旧版 Termux 运行时残留 (files/usr)",
+                    title = "旧版 Termux 运行时残留",
                     subtitle = "旧版 Termux 的运行目录，删除前请确认所需文件已备份",
                     bytes = legacyUsrBytes,
                     targets = listOf(legacyUsr),
@@ -434,7 +434,7 @@ object AppStorageCleaner {
             found += RedundantToolItem(
                 id = "legacy-ubuntu-chroot",
                 kind = RedundantToolKind.RETIRED_LOCAL_RUNTIME,
-                title = "旧版 Ubuntu chroot 残留 (files/chroot)",
+                title = "旧版 Ubuntu chroot 残留",
                 subtitle = "旧版 Ubuntu chroot 的应用目录，删除前请确认所需文件已备份",
                 bytes = legacyChrootBytes,
                 targets = listOf(legacyChroot),

@@ -92,7 +92,7 @@
     <string name="ide_screen_profile_name">"Profile Name"</string>
     <string name="ide_screen_command_to_execute">"Command to Execute"</string>
     <string name="ide_screen_python3_file">"python3 \"${file}\""</string>
-    <string name="ide_screen_working_directory_cwd">"Working Directory (CWD)"</string>
+    <string name="ide_screen_working_directory_cwd">"Working Directory"</string>
     <string name="ide_screen_workspacefolder">"${workspaceFolder}"</string>
     <string name="ide_screen_set_as_default_run_profile">"Set as default run profile"</string>
     <string name="ide_screen_supported_variables">"Supported Variables:"</string>

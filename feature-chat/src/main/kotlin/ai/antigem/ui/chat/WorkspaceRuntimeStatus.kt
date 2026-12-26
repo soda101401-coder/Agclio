@@ -96,7 +96,7 @@ internal fun WorkspaceRuntimeDot(
 private fun runtimeName(id: String): String = when {
     id == "app:termux" -> "Termux"
     id == "app:android" -> "Android"
-    id.startsWith("app:chroot:") -> "Ubuntu (chroot)"
+    id.startsWith("app:chroot:") -> "Ubuntu"
     id.startsWith("app:linux:") -> id.removePrefix("app:linux:").replaceFirstChar { it.uppercaseChar() }
     else -> id
 }

@@ -46,7 +46,7 @@
     <string name="agclio_dsh_models_fetch_empty">端点未返回可用模型。</string>
     <string name="agclio_dsh_models_fetch_failed">无法拉取模型。</string>
     <string name="agclio_dsh_models_route">路由 ID</string>
-    <string name="agclio_dsh_models_display_name">名称（可选）</string>
+    <string name="agclio_dsh_models_display_name">名称</string>
     <string name="agclio_dsh_models_display_example">本地中转</string>
     <string name="agclio_dsh_models_protocol">接口协议</string>
     <string name="agclio_dsh_models_url">Base URL</string>

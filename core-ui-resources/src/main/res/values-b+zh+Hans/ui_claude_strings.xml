@@ -58,7 +58,7 @@
     <string name="claude_providers_page_edit">"编辑 %1$s"</string>
     <string name="claude_providers_page_saving">"正在保存…"</string>
     <string name="claude_providers_page_save">"保存"</string>
-    <string name="claude_providers_page_base_url">"接口地址（Base URL）"</string>
+    <string name="claude_providers_page_base_url">"Base URL"</string>
     <string name="claude_providers_page_api_key">"API 钥匙"</string>
     <string name="claude_providers_page_unchanged">"不变（%1$s）"</string>
     <string name="claude_providers_page_how_the_key_is_sent">"密钥如何发送"</string>

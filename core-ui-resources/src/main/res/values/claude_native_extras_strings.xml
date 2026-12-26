@@ -48,7 +48,7 @@
 
     <string name="claude_hooks_event_pre_tool_use">Before Tool (PreToolUse)</string>
     <string name="claude_hooks_event_post_tool_use">After Tool (PostToolUse)</string>
-    <string name="claude_hooks_event_notification">Notification (Notification)</string>
+    <string name="claude_hooks_event_notification">Notification</string>
     <string name="claude_hooks_event_stop">Task Finished (Stop)</string>
     <string name="claude_hooks_event_subagent_stop">Subagent Finished (SubagentStop)</string>
     <string name="claude_hooks_event_user_prompt_submit">Prompt Submitted (UserPromptSubmit)</string>

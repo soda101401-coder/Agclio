@@ -115,7 +115,7 @@ internal object AgentCatalogText {
         "Adspirer Marketing Analytics" to "Adspirer 营销分析",
         "Atlassian Teamwork Graph CLI" to "Atlassian 协作图谱工具",
         "CoreWeave Forge Agent Lens" to "CoreWeave Forge 追踪观测",
-        "MongoDB Atlas (Managed MCP)" to "MongoDB Atlas（托管 MCP）",
+        "MongoDB Atlas (Managed MCP)" to "MongoDB Atlas",
         // Claude Code official plugin categories & common names
         "development" to "开发工具",
         "Development" to "开发工具",
@@ -137,8 +137,8 @@ internal object AgentCatalogText {
         "Workflow" to "工作流",
         "documentation" to "文档",
         "Documentation" to "文档",
-        "lsp" to "语言服务 (LSP)",
-        "LSP" to "语言服务 (LSP)",
+        "lsp" to "语言服务",
+        "LSP" to "语言服务",
         "integrations" to "第三方集成",
         "Integrations" to "第三方集成",
         "utilities" to "实用工具",
@@ -165,7 +165,7 @@ internal object AgentCatalogText {
         "claude-md-management" to "CLAUDE.md 管理",
         "claude-code-setup" to "Claude Code 环境配置",
         "typescript-lsp" to "TypeScript 语言服务",
-        "pyright-lsp" to "Python (Pyright) 语言服务",
+        "pyright-lsp" to "Python 语言服务",
         "rust-analyzer-lsp" to "Rust 语言服务",
         "gopls-lsp" to "Go 语言服务",
         "swift-lsp" to "Swift 语言服务",
@@ -350,9 +350,9 @@ internal object AgentCatalogText {
         "Create distinctive, production-grade frontend interfaces" to "设计并构建高水准、富有表现力的生产级前端界面。",
         "Security best practices and vulnerability prevention hooks" to "提供安全编码最佳实践与潜在漏洞防护提示。",
         "TypeScript/JavaScript language server for code intelligence" to "TypeScript/JavaScript 语言服务，提供类型检查与跳转补全。",
-        "Python language server (Pyright) for type checking and navigation" to "Python (Pyright) 语言服务，提供静态类型检查与代码导航。",
-        "Rust language server (rust-analyzer) for code intelligence" to "Rust 语言服务（rust-analyzer），提供类型推导与符号导航。",
-        "Go language server (gopls) for code intelligence" to "Go 语言服务（gopls），提供补全、诊断与跳转导航。"
+        "Python language server (Pyright) for type checking and navigation" to "Python 语言服务，提供静态类型检查与代码导航。",
+        "Rust language server (rust-analyzer) for code intelligence" to "Rust 语言服务，提供类型推导与符号导航。",
+        "Go language server (gopls) for code intelligence" to "Go 语言服务，提供补全、诊断与跳转导航。"
     )
 
     private val trustLevels = mapOf(

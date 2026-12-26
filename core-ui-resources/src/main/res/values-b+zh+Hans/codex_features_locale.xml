@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="codex_preset_read">仅查看（只读）</string>
-    <string name="codex_preset_workspace">工作区读写（推荐）</string>
-    <string name="codex_preset_full">完全放开（无限制）</string>
+    <string name="codex_preset_read">只读</string>
+    <string name="codex_preset_workspace">工作区读写</string>
+    <string name="codex_preset_full">完全访问</string>
     <string name="codex_preset_ask">操作前询问</string>
     <string name="codex_preset_default">默认权限</string>
     <string name="codex_preset_read_help">只能读取项目文件，修改文件或执行命令前会先向你确认</string>

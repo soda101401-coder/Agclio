@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agclio_acp_native_tools_section">Native CLI quick tools</string>
-    <string name="agclio_acp_native_tools_open_tui">Open native interactive terminal (TUI)</string>
+    <string name="agclio_acp_native_tools_open_tui">Open native interactive terminal</string>
     <string name="agclio_acp_native_tools_open_tui_subtitle">Run %1$s in %2$s without adapter arguments</string>
     <string name="agclio_acp_native_tools_run_diagnostic">Check native CLI version</string>
     <string name="agclio_acp_native_tools_run_diagnostic_subtitle">Run %1$s in %2$s</string>

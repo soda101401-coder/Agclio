@@ -60,9 +60,9 @@ import ai.antigem.ui.designsystem.DsMorphingContent
 
 /** What a restore puts back. */
 enum class RestoreMode(val title: String, val description: String, val files: Boolean, val chat: Boolean) {
-    CHAT_AND_FILES("对话和文件", "对话回到这条消息之前（文字回到输入框），文件也一并还原", true, true),
+    CHAT_AND_FILES("对话和文件", "对话回到此消息之前并还原文件，文字放回输入框", true, true),
     FILES("仅文件", "只还原项目文件；对话保持不变", true, false),
-    CHAT("仅对话", "只回退对话（文字回到输入框）；文件保持当前状态", false, true)
+    CHAT("仅对话", "只回退对话并将文字放回输入框，保留当前文件", false, true)
 }
 
 private sealed interface SheetState {

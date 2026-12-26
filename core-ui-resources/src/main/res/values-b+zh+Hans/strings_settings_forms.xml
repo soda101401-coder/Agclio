@@ -17,7 +17,7 @@
     <string name="settings_form_dsh_use_local">切回本地引擎</string>
     <string name="settings_form_dsh_url">端点或启动链接</string>
     <string name="settings_form_dsh_url_hint">启动链接可能含有令牌，默认隐藏。</string>
-    <string name="settings_form_dsh_host_optional">Host 请求头（可选）</string>
+    <string name="settings_form_dsh_host_optional">Host 请求头</string>
     <string name="settings_form_dsh_host_hint">留空时自动确定。</string>
     <string name="settings_form_show_address">显示地址</string>
     <string name="settings_form_hide_address">隐藏地址</string>

@@ -130,7 +130,7 @@
     <string name="linux_executor_converting">Converting simulated hardlinks. Keep the app open…</string>
     <string name="linux_executor_checking">Checking executor availability…</string>
     <string name="linux_image_source_title">Download source</string>
-    <string name="linux_image_source_auto">Auto (recommended)</string>
+    <string name="linux_image_source_auto">Auto</string>
     <string name="linux_image_source_auto_subtitle">Automatically selects the fastest verified mirror for your time zone</string>
     <string name="linux_image_source_verified_hint">All sources verify official SHA-256 checksums before installation.</string>
     <string name="linux_image_source_aliyun">Aliyun</string>

@@ -185,7 +185,7 @@ internal fun DotModelProvidersPage(
                     DotModelSelectableRow(
                         group = group,
                         subtitle = buildModelSubtitle(
-                            providerPrefix = "${providerDisplayName(option.agentKind)} (${agentDisplayName(option.agentKind)})",
+                            providerPrefix = agentDisplayName(option.agentKind),
                             variantCount = group.variantCount,
                         ),
                         pinned = isPinned,
@@ -249,7 +249,7 @@ internal fun DotModelProvidersPage(
                     val option = group.representative
                     DotModelSelectableRow(
                         group = group,
-                        subtitle = "${providerDisplayName(option.agentKind)} (${agentDisplayName(option.agentKind)})",
+                        subtitle = agentDisplayName(option.agentKind),
                         pinned = true,
                         showDivider = idx < pinnedGroups.lastIndex,
                         onTogglePinnedModel = onTogglePinnedModel,

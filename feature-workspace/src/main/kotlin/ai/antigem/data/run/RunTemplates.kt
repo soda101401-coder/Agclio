@@ -67,7 +67,7 @@ object RunTemplates {
                         build = "${adev}flutter build apk --debug",
                         apk = apk, appId = appId, remote = remote
                     ) + listOf(
-                        RunTemplate("Flutter run (hot reload)", "${adev}flutter run", note = "Needs adb connected. Press r to hot reload, R to restart, q to quit."),
+                        RunTemplate("Flutter run", "${adev}flutter run", note = "Needs adb connected. Press r to hot reload, R to restart, q to quit."),
                         RunTemplate("Get packages", "${adev}flutter pub get"),
                         RunTemplate("Clean", "${adev}flutter clean")
                     ),
@@ -98,7 +98,7 @@ object RunTemplates {
                 val isAndroid = appGradle != null && (appGradle.contains("com.android.application") || appGradle.contains("android {") || APP_ID.containsMatchIn(appGradle))
                 if (isAndroid) {
                     groups += RunTemplateGroup(
-                        "Android (Gradle)",
+                        "Android Gradle",
                         androidApp(
                             build = "${adev}./gradlew assembleDebug --console=plain",
                             apk = "app/build/outputs/apk/debug/app-debug.apk", appId = appIdOf(appGradle), remote = remote
@@ -163,7 +163,7 @@ object RunTemplates {
             RunTemplate(if (open != null) "Install & open" else "Install", installOpen, cwd = cwd, note = adbNote)
         )
         if (appId != null) {
-            list += RunTemplate("App log (logcat)", "adb logcat --pid=\$(adb shell pidof -s $appId)", cwd = cwd, note = "Start the app first. Stop ends it.")
+            list += RunTemplate("App log", "adb logcat --pid=\$(adb shell pidof -s $appId)", cwd = cwd, note = "Start the app first. Stop ends it.")
         }
         return list
     }

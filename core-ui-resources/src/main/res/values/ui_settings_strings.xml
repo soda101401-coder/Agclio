@@ -93,7 +93,7 @@
     <string name="android_automation_screen_turn_off_in_accessibility">"Turn off in Accessibility"</string>
     <string name="android_automation_screen_screenshots">"Screenshots"</string>
     <string name="android_automation_screen_android_10_and_older_can_t_take">"Android 10 and older can't take screenshots through accessibility; connect ADB below to allow them."</string>
-    <string name="android_automation_screen_adb_optional">"ADB (optional)"</string>
+    <string name="android_automation_screen_adb_optional">"ADB"</string>
     <string name="android_dev_screen_check">"Check"</string>
     <string name="android_dev_screen_not_installed">"Not installed"</string>
     <string name="android_dev_screen_plugins">"Plugins"</string>
@@ -208,9 +208,9 @@
     <string name="servers_settings_screen_bridge_bind_address">"Bridge bind address"</string>
     <string name="servers_settings_screen_test_hub">"Test Hub"</string>
     <string name="servers_settings_screen_test_bridge">"Test Bridge"</string>
-    <string name="servers_settings_screen_proxy_access_header_second_layer">"Proxy access header (second layer)"</string>
+    <string name="servers_settings_screen_proxy_access_header_second_layer">"Proxy access header"</string>
     <string name="servers_settings_screen_header_name">"Header name"</string>
-    <string name="servers_settings_screen_header_value_secret">"Header value (secret)"</string>
+    <string name="servers_settings_screen_header_value_secret">"Header value"</string>
     <string name="servers_settings_screen_empty_off">"empty = off"</string>
     <string name="servers_settings_screen_generate">"Generate"</string>
     <string name="servers_settings_screen_copy_nginx_rule">"Copy nginx rule"</string>
@@ -220,10 +220,10 @@
     <string name="servers_settings_screen_user">"User"</string>
     <string name="servers_settings_screen_not_root_if_you_can_avoid_it">"not root if you can avoid it"</string>
     <string name="servers_settings_screen_password_optional_when_a_key_is_set">"Password (optional when a key is set)"</string>
-    <string name="servers_settings_screen_private_key_recommended">"Private key (recommended)"</string>
+    <string name="servers_settings_screen_private_key_recommended">"Private key"</string>
     <string name="servers_settings_screen_choose_key_file">"Choose key file"</string>
     <string name="servers_settings_screen_paste_key">"Paste key"</string>
-    <string name="servers_settings_screen_key_passphrase_if_it_has_one">"Key passphrase (if it has one)"</string>
+    <string name="servers_settings_screen_key_passphrase_if_it_has_one">"Key passphrase"</string>
     <string name="servers_settings_screen_test_ssh">"Test SSH"</string>
     <string name="servers_settings_screen_forget_host_key">"Forget host key"</string>
     <string name="servers_settings_screen_bridge_folder_in_the_server_home">"Bridge folder (in the server home)"</string>
@@ -262,7 +262,7 @@
     <string name="settings_dialog_command">"Command *"</string>
     <string name="settings_dialog_arguments_space_separated">"Arguments (space separated)"</string>
     <string name="settings_dialog_e_g_y_modelcontextprotocol_server_filesystem">"e.g. -y @modelcontextprotocol/server-filesystem ."</string>
-    <string name="settings_dialog_working_directory_optional">"Working Directory (optional)"</string>
+    <string name="settings_dialog_working_directory_optional">"Working Directory"</string>
     <string name="settings_dialog_e_g_projects_my_app">"e.g. ~/projects/my-app"</string>
     <string name="settings_dialog_environment_variables_key_value_per_line">"Environment Variables (KEY=VALUE per line)"</string>
     <string name="settings_dialog_api_key_xyz_debug_true">"API_KEY=xyz\nDEBUG=true"</string>
@@ -275,14 +275,14 @@
     <string name="settings_dialog_stop_server">"Stop server"</string>
     <string name="settings_dialog_stop_the_server_first">"Stop the server first"</string>
     <string name="settings_dialog_the_agy_ide_bridge_and_hub_server">"Stop the running services before %1$s to prevent database writes during archiving. Stop the services now?"</string>
-    <string name="settings_dialog_encryption_password_optional">"Encryption Password (Optional)"</string>
+    <string name="settings_dialog_encryption_password_optional">"Encryption Password"</string>
     <string name="settings_dialog_start_backup">"Start backup"</string>
     <string name="settings_dialog_backup_archive_path">"Backup Archive Path"</string>
     <string name="agclio_ui_backup_archive_read_failed">Could not read the selected backup. Choose the file again.</string>
     <string name="agclio_ui_backup_archive_not_found">Backup archive not found: %1$s</string>
     <string name="agclio_ui_backup_archive_preview_error">Could not read the backup archive: %1$s</string>
     <string name="settings_dialog_choose_file">"Choose File"</string>
-    <string name="settings_dialog_archive_password_if_encrypted">"Archive Password (if encrypted)"</string>
+    <string name="settings_dialog_archive_password_if_encrypted">"Archive Password"</string>
     <string name="settings_projects_overwrite_warning_title">Overwrite existing project files?</string>
     <string name="settings_projects_overwrite_warning_body">You chose Overwrite. Restoring will replace matching files in the target folder. This cannot be undone.</string>
     <string name="settings_dialog_start_restore">"Start restore"</string>
@@ -326,7 +326,7 @@
     <string name="settings_dialog_security_presets">"Security Presets"</string>
     <string name="settings_dialog_terminal_command_execution">"Terminal Command Execution:"</string>
     <string name="settings_dialog_ask_every_time">"Ask Every Time"</string>
-    <string name="settings_dialog_auto_run_eager">"Auto-Run (Eager)"</string>
+    <string name="settings_dialog_auto_run_eager">"Auto-Run"</string>
     <string name="settings_dialog_files_outside_workspace">"Files Outside Workspace:"</string>
     <string name="settings_dialog_ask">"Ask"</string>
     <string name="settings_dialog_allow">"Allow"</string>
@@ -372,7 +372,7 @@
     <string name="skills_and_plugins_sub_screen_skills">"Skills (%1$s)"</string>
     <string name="skills_and_plugins_sub_screen_plugins">"Plugins (%1$s)"</string>
     <string name="skills_and_plugins_sub_screen_store">"Store"</string>
-    <string name="skills_and_plugins_sub_screen_global_default">"Global (Default)"</string>
+    <string name="skills_and_plugins_sub_screen_global_default">"Global"</string>
     <string name="skills_and_plugins_sub_screen_project_workspace">"Project / Workspace"</string>
     <string name="skills_and_plugins_sub_screen_all">"All"</string>
     <string name="skills_and_plugins_sub_screen_no_workspace_scoped_skills_agents_skills_found">"No workspace-scoped skills (.agents/skills/) found for active project."</string>
@@ -605,7 +605,7 @@
     <string name="agclio_paseo_data_directory">Paseo data directory</string>
     <string name="agclio_paseo_add_host_title">Add Paseo host</string>
     <string name="agclio_paseo_edit_host_title">Edit Paseo host</string>
-    <string name="agclio_paseo_host_name">Name (optional)</string>
+    <string name="agclio_paseo_host_name">Name</string>
     <string name="agclio_paseo_host_address">Connection string / address</string>
     <string name="agclio_paseo_delete_host">Remove Paseo host?</string>
     <string name="agclio_paseo_guide_connection">Connection and authentication</string>

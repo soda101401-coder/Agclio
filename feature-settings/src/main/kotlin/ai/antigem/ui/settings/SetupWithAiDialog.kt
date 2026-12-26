@@ -55,9 +55,9 @@ enum class RepoSetupKind(val label: String) { ALL("全部"), SKILLS("技能"), P
 private fun agentName(agent: AgentKind) = when (agent) {
     AgentKind.CLAUDE -> "Claude Code"
     AgentKind.CODEX -> "Codex"
-    AgentKind.AGY -> "Antigravity (agy)"
+    AgentKind.AGY -> "Antigravity"
     AgentKind.OPENCODE -> "OpenCode"
-    AgentKind.DSH -> "DeepSeek Harness (dsh)"
+    AgentKind.DSH -> "DeepSeek Harness"
 }
 
 /** owner/repo, owner/repo@branch or a GitHub link → a link any agent can open. */

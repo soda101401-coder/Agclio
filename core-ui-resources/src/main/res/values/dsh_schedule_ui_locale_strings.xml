@@ -35,7 +35,7 @@
     <string name="agclio_dsh_schedule_interval">Repeat</string>
     <string name="agclio_dsh_schedule_once">Once</string>
     <string name="agclio_dsh_schedule_create">Create</string>
-    <string name="agclio_dsh_schedule_name">Name (optional)</string>
+    <string name="agclio_dsh_schedule_name">Name</string>
     <string name="agclio_dsh_schedule_name_example">Daily briefing</string>
     <string name="agclio_dsh_schedule_prompt">Prompt</string>
     <string name="agclio_dsh_schedule_prompt_example">What should DeepSeek do?</string>

@@ -564,13 +564,13 @@ internal class RustManagedDaemon(
             val node = runCatching { runtime.resolveExecutable("node", runtime.homePath, installEnv) }.getOrNull()
             val npm = runCatching { runtime.resolveExecutable("npm", runtime.homePath, installEnv) }.getOrNull()
             if (node.isNullOrBlank() || npm.isNullOrBlank()) {
-                return@withUse Result.failure(IOException("未在运行环境中找到 Node.js 或 npm，请先在组件与工具中安装 Node.js（含 npm）后重试"))
+                return@withUse Result.failure(IOException("未找到 Node.js 或 npm，请先在「组件与工具」中安装 Node.js 后重试"))
             }
             var lastNpmFailure: String? = null
             var npmInstalled = false
             for ((idx, registry) in registries.withIndex()) {
                 val sourceLabel = registry ?: "自定义 npm registry"
-                onProgressLine("使用 npm 从 $sourceLabel 安装 ${spec.npmPackage}（首次需下载完整依赖树，已开启实时下载日志）…")
+                onProgressLine("正在从 $sourceLabel 安装 ${spec.npmPackage}…")
                 val argv = buildList {
                     add(npm)
                     add("install")

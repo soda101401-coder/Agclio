@@ -263,7 +263,7 @@ fun AndroidAutomationScreen(
     if (showGuide) {
         FeatureGuideDialog(title = "Android 自动化使用指南", onDismiss = { showGuide = false }) {
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                DsSectionHeader("接入智能体（MCP）")
+                DsSectionHeader("接入智能体")
                 DsGroupedCard {
                     Column(Modifier.padding(AgclioDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                         Hint(stringResource(R.string.phone_guide))

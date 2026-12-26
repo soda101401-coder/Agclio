@@ -639,7 +639,7 @@ internal fun TeamDotPullDownHudOverlay(
 
                             if (inGroup) {
                                 val routingText = when (state.groupRoutingPolicy) {
-                                    GroupRoutingPolicy.AUTONOMOUS -> "智能发言（自主已读/接话）"
+                                    GroupRoutingPolicy.AUTONOMOUS -> "智能发言"
                                     GroupRoutingPolicy.ROUND_ROBIN -> "轮流发言"
                                     GroupRoutingPolicy.AUTO_RELAY -> "自动接力"
                                     GroupRoutingPolicy.MENTION_ONLY -> "仅 @ 触发"

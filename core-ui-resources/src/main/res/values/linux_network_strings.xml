@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="linux_dns_title">Network and DNS</string>
-    <string name="linux_dns_auto">Inherit Android network (automatic)</string>
+    <string name="linux_dns_auto">Inherit Android network</string>
     <string name="linux_dns_android_https">Android HTTPS compatibility</string>
     <string name="linux_dns_android_https_hint">Use Android system DNS through a local HTTPS proxy for programs that cannot resolve names natively. Applies to new processes; does not replace the guest resolver.</string>
     <string name="linux_dns_manual">Manual DNS</string>

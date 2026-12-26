@@ -116,7 +116,7 @@ internal fun CommandsView(
 
         DsExpandableContent(expanded = cannotRun) {
             Box(Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal)) {
-                Banner("这台电脑不允许手机执行命令。请在电脑上开启（shell 访问），或切换到手机。", AppColors.current.warning)
+                Banner("这台电脑不允许手机执行命令。请在电脑上开启 shell 访问，或切换到手机。", AppColors.current.warning)
             }
         }
 
@@ -142,7 +142,7 @@ internal fun CommandsView(
                     if (folder.isBlank()) {
                         item { EmptyHint("先在上面选一个文件夹：它的命令保存在该文件夹的 .agclio/run.json 里。") }
                     } else {
-                        if (projectFileBroken) item { Banner("这个文件夹里的 .agclio/run.json 不是有效的 JSON。修好它（或删掉）才能看到其中的命令。", AppColors.current.danger) }
+                        if (projectFileBroken) item { Banner("这个文件夹里的 .agclio/run.json 不是有效的 JSON。请修复或删除后再查看命令。", AppColors.current.danger) }
                         if (usableProject.isEmpty() && !loading && !projectFileBroken) {
                             item {
                                 EmptyHint(

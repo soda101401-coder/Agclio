@@ -103,7 +103,7 @@
     <string name="paseo_delegation_create_timeout">Paseo 创建确认超时，可重试同一任务。</string>
     <string name="paseo_delegation_create_failed">Paseo 创建子任务失败。</string>
     <string name="paseo_delegation_create_send">创建并发送</string>
-    <string name="paseo_delegation_title_optional">标题（可选）</string>
+    <string name="paseo_delegation_title_optional">标题</string>
     <string name="paseo_delegation_task_prompt">任务提示</string>
     <string name="paseo_delegation_no_profile">不使用配置</string>
     <string name="paseo_delegation_required_prompt">请输入明确的子任务提示。</string>

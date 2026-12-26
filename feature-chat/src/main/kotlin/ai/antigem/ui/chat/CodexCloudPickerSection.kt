@@ -111,7 +111,7 @@ private fun CodexCloudAddEnvRow() {
                 value = envId,
                 onValueChange = { envId = it; error = null },
                 modifier = Modifier.fillMaxWidth(),
-                label = "环境 ID（--env 参数）",
+                label = "环境 ID",
                 singleLine = true,
                 isError = error != null,
                 supportingText = error,
@@ -120,7 +120,7 @@ private fun CodexCloudAddEnvRow() {
                 value = label,
                 onValueChange = { label = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = "显示名称（可选）",
+                label = "显示名称",
                 singleLine = true,
             )
             DsActionPair(

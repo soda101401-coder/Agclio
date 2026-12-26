@@ -288,7 +288,7 @@ internal suspend fun SharedTools.importCliFromEnvironmentToStoreImpl(
             check(result.exitCode == 0) { result.output.ifBlank { "CLI 采集失败" } }
             val version = JSONObject(result.output).getString("version")
             ImportOutcome(toolId, env.id, env.title, true, version = version,
-                message = "已从 ${env.title} 采集 $toolId ($version) 到软件仓库")
+                message = "已从 ${env.title} 采集 $toolId $version 到软件仓库")
         }
     } catch (cancelled: CancellationException) {
         throw cancelled

@@ -32,9 +32,9 @@ object GitHubNetworkHelper {
     data class Route(val label: String, val url: String)
 
     private val ACCELERATION_MIRRORS: List<Pair<String, String>> = listOf(
-        "GitHub 加速 1 (gh-proxy.com)" to "https://gh-proxy.com/",
-        "GitHub 加速 2 (hk.gh-proxy.com)" to "https://hk.gh-proxy.com/",
-        "GitHub 加速 3 (ghfast.top)" to "https://ghfast.top/"
+        "gh-proxy.com" to "https://gh-proxy.com/",
+        "hk.gh-proxy.com" to "https://hk.gh-proxy.com/",
+        "ghfast.top" to "https://ghfast.top/"
     )
 
     val ipv4PreferredDns: Dns = object : Dns {

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="codex_preset_read">Read only</string>
-    <string name="codex_preset_workspace">Workspace access (recommended)</string>
-    <string name="codex_preset_full">Full access (unrestricted)</string>
+    <string name="codex_preset_workspace">Workspace access</string>
+    <string name="codex_preset_full">Full access</string>
     <string name="codex_preset_ask">Ask before acting</string>
     <string name="codex_preset_default">Default permissions</string>
     <string name="codex_preset_read_help">Read project files. Ask before editing or running commands.</string>

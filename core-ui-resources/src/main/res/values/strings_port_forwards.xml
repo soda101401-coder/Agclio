@@ -16,7 +16,7 @@
     <string name="forward_invalid_local">Enter a phone port from 1024 to 65535.</string>
     <string name="forward_reserved">The app already uses this phone port.</string>
     <string name="forward_duplicate">This phone port is already in the list.</string>
-    <string name="forward_name_optional">Name (optional)</string>
+    <string name="forward_name_optional">Name</string>
     <string name="forward_server_port">Server port</string>
     <string name="forward_phone_port">Phone port</string>
     <string name="forward_phone_port_hint">Leave blank to use the server port.</string>

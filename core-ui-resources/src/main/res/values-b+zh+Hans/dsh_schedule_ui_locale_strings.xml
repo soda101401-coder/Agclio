@@ -35,7 +35,7 @@
     <string name="agclio_dsh_schedule_interval">周期</string>
     <string name="agclio_dsh_schedule_once">单次</string>
     <string name="agclio_dsh_schedule_create">创建</string>
-    <string name="agclio_dsh_schedule_name">任务名称（可选）</string>
+    <string name="agclio_dsh_schedule_name">任务名称</string>
     <string name="agclio_dsh_schedule_name_example">每日简报</string>
     <string name="agclio_dsh_schedule_prompt">执行提示词</string>
     <string name="agclio_dsh_schedule_prompt_example">要让 DeepSeek 执行什么？</string>

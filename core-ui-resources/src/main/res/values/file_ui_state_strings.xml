@@ -4,7 +4,7 @@
     <string name="agclio_file_ui_no">No</string>
     <string name="agclio_file_ui_permissions_value">%1$s (read: %2$s, write: %3$s, execute: %4$s)</string>
     <string name="agclio_file_ui_permissions_bridge">Read/write permissions are managed by the bridge</string>
-    <string name="agclio_file_ui_type_folder">Folder (directory)</string>
+    <string name="agclio_file_ui_type_folder">Folder</string>
     <string name="agclio_file_ui_type_file">File</string>
     <string name="agclio_file_ui_type_kotlin">Kotlin source</string>
     <string name="agclio_file_ui_type_java">Java source</string>
@@ -30,7 +30,7 @@
     <string name="agclio_file_ui_type_with_extension">%1$s (.%2$s)</string>
     <string name="agclio_file_ui_child_count">Items: %1$d</string>
     <string name="agclio_file_ui_size_directory">Directory</string>
-    <string name="agclio_file_ui_size_zero">0 B (0 bytes)</string>
+    <string name="agclio_file_ui_size_zero">0 B</string>
     <string name="agclio_file_ui_size_bytes">%1$s bytes</string>
     <string name="agclio_file_ui_size_scaled">%1$s %2$s (%3$s bytes)</string>
     <string name="agclio_file_ui_open">Open</string>

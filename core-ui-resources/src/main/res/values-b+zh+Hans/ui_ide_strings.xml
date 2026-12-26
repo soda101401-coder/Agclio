@@ -92,7 +92,7 @@
     <string name="ide_screen_profile_name">"配置名称"</string>
     <string name="ide_screen_command_to_execute">"执行命令"</string>
     <string name="ide_screen_python3_file">python3 \"${file}\"</string>
-    <string name="ide_screen_working_directory_cwd">"工作目录（CWD）"</string>
+    <string name="ide_screen_working_directory_cwd">"工作目录"</string>
     <string name="ide_screen_workspacefolder">${workspaceFolder}</string>
     <string name="ide_screen_set_as_default_run_profile">"设置为默认运行配置文件"</string>
     <string name="ide_screen_supported_variables">"支持的变量："</string>

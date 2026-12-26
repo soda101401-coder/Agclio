@@ -39,7 +39,7 @@
     <string name="voice_settings_speakable_code_filter_desc">Summarize code blocks and strip raw syntax when reading aloud</string>
 
     <!-- Voice Settings: Voice Mode (Full-Duplex) -->
-    <string name="voice_settings_hardware_aec">Hardware echo cancellation (AEC)</string>
+    <string name="voice_settings_hardware_aec">Hardware echo cancellation</string>
     <string name="voice_settings_hardware_aec_desc">Suppress speaker playback leaking into the microphone</string>
     <string name="voice_settings_barge_in">Allow barge-in</string>
     <string name="voice_settings_barge_in_desc">Interrupt assistant speech automatically when you start talking</string>

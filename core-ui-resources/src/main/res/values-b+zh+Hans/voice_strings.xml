@@ -39,7 +39,7 @@
     <string name="voice_settings_speakable_code_filter_desc">朗读时自动概括代码块并跳过原始语法符号</string>
 
     <!-- 语音设置：全双工语音模式 -->
-    <string name="voice_settings_hardware_aec">硬件回声消除（AEC）</string>
+    <string name="voice_settings_hardware_aec">硬件回声消除</string>
     <string name="voice_settings_hardware_aec_desc">抑制扬声器播报声音回灌至麦克风</string>
     <string name="voice_settings_barge_in">允许随时打断</string>
     <string name="voice_settings_barge_in_desc">当你开口说话时自动中止助手播报</string>

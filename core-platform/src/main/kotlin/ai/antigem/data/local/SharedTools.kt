@@ -187,8 +187,8 @@ object SharedTools {
         CliToolDescriptor("codex", "Codex CLI", "openai/codex"),
         CliToolDescriptor("opencode", "OpenCode CLI", "opencode.ai"),
         CliToolDescriptor("claude", "Claude Code CLI", "Anthropic"),
-        CliToolDescriptor("dsh", "DeepSeek Harness (dsh)", "deepseek-ai/deepseek-harness"),
-        CliToolDescriptor("gh", "GitHub CLI (gh)", "cli/cli"),
+        CliToolDescriptor("dsh", "DeepSeek Harness", "deepseek-ai/deepseek-harness"),
+        CliToolDescriptor("gh", "GitHub CLI", "cli/cli"),
     )
 
     internal val cliToolIds: Set<String> = cliTools.map { it.id }.toSet()

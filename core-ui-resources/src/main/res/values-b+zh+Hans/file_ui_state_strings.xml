@@ -4,7 +4,7 @@
     <string name="agclio_file_ui_no">否</string>
     <string name="agclio_file_ui_permissions_value">%1$s（读：%2$s，写：%3$s，执行：%4$s）</string>
     <string name="agclio_file_ui_permissions_bridge">读写权限（由桥接管理）</string>
-    <string name="agclio_file_ui_type_folder">文件夹（目录）</string>
+    <string name="agclio_file_ui_type_folder">文件夹</string>
     <string name="agclio_file_ui_type_file">文件</string>
     <string name="agclio_file_ui_type_kotlin">Kotlin 源文件</string>
     <string name="agclio_file_ui_type_java">Java 源文件</string>
@@ -30,7 +30,7 @@
     <string name="agclio_file_ui_type_with_extension">%1$s（.%2$s）</string>
     <string name="agclio_file_ui_child_count">%1$d 项</string>
     <string name="agclio_file_ui_size_directory">目录</string>
-    <string name="agclio_file_ui_size_zero">0 B（0 字节）</string>
+    <string name="agclio_file_ui_size_zero">0 B</string>
     <string name="agclio_file_ui_size_bytes">%1$s 字节</string>
     <string name="agclio_file_ui_size_scaled">%1$s %2$s（%3$s 字节）</string>
     <string name="agclio_file_ui_open">打开</string>

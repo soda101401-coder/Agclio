@@ -17,7 +17,7 @@
     <string name="settings_form_dsh_use_local">Use the local engine</string>
     <string name="settings_form_dsh_url">Endpoint or launch URL</string>
     <string name="settings_form_dsh_url_hint">Launch links can contain a token and are hidden by default.</string>
-    <string name="settings_form_dsh_host_optional">Host header (optional)</string>
+    <string name="settings_form_dsh_host_optional">Host header</string>
     <string name="settings_form_dsh_host_hint">Leave it blank to detect it automatically.</string>
     <string name="settings_form_show_address">Show address</string>
     <string name="settings_form_hide_address">Hide address</string>

@@ -16,7 +16,7 @@
     <string name="forward_invalid_local">请输入 1024 到 65535 之间的手机端口。</string>
     <string name="forward_reserved">手机端口已被应用占用。</string>
     <string name="forward_duplicate">手机端口已在列表中。</string>
-    <string name="forward_name_optional">名称（可选）</string>
+    <string name="forward_name_optional">名称</string>
     <string name="forward_server_port">服务器端口</string>
     <string name="forward_phone_port">手机端口</string>
     <string name="forward_phone_port_hint">留空时使用服务器端口。</string>

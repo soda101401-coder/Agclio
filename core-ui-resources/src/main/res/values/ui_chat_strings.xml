@@ -103,7 +103,7 @@
     <string name="paseo_delegation_create_timeout">Paseo did not confirm the task in time. You can retry the same task.</string>
     <string name="paseo_delegation_create_failed">Paseo could not create the child task.</string>
     <string name="paseo_delegation_create_send">Create and send</string>
-    <string name="paseo_delegation_title_optional">Title (optional)</string>
+    <string name="paseo_delegation_title_optional">Title</string>
     <string name="paseo_delegation_task_prompt">Task instructions</string>
     <string name="paseo_delegation_no_profile">No profile</string>
     <string name="paseo_delegation_required_prompt">Enter instructions for the child task.</string>
