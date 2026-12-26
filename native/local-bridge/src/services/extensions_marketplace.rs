@@ -1,5 +1,5 @@
 //! Official Antigravity marketplaces behind the existing shared extensions endpoint.
-use super::{default_true, invalid_input, now_ms, ExtensionsGatewayState};
+use super::{invalid_input, now_ms, ExtensionsGatewayState};
 use super::super::storage::{reply_err, resolve_profile, write_json_atomic};
 use axum::{extract::{Query, State}, http::{HeaderMap, StatusCode}, response::{IntoResponse, Response}, Json};
 use serde::{Deserialize, Serialize};
@@ -9,6 +9,11 @@ use std::{collections::{BTreeMap, HashSet}, fs, io, io::Read, path::Path};
 const MARKETPLACE_TTL_MS: i64 = 15 * 60 * 1000;
 const MAX_CATALOG_BYTES: usize = 4 * 1024 * 1024;
 const CATALOG_SCHEMA: u8 = 1;
+
+fn default_true() -> bool {
+    true
+}
+
 const MARKETPLACE_SOURCES: &[(&str, &str)] = &[
     (
         "antigravity-plugins-official",
@@ -467,7 +472,8 @@ mod tests {
         }).await.unwrap();
         assert!(cache && stale == fetched);
         assert_eq!(calls.load(Ordering::Relaxed), 2);
-        let router: axum::Router = super::super::routes(home.path().to_path_buf());
+        let router: axum::Router =
+            super::super::routes(home.path().to_path_buf(), state.session_store.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let route_url = format!(
             "http://{}/api/v2/extensions/marketplace?source={source}&cacheOnly=true",

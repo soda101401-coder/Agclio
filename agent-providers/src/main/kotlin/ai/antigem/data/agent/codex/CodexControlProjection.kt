@@ -107,7 +107,15 @@ internal fun CodexSessionFacade.observeCodexModeControl(): Flow<AgentControl?> =
             val conv = it.conversation
             val next = staged?.forSession(conv.id, it.key?.owner, conv.workspaceUri, conv.workingDirectory)
             projectCodexModeControl(conv.id, it.settings?.plan, next,
-                presets.takeIf { modelCatalogOwner?.first == modelCatalogScope() }, application::getString)
+                presets.takeIf { modelCatalogOwner?.first == modelCatalogScope() }) { label ->
+                application.getString(when (label) {
+                    CodexModeLabel.MODE -> R.string.agent_control_mode
+                    CodexModeLabel.INHERIT -> R.string.agclio_native_chat_codex_follow_session
+                    CodexModeLabel.BUILD -> R.string.codex_control_execute
+                    CodexModeLabel.PLAN -> R.string.quick_permission_plan
+                    CodexModeLabel.APPLIES_ON_SEND -> R.string.composer_applies_on_send
+                })
+            }
         }
     }.distinctUntilChanged()
 

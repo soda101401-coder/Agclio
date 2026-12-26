@@ -21,23 +21,25 @@ internal fun codexModeChoices(id: String?, plan: Boolean?, presets: List<JsonObj
         if (plan == true || codexCanStagePlan(id, presets) && presets == null) listOf("plan", "build") else emptyList())
         .distinct().sortedBy { it != "build" }
 
+internal enum class CodexModeLabel { MODE, INHERIT, BUILD, PLAN, APPLIES_ON_SEND }
+
 internal fun projectCodexModeControl(
-    id: String?, observed: Boolean?, staged: Boolean?, presets: List<JsonObject>?, text: (Int) -> String,
+    id: String?, observed: Boolean?, staged: Boolean?, presets: List<JsonObject>?, text: (CodexModeLabel) -> String,
 ): AgentControl {
     val ids = codexModeChoices(id, observed == true || staged == true, presets)
     val modes = if (ids.isNotEmpty()) listOf("inherit") + ids else ids
     val observedId = observed?.let(::codexModeSelection)
     val nextId = if (observed == null || staged != null) codexModeSelection(staged) else null
-    return AgentControl("mode", text(R.string.agent_control_mode),
+    return AgentControl("mode", text(CodexModeLabel.MODE),
         observedId,
         modes.map {
             val label = when (it) {
-                "plan" -> R.string.quick_permission_plan
-                "build" -> R.string.codex_control_execute
-                else -> R.string.agclio_native_chat_codex_follow_session
+                "plan" -> CodexModeLabel.PLAN
+                "build" -> CodexModeLabel.BUILD
+                else -> CodexModeLabel.INHERIT
             }
             AgentControlChoice(it, text(label),
-                if (it == "plan" && presets == null) text(R.string.composer_applies_on_send) else "")
+                if (it == "plan" && presets == null) text(CodexModeLabel.APPLIES_ON_SEND) else "")
         },
         category = "mode", transition = codexPreparedTransition(nextId?.takeIf { it in modes && it != observedId }))
 }

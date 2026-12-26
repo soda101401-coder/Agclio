@@ -29,17 +29,20 @@ class CodexCollaborationModeTest {
     }
 
     @Test fun draftFollowsNativeModeWithoutConfirmingExecute() {
-        val control = projectCodexModeControl("codex-new-draft", null, null, null, Int::toString)
+        val control = projectCodexModeControl("codex-new-draft", null, null, null, { it.name })
         assertNull(control.selectedId)
         assertEquals(AgentControlTransition("inherit", AgentControlWriteState.PreparedForNextTurn), control.transition)
         assertEquals(listOf("inherit", "build", "plan"), control.choices.map { it.id })
+        assertEquals("MODE", control.label)
+        assertEquals(listOf("INHERIT", "BUILD", "PLAN"), control.choices.map { it.label })
+        assertEquals("APPLIES_ON_SEND", control.choices.last().description)
     }
 
     @Test fun modeReadbackKeepsPreviousModeUntilNativeTurnAppliesChoice() {
-        val waiting = projectCodexModeControl("live", false, true, listOf(plan, build), Int::toString)
+        val waiting = projectCodexModeControl("live", false, true, listOf(plan, build), { it.name })
         assertEquals("build", waiting.selectedId)
         assertEquals(AgentControlTransition("plan", AgentControlWriteState.PreparedForNextTurn), waiting.transition)
-        val current = projectCodexModeControl("live", true, true, listOf(plan, build), Int::toString)
+        val current = projectCodexModeControl("live", true, true, listOf(plan, build), { it.name })
         assertEquals("plan", current.selectedId)
         assertNull(current.transition)
     }

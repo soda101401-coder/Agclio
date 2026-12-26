@@ -220,7 +220,6 @@ class ComposerPresentationResolverTest {
         cloudProjects = emptyList(),
         claudePending = emptyList(),
         openCodePending = emptyList(),
-        codexPending = emptyList(),
         claudeChatState = claudeChatState,
         claudeState = claudeState,
         openCodeState = openCodeState,
