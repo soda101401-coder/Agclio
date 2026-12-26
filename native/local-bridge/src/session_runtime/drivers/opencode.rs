@@ -472,7 +472,7 @@ impl OpenCodeDriver {
         };
         let (status, response) = read("command").await?;
         ensure_ok(status, &response, "command catalog")?;
-        let entries = unwrap_data(&response).as_array().ok_or_else(|| DriverError::internal("Invalid OpenCode command catalog"))?;
+        let entries = native_catalog_entries(&response, "command")?;
         if entries.iter().any(|row| matches!(row["name"].as_str(), Some(actual) if actual.trim_start_matches('/') == name)) {
             let mut command_body = json!({ "name": name, "text": args.trim() });
             if let Some(files) = body.get("files") { command_body["files"] = files.clone(); }
@@ -480,8 +480,8 @@ impl OpenCodeDriver {
         }
         let (status, response) = read("skill").await?;
         ensure_ok(status, &response, "skill catalog")?;
-        let Some(id) = unwrap_data(&response).as_array().and_then(|entries| entries.iter()
-            .find_map(|row| row["id"].as_str().filter(|id| *id == name))) else {
+        let Some(id) = native_catalog_entries(&response, "skill")?.iter()
+            .find_map(|row| row["id"].as_str().filter(|id| *id == name)) else {
             return Err(DriverError::bad_request(format!("OpenCode has no /{name} command or skill in this workspace")));
         };
         body["skills"] = json!([{ "id": id }]);
@@ -891,6 +891,15 @@ fn build_model_ref(model: &Value, variant: Option<&str>) -> Result<(Value, Strin
         out["variant"] = json!(v);
     }
     Ok((out, raw.to_owned()))
+}
+
+// OpenCode V2 command/skill list returns { location, data: [...] }.
+fn native_catalog_entries<'a>(body: &'a Value, name: &str) -> Result<&'a [Value], DriverError> {
+    body.get("data")
+        .unwrap_or(body)
+        .as_array()
+        .map(Vec::as_slice)
+        .ok_or_else(|| DriverError::internal(format!("Invalid OpenCode {name} catalog")))
 }
 
 fn unwrap_data(body: &Value) -> &Value {

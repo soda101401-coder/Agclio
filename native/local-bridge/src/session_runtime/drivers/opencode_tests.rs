@@ -317,7 +317,14 @@ async fn native_admission_failure_does_not_resend_the_same_bridge_transaction() 
     let injected = sent.clone();
     let native = Router::new()
         .route("/api/event", get(|| async { Json(json!({})) }))
-        .route("/api/command", get(|| async { Json(json!({"data":[{"name":"test"}]})) }))
+        .route("/api/command", get(|| async {
+            Json(json!({"location":{"directory":"/work/demo"},"data":[{"name":"test"}]}))
+        }))
+        .route("/api/skill", get(|| async {
+            Json(json!({"location":{"directory":"/work/demo"},"data":[
+                {"id":"skill-test","name":"skill-test","path":"/work/demo/SKILL.md","content":"Fixture"}
+            ]}))
+        }))
         .route("/api/session/ses-1/command", post(|| async { StatusCode::NO_CONTENT }))
         .route("/api/session/ses-1/prompt", post(move |bytes: Bytes| {
             let sent = injected.clone();
@@ -325,6 +332,10 @@ async fn native_admission_failure_does_not_resend_the_same_bridge_transaction() 
                 let input: Value = serde_json::from_slice(&bytes).unwrap();
                 sent.fetch_add(1, Ordering::SeqCst);
                 match input["text"].as_str().unwrap() {
+                    "/skill-test" => {
+                        assert_eq!(input["skills"], json!([{"id":"skill-test"}]));
+                        Json(json!({"data":{"id":"msg-skill","sessionID":"ses-1"}})).into_response()
+                    }
                     // Every byte was consumed and native recorded the input. Drop the
                     // HTTP connection before writing response headers, not before input.
                     "lost after admission" => panic!("injected native response disconnect"),
@@ -378,6 +389,32 @@ async fn native_admission_failure_does_not_resend_the_same_bridge_transaction() 
     assert_eq!(status, StatusCode::OK, "{command}");
     assert_eq!(command["result"]["accepted"], true);
     assert_eq!(sent.load(Ordering::SeqCst), 4);
+    let (status, skill) = send("skill", "/skill-test").await;
+    assert_eq!(status, StatusCode::OK, "{skill}");
+    assert_eq!(skill["result"]["data"]["id"], "msg-skill");
+    assert_eq!(sent.load(Ordering::SeqCst), 5);
     bridge_server.abort();
     native_server.abort();
+}
+
+#[test]
+fn native_slash_catalog_lists_use_typed_data_arrays_and_reject_invalid_shapes() {
+    for (kind, entry) in [
+        ("command", json!({"name":"review"})),
+        ("skill", json!({"id":"review","name":"review","path":"/work/demo/SKILL.md","content":"Review workspace"})),
+    ] {
+        let v2 = json!({"location":{"directory":"/work/demo"},"data":[entry.clone()]});
+        assert_eq!(native_catalog_entries(&v2, kind).unwrap(), std::slice::from_ref(&entry));
+        assert_eq!(native_catalog_entries(&json!([entry.clone()]), kind).unwrap(), std::slice::from_ref(&entry));
+        assert!(native_catalog_entries(&json!({"location":{"directory":"/work/demo"},"data":[]}), kind).unwrap().is_empty());
+        for bad in [
+            json!({"location":{"directory":"/work/demo"}}),
+            json!({"data":{"name":"not-array"}}),
+            json!({"data":"not-array"}),
+            json!({"data":null}),
+            json!(true),
+        ] {
+            assert!(native_catalog_entries(&bad, kind).is_err(), "{kind}: {bad}");
+        }
+    }
 }

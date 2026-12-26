@@ -389,7 +389,7 @@ private fun AddRunProfileDialog(
                 name = profileName.trim().ifEmpty { "运行配置" },
                 type = "terminal",
                 command = commandInput.trim(),
-                cwd = cwdInput.trim().ifEmpty { "${workspaceFolder}" },
+                cwd = cwdInput.trim().ifEmpty { "\${workspaceFolder}" },
                 isDefault = isDefault,
             ),
         )
