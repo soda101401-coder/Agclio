@@ -31,18 +31,7 @@ object DshProtocol {
         encodeDefaults = true
     }
 
-    private val endpointSegmentRegex = Regex("^[A-Za-z0-9_$.-]+$")
     private val launchUrlRegex = Regex("""https?://\S+""")
-
-    fun validateEndpoint(endpoint: String) {
-        val segments = endpoint.split('/')
-        require(
-            segments.isNotEmpty() &&
-                segments.none { it.isEmpty() || it == "." || it == ".." || !endpointSegmentRegex.matches(it) }
-        ) {
-            "Invalid DSH RPC endpoint: $endpoint"
-        }
-    }
 
     /**
      * Parses `dsh web: http://127.0.0.1:3080/?token=...` or a bare launch URL
@@ -60,22 +49,6 @@ object DshProtocol {
         val cleanPath = (uri.rawPath ?: "").trimEnd('/').takeIf { it.isNotEmpty() && it != "/" }.orEmpty()
         val baseUrl = "$scheme://$host$portPart$cleanPath"
         return DshLaunchUrl(baseUrl = baseUrl, authority = "$host$portPart", token = token)
-    }
-
-    /**
-     * Derives the loopback OAuth callback origin (`http://127.0.0.1:<port>`) accepted
-     * by `account/startSignIn`. Returns null for non-loopback or portless URLs.
-     */
-    fun loopbackCallbackOrigin(baseUrl: String?): String? {
-        val uri = baseUrl?.let { runCatching { URI(it) }.getOrNull() } ?: return null
-        if (uri.scheme?.lowercase() != "http" || uri.port <= 0) return null
-        val host = uri.host?.lowercase() ?: return null
-        val normalizedHost = when (host) {
-            "127.0.0.1", "localhost" -> host
-            "::1", "[::1]" -> "[::1]"
-            else -> return null
-        }
-        return "http://$normalizedHost:${uri.port}"
     }
 
     /**
@@ -356,11 +329,6 @@ data class DshCookie(
         expiresAtMs != null && nowMs >= expiresAtMs
 }
 
-sealed interface DshRpcOutcome {
-    data class Ok(val value: JsonElement) : DshRpcOutcome
-    data class Error(val error: DshRemoteException) : DshRpcOutcome
-}
-
 class DshProtocolException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 class DshRemoteException(
@@ -368,26 +336,6 @@ class DshRemoteException(
     val remoteMessage: String,
     val details: JsonElement? = null
 ) : Exception("[$code] $remoteMessage")
-
-sealed interface DshMuxFrame {
-    val streamId: String
-    data class Item(override val streamId: String, val value: JsonElement) : DshMuxFrame
-    data class End(override val streamId: String) : DshMuxFrame
-    data class Error(
-        override val streamId: String,
-        val code: String,
-        val message: String,
-        val details: JsonElement? = null
-    ) : DshMuxFrame
-}
-
-sealed interface DshHostEvent {
-    data class Ready(val clientId: String, val hostHome: String) : DshHostEvent
-    data class Emit(val name: String, val payload: JsonElement) : DshHostEvent
-    data class Waterfall(val eventId: String, val name: String, val agentId: String = "", val payload: JsonElement) : DshHostEvent
-    data class Cancel(val eventId: String) : DshHostEvent
-    data class Unknown(val type: String, val raw: JsonObject) : DshHostEvent
-}
 
 // ── Official DeepSeek Account OAuth Models ──────────────────────────────────
 

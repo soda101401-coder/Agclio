@@ -130,14 +130,14 @@ jobs:
       - name: Run Release module regression tests
         if: ${{ github.event_name == 'workflow_dispatch' && (inputs.profile == 'normal' || !inputs.profile) && steps.compile.outcome == 'success' }}
         run: >-
-          ./gradlew --continue testReleaseUnitTest -x :app:testReleaseUnitTest :core-domain:test :core-protocol:test
+          ./gradlew --continue testReleaseUnitTest -x :app:testReleaseUnitTest :core-domain:test
           -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false
           --parallel --max-workers=2 --console=plain
 
       - name: Run Debug module regression tests
         if: ${{ steps.debug_compile.outcome == 'success' }}
         run: >-
-          ./gradlew --continue testDebugUnitTest :core-domain:test :core-protocol:test
+          ./gradlew --continue testDebugUnitTest :core-domain:test
           --parallel --max-workers=2 --console=plain
 
       - name: Render chat style previews

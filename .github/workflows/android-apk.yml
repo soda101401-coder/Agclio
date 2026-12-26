@@ -270,7 +270,7 @@ jobs:
         if: ${{ inputs.build_type == 'signed-release' }}
         run: |
           ./gradlew --continue --max-workers=2 -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
-            testReleaseUnitTest :core-domain:test :core-protocol:test \
+            testReleaseUnitTest :core-domain:test \
             -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni"
 
       - name: Retain unit test reports

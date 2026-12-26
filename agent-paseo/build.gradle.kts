@@ -17,7 +17,6 @@ kotlin {
 
 dependencies {
     api(project(":core-domain"))
-    api(project(":core-protocol"))
     implementation(project(":core-prefs"))
     implementation(project(":core-platform"))
     implementation(libs.okhttp)

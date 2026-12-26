@@ -49,7 +49,7 @@ App 首条消息按实际运行环境和启用的渲染能力提供简短用法�
 | --- | --- | --- |
 | 应用宿主 | `app` | 应用装配、导航与生命周期 |
 | 功能 | `feature-chat`、`feature-ide`、`feature-workspace`、`feature-settings` | 聊天、编辑器、工作区及设置 |
-| Agent 与协议 | `agent-providers`、`agent-paseo`、`core-protocol`、`protocol-agy-proto` | Agent 适配、能力、协同及协议契约 |
+| Agent 与协议 | `agent-providers`、`agent-paseo`、`protocol-agy-proto` | Agent 适配、能力、协同及协议契约 |
 | 核心 | `core-domain`、`core-prefs`、`core-platform`、`core-bridge` | 公共模型、设置、Android 系统与运行环境管理、后端连接与数据适配 |
 | 公共 UI | `core-designsystem`、`core-ui-components`、`core-navigation`、`core-ui-resources`、`core-terminal-view` | 设计令牌、公共组件、导航、资源及终端渲染 |
 

@@ -87,15 +87,6 @@ class DshProtocolTest {
     }
 
     @Test
-    fun loopbackCallbackOriginAcceptsLoopbackWithPortOnly() {
-        assertEquals("http://127.0.0.1:3080", DshProtocol.loopbackCallbackOrigin("http://127.0.0.1:3080/foo"))
-        assertEquals("http://localhost:4123", DshProtocol.loopbackCallbackOrigin("http://localhost:4123"))
-        assertNull(DshProtocol.loopbackCallbackOrigin("https://127.0.0.1:3080"))
-        assertNull(DshProtocol.loopbackCallbackOrigin("http://192.168.1.10:3080"))
-        assertNull(DshProtocol.loopbackCallbackOrigin("http://127.0.0.1"))
-    }
-
-    @Test
     fun decodeAccountViewWithActiveBrowserAttempt() {
         val raw = DshProtocol.json.parseToJsonElement(
             """{

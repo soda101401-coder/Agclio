@@ -19,7 +19,6 @@ dependencies {
     api(project(":core-prefs"))
     api(project(":core-bridge"))
     api(project(":core-platform"))
-    implementation(project(":core-protocol"))
     implementation(project(":protocol-agy-proto"))
 
     implementation(project(":core-ui-components"))

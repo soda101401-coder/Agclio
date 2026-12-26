@@ -229,7 +229,6 @@ kotlin {
 
 dependencies {
   implementation(project(":core-domain"))
-  implementation(project(":core-protocol"))
   implementation(project(":protocol-agy-proto"))
   implementation(project(":core-ui-resources"))
   implementation(project(":core-prefs"))

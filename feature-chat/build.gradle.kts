@@ -18,7 +18,6 @@ dependencies {
     api(project(":core-bridge"))
     api(project(":core-prefs"))
     api(project(":core-platform"))
-    implementation(project(":core-protocol"))
     implementation(project(":core-voice"))
 
     implementation(project(":core-ui-components"))
