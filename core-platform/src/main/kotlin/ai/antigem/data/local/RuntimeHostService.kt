@@ -419,18 +419,6 @@ class RuntimeHostService : Service() {
             scope.launch {
                 var launched: RustLocalBridge.Session? = null
                 try {
-                    // Open the selected Linux environment in the APP owner
-                    // before bringing up the Rust protocol/status bridge.
-                    val target = checkNotNull(RuntimeSharedBridgeScope.selected.value)
-                    val preparedEnvironment = if (target.installed) {
-                        val scope = PreparedLocalEnvironment(target)
-                        prepareLocalEnvironment(target.runtime(this@RuntimeHostService), target.profile) {
-                            RuntimeSharedBridgeScope.selected.value?.let { current ->
-                                scope.matches(current) && runCatching { current.confirm(this@RuntimeHostService); true }.getOrDefault(false)
-                            } == true
-                        }
-                        scope
-                    } else null
                     val owner = RustLocalBridge.start(this@RuntimeHostService)
                     launched = owner
                     check("android-bridge-single-owner-v1" in owner.capabilities && "session-host-requests-v1" in owner.capabilities) {
@@ -477,7 +465,7 @@ class RuntimeHostService : Service() {
                     }
                     if (accepted) coroutineScope {
                         val operations = launch {
-                            LocalServerManager.serveSessionHostRequests(applicationContext, owner, preparedEnvironment)
+                            LocalServerManager.serveSessionHostRequests(applicationContext, owner)
                         }
                         val idle = launch {
                             while (owner.isAlive) {

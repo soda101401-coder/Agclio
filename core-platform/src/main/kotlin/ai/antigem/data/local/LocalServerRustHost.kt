@@ -419,16 +419,9 @@ internal fun LocalServerManager.autoStartOnAppLaunchImpl(context: Context) {
         RuntimeBridgeHooks.remoteAutoStart(context)
         return
     }
-    // Recover a failed/exited host on the next visible activity entry,
-    // without restarting a deliberately stopped host or duplicating startup.
-    val alreadyAutoStarted = hasInitialAutoStarted.get()
-    if (alreadyAutoStarted) {
-        if (rustHostPaused || activeJob?.isActive == true) return
-        if (activeRustHost() != null) {
-            reconcileDeadLocalDaemons(context.applicationContext)
-            return
-        }
-    }
+    // Application and Activity may both request cold startup. One actual
+    // attempt per app opening; failure never authorizes another launch.
+    if (hasInitialAutoStarted.get()) return
     if (!RuntimeEnvironments.current(context).isInstalled) {
         Log.d(TAG, "[ServerManager] Bootstrap not installed yet, deferring auto-start until installation completes")
         return
@@ -439,7 +432,7 @@ internal fun LocalServerManager.autoStartOnAppLaunchImpl(context: Context) {
     }
     // The installed Linux environment opens with the app. An unchosen
     // provider list means no native CLI starts, not a closed environment.
-    if (!alreadyAutoStarted && !hasInitialAutoStarted.compareAndSet(false, true)) return
+    if (!hasInitialAutoStarted.compareAndSet(false, true)) return
     startServerImpl(context, automaticStart = true)
 }
 
@@ -461,15 +454,11 @@ internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
         RustLocalBridge.evictIdleConnections()
         RuntimeBridgeHooks.evictHttpConnections()
         if (rustHostPaused) return@launch
-        if (!RuntimeEnvironments.current(app).isInstalled ||
-            !rustHostAvailable(app) ||
-            !ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)
-        ) return@launch
+        if (!RuntimeEnvironments.current(app).isInstalled || !rustHostAvailable(app)) return@launch
         if (activeJob?.isActive == true) return@launch
         val host = activeRustHost()
         if (host == null) {
-            hasInitialAutoStarted.set(true)
-            startServerImpl(app, automaticStart = true)
+            autoStartOnAppLaunchImpl(app)
             return@launch
         }
         var healthy = false
@@ -490,14 +479,11 @@ internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
             }
         }
         if (!healthy || host.processExited) {
+            // Foreground health is an observation, not a second startup
+            // authority. Keep the failure visible until an explicit retry or
+            // real selected environment/provider change.
             if (rustHost === host && !rustHostPaused && !rustHostRestarting && activeJob?.isActive != true) {
-                publishRustHostStatus(LocalServerStatus.Starting)
-                if (host.processExited) {
-                    startServerImpl(app, automaticStart = true)
-                } else {
-                    Log.w(TAG, "[ServerManager] Rust host unresponsive after 3 foreground probes; restarting")
-                    startRustHostImpl(app, restart = true)
-                }
+                publishRustHostStatus(LocalServerStatus.Error("Local Rust host is unavailable; retry explicitly"))
             }
             return@launch
         }
@@ -769,12 +755,11 @@ internal fun LocalServerManager.restartServerImpl(context: Context) {
 
 /** The existing platform host executes only claimed Rust capability requests. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-internal suspend fun LocalServerManager.serveSessionHostRequests(context: Context, session: RustLocalBridge.Session,
-    initialEnvironment: PreparedLocalEnvironment? = null) = supervisorScope {
+internal suspend fun LocalServerManager.serveSessionHostRequests(context: Context, session: RustLocalBridge.Session) = supervisorScope {
     val runtimeBinding = AndroidRuntimeBinding(context, session.generation)
     // Launch directly in the one Android runtime owner. Never wait for a
     // Rust reaper/prewarm loop, UI focus, or first chat submission.
-    launch { startEnabledLocalClis(context, session, runtimeBinding, initialEnvironment) }
+    launch { startEnabledLocalClis(context, session, runtimeBinding) }
     if ("runtime-residency-v1" in session.capabilities) launch {
         val signal=LocalAgentLifecycleSignal
         val terminalChanges=LocalTerminalManager.sessions.flatMapLatest{list->

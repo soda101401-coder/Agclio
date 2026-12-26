@@ -252,11 +252,6 @@ internal fun RustHostControls() {
             ai.antigem.data.session.RustBridgeControlStore.refreshAll()
         }
     }
-    LaunchedEffect(status) {
-        if (status is LocalServerStatus.Stopped || status is LocalServerStatus.Idle) {
-            LocalServerManager.startRustHost(context, restart = false)
-        }
-    }
     val label = when (status) {
         is LocalServerStatus.Running -> R.string.rust_host_running
         is LocalServerStatus.Starting -> R.string.rust_host_starting
@@ -355,14 +350,15 @@ internal fun RustHostControls() {
                 }
             }
         }
-        if (status is LocalServerStatus.Error) {
+        if (status is LocalServerStatus.Error || status is LocalServerStatus.Idle || status is LocalServerStatus.Stopped) {
             DsHairlineDivider()
+            val failed = status is LocalServerStatus.Error
             DsSettingsRow(
-                title = stringResource(R.string.codex_settings_screen_restart),
-                icon = DsRoundedIcons.Refresh,
+                title = stringResource(if (failed) R.string.codex_settings_screen_restart else R.string.servers_settings_screen_start),
+                icon = if (failed) DsRoundedIcons.Refresh else DsRoundedIcons.Play,
                 showChevron = true,
                 enabled = !busy,
-                onClick = { LocalServerManager.startRustHost(context, restart = true) },
+                onClick = { LocalServerManager.startRustHost(context, restart = failed) },
             )
         }
     }

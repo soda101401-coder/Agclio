@@ -170,17 +170,6 @@ fun ChatScreen(
         onResetNativeChildren = { dialogs.nativeChildrenConversation = null; dialogs.nativeLiveChildId = null },
     )
 
-    // A user-visible native chat may prepare its one selected CLI before the
-    // first message. Hidden pages, incomplete environments and foreign sessions
-    // do not sweep providers or start a native command.
-    val visibleNativeAgent = (currentConv?.agent ?: newChatAgent).takeIf { agent ->
-        isVisible && !openRuntimeSettings && dialogs.settingsRequest == null &&
-            !AuthPreferences.isRemoteEndpoint() && !isReadOnlyChat && currentConv?.isCloud != true &&
-            currentConv?.paseo != true && currentConv?.acpProvider == null &&
-            statuses.hasChosenAgents && agent in statuses.enabledAgents && statuses.runtimeSelection.isInstalled &&
-            !(agent == AgentKind.DSH && statuses.dshRemote)
-    }
-    val visibleSession = viewModel.chatSessionKeyFor(currentConv)
     val visibleRuntime = statuses.runtimeSelection.id
     val visibleAcpDraft = currentConv?.takeIf {
         isVisible && !openRuntimeSettings && dialogs.settingsRequest == null &&
@@ -198,19 +187,6 @@ fun ChatScreen(
             android.util.Log.d("ChatRuntime", "Selected ACP draft preparation did not complete", failure)
         }
     }
-    LaunchedEffect(viewModel, visibleNativeAgent, visibleSession, visibleRuntime) {
-        val agent = visibleNativeAgent ?: return@LaunchedEffect
-        delay(300L)
-        try {
-            viewModel.prepareVisibleNativeAgent(agent, visibleSession, visibleRuntime)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            // Optional preparation must not block explicit login or a first send.
-            android.util.Log.d("ChatRuntime", "Selected CLI preparation did not complete", failure)
-        }
-    }
-
     val sendActions = remember(viewModel, currentConv?.id, currentConv?.agent, currentConv?.paseo, currentConv?.acpProvider, isReadOnlyChat) {
         viewModel.messageSendActionsFor(currentConv, isReadOnlyChat)
     }

@@ -508,20 +508,13 @@ private fun rememberDraftQuickPanelControls(
         try {
             val localNative = owner.runtimeId != null && panelProvider != ProviderId.ACP &&
                 panelProvider != ProviderId.PASEO && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
-            var authVerified = !localNative
+            // Android publishes native readiness/auth after its enabled CLI
+            // launch. A passive model panel must never wake or restart it.
+            val authVerified = !localNative
             if (localNative) {
                 check(viewModel.prepareVisibleNativeAgent(backend.kind,
                     viewModel.chatSessionKeyFor(state.currentConv), checkNotNull(owner.runtimeId), checkOnly = true)) {
                     "Selected native provider scope changed"
-                }
-                if (LocalServerManager.rustHostConnection().generation != null) {
-                    val auth = ai.antigem.data.session.RustBridgeControlStore.readScopedAuthStatus(panelProvider,
-                        checkNotNull(owner.runtimeId), owner.profile, probe = true, mayPublish = ::current)
-                    if (!current()) return@LaunchedEffect
-                    // No old account cache may seed a new native read after the
-                    // selected owner's genuine account probe failed.
-                    auth.getOrThrow()
-                    authVerified = true
                 }
             }
             val cached = if (retry == 0 && nativeSignal == acceptedNativeSignal &&
@@ -545,17 +538,8 @@ private fun rememberDraftQuickPanelControls(
                 }
                 else -> {
                     val reply = readSelectedDraftCatalog(cached) {
-                        if (localNative) {
-                            check(viewModel.prepareVisibleNativeAgent(backend.kind,
-                                viewModel.chatSessionKeyFor(state.currentConv), checkNotNull(owner.runtimeId))) {
-                                "Selected native provider scope changed"
-                            }
-                            check(current()) { "Selected native provider scope changed" }
-                        }
-                        // Only this selected provider may wake; a remote draft
-                        // legitimately has no Android runtime ID.
                         backend.readProviderControls(owner.conversationId, owner.runtimeId,
-                            cwd = owner.cwd, allowWake = true).getOrThrow()
+                            cwd = owner.cwd, allowWake = !localNative).getOrThrow()
                     }
                     if (!current()) return@LaunchedEffect
                     if (reply.source == "native" || (reply.source == "atRestCached" && (authVerified || !localNative))) {

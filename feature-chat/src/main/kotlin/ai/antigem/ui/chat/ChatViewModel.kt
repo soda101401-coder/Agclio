@@ -548,10 +548,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
         if (!ownsSelectedRoute()) return false
         if (checkOnly) return true
-        ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(app)
-        if (!ownsSelectedRoute()) return false
-        // Reuse the Rust single-provider native prepare and its cooldown; the
-        // screen does not create sessions, start processes itself or guess readiness.
+        // Only reconnectChatByUser reaches this branch. It already obtained
+        // the actual host receipt; passive controls and chat visibility never
+        // launch or restart a provider.
+        if (ai.antigem.data.local.LocalServerManager.rustHostStatus.value !is ai.antigem.data.local.LocalServerStatus.Running) return false
         RustBridgeControlStore.prewarmForTyping(
             kind = agent,
             profile = profile,
