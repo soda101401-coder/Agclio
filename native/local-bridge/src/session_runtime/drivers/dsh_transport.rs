@@ -123,11 +123,18 @@ impl DshDriver {
 
         let store = self.store.clone();
         let hosted = self.host.clone();
+        let mux_lease = match (&hosted, &ep.owner) {
+            (Some(h), EndpointOwner::Hosted { runtime_id, generation }) => {
+                Some(h.acquire_mux_lease(runtime_id, generation))
+            }
+            _ => None,
+        };
         let owner_commit = self.owner_commit.clone();
         let pool_ref = self.mux_pool.clone();
         let direct_endpoints = self.direct_endpoints.clone();
         let owner = Arc::downgrade(&handle);
         tokio::spawn(async move {
+            let _mux_lease = mux_lease;
             loop {
                 tokio::select! {
                     _ = async { let _ = stopped.wait_for(|value| *value).await; } => break,

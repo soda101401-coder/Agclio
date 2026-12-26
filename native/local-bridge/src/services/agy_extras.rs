@@ -76,12 +76,17 @@ static ID_SEQ: AtomicU64 = AtomicU64::new(1);
 struct AgyExtrasState {
     home_dir: PathBuf,
     locks: ProfileLocks,
+    host: Option<HostRequests>,
 }
 
-pub(crate) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf) -> Router<S> {
+pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
+    home_dir: PathBuf,
+    host: Option<HostRequests>,
+) -> Router<S> {
     let state = AgyExtrasState {
         home_dir,
         locks: ProfileLocks::new(),
+        host,
     };
     Router::new()
         .route("/api/v2/agy/account", get(account::get_account))
@@ -142,6 +147,40 @@ async fn require_hub_for_profile(
     })
 }
 
+pub(super) async fn ensure_hub_for_profile(
+    host: Option<&HostRequests>,
+    runtime_id: Option<&str>,
+    generation: Option<u64>,
+    profile: Option<&str>,
+) -> Result<LiveHubEndpoint, Response> {
+    if let Ok(ep) = require_hub_for_profile(runtime_id, generation, profile).await {
+        return Ok(ep);
+    }
+    if generation.is_some() {
+        return require_hub_for_profile(runtime_id, generation, profile).await;
+    }
+    let (Some(broker), Some(profile_name)) = (host, profile) else {
+        return require_hub_for_profile(runtime_id, generation, profile).await;
+    };
+    let receipt = broker
+        .request(crate::session_runtime::host_requests::HostRequest {
+            provider: crate::session_runtime::types::ProviderId::Agy,
+            profile: profile_name.to_owned(),
+            runtime_id: runtime_id.map(str::to_owned),
+            conversation_id: None,
+            kind: "prepare".to_owned(),
+            intent: json!({ "operation": "providerRead" }),
+        })
+        .await
+        .map_err(|err| reply_msg(err.status, err.message))?;
+    let woken_runtime = receipt
+        .get("runtimeId")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .or(runtime_id);
+    require_hub_for_profile(woken_runtime, None, Some(profile_name)).await
+}
+
 // ============================================================================
 // 1. POST /api/v2/agy/btw
 // ============================================================================
@@ -192,7 +231,7 @@ fn normalize_workspace_uri(raw: Option<&str>, cloud_project_id: Option<&str>) ->
     }
 }
 
-async fn post_btw(headers: HeaderMap, Json(req): Json<AgyBtwRequest>) -> Response {
+async fn post_btw(State(state): State<AgyExtrasState>, headers: HeaderMap, Json(req): Json<AgyBtwRequest>) -> Response {
     let profile = match resolve_profile(&headers) {
         Ok(p) => p,
         Err(err) => return reply_err(err),
@@ -209,7 +248,7 @@ async fn post_btw(headers: HeaderMap, Json(req): Json<AgyBtwRequest>) -> Respons
         return reply_msg(StatusCode::BAD_REQUEST, "question must not be blank");
     }
 
-    let endpoint = match require_hub_for_profile(req.runtime_id.as_deref(), req.generation, Some(&profile)).await {
+    let endpoint = match ensure_hub_for_profile(state.host.as_ref(), req.runtime_id.as_deref(), req.generation, Some(&profile)).await {
         Ok(ep) => ep,
         Err(resp) => return resp,
     };
@@ -619,7 +658,7 @@ async fn get_config(
         Ok(p) => p,
         Err(err) => return reply_err(err),
     };
-    let endpoint = match require_hub_for_profile(query.runtime_id.as_deref(), query.generation, Some(&profile)).await {
+    let endpoint = match ensure_hub_for_profile(state.host.as_ref(), query.runtime_id.as_deref(), query.generation, Some(&profile)).await {
         Ok(ep) => ep,
         Err(resp) => return resp,
     };
@@ -668,7 +707,7 @@ async fn post_config(
         return reply_msg(StatusCode::BAD_REQUEST, msg);
     }
 
-    let endpoint = match require_hub_for_profile(req.runtime_id.as_deref(), req.generation, Some(&profile)).await {
+    let endpoint = match ensure_hub_for_profile(state.host.as_ref(), req.runtime_id.as_deref(), req.generation, Some(&profile)).await {
         Ok(ep) => ep,
         Err(resp) => return resp,
     };
@@ -1006,5 +1045,34 @@ mod tests {
         assert_eq!(plugins[0].components.get("skills"), Some(&vec!["diff".to_owned()]));
 
 
+    }
+}
+
+#[cfg(test)]
+mod wake_tests {
+    use super::*;
+    use crate::session_runtime::host_requests::Receipt;
+
+    #[tokio::test]
+    async fn sleeping_agy_extras_triggers_host_prepare_request() {
+        let broker = HostRequests::new("b".repeat(64)).unwrap();
+        let b = broker.clone();
+        let task = tokio::spawn(async move {
+            ensure_hub_for_profile(Some(&b), Some("app:linux:debian"), None, Some("default")).await
+        });
+        let emitted = broker.next().await.expect("prepare host request");
+        assert_eq!(emitted["request"]["kind"], "prepare");
+        assert_eq!(emitted["request"]["provider"], "agy");
+        assert_eq!(emitted["request"]["profile"], "default");
+        assert_eq!(emitted["request"]["runtimeId"], "app:linux:debian");
+        let id = emitted["requestId"].as_u64().unwrap();
+        assert!(broker.complete(Receipt {
+            request_id: id,
+            success: false,
+            result: Value::Null,
+            error: Some("hub offline in test".into()),
+        }));
+        let err_resp = task.await.unwrap().unwrap_err();
+        assert_eq!(err_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 }

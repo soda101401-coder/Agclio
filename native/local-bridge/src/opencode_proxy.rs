@@ -171,6 +171,7 @@ pub(crate) struct OpenCodeProxy {
     oauth: Arc<std::sync::Mutex<std::collections::BTreeMap<OAuthKey, serde_json::Value>>>,
     owner:Option<crate::agy_hub_owner::Identity>,
     runtime_generations: Arc<std::sync::Mutex<std::collections::BTreeMap<String, String>>>,
+    host_requests: Arc<std::sync::OnceLock<crate::session_runtime::host_requests::HostRequests>>,
 }
 
 impl OpenCodeProxy {
@@ -224,6 +225,7 @@ impl OpenCodeProxy {
             oauth: Arc::default(),
             owner:None,
             runtime_generations: Arc::default(),
+            host_requests: Arc::default(),
             client: loopback_client()?,
         })
     }
@@ -356,10 +358,20 @@ impl OpenCodeProxy {
         self.manages_instances() && self.endpoint(Some(generation)).is_some_and(|e| e.pin())
     }
 
+    pub(crate) fn attach_host_requests(&self, broker: crate::session_runtime::host_requests::HostRequests) {
+        let _ = self.host_requests.set(broker);
+    }
+
     pub(crate) fn policy_protected(&self, generation: &str) -> bool {
-        !self.manages_instances() || self.endpoint(Some(generation)).is_none_or(|e| {
+        if !self.manages_instances() {
+            return true;
+        }
+        if self.oauth.lock().unwrap().keys().any(|(owner, _)| owner.as_deref() == Some(generation)) {
+            return true;
+        }
+        self.endpoint(Some(generation)).is_none_or(|e| {
             let idle = e.idle.lock().unwrap();
-            idle.used || idle.closed
+            idle.closed || idle.in_flight > 0 || idle.reads > 0
         })
     }
 
@@ -670,6 +682,52 @@ impl OpenCodeProxy {
 async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Response {
     let endpoint = match upstream.request_endpoint(request.headers()) {
         Ok(endpoint) => endpoint,
+        Err(StatusCode::SERVICE_UNAVAILABLE) if !request.headers().contains_key(GENERATION_HEADER) => {
+            if let Some(broker) = upstream.host_requests.get() {
+                let profile = request
+                    .headers()
+                    .get("x-agclio-profile")
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_owned)
+                    .or_else(|| broker.current_binding().map(|b| b.profile))
+                    .unwrap_or_else(|| "default".to_owned());
+                let runtime_id = request
+                    .headers()
+                    .get("x-agclio-runtime-id")
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_owned);
+                match broker
+                    .request(crate::session_runtime::host_requests::HostRequest {
+                        provider: crate::session_runtime::types::ProviderId::Opencode,
+                        profile,
+                        runtime_id,
+                        conversation_id: None,
+                        kind: "prepare".to_owned(),
+                        intent: serde_json::json!({ "operation": "providerRead" }),
+                    })
+                    .await
+                {
+                    Ok(_) => match upstream.request_endpoint(request.headers()) {
+                        Ok(ep) => ep,
+                        Err(status) => return sleeping_failure(status, "OpenCode binding is unavailable"),
+                    },
+                    Err(err) => {
+                        return failure_coded(
+                            err.status,
+                            "RUNTIME_SLEEPING",
+                            err.status == StatusCode::SERVICE_UNAVAILABLE,
+                            &err.message,
+                        );
+                    }
+                }
+            } else {
+                return sleeping_failure(StatusCode::SERVICE_UNAVAILABLE, "OpenCode binding is unavailable");
+            }
+        }
         Err(status) => return sleeping_failure(status, "OpenCode binding is unavailable"),
     };
     let Some(_activity) = endpoint.admit_activity() else {
@@ -934,5 +992,56 @@ mod published_profile_tests {
         proxy.unpublish("g-work");
         assert!(proxy.profile_for_generation("g-work").is_none());
         assert_eq!(proxy.generation_for_runtime("app:linux:debian").as_deref(),Some("g-personal"));
+    }
+}
+
+#[cfg(test)]
+mod reaper_and_wake_tests {
+    use super::*;
+    use crate::session_runtime::host_requests::{HostRequests, Receipt};
+
+    #[test]
+    fn used_then_idle_generation_is_not_policy_protected() {
+        let proxy = OpenCodeProxy::managed().unwrap();
+        proxy.publish_for_runtime_scoped("app:linux:debian", 12345, "secret", "gen-1", Some("default")).unwrap();
+        let ep = proxy.endpoint(Some("gen-1")).unwrap();
+        {
+            let _activity = ep.admit_activity().expect("activity lease");
+            assert!(proxy.policy_protected("gen-1"));
+        }
+        // Used previously, now idle with no in-flight requests, reads, or OAuth -> must be reapable.
+        assert!(!proxy.policy_protected("gen-1"));
+        {
+            let _read = ep.admit_read().expect("read lease");
+            assert!(proxy.policy_protected("gen-1"));
+        }
+        assert!(!proxy.policy_protected("gen-1"));
+    }
+
+    #[tokio::test]
+    async fn sleeping_forward_triggers_host_prepare_request() {
+        let proxy = OpenCodeProxy::managed().unwrap();
+        let broker = HostRequests::new("a".repeat(64)).unwrap();
+        proxy.attach_host_requests(broker.clone());
+        let p = proxy.clone();
+        let req = Request::builder()
+            .uri("/api/opencode/x/health")
+            .header("x-agclio-profile", "work")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let task = tokio::spawn(async move { forward(State(p), req).await });
+        let emitted = broker.next().await.expect("prepare host request");
+        assert_eq!(emitted["request"]["kind"], "prepare");
+        assert_eq!(emitted["request"]["provider"], "opencode");
+        assert_eq!(emitted["request"]["profile"], "work");
+        let id = emitted["requestId"].as_u64().unwrap();
+        assert!(broker.complete(Receipt {
+            request_id: id,
+            success: false,
+            result: serde_json::Value::Null,
+            error: Some("host waking declined in test".into()),
+        }));
+        let resp = task.await.unwrap();
+        assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 }

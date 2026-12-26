@@ -11,14 +11,16 @@ const DEFAULT_IDS: &[&str] = &["default-cli-project", "outside-of-project"];
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct WorkspaceQuery {
     runtime_id: Option<String>,
-    generation: u64,
+    #[serde(default)]
+    generation: Option<u64>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct WorkspaceCommand {
     runtime_id: Option<String>,
-    generation: u64,
+    #[serde(default)]
+    generation: Option<u64>,
     #[serde(flatten)]
     action: WorkspaceAction,
 }
@@ -208,11 +210,11 @@ pub(super) async fn get_workspace(
     State(state): State<AgyExtrasState>, headers: HeaderMap, Query(query): Query<WorkspaceQuery>,
 ) -> Response {
     let profile = match resolve_profile(&headers) { Ok(p) => p, Err(err) => return reply_err(err) };
-    let lock = state.locks.for_profile(&profile);
-    let _guard = lock.read().await;
-    let endpoint = match require_hub_for_profile(query.runtime_id.as_deref(), Some(query.generation), Some(&profile)).await {
+    let endpoint = match ensure_hub_for_profile(state.host.as_ref(), query.runtime_id.as_deref(), query.generation, Some(&profile)).await {
         Ok(ep) => ep, Err(reply) => return reply,
     };
+    let lock = state.locks.for_profile(&profile);
+    let _guard = lock.read().await;
     match discover(&endpoint).await {
         Ok(rows) => result(&endpoint, rows.iter().filter_map(project_view).collect(), true),
         Err(err) => reply_msg(StatusCode::BAD_GATEWAY, err),
@@ -223,11 +225,11 @@ pub(super) async fn post_workspace(
     State(state): State<AgyExtrasState>, headers: HeaderMap, Json(req): Json<WorkspaceCommand>,
 ) -> Response {
     let profile = match resolve_profile(&headers) { Ok(p) => p, Err(err) => return reply_err(err) };
-    let lock = state.locks.for_profile(&profile);
-    let _guard = lock.write().await;
-    let endpoint = match require_hub_for_profile(req.runtime_id.as_deref(), Some(req.generation), Some(&profile)).await {
+    let endpoint = match ensure_hub_for_profile(state.host.as_ref(), req.runtime_id.as_deref(), req.generation, Some(&profile)).await {
         Ok(ep) => ep, Err(reply) => return reply,
     };
+    let lock = state.locks.for_profile(&profile);
+    let _guard = lock.write().await;
     match req.action {
         WorkspaceAction::Patch { project_id, auto_execution_policy, file_access_policy, artifact_review_mode, inherit_global } => {
             let patch = PolicyPatch { auto: auto_execution_policy.as_deref(), file: file_access_policy.as_deref(),

@@ -50,9 +50,14 @@ pub(crate) struct Host {
     core: Arc<str>,
     instances: Arc<RwLock<BTreeMap<String, Arc<Instance>>>>,
     shutdown: watch::Receiver<bool>,
+    host_requests: Arc<std::sync::OnceLock<crate::session_runtime::host_requests::HostRequests>>,
 }
 
 impl Host {
+    pub(crate) fn attach_host_requests(&self, broker: crate::session_runtime::host_requests::HostRequests) {
+        let _ = self.host_requests.set(broker);
+    }
+
     fn instance(&self, id: &str) -> io::Result<Arc<Instance>> {
         let mut instances = self.instances.write().unwrap();
         if *self.shutdown.borrow() {
@@ -376,6 +381,63 @@ async fn select(State(host): State<Host>, mut request: Request, next: Next) -> R
         }
         return Json(json!({"success": true, "running": false, "bound": false})).into_response();
     }
+    if let Some(broker) = host.host_requests.get() {
+        let profile = request
+            .headers()
+            .get("x-agclio-profile")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+            .or_else(|| broker.current_binding().map(|b| b.profile))
+            .unwrap_or_else(|| "default".to_owned());
+        let runtime_id = request
+            .headers()
+            .get("x-agclio-runtime-id")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned);
+        match broker
+            .request(crate::session_runtime::host_requests::HostRequest {
+                provider: crate::session_runtime::types::ProviderId::Codex,
+                profile,
+                runtime_id: runtime_id.clone(),
+                conversation_id: None,
+                kind: "prepare".to_owned(),
+                intent: json!({ "operation": "providerRead" }),
+            })
+            .await
+        {
+            Ok(receipt) => {
+                let woken_runtime = receipt
+                    .get("runtimeId")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .or(runtime_id.as_deref());
+                let woken = {
+                    let map = host.instances.read().unwrap();
+                    woken_runtime
+                        .and_then(|rt| map.get(rt).and_then(|i| i.current()))
+                        .or_else(|| map.get(LEGACY_INSTANCE).and_then(|i| i.current()))
+                        .or_else(|| {
+                            let mut live = map.values().filter_map(|i| i.current());
+                            let first = live.next()?;
+                            if live.next().is_none() { Some(first) } else { None }
+                        })
+                };
+                if let Some(codex) = woken {
+                    request.extensions_mut().insert(codex);
+                    return next.run(request).await;
+                }
+            }
+            Err(err) => {
+                return (err.status, Json(json!({
+                    "success": false, "codex_unavailable": true, "error": err.message
+                }))).into_response();
+            }
+        }
+    }
     (StatusCode::SERVICE_UNAVAILABLE, Json(json!({
         "success": false, "codex_unavailable": true, "error": "Codex has no active runtime binding"
     }))).into_response()
@@ -390,7 +452,10 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     let core: Arc<str> = core.into_os_string().into_string()
         .map_err(|_| io::Error::other("Invalid runtime core path encoding"))?.into();
     let host = Host {
-        core, instances: Arc::new(RwLock::new(BTreeMap::new())), shutdown,
+        core,
+        instances: Arc::new(RwLock::new(BTreeMap::new())),
+        shutdown,
+        host_requests: Arc::default(),
     };
     let router = codex_stdio::protocol_routes()
         .route_layer(middleware::from_fn_with_state(host.clone(), select))
@@ -404,4 +469,47 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
             .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
             .with_state(host.clone()));
     Ok((router, host))
+}
+
+#[cfg(test)]
+mod wake_tests {
+    use super::*;
+    use crate::session_runtime::host_requests::{HostRequests, Receipt};
+
+    #[tokio::test]
+    async fn sleeping_codex_rpc_triggers_host_prepare_request() {
+        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let (router, host) = routes::<()>(std::env::current_exe().unwrap(), shutdown_rx).unwrap();
+        let broker = HostRequests::new("c".repeat(64)).unwrap();
+        host.attach_host_requests(broker.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        });
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let req_task = tokio::spawn(async move {
+            client
+                .post(format!("http://{addr}/api/codex/rpc"))
+                .header("x-agclio-profile", "work")
+                .json(&json!({"method": "account/read", "params": {}}))
+                .send()
+                .await
+                .unwrap()
+        });
+        let emitted = broker.next().await.expect("prepare host request");
+        assert_eq!(emitted["request"]["kind"], "prepare");
+        assert_eq!(emitted["request"]["provider"], "codex");
+        assert_eq!(emitted["request"]["profile"], "work");
+        let id = emitted["requestId"].as_u64().unwrap();
+        assert!(broker.complete(Receipt {
+            request_id: id,
+            success: false,
+            result: serde_json::Value::Null,
+            error: Some("codex offline in test".into()),
+        }));
+        let resp = req_task.await.unwrap();
+        assert_eq!(resp.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+        server.abort();
+    }
 }

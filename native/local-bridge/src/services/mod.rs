@@ -223,7 +223,7 @@ impl PublicServices {
             .merge(checkpoint_binding_router)
             .merge(acp_discovery::routes(self.home_dir.clone()))
             .merge(prompt_pipeline::routes(self.home_dir.clone()))
-            .merge(agy_extras::routes(self.home_dir.clone()))
+            .merge(agy_extras::routes(self.home_dir.clone(), self.host_requests.clone()))
             .merge(provider_extras::routes(self.home_dir.clone()))
             .merge(claude_voice_token::routes(self.home_dir.clone(), managed_profiles))
             .merge(extensions_gateway::routes(self.home_dir.clone(), session_store))

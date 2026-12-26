@@ -369,11 +369,42 @@ impl Host {
         let slots=self.instances.lock().unwrap().iter().map(|(id,slot)|(id.clone(),slot.clone())).collect::<Vec<_>>();
         slots.into_iter().filter_map(|(runtime,slot)|{let current=slot.try_lock().ok()?;let running=current.as_ref().filter(|r|r.live())?;if self.proxy.policy_protected(&running.generation){return None}Some(crate::session_runtime::residency::Key{provider:crate::session_runtime::types::ProviderId::Opencode,runtime,generation:running.generation.clone()})}).collect()
     }
-    pub(crate) async fn reap_resident(&self,runtime:&str,generation:&str)->bool{self.stop_idle(ExactBinding{runtime_id:runtime.to_owned(),generation:generation.to_owned()}).await.is_ok_and(|r|r["stopped"]==true)}
-    pub(crate) async fn reap_idle(&self, idle_after: Duration) -> usize {
-        let slots: Vec<_> = self.instances.lock().unwrap().values().cloned().collect();
+    pub(crate) async fn reap_resident(
+        &self,
+        runtime: &str,
+        generation: &str,
+        store: Option<&crate::session_runtime::store::SessionStore>,
+    ) -> bool {
+        if store.is_some_and(|s| s.runtime_has_active_work(crate::session_runtime::types::ProviderId::Opencode, runtime)) {
+            return false;
+        }
+        let Some(slot) = self.instances.lock().unwrap().get(runtime).cloned() else {
+            return false;
+        };
+        let Ok(mut current) = slot.try_lock() else {
+            return false;
+        };
+        let matches = current.as_ref().is_some_and(|running| running.live() && running.generation == generation);
+        if !matches {
+            return false;
+        }
+        if !self.proxy.close_idle_generation(generation, Duration::ZERO) {
+            return false;
+        }
+        Self::retire(&mut current, Some(generation)).await.is_ok()
+    }
+
+    pub(crate) async fn reap_idle(
+        &self,
+        idle_after: Duration,
+        store: Option<&crate::session_runtime::store::SessionStore>,
+    ) -> usize {
+        let slots: Vec<(String, _)> = self.instances.lock().unwrap().iter().map(|(id, slot)| (id.clone(), slot.clone())).collect();
         let mut stopped = 0usize;
-        for slot in slots {
+        for (runtime_id, slot) in slots {
+            if store.is_some_and(|s| s.runtime_has_active_work(crate::session_runtime::types::ProviderId::Opencode, &runtime_id)) {
+                continue;
+            }
             let Ok(mut current) = slot.try_lock() else {
                 continue;
             };

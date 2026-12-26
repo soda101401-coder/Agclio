@@ -9,8 +9,11 @@ impl Strategy {fn foreground_ms(self)->Option<u64>{match self{Self::Memory=>Some
 #[derive(Debug,Clone,Deserialize)]#[serde(rename_all="camelCase")]
 pub struct Focus {pub provider:Option<ProviderId>,pub runtime_id:String,pub profile:String}
 #[derive(Debug,Clone,Deserialize)]#[serde(rename_all="camelCase")]
-pub struct HostActivity {pub profile:String,pub foreground:bool,pub pressure:bool,pub background_age_ms:Option<u64>,pub startup_remaining_ms:Option<u64>,pub focus:Option<Focus>,pub external_work:bool}
-impl HostActivity {pub fn focused(&self,provider:ProviderId,runtime:&str)->bool{self.foreground&&self.focus.as_ref().is_some_and(|f|f.profile==self.profile&&f.provider==Some(provider)&&f.runtime_id==runtime)}}
+pub struct HostActivity {pub profile:String,pub foreground:bool,pub pressure:bool,pub background_age_ms:Option<u64>,pub startup_remaining_ms:Option<u64>,pub focus:Option<Focus>,pub external_work:bool,#[serde(default,rename="protectedProviders")]pub protected_providers:Vec<String>}
+impl HostActivity {
+ pub fn focused(&self,provider:ProviderId,runtime:&str)->bool{self.foreground&&self.focus.as_ref().is_some_and(|f|f.profile==self.profile&&f.provider==Some(provider)&&f.runtime_id==runtime)}
+ pub fn provider_protected(&self,provider:ProviderId)->bool{self.foreground&&self.protected_providers.iter().any(|p|p.eq_ignore_ascii_case(provider.as_str()))}
+}
 #[derive(Clone)]pub(crate) struct Observation{pub sample:HostActivity,pub at:Instant}
 impl Observation{pub fn current(&self)->Option<HostActivity>{let age=self.at.elapsed();if age>Duration::from_secs(45){return None}let ms=age.as_millis().min(u64::MAX as u128) as u64;let mut s=self.sample.clone();s.background_age_ms=s.background_age_ms.map(|v|v.saturating_add(ms));s.startup_remaining_ms=s.startup_remaining_ms.map(|v|v.saturating_sub(ms));Some(s)}}
 #[derive(Debug,Clone,Hash,PartialEq,Eq)]pub(crate) struct Key{pub provider:ProviderId,pub runtime:String,pub generation:String}
@@ -47,7 +50,19 @@ impl Residency{
 #[cfg(test)]mod tests{use super::*;fn k(runtime:&str,g:&str,focused:bool,protected:bool)->Candidate{Candidate{key:Key{provider:ProviderId::Codex,runtime:runtime.into(),generation:g.into()},focused,protected}}
 #[test]fn memory_actual_grace_startup_and_generation(){let mut r=Residency::default();let a=k("a","1",false,false);assert!(r.recheck(0,Strategy::Memory,None,false,vec![a.clone()],Some(60_000)).is_empty());assert!(r.recheck(15_000,Strategy::Memory,None,false,vec![a.clone()],Some(60_000)).is_empty());assert_eq!(r.recheck(20_000,Strategy::Memory,None,false,vec![a.clone()],None),vec![a.key.clone()]);let next=k("a","2",false,false);assert!(r.recheck(21_000,Strategy::Memory,None,false,vec![next.clone()],None).is_empty());assert_eq!(r.recheck(36_000,Strategy::Memory,None,false,vec![next.clone()],None),vec![next.key]);}
 #[test]fn balanced_spares_and_background_pressure_and_veto(){let mut r=Residency::default();let a=k("a","1",false,false);let b=k("b","2",false,false);let c=k("c","3",true,false);assert_eq!(r.recheck(0,Strategy::Balanced,None,false,vec![a.clone(),b.clone(),c.clone()],None),vec![a.key.clone()]);r.deferred(&a.key,0);assert!(r.recheck(1,Strategy::Balanced,None,false,vec![a.clone(),b.clone(),c.clone()],None).is_empty());let safe=k("a","1",false,true);assert_eq!(r.recheck(2,Strategy::Balanced,None,true,vec![safe,b.clone(),c],None),vec![b.key]);}
-#[test]fn fast_keeps_foreground_and_expired_observations_fail_closed(){let mut r=Residency::default();let a=k("a","1",false,false);assert!(r.recheck(0,Strategy::Fast,None,false,vec![a.clone()],None).is_empty());assert!(r.recheck(1_000_000,Strategy::Fast,None,false,vec![a.clone()],None).is_empty());assert!(r.recheck(1_000_001,Strategy::Fast,Some(1_000_001),false,vec![a.clone()],None).is_empty());assert_eq!(r.recheck(1_900_001,Strategy::Fast,Some(1_000_001),false,vec![a.clone()],None),vec![a.key]);let stale=Observation{sample:HostActivity{profile:"default".into(),foreground:false,pressure:false,background_age_ms:Some(0),startup_remaining_ms:None,focus:None,external_work:false},at:Instant::now()-Duration::from_secs(46)};assert!(stale.current().is_none());}}
+#[test]fn fast_keeps_foreground_and_expired_observations_fail_closed(){let mut r=Residency::default();let a=k("a","1",false,false);assert!(r.recheck(0,Strategy::Fast,None,false,vec![a.clone()],None).is_empty());assert!(r.recheck(1_000_000,Strategy::Fast,None,false,vec![a.clone()],None).is_empty());assert!(r.recheck(1_000_001,Strategy::Fast,Some(1_000_001),false,vec![a.clone()],None).is_empty());assert_eq!(r.recheck(1_900_001,Strategy::Fast,Some(1_000_001),false,vec![a.clone()],None),vec![a.key]);let stale=Observation{sample:HostActivity{profile:"default".into(),foreground:false,pressure:false,background_age_ms:Some(0),startup_remaining_ms:None,focus:None,external_work:false,protected_providers:vec![]},at:Instant::now()-Duration::from_secs(46)};assert!(stale.current().is_none());}
+#[test]fn protected_providers_guard_foreground_and_deserialize_default(){
+ let legacy:HostActivity=serde_json::from_str(r#"{"profile":"default","foreground":true,"pressure":false,"externalWork":false}"#).unwrap();
+ assert!(legacy.protected_providers.is_empty());
+ assert!(!legacy.provider_protected(ProviderId::Codex));
+ let leased:HostActivity=serde_json::from_str(r#"{"profile":"default","foreground":true,"pressure":false,"externalWork":false,"protectedProviders":["codex","AGY"]}"#).unwrap();
+ assert!(leased.provider_protected(ProviderId::Codex));
+ assert!(leased.provider_protected(ProviderId::Agy));
+ assert!(!leased.provider_protected(ProviderId::Opencode));
+ let bg:HostActivity=serde_json::from_str(r#"{"profile":"default","foreground":false,"pressure":false,"externalWork":false,"protectedProviders":["codex"]}"#).unwrap();
+ assert!(!bg.provider_protected(ProviderId::Codex));
+}
+}
 
 #[cfg(test)]mod migration_tests{use super::*;fn c(name:&str,focus:bool,protect:bool)->Candidate{Candidate{key:Key{provider:ProviderId::Codex,runtime:name.into(),generation:"1".into()},focused:focus,protected:protect}}
 #[test]fn focused_switch_and_busy_completion_require_fresh_grace(){let mut r=Residency::default();let a=c("a",false,false);assert!(r.recheck(0,Strategy::Memory,None,false,vec![a.clone()],None).is_empty());assert!(r.recheck(20_000,Strategy::Memory,None,false,vec![c("a",true,false)],None).is_empty());assert!(r.recheck(20_001,Strategy::Memory,None,false,vec![a.clone()],None).is_empty());assert!(r.recheck(35_000,Strategy::Memory,None,false,vec![c("a",false,true)],None).is_empty());assert!(r.recheck(40_000,Strategy::Memory,None,false,vec![a.clone()],None).is_empty());assert_eq!(r.recheck(55_000,Strategy::Memory,None,false,vec![a.clone()],None),vec![a.key]);}

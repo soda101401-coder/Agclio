@@ -1267,7 +1267,117 @@ pub(crate) struct LocalInventory {
     hosts: Vec<Host>,
 }
 
+impl Host {
+    fn runtime_id(&self) -> String {
+        self.guest_scope
+            .as_ref()
+            .map(|id| format!("app:linux:{id}"))
+            .unwrap_or_else(|| "app:termux".to_owned())
+    }
+
+    fn residency_key(&self) -> Option<crate::session_runtime::residency::Key> {
+        let _op = self.operations.try_lock().ok()?;
+        let _auth = self.auth_operation.try_lock().ok()?;
+        let reservation = self.store_reservation.try_lock().ok()?;
+        if reservation.is_some() {
+            return None;
+        }
+        let _scope = self.account_scope.try_lock().ok()?;
+        let status = self.manager.try_status()?;
+        if status.phase != HubPhase::Starting {
+            return None;
+        }
+        Some(crate::session_runtime::residency::Key {
+            provider: crate::session_runtime::types::ProviderId::Agy,
+            runtime: self.runtime_id(),
+            generation: status.generation.to_string(),
+        })
+    }
+
+    async fn reap_if_idle(
+        &self,
+        expected_generation: Option<&str>,
+        idle_after: Duration,
+        store: Option<&crate::session_runtime::store::SessionStore>,
+    ) -> bool {
+        let Ok(_op) = self.operations.try_lock() else {
+            return false;
+        };
+        let Ok(_auth) = self.auth_operation.try_lock() else {
+            return false;
+        };
+        let Ok(reservation) = self.store_reservation.try_lock() else {
+            return false;
+        };
+        if reservation.is_some() {
+            return false;
+        }
+        let Ok(_scope) = self.account_scope.try_lock() else {
+            return false;
+        };
+        let runtime_id = self.runtime_id();
+        if store.is_some_and(|s| s.runtime_has_active_work(crate::session_runtime::types::ProviderId::Agy, &runtime_id)) {
+            return false;
+        }
+        let Some(status) = self.manager.try_status_if_idle(idle_after) else {
+            return false;
+        };
+        if status.phase != HubPhase::Starting {
+            return false;
+        }
+        if let Some(expected) = expected_generation {
+            if status.generation.to_string() != expected {
+                return false;
+            }
+        }
+        drop(_scope);
+        drop(reservation);
+        self.manager.stop(status.generation).await.is_ok()
+    }
+}
+
 impl LocalInventory {
+    pub(crate) fn has_live(&self) -> bool {
+        self.hosts.iter().any(|host| {
+            host.operations.try_lock().is_err()
+                || host.auth_operation.try_lock().is_err()
+                || host.manager.try_status().is_some_and(|s| s.phase == HubPhase::Starting)
+        })
+    }
+
+    pub(crate) fn residency_keys(&self) -> Vec<crate::session_runtime::residency::Key> {
+        self.hosts.iter().filter_map(Host::residency_key).collect()
+    }
+
+    pub(crate) async fn reap_resident(
+        &self,
+        runtime: &str,
+        generation: &str,
+        idle_after: Duration,
+        store: Option<&crate::session_runtime::store::SessionStore>,
+    ) -> bool {
+        for host in &self.hosts {
+            if host.runtime_id() == runtime {
+                return host.reap_if_idle(Some(generation), idle_after, store).await;
+            }
+        }
+        false
+    }
+
+    pub(crate) async fn reap_idle(
+        &self,
+        idle_after: Duration,
+        store: Option<&crate::session_runtime::store::SessionStore>,
+    ) -> usize {
+        let mut stopped = 0usize;
+        for host in &self.hosts {
+            if host.reap_if_idle(None, idle_after, store).await {
+                stopped += 1;
+            }
+        }
+        stopped
+    }
+
     async fn stop_all(&self) -> io::Result<()> {
         futures_util::future::join_all(self.hosts.iter().map(|host| async move {
             let _operation = host.operations.lock().await;
@@ -1420,5 +1530,31 @@ mod observation_tests {
         drop(second);
         assert!(!keep_observing(&host, 7, &publisher).await);
         assert!(host.observation.lock().await.is_none());
+    }
+}
+
+#[cfg(test)]
+mod reaper_guard_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn busy_locks_prevent_residency_key_and_reap() {
+        let directory = tempfile::tempdir().unwrap();
+        let (_shutdown, shutdown) = watch::channel(false);
+        let host = Host {
+            manager: Arc::new(HubManager::new(std::env::current_exe().unwrap()).unwrap()),
+            directory: Arc::new(directory.path().to_path_buf()),
+            guest_scope: Some("debian".into()),
+            operations: Arc::new(Mutex::new(())),
+            account_scope: Arc::new(Mutex::new(None)),
+            store_reservation: Arc::new(Mutex::new(None)),
+            observation: Arc::new(Mutex::new(None)),
+            auth_operation: Arc::new(Mutex::new(())),
+            shutdown,
+        };
+        assert_eq!(host.runtime_id(), "app:linux:debian");
+        let _auth_guard = host.auth_operation.lock().await;
+        assert!(host.residency_key().is_none());
+        assert!(!host.reap_if_idle(None, Duration::ZERO, None).await);
     }
 }

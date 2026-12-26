@@ -306,7 +306,7 @@ impl ProviderDriver for CodexDriver {
     fn native_auth_stream(self:Arc<Self>,ctx:DriverContext,action:String,ws:axum::extract::ws::WebSocketUpgrade)->BoxFuture<'static,axum::response::Response>{Box::pin(async move{
         use axum::extract::ws::Message;
         if action!="login-watch"{return crate::session_runtime::err_response(DriverError::not_implemented("Unsupported Codex auth stream"))}
-        let scope=match self.ready_provider_context(&ctx,false).await{Ok(v)=>v,Err(e)=>return crate::session_runtime::err_response(e)};
+        let scope=match self.ready_provider_context(&ctx,true).await{Ok(v)=>v,Err(e)=>return crate::session_runtime::err_response(e)};
         let native=match self.resolve_codex(&scope){Ok(v)=>v,Err(e)=>return crate::session_runtime::err_response(e)};
         if ctx.codex_generation.is_some_and(|g|g!=native.generation()){return crate::session_runtime::err_response(DriverError::conflict("Codex auth owner changed"))}
         let mut events=native.subscribe_events();let first=native.login_transaction().await;

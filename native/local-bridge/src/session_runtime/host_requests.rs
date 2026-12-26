@@ -37,7 +37,7 @@ struct Pending {
 struct PendingGuard {broker:HostRequests,id:u64}
 impl Drop for PendingGuard {fn drop(&mut self){let mut q=self.broker.inner.state.lock().unwrap_or_else(|e|e.into_inner());q.slots.remove(&self.id);q.ids.retain(|id|*id!=self.id);}}
 #[derive(Deserialize)]#[serde(rename_all="camelCase")]
-struct Receipt {request_id:u64, success:bool, #[serde(default)] result:Value, error:Option<String>}
+pub(crate) struct Receipt {pub(crate) request_id:u64, pub(crate) success:bool, #[serde(default)] pub(crate) result:Value, pub(crate) error:Option<String>}
 impl HostRequests {
  pub fn new(secret: String) -> std::io::Result<Self> { Self::with_owner(secret, None) }
 
@@ -126,7 +126,7 @@ impl HostRequests {
    let _guard=PendingGuard{broker:self.clone(),id}; self.inner.notify.notify_one();
    match tokio::time::timeout(duration,rx).await {Ok(Ok(result))=>result,_=>Err(DriverError::unavailable(if native_import {"Native plugin result was not confirmed; refresh before retrying"}else{"Host capability receipt was not confirmed; no native command dispatched"}))}
  }
- async fn next(&self) -> Option<Value> {
+ pub(crate) async fn next(&self) -> Option<Value> {
     loop {
         let ready = {
             let mut q = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -154,7 +154,7 @@ impl HostRequests {
         self.inner.notify.notified().await;
     }
  }
- fn complete(&self,receipt:Receipt)->bool {
+ pub(crate) fn complete(&self,receipt:Receipt)->bool {
    let entry={let mut q=self.inner.state.lock().unwrap_or_else(|e|e.into_inner());if !q.slots.get(&receipt.request_id).is_some_and(|p|p.claimed){return false}q.slots.remove(&receipt.request_id)};
    let Some(p)=entry else{return false};
    if p.expires<=std::time::Instant::now() {let _=p.result.send(Err(DriverError::unavailable("Platform host capability request expired")));return false;}

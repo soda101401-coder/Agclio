@@ -536,27 +536,63 @@ impl<M: DaemonMetadata> DaemonHost<M> {
         exact_idle && Self::retire(&mut current, None).await.unwrap_or(false)
     }
 
-    pub(crate) async fn reap_idle(&self, idle_after: Duration) -> usize {
-        let slots: Vec<_> = self
+    pub(crate) fn residency_keys(&self) -> Vec<(String, String)> {
+        let slots: Vec<(String, _)> = self
             .daemons
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .values()
-            .cloned()
+            .iter()
+            .map(|(id, slot)| (id.clone(), slot.clone()))
+            .collect();
+        slots
+            .into_iter()
+            .filter_map(|(runtime_id, slot)| {
+                let current = slot.try_lock().ok()?;
+                let daemon = current.as_ref().filter(|d| d.live())?;
+                Some((runtime_id, daemon.generation.clone()))
+            })
+            .collect()
+    }
+
+    pub(crate) fn touch_runtime(&self, runtime_id: &str) {
+        if let Some(slot) = self.slot(runtime_id) {
+            if let Ok(current) = slot.try_lock() {
+                if let Some(daemon) = current.as_ref() {
+                    daemon.touch();
+                }
+            }
+        }
+    }
+
+    pub(crate) async fn reap_idle_checked(
+        &self,
+        idle_after: Duration,
+        mut allow: impl FnMut(&str, &str) -> bool,
+    ) -> usize {
+        let slots: Vec<(String, _)> = self
+            .daemons
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|(id, slot)| (id.clone(), slot.clone()))
             .collect();
         let mut stopped = 0usize;
-        for slot in slots {
+        for (runtime_id, slot) in slots {
             let Ok(mut current) = slot.try_lock() else {
                 continue;
             };
-            let should_reap = current
-                .as_ref()
-                .is_some_and(|daemon| daemon.live() && daemon.idle_for(idle_after));
+            let should_reap = current.as_ref().is_some_and(|daemon| {
+                daemon.live() && daemon.idle_for(idle_after) && allow(&runtime_id, &daemon.generation)
+            });
             if should_reap && Self::retire(&mut current, None).await.unwrap_or(false) {
                 stopped += 1;
             }
         }
         stopped
+    }
+
+    pub(crate) async fn reap_idle(&self, idle_after: Duration) -> usize {
+        self.reap_idle_checked(idle_after, |_, _| true).await
     }
 
     /// Resolve an implicit runtime only when exactly one slot is observably live.

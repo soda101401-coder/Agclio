@@ -101,6 +101,7 @@ struct Instance {
     owner: Identity,
     home: PathBuf,
     launched: SystemTime,
+    last_activity: Arc<std::sync::Mutex<std::time::Instant>>,
     exited_at_ms: Arc<AtomicU64>,
     core_handshake_ms: u64,
     image_cache_hit: bool,
@@ -165,6 +166,30 @@ impl HubManager {
 
     pub(crate) async fn status(&self) -> Option<HubStatus> {
         self.active.lock().await.as_ref().map(Instance::status)
+    }
+
+    pub(crate) fn try_status(&self) -> Option<HubStatus> {
+        self.active.try_lock().ok()?.as_ref().map(Instance::status)
+    }
+
+    pub(crate) fn try_status_if_idle(&self, idle_after: Duration) -> Option<HubStatus> {
+        let guard = self.active.try_lock().ok()?;
+        let instance = guard.as_ref()?;
+        let idle = instance
+            .last_activity
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .elapsed()
+            >= idle_after;
+        idle.then(|| instance.status())
+    }
+
+    pub(crate) fn touch_nonblocking(&self) {
+        if let Ok(guard) = self.active.try_lock() {
+            if let Some(instance) = guard.as_ref() {
+                *instance.last_activity.lock().unwrap_or_else(|e| e.into_inner()) = std::time::Instant::now();
+            }
+        }
     }
 
     pub(crate) async fn active_source_sha256(&self, generation: u64) -> Option<String> {
@@ -343,6 +368,7 @@ impl HubManager {
             owner,
             home,
             launched,
+            last_activity: Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
             exited_at_ms,
             core_handshake_ms,
             image_cache_hit,
@@ -725,6 +751,7 @@ mod tests {
             owner: dead_owner,
             home: dir.path().to_path_buf(),
             launched: SystemTime::now(),
+            last_activity: Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
             exited_at_ms: Arc::new(AtomicU64::new(0)),
             core_handshake_ms: 0,
             image_cache_hit: false,
@@ -762,6 +789,7 @@ mod tests {
             owner: Identity::capture(std::process::id()).unwrap(),
             home: dir.path().to_path_buf(),
             launched: SystemTime::now(),
+            last_activity: Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
             exited_at_ms: exit_clock.clone(),
             core_handshake_ms: 0,
             image_cache_hit: false,

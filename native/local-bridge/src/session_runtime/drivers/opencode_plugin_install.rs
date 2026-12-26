@@ -87,18 +87,18 @@ impl OpenCodeDriver {
             .runtime_selection()
             .ok_or_else(|| DriverError::bad_request("OpenCode plugin runtime required"))?
             .to_owned();
-        let generation = ctx
-            .opencode_generation
-            .as_deref()
-            .ok_or_else(|| DriverError::bad_request("OpenCode plugin generation required"))?
-            .to_owned();
         if !self.proxy.manages_instances() {
             return Err(DriverError::not_implemented(
                 "Local native OpenCode installer requires a managed runtime",
             ));
         }
         let _gate = self.plugin_install_gate.lock().await;
-        let pinned = self.resolved_context(ctx, None)?;
+        let pinned = self.resolved_context_with_host(ctx, None).await?;
+        let generation = pinned
+            .opencode_generation
+            .as_deref()
+            .ok_or_else(|| DriverError::unavailable("OpenCode plugin generation unavailable"))?
+            .to_owned();
         if self.proxy.profile_for_generation(&generation).as_deref() != Some(ctx.profile.as_str()) {
             return Err(DriverError::conflict(
                 "Native OpenCode server belongs to another or unconfirmed profile",

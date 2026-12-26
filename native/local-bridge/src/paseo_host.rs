@@ -170,6 +170,43 @@ impl Host {
         snapshot
     }
 
+    pub(crate) fn residency_keys(&self) -> Vec<crate::session_runtime::residency::Key> {
+        self.inner
+            .residency_keys()
+            .into_iter()
+            .map(|(runtime, generation)| crate::session_runtime::residency::Key {
+                provider: crate::session_runtime::types::ProviderId::Paseo,
+                runtime,
+                generation,
+            })
+            .collect()
+    }
+
+    pub(crate) async fn reap_resident(
+        &self,
+        runtime: &str,
+        generation: &str,
+        idle_after: Duration,
+        store: Option<&crate::session_runtime::store::SessionStore>,
+    ) -> bool {
+        if store.is_some_and(|s| s.runtime_has_active_work(crate::session_runtime::types::ProviderId::Paseo, runtime)) {
+            return false;
+        }
+        self.inner.retire_resident(runtime, generation, idle_after, |_| true).await
+    }
+
+    pub(crate) async fn reap_idle(
+        &self,
+        idle_after: Duration,
+        store: Option<&crate::session_runtime::store::SessionStore>,
+    ) -> usize {
+        self.inner
+            .reap_idle_checked(idle_after, |runtime, _| {
+                !store.is_some_and(|s| s.runtime_has_active_work(crate::session_runtime::types::ProviderId::Paseo, runtime))
+            })
+            .await
+    }
+
     pub(crate) async fn stop_all(&self) -> io::Result<()> {
         self.inner.stop_all().await
     }

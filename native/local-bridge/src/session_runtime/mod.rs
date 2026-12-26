@@ -3,6 +3,7 @@
 
 pub mod at_rest_catalog;
 pub mod auth_catalog;
+pub(crate) mod cli_stop_idle;
 pub(crate) mod inventory_receipt;
 pub(crate) mod residency;
 pub mod driver;

@@ -591,6 +591,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 Some(config) => session_runtime::host_requests::HostRequests::new_android(secret, config.owner_generation.clone())?,
                 None => session_runtime::host_requests::HostRequests::new(secret)?,
             };
+            if let Some(ref oc_proxy) = opencode_for_runtime {
+                oc_proxy.attach_host_requests(broker.clone());
+            }
             services.host_requests = Some(broker.clone());
             session_builder = session_builder.with_host_requests(broker);
             capabilities.push("session-host-requests-v1");
@@ -686,6 +689,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             protected = protected.merge(acp.routes());
             acp_cleanup = Some(acp.clone());
             let (codex_routes, codex_host) = codex_host::routes(core.clone(), shutdown_requested.subscribe())?;
+            if let Some(ref broker) = services.host_requests {
+                codex_host.attach_host_requests(broker.clone());
+            }
             let codex_driver = Arc::new(session_runtime::drivers::codex::CodexDriver::new(
                 session_runtime::drivers::codex::CodexSource::Hosted(codex_host.clone()),
                 session_builder.store(),
@@ -780,10 +786,10 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                             if let Some(h) = claude { h.reap_idle(Duration::ZERO).await } else { 0 }
                         }
                         session_runtime::types::ProviderId::Opencode => {
-                            if let Some(h) = opencode { h.reap_idle(Duration::ZERO).await } else { 0 }
+                            if let Some(h) = opencode { h.reap_idle(Duration::ZERO, None).await } else { 0 }
                         }
                         session_runtime::types::ProviderId::Dsh => {
-                            if let Some(h) = dsh { h.reap_idle(Duration::ZERO).await } else { 0 }
+                            if let Some(h) = dsh { h.reap_idle(Duration::ZERO, None).await } else { 0 }
                         }
                         _ => 0,
                     }
@@ -802,6 +808,19 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             tc_plane.attach_session_runtime(session_rt.clone());
         }
         protected = protected.merge(session_rt.routes());
+        protected = protected.merge(session_runtime::cli_stop_idle::routes(
+            session_runtime::cli_stop_idle::CliStopIdleState {
+                runtime: Some(session_rt.clone()),
+                store: session_store_cleanup.clone(),
+                codex: local_codex_cleanup.clone(),
+                claude: local_claude_cleanup.clone(),
+                opencode: local_opencode_cleanup.clone(),
+                dsh: dsh_cleanup.clone(),
+                agy_hub: residency_inventory.as_ref().and_then(|inv| inv.agy_hub.clone()),
+                paseo: residency_inventory.as_ref().map(|inv| inv.paseo.clone()),
+            },
+        ));
+        capabilities.push("cli-stop-idle-v1");
         if bootstrap::android().is_some() {
             if let Some(broker)=session_rt.host_requests_handle() {
                 protected = idle_retirement::IdleRetirement::new(session_rt.clone(),broker,shutdown_requested.clone()).mount(protected);
@@ -905,9 +924,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                                 }
                                 let released = match key.provider {
                                     ProviderId::Codex => if let Some(h) = &codex_reaper { h.reap_resident(&key.runtime, &key.generation).await } else { false },
-                                    ProviderId::Opencode => if let Some(h) = &opencode_reaper { h.reap_resident(&key.runtime, &key.generation).await } else { false },
+                                    ProviderId::Opencode => if let Some(h) = &opencode_reaper { h.reap_resident(&key.runtime, &key.generation, store.as_ref()).await } else { false },
                                     ProviderId::Claude => if let Some(h) = &claude_reaper { h.reap_resident(&key.runtime, &key.generation, idle_floor).await } else { false },
-                                    ProviderId::Dsh => if let Some(h) = &dsh_reaper { h.reap_resident(&activity.profile, &key.runtime, &key.generation, idle_floor).await } else { false },
+                                    ProviderId::Dsh => if let Some(h) = &dsh_reaper { h.reap_resident(&activity.profile, &key.runtime, &key.generation, idle_floor, store.as_ref()).await } else { false },
                                     _ => false,
                                 };
                                 if !released { residency.deferred(&key, now); }
@@ -925,10 +944,10 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                             let _ = host.reap_idle(idle_after).await;
                         }
                         if let Some(ref host) = opencode_reaper {
-                            let _ = host.reap_idle(idle_after).await;
+                            let _ = host.reap_idle(idle_after, store.as_ref()).await;
                         }
                         if let Some(ref host) = dsh_reaper {
-                            let _ = host.reap_idle(idle_after).await;
+                            let _ = host.reap_idle(idle_after, store.as_ref()).await;
                         }
                     }
                 }

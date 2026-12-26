@@ -1,5 +1,5 @@
-use super::{require_hub_for_profile, reply_err, reply_msg, reply_ok, resolve_profile, unary_rpc, LiveHubEndpoint, RPC_TIMEOUT};
-use axum::{extract::Query, http::{HeaderMap, StatusCode}, response::Response};
+use super::{ensure_hub_for_profile, require_hub_for_profile, reply_err, reply_msg, reply_ok, resolve_profile, unary_rpc, AgyExtrasState, LiveHubEndpoint, RPC_TIMEOUT};
+use axum::{extract::{Query, State}, http::{HeaderMap, StatusCode}, response::Response};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -17,12 +17,16 @@ async fn query(hub: &LiveHubEndpoint, method: &str, body: Value) -> Result<Value
     unary_rpc(&hub.base_url, hub.framed_header.clone(), &hub.csrf, method, &body, RPC_TIMEOUT).await
 }
 
-pub(super) async fn get_account(headers: HeaderMap, Query(req): Query<AccountQuery>) -> Response {
+pub(super) async fn get_account(
+    State(state): State<AgyExtrasState>,
+    headers: HeaderMap,
+    Query(req): Query<AccountQuery>,
+) -> Response {
     let profile = match resolve_profile(&headers) {
         Ok(profile) => profile,
         Err(error) => return reply_err(error),
     };
-    let hub = match require_hub_for_profile(req.runtime_id.as_deref(), req.generation, Some(&profile)).await {
+    let hub = match ensure_hub_for_profile(state.host.as_ref(), req.runtime_id.as_deref(), req.generation, Some(&profile)).await {
         Ok(hub) => hub,
         Err(response) => return response,
     };

@@ -15,6 +15,27 @@ const DSH_UNSET_ENV: &[&str] = &["DEEPSEEK_API_KEY"];
 #[derive(Clone)]
 pub(crate) struct Host {
     inner: DaemonHost<LaunchEndpoint>,
+    active_mux: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<(String, String), usize>>>,
+}
+
+pub(crate) struct MuxLease {
+    host: Host,
+    key: (String, String),
+}
+
+impl Drop for MuxLease {
+    fn drop(&mut self) {
+        {
+            let mut map = self.host.active_mux.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(count) = map.get_mut(&self.key) {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    map.remove(&self.key);
+                }
+            }
+        }
+        self.host.inner.touch_runtime(&self.key.0);
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -70,7 +91,30 @@ struct StopRequest {
 
 impl Host {
     pub(crate) fn new(core: PathBuf, shutdown: watch::Receiver<bool>) -> Self {
-        Self { inner: DaemonHost::new(core, shutdown) }
+        Self {
+            inner: DaemonHost::new(core, shutdown),
+            active_mux: std::sync::Arc::default(),
+        }
+    }
+
+    pub(crate) fn acquire_mux_lease(&self, runtime_id: &str, generation: &str) -> MuxLease {
+        let key = (runtime_id.to_owned(), generation.to_owned());
+        {
+            let mut map = self.active_mux.lock().unwrap_or_else(|e| e.into_inner());
+            *map.entry(key.clone()).or_insert(0) += 1;
+        }
+        self.inner.touch_runtime(runtime_id);
+        MuxLease { host: self.clone(), key }
+    }
+
+    pub(crate) fn has_active_mux(&self, runtime_id: &str, generation: &str) -> bool {
+        self.active_mux
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&(runtime_id.to_owned(), generation.to_owned()))
+            .copied()
+            .unwrap_or(0)
+            > 0
     }
 
     pub(crate) fn routes<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
@@ -208,12 +252,33 @@ impl Host {
         })
     }
 
-    pub(crate) async fn reap_resident(&self, profile: &str, runtime: &str, generation: &str, idle_after: Duration) -> bool {
+    pub(crate) async fn reap_resident(
+        &self,
+        profile: &str,
+        runtime: &str,
+        generation: &str,
+        idle_after: Duration,
+        store: Option<&crate::session_runtime::store::SessionStore>,
+    ) -> bool {
+        if self.has_active_mux(runtime, generation)
+            || store.is_some_and(|s| s.runtime_has_active_work(crate::session_runtime::types::ProviderId::Dsh, runtime))
+        {
+            return false;
+        }
         self.inner.retire_resident(runtime, generation, idle_after, |meta| meta.profile == profile).await
     }
 
-    pub(crate) async fn reap_idle(&self, idle_after: Duration) -> usize {
-        self.inner.reap_idle(idle_after).await
+    pub(crate) async fn reap_idle(
+        &self,
+        idle_after: Duration,
+        store: Option<&crate::session_runtime::store::SessionStore>,
+    ) -> usize {
+        self.inner
+            .reap_idle_checked(idle_after, |runtime, generation| {
+                !self.has_active_mux(runtime, generation)
+                    && !store.is_some_and(|s| s.runtime_has_active_work(crate::session_runtime::types::ProviderId::Dsh, runtime))
+            })
+            .await
     }
 
     pub(crate) async fn stop_all(&self) -> io::Result<()> {
@@ -711,5 +776,22 @@ mod tests {
         done.send_replace(Some(true));
         assert!(stop_task.await.unwrap().unwrap());
         assert_eq!(host.status("app:termux").await["running"], false);
+    }
+}
+
+#[cfg(test)]
+mod reaper_guard_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn active_mux_lease_blocks_reap_and_releases_on_drop() {
+        let (_tx, rx) = watch::channel(false);
+        let host = Host::new(std::env::current_exe().unwrap(), rx);
+        assert!(!host.has_active_mux("app:termux", "gen-1"));
+        let lease = host.acquire_mux_lease("app:termux", "gen-1");
+        assert!(host.has_active_mux("app:termux", "gen-1"));
+        assert!(!host.reap_resident("default", "app:termux", "gen-1", Duration::ZERO, None).await);
+        drop(lease);
+        assert!(!host.has_active_mux("app:termux", "gen-1"));
     }
 }
