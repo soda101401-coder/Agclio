@@ -16,9 +16,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -81,7 +81,6 @@ internal data class AgyDiffSearchFilter(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
     val endpoint = AuthPreferences.currentHubUrl
@@ -152,128 +151,147 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
     }
     val reducedMotion = AgclioDesign.reducedMotion
 
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .dsSheetHeightCap(0.84f)
-                .padding(horizontal = AgclioDesign.spacing.lg)
-                .padding(bottom = AgclioDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-        ) {
-            DsSheetHeader(
-                title = stringResource(R.string.agclio_agy_review_title),
-                subtitle = subtitle
-            )
-            if (!loading && allEntries.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    DsSearchField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = stringResource(R.string.agclio_agy_review_search),
-                        clearDescription = stringResource(R.string.agclio_agy_review_clear_search),
-                        modifier = Modifier.fillMaxWidth()
+    val allListState = rememberLazyListState()
+    val turnListState = rememberLazyListState()
+
+    DsFullScreenDialog(onDismissRequest = onDismiss) {
+        DsPageFrame(
+            modifier = Modifier.imePadding(),
+            overlayHeader = true,
+            header = {
+                Column {
+                    DsTopBar(
+                        title = stringResource(R.string.agclio_agy_review_title),
+                        navigationIcon = DsRoundedIcons.Close,
+                        navigationDescription = stringResource(R.string.accounts_ui_close),
+                        onNavigateBack = onDismiss,
                     )
-                    if (hasTurnMetadata) {
-                        DsSlidingSelector(
-                            options = listOf(
-                                DsSegmentOption(AgyDiffViewMode.ALL, stringResource(R.string.agclio_agy_review_all)),
-                                DsSegmentOption(AgyDiffViewMode.BY_TURN, stringResource(R.string.agclio_agy_review_by_turn)),
+                    if (!loading && allEntries.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier.padding(
+                                horizontal = AgclioDesign.spacing.lg,
+                                vertical = AgclioDesign.spacing.xs,
                             ),
-                            selected = activeViewMode,
-                            onSelect = { viewMode = it },
-                            equalWidth = true,
-                            size = DsSlidingSelectorSize.Compact,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                if (loading) DsLoadingRow(label = stringResource(R.string.agclio_agy_review_loading))
-                if (failed) {
-                    DsHintBanner(
-                        text = stringResource(R.string.agclio_agy_review_failed),
-                        tone = DsStatusTone.DANGER,
-                        actionLabel = stringResource(R.string.agclio_chat_shell_retry),
-                        onAction = { retryNonce++ }
-                    )
-                }
-                result?.let { snapshot ->
-                    if (snapshot.block.entries.isEmpty()) {
-                        DsEmptyState(
-                            icon = DsRoundedIcons.Diff,
-                            title = stringResource(R.string.agclio_agy_review_empty_title),
-                            subtitle = stringResource(R.string.agclio_agy_review_empty_detail),
-                            kind = DsEmptyStateKind.INLINE
-                        )
-                    } else if (filteredEntries.isEmpty()) {
-                        DsEmptyState(
-                            icon = DsRoundedIcons.SearchOff,
-                            title = stringResource(R.string.agclio_agy_review_no_match_title),
-                            subtitle = stringResource(R.string.agclio_agy_review_no_match_detail),
-                            kind = DsEmptyStateKind.INLINE
-                        )
-                    } else {
-                        AnimatedContent(
-                            targetState = activeViewMode,
-                            transitionSpec = {
-                                fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) togetherWith
-                                    fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion))
-                            },
-                            label = "agyHubDiffViewMode"
-                        ) { mode ->
-                            when (mode) {
-                                AgyDiffViewMode.ALL -> {
-                                    val displayBlock = if (!filter.isActive) snapshot.block else snapshot.block.copy(
-                                        id = "hub-review:$conversationId:filtered:${searchQuery.hashCode()}",
-                                        entries = filteredEntries,
-                                        summary = "原生会话变更 · ${filteredEntries.size} 个文件"
-                                    )
-                                    FileDiffCard(displayBlock, initiallyExpanded = true)
-                                }
-                                AgyDiffViewMode.BY_TURN -> {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-                                    ) {
-                                        filteredTurnGroups.forEach { group ->
-                                            Column(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                                            ) {
-                                                AgyDiffTurnHeader(group)
-                                                FileDiffCard(
-                                                    block = group.toFileDiffBlock(conversationId),
-                                                    initiallyExpanded = true
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                        ) {
+                            DsSearchField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = stringResource(R.string.agclio_agy_review_search),
+                                clearDescription = stringResource(R.string.agclio_agy_review_clear_search),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (hasTurnMetadata) {
+                                DsSlidingSelector(
+                                    options = listOf(
+                                        DsSegmentOption(AgyDiffViewMode.ALL, stringResource(R.string.agclio_agy_review_all)),
+                                        DsSegmentOption(AgyDiffViewMode.BY_TURN, stringResource(R.string.agclio_agy_review_by_turn)),
+                                    ),
+                                    selected = activeViewMode,
+                                    onSelect = { viewMode = it },
+                                    equalWidth = true,
+                                    size = DsSlidingSelectorSize.Compact,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
                         }
                     }
-                    if (snapshot.omitted > 0) {
-                        DsHintBanner(
-                            text = stringResource(R.string.agclio_agy_review_omitted, snapshot.omitted),
-                            tone = DsStatusTone.WARNING
-                        )
+                }
+            },
+        ) {
+            val contentPadding = PaddingValues(
+                start = AgclioDesign.spacing.lg,
+                end = AgclioDesign.spacing.lg,
+                top = LocalPageHeaderHeight.current + AgclioDesign.spacing.sm,
+                bottom = AgclioDesign.spacing.lg,
+            )
+            AnimatedContent(
+                targetState = activeViewMode,
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) togetherWith
+                        fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion))
+                },
+                label = "agyHubDiffViewMode",
+            ) { mode ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    state = if (mode == AgyDiffViewMode.ALL) allListState else turnListState,
+                    contentPadding = contentPadding,
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                ) {
+                    subtitle?.let { text -> item(key = "match-count") { DsSectionFooter(text = text) } }
+                    if (loading) {
+                        item(key = "loading") {
+                            DsLoadingRow(label = stringResource(R.string.agclio_agy_review_loading))
+                        }
                     }
-                    if (snapshot.unavailable.isNotEmpty()) {
-                        DsHintBanner(
-                            text = stringResource(R.string.agclio_agy_review_unavailable, snapshot.unavailable.joinToString("\n")),
-                            tone = DsStatusTone.WARNING
-                        )
+                    if (failed) {
+                        item(key = "failed") {
+                            DsHintBanner(
+                                text = stringResource(R.string.agclio_agy_review_failed),
+                                tone = DsStatusTone.DANGER,
+                                actionLabel = stringResource(R.string.agclio_chat_shell_retry),
+                                onAction = { retryNonce++ },
+                            )
+                        }
+                    }
+                    result?.let { snapshot ->
+                        when {
+                            snapshot.block.entries.isEmpty() -> item(key = "empty") {
+                                DsEmptyState(
+                                    icon = DsRoundedIcons.Diff,
+                                    title = stringResource(R.string.agclio_agy_review_empty_title),
+                                    subtitle = stringResource(R.string.agclio_agy_review_empty_detail),
+                                    kind = DsEmptyStateKind.INLINE,
+                                )
+                            }
+                            filteredEntries.isEmpty() -> item(key = "no-match") {
+                                DsEmptyState(
+                                    icon = DsRoundedIcons.SearchOff,
+                                    title = stringResource(R.string.agclio_agy_review_no_match_title),
+                                    subtitle = stringResource(R.string.agclio_agy_review_no_match_detail),
+                                    kind = DsEmptyStateKind.INLINE,
+                                )
+                            }
+                            mode == AgyDiffViewMode.ALL -> item(key = "all-files") {
+                                val displayBlock = if (!filter.isActive) snapshot.block else snapshot.block.copy(
+                                    id = "hub-review:$conversationId:filtered:${searchQuery.hashCode()}",
+                                    entries = filteredEntries,
+                                    summary = "原生会话变更 · ${filteredEntries.size} 个文件",
+                                )
+                                FileDiffCard(displayBlock, initiallyExpanded = true)
+                            }
+                            else -> items(filteredTurnGroups, key = { it.id }) { group ->
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                                ) {
+                                    AgyDiffTurnHeader(group)
+                                    FileDiffCard(
+                                        block = group.toFileDiffBlock(conversationId),
+                                        initiallyExpanded = true,
+                                    )
+                                }
+                            }
+                        }
+                        if (snapshot.omitted > 0) item(key = "omitted") {
+                            DsHintBanner(
+                                text = stringResource(R.string.agclio_agy_review_omitted, snapshot.omitted),
+                                tone = DsStatusTone.WARNING,
+                            )
+                        }
+                        if (snapshot.unavailable.isNotEmpty()) item(key = "unavailable") {
+                            DsHintBanner(
+                                text = stringResource(R.string.agclio_agy_review_unavailable, snapshot.unavailable.joinToString("\n")),
+                                tone = DsStatusTone.WARNING,
+                            )
+                        }
+                    }
+                    item(key = "review-footer") {
+                        DsSectionFooter(text = stringResource(R.string.agclio_agy_review_footer))
                     }
                 }
-                DsSectionFooter(text = stringResource(R.string.agclio_agy_review_footer))
             }
         }
     }
