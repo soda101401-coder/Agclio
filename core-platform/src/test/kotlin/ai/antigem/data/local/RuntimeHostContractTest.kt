@@ -68,12 +68,12 @@ class RuntimeHostContractTest {
     @Test fun uncertainTicketBlocksMaintenanceButAllowsNormalExecution() {
         val dir = temporary.newFolder("env")
         val use = LinuxEnvironmentLease.useDirectory(dir)
-        use.arm("stdio", "a".repeat(32), "proot")
+        use.arm("stdio", "a".repeat(32), "burrow")
         use.close()
         assertTrue(runCatching { LinuxEnvironmentLease.maintenanceDirectory(dir).close() }.isFailure)
         val next = LinuxEnvironmentLease.useDirectory(dir)
         try {
-            next.arm("stdio", "b".repeat(32), "proot")
+            next.arm("stdio", "b".repeat(32), "burrow")
         } finally {
             next.complete(true)
         }
@@ -84,7 +84,7 @@ class RuntimeHostContractTest {
         val dir = temporary.newFolder("env")
         val first = LinuxEnvironmentLease.useDirectory(dir)
         val second = LinuxEnvironmentLease.useDirectory(dir)
-        first.arm("stdio", "a".repeat(32), "proot")
+        first.arm("stdio", "a".repeat(32), "burrow")
         second.arm("pty", "b".repeat(32), "crest")
         first.complete(true)
         assertTrue(runCatching { LinuxEnvironmentLease.maintenanceDirectory(dir).close() }.isFailure)

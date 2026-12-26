@@ -239,7 +239,7 @@ object CacheJanitor {
     ): Long {
         var reclaimed = 0L
         fun isRecentlyModified(file: File): Boolean =
-            skipActiveCliCache && (now - file.lastModified()) in 0L until ACTIVE_TRANSFER_GRACE_MS
+            skipActiveCliCache && now - file.lastModified() < ACTIVE_TRANSFER_GRACE_MS
 
         if (cacheDir.isDirectory) {
             PREVIEW_FOLDERS.forEach { folder ->

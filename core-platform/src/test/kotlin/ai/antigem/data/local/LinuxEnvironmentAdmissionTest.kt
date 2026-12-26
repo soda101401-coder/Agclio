@@ -19,7 +19,7 @@ class LinuxEnvironmentAdmissionTest {
                 gone.onExecutorSwitch { closing += "gone" }
             }
             LinuxEnvironmentLease.useDirectory(target).use { live ->
-                live.arm("stdio", "9".repeat(32), "proot")
+                live.arm("stdio", "9".repeat(32), "crest")
                 live.onExecutorSwitch { closing += "live" }
                 LinuxEnvironmentLease.beginExecutorSwitchDirectory(target).use {
                     assertEquals(listOf("live"), closing)
@@ -121,7 +121,7 @@ class LinuxEnvironmentAdmissionTest {
         val recoverable = (1..70).associate { number ->
             val lease = LinuxEnvironmentLease.useDirectory(dir)
             val id = "%032x".format(number)
-            lease.use { it.arm("stdio", id, "proot") }
+            lease.use { it.arm("stdio", id, "crest") }
             id to lease.ticket
         }
         val inspected = mutableSetOf<String>()
@@ -144,8 +144,8 @@ class LinuxEnvironmentAdmissionTest {
         val dir = temporary.newFolder("lease")
         val confirmed = LinuxEnvironmentLease.useDirectory(dir)
         val uncertain = LinuxEnvironmentLease.useDirectory(dir)
-        confirmed.use { it.arm("pty", "1".repeat(32), "proot") }
-        uncertain.use { it.arm("stdio", "2".repeat(32), "proot") }
+        confirmed.use { it.arm("pty", "1".repeat(32), "crest") }
+        uncertain.use { it.arm("stdio", "2".repeat(32), "crest") }
         val invalid = File(dir, "unexpected-record").apply { writeText("unrecognized") }
 
         val failure = runCatching {
@@ -164,7 +164,7 @@ class LinuxEnvironmentAdmissionTest {
         val root = temporary.newFolder("no_backup")
         val dir = File(root, "linux-environment-leases-v1/ubuntu").apply { mkdirs() }
         val lease = LinuxEnvironmentLease.useDirectory(dir)
-        lease.arm("stdio", "8".repeat(32), "proot")
+        lease.arm("stdio", "8".repeat(32), "crest")
         val archive: (File) -> Unit = { LinuxEnvironmentLease.archiveHistoricalTicket(dir, it) }
         try {
             assertTrue(runCatching {
@@ -183,7 +183,7 @@ class LinuxEnvironmentAdmissionTest {
     @Test fun activeExecutionIsReportedBeforeAttemptingTicketRecovery() {
         val dir = temporary.newFolder("lease")
         LinuxEnvironmentLease.useDirectory(dir).use { lease ->
-            lease.arm("pty", "1".repeat(32), "proot")
+            lease.arm("pty", "1".repeat(32), "crest")
             val failure = runCatching {
                 LinuxEnvironmentLease.withRecoveredMaintenanceDirectory(dir, { _, _ ->
                     error("Cannot inspect tickets while execution is active")
@@ -197,7 +197,7 @@ class LinuxEnvironmentAdmissionTest {
         val dir = temporary.newFolder("lease")
         val lease = LinuxEnvironmentLease.useDirectory(dir)
         try {
-            lease.arm("stdio", "1".repeat(32), "proot")
+            lease.arm("stdio", "1".repeat(32), "crest")
             val active = LinuxEnvironmentLease.admissionDirectory(dir)
             assertEquals("IN_USE", active.state)
             assertTrue(active.tickets.isEmpty())
@@ -211,7 +211,7 @@ class LinuxEnvironmentAdmissionTest {
         // destructive maintenance remains mutually excluded.
         val next = LinuxEnvironmentLease.useDirectory(dir)
         try {
-            next.arm("stdio", "6".repeat(32), "proot")
+            next.arm("stdio", "6".repeat(32), "crest")
             assertTrue(runCatching { LinuxEnvironmentLease.maintenanceDirectory(dir).close() }.isFailure)
         } finally {
             next.complete(true)
@@ -224,8 +224,8 @@ class LinuxEnvironmentAdmissionTest {
         val first = LinuxEnvironmentLease.useDirectory(dir)
         val second = LinuxEnvironmentLease.useDirectory(dir)
         try {
-            first.arm("stdio", "3".repeat(32), "proot")
-            second.arm("pty", "4".repeat(32), "proot")
+            first.arm("stdio", "3".repeat(32), "crest")
+            second.arm("pty", "4".repeat(32), "crest")
             assertEquals("IN_USE", LinuxEnvironmentLease.admissionDirectory(dir).state)
             assertTrue(LinuxEnvironmentLease.admissionDirectory(dir).tickets.isEmpty())
             assertTrue(runCatching { LinuxEnvironmentLease.maintenanceDirectory(dir).close() }.isFailure)
@@ -311,7 +311,7 @@ class LinuxEnvironmentAdmissionTest {
         val dir = temporary.newFolder("lease")
         val lease = LinuxEnvironmentLease.useDirectory(dir)
         try {
-            lease.arm("pty", "2".repeat(32), "proot")
+            lease.arm("pty", "2".repeat(32), "crest")
         } finally { lease.complete(true) }
         assertEquals("IDLE", LinuxEnvironmentLease.admissionDirectory(dir).state)
         LinuxEnvironmentLease.maintenanceDirectory(dir).use {

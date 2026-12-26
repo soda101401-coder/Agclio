@@ -156,6 +156,7 @@ class CacheJanitorAndAttachmentsTest {
             val staleTransfer = File(cacheDir, "bridge-media/stale.bin").apply { parentFile!!.mkdirs(); writeText("stale") }
             staleTransfer.setLastModified(now - CacheJanitor.ACTIVE_TRANSFER_GRACE_MS - 30_000L)
             val xdgChild = File(cacheDir, "agent-xdg-cache/node-compile/a.bin").apply { parentFile!!.mkdirs(); writeText("jit") }
+            assertTrue(xdgChild.setLastModified(now + 1_000L))
 
             CacheJanitor.clearSafeCacheDirs(
                 cacheDir = cacheDir,
