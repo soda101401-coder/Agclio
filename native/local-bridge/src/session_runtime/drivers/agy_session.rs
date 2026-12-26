@@ -103,7 +103,7 @@ impl ProviderDriver for AgyDriver {
             let key=SessionKey {profile:ctx.profile.clone(),provider:ProviderId::Agy,conversation_id:"provider-auth".into()};
             let target=self.resolve_catalog_target(ctx,&key,&json!({})).await?;
             let raw=self.rpc(&target,"GetAuthStatus",&json!({}),DEFAULT_RPC_TIMEOUT).await?;
-            let signed_in=raw["authResult"]["hasValidAuth"].as_bool().ok_or_else(||DriverError::unavailable("AGY did not confirm native authentication"))?;
+            let signed_in=agy_hub_rpc::auth_result(&raw).ok_or_else(||DriverError::unavailable("AGY did not confirm native authentication"))?;
             let mut status=ProviderAuthStatus::unknown(&ctx.profile,ProviderId::Agy);status.runtime_id=target.runtime_binding.as_ref().map(|(id,_)|id.clone());
             if let Some((_,generation))=target.runtime_binding.as_ref(){status.native_ext=json!({"generation":generation});}
             status.phase=if signed_in{AuthPhase::SignedIn}else{AuthPhase::SignedOut};

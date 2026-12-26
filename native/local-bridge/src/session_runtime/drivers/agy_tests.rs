@@ -28,6 +28,7 @@ struct MockHubState {
     discovery_fixture: bool,
     discovery_no_data: bool,
     discovery_empty: bool,
+    auth_status: Option<Value>,
 }
 
 fn grpc_web_ok(payload: &Value) -> Vec<u8> {
@@ -200,6 +201,7 @@ async fn handle_mock_rpc(
         "GetCascadeModelConfigs" => grpc_web_ok(&json!({ "clientModelConfigs": [] })),
         "RetrieveUserQuotaSummary" => grpc_web_ok(&json!({ "response": { "groups": [] } })),
         "GetUserStatus" => grpc_web_ok(&json!({ "userStatus": { "email": "dev@example.com" } })),
+        "GetAuthStatus" => grpc_web_ok(state.auth_status.as_ref().expect("auth status fixture")),
         "GetTrajectoryFileDiffs" if state.discovery_fixture => grpc_web_ok(&json!({
             "diffs":[
                 {"uri":"file:///work/app.kt","originalContent":"old","modifiedContent":"new"},
@@ -246,6 +248,47 @@ async fn handle_mock_rpc(
         .header("content-type", "application/grpc-web+json")
         .body(Body::from(bytes))
         .unwrap()
+}
+
+#[tokio::test]
+async fn agy_auth_probe_uses_proto3_defaults_only_for_native_auth_result() {
+    use crate::session_runtime::auth_catalog::AuthPhase;
+    for (payload, expected) in [
+        (json!({"authResult": {}}), Some(AuthPhase::SignedOut)),
+        (json!({"authResult": {"hasValidAuth": false}}), Some(AuthPhase::SignedOut)),
+        (json!({}), None),
+        (json!({"authResult": null}), None),
+        (json!({"authResult": {"hasValidAuth": "false"}}), None),
+        (json!({"authResult": {"hasValidAuth": true}}), Some(AuthPhase::SignedIn)),
+    ] {
+        let state = MockHubState { auth_status: Some(payload), ..Default::default() };
+        let (target, server) = spawn_mock_hub(state.clone()).await;
+        let driver = AgyDriver::with_resolver(SessionStore::new(), Arc::new(StaticResolver { target }));
+        let ctx = DriverContext { profile: "work".into(), runtime_id: Some("app:termux".into()), ..Default::default() };
+        let observed = driver.probe_auth(&ctx).await;
+        server.abort();
+        let calls = state.calls.lock().unwrap();
+        assert_eq!(calls.first(), Some(&("GetAuthStatus".to_owned(), json!({}))));
+        match expected {
+            Some(phase) => {
+                let status = observed.unwrap();
+                assert_eq!(status.phase, phase);
+                assert_eq!(status.profile, "work");
+                assert_eq!(status.runtime_id.as_deref(), Some("app:termux"));
+                assert_eq!(status.native_ext["generation"], 1);
+                if phase == AuthPhase::SignedIn {
+                    assert_eq!(calls.len(), 3);
+                    assert_eq!(status.email.as_deref(), Some("dev@example.com"));
+                } else {
+                    assert_eq!(calls.len(), 1);
+                }
+            }
+            None => {
+                assert_eq!(observed.unwrap_err().status, StatusCode::SERVICE_UNAVAILABLE);
+                assert_eq!(calls.len(), 1);
+            }
+        }
+    }
 }
 
 #[tokio::test]

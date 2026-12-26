@@ -338,7 +338,7 @@ pub(crate) async fn auth(port: u16, framed: HeaderName, csrf: &str, include_iden
 
 // Proto3 JSON omits default scalar values. An actual AuthResult with no
 // hasValidAuth is a confirmed false; a missing result is still unknown.
-fn auth_result(status: &Value) -> Option<bool> {
+pub(crate) fn auth_result(status: &Value) -> Option<bool> {
     let result = status.get("authResult")?.as_object()?;
     match result.get("hasValidAuth") {
         None | Some(Value::Null) => Some(false),
