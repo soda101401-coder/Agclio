@@ -170,6 +170,7 @@ fun agyStatusEntry(
     onInstall: () -> Unit = {},
     onOpenSettings: (() -> Unit)? = null,
     rustAuthPhase: AuthPhase? = null,
+    allowOfflineLogin: Boolean = false,
 ): AgentStatusEntry {
     if (serverRestarting) return restartingStatusEntry(AgentKind.AGY)
     val status = state.status
@@ -189,6 +190,7 @@ fun agyStatusEntry(
         secondaryAction = secondaryAction,
     )
     val settingsAction = onOpenSettings?.let { AgentStatusAction(stringResource(R.string.agclio_codex_settings_open_settings), it) }
+    val coldLogin = if (allowOfflineLogin) AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn) else null
     return when {
         isAuthBusy || rustAuthPhase == AuthPhase.SIGNING_IN -> entry(
             stringResource(R.string.claude_settings_screen_signing_in),
@@ -222,13 +224,13 @@ fun agyStatusEntry(
         status == SystemStatus.OFFLINE && state is SystemConnectionState.Connected -> entry(
             stringResource(R.string.settings_offline),
             detail = stringResource(R.string.main_ui_the_antigravity_hub_is_stopped),
-            action = onRestartServer?.let { AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), it) },
+            action = coldLogin ?: onRestartServer?.let { AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), it) },
             secondaryAction = settingsAction,
         )
         status == SystemStatus.OFFLINE -> entry(
             stringResource(R.string.settings_offline),
             detail = stringResource(R.string.main_ui_the_local_server_is_not_running),
-            action = onRestartServer?.let { AgentStatusAction(stringResource(R.string.servers_settings_screen_start), it) },
+            action = coldLogin ?: onRestartServer?.let { AgentStatusAction(stringResource(R.string.servers_settings_screen_start), it) },
             secondaryAction = settingsAction,
         )
         status == SystemStatus.STARTING -> entry(stringResource(R.string.main_ui_starting), detail = stringResource(R.string.main_ui_the_antigravity_hub_is_starting), pending = true)
@@ -246,7 +248,7 @@ fun agyStatusEntry(
         else -> entry(
             stringResource(R.string.markdown_content_error),
             detail = (state as? SystemConnectionState.Connected)?.error ?: (state as? SystemConnectionState.Error)?.message,
-            action = if (state is SystemConnectionState.Connected) onRestartServer?.let { AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), it) } else AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry),
+            action = coldLogin ?: if (state is SystemConnectionState.Connected) onRestartServer?.let { AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), it) } else AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry),
             secondaryAction = settingsAction,
         )
     }

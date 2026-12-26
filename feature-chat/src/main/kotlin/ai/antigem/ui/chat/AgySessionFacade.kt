@@ -258,6 +258,8 @@ class AgySessionFacade(
         }
     }
     fun clearPendingLoginUrl() { _pendingLoginUrl.value = null }
+    fun isPendingLoginUrlCurrent(url: String): Boolean =
+        _pendingLoginUrl.value == url && loginScopeCurrent?.invoke() == true
     fun clearAgyLoginIssue() { _agyLoginIssue.value = null }
 
     fun nativeRuntimeId(id: String): String? = rustBackend.agyHubRuntimeId(id)
@@ -302,6 +304,7 @@ class AgySessionFacade(
     private var presentedAccountScope: String? = null
     private var accountRead: Job? = null
     private var loginJob: Job? = null
+    private var loginScopeCurrent: (() -> Boolean)? = null
 
     init {
         scope.launch {
@@ -311,7 +314,7 @@ class AgySessionFacade(
         }
         scope.launch {
             agyBridgeService.loginUrlEvents.collect { url ->
-                if (url.isNotBlank()) {
+                if (url.isNotBlank() && loginScopeCurrent?.invoke() == true) {
                     _pendingLoginUrl.value = url
                 }
             }
@@ -347,14 +350,14 @@ class AgySessionFacade(
             else AgentPersistentStorage.activeProfile(application)
         accountRead?.cancel()
         val pinned = pinAccountRead(runtimeId, routeScope).getOrElse {
-            _isAuthBusy.value = false
+            _isAuthBusy.value = loginJob?.isActive == true
             if (reportFailure) it.message?.let(_authFeedbackMessage::tryEmit)
             return
         }
         val binding = runtimeId?.let(LocalServerManager::currentAgyHubRpcBinding)
         var launched: Job? = null
         launched = scope.launch(pinned) {
-            _isAuthBusy.value = showAuthBusy
+            _isAuthBusy.value = showAuthBusy || loginJob?.isActive == true
             try {
                 if (!pinned.isCurrentAccount(runtimeId)) return@launch
                 v2Services.agyAccount(routeScope, profile, runtimeId, binding?.generation, force)
@@ -401,65 +404,74 @@ class AgySessionFacade(
             } finally {
                 if (accountRead === launched) {
                     accountRead = null
-                    _isAuthBusy.value = false
+                    _isAuthBusy.value = loginJob?.isActive == true
                 }
             }
         }
         accountRead = launched
     }
 
-    fun loginToAgyHub() {
-        loginJob?.cancel()
+    fun loginToAgyHub(targetRuntimeId: String? = null) {
+        if (loginJob?.isActive == true) return
+        val local = LocalServerManager.ownsAgyHub()
+        val runtimeId = targetRuntimeId ?: accountRuntimeId()
+        val runtime = runtimeId?.let { RuntimeEnvironments.byId(application, it) }
+        val profile = if (local) AgentPersistentStorage.activeProfile(application) else AgentPersistentStorage.DEFAULT_PROFILE
+        val destination = AuthPreferences.currentBridgeHttpUrl
+        fun current() = local == LocalServerManager.ownsAgyHub() && destination == AuthPreferences.currentBridgeHttpUrl &&
+            (!local || (runtime != null && RuntimeEnvironments.byId(application, runtime.id)?.identity == runtime.identity &&
+                AgentPersistentStorage.activeProfile(application) == profile &&
+                if (targetRuntimeId != null) RuntimeEnvironments.current(application).identity == runtime.identity
+                else accountRuntimeId() == runtimeId))
         agyBridgeService.clearNativeLoginFeedback()
         _pendingLoginUrl.value = null
         _agyLoginIssue.value = null
-        var launched: Job? = null
-        launched = scope.launch {
+        val launched = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             _isAuthBusy.value = true
             try {
-                val targetRuntimeId = accountRuntimeId()
-                if (LocalServerManager.ownsAgyHub() && targetRuntimeId != null &&
-                    LocalServerManager.currentAgyHubRpcBinding(targetRuntimeId) == null
-                ) {
-                    LocalServerManager.prepareLocalChatHost(application)
-                    LocalServerManager.prepareAgyChat(application, targetRuntimeId)
+                val result = admitNativeAgyLogin(
+                    local, runtimeId, ::current,
+                    wakeHost = { LocalServerManager.prepareLocalChatHost(application) },
+                    wakeHub = { LocalServerManager.prepareAgyChat(application, it) },
+                    dispatchNative = {
+                        val pinned = captureAccountTarget(runtimeId, strictAccount = false)
+                        loginScopeCurrent = { current() && runCatching { pinned.verify() }.isSuccess }
+                        withContext(pinned) { agyHubClient.login() }.getOrThrow()
+                    },
+                )
+                check(current()) { "AGY 登录所属运行环境已变化，请重新登录。" }
+                if (result == null || result.signedIn) {
+                    _pendingLoginUrl.value = null
+                    agyBridgeService.clearNativeLoginFeedback()
+                    if (runtimeId == accountRuntimeId()) checkAgyAuthStatus(userInitiated = result?.signedIn == true)
+                } else {
+                    _agyLoginIssue.value = AgyLoginIssue(
+                        message = result.message.orEmpty().ifBlank { "登录未完成，请重试或检查浏览器授权状态。" },
+                        verificationUrl = result.verificationUrl,
+                    )
                 }
-                val pinned = runCatching { captureAccountTarget(targetRuntimeId, strictAccount = false) }
-                    .getOrElse { it.message?.let(_authFeedbackMessage::tryEmit); return@launch }
-                withContext(pinned) { agyHubClient.login() }
-                    .onSuccess { result ->
-                        if (result == null) {
-                            checkAgyAuthStatus(userInitiated = false)
-                            return@onSuccess
-                        }
-                        if (result.signedIn) {
-                            _pendingLoginUrl.value = null
-                            agyBridgeService.clearNativeLoginFeedback()
-                            checkAgyAuthStatus(userInitiated = true)
-                        } else {
-                            _agyLoginIssue.value = AgyLoginIssue(
-                                message = result.message.orEmpty().ifBlank { "登录未完成，请重试或检查浏览器授权状态。" },
-                                verificationUrl = result.verificationUrl,
-                            )
-                        }
-                    }
-                    .onFailure { err ->
-                        if (err is kotlinx.coroutines.CancellationException) throw err
-                        _agyLoginIssue.value = AgyLoginIssue(message = err.message ?: "Sign-in failed")
-                    }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                if (cancelled is kotlinx.coroutines.TimeoutCancellationException)
+                    _agyLoginIssue.value = AgyLoginIssue(message = "AGY Hub 启动或原生登录超时。")
+                else throw cancelled
+            } catch (failure: Exception) {
+                _agyLoginIssue.value = AgyLoginIssue(message = failure.message ?: "AGY 原生登录失败")
             } finally {
-                if (loginJob === launched) {
+                if (loginJob === kotlinx.coroutines.currentCoroutineContext()[Job]) {
                     loginJob = null
+                    loginScopeCurrent = null
                     _isAuthBusy.value = false
                 }
             }
         }
         loginJob = launched
+        launched.start()
     }
 
     fun cancelAgyLogin() {
         loginJob?.cancel()
         loginJob = null
+        loginScopeCurrent = null
         agyBridgeService.clearNativeLoginFeedback()
         _pendingLoginUrl.value = null
         _isAuthBusy.value = false

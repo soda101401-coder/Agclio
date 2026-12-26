@@ -114,7 +114,9 @@ internal fun PendingAgyLoginDialogsHost(
             var callbackTone by remember(targetUrl) { mutableStateOf(DsStatusTone.NEUTRAL) }
             var callbackBusy by remember(targetUrl) { mutableStateOf(false) }
             val openLoginBrowser: () -> Unit = {
-                if (openAgentSignInBrowser(context, targetUrl) && !remoteSignIn) {
+                if (!viewModel.agyBackend.isPendingLoginUrlCurrent(targetUrl)) {
+                    viewModel.clearPendingAgyLoginUrl()
+                } else if (openAgentSignInBrowser(context, targetUrl) && !remoteSignIn) {
                     viewModel.clearPendingAgyLoginUrl()
                 }
             }

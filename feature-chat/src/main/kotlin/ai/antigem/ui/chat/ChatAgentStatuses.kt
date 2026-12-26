@@ -121,6 +121,8 @@ internal data class ChatAgentStatuses(
     val observedAgyAcpAccount: ai.antigem.data.agent.acp.AgyAcpAccount?,
     val agyAcpAccount: ai.antigem.data.agent.acp.AgyAcpAccount?,
     val agyHubEntry: ai.antigem.ui.agents.AgentStatusEntry?,
+    val agySettingsEntry: ai.antigem.ui.agents.AgentStatusEntry?,
+    val agySettingsAccountMatchesChat: Boolean,
     val agyEntry: ai.antigem.ui.agents.AgentStatusEntry?,
     val claudeEntry: ai.antigem.ui.agents.AgentStatusEntry?,
     val claudeSessionEntry: ai.antigem.ui.agents.AgentStatusEntry?,
@@ -561,6 +563,27 @@ internal fun rememberChatAgentStatuses(
             }
         )
     } else null
+    // Account & CLI is selected-environment settings, not a foreign chat's owner.
+    val agySettingsEntry = if (localEndpoint && showAgyStatus) {
+        val selectedConnection = localAgyHubConnection(
+            LocalServerManager.rustHostConnection(), agyHubStatuses[runtimeSelection.id],
+            LocalServerManager.currentAgyHubRpcBinding(runtimeSelection.id),
+        )
+        ai.antigem.ui.agents.agyStatusEntry(
+            state = selectedConnection,
+            authInfo = agyAuthInfo.takeIf { agyRuntimeId == runtimeSelection.id } ?: ai.antigem.data.remote.AgyHubClient.AgyAuthInfo(),
+            isAuthBusy = isAuthBusy,
+            inStartupGrace = false,
+            serverRestarting = rustRestarting || agyWaking,
+            onSignIn = { viewModel.agyBackend.loginToAgyHub(runtimeSelection.id) },
+            onCheckAuth = { viewModel.checkAgyAuthStatus(userInitiated = true) },
+            onRetry = { viewModel.agyBackend.loginToAgyHub(runtimeSelection.id) },
+            onRestartServer = null,
+            notInstalled = ai.antigem.ui.agents.agyNotInstalled(selectedConnection, agyCliInfo),
+            onInstall = { onOpenSettings(ChatSettingsRequest(section = SettingsSection.AGY_CLI, agyUseAcp = false)) },
+            allowOfflineLogin = runtimeSelection.isInstalled && agyCliInfo?.installed == true,
+        )
+    } else agyHubEntry
     val agyEntry = if (showAgyStatus) {
         if (agyIsAcpRoute) {
             val missing = preflights[ProviderId.AGY]?.binaryInstalled == false
@@ -785,6 +808,8 @@ internal fun rememberChatAgentStatuses(
         observedAgyAcpAccount = observedAgyAcpAccount,
         agyAcpAccount = agyAcpAccount,
         agyHubEntry = agyHubEntry,
+        agySettingsEntry = agySettingsEntry,
+        agySettingsAccountMatchesChat = !localEndpoint || agyRuntimeId == runtimeSelection.id,
         agyEntry = agyEntry,
         claudeEntry = claudeEntry,
         claudeSessionEntry = claudeSessionEntry,

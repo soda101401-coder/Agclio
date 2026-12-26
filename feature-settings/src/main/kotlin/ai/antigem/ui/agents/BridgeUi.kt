@@ -302,7 +302,16 @@ fun AgyAccountCard(
                 else -> {
                     DsStatusPill(label = entry.label, dotColor = entry.color)
                     entry.detail?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = subtle, maxLines = 4) }
-                    Text(stringResource(R.string.upgrade_201_signin_when_antigravity_running), style = AgclioDesign.typography.rowSubtitle, color = subtle)
+                    if (!entry.pending && action != null && cli?.installed == true) {
+                        DsButton(
+                            text = action.label,
+                            onClick = action.onClick,
+                            modifier = Modifier.fillMaxWidth(),
+                            kind = DsButtonKind.PRIMARY,
+                        )
+                    } else if (!entry.pending) {
+                        Text(stringResource(R.string.upgrade_201_signin_when_antigravity_running), style = AgclioDesign.typography.rowSubtitle, color = subtle)
+                    }
                 }
             }
         }

@@ -92,7 +92,8 @@ internal fun ChatSettingsOverlay(
             authPreferences = viewModel.authPreferences,
             agyIsServerOnline = viewModel.agyIsServerOnline,
             agyIsBridgeOnline = viewModel.agyIsBridgeOnline,
-            agyAuthInfo = viewModel.agyHubAuthInfo,
+            agyAuthInfo = if (statuses.agySettingsAccountMatchesChat) viewModel.agyHubAuthInfo else
+                remember { kotlinx.coroutines.flow.MutableStateFlow(ai.antigem.data.remote.AgyHubClient.AgyAuthInfo()) },
             onClearAgyCsrfToken = { viewModel.clearAgyCsrfToken() },
             onCancelAgyLogin = { viewModel.cancelAgyLogin() },
             onLogoutAgyHub = { viewModel.logoutFromAgyHub() },
@@ -104,7 +105,7 @@ internal fun ChatSettingsOverlay(
             codex = settingsDeps.codex,
             dsh = settingsDeps.dsh,
             paseo = settingsDeps.paseo,
-            agyStatus = statuses.agyHubEntry?.takeIf { it.agent in statuses.enabledAgents },
+            agyStatus = statuses.agySettingsEntry?.takeIf { it.agent in statuses.enabledAgents },
             enabledAgents = statuses.enabledAgents,
             hasChosenAgents = statuses.hasChosenAgents,
             isApplyingAgents = statuses.isApplyingAgents,
