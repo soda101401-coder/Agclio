@@ -24,6 +24,8 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ExecutionState
+import ai.antigem.domain.model.StructuredBlock
+import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.toSemanticCategory
 import ai.antigem.theme.*
 import ai.antigem.ui.components.CodeBlockCache
