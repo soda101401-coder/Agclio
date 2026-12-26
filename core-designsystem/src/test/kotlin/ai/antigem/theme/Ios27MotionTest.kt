@@ -4,6 +4,7 @@ import ai.antigem.ui.designsystem.DsTactilePhysics
 import ai.antigem.ui.designsystem.DsPopupSlideController
 import ai.antigem.ui.designsystem.DsPopupCarryState
 import ai.antigem.ui.designsystem.DsPopupSlideItem
+import ai.antigem.ui.designsystem.PopupCarryControllerTest.Frame
 import ai.antigem.ui.designsystem.DsDepartureGlide
 import ai.antigem.ui.designsystem.DsKeyboardDepartureMath
 import ai.antigem.ui.designsystem.DsKeyboardDepartureState
@@ -12,6 +13,7 @@ import androidx.compose.animation.core.TargetBasedAnimation
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -165,15 +167,21 @@ class Ios27MotionTest {
         controller.register(row1)
         controller.register(row2)
 
+        // A popup that has not yet been laid out cannot identify a displayed row.
+        assertNull(controller.findItemAt(Offset(50f, 20f)))
+        controller.outerCoordinates = Frame(Offset(100f, 200f), IntSize(200, 140))
+        controller.pillHostCoordinates = controller.outerCoordinates
         assertEquals("r1", controller.findItemAt(Offset(50f, 20f))?.id)
         assertEquals("r2", controller.findItemAt(Offset(50f, 70f))?.id)
         assertNull(controller.findItemAt(Offset(50f, 120f)))
 
-        assertTrue(controller.updateHover(row2, sliding = true))
+        assertTrue(controller.updateHoverAtScreen(Offset(150f, 270f), sliding = true))
+        assertEquals("r2", controller.hoveredId)
         controller.activeDwellAction()?.invoke()
         assertEquals(1, dwelled)
 
-        assertTrue(controller.updateHover(row1, sliding = true))
+        assertTrue(controller.updateHoverAtScreen(Offset(150f, 220f), sliding = true))
+        assertEquals("r1", controller.hoveredId)
         assertTrue(controller.commitHovered())
         assertEquals(1, clicked)
         assertTrue(controller.consumeIfRecentlyCommitted("r1"))

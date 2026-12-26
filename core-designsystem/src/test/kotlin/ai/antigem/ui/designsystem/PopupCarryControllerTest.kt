@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PopupCarryControllerTest {
-    private class Frame(
+    internal class Frame(
         private val origin: Offset,
         override val size: IntSize,
         private val xScale: Float = 1f,

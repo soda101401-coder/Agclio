@@ -87,9 +87,10 @@ mod tests {
             base_url: "https://example.com".into(), authority: "remote".into(), generation: "1".into(),
         };
         let mut snapshot = SessionSnapshot::empty(key.clone());
-        snapshot.canonical_meta.cwd = Some("/workspace".into());
-        snapshot.native_ext = json!({"dshOwner": owner});
+        // The store derives canonical_meta from the native extension on replacement.
+        snapshot.native_ext = json!({"dshOwner": owner, "cwd": "/workspace"});
         store.replace_snapshot(snapshot);
+        assert_eq!(store.snapshot(&key).unwrap().canonical_meta.cwd.as_deref(), Some("/workspace"));
         let event = json!({"seq":9,"type":"deliverables/presented","data":{"files":[
             {"path":"reports/q1.pdf"},{"path":"reports/q1.pdf"},{"path":"../secret"}]}});
         assert!(!project(&store, &key, &json!({"type":"tool_call","data":event["data"]}), &owner, None));
