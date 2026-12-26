@@ -34,7 +34,7 @@
     <string name="onboarding_tools_required_badge">必需</string>
     <string name="onboarding_tool_node_desc">DSH / Paseo / MCP 运行必需</string>
     <string name="onboarding_tool_git_desc">代码仓库与插件安装必需</string>
-    <string name="onboarding_tool_python_desc">数据分析与自动化脚本（可选）</string>
+    <string name="onboarding_tool_python_desc">数据分析与自动化脚本</string>
 
     <string name="onboarding_remote_url_label">远程 Rust Bridge 地址</string>
     <string name="onboarding_remote_url_placeholder">https://host:8443</string>
@@ -45,7 +45,7 @@
     <string name="onboarding_step2_title">权限与后台保活</string>
     <string name="onboarding_step2_subtitle">用于后台保活、进度提醒与本地文件访问。</string>
     <string name="onboarding_perms_basic_section">基础权限</string>
-    <string name="onboarding_perms_keepalive_section">后台保活（推荐，非强制）</string>
+    <string name="onboarding_perms_keepalive_section">后台保活</string>
     <string name="onboarding_perm_notification_title">通知权限</string>
     <string name="onboarding_perm_notification_desc">用于显示后台下载进度与任务完成提醒</string>
     <string name="onboarding_perm_storage_title">存储访问</string>

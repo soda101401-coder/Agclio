@@ -34,7 +34,7 @@
     <string name="onboarding_tools_required_badge">Required</string>
     <string name="onboarding_tool_node_desc">Required for DSH, Paseo, and MCP runtime</string>
     <string name="onboarding_tool_git_desc">Required for repositories and plugin installation</string>
-    <string name="onboarding_tool_python_desc">Useful for scripting and automation (optional)</string>
+    <string name="onboarding_tool_python_desc">Scripting and automation</string>
 
     <string name="onboarding_remote_url_label">Remote Rust Bridge URL</string>
     <string name="onboarding_remote_url_placeholder">https://host:8443</string>
@@ -45,7 +45,7 @@
     <string name="onboarding_step2_title">Permissions &amp; Keepalive</string>
     <string name="onboarding_step2_subtitle">Used for background keepalive, download alerts, and local file access.</string>
     <string name="onboarding_perms_basic_section">Basic Permissions</string>
-    <string name="onboarding_perms_keepalive_section">Background Keepalive (Recommended)</string>
+    <string name="onboarding_perms_keepalive_section">Background Keepalive</string>
     <string name="onboarding_perm_notification_title">Notifications</string>
     <string name="onboarding_perm_notification_desc">Show background download progress and task alerts</string>
     <string name="onboarding_perm_storage_title">Storage Access</string>
