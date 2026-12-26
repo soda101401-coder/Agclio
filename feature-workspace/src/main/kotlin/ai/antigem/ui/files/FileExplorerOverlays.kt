@@ -85,16 +85,6 @@ internal fun FileExplorerOverlays(
         )
     }
 
-    if (state.createOpen) {
-        CreateSheet(
-            allowProject = state.onProjectCreated != null && state.side == ExplorerSide.BRIDGE,
-            onFolder = { state.createOpen = false; state.newIsDir = true },
-            onFile = { state.createOpen = false; state.newIsDir = false },
-            onProject = { state.newProjectOpen = true },
-            onDismiss = { state.createOpen = false }
-        )
-    }
-
     state.newIsDir?.let { isDir ->
         NameDialog(
             title = if (isDir) stringResource(R.string.workspace_file_new_folder) else stringResource(R.string.workspace_file_new_file),
@@ -136,7 +126,6 @@ internal fun FileExplorerOverlays(
                 val created = IdeApiClient.createProject(name = name, template = template, path = state.path)
                 if (created != null) {
                     state.newProjectOpen = false
-                    state.createOpen = false
                     onProjectCreated(created)
                     null
                 } else context.getString(R.string.workspace_file_create_project_failed)

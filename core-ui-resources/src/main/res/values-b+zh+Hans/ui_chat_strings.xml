@@ -112,6 +112,9 @@
     <string name="paseo_delegation_choice_summary">%1$s：%2$s</string>
     <string name="paseo_delegation_no_options">无可用项</string>
     <string name="paseo_delegation_no_selection">未选择</string>
+    <string name="paseo_delegation_search_options">搜索选项</string>
+    <string name="paseo_delegation_clear_search">清除搜索</string>
+    <string name="paseo_delegation_no_matches">没有匹配的选项</string>
     <string name="paseo_delegation_workspace_missing">工作区已不可用，请重新选择。</string>
     <string name="paseo_picker_profile_model_missing">模型未在当前目录中返回</string>
     <string name="paseo_picker_profile_model_unselectable">模型不可选择</string>

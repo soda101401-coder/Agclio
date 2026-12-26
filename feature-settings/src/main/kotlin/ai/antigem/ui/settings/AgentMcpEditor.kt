@@ -36,6 +36,9 @@ import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.ui.designsystem.DsTopBarIconButton
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsOptionRow
@@ -97,53 +100,71 @@ internal fun AgentMcpServerEditor(
 }
 
 @Composable
-internal fun AgentMcpAddCard(
-    expanded: Boolean,
+internal fun AgentMcpAddSheet(
     initial: McpDraft,
     serverHint: String,
     onDismiss: () -> Unit,
     subtitle: String? = null,
-    onSave: ((McpDraft, () -> Unit) -> Unit)? = null
+    error: String? = null,
+    onSave: (McpDraft, () -> Unit) -> Unit
 ) {
-    var d by remember(expanded, initial) { mutableStateOf(initial) }
-    var saving by remember(expanded, initial) { mutableStateOf(false) }
-    var mode by remember(expanded, initial) { mutableStateOf(if (initial.remote) McpInput.REMOTE else McpInput.LOCAL) }
-    val nameOk=Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}").matches(d.name.trim())
-    val candidate=d.takeIf{nameOk&&(if(it.remote)it.url.trim().startsWith("http://")||it.url.trim().startsWith("https://") else !splitMcpCommand(it.command).firstOrNull().isNullOrBlank())}
-    val modeOptions=listOf(DsSegmentOption(McpInput.REMOTE,stringResource(R.string.codex_mcp_page_remote_http)),DsSegmentOption(McpInput.LOCAL,stringResource(R.string.codex_mcp_page_local_command)))
-    DsTopBarExpandCard(
-        expanded = expanded,
+    var draft by remember(initial) { mutableStateOf(initial) }
+    var saving by remember(initial) { mutableStateOf(false) }
+    var mode by remember(initial) { mutableStateOf(if (initial.remote) McpInput.REMOTE else McpInput.LOCAL) }
+    val nameOk = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}").matches(draft.name.trim())
+    val candidate = draft.takeIf {
+        nameOk && if (it.remote) {
+            it.url.trim().startsWith("http://") || it.url.trim().startsWith("https://")
+        } else {
+            !splitMcpCommand(it.command).firstOrNull().isNullOrBlank()
+        }
+    }
+    val modeOptions = listOf(
+        DsSegmentOption(McpInput.REMOTE, stringResource(R.string.codex_mcp_page_remote_http)),
+        DsSegmentOption(McpInput.LOCAL, stringResource(R.string.codex_mcp_page_local_command))
+    )
+    SettingsSheet(
         title = stringResource(R.string.codex_mcp_page_add_an_mcp_server),
         subtitle = subtitle,
-        label = "agent_mcp_add_card"
+        dismissible = !saving,
+        onDismiss = { if (!saving) onDismiss() },
+        leading = {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Close,
+                contentDescription = stringResource(R.string.accounts_ui_cancel),
+                enabled = !saving,
+                onClick = onDismiss
+            )
+        },
+        headerActions = {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Check,
+                contentDescription = stringResource(R.string.claude_providers_page_save),
+                enabled = candidate != null && !saving,
+                onClick = {
+                    if (candidate != null && !saving) {
+                        saving = true
+                        onSave(candidate) { saving = false }
+                    }
+                }
+            )
+        }
     ) {
+        if (saving) DsLoadingRow(stringResource(R.string.agclio_agy_native_working))
+        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         AgentMcpServerFormFields(
-            d = d,
-            onDraftChange = { d = it },
+            d = draft,
+            onDraftChange = { draft = it },
             mode = mode,
             onModeChange = { next ->
                 mode = next
-                d = d.copy(remote = next == McpInput.REMOTE)
+                draft = draft.copy(remote = next == McpInput.REMOTE)
             },
             modeOptions = modeOptions,
             nameOk = nameOk,
             isNew = true,
             saving = saving,
             serverHint = serverHint
-        )
-        DsActionPair(
-            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-            primaryLabel = stringResource(R.string.claude_providers_page_save),
-            secondaryEnabled = !saving,
-            primaryEnabled = candidate != null && !saving,
-            primaryLoading = saving,
-            onSecondary = { if (!saving) onDismiss() },
-            onPrimary = {
-                if (candidate != null && !saving) {
-                    saving = true
-                    if(onSave!=null)onSave(candidate){saving=false} else saving=false
-                }
-            }
         )
     }
 }
@@ -160,92 +181,96 @@ private fun AgentMcpServerFormFields(
     saving: Boolean,
     serverHint: String
 ) {
-    var advanced by remember(mode){mutableStateOf(false)}
+    var advanced by remember(mode) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-            DsAdaptiveSlidingSelector(
-                style = DsSlidingSelectorStyle.HighContrast,
-                options = modeOptions,
-                selected = mode,
-                onSelect = { next -> if (!saving) onModeChange(next) },
-                enabled = !saving,
-                modifier = Modifier.fillMaxWidth()
-            )
-            DsFormGroup {
-                DsFormFieldRow(
-                    label = stringResource(R.string.browser_screen_name),
-                    value = d.name,
-                    onValueChange = { onDraftChange(d.copy(name = it)) },
-                    placeholder = "filesystem / github",
-                    enabled = isNew && !saving,
-                    isError = d.name.isNotBlank() && !nameOk,
-                    showDivider = false
-                )
-            }
-            d.disabled?.let { disabled ->
-                DsSettingsGroup(1) {
-                    DsSettingsRow(
-                        title = "配置中启用",
-                        trailing = {
-                            DsSwitch(
-                                checked = !disabled,
-                                enabled = !saving,
-                                onCheckedChange = { onDraftChange(d.copy(disabled = !it)) }
-                            )
-                        }
+        DsAdaptiveSlidingSelector(
+            style = DsSlidingSelectorStyle.HighContrast,
+            options = modeOptions,
+            selected = mode,
+            onSelect = { next -> if (!saving) onModeChange(next) },
+            enabled = !saving,
+            modifier = Modifier.fillMaxWidth()
+        )
+        DsFormFieldRow(
+            label = stringResource(R.string.browser_screen_name),
+            value = d.name,
+            onValueChange = { onDraftChange(d.copy(name = it)) },
+            placeholder = "filesystem / github",
+            enabled = isNew && !saving,
+            isError = d.name.isNotBlank() && !nameOk,
+            required = true,
+            showDivider = false
+        )
+        d.disabled?.let { disabled ->
+            DsSettingsRow(
+                title = "配置中启用",
+                trailing = {
+                    DsSwitch(
+                        checked = !disabled,
+                        enabled = !saving,
+                        onCheckedChange = { onDraftChange(d.copy(disabled = !it)) }
                     )
                 }
-            }
-            DsSegmentedContent(
-                selected = mode,
-                indexOf = { it.ordinal },
-                modifier = Modifier.fillMaxWidth(),
-                label = "agent_mcp_transport"
-            ) { channel ->
-                when (channel) {
-                    McpInput.REMOTE -> Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-                        DsFormGroup {
-                            DsFormFieldRow(
-                                label = "URL",
-                                value = d.url,
-                                onValueChange = { onDraftChange(d.copy(url = it)) },
-                                placeholder = "https://example.com/mcp",
-                                isUrl = true,
-                                showDivider = false
-                            )
-                        }
-                        DsDisclosureHeader(title=stringResource(R.string.extension_form_optional_auth),expanded=advanced,
-                            summary=if(d.headers.isNotBlank())stringResource(R.string.extension_form_configured)else null,
-                            onToggle={if(!saving)advanced=!advanced},compact=true)
-                        DsExpandableContent(expanded=advanced){DsSettingsGroup(1){Box(Modifier.padding(AgclioDesign.spacing.cardPadding)){
-                            DsTextField(value=d.headers,onValueChange={onDraftChange(d.copy(headers=it))},
-                                label=stringResource(R.string.codex_mcp_page_headers_one_per_line_name_value),singleLine=false,minLines=2,
-                                modifier=Modifier.fillMaxWidth(),placeholder="Authorization: Bearer ...",enabled=!saving)
-                        }}}
-                    }
-                    McpInput.LOCAL -> Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-                        DsFormGroup {
-                            DsFormFieldRow(
-                                label = stringResource(R.string.agy_cloud_ui_command),
-                                value = d.command,
-                                onValueChange = { onDraftChange(d.copy(command = it)) },
-                                placeholder = "npx -y @modelcontextprotocol/server-filesystem ~/projects",
-                                showDivider = false
-                            )
-                        }
-                        DsDisclosureHeader(title=stringResource(R.string.extension_form_optional_env),expanded=advanced,
-                            summary=if(d.env.isNotBlank())stringResource(R.string.extension_form_configured)else null,
-                            onToggle={if(!saving)advanced=!advanced},compact=true)
-                        DsExpandableContent(expanded=advanced){DsSettingsGroup(1){Column(modifier=Modifier.padding(AgclioDesign.spacing.cardPadding),verticalArrangement=Arrangement.spacedBy(AgclioDesign.spacing.sm)){
-                            DsTextField(value=d.env,onValueChange={onDraftChange(d.copy(env=it))},label=stringResource(R.string.codex_mcp_page_environment_one_per_line_key_value),
-                                singleLine=false,minLines=2,modifier=Modifier.fillMaxWidth(),placeholder="API_KEY=your_value",enabled=!saving)
-                            Hint(serverHint)
-                        }}}
+            )
+        }
+        DsSegmentedContent(
+            selected = mode,
+            indexOf = { it.ordinal },
+            modifier = Modifier.fillMaxWidth(),
+            label = "agent_mcp_transport"
+        ) { channel ->
+            val remote = channel == McpInput.REMOTE
+            val details = if (remote) d.headers else d.env
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                if (remote) {
+                    DsFormFieldRow(
+                        label = "URL",
+                        value = d.url,
+                        onValueChange = { onDraftChange(d.copy(url = it)) },
+                        placeholder = "https://example.com/mcp",
+                        enabled = !saving,
+                        isUrl = true,
+                        required = true,
+                        showDivider = false
+                    )
+                } else {
+                    DsFormFieldRow(
+                        label = stringResource(R.string.agy_cloud_ui_command),
+                        value = d.command,
+                        onValueChange = { onDraftChange(d.copy(command = it)) },
+                        placeholder = "npx -y @modelcontextprotocol/server-filesystem ~/projects",
+                        enabled = !saving,
+                        required = true,
+                        showDivider = false
+                    )
+                }
+                DsDisclosureHeader(
+                    title = stringResource(if (remote) R.string.extension_form_optional_auth else R.string.extension_form_optional_env),
+                    expanded = advanced,
+                    summary = if (details.isNotBlank()) stringResource(R.string.extension_form_configured) else null,
+                    onToggle = { if (!saving) advanced = !advanced },
+                    compact = true
+                )
+                DsExpandableContent(expanded = advanced) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                        DsTextField(
+                            value = details,
+                            onValueChange = { onDraftChange(if (remote) d.copy(headers = it) else d.copy(env = it)) },
+                            label = stringResource(if (remote) R.string.codex_mcp_page_headers_one_per_line_name_value
+                                else R.string.codex_mcp_page_environment_one_per_line_key_value),
+                            singleLine = false,
+                            minLines = 2,
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = if (remote) "Authorization: Bearer ..." else "API_KEY=your_value",
+                            enabled = !saving
+                        )
+                        if (!remote && serverHint.isNotBlank()) SettingsSectionFooter(serverHint)
                     }
                 }
             }
         }
+    }
 }
-
 
 /** Both shared + entrypoints use one import and confirmation. */
 @Composable

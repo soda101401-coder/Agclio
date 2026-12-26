@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,6 +30,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +47,7 @@ import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsInsetDivider
@@ -249,8 +252,6 @@ internal fun EntryActionsSheet(
                 if (!entry.isDir) QuickAction(DsRoundedIcons.Share, stringResource(R.string.workspace_file_share), onClick = onShare)
                 QuickAction(DsRoundedIcons.Copy, stringResource(R.string.agclio_file_ui_copy), onClick = onCopy)
                 QuickAction(DsRoundedIcons.Cut, stringResource(R.string.agclio_file_ui_cut), onClick = onCut)
-                QuickAction(DsRoundedIcons.Edit, stringResource(R.string.agclio_file_ui_rename), onClick = onRename)
-                QuickAction(DsRoundedIcons.Delete, stringResource(R.string.agclio_file_ui_delete), tint = MaterialTheme.colorScheme.error, onClick = onDelete)
             }
             DsHairlineDivider(Modifier.padding(vertical = 8.dp))
             if (entry.isDir) {
@@ -264,12 +265,20 @@ internal fun EntryActionsSheet(
                 SheetRow(DsRoundedIcons.Unarchive, stringResource(R.string.explorer_dialogs_extract_here), stringResource(R.string.agclio_file_ui_extract_here), onClick = onExtractHere)
                 SheetRow(DsRoundedIcons.FolderOpen, stringResource(R.string.explorer_dialogs_extract_to), onClick = onExtractTo)
             }
+            SheetRow(DsRoundedIcons.Edit, stringResource(R.string.agclio_file_ui_rename), onClick = onRename)
             SheetRow(DsRoundedIcons.FolderArchive, stringResource(R.string.explorer_dialogs_compress_to_zip), onClick = onCompress)
             SheetRow(DsRoundedIcons.Copy, stringResource(R.string.explorer_dialogs_copy_to), onClick = onCopyTo)
             SheetRow(DsRoundedIcons.FolderMove, stringResource(R.string.explorer_dialogs_move_to), onClick = onMoveTo)
             SheetRow(DsRoundedIcons.Copy, stringResource(R.string.explorer_dialogs_duplicate), onClick = onDuplicate)
             SheetRow(DsRoundedIcons.Link, stringResource(R.string.explorer_dialogs_copy_path), entry.path, onClick = onCopyPath)
             SheetRow(DsRoundedIcons.About, stringResource(R.string.explorer_dialogs_details), onClick = onDetails)
+            DsInsetDivider(Modifier.padding(vertical = AgclioDesign.spacing.xs), startIndent = 0.dp, endIndent = 0.dp)
+            DsDangerRow(
+                label = stringResource(R.string.agclio_file_ui_delete),
+                icon = DsRoundedIcons.Delete,
+                standalone = false,
+                onClick = onDelete,
+            )
         }
     }
 }
@@ -281,46 +290,62 @@ internal fun DeleteConfirmDialog(entries: List<ExplorerEntry>, onConfirm: () -> 
     val folders = entries.filter { it.isDir }
     val nested = folders.sumOf { it.childCount }
     val needsAck = folders.any { it.childCount > 0 } || entries.size > 5
-    var ack by remember { mutableStateOf(false) }
-    val title = if (entries.size == 1) stringResource(R.string.workspace_file_delete_confirm_named, entries.first().name) else stringResource(R.string.workspace_file_delete_confirm_many, entries.size)
+    var ack by remember(entries) { mutableStateOf(false) }
+    val canDelete = !needsAck || ack
+    val title = if (entries.size == 1) {
+        stringResource(R.string.workspace_file_delete_confirm_named, entries.first().name)
+    } else {
+        stringResource(R.string.workspace_file_delete_confirm_many, entries.size)
+    }
     DsConfirmDialog(
         title = title,
+        message = stringResource(R.string.explorer_dialogs_this_is_permanent_deleted_files_cannot_be),
         confirmLabel = stringResource(R.string.browser_screen_delete),
         dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        onConfirm = onConfirm,
+        onConfirm = { if (canDelete) onConfirm() },
         onDismiss = onDismiss,
         destructive = true,
-        confirmEnabled = !needsAck || ack
+        confirmEnabled = canDelete,
     ) {
         if (entries.size > 1) {
-            DsInsetBlock(radius = AgclioDesign.radii.md, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    entries.take(4).forEach { e ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            EntryIcon(e, 24.dp, thumbnails = false, corner = 7.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text(e.name, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                        }
-                    }
-                    if (entries.size > 4) Text(stringResource(R.string.explorer_dialogs_and_more, (entries.size - 4).toString()), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            entries.take(4).forEach { entry ->
+                Text(
+                    text = entry.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+            }
+            if (entries.size > 4) {
+                DsSectionFooter(stringResource(R.string.explorer_dialogs_and_more, (entries.size - 4).toString()))
             }
         }
         if (folders.isNotEmpty()) {
-            Text(
-                if (nested > 0) stringResource(R.string.explorer_dialogs_folders_are_deleted_with_everything_inside_them, (if (nested > 1000) "1000+" else nested).toString())
-                else stringResource(R.string.explorer_dialogs_empty_folders_will_be_removed),
-                fontSize = 13.5.sp
+            DsSectionFooter(
+                if (nested > 0) {
+                    stringResource(
+                        R.string.explorer_dialogs_folders_are_deleted_with_everything_inside_them,
+                        if (nested > 1000) "1000+" else nested.toString(),
+                    )
+                } else stringResource(R.string.explorer_dialogs_empty_folders_will_be_removed),
             )
         }
-        Text(stringResource(R.string.explorer_dialogs_this_is_permanent_deleted_files_cannot_be), fontSize = 13.5.sp, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
         if (needsAck) {
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { ack = !ack },
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(value = ack, role = Role.Switch, onValueChange = { ack = it })
+                    .padding(vertical = AgclioDesign.spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             ) {
-                DsCheckbox(checked = ack, onCheckedChange = { ack = it })
-                Text(stringResource(R.string.explorer_dialogs_i_understand_delete_permanently), fontSize = 13.5.sp)
+                Text(
+                    text = stringResource(R.string.explorer_dialogs_i_understand_delete_permanently),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                DsSwitch(checked = ack, onCheckedChange = null)
             }
         }
     }
@@ -381,21 +406,6 @@ internal fun NameDialog(
             keyboardActions = KeyboardActions(onDone = { submit() }),
             modifier = Modifier.fillMaxWidth().focusRequester(focus)
         )
-    }
-}
-
-// ---------------- create menu + new project ----------------
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun CreateSheet(allowProject: Boolean, onFolder: () -> Unit, onFile: () -> Unit, onProject: () -> Unit, onDismiss: () -> Unit) {
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-            Text(stringResource(R.string.workspace_folder_browser_dialog_create), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp))
-            SheetRow(DsRoundedIcons.FolderAdd, stringResource(R.string.explorer_dialogs_folder), tint = MaterialTheme.colorScheme.primary, onClick = onFolder)
-            SheetRow(DsRoundedIcons.File, stringResource(R.string.explorer_dialogs_file), stringResource(R.string.agclio_file_ui_empty_file), tint = MaterialTheme.colorScheme.primary, onClick = onFile)
-            if (allowProject) SheetRow(DsRoundedIcons.Rocket, stringResource(R.string.explorer_dialogs_project_from_template), "Python、Node.js、Web、Kotlin、C++…", tint = MaterialTheme.colorScheme.primary, onClick = onProject)
-        }
     }
 }
 

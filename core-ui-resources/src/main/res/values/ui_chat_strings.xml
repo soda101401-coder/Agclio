@@ -112,6 +112,9 @@
     <string name="paseo_delegation_choice_summary">%1$s: %2$s</string>
     <string name="paseo_delegation_no_options">No options available</string>
     <string name="paseo_delegation_no_selection">Not selected</string>
+    <string name="paseo_delegation_search_options">Search options</string>
+    <string name="paseo_delegation_clear_search">Clear search</string>
+    <string name="paseo_delegation_no_matches">No matching options</string>
     <string name="paseo_delegation_workspace_missing">This workspace is no longer available. Choose another one.</string>
     <string name="paseo_picker_profile_model_missing">Model not returned in the current list</string>
     <string name="paseo_picker_profile_model_unselectable">Model cannot be selected</string>

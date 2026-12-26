@@ -7,6 +7,7 @@ import ai.antigem.feature.workspace.R as WorkspaceResources
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -153,7 +154,7 @@ internal fun GitHubCiRepairSection(cwd: String, isTargetCurrent: () -> Boolean) 
                             SelectionContainer {
                                 Text(
                                     saved.getJSONObject("body").getString("reviewedPrompt"),
-                                    style = AgclioDesign.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
                             DsActionPair(
@@ -261,7 +262,7 @@ internal fun GitHubCiRepairSection(cwd: String, isTargetCurrent: () -> Boolean) 
                         reviewed?.let { (_, response) ->
                             DsHintBanner(text = stringResource(R.string.ci_repair_review_notice), tone = DsStatusTone.WARNING)
                             SelectionContainer {
-                                Text(response.getString("prompt"), style = AgclioDesign.typography.bodyMedium)
+                                Text(response.getString("prompt"), style = MaterialTheme.typography.bodyMedium)
                             }
                             DsButton(
                                 text = stringResource(R.string.ci_repair_send),

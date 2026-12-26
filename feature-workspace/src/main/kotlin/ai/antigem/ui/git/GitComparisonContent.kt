@@ -579,7 +579,7 @@ private fun ComparisonVerificationResult(v: ComparisonVerification) {
                             SelectionContainer {
                                 Text(
                                     result.output,
-                                    style = AgclioDesign.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                                 )
                             }
                         }

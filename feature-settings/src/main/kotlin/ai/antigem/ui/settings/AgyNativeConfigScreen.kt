@@ -58,7 +58,7 @@ internal fun AgyNativeConfigScreen(
         var showEditor by remember { mutableStateOf(false) }
         var selectedField by remember(snapshot) { mutableStateOf<ai.antigem.data.agent.agy.AgyNativeField?>(null) }
         var selectedServer by remember(snapshot) { mutableStateOf<String?>(null) }
-        var addMcpExpanded by remember(snapshot) { mutableStateOf(false) }
+        var showAddMcp by remember(snapshot) { mutableStateOf(false) }
 
         fun perform(save: Boolean) {
             val before = snapshot
@@ -81,7 +81,7 @@ internal fun AgyNativeConfigScreen(
         LaunchedEffect(Unit) { perform(false) }
         val configFeedback: @Composable () -> Unit = {
             if (busy) DsLoadingRow(label = stringResource(R.string.agclio_agy_native_working))
-            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            if (!showAddMcp) error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             if (saved) DsHintBanner(
                 text = stringResource(if (kind.markdown) R.string.agclio_agy_native_saved_markdown
                     else R.string.agclio_agy_native_saved_native),
@@ -110,9 +110,9 @@ internal fun AgyNativeConfigScreen(
         }
         if (!showEditor && kind == AgyNativeConfigKind.MCP && !historical && selectedServer == null) {
             SettingsTopBarActions {
-                DsTopBarExpandButton(
-                    expanded = addMcpExpanded,
-                    onToggle = { addMcpExpanded = !addMcpExpanded },
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Add,
+                    onClick = { error = null; showAddMcp = true },
                     contentDescription = stringResource(R.string.agclio_agy_native_add_mcp),
                     enabled = !busy && snapshot != null && draft == snapshot?.text
                 )
@@ -130,21 +130,21 @@ internal fun AgyNativeConfigScreen(
                 }
             }
             snapshot?.let { state ->
-                if (kind == AgyNativeConfigKind.MCP && !historical) {
-                    AgentMcpAddCard(
-                        expanded = addMcpExpanded,
+                if (kind == AgyNativeConfigKind.MCP && !historical && showAddMcp) {
+                    AgentMcpAddSheet(
+                        error = error,
                         initial = McpDraft(),
                         subtitle = if (target.workspace == null) stringResource(R.string.agclio_agy_native_write_global)
                             else stringResource(R.string.agclio_agy_native_write_project),
                         serverHint = if (target.workspace == null) stringResource(R.string.agclio_agy_native_global_path)
                             else stringResource(R.string.agclio_agy_native_write_project),
-                        onDismiss = { addMcpExpanded = false },
+                        onDismiss = { showAddMcp = false },
                         onSave = { savedDraft, done ->
                             val currentSnap = snapshot
                             if (currentSnap == null) {
                                 done()
-                                addMcpExpanded = false
-                                return@AgentMcpAddCard
+                                showAddMcp = false
+                                return@AgentMcpAddSheet
                             }
                             pageOperation.launch(scope, onStart = { error = null; saved = false }) {
                                 try {
@@ -153,7 +153,7 @@ internal fun AgyNativeConfigScreen(
                                     snapshot = result
                                     draft = result.text
                                     saved = true
-                                    addMcpExpanded = false
+                                    showAddMcp = false
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (failure: Exception) {
