@@ -14,6 +14,7 @@
 
 ### 交互与展示边界
 
+- 「组件与工具」的仓库安装任务进行中只展示传输进度和处理阶段，成功后显示版本、大小及必要的环境导入提示。原始下载日志不铺在列表中，失败详情保留诊断信息。
 - 简单页在画布上用 `DsSectionFooter` 说明；复杂列表的说明和校验用原地无框文字。只有需要隔离并可恢复的持续错误、警告或带动作引导用 `DsHintBanner`，服务断连（含可折叠长原因）用 `DsConnectionNotice`，卡片内不再套横幅；聊天运行失败与离线 Outbox 恢复统一提供一键恢复动作，并将活动状态与执行轨迹计数全量本地化。
 - **顶部通知位置**：所有窗口共用 `DsWindowNotificationOverlay` 的 64dp 公共顶部偏移与原阴影补偿。Activity、半屏与全屏确认弹窗从状态栏/屏幕挖孔安全顶部计入一次；已由平台适配系统栏的窗口不重复计入 inset。禁止业务页面独立设置通知位置。
 - **顶部通知去重与优先级防抢占（`DsNotificationHost.collectAppToasts`）**：短时结果及浮层反馈走顶部通知（`DsNotificationCard` 支持展开短详情并暂停自动消失（完整日志走三级阅读），上滑关闭）。相同 `dedupeKey + message + detail` 自动去重不重复顶掉；正在展示 `ERROR` 或带可交互恢复按钮（`actionLabel != null && onAction != null`）的高优先级通知时，低优先级的 `INFO` / `SUCCESS` 通知**禁止抢占**当前通知。

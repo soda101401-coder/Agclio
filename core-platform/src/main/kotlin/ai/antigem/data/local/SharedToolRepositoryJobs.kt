@@ -129,14 +129,11 @@ private fun JSONObject.forAndroid(): SharedToolState {
     val exit = optInt("exitCode", -1)
     if (!running && exit == 130) return SharedToolState(repositoryJobId = getString("id"))
     val failed = !running && exit != 0
-    val logs = optString("log")
     return SharedToolState(
         running = running,
-        message = when {
-            running -> logs.lineSequence().lastOrNull().orEmpty().takeLast(512)
-            failed -> logs.takeLast(512).ifBlank { "Component installation failed (exit $exit)" }
-            else -> logs.takeLast(512)
-        },
+        message = if (failed) {
+            optString("log").takeLast(512).ifBlank { "Component installation failed (exit $exit)" }
+        } else "",
         failed = failed,
         downloadedBytes = optLong("downloadedBytes", -1).takeIf { it >= 0 },
         totalBytes = optLong("totalBytes", -1).takeIf { it > 0 },

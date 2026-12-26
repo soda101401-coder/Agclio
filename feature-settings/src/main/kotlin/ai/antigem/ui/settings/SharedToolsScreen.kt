@@ -561,7 +561,7 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                             )
                         }
 
-                        if (!installFailed && !state?.message.isNullOrBlank()) {
+                        if (!installFailed && !(busy && extracting) && !state?.message.isNullOrBlank()) {
                             Text(
                                 text = state?.message.orEmpty(),
                                 modifier = Modifier.padding(top = AgclioDesign.spacing.xs),
