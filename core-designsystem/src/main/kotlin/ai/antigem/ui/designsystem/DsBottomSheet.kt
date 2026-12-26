@@ -154,8 +154,7 @@ fun DsSheetScrollColumn(
 
 /** Compact visual strip only; the whole snap-sheet surface owns the vertical drag and dismissal. */
 @Composable
-internal fun DsSheetDragHandle() {
-    val color = if (isAppInDarkTheme()) Color(0xFFB8B8B8) else Color(0xFF484848)
+internal fun DsSheetDragHandle(color: Color) {
     val sizes = AgclioDesign.sizes
     val description = stringResource(R.string.ds_sheet_drag_handle_description)
     Box(

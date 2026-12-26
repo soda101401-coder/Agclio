@@ -33,7 +33,7 @@
 
 ## 半屏卡片头部（已确认）
 
-- `DsSnapBottomSheet` / `DsBottomSheet` 统一使用 `DsSheetDragHandle`：公共尺寸令牌规定横杠 28×4dp，卡片顶边留 6dp，向下到头部内容留 2dp，仅占 12dp 流式布局高度。横杆水平居中，深色用 `#B8B8B8`、浅色用 `#484848`，不混入主题色。
+- `DsSnapBottomSheet` / `DsBottomSheet` 统一使用 `DsSheetDragHandle`：公共尺寸令牌规定横杠 28×4dp，卡片顶边留 6dp，向下到头部内容留 2dp，仅占 12dp 流式布局高度。横杆水平居中。
 - `DsSheetHeader` 与模型列表直接跟在把手下的首组标题共用 `sheetHeaderMinHeight = 44dp`。标准单行标题中心距卡顶 34dp，标题换行或操作控件更高时自然增高。额度摘要在前时保留分组标题布局。
 - 横杠只负责视觉和无障碍描述，真实拖拽及关闭语义仍由整张半屏卡共同承载，不压缩至横杠命中域；标题/关闭/操作按钮触控尺寸、内容滚动区、键盘/导航栏避让及半屏停驻规则不变。
 
