@@ -95,9 +95,13 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
                     // native authentication; never create a blank conversation
                     // just to keep a process resident.
                     if (agent != AgentKind.CLAUDE) {
-                        val receipt = RuntimeBridgeHooks.executeSessionHostCapability(context,
-                            JSONObject().put("kind", "prepare").put("provider", provider).put("profile", profile)
-                                .put("intent", JSONObject()))
+                        val receipt = LocalProviderWakeCoordinator.ensureReady(
+                            context = context,
+                            provider = provider,
+                            profile = profile,
+                            runtimeId = runtime.id,
+                            stillValid = ::stillRequested,
+                        )
                         check(stillRequested() && receipt.result.getString("runtimeId") == runtime.id &&
                             !receipt.result.isNull("generation")) { "Native CLI owner not confirmed" }
                     }

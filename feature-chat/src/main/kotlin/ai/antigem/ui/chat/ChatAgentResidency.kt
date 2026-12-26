@@ -4,6 +4,7 @@ import ai.antigem.data.agent.team.NativeTeamRuntime
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LocalAgentLifecycleSignal as Signal
+import ai.antigem.data.local.LocalProviderWakeCoordinator
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.local.ProviderFocusLeaseStore
@@ -117,8 +118,9 @@ internal suspend fun ChatViewModel.wakeActiveProviderForIntent(
     ProviderFocusLeaseStore.acquire(CHAT_FOCUS_LEASE_TOKEN, wire, runtimeId, reason)
     if (onlyIfSleeping && RustBridgeControlStore.runtimeSlots.value[wire]?.isWarm == true) return
     runCatching {
-        RustBridgeControlStore.prewarmForTyping(
-            kind = agent,
+        LocalProviderWakeCoordinator.ensureReady(
+            context = app,
+            provider = wire,
             profile = rustSessionHub.chatStorageProfile(),
             runtimeId = runtimeId,
             cwd = conv?.let { it.workingDirectory ?: it.workspaceUri?.removePrefix("file://") }

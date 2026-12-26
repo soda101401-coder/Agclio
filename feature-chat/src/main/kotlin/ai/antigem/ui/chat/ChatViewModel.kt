@@ -552,13 +552,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         // the actual host receipt; passive controls and chat visibility never
         // launch or restart a provider.
         if (ai.antigem.data.local.LocalServerManager.rustHostStatus.value !is ai.antigem.data.local.LocalServerStatus.Running) return false
-        RustBridgeControlStore.prewarmForTyping(
-            kind = agent,
+        ai.antigem.data.local.LocalProviderWakeCoordinator.ensureReady(
+            context = app,
+            provider = ai.antigem.data.local.ProviderFocusLeaseStore.providerWireId(agent),
             profile = profile,
             runtimeId = expectedRuntimeId,
             cwd = store.currentConversation.value?.let {
                 it.workingDirectory ?: it.workspaceUri?.removePrefix("file://")
             }?.takeIf(String::isNotBlank),
+            allowBypassBreaker = true,
         )
         return ownsSelectedRoute()
     }

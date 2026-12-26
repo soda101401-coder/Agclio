@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.LocalProviderWakeCoordinator
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.local.ProviderFocusLeaseStore
@@ -56,8 +57,9 @@ internal fun ProviderFocusLeaseEffect(
             return@LaunchedEffect
         }
         runCatching {
-            RustBridgeControlStore.prewarmForTyping(
-                kind = agentKind,
+            LocalProviderWakeCoordinator.ensureReady(
+                context = context,
+                provider = wire,
                 profile = AgentPersistentStorage.activeProfile(context),
                 runtimeId = effectiveRuntimeId,
             )
