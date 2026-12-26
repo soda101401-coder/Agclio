@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import ai.antigem.ui.designsystem.DsSquircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -448,7 +449,7 @@ private fun ArtifactGroupSection(
                 modifier = Modifier.padding(start = 4.dp, bottom = AgclioDesign.spacing.sm)
             )
         }
-        val groupShape = RoundedCornerShape(AgclioDesign.radii.cardGroup)
+        val groupShape = DsSquircleShape(AgclioDesign.radii.cardGroup)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import ai.antigem.ui.designsystem.DsSquircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -492,7 +493,7 @@ internal fun MetricMiniCard(
 ) {
     TokenStatsInset(
         modifier = modifier,
-        shape = RoundedCornerShape(AgclioDesign.radii.cardGroup),
+        shape = DsSquircleShape(AgclioDesign.radii.cardGroup),
         color = containerColor,
         border = BorderStroke(AgclioDesign.borders.hairline, borderColor),
     ) {

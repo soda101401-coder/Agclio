@@ -7,6 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import ai.antigem.ui.designsystem.DsSquircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -222,7 +223,7 @@ private fun FolderRow(
     Box(Modifier.padding(start = AgclioDesign.spacing.screenHorizontal, end = AgclioDesign.spacing.screenHorizontal, top = 12.dp, bottom = 4.dp)) {
         DsGroupedCard(
             modifier = Modifier
-                .clip(RoundedCornerShape(AgclioDesign.radii.cardGroup))
+                .clip(DsSquircleShape(AgclioDesign.radii.cardGroup))
                 .clickable { menu = true }
         ) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -293,7 +294,7 @@ private fun CommandRow(
     var confirmDelete by remember { mutableStateOf(false) }
     DsGroupedCard(
         modifier = Modifier
-            .clip(RoundedCornerShape(AgclioDesign.radii.cardGroup))
+            .clip(DsSquircleShape(AgclioDesign.radii.cardGroup))
             .combinedClickable(onClick = onRun, onLongClick = { menu = true })
     ) {
         Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -349,7 +350,7 @@ private fun CommandRow(
 private fun TemplateRow(t: RunTemplate, onRun: () -> Unit, onAdd: (() -> Unit)?) {
     DsGroupedCard(
         modifier = Modifier
-            .clip(RoundedCornerShape(AgclioDesign.radii.cardGroup))
+            .clip(DsSquircleShape(AgclioDesign.radii.cardGroup))
             .clickable(onClick = onRun)
     ) {
         Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {

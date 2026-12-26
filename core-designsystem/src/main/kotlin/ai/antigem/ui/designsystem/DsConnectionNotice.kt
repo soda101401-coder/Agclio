@@ -58,8 +58,7 @@ fun DsConnectionNotice(
     val fill = dsGroupedCardColor()
     val foreground = dsReadableForeground(fill, colors.onSurface)
     val muted = dsReadableForeground(fill, colors.onSurfaceVariant)
-    val hasExpandedCard = detailExpanded && reason != null
-    val shape = if (hasExpandedCard) DsSquircleShape(AgclioDesign.radii.cardGroup) else DsSquircleShape(AgclioDesign.radii.lg)
+    val shape = DsSquircleShape(AgclioDesign.radii.cardGroup)
     Surface(
         modifier = modifier
             .fillMaxWidth()
