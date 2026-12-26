@@ -162,12 +162,14 @@ class AgclioV2ServicesClient(
         provider: ProviderId, action: String, params: JsonObject = JsonObject(emptyMap()),
         profile: String? = null, runtimeId: String? = null,
         extraHeaders: Map<String, String> = emptyMap(), mayDispatch: () -> Boolean = { true },
+        allowHostWake: Boolean = true,
     ): Result<JsonElement> = withContext(Dispatchers.IO) {
         try {
             check(mayDispatch()) { "Authentication owner changed" }
             val url = "${baseUrl()}/api/v2/auth/action".toHttpUrl().newBuilder().apply {
                 profile?.let { addQueryParameter("profile",it) }
                 runtimeId?.let { addQueryParameter("runtimeId",it) }
+                if (!allowHostWake) addQueryParameter("wake", "false")
             }.build()
             val payload=buildJsonObject { put("provider",provider.wire);put("action",action);put("params",params) }
             val request=Request.Builder().url(url).applyHeaders(profile,extraHeaders)

@@ -980,9 +980,9 @@ async fn post_provider_auth_status(
 #[derive(Deserialize)]
 struct NativeAuthAction { provider:ProviderId, action:String, #[serde(default)] params:serde_json::Value }
 
-async fn post_provider_auth_action(State(runtime):State<SessionRuntime>,headers:HeaderMap,Query(query):Query<CommandQuery>,Json(req):Json<NativeAuthAction>)->Response {
+async fn post_provider_auth_action(State(runtime):State<SessionRuntime>,headers:HeaderMap,Query(query):Query<ListQuery>,Json(req):Json<NativeAuthAction>)->Response {
     let mut ctx=match transport_context(&headers,query.profile,query.runtime_id){Ok(ctx)=>ctx,Err(err)=>return err_response(err)};
-    ctx.host_requests=runtime.host_requests.clone();
+    if query.wake.unwrap_or(true) { ctx.host_requests=runtime.host_requests.clone(); }
     let driver=match runtime.driver(req.provider){Ok(driver)=>driver,Err(err)=>return err_response(err)};
     if req.action.trim()!=req.action || req.action.is_empty() || req.action.len()>128 || req.action.chars().any(char::is_control){return err_response(DriverError::bad_request("Invalid native auth action"));}
     let params=if req.params.is_null(){json!({})}else if req.params.is_object(){req.params}else{return err_response(DriverError::bad_request("Native auth params must be an object"));};

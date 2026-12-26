@@ -28,4 +28,20 @@ class ProviderNativeAuthWireTest {
    }.build();val client=AgclioV2ServicesClient({"http://localhost"},httpClient=http);client.onWakeRequired={wakes++;true}
    assertTrue(client.providerAuthAction(ProviderId.DSH,"set_api_key",profile="work",runtimeId="rt1").isFailure);assertEquals(1,calls);assertEquals(0,wakes)
  }
+
+ @Test
+ fun passiveAccountSnapshotDisablesHostWake() = runBlocking {
+   val http = OkHttpClient.Builder().addInterceptor { chain ->
+     val request = chain.request()
+     assertEquals("false", request.url.queryParameter("wake"))
+     Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+       .body("""{"success":true,"profile":"work","result":{"generation":"active"}}""".toResponseBody())
+       .build()
+   }.build()
+   val client = AgclioV2ServicesClient({ "http://localhost" }, httpClient = http)
+   val result = client.providerAuthAction(
+     ProviderId.DSH, "account_snapshot", profile = "work", runtimeId = "rt1", allowHostWake = false,
+   ).getOrThrow() as JsonObject
+   assertEquals(JsonPrimitive("active"), result["generation"])
+ }
 }
