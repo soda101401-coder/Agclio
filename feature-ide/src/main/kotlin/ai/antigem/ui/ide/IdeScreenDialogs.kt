@@ -11,46 +11,42 @@ import ai.antigem.data.ide.RunConfiguration
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsChoiceRow
+import ai.antigem.ui.designsystem.DsCompactSearchField
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsPresetChip
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
+import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsSheetHeightCap
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
-import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -378,121 +374,148 @@ private fun AddRunProfileDialog(
         "开发服务器" to "npm run dev"
     )
 
-    DsBottomSheet(
-        onDismiss = onDismiss,
-        skipPartiallyExpanded = true,
-        imePadding = true
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .dsSheetHeightCap(0.85f)
-        ) {
-            DsSheetHeader(
-                title = stringResource(R.string.ide_screen_add_run_configuration_2),
-                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg)
-            )
-            DsSheetScrollColumn(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(
-                    horizontal = AgclioDesign.spacing.lg,
-                    vertical = AgclioDesign.spacing.sm
-                ),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.ide_screen_saved_into_agclio_run_json_in_your),
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+    var choosingPreset by remember { mutableStateOf(false) }
+    var presetQuery by remember { mutableStateOf("") }
+    val focusManager = LocalFocusManager.current
+    val closePresets = {
+        focusManager.clearFocus()
+        choosingPreset = false
+        presetQuery = ""
+    }
+    val saveProfile: () -> Unit = {
+        focusManager.clearFocus()
+        onSaveProfile(
+            RunConfiguration(
+                name = profileName.trim().ifEmpty { "运行配置" },
+                type = "terminal",
+                command = commandInput.trim(),
+                cwd = cwdInput.trim().ifEmpty { "${workspaceFolder}" },
+                isDefault = isDefault,
+            ),
+        )
+    }
 
-                // Presets row
-                Text(stringResource(R.string.ide_screen_quick_presets), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(presets) { (presetName, presetCmd) ->
-                        DsPresetChip(
-                            label = presetName,
-                            selected = profileName == presetName,
+    DsBottomSheet(
+        onDismiss = { if (choosingPreset) closePresets() else onDismiss() },
+        imePadding = true,
+    ) {
+        BackHandler(enabled = choosingPreset, onBack = closePresets)
+        DsMorphingContent(
+            targetState = choosingPreset,
+            modifier = Modifier.fillMaxWidth(),
+            direction = { _, showing -> if (showing) 1 else -1 },
+            label = "ide_run_profile_preset",
+        ) { showPresets ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .dsSheetHeightCap(0.85f)
+                    .padding(horizontal = AgclioDesign.spacing.lg),
+            ) {
+                if (showPresets) {
+                    DsSheetHeader(
+                        title = stringResource(R.string.ide_screen_quick_presets),
+                        leading = {
+                            DsIconButton(
+                                icon = DsRoundedIcons.Back,
+                                label = stringResource(R.string.agent_approval_panel_back),
+                                onClick = closePresets,
+                            )
+                        },
+                    )
+                    DsCompactSearchField(
+                        value = presetQuery,
+                        onValueChange = { presetQuery = it },
+                        placeholder = stringResource(R.string.agclio_settings_picker_search),
+                        clearDescription = stringResource(R.string.terminal_find_clear),
+                        onRequestFocus = {},
+                        modifier = Modifier.fillMaxWidth().padding(bottom = AgclioDesign.spacing.sm),
+                    )
+                    val filtered = presets.filter { (name, _) ->
+                        name.contains(presetQuery.trim(), ignoreCase = true)
+                    }
+                    DsSheetScrollColumn(modifier = Modifier.weight(1f, fill = false)) {
+                        if (filtered.isEmpty()) {
+                            DsEmptyState(
+                                icon = DsRoundedIcons.Search,
+                                title = stringResource(R.string.agclio_settings_picker_empty),
+                                kind = DsEmptyStateKind.SEARCH,
+                            )
+                        }
+                        filtered.forEach { (presetName, presetCmd) ->
+                            DsChoiceRow(
+                                title = presetName,
+                                selected = profileName == presetName && commandInput == presetCmd,
+                                onClick = {
+                                    profileName = presetName
+                                    commandInput = presetCmd
+                                    closePresets()
+                                },
+                            )
+                        }
+                    }
+                } else {
+                    DsSheetHeader(title = stringResource(R.string.ide_screen_add_run_configuration_2)) {
+                        DsIconButton(
+                            icon = DsRoundedIcons.Close,
+                            label = stringResource(R.string.accounts_ui_cancel),
+                            onClick = onDismiss,
+                        )
+                        DsIconButton(
+                            icon = DsRoundedIcons.Check,
+                            label = stringResource(R.string.ide_screen_save_profile),
+                            onClick = saveProfile,
+                        )
+                    }
+                    DsSheetScrollColumn(
+                        modifier = Modifier.weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                    ) {
+                        DsSettingsRow(
+                            title = stringResource(R.string.ide_screen_quick_presets),
+                            trailingText = presets.firstOrNull { it.first == profileName && it.second == commandInput }?.first,
+                            showChevron = true,
                             onClick = {
-                                profileName = presetName
-                                commandInput = presetCmd
-                            }
+                                focusManager.clearFocus()
+                                choosingPreset = true
+                            },
+                        )
+                        DsFormFieldRow(
+                            label = stringResource(R.string.ide_screen_profile_name),
+                            value = profileName,
+                            onValueChange = { profileName = it },
+                        )
+                        // Commands can contain multiple lines; keep the shared multiline editor here.
+                        DsTextField(
+                            value = commandInput,
+                            onValueChange = { commandInput = it },
+                            label = stringResource(R.string.ide_screen_command_to_execute),
+                            placeholder = stringResource(R.string.ide_screen_python3_file),
+                            singleLine = false,
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        DsFormFieldRow(
+                            label = stringResource(R.string.ide_screen_working_directory_cwd),
+                            value = cwdInput,
+                            onValueChange = { cwdInput = it },
+                            placeholder = stringResource(R.string.ide_screen_workspacefolder),
+                        )
+                        DsSettingsRow(
+                            title = stringResource(R.string.ide_screen_set_as_default_run_profile),
+                            trailing = {
+                                DsSwitch(checked = isDefault, onCheckedChange = { isDefault = it })
+                            },
+                        )
+                        DsSectionFooter(text = stringResource(R.string.ide_screen_saved_into_agclio_run_json_in_your))
+                        DsSectionFooter(
+                            text = stringResource(R.string.ide_screen_supported_variables) + ": " +
+                                stringResource(R.string.ide_screen_file_filebasename_filebasenamenoextension_filedirname),
                         )
                     }
                 }
-
-                DsTextField(
-                    value = profileName,
-                    onValueChange = { profileName = it },
-                    label = stringResource(R.string.ide_screen_profile_name),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                DsTextField(
-                    value = commandInput,
-                    onValueChange = { commandInput = it },
-                    label = stringResource(R.string.ide_screen_command_to_execute),
-                    placeholder = stringResource(R.string.ide_screen_python3_file),
-                    singleLine = false,
-                    minLines = 2,
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                DsTextField(
-                    value = cwdInput,
-                    onValueChange = { cwdInput = it },
-                    label = stringResource(R.string.ide_screen_working_directory_cwd),
-                    placeholder = stringResource(R.string.ide_screen_workspacefolder),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { isDefault = !isDefault }
-                ) {
-                    DsCheckbox(checked = isDefault, onCheckedChange = { isDefault = it })
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.ide_screen_set_as_default_run_profile), fontSize = 12.5.sp)
-                }
-
-                Surface(
-                    color = dsSoftSelectedFill(),
-                    shape = RoundedCornerShape(AgclioDesign.radii.sm),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
-                        Text(stringResource(R.string.ide_screen_supported_variables), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                        Text(stringResource(R.string.ide_screen_file_filebasename_filebasenamenoextension_filedirname), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace)
-                    }
-                }
             }
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                primaryLabel = stringResource(R.string.ide_screen_save_profile),
-                onSecondary = onDismiss,
-                onPrimary = {
-                    val config = RunConfiguration(
-                        name = profileName.trim().ifEmpty { "运行配置" },
-                        type = "terminal",
-                        command = commandInput.trim(),
-                        cwd = cwdInput.trim().ifEmpty { "\${workspaceFolder}" },
-                        isDefault = isDefault
-                    )
-                    onSaveProfile(config)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AgclioDesign.spacing.lg)
-                    .padding(top = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.lg)
-            )
         }
     }
 }

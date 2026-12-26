@@ -5,14 +5,14 @@ import ai.antigem.data.daemon.GitBranchInfo
 import ai.antigem.data.daemon.GitStatusResponse
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
-import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
+import ai.antigem.ui.designsystem.DsChoiceMenuOption
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSelectionSheet
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.DsGroupedCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +44,17 @@ internal fun GitSourceControlHeader(
     onOpenConfig: () -> Unit
 ) {
     var showBranchMenu by remember { mutableStateOf(false) }
+    val createBranchLabel = stringResource(R.string.git_source_control_view_create_new_branch)
+    // An empty id is reserved for the create action; it cannot be a Git branch name.
+    val options = listOf(DsChoiceMenuOption("", createBranchLabel)) +
+        branches.map { DsChoiceMenuOption(it.name, it.name) }
+    val currentBranch = branches.firstOrNull { it.isCurrent }?.name
+    val selected = options.firstOrNull { it.id == currentBranch }
+    val chooseBranch: (String) -> Unit = { id ->
+        showBranchMenu = false
+        if (id.isEmpty()) onOpenNewBranchDialog() else onCheckoutBranch(id)
+    }
+    val useSearchableList = options.size >= 6
 
     DsGroupedCard {
         Row(
@@ -94,40 +105,14 @@ internal fun GitSourceControlHeader(
                         }
                     }
 
-                    DsAnchoredPopup(
-                        expanded = showBranchMenu,
-                        onDismissRequest = { showBranchMenu = false }
-                    ) {
-                        DsActionItem(
-                            text = {
-                                Text(
-                                    stringResource(R.string.git_source_control_view_create_new_branch),
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            },
-                            onClick = {
-                                showBranchMenu = false
-                                onOpenNewBranchDialog()
-                            }
+                    if (!useSearchableList) {
+                        DsAnchoredChoiceMenu(
+                            expanded = showBranchMenu,
+                            options = options,
+                            selectedId = selected?.id,
+                            onSelect = chooseBranch,
+                            onDismissRequest = { showBranchMenu = false },
                         )
-                        DsHairlineDivider()
-                        branches.forEach { b ->
-                            DsActionItem(
-                                text = {
-                                    Text(
-                                        text = b.name,
-                                        fontWeight = if (b.isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (b.isCurrent) AppColors.current.primary else MaterialTheme.colorScheme.onSurface
-                                    )
-                                },
-                                selected = b.isCurrent,
-                                onClick = {
-                                    showBranchMenu = false
-                                    onCheckoutBranch(b.name)
-                                }
-                            )
-                        }
                     }
                 }
             } else {
@@ -184,6 +169,21 @@ internal fun GitSourceControlHeader(
 
             }
         }
+    }
+    if (showBranchMenu && useSearchableList && status?.isGitRepo != false) {
+        DsSelectionSheet(
+            title = stringResource(R.string.git_source_control_view_git_control),
+            items = options,
+            selectedItem = selected,
+            itemLabel = { it.label },
+            itemKey = { it.id },
+            onSelect = { chooseBranch(it.id) },
+            onDismiss = { showBranchMenu = false },
+            searchMinItemCount = 6,
+            searchPlaceholder = stringResource(R.string.agclio_settings_picker_search),
+            clearSearchDescription = stringResource(R.string.terminal_find_clear),
+            emptyTitle = stringResource(R.string.agclio_settings_picker_empty),
+        )
     }
 }
 

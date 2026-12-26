@@ -3,42 +3,40 @@ package ai.antigem.ui.ide
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.GitStatusResponse
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsActivityIndicator
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.designsystem.DsCheckbox
-import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsDisclosureHeader
-import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsInputDialog
-import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.DsOptionRow
-import ai.antigem.ui.designsystem.DsInsetBlock
+import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsFullScreenDialog
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsInputDialog
+import ai.antigem.ui.designsystem.DsInsetBlock
+import ai.antigem.ui.designsystem.DsOptionRow
+import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.DsTopBarIconButton
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsSheetHeightCap
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -47,13 +45,11 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Job
 import java.io.File
-import ai.antigem.ui.designsystem.DsSpacedColumn
+import kotlinx.coroutines.Job
 
 @Composable
 internal fun GitConfigDialog(
@@ -84,129 +80,85 @@ internal fun GitConfigDialog(
         stringResource(R.string.claude_providers_page_save)
     }
 
-    DsBottomSheet(
-        onDismiss = onDismiss,
-        skipPartiallyExpanded = true,
-        imePadding = true
-    ) {
+    val saveConfig: () -> Unit = {
+        focusManager.clearFocus()
+        onConfirm()
+    }
+    DsBottomSheet(onDismiss = onDismiss, imePadding = true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .dsSheetHeightCap(0.85f)
+                .padding(horizontal = AgclioDesign.spacing.lg),
         ) {
-            DsSheetHeader(
-                title = title,
-                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg)
-            )
+            DsSheetHeader(title = title) {
+                DsIconButton(
+                    icon = DsRoundedIcons.Close,
+                    label = stringResource(R.string.accounts_ui_cancel),
+                    onClick = onDismiss,
+                )
+                DsIconButton(icon = DsRoundedIcons.Check, label = saveLabel, onClick = saveConfig)
+            }
             DsSheetScrollColumn(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(
-                    horizontal = AgclioDesign.spacing.lg,
-                    vertical = AgclioDesign.spacing.sm
-                ),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             ) {
                 if (configPromptReason != null) {
                     DsHintBanner(
                         text = configPromptReason,
                         icon = DsRoundedIcons.About,
-                        tone = DsStatusTone.WARNING
+                        tone = DsStatusTone.WARNING,
                     )
                 }
-
-                // user.name
-                DsTextField(
+                DsFormFieldRow(
+                    label = stringResource(R.string.git_source_control_view_author_name_user_name),
                     value = configUserName,
                     onValueChange = onConfigUserNameChange,
-                    label = stringResource(R.string.git_source_control_view_author_name_user_name),
                     placeholder = stringResource(R.string.git_source_control_view_e_g_john_doe),
-                    singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                    modifier = Modifier.fillMaxWidth()
                 )
-
-                // user.email
-                DsTextField(
+                DsFormFieldRow(
+                    label = stringResource(R.string.git_source_control_view_author_email_user_email),
                     value = configUserEmail,
                     onValueChange = onConfigUserEmailChange,
-                    label = stringResource(R.string.git_source_control_view_author_email_user_email),
                     placeholder = stringResource(R.string.git_source_control_view_e_g_john_example_com),
-                    singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                    modifier = Modifier.fillMaxWidth()
                 )
-
-                // pull.rebase strategy
-                DsSettingsGroup(count = 1) {
-                    DsOptionRow(
-                        title = stringResource(R.string.git_source_control_view_pull_rebase_strategy_pull_rebase),
-                        options = listOf(
-                            DsSegmentOption("false", stringResource(R.string.git_source_control_view_merge_default_false)),
-                            DsSegmentOption("true", stringResource(R.string.git_source_control_view_rebase_true)),
-                            DsSegmentOption("merges", stringResource(R.string.git_source_control_view_preserve_merges_merges))
-                        ),
-                        selected = when (configPullRebase) {
-                            "true" -> "true"
-                            "merges" -> "merges"
-                            else -> "false"
-                        },
-                        onSelect = onConfigPullRebaseChange
-                    )
-                }
-
-                // Remote Origin URL
-                DsTextField(
+                DsFormFieldRow(
+                    label = stringResource(R.string.git_source_control_view_remote_origin_url),
                     value = configRemoteUrl,
                     onValueChange = onConfigRemoteUrlChange,
-                    label = stringResource(R.string.git_source_control_view_remote_origin_url),
                     placeholder = "https://github.com/user/repo.git",
-                    singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); onConfirm() }),
-                    modifier = Modifier.fillMaxWidth()
+                    keyboardActions = KeyboardActions(onDone = { saveConfig() }),
                 )
-
-                // Global Checkbox
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onConfigIsGlobalChange(!configIsGlobal) }
-                        .padding(vertical = 4.dp)
-                ) {
-                    DsCheckbox(
-                        checked = configIsGlobal,
-                        onCheckedChange = onConfigIsGlobalChange
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Column {
-                        Text(
-                            stringResource(R.string.git_source_control_view_save_as_global_config_global),
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium
+                DsOptionRow(
+                    title = stringResource(R.string.git_source_control_view_pull_rebase_strategy_pull_rebase),
+                    options = listOf(
+                        DsSegmentOption("false", stringResource(R.string.git_source_control_view_merge_default_false)),
+                        DsSegmentOption("true", stringResource(R.string.git_source_control_view_rebase_true)),
+                        DsSegmentOption("merges", stringResource(R.string.git_source_control_view_preserve_merges_merges)),
+                    ),
+                    selected = when (configPullRebase) {
+                        "true" -> "true"
+                        "merges" -> "merges"
+                        else -> "false"
+                    },
+                    onSelect = onConfigPullRebaseChange,
+                )
+                DsSettingsRow(
+                    title = stringResource(R.string.git_source_control_view_save_as_global_config_global),
+                    subtitle = stringResource(R.string.git_source_control_view_applies_across_all_repositories_in_termux),
+                    trailing = {
+                        DsSwitch(
+                            checked = configIsGlobal,
+                            onCheckedChange = onConfigIsGlobalChange,
                         )
-                        Text(
-                            stringResource(R.string.git_source_control_view_applies_across_all_repositories_in_termux),
-                            fontSize = 10.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                    },
+                )
             }
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                primaryLabel = saveLabel,
-                onSecondary = onDismiss,
-                onPrimary = onConfirm,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AgclioDesign.spacing.lg)
-                    .padding(top = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.lg)
-            )
         }
     }
 }
@@ -247,125 +199,72 @@ internal fun GitExecutionOutputDialog(
     onDismissError: () -> Unit
 ) {
     val context = LocalContext.current
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboardManager.current
     val running = remoteJob != null
+    val rawOutput = executionError?.second.orEmpty()
+    val output = if (running) remoteLog else rawOutput
+    val title = if (running) remoteTitle else executionError?.first.orEmpty()
     val outputScroll = rememberScrollState()
-    var outputExpanded by remember(executionError?.second) { mutableStateOf(false) }
-    LaunchedEffect(remoteLog, running) {
+    val dismiss: () -> Unit = { if (!running) onDismissError() }
+    LaunchedEffect(output, running) {
         if (running) outputScroll.scrollTo(outputScroll.maxValue)
     }
-    DsBottomSheet(
-        onDismiss = { if (!running) onDismissError() },
-        skipPartiallyExpanded = true
-    ) {
-        DsSpacedColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AgclioDesign.spacing.lg)
-                .padding(bottom = AgclioDesign.spacing.xl),
-            verticalSpacing = 12.dp
-        ) {
-            DsMorphingContent(
-                targetState = running,
-                modifier = Modifier.fillMaxWidth(),
-                label = "git_execution_output"
-            ) { isRunning ->
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+
+    DsFullScreenDialog(onDismissRequest = dismiss) {
+        DsPageFrame(
+            overlayHeader = true,
+            containerColor = dsGroupedCanvasColor(),
+            header = {
+                DsTopBar(
+                    title = title,
+                    navigationIcon = if (running) DsRoundedIcons.Close else DsRoundedIcons.Back,
+                    navigationDescription = stringResource(
+                        if (running) R.string.accounts_ui_cancel else R.string.agent_approval_panel_back,
+                    ),
+                    onNavigateBack = if (running) onCancelRemote else onDismissError,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (isRunning) {
-                            DsActivityIndicator(modifier = Modifier.size(20.dp))
-                        } else {
-                            Icon(DsRoundedIcons.Error, contentDescription = null, tint = ai.antigem.theme.AppColors.current.danger)
-                        }
-                        Text(
-                            if (isRunning) remoteTitle else executionError?.first.orEmpty(),
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
+                    if (running) {
+                        DsActivityIndicator(modifier = Modifier.size(AgclioDesign.iconSizes.md))
+                    } else if (rawOutput.isNotBlank()) {
+                        DsTopBarIconButton(
+                            icon = DsRoundedIcons.Copy,
+                            label = stringResource(R.string.workspace_guidance_git_output_copy),
+                            onClick = {
+                                clipboard.setText(AnnotatedString(rawOutput))
+                                AppToastHelper.showToast(
+                                    context.getString(R.string.workspace_guidance_git_output_copied),
+                                    ChatToastType.SUCCESS,
+                                )
+                            },
                         )
-                    }
-                    if (isRunning) {
-                        DsInsetBlock(
-                            radius = AgclioDesign.radii.sm,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 260.dp)
-                        ) {
-                            Text(
-                                text = remoteLog.ifBlank { stringResource(R.string.ide_git_waiting_output) },
-                                fontSize = 11.5.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp)
-                                    .verticalScroll(outputScroll)
-                            )
-                        }
-                    } else {
-                        val rawOutput = executionError?.second.orEmpty()
-                        DsHintBanner(
-                            text = stringResource(classifyGitExecutionErrorRes(rawOutput)),
-                            tone = DsStatusTone.WARNING,
-                        )
-                        if (rawOutput.isNotBlank()) {
-                            DsDisclosureHeader(
-                                title = stringResource(R.string.workspace_guidance_git_output_view_full),
-                                expanded = outputExpanded,
-                                onToggle = { outputExpanded = !outputExpanded },
-                                compact = true,
-                            )
-                            DsExpandableContent(expanded = outputExpanded) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    DsInsetBlock(
-                                        radius = AgclioDesign.radii.sm,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(max = 260.dp)
-                                    ) {
-                                        Text(
-                                            text = rawOutput,
-                                            fontSize = 11.5.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(10.dp)
-                                                .verticalScroll(outputScroll)
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End
-                                    ) {
-                                        DsButton(
-                                            text = stringResource(R.string.workspace_guidance_git_output_copy),
-                                            kind = DsButtonKind.SECONDARY,
-                                            leadingIcon = DsRoundedIcons.Copy,
-                                            onClick = {
-                                                clipboardManager.setText(AnnotatedString(rawOutput))
-                                                AppToastHelper.showToast(
-                                                    context.getString(R.string.workspace_guidance_git_output_copied),
-                                                    ChatToastType.SUCCESS
-                                                )
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
-            }
-            DsExpandableContent(expanded = running, modifier = Modifier.fillMaxWidth()) {
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                    DsButton(
-                        text = stringResource(R.string.accounts_ui_cancel),
-                        onClick = onCancelRemote,
-                        kind = DsButtonKind.SECONDARY
+            },
+        ) {
+            DsSettingsSubPage(
+                scrollState = outputScroll,
+                sectionSpacing = AgclioDesign.spacing.md,
+            ) {
+                if (!running) {
+                    DsHintBanner(
+                        text = stringResource(classifyGitExecutionErrorRes(rawOutput)),
+                        tone = DsStatusTone.WARNING,
+                    )
+                }
+                if (output.isNotBlank()) {
+                    SelectionContainer {
+                        Text(
+                            text = output,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                } else if (running) {
+                    Text(
+                        text = stringResource(R.string.ide_git_waiting_output),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
