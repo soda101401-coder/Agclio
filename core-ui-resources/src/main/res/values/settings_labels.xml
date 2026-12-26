@@ -203,4 +203,13 @@
     <string name="settings_group_web_dev">"Web development"</string>
     <string name="local_automation_native_unavailable">No signed-in or registered execution target available</string>
     <string name="local_automation_choose_native">Choose execution target</string>
+    <string name="settings_advanced_diagnostics">"Advanced &amp; Diagnostics"</string>
+    <string name="settings_runtime_mode_update_failed">"Failed to update runtime mode"</string>
+    <string name="settings_checkpoint_how_it_works">"How checkpoints work"</string>
+    <string name="settings_checkpoint_notes_body">• Only files inside the project folder are restored; installed packages, external files, and running services are untouched.\n• Files ignored by .gitignore (such as node_modules, .gradle, and caches) are never backed up or overwritten.\n• Current file states are snapshotted before restoring so you can undo a restore.\n• Editing a chat message only rewinds the conversation; files are restored via checkpoints.\n• Checkpoints are stored on the same machine as the runtime service (~/.antigem_bridge/checkpoints).</string>
+    <string name="android_automation_grant_shizuku">"Grant Shizuku permission"</string>
+    <string name="android_automation_enabling">"Enabling…"</string>
+    <string name="android_automation_enable_via_shizuku">"Enable via Shizuku"</string>
+    <string name="android_automation_enable_via_root">"Enable via Root"</string>
+    <string name="android_automation_restricted_guide_title">"Android 13+ restricted settings steps"</string>
 </resources>

@@ -43,7 +43,8 @@ impl Plan {
         let frame=self.frame(&["-p","--input-format","stream-json","--output-format","stream-json",
             "--verbose","--no-session-persistence","--setting-sources=user,project,local"])?;
         let record=self.record()?;
-        Instance::spawn(core,self.cwd.clone(),frame,None,None,None,record.as_deref()).await
+        // Management has no persisted native conversation or metered model turn.
+        Instance::spawn(core,self.cwd.clone(),frame,None,None,None,record.as_deref(),None).await
     }
 }
 

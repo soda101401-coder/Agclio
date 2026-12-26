@@ -171,11 +171,11 @@ impl CodexDriver {
                 match rx.recv().await {
                     Ok(raw) => {
                         if let Ok(frame) = serde_json::from_str::<Value>(raw.as_str()) {
+                            let data = frame.get("data").unwrap_or(&frame["payload"]);
                             if data["method"] == "account/updated" {
                                 if let Some(capture) = metered_usage.as_mut() { capture.invalidate(); }
                             }
                             if hosted {
-                                let data = frame.get("data").unwrap_or(&frame["payload"]);
                                 let Some(thread) = data["params"]["threadId"].as_str().or_else(|| data["params"]["thread"]["id"].as_str()) else { continue; };
                                 let Ok(session) = SessionKey::validated(&profile, ProviderId::Codex, thread) else { continue; };
                                 if !store.inspect_snapshot(&session, |snapshot| {
@@ -184,7 +184,6 @@ impl CodexDriver {
                                 }).unwrap_or(false) { continue; }
                             }
                             project_owned_codex_frame(&store, &profile, &requests, &frame, runtime.as_deref().map(|id| (id, key))).await;
-                            let data=frame.get("data").unwrap_or(&frame["payload"]);
                             if usage_capture::Capture::relevant(data) {
                                 if let Some(mut capture) = metered_usage.take() {
                                     let frame = data.clone();

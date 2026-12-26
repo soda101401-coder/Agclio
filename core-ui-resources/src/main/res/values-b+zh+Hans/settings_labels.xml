@@ -203,4 +203,13 @@
     <string name="settings_group_web_dev">"网页开发"</string>
     <string name="local_automation_native_unavailable">未找到已登录或已注册的执行目标</string>
     <string name="local_automation_choose_native">请选择执行目标</string>
+    <string name="settings_advanced_diagnostics">"高级与诊断"</string>
+    <string name="settings_runtime_mode_update_failed">"更新运行策略失败"</string>
+    <string name="settings_checkpoint_how_it_works">"检查点说明"</string>
+    <string name="settings_checkpoint_notes_body">• 只还原项目内的文件；智能体安装的软件包、项目外的文件、启动的服务或已发送的内容都不会被撤销。\n• 被 .gitignore 忽略的文件（如 node_modules、.gradle、缓存）不会保存，还原时也从不会改动它们。\n• 还原前会保存文件当前状态；撤销点创建成功后可用于撤销还原。\n• 在对话中回退（编辑）只会改变对话，文件仅通过检查点回退。\n• 这些副本保存在运行服务所在的机器上（~/.antigem_bridge/checkpoints）。</string>
+    <string name="android_automation_grant_shizuku">"授予 Shizuku 权限"</string>
+    <string name="android_automation_enabling">"正在开启…"</string>
+    <string name="android_automation_enable_via_shizuku">"通过 Shizuku 开启"</string>
+    <string name="android_automation_enable_via_root">"通过 Root 开启"</string>
+    <string name="android_automation_restricted_guide_title">"Android 13+ 受限设置步骤"</string>
 </resources>
