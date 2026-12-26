@@ -1,16 +1,15 @@
 package ai.antigem.ui.designsystem
 
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -18,48 +17,72 @@ import kotlin.math.sin
 import kotlin.math.tan
 
 /**
- * Apple / `prism_ui` G2 continuous-curvature superellipse (squircle) [Shape].
+ * Apple / `prism_ui` G2 continuous-curvature superellipse (squircle) [CornerBasedShape].
  *
- * Uses the standard Figma / iOS `UIBezierPath` continuous corner smoothing geometry
- * (`cornerSmoothing = 0.6f`), eliminating the curvature discontinuity ("pinch") where
- * straight edges meet circular quarter-arcs on larger cards, sheets, popovers, and
- * floating composers.
+ * Extends [CornerBasedShape] so Backdrop/Liquid Glass `lens()` SDF shaders and Compose
+ * shape utilities recognize it natively alongside [androidx.compose.foundation.shape.RoundedCornerShape].
+ *
+ * Uses exact G2-continuous corner smoothing geometry (`cornerSmoothing = 0.6f`), eliminating
+ * the curvature discontinuity ("pinch") where straight edges meet circular quarter-arcs on
+ * larger cards, sheets, popovers, and floating composers.
  *
  * Fast-paths zero-radius rectangles to [Outline.Rectangle] and full pills/capsules
  * (`r >= minSide / 2`) to [Outline.Rounded] so circular buttons and pills remain exact.
  */
-data class DsSquircleShape(
-    val topStart: Dp,
-    val topEnd: Dp,
-    val bottomEnd: Dp,
-    val bottomStart: Dp,
+class DsSquircleShape(
+    topStart: CornerSize,
+    topEnd: CornerSize,
+    bottomEnd: CornerSize,
+    bottomStart: CornerSize,
     val cornerSmoothing: Float = DEFAULT_CORNER_SMOOTHING,
-) : Shape {
+) : CornerBasedShape(
+    topStart = topStart,
+    topEnd = topEnd,
+    bottomEnd = bottomEnd,
+    bottomStart = bottomStart,
+) {
+
+    constructor(
+        topStart: Dp,
+        topEnd: Dp,
+        bottomEnd: Dp,
+        bottomStart: Dp,
+        cornerSmoothing: Float = DEFAULT_CORNER_SMOOTHING,
+    ) : this(
+        topStart = CornerSize(topStart),
+        topEnd = CornerSize(topEnd),
+        bottomEnd = CornerSize(bottomEnd),
+        bottomStart = CornerSize(bottomStart),
+        cornerSmoothing = cornerSmoothing,
+    )
 
     constructor(
         radius: Dp,
         cornerSmoothing: Float = DEFAULT_CORNER_SMOOTHING,
     ) : this(
-        topStart = radius,
-        topEnd = radius,
-        bottomEnd = radius,
-        bottomStart = radius,
+        topStart = CornerSize(radius),
+        topEnd = CornerSize(radius),
+        bottomEnd = CornerSize(radius),
+        bottomStart = CornerSize(radius),
         cornerSmoothing = cornerSmoothing,
     )
 
     override fun createOutline(
         size: Size,
+        topStart: Float,
+        topEnd: Float,
+        bottomEnd: Float,
+        bottomStart: Float,
         layoutDirection: LayoutDirection,
-        density: Density,
     ): Outline {
         if (size.width <= 0f || size.height <= 0f) {
             return Outline.Rectangle(Rect(0f, 0f, size.width.coerceAtLeast(0f), size.height.coerceAtLeast(0f)))
         }
         val rtl = layoutDirection == LayoutDirection.Rtl
-        val tl = with(density) { (if (rtl) topEnd else topStart).toPx().coerceAtLeast(0f) }
-        val tr = with(density) { (if (rtl) topStart else topEnd).toPx().coerceAtLeast(0f) }
-        val br = with(density) { (if (rtl) bottomStart else bottomEnd).toPx().coerceAtLeast(0f) }
-        val bl = with(density) { (if (rtl) bottomEnd else bottomStart).toPx().coerceAtLeast(0f) }
+        val tl = (if (rtl) topEnd else topStart).coerceAtLeast(0f)
+        val tr = (if (rtl) topStart else topEnd).coerceAtLeast(0f)
+        val br = (if (rtl) bottomStart else bottomEnd).coerceAtLeast(0f)
+        val bl = (if (rtl) bottomEnd else bottomStart).coerceAtLeast(0f)
 
         if (tl == 0f && tr == 0f && br == 0f && bl == 0f) {
             return Outline.Rectangle(Rect(0f, 0f, size.width, size.height))
@@ -85,6 +108,41 @@ data class DsSquircleShape(
         val path = buildSquirclePath(size.width, size.height, tl, tr, br, bl, smoothing)
         return Outline.Generic(path)
     }
+
+    override fun copy(
+        topStart: CornerSize,
+        topEnd: CornerSize,
+        bottomEnd: CornerSize,
+        bottomStart: CornerSize,
+    ): DsSquircleShape = DsSquircleShape(
+        topStart = topStart,
+        topEnd = topEnd,
+        bottomEnd = bottomEnd,
+        bottomStart = bottomStart,
+        cornerSmoothing = cornerSmoothing,
+    )
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DsSquircleShape) return false
+        return topStart == other.topStart &&
+            topEnd == other.topEnd &&
+            bottomEnd == other.bottomEnd &&
+            bottomStart == other.bottomStart &&
+            cornerSmoothing == other.cornerSmoothing
+    }
+
+    override fun hashCode(): Int {
+        var result = topStart.hashCode()
+        result = 31 * result + topEnd.hashCode()
+        result = 31 * result + bottomEnd.hashCode()
+        result = 31 * result + bottomStart.hashCode()
+        result = 31 * result + cornerSmoothing.hashCode()
+        return result
+    }
+
+    override fun toString(): String =
+        "DsSquircleShape(topStart=$topStart, topEnd=$topEnd, bottomEnd=$bottomEnd, bottomStart=$bottomStart, cornerSmoothing=$cornerSmoothing)"
 
     companion object {
         const val DEFAULT_CORNER_SMOOTHING: Float = 0.6f
