@@ -162,6 +162,12 @@ private fun ApprovalBody(
 ) {
     var denying by remember(item.key) { mutableStateOf(false) }
     var localSubmitted by remember(item.key) { mutableStateOf(false) }
+    LaunchedEffect(item.key, localSubmitted, submissionPending) {
+        if (submissionPending == null && localSubmitted) {
+            kotlinx.coroutines.delay(8_000L)
+            localSubmitted = false
+        }
+    }
     val submitted = submissionPending ?: localSubmitted
     val denyLabel = item.denyLabel ?: stringResource(R.string.agent_approval_panel_deny)
     val denyPlaceholder = item.denyPlaceholder ?: stringResource(R.string.main_ui_tell_the_agent_what_to_do_instead)

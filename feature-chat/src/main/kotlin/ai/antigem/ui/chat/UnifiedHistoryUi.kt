@@ -76,13 +76,8 @@ internal fun unifiedEngineDisplayName(raw: String): String {
     }
 }
 
-internal fun agentKindDisplayName(agent: AgentKind): String = when (agent) {
-    AgentKind.AGY -> "Antigravity"
-    AgentKind.CLAUDE -> "Claude Code"
-    AgentKind.OPENCODE -> "OpenCode"
-    AgentKind.CODEX -> "Codex"
-    AgentKind.DSH -> "DeepSeek"
-}
+internal fun agentKindDisplayName(agent: AgentKind): String =
+    unifiedEngineDisplayName(agent.name)
 
 /**
  * Compact removable chip strip displayed above the chat composer when one or more cross-engine

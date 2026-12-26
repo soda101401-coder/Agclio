@@ -94,6 +94,17 @@ class ChatTailWorkingRowTest {
         assertEquals(null, chatTailWorkingSnapshot(messages, running, true, emptyList(), false))
     }
 
+    @Test fun workingRowYieldsWhenEarlierAssistantMessageInActiveTurnHasPendingInteraction() {
+        val user = message("u1")
+        val pendingTool = ToolCall(id = "t1", toolType = ToolType.BASH, command = "rm -rf /tmp/x", status = "PENDING_APPROVAL")
+        val earlierReply = message("a1", MessageRole.ASSISTANT).copy(toolCalls = listOf(pendingTool))
+        val trailingReply = message("a2", MessageRole.ASSISTANT).copy(isStreaming = true)
+        val messages = listOf(user, earlierReply, trailingReply)
+        val feed = listOf(ChatFeedItem.User(user))
+        val running = AgentRunSnapshot(conversationId = "chat", phase = AgentRunPhase.GENERATING, label = "Running")
+        assertEquals(null, chatTailWorkingSnapshot(messages, running, true, feed, false))
+    }
+
     @Test fun liveToolRecordsKeepTheSameTailStatusUntilTheRunEnds() {
         val user = message("user")
         val run = AgentRunSnapshot(conversationId = "chat", phase = AgentRunPhase.RUNNING_COMMAND)

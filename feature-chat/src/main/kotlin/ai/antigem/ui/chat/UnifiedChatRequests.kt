@@ -33,10 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
@@ -124,7 +121,7 @@ object UnifiedChatRequestMapper {
             ?: payloadObj?.str("source")
 
         // 1. URL Elicitation (Zed / MCP out-of-band URL flow)
-        if (paramsObj != null && (kind.contains("elicitation") || kind.contains("url") || paramsObj.str("mode") == "url")) {
+        if (paramsObj != null && (isUrlElicitationKind(kind) || paramsObj.str("mode") == "url")) {
             parseUrlElicitation(item, paramsObj, attribution)?.let { return it }
         }
 
@@ -134,7 +131,7 @@ object UnifiedChatRequestMapper {
             return if(form==null)UnifiedChatRequest.Unsupported(item.requestId,item,item.title)else UnifiedChatRequest.ElicitationForm(item.requestId,item,item.title,form,attribution)
         }
         // 2. Form Elicitation (Zed / MCP JSON Schema form)
-        if (paramsObj != null && (kind.contains("elicitation") || kind.contains("form") || paramsObj.containsKey("requestedSchema"))) {
+        if (paramsObj != null && (isFormElicitationKind(kind) || paramsObj.containsKey("requestedSchema"))) {
             val formParams=if(paramsObj["mode"]==null&&paramsObj["requestedSchema"] is JsonObject)JsonObject(paramsObj+("mode" to JsonPrimitive("form")))else paramsObj
             AcpElicitationForm.parse(formParams)?.let { form ->
                 return UnifiedChatRequest.ElicitationForm(
@@ -160,7 +157,9 @@ object UnifiedChatRequestMapper {
             }
         }
 
-        if(isQuestionKind(kind)||kind.contains("elicitation")||kind.contains("form")||paramsObj?.str("kind")=="question")return UnifiedChatRequest.Unsupported(item.requestId,item,item.title)
+        if (isQuestionKind(kind) || isUrlElicitationKind(kind) || isFormElicitationKind(kind) || paramsObj?.str("kind") == "question") {
+            return UnifiedChatRequest.Unsupported(item.requestId, item, item.title)
+        }
         // 4. Default: Standard permission / tool approval
         val approval = item.toAgentApproval()
         return UnifiedChatRequest.Approval(
@@ -170,6 +169,26 @@ object UnifiedChatRequestMapper {
             approval = approval,
         )
     }
+
+    private val URL_ELICITATION_KINDS = setOf(
+        "url_elicitation",
+        "elicitation_url",
+        "url-elicitation",
+        "elicitation/url",
+    )
+
+    private val FORM_ELICITATION_KINDS = setOf(
+        "form_elicitation",
+        "elicitation_form",
+        "form-elicitation",
+        "elicitation/form",
+    )
+
+    private fun isUrlElicitationKind(kind: String): Boolean =
+        kind in URL_ELICITATION_KINDS || kind == "elicitation" || kind.contains("elicitation")
+
+    private fun isFormElicitationKind(kind: String): Boolean =
+        kind in FORM_ELICITATION_KINDS || kind == "elicitation" || kind.contains("elicitation")
 
     private fun isQuestionKind(kind: String): Boolean =
         kind in QUESTION_KINDS || kind.contains("question") || kind.contains("user_input")
@@ -398,7 +417,6 @@ private fun UnifiedUrlElicitationCard(
     onAnswer: (String) -> Boolean,
 ) {
     val uriHandler = LocalUriHandler.current
-    var opened by remember(request.requestId) { mutableStateOf(false) }
 
     val subtitle = listOfNotNull(request.attribution, request.message)
         .map { it.trim() }
@@ -461,7 +479,6 @@ private fun UnifiedUrlElicitationCard(
                 onClick = {
                     runCatching {
                         uriHandler.openUri(request.url)
-                        opened = true
                     }
                 },
             )

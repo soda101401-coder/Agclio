@@ -445,9 +445,20 @@ internal fun chatTailWorkingSnapshot(
     handoff: FirstPromptHandoff? = null,
 ): AgentRunSnapshot? {
     val last = messages.lastOrNull()
+    val turnStart = messages.indexOfLast { it.role == MessageRole.USER && !it.isSupplement }
+        .let { if (it < 0) 0 else it + 1 }
+    val hasPendingTurnInteraction = (turnStart until messages.size).any { idx ->
+        val msg = messages[idx]
+        msg.role == MessageRole.ASSISTANT && (
+            msg.toolCalls.any { it.isPendingInteraction() } ||
+                msg.structuredBlocks.any { block ->
+                    block is StructuredBlock.ToolExecution && block.toolCall.isPendingInteraction()
+                }
+            )
+    }
     if (run.phase.isTerminal || pendingNativeInteraction ||
         run.phase == AgentRunPhase.WAITING_APPROVAL || run.phase == AgentRunPhase.WAITING_INPUT ||
-        last?.toolCalls?.any { it.status == "PENDING_APPROVAL" || it.status == "AWAITING_CHOICE" } == true ||
+        hasPendingTurnInteraction ||
         (!run.isActive && !isActivelyRunning && last?.isStreaming != true) ||
         !isLatestTurnInFeed(messages, feedItems, handoff)
     ) return null
@@ -489,3 +500,6 @@ internal fun chatTailWorkingSnapshot(
         messages,
     )
 }
+
+private fun ToolCall.isPendingInteraction(): Boolean =
+    status == "PENDING_APPROVAL" || status == "AWAITING_CHOICE"

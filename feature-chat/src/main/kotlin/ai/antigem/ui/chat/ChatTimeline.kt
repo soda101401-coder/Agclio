@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.runtime.collectAsState
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ToolCall
@@ -295,8 +294,11 @@ internal fun ChatTimeline(
                             }
                         }
                     } else if (feedItems.isNotEmpty()) {
-                        val bottomIndex = feedItems.size + (if (showTailWorkingSpinner) 1 else 0) +
-                            (if ((state.backgroundTaskCount ?: 0) > 0) 1 else 0)
+                        val backgroundCount = state.backgroundTaskCount
+                        val hasBackgroundTasks = backgroundCount != null && backgroundCount > 0
+                        val showWorkingRow = showTailWorkingSpinner && workingSnapshot != null && !hasBackgroundTasks
+                        val bottomIndex = feedItems.size + (if (showWorkingRow) 1 else 0) +
+                            (if (hasBackgroundTasks) 1 else 0)
                         val tailAnchor = remember(listState) { ChatTailAnchorRequests() }
                         // One layout-time owner for initial open, send, streaming, footer replacement
                         // and composer/IME insets. Animations run purely visually without blocking scroll.
@@ -321,8 +323,10 @@ internal fun ChatTimeline(
                         val chatWebViewCache = remember(currentConv?.id) { ai.antigem.ui.components.ChatWebViewCache(context) }
                         DisposableEffect(chatWebViewCache) { onDispose { chatWebViewCache.close() } }
 
-                        val readRustAttachment: suspend (ai.antigem.domain.model.ChatAttachment) -> ai.antigem.domain.model.ChatAttachment? = { attachment ->
-                            viewModel.backendRegistry.rustBackendFor(viewModel.currentConversation.value)?.readAttachmentPreview(attachment)
+                        val readRustAttachment: suspend (ai.antigem.domain.model.ChatAttachment) -> ai.antigem.domain.model.ChatAttachment? = remember(viewModel) {
+                            { attachment ->
+                                viewModel.backendRegistry.rustBackendFor(viewModel.currentConversation.value)?.readAttachmentPreview(attachment)
+                            }
                         }
                         CompositionLocalProvider(
                             ai.antigem.ui.components.LocalRustAttachmentPreview provides readRustAttachment,
@@ -694,10 +698,6 @@ internal fun ChatTimeline(
                                         }
                                         }
                                     }
-
-                                    val backgroundCount = state.backgroundTaskCount
-                                    val hasBackgroundTasks = backgroundCount != null && backgroundCount > 0
-                                    val showWorkingRow = showTailWorkingSpinner && workingSnapshot != null && !hasBackgroundTasks
 
                                     if (showWorkingRow && workingSnapshot != null) {
                                         item(key = "working_spinner", contentType = "working_spinner") {

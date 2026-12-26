@@ -317,12 +317,28 @@ internal fun AgentComposerRequests(
     val unifiedPending by viewModel.unifiedPendingRequests.collectAsStateWithLifecycle()
     val sessionKey = viewModel.chatSessionKeyFor(currentConv)
     val publication = unifiedPending?.takeIf { !state.isReadOnlyChat && it.key == sessionKey }
-    val authority = remember(publication) {
-        publication?.items.orEmpty().groupBy { it.requestId }.mapNotNull { (id, matches) ->
-            matches.singleOrNull()?.let { id to it }
-        }.toMap()
+    val (authority, duplicateRequests) = remember(publication) {
+        val grouped = publication?.items.orEmpty().groupBy { it.requestId }
+        val unique = LinkedHashMap<String, ai.antigem.data.session.ApprovalItem>()
+        val duplicates = mutableListOf<UnifiedChatRequest.Unsupported>()
+        for ((id, matches) in grouped) {
+            val single = matches.singleOrNull()
+            if (single != null) {
+                unique[id] = single
+            } else if (matches.isNotEmpty()) {
+                val first = matches.first()
+                duplicates += UnifiedChatRequest.Unsupported(
+                    requestId = id,
+                    raw = first,
+                    title = first.title.ifBlank { first.kind.ifBlank { id } },
+                )
+            }
+        }
+        unique to duplicates
     }
-    val liveRequests = remember(publication) { authority.values.map(UnifiedChatRequestMapper::classify) }
+    val liveRequests = remember(publication) {
+        authority.values.map(UnifiedChatRequestMapper::classify) + duplicateRequests
+    }
     fun mayAnswer(id: String): Boolean = authority[id]?.let {
         viewModel.ownsComposerRequest(currentConv?.id, it)
     } == true
@@ -530,11 +546,16 @@ internal fun AgentComposerRequests(
                     activeControls != null -> null
                     state.isPaseoChat -> paseo?.let { "${it.serverId}:${it.key}" == key && it.responding } == true
                     state.isCodexChat -> key in codexAnswering
-                    state.isClaudeChat -> false
                     else -> null
                 }
             },
-            onAllowAll = if (approvalItems.isEmpty()&&genericApprovals.size>1&&genericRows.none { it.nativeActions!=null }) {{ genericApprovals.forEach { req -> req.approval.choices.firstOrNull { it.approvalKind=="allow_once" || it.id=="allow" }?.let { submitUnified(req,result=UnifiedChatRequestPayloads.approvalResult(it.id)) } } }} else if (!canBatch) null else if (state.isCodexChat) {
+            onAllowAll = if (approvalItems.isEmpty() && genericApprovals.size > 1 && genericRows.none { it.nativeActions != null }) {{
+                genericApprovals.forEach { req ->
+                    req.approval.choices.firstOrNull { isSingleAllowChoice(it) }?.let {
+                        submitUnified(req, result = UnifiedChatRequestPayloads.approvalResult(it.id))
+                    }
+                }
+            }} else if (!canBatch) null else if (state.isCodexChat) {
                 { codexApprovals.forEach { request -> codexApprovalReply(request, allow = true)?.let { submitCodex(request, it) } } }
             } else if (state.isOpenCodeChat) {
                 { openCodePending.forEach { if (mayAnswer(it.id)) viewModel.replyOpenCodePermission(it, "once") } }
@@ -565,14 +586,27 @@ internal fun AgentComposerRequests(
         )
     }
 
-    SideEffect { onDockedQuestionChanged(nativeClaudeQuestion?.first?.toolUseId ?: dockedQuestion?.toolCall?.id ?:
-        openCodeForm?.takeIf { allApprovalItems.isEmpty() && !state.isReadOnlyChat }
-            ?.let { ai.antigem.data.agent.opencode.OpenCodeTranscript.formToolId(it.id) }) }
+    val activeDockedQuestionId = if (allApprovalItems.isEmpty() && !state.isReadOnlyChat) {
+        nativeClaudeQuestion?.first?.toolUseId
+            ?: dockedQuestion?.toolCall?.id
+            ?: openCodeForm?.let { ai.antigem.data.agent.opencode.OpenCodeTranscript.formToolId(it.id) }
+            ?: paseoQuestion?.requestId
+            ?: codexElicitation?.key
+            ?: dshQuestion?.eventId
+            ?: unifiedRequests.firstOrNull { it !is UnifiedChatRequest.Approval }?.requestId
+    } else null
+    SideEffect { onDockedQuestionChanged(activeDockedQuestionId) }
     DsExpandableContent(
         expanded = allApprovalItems.isEmpty() && (dockedQuestion != null || nativeClaudeQuestion != null)
     ) {
         nativeClaudeQuestion?.let { (pending, questionnaire) ->
             var claudeSubmitting by remember(pending.requestId) { mutableStateOf(false) }
+            LaunchedEffect(pending.requestId, claudeSubmitting) {
+                if (claudeSubmitting) {
+                    kotlinx.coroutines.delay(8_000L)
+                    claudeSubmitting = false
+                }
+            }
             ai.antigem.ui.agents.AgentQuestionPanel(
                 requestId = pending.requestId,
                 questionnaire = questionnaire,
@@ -695,6 +729,12 @@ internal fun AgentComposerRequests(
                 ai.antigem.ui.dsh.dshQuestionToQuestionnaire(resources, question)
             }
             var dshSubmitting by remember(question.eventId) { mutableStateOf(false) }
+            LaunchedEffect(question.eventId, dshSubmitting) {
+                if (dshSubmitting) {
+                    kotlinx.coroutines.delay(8_000L)
+                    dshSubmitting = false
+                }
+            }
             ai.antigem.ui.agents.AgentQuestionPanel(
                 requestId = question.eventId,
                 questionnaire = questionnaire,
@@ -747,7 +787,13 @@ internal fun AgentComposerRequests(
             },
         )
     }
-    return composerRequestPhase(authority.values) { approval ->
+    return composerRequestPhase(publication?.items.orEmpty()) { approval ->
         liveRequests.any { it.raw === approval && it is UnifiedChatRequest.Approval }
     }
 }
+
+private fun isSingleAllowChoice(choice: ai.antigem.data.agent.AgentControlChoice): Boolean =
+    choice.approvalKind == "allow_once" ||
+        choice.approvalKind == "accept" ||
+        choice.id == "allow" ||
+        choice.id == "accept"

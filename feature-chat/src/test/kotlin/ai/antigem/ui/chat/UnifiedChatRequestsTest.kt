@@ -155,6 +155,37 @@ class UnifiedChatRequestsTest {
     }
 
     @Test
+    fun classify_urlAndFormToolApprovalsStayStandardApprovals() {
+        val fetchUrl = ApprovalItem(
+            requestId = "tool-url-1",
+            kind = "fetch_url",
+            title = "Fetch remote URL",
+            payload = buildJsonObject {
+                put("url", "https://example.com/api")
+            },
+            options = listOf(
+                ApprovalOption(id = "accept", label = "Accept", kind = "allow_once"),
+                ApprovalOption(id = "deny", label = "Deny", kind = "reject_once"),
+            ),
+        )
+        val submitForm = ApprovalItem(
+            requestId = "tool-form-1",
+            kind = "submit_form",
+            title = "Submit form payload",
+            payload = buildJsonObject {
+                put("target", "https://example.com/form")
+            },
+            options = listOf(
+                ApprovalOption(id = "allow", label = "Allow", kind = "allow_once"),
+                ApprovalOption(id = "deny", label = "Deny", kind = "reject_once"),
+            ),
+        )
+
+        assertTrue(UnifiedChatRequestMapper.classify(fetchUrl) is UnifiedChatRequest.Approval)
+        assertTrue(UnifiedChatRequestMapper.classify(submitForm) is UnifiedChatRequest.Approval)
+    }
+
+    @Test
     fun payloads_questionAndElicitationBuildExpectedShapes() {
         val qReq = UnifiedChatRequestMapper.classify(
             ApprovalItem(
