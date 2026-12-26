@@ -212,24 +212,26 @@ class AgyBridgeService(
     }
 
     fun recomputeSystemConnectionState() {
-        val localOwned = LocalServerManager.ownsAgyHub()
-        val host = if (localOwned) LocalServerManager.rustHostConnection() else null
-        val bridgeOnline = if (localOwned) {
-            host != null && host.generation != null && host.status is ai.antigem.data.local.LocalServerStatus.Running
-        } else isBridgeConnected
-        if (!bridgeOnline) {
+        if (LocalServerManager.ownsAgyHub()) {
+            val hub = LocalServerManager.agyHubPreviewStatus.value
+            _systemConnectionState.value = localAgyHubConnection(
+                LocalServerManager.rustHostConnection(),
+                hub,
+                LocalServerManager.currentAgyHubRpcBinding(hub.runtimeId),
+            )
+            return
+        }
+        if (!isBridgeConnected) {
             _systemConnectionState.value = SystemConnectionState.Offline
             return
         }
-        val hasCsrf = if (localOwned) LocalServerManager.currentAgyHubRpcBinding() != null
-            else remoteCsrfToken().isNotBlank()
         _systemConnectionState.value = SystemConnectionState.Connected(
             hubStatus = currentHubStatus,
             error = currentHubError,
             isAuth = currentAuthState || currentAuthChecking,
             isAuthChecking = currentAuthChecking,
-            hasCsrfToken = hasCsrf,
-            bridgeUrl = if (localOwned) host?.baseUrl.orEmpty() else AuthPreferences.currentBridgeHttpUrl
+            hasCsrfToken = remoteCsrfToken().isNotBlank(),
+            bridgeUrl = AuthPreferences.currentBridgeHttpUrl,
         )
     }
 

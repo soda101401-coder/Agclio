@@ -2,10 +2,13 @@ package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.SharedTools
 import ai.antigem.data.local.hasSharedBridgeCapability
 import ai.antigem.data.remote.SystemConnectionState
+import ai.antigem.data.remote.SystemStatus
+import ai.antigem.data.remote.localAgyHubConnection
 import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.ProviderAuthStatus
 import ai.antigem.data.session.ProviderId
@@ -188,7 +191,7 @@ internal fun rememberChatAgentStatuses(
     currentConv: ai.antigem.domain.model.Conversation?,
     mode: ChatAgentMode,
     selectedModelId: String,
-    systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
+    systemConnectionState: SystemConnectionState,
     isInitialGracePeriod: Boolean,
     isVisible: Boolean,
     onOpenSettings: (ChatSettingsRequest) -> Unit,
@@ -333,7 +336,26 @@ internal fun rememberChatAgentStatuses(
     val serverStatus by ai.antigem.data.local.LocalServerManager.status.collectAsStateWithLifecycle()
     val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
     val agyCliInfo by ai.antigem.data.remote.BridgeInfo.agyCli.collectAsStateWithLifecycle()
-    val agyNotInstalled = ai.antigem.ui.agents.agyNotInstalled(systemConnectionState, agyCliInfo)
+    val agyRustAuth = authFor(ProviderId.AGY)
+    val agyHubStatuses by LocalServerManager.agyHubStatuses.collectAsStateWithLifecycle()
+    val agyRuntimeId = currentConv?.takeIf {
+        mode.isAgy && !it.isCloud && it.acpProvider == null && !it.paseo
+    }?.id?.let(viewModel.agyBackend::nativeRuntimeId) ?: runtimeSelection.id
+    val agyConnection = if (localEndpoint) {
+        localAgyHubConnection(
+            LocalServerManager.rustHostConnection(),
+            agyHubStatuses[agyRuntimeId],
+            LocalServerManager.currentAgyHubRpcBinding(agyRuntimeId),
+        )
+    } else if (!ai.antigem.ui.agents.agyNotInstalled(systemConnectionState, agyCliInfo) &&
+        agyRustAuth?.phase == AuthPhase.SIGNED_IN &&
+        systemConnectionState.status in listOf(
+            SystemStatus.OFFLINE, SystemStatus.UNAUTHENTICATED, SystemStatus.CHECKING_AUTH, SystemStatus.ERROR,
+        )
+    ) {
+        SystemConnectionState.Connected(hubStatus = "online", isAuth = true, hasCsrfToken = true)
+    } else systemConnectionState
+    val agyNotInstalled = ai.antigem.ui.agents.agyNotInstalled(agyConnection, agyCliInfo)
 
     val serverRestarting = serverStatus is ai.antigem.data.local.LocalServerStatus.Starting ||
         serverStatus is ai.antigem.data.local.LocalServerStatus.Stopping
@@ -381,7 +403,6 @@ internal fun rememberChatAgentStatuses(
         onResetNativeChildren()
     }
     val showAgyStatus = mode.isAgy || AgentKind.AGY in enabledAgents
-    val agyRustAuth = authFor(ProviderId.AGY)
     val codexRustAuth = authFor(ProviderId.CODEX)
     val openCodeOwner = currentConv?.id?.takeIf { mode.isOpenCode }?.let(viewModel::openCodeNativeRuntimeId)
     val openCodeRustAuth = authFor(ProviderId.OPENCODE, openCodeOwner == null || openCodeOwner == runtimeSelection.id)
@@ -428,39 +449,6 @@ internal fun rememberChatAgentStatuses(
     val localRustHostRunning = localEndpoint &&
         rustHostStatus is ai.antigem.data.local.LocalServerStatus.Running
     var agyWaking by remember { mutableStateOf(false) }
-    val effectiveAgyConnectionState = when {
-        agyNotInstalled -> systemConnectionState
-        agyRustAuth?.phase == AuthPhase.SIGNED_IN &&
-            (systemConnectionState.status == ai.antigem.data.remote.SystemStatus.OFFLINE ||
-                systemConnectionState.status == ai.antigem.data.remote.SystemStatus.UNAUTHENTICATED ||
-                systemConnectionState.status == ai.antigem.data.remote.SystemStatus.CHECKING_AUTH ||
-                systemConnectionState.status == ai.antigem.data.remote.SystemStatus.ERROR) ->
-            SystemConnectionState.Connected(
-                hubStatus = "online",
-                isAuth = true,
-                hasCsrfToken = true,
-            )
-        agyRustAuth.authBlock() == ChatAuthBlock.SIGN_IN ->
-            SystemConnectionState.Connected(
-                hubStatus = "online",
-                isAuth = false,
-                hasCsrfToken = true,
-            )
-        systemConnectionState.status != ai.antigem.data.remote.SystemStatus.OFFLINE -> systemConnectionState
-        !localRustHostRunning -> systemConnectionState
-        agyRustPreflight?.authPhase == AuthPhase.SIGNED_OUT ->
-            SystemConnectionState.Connected(
-                hubStatus = "online",
-                isAuth = false,
-                hasCsrfToken = true,
-            )
-        else ->
-            SystemConnectionState.Connected(
-                hubStatus = "online",
-                isAuth = true,
-                hasCsrfToken = true,
-            )
-    }
     val effectiveClaudeState = displayClaudeState(claudeState, claudeRustAuth).let { state ->
         if (!localRustHostRunning || state != ai.antigem.data.agent.claude.ClaudeStatus.BRIDGE_OFFLINE) state
         else when {
@@ -496,10 +484,12 @@ internal fun rememberChatAgentStatuses(
     }
     val agyHubEntry = if (showAgyStatus) {
         ai.antigem.ui.agents.agyStatusEntry(
-            state = effectiveAgyConnectionState,
+            state = agyConnection,
             rustAuthPhase = when (agyRustAuth.authBlock()) {
                 ChatAuthBlock.SIGNING_IN -> AuthPhase.SIGNING_IN
-                ChatAuthBlock.SIGN_IN -> AuthPhase.SIGNED_OUT
+                ChatAuthBlock.SIGN_IN -> AuthPhase.SIGNED_OUT.takeIf {
+                    !localEndpoint || (agyConnection as? SystemConnectionState.Connected)?.hasCsrfToken == true
+                }
                 null -> null
             },
             authInfo = agyAuthInfo,
@@ -517,7 +507,7 @@ internal fun rememberChatAgentStatuses(
                             try {
                                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                     ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(context)
-                                    ai.antigem.data.local.LocalServerManager.prepareAgyChat(context, runtimeSelection.id)
+                                    ai.antigem.data.local.LocalServerManager.prepareAgyChat(context, agyRuntimeId)
                                     RustBridgeControlStore.refreshAll(force = true)
                                 }
                                 viewModel.checkAgyAuthStatus(userInitiated = true)

@@ -1,6 +1,8 @@
 package ai.antigem.data.remote
 
 import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.LocalServerManager.AgyHubPreviewPhase
+import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService.HubUpgradeRejected
 import ai.antigem.data.remote.AgyBridgeService.RemoteHubBinding
@@ -26,6 +28,35 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
+
+fun localAgyHubConnection(
+    host: LocalServerManager.RustHostConnection,
+    observedHub: LocalServerManager.AgyHubPreviewStatus?,
+    binding: LocalServerManager.AgyHubRpcBinding?,
+): SystemConnectionState {
+    if (host.status !is LocalServerStatus.Running || host.generation == null) {
+        return SystemConnectionState.Offline
+    }
+    val hub = observedHub?.takeIf { it.hostGeneration == null || it.hostGeneration == host.generation }
+    val active = binding?.takeIf {
+        hub != null && hub.phase == AgyHubPreviewPhase.READY && it.hostGeneration == host.generation &&
+            it.runtimeId == hub.runtimeId && it.generation == hub.generation && it.csrf.isNotBlank()
+    }
+    val phase = when (hub?.phase) {
+        AgyHubPreviewPhase.READY -> if (active != null) "online" else "starting"
+        AgyHubPreviewPhase.STARTING -> "starting"
+        AgyHubPreviewPhase.UNREACHABLE, AgyHubPreviewPhase.FAILED -> "error"
+        AgyHubPreviewPhase.STOPPED, AgyHubPreviewPhase.EXITED, null -> "stopped"
+    }
+    return SystemConnectionState.Connected(
+        hubStatus = phase,
+        bridgeUrl = host.baseUrl.orEmpty(),
+        error = hub?.error?.takeIf { phase == "error" },
+        isAuth = active?.loggedIn == true,
+        isAuthChecking = active != null && active.loggedIn == null,
+        hasCsrfToken = active != null,
+    )
+}
 
 internal suspend fun AgyBridgeService.fetchServerStatusImpl(httpBaseUrl: String): AgyHubStatus? =
     withContext(Dispatchers.IO) {
