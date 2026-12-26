@@ -119,6 +119,8 @@ internal fun extractModifiedPaths(message: ChatMessage): List<String> {
                 }
             }
             is StructuredBlock.ArtifactDelivery -> {
+                // Receipt-backed deliveries use the scoped file card; this matcher probes local paths.
+                if (block.requiresWorkspaceVerification || block.nativeAttachment != null) continue
                 if (block.status == ExecutionState.FAILED ||
                     block.status == ExecutionState.REJECTED ||
                     block.status == ExecutionState.CANCELED

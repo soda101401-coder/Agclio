@@ -252,7 +252,11 @@ sealed interface StructuredBlock {
         val name: String,
         val uri: String = "",
         val summary: String = "",
-        val userFacing: Boolean = true
+        val userFacing: Boolean = true,
+        /** The assistant's exact native attachment object. Its opaque receipt is opened via the session owner. */
+        @kotlinx.serialization.Transient val nativeAttachment: ChatAttachment? = null,
+        /** A hosted CLI presentation needs a real file in Android's shared-project mapping before display. */
+        val requiresWorkspaceVerification: Boolean = false,
     ) : StructuredBlock
 
     @Serializable

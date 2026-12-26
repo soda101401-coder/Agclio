@@ -204,6 +204,7 @@ private fun SessionMessage.projectAttachmentDescriptors(): List<ChatAttachment> 
 fun SessionMessage.toChatMessage(
     conversationId: String,
     agyApprovals: Map<String, ApprovalItem>? = null,
+    provider: ProviderId? = null,
 ): ChatMessage {
     val mappedRole = when (role.lowercase()) {
         "user" -> MessageRole.USER
@@ -214,7 +215,7 @@ fun SessionMessage.toChatMessage(
     }
     val metaObj = meta.objOrNull()
     val mappedToolCalls = toolCalls.map { it.toToolCall(agyApprovals != null, agyApprovals?.get(it.id)) }
-    val mappedBlocks = projectStructuredBlocks(mappedToolCalls)
+    val mappedBlocks = projectStructuredBlocks(mappedToolCalls) + projectDshDeliverables(provider)
     val userTags = if (mappedRole == MessageRole.USER) metaObj?.stringList("tags").orEmpty() else emptyList()
     val clientId = if (mappedRole == MessageRole.USER) {
         metaObj?.str("clientMessageId")
@@ -245,6 +246,21 @@ fun SessionMessage.toChatMessage(
         renderClientId = clientId,
         isSupplement = mappedRole == MessageRole.USER && (metaObj?.bool("isSupplement") == true || "agclio:steer" in userTags),
     )
+}
+
+private fun SessionMessage.projectDshDeliverables(provider: ProviderId?): List<StructuredBlock.ArtifactDelivery> {
+    if (provider != ProviderId.DSH || role != "assistant" || streaming ||
+        !id.startsWith("dsh-delivery-") || id.removePrefix("dsh-delivery-").toULongOrNull() == null) return emptyList()
+    return (meta.objOrNull()?.get("dshPresentedFiles") as? JsonArray)?.mapIndexedNotNull { index, entry ->
+        val file = entry.objOrNull() ?: return@mapIndexedNotNull null
+        val path = file.str("path")?.takeIf { it.startsWith("/") } ?: return@mapIndexedNotNull null
+        val name = file.str("name")?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+        StructuredBlock.ArtifactDelivery(
+            id = "$id:$index", sequence = index, timestampMs = updatedAtMs,
+            name = name, uri = path, summary = file.str("summary").orEmpty(),
+            requiresWorkspaceVerification = true,
+        )
+    }.orEmpty()
 }
 
 private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCall>): List<StructuredBlock> {
@@ -721,5 +737,5 @@ internal fun SessionSnapshot.projectChatMessages(): List<ChatMessage> {
     val agyApprovals = if (key.provider == ProviderId.AGY) {
         pendingApprovals.associateBy(ApprovalItem::requestId)
     } else null
-    return messages.map { it.toChatMessage(key.conversationId, agyApprovals) }
+    return messages.map { it.toChatMessage(key.conversationId, agyApprovals, key.provider) }
 }

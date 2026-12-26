@@ -43,7 +43,9 @@ internal fun chatTimelineRowMetadata(items: List<ChatFeedItem>): ChatTimelineRow
         }
 
         // Keep only contiguous non-media deliveries from the same message grouped.
-        if (structured == null || delivery == null || isMediaArtifactPath(delivery.name, delivery.uri)) {
+        if (structured == null || delivery == null || !delivery.userFacing ||
+            delivery.status != ai.antigem.domain.model.ExecutionState.SUCCESS ||
+            delivery.requiresWorkspaceVerification || isMediaArtifactPath(delivery.name, delivery.uri)) {
             finishRun()
         } else {
             if (run.isNotEmpty() && run.first().messageId != structured.messageId) finishRun()

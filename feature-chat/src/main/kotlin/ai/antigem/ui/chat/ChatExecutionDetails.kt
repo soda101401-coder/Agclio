@@ -113,10 +113,7 @@ internal fun executionRecordRenderer(
                     is ai.antigem.domain.model.StructuredBlock.FileDiff ->
                         ai.antigem.ui.components.CompactFileDiffList(sb)
                     is ai.antigem.domain.model.StructuredBlock.ArtifactDelivery ->
-                        ai.antigem.ui.components.ArtifactDeliveryCard(
-                            block = sb,
-                            onOpenUri = { recordLinks.onOpenFile(it) }
-                        )
+                        ChatArtifactDelivery(viewModel, currentConv, record.messageId, sb, recordLinks)
                     is ai.antigem.domain.model.StructuredBlock.CompactionEvent ->
                         ai.antigem.ui.components.CompactionEventBanner(sb)
                     is ai.antigem.domain.model.StructuredBlock.ModelSwitchEvent ->

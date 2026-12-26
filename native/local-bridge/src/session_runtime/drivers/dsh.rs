@@ -490,6 +490,9 @@ fn native_queue_view(queue: &Value) -> Value {
     }).collect())
 }
 
+#[path = "dsh_deliverables.rs"]
+mod deliverables;
+
 fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,owner:&EndpointOwner) {
     match frame["type"].as_str() {
         Some("snapshot") => {
@@ -531,14 +534,18 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,ow
             if let Some(records) = frame["records"].as_array().or_else(|| frame["events"].as_array()) {
                 for rec in records {
                     let ev = rec.get("event").unwrap_or(rec);
-                    project_dsh_durable_event(store, key, ev);
+                    if !deliverables::project(store, key, ev, owner, rec["seq"].as_u64()) {
+                        project_dsh_durable_event(store, key, ev);
+                    }
                     project_dsh_team_terminal(store,key,ev,owner);
                 }
             }
         }
         Some("event") => {
             let ev = frame.get("event").unwrap_or(frame);
-            project_dsh_durable_event(store, key, ev);
+            if !deliverables::project(store, key, ev, owner, frame["seq"].as_u64()) {
+                project_dsh_durable_event(store, key, ev);
+            }
             project_dsh_team_terminal(store,key,ev,owner);
         }
         Some("assistant-stream") => {
@@ -762,7 +769,13 @@ pub(crate) fn project_dsh_event(store: &SessionStore, key: &SessionKey, ev: &Val
                     text: ev["text"].as_str().unwrap_or("").to_owned(),
                     thought: ev["thought"].as_str().map(str::to_owned),
                     tool_calls: Vec::new(), turn_id: ev["requestId"].as_str().map(str::to_owned),
-                    streaming: false, meta: ev["meta"].clone(), updated_at_ms: now_ms(),
+                    streaming: false,
+                    meta: {
+                        let mut meta = ev["meta"].clone();
+                        if let Some(obj) = meta.as_object_mut() { obj.remove("dshPresentedFiles"); }
+                        meta
+                    },
+                    updated_at_ms: now_ms(),
                     blocks: Vec::new(),
                     content_rev: 0,
                 },

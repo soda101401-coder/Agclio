@@ -67,6 +67,20 @@ class SessionSnapshotMapperTest {
     }
 
     @Test
+    fun onlyCompletedDshPresentedFilesBecomeWorkspaceDeliveryBlocks() {
+        val wire = """{"id":"dsh-delivery-9","role":"assistant","text":"","meta":{"dshPresentedFiles":[{"path":"/workspace/report.pdf","name":"report.pdf","summary":"Quarterly report"}]}}"""
+        val message = SessionRuntimeJson.decodeFromString(SessionMessage.serializer(), wire)
+        val block = message.toChatMessage("chat", provider = ProviderId.DSH).structuredBlocks.single()
+            as ai.antigem.domain.model.StructuredBlock.ArtifactDelivery
+        assertEquals("/workspace/report.pdf", block.uri)
+        assertEquals("report.pdf", block.name)
+        assertTrue(block.requiresWorkspaceVerification)
+        assertTrue(message.toChatMessage("chat", provider = ProviderId.CODEX).structuredBlocks.isEmpty())
+        assertTrue(message.copy(streaming = true).toChatMessage("chat", provider = ProviderId.DSH).structuredBlocks.isEmpty())
+        assertTrue(message.copy(id = "ordinary").toChatMessage("chat", provider = ProviderId.DSH).structuredBlocks.isEmpty())
+    }
+
+    @Test
     fun mapsSnapshotToDomainModelsPreservingTelemetryAndRunPhase() {
         val key = SessionKey("work", ProviderId.DSH, "dsh-42")
         val snap = SessionSnapshot(

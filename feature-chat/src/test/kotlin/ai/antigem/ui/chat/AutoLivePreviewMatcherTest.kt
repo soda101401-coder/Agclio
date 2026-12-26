@@ -22,6 +22,19 @@ class AutoLivePreviewMatcherTest {
     val tempFolder = TemporaryFolder()
 
     @Test
+    fun scopedPresentedPathCannotTriggerUnscopedAutoPreview() {
+        val workspace = tempFolder.newFolder("presented")
+        val page = File(workspace, "page.html").apply { writeText("<html></html>") }
+        val artifact = StructuredBlock.ArtifactDelivery(id = "file", name = "page.html", uri = page.absolutePath)
+        val row = ChatMessage(
+            id = "m", conversationId = "chat", role = MessageRole.ASSISTANT, content = "",
+            structuredBlocks = listOf(artifact.copy(requiresWorkspaceVerification = true)),
+        )
+        assertNull(resolveAutoLivePreview(row, workspace.absolutePath))
+        assertNotNull(resolveAutoLivePreview(row.copy(structuredBlocks = listOf(artifact)), workspace.absolutePath))
+    }
+
+    @Test
     fun matchesDirectModifiedHtmlFromFileDiff() {
         val workspace = tempFolder.newFolder("demo_site")
         val page = File(workspace, "pricing.html").apply { writeText("<html><body>Pricing</body></html>") }

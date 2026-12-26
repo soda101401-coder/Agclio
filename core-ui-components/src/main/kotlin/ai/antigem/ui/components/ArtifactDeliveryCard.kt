@@ -4,10 +4,20 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsElasticPress
 import android.content.Context
+import android.net.Uri
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +52,7 @@ private fun artifactDownloadKey(block: StructuredBlock.ArtifactDelivery): String
     ArtifactDownloadHelper.downloadKey("artifact", block.uri.ifBlank { block.name }, block.name)
 
 private fun saveArtifact(context: Context, block: StructuredBlock.ArtifactDelivery, key: String) {
+    if (block.requiresWorkspaceVerification || block.nativeAttachment != null) return
     val source = block.uri.ifBlank { block.name }
     if (source.isBlank()) {
         AppToastHelper.showToast(context.getString(R.string.artifact_download_no_file), ChatToastType.ERROR)
@@ -52,6 +63,8 @@ private fun saveArtifact(context: Context, block: StructuredBlock.ArtifactDelive
         ArtifactDownloadHelper.downloadToPublicDownloads(app, source, title, sourceKey)
     }
 }
+
+private enum class VerifiedFileAction { OPEN, SAVE, SHARE }
 
 private val LocalGroupedArtifactDelivery = staticCompositionLocalOf { false }
 
@@ -66,7 +79,7 @@ fun ArtifactDeliveryGroupFrame(
     val isDark = isAppInDarkTheme()
     val scheme = MaterialTheme.colorScheme
     val receipts by ArtifactDownloadHelper.receipts.collectAsStateWithLifecycle()
-    val keyed = blocks.map { it to artifactDownloadKey(it) }
+    val keyed = blocks.filter { it.nativeAttachment == null && !it.requiresWorkspaceVerification }.map { it to artifactDownloadKey(it) }
     val allDone = keyed.isNotEmpty() && keyed.all { receipts[it.second]?.state == MediaDownloadState.DONE }
     val anyDownloading = keyed.any { receipts[it.second]?.state == MediaDownloadState.DOWNLOADING }
 
@@ -99,7 +112,7 @@ fun ArtifactDeliveryGroupFrame(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.weight(1f))
-                if (blocks.size > 1) {
+                if (keyed.size > 1) {
                     val actionTint = if (allDone) AppColors.success else scheme.primary
                     val pillBg = actionTint.copy(alpha = if (isDark) 0.16f else 0.10f)
                     Row(
@@ -162,10 +175,16 @@ private fun ArtifactDeliveryFrame(modifier: Modifier, content: @Composable () ->
 fun ArtifactDeliveryCard(
     block: StructuredBlock.ArtifactDelivery,
     onOpenUri: ((String) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    verifiedSize: Long? = null,
+    verifiedOwner: Any? = null,
+    loadVerifiedFile: (suspend () -> VerifiedDeliveryFile?)? = null,
+    onShareVerifiedFile: ((Uri) -> Unit)? = null,
 ) {
+    val isScoped = block.nativeAttachment != null || block.requiresWorkspaceVerification
+    if (isScoped && (loadVerifiedFile == null || verifiedOwner == null)) return
     val target = block.uri.ifBlank { block.name }
-    when (artifactMediaKind(block.name, block.uri)) {
+    when (if (isScoped) null else artifactMediaKind(block.name, block.uri)) {
         ArtifactMediaKind.IMAGE -> {
             MarkdownImageView(
                 image = MarkdownBlock.Image(alt = block.name, url = target),
@@ -192,14 +211,58 @@ fun ArtifactDeliveryCard(
 
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val canOpen = block.uri.isNotBlank() && onOpenUri != null
+    val canOpen = if (isScoped) loadVerifiedFile != null else block.uri.isNotBlank() && onOpenUri != null
+    val scope = rememberCoroutineScope()
+    var scopedBusy by remember(block, verifiedOwner) { mutableStateOf(false) }
+    var scopedSaved by remember(block, verifiedOwner) { mutableStateOf<SavedArtifactDownload?>(null) }
     val grouped = LocalGroupedArtifactDelivery.current
     val receipts by ArtifactDownloadHelper.receipts.collectAsStateWithLifecycle()
     val key = artifactDownloadKey(block)
-    val receipt = receipts[key]
-    val rowState = receipt?.state ?: MediaDownloadState.IDLE
+    val receipt = receipts[key].takeUnless { isScoped }
+    val rowState = when {
+        scopedBusy -> MediaDownloadState.DOWNLOADING
+        scopedSaved != null -> MediaDownloadState.DONE
+        else -> receipt?.state ?: MediaDownloadState.IDLE
+    }
+
+    fun scopedAction(action: VerifiedFileAction) {
+        if (loadVerifiedFile == null || scopedBusy) return
+        scopedBusy = true
+        scope.launch {
+            try {
+                val source = loadVerifiedFile()?.takeIf { it.isCurrent() }
+                    ?: throw java.io.IOException("File receipt unavailable")
+                if (action == VerifiedFileAction.SAVE) {
+                    val saved = source.save(context, block.name)
+                        ?: throw java.io.IOException("Failed to publish download")
+                    if (source.isCurrent()) {
+                        scopedSaved = saved
+                        AppToastHelper.showToast(
+                            context.getString(R.string.artifact_download_saved, saved.displayName), ChatToastType.SUCCESS,
+                        )
+                    }
+                } else if (source.isCurrent()) {
+                    if (action == VerifiedFileAction.SHARE) onShareVerifiedFile?.invoke(source.uri)
+                    else ArtifactDownloadHelper.openSavedArtifact(context, scopedSaved ?: SavedArtifactDownload(
+                        source.uri, source.mimeType, block.name,
+                    ))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                AppToastHelper.showToast(
+                    context.getString(R.string.message_bubble_attachment_unavailable, block.name), ChatToastType.ERROR,
+                )
+            } finally { scopedBusy = false }
+        }
+    }
 
     fun triggerDownload() {
+        if (loadVerifiedFile != null) {
+            if (rowState == MediaDownloadState.IDLE) scopedAction(VerifiedFileAction.SAVE)
+            if (rowState == MediaDownloadState.DONE) scopedAction(VerifiedFileAction.OPEN)
+            return
+        }
         when (rowState) {
             MediaDownloadState.DONE -> receipt?.saved?.let { ArtifactDownloadHelper.openSavedArtifact(context, it) }
             MediaDownloadState.DOWNLOADING -> Unit
@@ -214,8 +277,13 @@ fun ArtifactDeliveryCard(
         attachmentDisplayMeta(
             name = block.name,
             uri = block.uri,
-            summary = block.summary,
-        )
+            summary = if (isScoped) "" else block.summary,
+            formattedSize = (verifiedSize ?: block.nativeAttachment?.size)?.takeIf { it >= 0L }?.let {
+                android.text.format.Formatter.formatShortFileSize(context, it)
+            },
+        ).let { meta ->
+            if (isScoped && block.summary.isNotBlank()) "$meta · ${block.summary}" else meta
+        }
     }
 
     val row: @Composable () -> Unit = {
@@ -223,7 +291,7 @@ fun ArtifactDeliveryCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(enabled = canOpen) {
-                    if (canOpen) onOpenUri?.invoke(block.uri)
+                    if (isScoped) scopedAction(VerifiedFileAction.OPEN) else onOpenUri?.invoke(block.uri)
                 }
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -255,9 +323,17 @@ fun ArtifactDeliveryCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (isScoped && onShareVerifiedFile != null) {
+                DsIconButton(
+                    icon = DsRoundedIcons.Share,
+                    label = stringResource(R.string.native_share_file, block.name),
+                    enabled = !scopedBusy,
+                    onClick = { scopedAction(VerifiedFileAction.SHARE) },
+                )
+            }
             MediaDownloadCircleButton(
                 state = rowState,
-                enabled = target.isNotBlank(),
+                enabled = if (isScoped) loadVerifiedFile != null else target.isNotBlank(),
                 onClick = ::triggerDownload,
             )
         }

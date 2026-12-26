@@ -271,6 +271,9 @@ object ChatFeedCache {
                 } else {
                     emitLegacyMarkdownBlocks(msg, isStreaming, msgItems)
                 }
+                if (!isStreaming) assistantResourceDeliveries(msg).forEach { delivery ->
+                    msgItems.add(ChatFeedItem.Structured(messageId = msg.id, block = delivery))
+                }
                 val isolatedRawFailure = (msgItems.singleOrNull() as? ChatFeedItem.Structured)?.block.let {
                     it is StructuredBlock.RawEventFallback && it.status == ExecutionState.FAILED
                 }
