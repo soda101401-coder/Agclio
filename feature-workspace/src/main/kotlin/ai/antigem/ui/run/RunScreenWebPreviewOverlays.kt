@@ -1,6 +1,7 @@
 package ai.antigem.ui.run
 
 import ai.antigem.core.resources.R
+import ai.antigem.feature.workspace.R as WorkspaceR
 import ai.antigem.data.webpreview.AgentActionVisual
 import ai.antigem.data.webpreview.ElementAncestor
 import ai.antigem.data.webpreview.PickedElementInfo
@@ -12,9 +13,8 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -22,6 +22,7 @@ import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
+import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import android.app.Activity
@@ -53,7 +54,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -72,11 +72,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -385,101 +383,76 @@ internal fun PinAnnotationSheet(
             }
         }
     }
-    val intents = listOf(
-        "Fix" to stringResource(R.string.run_preview_intent_fix),
-        "Spacing" to stringResource(R.string.run_preview_intent_spacing),
-        "Color" to stringResource(R.string.run_preview_intent_color),
-        "Copy" to stringResource(R.string.run_preview_intent_copy),
+    val noIntent = stringResource(WorkspaceR.string.workspace_preview_intent_none)
+    val intents: List<DsSegmentOption<String?>> = listOf(
+        DsSegmentOption<String?>(null, noIntent),
+        DsSegmentOption("Fix", stringResource(R.string.run_preview_intent_fix)),
+        DsSegmentOption("Spacing", stringResource(R.string.run_preview_intent_spacing)),
+        DsSegmentOption("Color", stringResource(R.string.run_preview_intent_color)),
+        DsSegmentOption("Copy", stringResource(R.string.run_preview_intent_copy)),
     )
+    val voiceUnavailable = stringResource(WorkspaceR.string.workspace_preview_voice_unavailable)
+    val sendLabel = if (pinCount > 1) {
+        stringResource(R.string.run_preview_send_elements, pinCount)
+    } else stringResource(R.string.run_preview_send_element)
 
     DsBottomSheet(onDismiss = onDismiss, imePadding = true) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.lg)
+                .padding(bottom = AgclioDesign.spacing.lg),
         ) {
             DsSheetHeader(
                 title = stringResource(R.string.run_preview_annotate_title),
                 subtitle = pin.sourceHeadline() ?: pin.selector,
+                actions = {
+                    DsIconButton(
+                        icon = DsRoundedIcons.Check,
+                        label = stringResource(R.string.run_preview_annotate_save),
+                        onClick = { onSave(note, selectedIntent) },
+                    )
+                    DsIconButton(
+                        icon = DsRoundedIcons.Send,
+                        label = sendLabel,
+                        tint = MaterialTheme.colorScheme.primary,
+                        onClick = { onSendNow(note, selectedIntent) },
+                    )
+                },
             )
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                intents.forEach { (key, label) ->
-                    PreviewActionChip(
-                        icon = DsRoundedIcons.Edit,
-                        label = label,
-                        selected = selectedIntent == key,
-                        onClick = { selectedIntent = if (selectedIntent == key) null else key },
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(Modifier.weight(1f)) {
-                    if (note.isBlank()) {
-                        Text(
-                            text = stringResource(R.string.run_preview_annotate_hint),
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            DsSheetScrollColumn(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                DsOptionRow(
+                    title = stringResource(WorkspaceR.string.workspace_preview_intent_label),
+                    options = intents,
+                    selected = selectedIntent,
+                    selectedLabel = intents.firstOrNull { it.value == selectedIntent }?.label ?: selectedIntent ?: noIntent,
+                    onSelect = { selectedIntent = it },
+                )
+                DsTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = stringResource(R.string.run_preview_annotate_btn),
+                    placeholder = stringResource(R.string.run_preview_annotate_hint),
+                    singleLine = false,
+                    minLines = 2,
+                    maxLines = 5,
+                    trailingIcon = {
+                        DsIconButton(
+                            icon = DsRoundedIcons.Mic,
+                            label = stringResource(R.string.run_preview_voice_input),
+                            onClick = {
+                                runCatching {
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    }
+                                    voiceLauncher.launch(intent)
+                                }.onFailure {
+                                    AppToastHelper.showToast(it.message ?: voiceUnavailable, ChatToastType.ERROR)
+                                }
+                            },
                         )
-                    }
-                    BasicTextField(
-                        value = note,
-                        onValueChange = { note = it },
-                        textStyle = TextStyle(fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurface),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp, max = 120.dp),
-                    )
-                }
-                DsIconButton(
-                    icon = DsRoundedIcons.Mic,
-                    label = stringResource(R.string.run_preview_voice_input),
-                    onClick = {
-                        runCatching {
-                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            }
-                            voiceLauncher.launch(intent)
-                        }.onFailure {
-                            AppToastHelper.showToast(it.message ?: "Voice input unavailable", ChatToastType.ERROR)
-                        }
                     },
-                    modifier = Modifier.size(34.dp),
-                    iconSize = 17.dp,
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                DsButton(
-                    text = stringResource(R.string.run_preview_annotate_save),
-                    kind = DsButtonKind.SECONDARY,
-                    onClick = { onSave(note, selectedIntent) },
-                    modifier = Modifier.weight(1f),
-                )
-                DsButton(
-                    text = if (pinCount > 1) {
-                        stringResource(R.string.run_preview_send_elements, pinCount)
-                    } else {
-                        stringResource(R.string.run_preview_send_element)
-                    },
-                    leadingIcon = DsRoundedIcons.Send,
-                    onClick = { onSendNow(note, selectedIntent) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Spacer(Modifier.height(6.dp))
         }
     }
 }

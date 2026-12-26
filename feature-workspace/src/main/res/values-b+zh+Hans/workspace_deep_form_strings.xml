@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workspace_share_editor_size_limit">文件太大，编辑器无法打开（%1$s）</string>
+    <string name="workspace_share_not_text">不是文本文件</string>
+    <string name="workspace_share_save_all">全部保存到文件夹</string>
+    <string name="workspace_share_review_files">查看文件</string>
+    <string name="workspace_preview_intent_label">修改类型</string>
+    <string name="workspace_preview_intent_none">不指定</string>
+    <string name="workspace_preview_voice_unavailable">语音输入不可用</string>
+</resources>

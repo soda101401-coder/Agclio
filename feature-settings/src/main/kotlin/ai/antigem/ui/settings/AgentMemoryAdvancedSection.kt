@@ -5,25 +5,20 @@ import androidx.compose.ui.platform.LocalResources
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsDisclosureHeader
-import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsInputDialog
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.ui.designsystem.DsSelectionSheet
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import androidx.compose.foundation.clickable
@@ -100,16 +95,17 @@ internal fun AgentMemoryAdvancedSection(
     DsSettingsGroup(1) {
         DsSettingsRow(
             title = stringResource(R.string.memory_manage_advanced),
-            subtitle = if (showAdvanced) null else extractModeSummary,
+            subtitle = extractModeSummary,
             icon = DsRoundedIcons.Settings,
-            expanded = showAdvanced,
-            onClick = { showAdvanced = !showAdvanced }
+            showChevron = true,
+            onClick = { showAdvanced = true }
         )
     }
-    DsExpandableContent(expanded = showAdvanced) {
-        Spacer(Modifier.height(AgclioDesign.spacing.sm))
-        DsGroupedCard {
-            Column(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+    if (showAdvanced) {
+        SettingsSubPage(
+            title = stringResource(R.string.memory_manage_advanced),
+            onBack = { showCustomCloudEndpoint = false; showAdvanced = false },
+        ) {
                 // --- Background Auto-Extraction (OpenCode / Cloud / Local) ---
                 val extractModeOrder = listOf("off", "opencode", "cloud", "local")
                 DsOptionRow(
@@ -121,7 +117,11 @@ internal fun AgentMemoryAdvancedSection(
                         DsSegmentOption("local", stringResource(R.string.memory_manage_extract_local))
                     ),
                     selected = extractMode,
-                    onSelect = { AgentMemory.setExtractMode(it); testExtractResult = null },
+                    onSelect = {
+                        showCustomCloudEndpoint = false
+                        AgentMemory.setExtractMode(it)
+                        testExtractResult = null
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
                 DsSectionFooter(stringResource(R.string.memory_manage_extract_detail))
@@ -150,7 +150,7 @@ internal fun AgentMemoryAdvancedSection(
                             Column(Modifier.padding(top = 10.dp)) {
                         Text(stringResource(R.string.agclio_memory_advanced_opencode_no_key), style = AgclioDesign.typography.rowSubtitle, color = muted)
                         Spacer(Modifier.height(8.dp))
-                        DsAnchoredChoiceRow(
+                        DsOptionRow(
                             title = stringResource(R.string.memory_manage_extract_opencode),
                             options = AgentMemory.OPENCODE_FREE_MODELS.map { (id, label) ->
                                 DsSegmentOption(id, label)
@@ -217,21 +217,34 @@ internal fun AgentMemoryAdvancedSection(
                         val matchedPreset = cloudPresets.firstOrNull { (_, url, model) ->
                             extractBaseUrl.trimEnd('/') == url && extractModel == model
                         }
-                        DsAnchoredChoiceRow(
-                            title = stringResource(R.string.agclio_memory_advanced_presets),
-                            options = cloudPresets.map { (title, url, model) ->
-                                DsSegmentOption(url to model, title)
-                            },
-                            selected = matchedPreset?.let { it.second to it.third },
-                            onSelect = { pair ->
-                                if (pair != null) {
+                        var showCloudPresets by remember { mutableStateOf(false) }
+                        val presetsTitle = stringResource(R.string.agclio_memory_advanced_presets)
+                        DsSettingsGroup(1) {
+                            DsSettingsRow(
+                                title = presetsTitle,
+                                trailingText = matchedPreset?.first,
+                                showChevron = true,
+                                onClick = { showCloudPresets = true },
+                            )
+                        }
+                        if (showCloudPresets) {
+                            DsSelectionSheet(
+                                title = presetsTitle,
+                                items = cloudPresets,
+                                selectedItem = matchedPreset,
+                                itemLabel = { it.first },
+                                onSelect = { (_, url, model) ->
                                     AgentMemory.setExtractFormat("openai")
-                                    AgentMemory.setExtractBaseUrl(pair.first)
-                                    AgentMemory.setExtractModel(pair.second)
+                                    AgentMemory.setExtractBaseUrl(url)
+                                    AgentMemory.setExtractModel(model)
                                     testExtractResult = null
-                                }
-                            }
-                        )
+                                },
+                                onDismiss = { showCloudPresets = false },
+                                searchPlaceholder = stringResource(R.string.agclio_settings_picker_search),
+                                clearSearchDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                                emptyTitle = stringResource(R.string.agclio_settings_picker_empty),
+                            )
+                        }
                         var showApiKeyDialog by remember { mutableStateOf(false) }
                         Spacer(Modifier.height(10.dp))
                         DsSettingsGroup(1) {
@@ -266,26 +279,29 @@ internal fun AgentMemoryAdvancedSection(
                         Spacer(Modifier.height(10.dp))
                         MemoryExtractIntervalRow(extractInterval = extractInterval)
                         Spacer(Modifier.height(8.dp))
-                        DsDisclosureHeader(
-                            title = stringResource(R.string.agclio_memory_advanced_custom_endpoint),
-                            summary = extractModel.ifBlank { null },
-                            expanded = showCustomCloudEndpoint,
-                            onToggle = { showCustomCloudEndpoint = !showCustomCloudEndpoint },
-                            compact = true
-                        )
+                        val customTitle = stringResource(R.string.agclio_memory_advanced_custom_endpoint)
+                        DsSettingsGroup(1) {
+                            DsSettingsRow(
+                                title = customTitle,
+                                trailingText = extractModel.ifBlank { null },
+                                showChevron = true,
+                                onClick = { showCustomCloudEndpoint = true },
+                            )
+                        }
                         if (showCustomCloudEndpoint) {
-                            Column(Modifier.padding(top = 6.dp)) {
-                                DsAdaptiveSlidingSelector(
+                            SettingsSheet(
+                                title = customTitle,
+                                onDismiss = { showCustomCloudEndpoint = false },
+                            ) {
+                                DsOptionRow(
+                                    title = customTitle,
                                     options = listOf(
                                         DsSegmentOption("openai", stringResource(R.string.agclio_memory_advanced_openai_compatible)),
-                                        DsSegmentOption("anthropic", stringResource(R.string.agclio_memory_advanced_anthropic_compatible))
+                                        DsSegmentOption("anthropic", stringResource(R.string.agclio_memory_advanced_anthropic_compatible)),
                                     ),
                                     selected = extractFormat,
                                     onSelect = { AgentMemory.setExtractFormat(it) },
-                                    style = DsSlidingSelectorStyle.HighContrast,
-                                    modifier = Modifier.fillMaxWidth()
                                 )
-                                Spacer(Modifier.height(8.dp))
                                 DsFormGroup {
                                     DsFormFieldRow(
                                         label = "API Base URL",
@@ -389,7 +405,7 @@ internal fun AgentMemoryAdvancedSection(
                         subtitle = stringResource(R.string.agclio_memory_advanced_claude_native_detail),
                         icon = DsRoundedIcons.Memory,
                         showChevron = true,
-                        onClick = onOpenClaudeMemory
+                        onClick = { showAdvanced = false; onOpenClaudeMemory() }
                     )
                 }
                 if (onOpenCodexMemory != null) {
@@ -398,7 +414,7 @@ internal fun AgentMemoryAdvancedSection(
                         subtitle = stringResource(R.string.agclio_memory_advanced_codex_native_detail),
                         icon = DsRoundedIcons.Memory,
                         showChevron = true,
-                        onClick = onOpenCodexMemory
+                        onClick = { showAdvanced = false; onOpenCodexMemory() }
                     )
                 }
                 if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
@@ -419,7 +435,6 @@ internal fun AgentMemoryAdvancedSection(
                         )
                     }
                 }
-            }
         }
     }
 }

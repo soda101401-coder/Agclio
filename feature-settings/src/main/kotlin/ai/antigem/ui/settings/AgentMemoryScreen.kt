@@ -12,11 +12,11 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
-import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsOptionRow
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -31,9 +31,9 @@ import ai.antigem.ui.designsystem.DsSwitch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,10 +43,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsSheetHeader
-import ai.antigem.ui.designsystem.DsSheetScrollColumn
-import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
@@ -145,7 +141,10 @@ private fun AgentMemoryScopedScreen(
     val memAgents by AgentMemory.agents.collectAsStateWithLifecycle()
     val memWriteAgents by AgentMemory.writeAgents.collectAsStateWithLifecycle()
     val memLimit by AgentMemory.listLimit.collectAsStateWithLifecycle()
-    var showPermissions by rememberSaveable { mutableStateOf(false) }
+    var showPermissions by remember { mutableStateOf(false) }
+    LaunchedEffect(memEnabled) {
+        if (!memEnabled) showPermissions = false
+    }
     var showPreview by remember { mutableStateOf(false) }
     var previewLoading by remember { mutableStateOf(false) }
     var previewContext by remember { mutableStateOf<MemoryBridgeClient.MemoryContext?>(null) }
@@ -154,7 +153,6 @@ private fun AgentMemoryScopedScreen(
 
     DsSettingsSubPage {
         DsSpacedColumn(verticalSpacing = AgclioDesign.spacing.sm) {
-        val permissionToggle = { showPermissions = !showPermissions }
         val headerRowCount = when {
             !memEnabled -> 1
             isDotNamespace -> 2
@@ -194,35 +192,11 @@ private fun AgentMemoryScopedScreen(
                 )
                 !isDotNamespace && index == 1 -> DsSettingsRow(
                     title = stringResource(R.string.memory_manage_agent_access),
-                    subtitle = stringResource(R.string.agent_memory_screen_access_does_not_attach),
                     icon = DsRoundedIcons.Security,
-                    expanded = showPermissions,
-                    onClick = permissionToggle
+                    showChevron = true,
+                    onClick = { showPermissions = true },
                 )
                 else -> previewRow()
-            }
-        }
-        DsExpandableContent(expanded = !isDotNamespace && memEnabled && showPermissions) {
-            Spacer(Modifier.height(AgclioDesign.spacing.sm))
-            val options = listOf(
-                DsSegmentOption(AgentMemory.Permission.READ_WRITE, stringResource(R.string.memory_manage_allow_read_write)),
-                DsSegmentOption(AgentMemory.Permission.READ_ONLY, stringResource(R.string.memory_manage_allow_read)),
-                DsSegmentOption(AgentMemory.Permission.OFF, stringResource(R.string.memory_manage_allow_off))
-            )
-            DsSettingsGroup(AgentKind.entries.size) { index ->
-                val kind = AgentKind.entries[index]
-                val permission = when {
-                    kind !in memAgents -> AgentMemory.Permission.OFF
-                    kind in memWriteAgents -> AgentMemory.Permission.READ_WRITE
-                    else -> AgentMemory.Permission.READ_ONLY
-                }
-                DsOptionRow(
-                    title = kind.label(),
-                    options = options,
-                    selected = permission,
-                    onSelect = { AgentMemory.setAgentPermission(kind, it) },
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         }
         }
@@ -344,20 +318,42 @@ private fun AgentMemoryScopedScreen(
         }
     }
 
+    if (!isDotNamespace && memEnabled && showPermissions) {
+        SettingsSheet(
+            title = stringResource(R.string.memory_manage_agent_access),
+            onDismiss = { showPermissions = false },
+        ) {
+            val options = listOf(
+                DsSegmentOption(AgentMemory.Permission.READ_WRITE, stringResource(R.string.memory_manage_allow_read_write)),
+                DsSegmentOption(AgentMemory.Permission.READ_ONLY, stringResource(R.string.memory_manage_allow_read)),
+                DsSegmentOption(AgentMemory.Permission.OFF, stringResource(R.string.memory_manage_allow_off)),
+            )
+            AgentKind.entries.forEachIndexed { index, kind ->
+                if (index > 0) DsInsetDivider()
+                val permission = when {
+                    kind !in memAgents -> AgentMemory.Permission.OFF
+                    kind in memWriteAgents -> AgentMemory.Permission.READ_WRITE
+                    else -> AgentMemory.Permission.READ_ONLY
+                }
+                DsOptionRow(
+                    title = kind.label(),
+                    options = options,
+                    selected = permission,
+                    onSelect = { AgentMemory.setAgentPermission(kind, it) },
+                )
+            }
+            DsSectionFooter(stringResource(R.string.agent_memory_screen_access_does_not_attach))
+        }
+    }
+
     if (showPreview) {
         val ctx = previewContext
         val error = previewError
-        DsBottomSheet(
-            onDismiss = { showPreview = false },
-            skipPartiallyExpanded = true
+        SettingsSubPage(
+            title = stringResource(R.string.agent_memory_screen_preview_title),
+            onBack = { showPreview = false },
         ) {
-            DsSheetHeader(title = stringResource(R.string.agent_memory_screen_preview_title))
-            DsSheetScrollColumn {
-            Text(
-                stringResource(R.string.agent_memory_screen_preview_scope),
-                style = AgclioDesign.typography.rowSubtitle,
-                color = muted
-            )
+            DsSectionFooter(stringResource(R.string.agent_memory_screen_preview_scope))
             val previewPhase = when {
                 previewLoading -> 0
                 error != null -> 1
@@ -390,10 +386,7 @@ private fun AgentMemoryScopedScreen(
                                 style = AgclioDesign.typography.rowSubtitle,
                                 color = muted
                             )
-                            DsGroupedCard(
-                                containerColor = ai.antigem.ui.designsystem.dsGroupedCanvasColor(),
-                                contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)
-                            ) {
+                            SelectionContainer {
                                 Text(
                                     c.text,
                                     style = AgclioDesign.typography.codeBlock
@@ -402,7 +395,6 @@ private fun AgentMemoryScopedScreen(
                         }
                     }
                 }
-            }
             }
         }
     }

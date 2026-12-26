@@ -3,15 +3,14 @@ package ai.antigem.ui.files
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
+import ai.antigem.feature.workspace.R as WorkspaceR
 import ai.antigem.ui.components.AttachmentTypeBadge
 import ai.antigem.ui.components.attachmentThumbnailChrome
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,24 +20,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import ai.antigem.data.files.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
-import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsTransferProgress
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSheetHeightCap
 import kotlinx.coroutines.launch
 
@@ -243,67 +239,108 @@ fun IncomingShareDialog(
             }
         }
 
-        ShareStep.Choose -> DsBottomSheet(
-            onDismiss = onDismiss,
-            skipPartiallyExpanded = true
-        ) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = AgclioDesign.spacing.lg)
-                        .padding(bottom = AgclioDesign.spacing.xl)
-                ) {
-                    Text(
-                        if (single != null) stringResource(R.string.incoming_share_dialog_file_received) else stringResource(R.string.incoming_share_dialog_files_received, items.size.toString()),
-                        fontSize = 21.sp, fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        if (single != null) stringResource(R.string.incoming_share_dialog_what_would_you_like_to_do_with) else stringResource(R.string.incoming_share_dialog_in_total_what_would_you_like_to, (FileKinds.formatSize(totalSize)).toString()),
-                        fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items.take(20).forEach { IncomingPreview(it) }
-                        if (items.size > 20) {
-                            Text(
-                                text = stringResource(R.string.explorer_dialogs_and_more, (items.size - 20).toString()),
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    if (single != null) {
-                        val k = single.kind
-                        when {
-                            k.isTextual -> {
-                                if (single.size > MAX_EDITOR_TEXT) {
-                                    ShareOption(DsRoundedIcons.Code, "在代码编辑器中打开", "对编辑器来说太大了（${FileKinds.formatSize(single.size)}）", enabled = false) {}
-                                } else {
-                                    ShareOption(DsRoundedIcons.Code, "在代码编辑器中打开", "先编辑，稍后再保存到任意位置", recommended = true) { onOpenInEditor(single); onDismiss() }
+        ShareStep.Choose -> {
+            var reviewingFiles by remember { mutableStateOf(false) }
+            val title = if (single == null) {
+                stringResource(R.string.incoming_share_dialog_files_received, items.size.toString())
+            } else stringResource(R.string.incoming_share_dialog_file_received)
+            DsBottomSheet(onDismiss = onDismiss, dismissible = !reviewingFiles) {
+                BackHandler(enabled = reviewingFiles) { reviewingFiles = false }
+                DsMorphingContent(
+                    targetState = reviewingFiles,
+                    modifier = Modifier.fillMaxWidth(),
+                    direction = { _, showing -> if (showing) 1 else -1 },
+                    label = "incoming_share_review",
+                ) { showFiles ->
+                    Column(Modifier.fillMaxWidth().dsSheetHeightCap(0.84f).padding(horizontal = AgclioDesign.spacing.lg)) {
+                        DsSheetHeader(
+                            title = if (showFiles) stringResource(WorkspaceR.string.workspace_share_review_files) else title,
+                            leading = if (showFiles) {
+                                {
+                                    DsIconButton(
+                                        icon = DsRoundedIcons.Back,
+                                        label = stringResource(R.string.agent_approval_panel_back),
+                                        onClick = { reviewingFiles = false },
+                                    )
                                 }
-                                if (k == FileKind.MARKDOWN && single.uri != null) {
-                                    ShareOption(DsRoundedIcons.Eye, "预览", "渲染后的 Markdown") { onPreviewMarkdown(single); onDismiss() }
+                            } else null,
+                        )
+                        DsSheetScrollColumn(
+                            modifier = Modifier.weight(1f, fill = false),
+                            contentPadding = PaddingValues(bottom = AgclioDesign.spacing.lg),
+                        ) {
+                            if (showFiles) {
+                                items.take(20).forEachIndexed { index, item ->
+                                    if (index > 0) DsInsetDivider()
+                                    IncomingPreview(item)
+                                }
+                                if (items.size > 20) {
+                                    DsSectionFooter(
+                                        text = stringResource(R.string.explorer_dialogs_and_more, (items.size - 20).toString()),
+                                    )
+                                }
+                            } else {
+                                single?.let { item ->
+                                    IncomingPreview(item)
+                                    DsInsetDivider()
+                                    when {
+                                        item.kind.isTextual -> {
+                                            val fitsEditor = item.size <= MAX_EDITOR_TEXT
+                                            ShareOption(
+                                                icon = DsRoundedIcons.Code,
+                                                title = stringResource(R.string.file_link_handler_open_in_ide),
+                                                subtitle = if (fitsEditor) null else stringResource(
+                                                    WorkspaceR.string.workspace_share_editor_size_limit, FileKinds.formatSize(item.size),
+                                                ),
+                                                recommended = fitsEditor,
+                                                enabled = fitsEditor,
+                                            ) { onOpenInEditor(item); onDismiss() }
+                                            if (item.kind == FileKind.MARKDOWN && item.uri != null) {
+                                                ShareOption(DsRoundedIcons.Eye, stringResource(R.string.workspace_file_preview)) {
+                                                    onPreviewMarkdown(item)
+                                                    onDismiss()
+                                                }
+                                            }
+                                        }
+                                        item.kind == FileKind.IMAGE -> ShareOption(
+                                            DsRoundedIcons.Image,
+                                            stringResource(R.string.file_link_handler_open_in_ide),
+                                        ) {
+                                            if (item.size > MAX_EDITOR_TEXT) step = ShareStep.ConfirmBinary
+                                            else { onOpenInEditor(item); onDismiss() }
+                                        }
+                                        else -> ShareOption(
+                                            DsRoundedIcons.Code,
+                                            stringResource(R.string.file_link_handler_open_in_ide),
+                                            subtitle = stringResource(WorkspaceR.string.workspace_share_not_text),
+                                            warn = true,
+                                        ) { step = ShareStep.ConfirmBinary }
+                                    }
+                                    DsInsetDivider()
+                                }
+                                ShareOption(
+                                    DsRoundedIcons.FolderOpen,
+                                    stringResource(
+                                        if (single == null) WorkspaceR.string.workspace_share_save_all
+                                        else R.string.incoming_share_dialog_save_to_folder,
+                                    ),
+                                    recommended = single == null || !single.kind.isTextual,
+                                ) { step = ShareStep.PickFolder }
+                                if (single == null && items.isNotEmpty()) {
+                                    DsInsetDivider()
+                                    DsSettingsRow(
+                                        title = stringResource(WorkspaceR.string.workspace_share_review_files),
+                                        trailingText = FileKinds.formatSize(totalSize),
+                                        icon = DsRoundedIcons.File,
+                                        showChevron = true,
+                                        onClick = { reviewingFiles = true },
+                                    )
                                 }
                             }
-                            k == FileKind.IMAGE -> ShareOption(DsRoundedIcons.Image, "在 IDE 中查看", "可缩放的图片查看器") {
-                                if (single.size > MAX_EDITOR_TEXT) step = ShareStep.ConfirmBinary else { onOpenInEditor(single); onDismiss() }
-                            }
-                            else -> ShareOption(DsRoundedIcons.Code, "在代码编辑器中打开", "不是文本文件：可能无法正常工作", warn = true) { step = ShareStep.ConfirmBinary }
                         }
                     }
-                    ShareOption(
-                        DsRoundedIcons.FolderOpen,
-                        if (single != null) "保存到文件夹…" else "全部保存到文件夹…",
-                        "可选择任意文件夹，例如某个项目或「下载」",
-                        recommended = single == null || !single.kind.isTextual
-                    ) { step = ShareStep.PickFolder }
                 }
+            }
         }
     }
 }
@@ -311,7 +348,7 @@ fun IncomingShareDialog(
 @Composable
 private fun IncomingPreview(item: IncomingItem) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest).padding(10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
         val kind = item.kind
@@ -344,18 +381,18 @@ private fun IncomingPreview(item: IncomingItem) {
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(item.name, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text(item.name, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             Text(
                 listOfNotNull(kind.label, if (item.size >= 0) FileKinds.formatSize(item.size) else null).joinToString("  ·  "),
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            item.text?.let { Text(it.lineSequence().firstOrNull { l -> l.isNotBlank() }?.take(80) ?: "", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item.text?.let { Text(it.lineSequence().firstOrNull { l -> l.isNotBlank() }?.take(80) ?: "", style = AgclioDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
 
 @Composable
-private fun ShareOption(icon: ImageVector, title: String, subtitle: String, recommended: Boolean = false, warn: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+private fun ShareOption(icon: ImageVector, title: String, subtitle: String? = null, recommended: Boolean = false, warn: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     ai.antigem.ui.designsystem.DsSettingsRow(
         title = title,
         subtitle = subtitle,
