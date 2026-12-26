@@ -84,9 +84,7 @@ fun DarkWorkspaceTheme(content: @Composable () -> Unit) {
     val glyphPalette = remember(scheme, ThemeManager.colorStyle) {
         deriveSettingsGlyphPalette(scheme, isDark = true, style = ThemeManager.colorStyle)
     }
-    val pressIndication = remember(scheme.onSurface) {
-        DsPressIndication(color = scheme.onSurface)
-    }
+    val pressIndication = remember { DsPressIndication(neutralPressFill(dark = true)) }
     CompositionLocalProvider(
         LocalIsDarkTheme provides true,
         LocalDarkWorkspaceUi provides true,
@@ -235,12 +233,7 @@ fun GeminiTheme(
         LocalAppTypographyTokens provides AppTypographyTokens(),
         LocalAppComponentSizes provides AppComponentSizes()
     ) {
-        val pressIndication = remember(colorScheme.onSurface, darkTheme) {
-            DsPressIndication(
-                color = colorScheme.onSurface,
-                pressedAlpha = if (darkTheme) AppMotion.Press.HIGHLIGHT_ALPHA_DARK else AppMotion.Press.HIGHLIGHT_ALPHA_LIGHT
-            )
-        }
+        val pressIndication = remember(darkTheme) { DsPressIndication(neutralPressFill(darkTheme)) }
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,

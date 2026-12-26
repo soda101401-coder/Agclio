@@ -17,6 +17,11 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+/** Transient touch feedback stays neutral even when the theme tints its surface roles. */
+internal fun neutralPressFill(dark: Boolean): Color =
+    if (dark) Color.White.copy(alpha = AppMotion.Press.HIGHLIGHT_ALPHA_DARK)
+    else Color.Black.copy(alpha = AppMotion.Press.HIGHLIGHT_ALPHA_LIGHT)
+
 internal val dsPressHighlightRadius = AppRadii().sm
 
 internal fun DrawScope.drawRoundedPressHighlight(color: Color) {
@@ -29,26 +34,24 @@ internal fun DrawScope.drawRoundedPressHighlight(color: Color) {
  * A host shape can further clip the highlight.
  */
 class DsPressIndication(
-    private val color: Color,
-    private val pressedAlpha: Float = AppMotion.Press.HIGHLIGHT_ALPHA_DARK
+    private val color: Color
 ) : IndicationNodeFactory {
 
     override fun create(interactionSource: InteractionSource): DelegatableNode =
-        DsPressIndicationNode(interactionSource, color, pressedAlpha)
+        DsPressIndicationNode(interactionSource, color)
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is DsPressIndication) return false
-        return color == other.color && pressedAlpha == other.pressedAlpha
+        return color == other.color
     }
 
-    override fun hashCode(): Int = 31 * color.hashCode() + pressedAlpha.hashCode()
+    override fun hashCode(): Int = color.hashCode()
 }
 
 private class DsPressIndicationNode(
     private val interactionSource: InteractionSource,
-    private val color: Color,
-    private val pressedAlpha: Float
+    private val color: Color
 ) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
 
     private val highlightProgress = Animatable(0f, 0.001f)
@@ -111,7 +114,7 @@ private class DsPressIndicationNode(
         if (isAttached) {
             val progress = highlightProgress.value
             if (progress > 0.001f && size.width > 0f && size.height > 0f) {
-                drawRoundedPressHighlight(color.copy(alpha = (pressedAlpha * progress).coerceIn(0f, 1f)))
+                drawRoundedPressHighlight(color.copy(alpha = (color.alpha * progress).coerceIn(0f, 1f)))
             }
         }
         drawContent()

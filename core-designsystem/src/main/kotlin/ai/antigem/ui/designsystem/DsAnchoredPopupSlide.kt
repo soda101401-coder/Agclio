@@ -549,7 +549,7 @@ internal fun Modifier.dsPopupSlidePillBackground(
     controller: DsPopupSlideController,
 ): Modifier = composed {
     val reducedMotion = AgclioDesign.reducedMotion
-    val pillFill = dsSoftSelectedFill()
+    val pillFill = dsPressHighlightFill()
     val pillRadius = AgclioDesign.radii.md
 
     val currentHoveredId = controller.hoveredId

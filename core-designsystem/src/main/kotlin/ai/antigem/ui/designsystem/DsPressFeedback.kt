@@ -4,10 +4,10 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.drawRoundedPressHighlight
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.theme.neutralPressFill
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,6 +28,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
 
+@Composable
+fun dsPressHighlightFill(): Color = neutralPressFill(isAppInDarkTheme())
+
 /**
  * Tier 1 (List / Settings Row) press feedback:
  * 0ms instant rounded surface highlight on touch-down (bypassing Compose's 100ms
@@ -39,13 +42,8 @@ import kotlin.math.hypot
 @Composable
 fun Modifier.dsRowPressHighlight(
     enabled: Boolean = true,
-    color: Color = MaterialTheme.colorScheme.onSurface,
-    pressedAlpha: Float = if (isAppInDarkTheme()) {
-        AppMotion.Press.HIGHLIGHT_ALPHA_DARK
-    } else {
-        AppMotion.Press.HIGHLIGHT_ALPHA_LIGHT
-    },
 ): Modifier {
+    val color = dsPressHighlightFill()
     val reducedMotion = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
     val progress = remember { Animatable(0f, 0.001f) }
@@ -98,7 +96,7 @@ fun Modifier.dsRowPressHighlight(
         .drawWithContent {
             val current = progress.value
             if (current > 0.001f) {
-                drawRoundedPressHighlight(color.copy(alpha = (pressedAlpha * current).coerceIn(0f, 1f)))
+                drawRoundedPressHighlight(color.copy(alpha = (color.alpha * current).coerceIn(0f, 1f)))
             }
             drawContent()
         }

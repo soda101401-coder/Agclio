@@ -5,7 +5,6 @@ import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.PopupMotionStyle
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.core.Animatable
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -490,7 +489,6 @@ fun Modifier.dsTactileShell(
     val reducedMotion = LocalReducedMotion.current
     if (!enabled || reducedMotion) return this
     val isDark = isAppInDarkTheme()
-    val accent = MaterialTheme.colorScheme.primary
     val preset = state.preset
 
     val transformed = this.graphicsLayer {
@@ -535,7 +533,7 @@ fun Modifier.dsTactileShell(
                             brush = Brush.radialGradient(
                                 colors = listOf(
                                     Color.White.copy(alpha = preset.glowAlphaLight * press),
-                                    accent.copy(alpha = 0.05f * press),
+                                    Color.Black.copy(alpha = 0.05f * press),
                                     Color.Transparent,
                                 ),
                                 center = center,

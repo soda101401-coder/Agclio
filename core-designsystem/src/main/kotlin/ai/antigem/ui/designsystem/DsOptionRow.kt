@@ -72,7 +72,7 @@ fun <T> DsOptionRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(AgclioDesign.radii.md))
-                .background(if (expanded) dsSoftSelectedFill() else Color.Transparent)
+                .background(if (expanded) dsPressHighlightFill() else Color.Transparent)
                 .dsPopupAnchorCarry(
                     state = carryState,
                     enabled = canOpen,

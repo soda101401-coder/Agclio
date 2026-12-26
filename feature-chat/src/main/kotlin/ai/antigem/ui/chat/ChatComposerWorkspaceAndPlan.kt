@@ -239,7 +239,7 @@ internal fun ChatComposerWorkspaceControl(
         ),
         label = "workspace_capsule_highlight"
     )
-    val capsuleOverlayTint = MaterialTheme.colorScheme.onSurface
+    val capsuleOverlayTint = ai.antigem.ui.designsystem.dsPressHighlightFill()
     fun dismissIme() {
         if (imeInsets.getBottom(density) > 0) {
             focusManager.clearFocus(force = true)

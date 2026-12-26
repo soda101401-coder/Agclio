@@ -157,7 +157,7 @@ fun DsActionItem(
 @Composable
 fun Modifier.dsGestureMenuHighlight(index: Int, rowHeight: Dp): Modifier {
     if (index < 0) return this
-    val fill = dsSoftSelectedFill()
+    val fill = dsPressHighlightFill()
     val radius = AgclioDesign.radii.md
     val highlightYState = animateDpAsState(
         targetValue = rowHeight * index,

@@ -21,7 +21,7 @@ import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsInputDialog
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import ai.antigem.ui.designsystem.dsPressHighlightFill
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -134,7 +134,7 @@ internal fun ChatHistoryItemRow(
             .background(
                 when {
                     isSelected -> neutralSelectedFill
-                    menuExpanded -> dsSoftSelectedFill()
+                    menuExpanded -> dsPressHighlightFill()
                     else -> Color.Transparent
                 }
             ),
