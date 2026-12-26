@@ -1417,6 +1417,7 @@ class RustAgentChatBackend(
         lastSnapshot.value = null
         _runState.value = AgentRunSnapshot.IDLE
         _isStreaming.value = false
+        _isLoadingConversation.value = false
         _contextState.value = ContextWindowState.EMPTY
         _sessionUsage.value = SessionUsageSummary.EMPTY
         _acpControls.value = null
@@ -1533,7 +1534,24 @@ class RustAgentChatBackend(
     override fun onAppForegrounded() {
         refreshSessions()
         val owner = reconnectFocus() ?: return
-        if (stream?.connected?.value != true || streamRoute?.let(::isCurrentRoute) != true) attachStream(owner)
+        val existing = stream
+        if (existing == null || !existing.connected.value || streamRoute?.let(::isCurrentRoute) != true) {
+            attachStream(owner)
+            return
+        }
+        scope.launch {
+            val alive = existing.verifyLiveness(timeoutMs = 4_500L)
+            if (!alive && stream === existing && isCurrentFocus(owner)) {
+                existing.reconnectForResync()
+            }
+        }
+    }
+
+    /** Invalidates cached host/catalog observations when the underlying local host restarts. */
+    fun invalidateHostObservations() {
+        catalogRoute = null
+        controlCatalogObservation = null
+        catalogRefreshSignature = null
     }
 
     // --- AgentChatControlBackend ---
@@ -1780,6 +1798,10 @@ class RustAgentChatBackend(
                         if (activeOwner) {
                             _isStreaming.value = false
                             _runState.value = AgentRunSnapshot.IDLE
+                            _isLoadingConversation.value = false
+                        }
+                        if (error is SessionCommandFailure && error.isAuthRequired) {
+                            scope.launch { RustBridgeControlStore.refreshAuthStatuses() }
                         }
                         return@launch
                     }
@@ -1850,15 +1872,32 @@ class RustAgentChatBackend(
                     }
                 }
 
-                if (!isCurrentFocus(owner) || streamAttempt !== attempt || !isCurrentRoute(owner.route)) return@launch
+                if (!isCurrentRoute(owner.route)) {
+                    if (isCurrentFocus(owner) && streamAttempt === attempt) {
+                        _isStreaming.value = false
+                        _runState.value = AgentRunSnapshot.IDLE
+                        _isLoadingConversation.value = false
+                    }
+                    return@launch
+                }
+                if (!isCurrentFocus(owner) || streamAttempt !== attempt) return@launch
                 forceFullSnapshot = disconnect.requiresFullSnapshot || (forceFullSnapshot && next.snapshot.value == null)
                 if (!disconnect.retryable) {
                     disconnect.message?.let { store.conversationError.value = it }
                     _isStreaming.value = false
                     _runState.value = AgentRunSnapshot.IDLE
+                    _isLoadingConversation.value = false
+                    if (disconnect.code in setOf(401, 403, 4401, 4403)) {
+                        scope.launch { RustBridgeControlStore.refreshAuthStatuses() }
+                    }
                     return@launch
                 }
                 delay(computeFullJitterBackoffMs(reconnectAttempt++))
+            }
+            if (isCurrentFocus(owner) && streamAttempt === attempt && !isCurrentRoute(owner.route)) {
+                _isStreaming.value = false
+                _runState.value = AgentRunSnapshot.IDLE
+                _isLoadingConversation.value = false
             }
         }
     }
@@ -1963,6 +2002,7 @@ class RustAgentChatBackend(
         store.messages.value = emptyList()
         _isStreaming.value = false
         _runState.value = AgentRunSnapshot.IDLE
+        _isLoadingConversation.value = false
         _contextState.value = ContextWindowState.EMPTY
         _sessionUsage.value = SessionUsageSummary.EMPTY
         _pendingApprovals.value = emptyList()

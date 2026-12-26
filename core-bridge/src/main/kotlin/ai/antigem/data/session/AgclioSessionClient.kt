@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
@@ -742,8 +743,8 @@ data class StreamDisconnect(
  */
 class SessionStream internal constructor(initialKey: SessionKey, base: SessionSnapshot? = null) : Closeable {
     companion object {
-        private val NON_RETRYABLE_HTTP_CODES = setOf(401, 403)
-        private val NON_RETRYABLE_CLOSE_CODES = setOf(1008, 4401, 4403)
+        private val NON_RETRYABLE_HTTP_CODES = setOf(401, 403, 404, 426)
+        private val NON_RETRYABLE_CLOSE_CODES = setOf(1008, 4003, 4401, 4403)
     }
 
     private val lock = Any()
@@ -779,6 +780,25 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
             }
         }
         if (!attached) socket.close(1000, "closed")
+    }
+
+    /** Sends an application-level ping frame on the live socket to detect half-open links. */
+    fun sendPing(): Boolean {
+        val text = "{"type":"ping"}"
+        return synchronized(lock) {
+            if (closed || terminated) return@synchronized false
+            socket?.send(text) == true
+        }
+    }
+
+    /** Probes socket liveness on foreground resume; returns false if no inbound frame arrives before timeout. */
+    suspend fun verifyLiveness(timeoutMs: Long = 4_500L): Boolean {
+        val before = _healthyFrames.value
+        if (!_connected.value || !sendPing()) return false
+        return kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+            _healthyFrames.first { it > before }
+            true
+        } == true
     }
 
     // Discard a broken transport, not the known good transcript. The next

@@ -103,7 +103,7 @@ object RemoteServerManager {
         if (!isRemote) return
         if (supervisor?.isActive == true) return
         supervisor = scope.launch {
-            var backoff = 3_000L
+            var attempt = 0
             var tick = 0
             while (isActive && isRemote) {
                 val s = control
@@ -111,16 +111,18 @@ object RemoteServerManager {
                     appContext?.let { ctx -> runCatching { AdbTunnel.sync(ctx, s) } }
                     if (++tick % 3 == 0) runCatching { reconcileStatus() }
                     delay(4_000)
-                    backoff = 3_000L
+                    attempt = 0
                     continue
                 }
                 try {
                     connectControl()
-                    backoff = 3_000L
+                    attempt = 0
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
                 } catch (e: Exception) {
                     _ssh.value = SshState(false, friendly(e))
-                    delay(backoff)
-                    backoff = (backoff * 2).coerceAtMost(30_000L)
+                    if (isPermanentSshError(e)) break
+                    delay(ai.antigem.data.session.computeFullJitterBackoffMs(attempt++, baseMs = 3_000L, capMs = 30_000L))
                 }
             }
         }
@@ -177,6 +179,17 @@ object RemoteServerManager {
         _localForwards.value = emptyMap()
         _tunnels.value = emptyList()
         _ssh.value = SshState(false, "未连接")
+    }
+
+    private fun isPermanentSshError(e: Throwable): Boolean {
+        val m = e.message.orEmpty()
+        return m.contains("Auth fail", true) ||
+            m.contains("Auth cancel", true) ||
+            m.contains("HostKey has been changed", true) ||
+            m.contains("reject HostKey", true) ||
+            m.contains("invalid privatekey", true) ||
+            m.contains("passphrase", true) ||
+            m.contains("请在 设置", true)
     }
 
     fun friendly(e: Throwable): String {
@@ -756,6 +769,7 @@ object RemoteServerManager {
         if (foregroundCheckJob?.isActive == true) return
         foregroundCheckJob = scope.launch {
             try {
+                downStrikes = 0
                 AgyBridgeService.instance.evictIdleConnections()
                 val s = control
                 val alive = s != null && s.isConnected && kotlinx.coroutines.withTimeoutOrNull(4_000L) {

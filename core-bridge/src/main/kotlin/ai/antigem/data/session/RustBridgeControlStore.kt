@@ -56,7 +56,14 @@ object RustBridgeControlStore {
     private const val PERIODIC_REFRESH_MS = 15 * 60_000L
     private const val TYPING_PREWARM_COOLDOWN_MS = 15_000L
     @Volatile private var startupSweptScope: String = ""
+    private val pendingAuthRefresh = java.util.concurrent.atomic.AtomicBoolean(false)
     private val startupSweepMutex = Mutex()
+
+    fun markPendingAuthRefresh() {
+        pendingAuthRefresh.set(true)
+    }
+
+    fun consumePendingAuthRefresh(): Boolean = pendingAuthRefresh.getAndSet(false)
     private val lastTypingPrewarmAtMs = java.util.concurrent.ConcurrentHashMap<Triple<String, String, ProviderId>, Long>()
     private val selectedPrepareLocks = java.util.concurrent.ConcurrentHashMap<Triple<String, String, ProviderId>, Mutex>()
 
@@ -95,6 +102,24 @@ object RustBridgeControlStore {
 
     fun currentAuthRows(snapshot: ScopedRustAuthCatalog): Map<ProviderId, ProviderAuthStatus> =
         snapshot.rowsFor(RustPublicServices.sharedBridgeScope(), currentScopeKey())
+
+    /** Prefers runtime-scoped observation when available, falling back to profile-level row. */
+    fun currentAuthRow(
+        snapshot: ScopedRustAuthCatalog,
+        provider: ProviderId,
+        profile: String? = null,
+        runtimeId: String? = null,
+    ): ProviderAuthStatus? {
+        val scope = RustPublicServices.sharedBridgeScope()
+        val connection = currentScopeKey()
+        if (!runtimeId.isNullOrBlank() && !profile.isNullOrBlank()) {
+            val normalizedProfile = profile.removePrefix("shared:")
+            val runtimeRows = snapshot.runtimeRowsFor(scope, connection)
+            runtimeRows[Triple(normalizedProfile, provider, runtimeId)]?.let { return it }
+            runtimeRows[Triple(profile, provider, runtimeId)]?.let { return it }
+        }
+        return snapshot.rowsFor(scope, connection)[provider]
+    }
 
     private fun publishAuthCatalog(snapshot: ScopedRustAuthCatalog) {
         _scopedAuthCatalog.value = snapshot
@@ -286,6 +311,7 @@ object RustBridgeControlStore {
         _agyCloudError.value = null
         _marketplace.value = null
         _lastUpdatedAtMs.value = 0L
+        _lastControlError.value = null
     }
 
     /**
@@ -355,7 +381,7 @@ object RustBridgeControlStore {
                             if (anySuccess) {
                                 lastRefreshScope = scopeKey
                                 _lastUpdatedAtMs.value = System.currentTimeMillis()
-                                _lastControlError.value = null
+                                _lastControlError.value = firstError
                             } else if (firstError != null) {
                                 _lastControlError.value = firstError
                             }

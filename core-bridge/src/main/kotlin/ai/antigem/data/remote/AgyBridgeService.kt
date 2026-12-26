@@ -135,6 +135,7 @@ class AgyBridgeService(
     /** Drops idle keep-alive sockets after Android backgrounding or network switches. */
     fun evictIdleConnections() {
         BridgeHttpClient.evictIdleConnections()
+        SharedHttpClient.root.connectionPool.evictAll()
         SharedHttpClient.loopbackConnectionPool.evictAll()
         ai.antigem.data.remote.services.evictAllAgyHubPools()
         client.connectionPool.evictAll()
@@ -200,7 +201,7 @@ class AgyBridgeService(
         set(value) { remoteBindings.value = value }
 
     internal var isBridgeConnected: Boolean = false
-    internal var currentAuthState: Boolean = true
+    internal var currentAuthState: Boolean = false
     internal var currentAuthChecking: Boolean = false
     private var currentHubStatus: String = "idle"
     private var currentHubError: String? = null
@@ -281,7 +282,7 @@ class AgyBridgeService(
         _hubStatus.value = AgyHubStatus(status = "stopped")
         currentHubStatus = "stopped"
         currentHubError = null
-        currentAuthState = true
+        currentAuthState = false
         currentAuthChecking = false
         _systemConnectionState.value = SystemConnectionState.Offline
     }

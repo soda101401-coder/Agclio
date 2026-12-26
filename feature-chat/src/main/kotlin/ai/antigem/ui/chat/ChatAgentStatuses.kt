@@ -240,8 +240,9 @@ internal fun rememberChatAgentStatuses(
         ai.antigem.data.local.RustPublicServices.hasSharedBridgeCapability(ai.antigem.data.session.AgclioSessionClient.CAPABILITY) ||
             ai.antigem.data.local.RustPublicServices.hasSharedBridgeCapability("server-managed-v1")
         )
-    fun authFor(provider: ProviderId, ownsRoute: Boolean = true) = if (localEndpoint) {
-        localChatAuthStatus(rustAuthStatuses[provider], activeProfile, ownsRoute && currentConv?.isCloud != true)
+    fun authFor(provider: ProviderId, ownsRoute: Boolean = true, runtimeId: String? = runtimeSelection.id) = if (localEndpoint) {
+        val scoped = RustBridgeControlStore.currentAuthRow(rustAuthCatalog, provider, activeProfile, runtimeId)
+        localChatAuthStatus(scoped, activeProfile, ownsRoute && currentConv?.isCloud != true)
     } else {
         remoteChatAuthStatus(rustAuthStatuses[provider], remoteRustCapable && ownsRoute && currentConv?.isCloud != true)
     }
@@ -399,6 +400,7 @@ internal fun rememberChatAgentStatuses(
     val agyAcpLoginScope = rememberCoroutineScope()
     LaunchedEffect(agyAcpSigningIn, agyAcpLoginUrl) {
         val url = agyAcpLoginUrl?.takeIf { agyAcpSigningIn && it.isNotBlank() } ?: return@LaunchedEffect
+        RustBridgeControlStore.markPendingAuthRefresh()
         ai.antigem.ui.components.openAgentSignInBrowser(context, url)
     }
     val startAgyAcpSignIn: () -> Unit = {

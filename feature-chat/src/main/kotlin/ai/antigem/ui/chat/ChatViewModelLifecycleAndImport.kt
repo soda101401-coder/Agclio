@@ -205,12 +205,13 @@ internal fun ChatViewModel.onAppForegroundedImpl(forceReconnect: Boolean = false
     if (isCodexEnabled && shouldRestore(AgentKind.CODEX)) codexBackend.onAppForegrounded()
     if (isDshEnabled && shouldRestore(AgentKind.DSH)) dshBackend.onAppForegrounded()
     backendRegistry.refreshRustSessions(enabledAgents.value)
+    val forceAuthSync = forceReconnect || ai.antigem.data.session.RustBridgeControlStore.consumePendingAuthRefresh()
     viewModelScope.launch {
         ai.antigem.data.session.RustBridgeControlStore.warmControlSnapshots(
             context = app,
             profile = rustSessionHub.chatStorageProfile(),
             providers = enabledAgents.value,
-            force = forceReconnect,
+            force = forceAuthSync,
             refocusAwayMs = refocusAwayMs,
         )
     }
@@ -444,11 +445,25 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
                 connection.status !is ai.antigem.data.local.LocalServerStatus.Running) return@collect
             val recovering = previousGeneration != null && previousGeneration != generation
             previousGeneration = generation
+            if (recovering) {
+                ai.antigem.data.session.RustBridgeControlStore.clear()
+                viewModelScope.launch {
+                    ai.antigem.data.session.RustBridgeControlStore.refreshAll(
+                        force = true,
+                        profile = rustSessionHub.chatStorageProfile(),
+                    )
+                }
+            }
             // The initial local Agent connection is requested by the focused
             // backend. A later host replacement only reconnects the open chat.
             val conversation = store.currentConversation.value?.takeUnless { it.isCloud }
             val rust = backendRegistry.rustBackendFor(conversation)
-            if (recovering) rust?.retryConnections()
+            if (recovering) {
+                rustSessionHub.allInitializedBackends().forEach { backend ->
+                    if (backend !== rust) backend.invalidateHostObservations()
+                }
+                rust?.retryConnections()
+            }
             val focused = conversation?.takeIf { backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.NATIVE }
             if (rust == null && recovering && isOpenCodeEnabled && focused?.agent == AgentKind.OPENCODE &&
                 (openCodeBackend.nativeRuntimeId(focused.id) != null || ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(getApplication())))
