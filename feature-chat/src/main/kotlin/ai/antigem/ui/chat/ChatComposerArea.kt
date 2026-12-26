@@ -579,26 +579,9 @@ internal fun ChatComposerArea(
         isStreaming = isActivelyRunning,
         isBackgroundActive = isBackgroundActive,
         onSendMessage = { text ->
-            if(offlineSubmissionInFlight || offlineRows.any{it.awaitingEditorTransfer}) {
-                offlineBackend?.refreshOfflineOutbox()
-                AppToastHelper.showToast(context.getString(R.string.outbox_transfer_pending),ChatToastType.INFO)
-                return@ChatInputBar
-            }
-            val queueLocal = offlineBackend!=null && availability.isAuth &&
-                !text.trimStart().startsWith("/") && !state.isDictating && effectiveDeliveryMode!="steer" &&
-                (localHostStatus !is ai.antigem.data.local.LocalServerStatus.Running ||
-                    !availability.isOnline || offlineRows.any{it.phase!=ai.antigem.data.session.OutboxPhase.ACCEPTED})
-            if (!queueLocal && !availability.isOnline && !allowAcpConnectionWait) {
-                AppToastHelper.showNotice(
-                    message = availability.offlineMessage(context),
-                    type = ChatToastType.ERROR,
-                    actionLabel = context.getString(R.string.chat_screen_reconnect),
-                    onAction = viewModel::reconnectChatByUser,
-                    dedupeKey = "composer:offline_blocked",
-                )
-                return@ChatInputBar
-            }
-            if ((!queueLocal && liveComposerControls?.canSend == false) || (isActivelyRunning && !canSendWhileRunning)) {
+            // Send directly to the backend without hijacking into offline-outbox or pre-blocking on UI online state.
+            val queueLocal = false
+            if (isActivelyRunning && !canSendWhileRunning) {
                 AppToastHelper.showToast(
                     if (attachments.isNotEmpty()) context.getString(R.string.composer_busy_attachments)
                     else context.getString(R.string.composer_busy_reply),

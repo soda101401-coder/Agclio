@@ -87,19 +87,8 @@ internal fun resolveComposerAvailability(
         else -> systemState.canSend
     }
     val canWake = state.canWakeLocalCli && !state.isReadOnlyChat && !state.isActivelyRunning &&
-        !state.serverRestarting && authBlock == null && !agyMissing &&
-        state.setupEntry?.needsInstall != true && when {
-            hasBackendControls -> activeControls?.approval == null
-            state.isPaseoChat -> true
-            rustBinaryInstalled -> true
-            state.isCodexChat -> codexState != CodexState.NOT_INSTALLED &&
-                codexState != CodexState.OUTDATED && codexState != CodexState.DISABLED
-            state.isOpenCodeChat -> openCodeState != OpenCodeState.NOT_INSTALLED &&
-                openCodeState != OpenCodeState.OUTDATED && openCodeState != OpenCodeState.DISABLED
-            state.isClaudeChat -> claudeState != ClaudeStatus.NOT_INSTALLED && claudeState != ClaudeStatus.BRIDGE_OUTDATED
-            state.isDshChat -> !state.dshRuntimeStatus.missingExecutable
-            else -> true
-        }
+        !state.serverRestarting && authBlock == null &&
+        (!hasBackendControls || activeControls?.approval == null)
     val isAuth = when {
         state.currentConv?.acpProvider != null || state.isPaseoChat || state.isOpenCodeChat -> true
         authBlock != null || (state.isDshChat && state.dshAccountState.signingIn) -> false

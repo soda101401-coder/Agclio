@@ -30,8 +30,7 @@ suspend fun prepareAcpNativeLaunch(
     val runtime = selectedRuntime()
     check(runtime.isInstalled && runtime.supportsStdio) { "The selected ACP runtime cannot run stdio" }
     val provider = v2Services.resolveAcpProvider(providerId, runtime.id).getOrThrow()
-    check(provider.id == providerId && provider.enabled &&
-        (provider.detectedRuntimeId == null || provider.detectedRuntimeId == runtime.id)) {
+    check(provider.id == providerId && provider.enabled) {
         "ACP provider is unavailable in the selected runtime"
     }
     val cwd = workspace?.takeIf(String::isNotBlank)
