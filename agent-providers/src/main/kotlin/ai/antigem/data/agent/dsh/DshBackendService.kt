@@ -1,15 +1,11 @@
 package ai.antigem.data.agent.dsh
 
-import ai.antigem.data.agent.AgentControlBinding
-import ai.antigem.data.agent.AgentControlWriteState
-import ai.antigem.data.agent.AppTitleLanguage
 import ai.antigem.data.agent.resolveAppTitleLanguage
 import ai.antigem.data.agent.workspaceUri
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.RustPublicServices
-import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
@@ -24,13 +20,9 @@ import ai.antigem.protocol.dsh.DshScheduleDelivery
 import ai.antigem.protocol.dsh.DshScheduleEntry
 import ai.antigem.protocol.dsh.DshSessionReadState
 import ai.antigem.protocol.dsh.DshTrajectorySnapshot
-import ai.antigem.protocol.dsh.DshActionCardResult
 import ai.antigem.protocol.dsh.DshAgentPreset
 import ai.antigem.protocol.dsh.DshPermissionPreset
-import ai.antigem.protocol.dsh.DshQuestionAnswer
 import ai.antigem.protocol.dsh.DshModelCatalog
-import ai.antigem.protocol.dsh.DshPromptImage
-import ai.antigem.protocol.dsh.DshSessionSummary
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.protocol.dsh.DshMarketIndexSummary
 import ai.antigem.protocol.dsh.DshMarketPlugin
@@ -49,15 +41,11 @@ import ai.antigem.protocol.dsh.DshConnectorAccount
 import ai.antigem.protocol.dsh.DshGoalState
 import ai.antigem.protocol.dsh.DshJobOutputFrame
 import ai.antigem.protocol.dsh.DshProviderInfo
-import ai.antigem.protocol.dsh.DshSessionRefCandidate
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 import ai.antigem.protocol.dsh.DshSkillInfo
-import ai.antigem.protocol.dsh.DshUserQuestionRequest
-import kotlinx.serialization.json.JsonElement
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -269,8 +257,6 @@ class DshBackendService(
     // Thin forwarding methods -> extracted same-package implementation files
 
     // DshBackendConnection.kt
-    internal suspend fun connectLocal(autoInstallIfMissing: Boolean = false, userInitiated: Boolean): Result<Unit> =
-        connectLocalImpl(autoInstallIfMissing, userInitiated)
     suspend fun connectRemote(
         baseUrlOrLaunchUrl: String,
         hostHeader: String? = null
@@ -278,7 +264,6 @@ class DshBackendService(
         connectRemoteImpl(baseUrlOrLaunchUrl, hostHeader)
     suspend fun onAppForegrounded() = onAppForegroundedImpl()
     suspend fun installLocalEngine(): Result<String> = installLocalEngineImpl()
-    suspend fun restartLocalEngine(): Result<Unit> = restartLocalEngineImpl()
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun localNativeConsole(): DshWebConsoleSession? {
@@ -328,26 +313,6 @@ class DshBackendService(
     suspend fun refreshCatalogAndSessions(coalesce: Boolean = false) {
         settingsOwner(false)?.refresh()
     }
-    suspend fun setDefaultPermissionPreset(preset: String): Result<Unit> = setDefaultPermissionPresetImpl(preset)
-    suspend fun setPermissionPreset(preset: String, conversationId: String?, binding: AgentControlBinding? = null): AgentControlWriteState =
-        setPermissionPresetImpl(preset, conversationId, binding)
-    internal fun canSelectAgentPreset(sessionId: String?): Boolean =
-        sessionId.orEmpty() == _currentConversation.value?.id.orEmpty() && agentPresetLock.value?.forSession(sessionId) == null
-    suspend fun selectAgentPreset(presetId: String, sessionId: String? = currentConversation.value?.id, binding: AgentControlBinding? = null): Result<Unit> =
-        selectAgentPresetImpl(presetId, sessionId, binding)
-    suspend fun selectModel(
-        compositeModelId: String, reasoningEffort: String? = null, conversationId: String? = currentConversation.value?.id,
-        binding: AgentControlBinding? = null,
-    ): Result<Unit> = selectModelImpl(compositeModelId, reasoningEffort, conversationId, binding)
-    suspend fun setReasoningEffort(effort: String, conversationId: String?, expectedModel: String, binding: AgentControlBinding? = null): Result<Unit> =
-        setReasoningEffortImpl(effort, conversationId, expectedModel, binding)
-    suspend fun sessionRefCandidates(query: String): Result<List<DshSessionRefCandidate>> =
-        Result.failure(IllegalStateException("DSH 尚未连接"))
-    suspend fun refreshModelCatalog(): Result<DshModelCatalog> =
-        Result.failure(IllegalStateException("DSH 尚未连接"))
-    suspend fun markSessionUnread(sessionId: String): Result<Unit> =
-        Result.failure(IllegalStateException("DSH 尚未连接"))
-
     // DshBackendExtensions.kt
     suspend fun listPluginBundles(): Result<List<DshPluginBundle>> = listPluginBundlesImpl()
     suspend fun listPluginEntries(): Result<List<DshPluginEntry>> = listPluginEntriesImpl()
@@ -391,13 +356,7 @@ class DshBackendService(
     suspend fun describeCredentials(refs: List<String>): Result<Map<String, DshCredentialInfo>> = describeCredentialsImpl(refs)
     suspend fun setCredential(ref: String, value: String): Result<Unit> = setCredentialImpl(ref, value)
     suspend fun unsetCredential(ref: String): Result<Unit> = unsetCredentialImpl(ref)
-    suspend fun editGoal(objective: String): Result<DshGoalState?> = editGoalImpl(objective)
-    suspend fun pauseGoal(): Result<DshGoalState?> = pauseGoalImpl()
-    suspend fun resumeGoal(): Result<DshGoalState?> = resumeGoalImpl()
-    suspend fun clearGoal(): Result<Unit> = clearGoalImpl()
-    suspend fun setAgentTeamEnabled(enabled: Boolean): Result<Unit> = setAgentTeamEnabledImpl(enabled)
     fun followJobOutput(jobId: String, from: Long? = null): Flow<DshJobOutputFrame>? = followJobOutputImpl(jobId, from)
-    suspend fun killJob(jobId: String): Result<String> = killJobImpl(jobId)
     fun watchConnectorAccounts(): Flow<List<DshConnectorAccount>>? = watchConnectorAccountsImpl()
     suspend fun startConnectorOperation(key: String, operation: String): Result<String> = startConnectorOperationImpl(key, operation)
     suspend fun cancelConnectorOperation(key: String, id: String): Result<Unit> = cancelConnectorOperationImpl(key, id)
@@ -413,7 +372,6 @@ class DshBackendService(
     suspend fun probeMcpServer(name: String): Result<DshMcpProbeResult> = probeMcpServerImpl(name)
     suspend fun restartMcpServer(name: String): Result<Unit> = restartMcpServerImpl(name)
     suspend fun refreshSlashCommandsAndSkills(sessionId: String? = _currentConversation.value?.sessionId) = refreshSlashCommandsAndSkillsImpl(sessionId)
-    suspend fun executeSlashCommand(commandLine: String, expectedId: String? = null): Result<JsonElement> = executeSlashCommandImpl(commandLine, expectedId)
     fun dismissAccountAlert() = dismissAccountAlertImpl()
     fun dismissAccountNotification(id: String) = dismissAccountNotificationImpl(id)
     suspend fun refreshAccountNotifications(): Result<List<DshAccountNotification>> = refreshAccountNotificationsImpl()

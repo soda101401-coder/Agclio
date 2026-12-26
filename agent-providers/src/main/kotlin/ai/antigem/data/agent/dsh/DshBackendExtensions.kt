@@ -10,7 +10,6 @@ import ai.antigem.protocol.dsh.DshConnectorAccount
 import ai.antigem.protocol.dsh.DshCredentialInfo
 import ai.antigem.protocol.dsh.DshDiscoveredModel
 import ai.antigem.protocol.dsh.DshExtensionsProtocol
-import ai.antigem.protocol.dsh.DshGoalState
 import ai.antigem.protocol.dsh.DshJobOutputFrame
 import ai.antigem.protocol.dsh.DshMarketIndexSummary
 import ai.antigem.protocol.dsh.DshMarketPlugin
@@ -27,7 +26,6 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -236,25 +234,7 @@ internal suspend fun DshBackendService.unsetCredentialImpl(ref: String): Result<
         Unit
     }
 
-internal suspend fun DshBackendService.editGoalImpl(objective: String): Result<DshGoalState?> =
-    Result.failure(IllegalStateException("DSH 尚未连接"))
-
-internal suspend fun DshBackendService.pauseGoalImpl(): Result<DshGoalState?> =
-    Result.failure(IllegalStateException("DSH 尚未连接"))
-
-internal suspend fun DshBackendService.resumeGoalImpl(): Result<DshGoalState?> =
-    Result.failure(IllegalStateException("DSH 尚未连接"))
-
-internal suspend fun DshBackendService.clearGoalImpl(): Result<Unit> =
-    Result.failure(IllegalStateException("DSH 尚未连接"))
-
-internal suspend fun DshBackendService.setAgentTeamEnabledImpl(enabled: Boolean): Result<Unit> =
-    Result.failure(IllegalStateException("DSH 尚未连接"))
-
 internal fun DshBackendService.followJobOutputImpl(jobId: String, from: Long? = null): Flow<DshJobOutputFrame>? = null
-
-internal suspend fun DshBackendService.killJobImpl(jobId: String): Result<String> =
-    Result.failure(IllegalStateException("DSH 尚未连接"))
 
 internal fun DshBackendService.watchConnectorAccountsImpl(): Flow<List<DshConnectorAccount>>? =
     settingsOwner(false)?.connectorAccounts()
@@ -425,9 +405,6 @@ internal suspend fun DshBackendService.restartMcpServerImpl(name: String): Resul
 internal suspend fun DshBackendService.refreshSlashCommandsAndSkillsImpl(sessionId: String? = _currentConversation.value?.sessionId) {
     settingsOwner(false)?.refreshCommands()
 }
-
-internal suspend fun DshBackendService.executeSlashCommandImpl(commandLine: String, expectedId: String?): Result<JsonElement> =
-    Result.failure(IllegalStateException("DSH 尚未连接"))
 
 internal fun DshBackendService.dismissAccountAlertImpl() {
     _accountAlert.value = null

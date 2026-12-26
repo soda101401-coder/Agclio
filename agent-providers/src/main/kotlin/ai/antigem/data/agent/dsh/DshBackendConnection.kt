@@ -20,16 +20,9 @@ internal fun DshBackendService.currentCacheOrigin(): String {
     return "local:$runtimeId"
 }
 
-internal suspend fun DshBackendService.connectLocalImpl(
-    autoInstallIfMissing: Boolean,
-    userInitiated: Boolean,
-    generation: DshConnectionTransitions.Generation = connectionTransitions.generation,
-): Result<Unit> = Result.failure(IOException("Local DSH uses the Rust provider gateway"))
-
 internal suspend fun DshBackendService.connectRemoteImpl(
     baseUrlOrLaunchUrl: String,
     hostHeader: String? = null,
-    restoreSaved: Boolean = false,
     generation: DshConnectionTransitions.Generation = connectionTransitions.generation,
 ): Result<Unit> = connectionTransitions.connect(generation) {
     val native = nativeSettingsOwner
@@ -71,11 +64,6 @@ internal suspend fun DshBackendService.installLocalEngineImpl(): Result<String> 
     return DshLocalRuntime.install(context, forceUpdate = forceUpdate).onFailure { err ->
         _error.value = err.message ?: "安装 DSH 失败"
     }
-}
-
-internal suspend fun DshBackendService.restartLocalEngineImpl(): Result<Unit> {
-    disconnect(stopLocalEngine = true)
-    return connectLocal(userInitiated = true)
 }
 
 internal suspend fun DshBackendService.probeLocalEngineImpl(): DshLocalRuntime.Status = DshLocalRuntime.probe(context)

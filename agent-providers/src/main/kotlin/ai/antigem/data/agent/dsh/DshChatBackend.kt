@@ -6,10 +6,7 @@ import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlBinding
 import ai.antigem.data.agent.AgentControlRequest
-import ai.antigem.data.agent.AgentControlScope
-import ai.antigem.data.agent.AgentControlTransition
 import ai.antigem.data.agent.AgentControlWriteState
-import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.withDraftWorkspace
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.data.local.LocalServerManager
@@ -162,7 +159,7 @@ class DshChatBackend(
     val defaultPermissionPreset: StateFlow<String> = chatState(service.defaultPermissionPreset, nativeChat?.defaultPermissionPreset)
 
     suspend fun setDefaultPermissionPreset(preset: String): Result<Unit> =
-        localChat()?.setDefaultPermissionPreset(preset) ?: service.setDefaultPermissionPreset(preset)
+        nativeOperation { setDefaultPermissionPreset(preset) }
     val agentPresets: StateFlow<List<DshAgentPreset>> = chatState(service.agentPresets, nativeChat?.agentPresets)
     val activeAgentPreset: StateFlow<String> = chatState(service.activeAgentPreset, nativeChat?.activeAgent)
     val planModeActive: StateFlow<Boolean> = chatState(service.planModeActive, nativeChat?.plan)
@@ -212,7 +209,7 @@ class DshChatBackend(
             scope.launch { startNativeLocal(chat, target, autoInstallIfMissing, userInitiated, transition) }
             return
         }
-        scope.launch { service.connectLocal(autoInstallIfMissing = autoInstallIfMissing, userInitiated = userInitiated) }
+        if (userInitiated) service._error.value = "DSH 尚未连接"
     }
 
     /** Provider selection owns local process retirement; this only detaches the view. */
@@ -364,7 +361,6 @@ class DshChatBackend(
         val transition = service.connectionTransitions.generation
         scope.launch {
             if (chat != null) restartNativeLocal(chat, target, transition)
-            else service.restartLocalEngine()
         }
     }
 
@@ -377,14 +373,12 @@ class DshChatBackend(
         val transition = service.connectionTransitions.generation
         return scope.async {
             if (!previous.isCurrent()) return@async null
-            if (chat != null) {
-                if (previous.runtimeId != target.runtimeId || previous.generation != target.generation ||
-                    previous.profile != target.profile || !restartNativeLocal(chat, target, transition)) return@async null
-            } else if (service.restartLocalEngine().isFailure) return@async null
+            if (chat == null || previous.runtimeId != target.runtimeId || previous.generation != target.generation ||
+                previous.profile != target.profile || !restartNativeLocal(chat, target, transition)) return@async null
             if (previous.isCurrent()) return@async null
             webConsoleSession()?.takeIf {
                 !it.isRemote && it.runtimeId == previous.runtimeId &&
-                    (chat == null || it.profile == target.profile && it.generation != previous.generation)
+                    it.profile == target.profile && it.generation != previous.generation
             }
         }.await()
     }
@@ -478,21 +472,24 @@ class DshChatBackend(
     suspend fun unsetCredential(ref: String): Result<Unit> =
         service.unsetCredential(ref)
 
-    suspend fun refreshGoal(): Result<DshGoalState?> = localChat()?.refreshGoal() ?: Result.success(service.goalState.value)
-    suspend fun editGoal(objective: String): Result<DshGoalState?> = localChat()?.goalAction("goal_edit", objective) ?: service.editGoal(objective)
-    suspend fun pauseGoal(): Result<DshGoalState?> = localChat()?.goalAction("goal_pause") ?: service.pauseGoal()
-    suspend fun resumeGoal(): Result<DshGoalState?> = localChat()?.goalAction("goal_resume") ?: service.resumeGoal()
-    suspend fun clearGoal(): Result<Unit> = localChat()?.goalAction("goal_clear")?.map { Unit } ?: service.clearGoal()
-    suspend fun setAgentTeamEnabled(enabled: Boolean): Result<Unit> = localChat()?.setAgentTeamEnabled(enabled) ?: service.setAgentTeamEnabled(enabled)
+    private suspend fun <T> nativeOperation(action: suspend DshNativeChat.() -> Result<T>): Result<T> =
+        localChat()?.action() ?: Result.failure(IllegalStateException("DSH 尚未连接"))
+
+    suspend fun refreshGoal(): Result<DshGoalState?> = nativeOperation { refreshGoal() }
+    suspend fun editGoal(objective: String): Result<DshGoalState?> = nativeOperation { goalAction("goal_edit", objective) }
+    suspend fun pauseGoal(): Result<DshGoalState?> = nativeOperation { goalAction("goal_pause") }
+    suspend fun resumeGoal(): Result<DshGoalState?> = nativeOperation { goalAction("goal_resume") }
+    suspend fun clearGoal(): Result<Unit> = nativeOperation { goalAction("goal_clear").map { Unit } }
+    suspend fun setAgentTeamEnabled(enabled: Boolean): Result<Unit> = nativeOperation { setAgentTeamEnabled(enabled) }
     fun followJobOutput(jobId: String, from: Long? = null): Flow<DshJobOutputFrame>? = service.followJobOutput(jobId, from)
-    suspend fun killJob(jobId: String): Result<String> = localChat()?.killJob(jobId) ?: service.killJob(jobId)
+    suspend fun killJob(jobId: String): Result<String> = nativeOperation { killJob(jobId) }
     fun watchConnectorAccounts(): Flow<List<DshConnectorAccount>>? = service.watchConnectorAccounts()
     suspend fun startConnectorOperation(key: String, operation: String): Result<String> =
         service.startConnectorOperation(key, operation)
     suspend fun cancelConnectorOperation(key: String, id: String): Result<Unit> =
         service.cancelConnectorOperation(key, id)
     suspend fun sessionRefCandidates(query: String): Result<List<DshSessionRefCandidate>> =
-        localChat()?.sessionRefCandidates(query) ?: service.sessionRefCandidates(query)
+        nativeOperation { sessionRefCandidates(query) }
 
     fun dismissAccountAlert() = service.dismissAccountAlert()
 
@@ -526,9 +523,9 @@ class DshChatBackend(
     suspend fun scheduleHistory(id: String, limit: Int = 15): Result<List<DshScheduleDelivery>> =
         service.scheduleHistory(id, limit)
 
-    suspend fun markSessionUnread(sessionId: String): Result<Unit> = localChat()?.markSessionUnread(sessionId) ?: service.markSessionUnread(sessionId)
+    suspend fun markSessionUnread(sessionId: String): Result<Unit> = nativeOperation { markSessionUnread(sessionId) }
 
-    suspend fun refreshModelCatalog(): Result<DshModelCatalog> = localChat()?.refreshModelCatalog() ?: service.refreshModelCatalog()
+    suspend fun refreshModelCatalog(): Result<DshModelCatalog> = nativeOperation { refreshModelCatalog() }
 
     suspend fun configuredMcpServers(): Result<Map<String, JsonObject>> = service.configuredMcpServers()
 
@@ -551,7 +548,7 @@ class DshChatBackend(
     suspend fun restartMcpServer(name: String): Result<Unit> = service.restartMcpServer(name)
 
     suspend fun executeSlashCommand(commandLine: String): Result<JsonElement> =
-        localChat()?.slash(commandLine) ?: service.executeSlashCommand(commandLine)
+        nativeOperation { slash(commandLine) }
 
     fun connectRemote(baseUrlOrLaunchUrl: String, hostHeader: String? = null) {
         scope.launch {
@@ -571,134 +568,16 @@ class DshChatBackend(
             if (chat != null) {
                 if (AuthPreferences.isRemoteEndpoint()) chat.refresh(userInitiated = true)
                 else startNativeLocal(chat, localTarget(), autoInstall = false, userInitiated = true)
-            } else service.connectLocal(userInitiated = true)
-        }
-    }
-
-    fun refreshModels() {
-        localChat()?.let { it.refresh(); return }
-        if (remoteBaseUrl.value.isNotBlank()) return onAppForegrounded()
-        scope.launch {
-            _isRefreshingModels.value = true
-            try {
-                val wasConnected = service.connected.value
-                if (!wasConnected && service.connectLocal(userInitiated = false).isFailure) return@launch
-                if (wasConnected || service.availableModels.value.isEmpty()) {
-                    service.refreshCatalogAndSessions(coalesce = !wasConnected)
-                }
-            } finally {
-                _isRefreshingModels.value = false
             }
         }
     }
+
+    fun refreshModels() { localChat()?.refresh() }
 
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
         localChat()?.options(modelId, ::permissionPresetLabel) { unknown ->
             app.getString(if (unknown) R.string.dsh_preset_current_unconfirmed else R.string.dsh_preset_current)
-        } ?: combine(
-            combine(modelCatalog, service.preferences.reasoningEffort, currentConversation, service._sessionControls) { catalog, draftEffort, chat, projection ->
-                val live = chat?.let { projection?.displayedModel(it.id, catalog.defaultSelection) }
-                Triple(catalog, if (chat == null) draftEffort else live?.reasoningEffort.orEmpty(), chat?.let { live?.compositeId == modelId })
-            },
-            combine(
-                permissionPresets, activePermissionPreset, currentConversation,
-                defaultPermissionPreset, service.catalogDefaultPermissionPreset,
-            ) { presets, active, chat, preferred, catalogDefault ->
-                val draft = chat == null
-                val selected = if (draft) {
-                    preferred.takeIf { id -> presets.any { it.id == id } } ?: catalogDefault
-                } else active
-                Triple(presets, selected, draft)
-            },
-            combine(agentPresets, activeAgentPreset, service.agentPresetLock, currentConversation) { presets, active, lock, chat ->
-                val staged = if (chat == null) service.currentDshDraftPreset(service.stagedAgentPreset) else null
-                dshAgentPresetControl(presets, if (staged != null) "" else active, lock?.forSession(chat?.id), draft = chat == null)
-                    ?.copy(transition = staged?.let { AgentControlTransition(it, AgentControlWriteState.PreparedForNextTurn) })
-            },
-            combine(currentConversation, connected, slashCommands, service._sessionControls) { chat, online, commands, projection ->
-                if (chat?.sessionId.isNullOrBlank() || chat?.readOnly == true || !online ||
-                    commands.none { it.type == "command" && it.command.equals("/plan", ignoreCase = true) }
-                ) null else {
-                    val plan = projection?.takeIf { it.sessionId == chat?.id }?.plan
-                    val pending = if (plan?.pending == true) app.getString(R.string.dsh_plan_pending) else ""
-                    AgentControl(
-                        id = "plan_mode",
-                        label = "Mode",
-                        selectedId = plan?.observedChoiceId,
-                        transition = plan?.transition,
-                        choices = listOf(
-                            AgentControlChoice("execute", "Execute", description = if (plan?.target == false) pending else ""),
-                            AgentControlChoice("plan", "Plan", description = if (plan?.target == true) pending else ""),
-                        ),
-                        category = "mode",
-                    )
-                }
-            }
-        ) { (catalog, selectedEffort, observedModelMatches), (permPresets, activePerm, draft), presetControl, planControl ->
-            val controls = ArrayList<AgentControl>(4)
-            val allModels = catalog.providers.asSequence().flatMap { it.models.asSequence() }
-            val spec = if (modelId.isBlank()) {
-                catalog.defaultSelection?.compositeId?.let { defaultId ->
-                    allModels.firstOrNull { it.compositeId.equals(defaultId, ignoreCase = true) }
-                }
-            } else {
-                allModels.firstOrNull { it.compositeId.equals(modelId, ignoreCase = true) }
-                    ?: allModels.filter { it.modelId.equals(modelId, ignoreCase = true) }.singleOrNull()
-            }
-            val efforts = spec?.reasoningEfforts.orEmpty()
-            if (efforts.size > 1) {
-                val active = if (observedModelMatches != false) {
-                    spec?.dshReasoningEffort(selectedEffort, catalog.defaultSelection.takeIf { observedModelMatches == null })
-                } else null
-                controls += AgentControl(
-                    id = "reasoning",
-                    label = "推理",
-                    selectedId = active,
-                    choices = efforts.map { effort ->
-                        AgentControlChoice(
-                            id = effort,
-                            label = when (effort.lowercase()) {
-                                "off" -> "关闭"
-                                "low" -> "低"
-                                "medium" -> "中"
-                                "high" -> "高"
-                                "xhigh" -> "超高"
-                                "max" -> "最大"
-                                else -> effort.replaceFirstChar { it.uppercase() }
-                            }
-                        )
-                    },
-                    category = "thought_level"
-                )
-            }
-            if (permPresets.isNotEmpty()) {
-                val staged = if (draft) service.currentDshDraftPreset(service.stagedPermissionPreset) else null
-                val active = activePerm.takeIf { id -> permPresets.any { it.id == id } }
-                val label = when {
-                    draft -> R.string.dsh_preset_title
-                    activePerm.isBlank() -> R.string.dsh_preset_current_unconfirmed
-                    else -> R.string.dsh_preset_current
-                }
-                controls += AgentControl(
-                    id = "permission_preset",
-                    label = app.getString(label),
-                    confirmedWrite = true,
-                    selectedId = active,
-                    transition = staged?.let { AgentControlTransition(it, AgentControlWriteState.PreparedForNextTurn) },
-                    choices = permPresets.map { preset ->
-                        AgentControlChoice(
-                            id = preset.id,
-                            label = permissionPresetLabel(preset),
-                            description = preset.description.orEmpty()
-                        )
-                    },
-                    category = "permission"
-                )
-            }
-            planControl?.let { controls += it }
-            presetControl?.let { controls += it }
-            controls
-        }
+        } ?: kotlinx.coroutines.flow.flowOf(emptyList())
 
     private fun permissionPresetLabel(preset: DshPermissionPreset): String = when (preset.id.lowercase()) {
         "read-only" -> "只读"
@@ -709,50 +588,21 @@ class DshChatBackend(
     }
 
     override fun controlBinding(conversationId: String?, modelId: String, option: AgentControl): AgentControlBinding? =
-        if (usesNativeChat()) localChat()?.binding(conversationId, modelId)
-        else service.dshControlBinding(conversationId, modelId, option.scope)
+        localChat()?.binding(conversationId, modelId)
 
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
-        val binding = (if (usesNativeChat()) localChat()?.binding(conversationId, modelId)
-            else service.dshControlBinding(conversationId, modelId, AgentControlScope.SESSION)) ?: return
+        val binding = localChat()?.binding(conversationId, modelId) ?: return
         selectChatOption(AgentControlRequest(binding, optionId, choiceId))
     }
 
     override fun selectChatOption(request: AgentControlRequest) {
-        localChat()?.let { it.write(request); return }
-        val binding = request.binding
-        if (binding.scope != AgentControlScope.SESSION) return
-        val id = binding.conversationId
-        scope.launch {
-            when (request.optionId) {
-                "plan_mode" -> if (!id.isNullOrBlank()) {
-                    when (request.choiceId) {
-                        "plan" -> service.changeComposerPlanMode(id, planning = true, binding = binding)
-                        "execute" -> service.changeComposerPlanMode(id, planning = false, binding = binding)
-                    }
-                }
-                "reasoning" -> service.setReasoningEffort(request.choiceId, id, expectedModel = binding.modelId, binding = binding)
-                "permission_preset" -> {
-                    val result = service.setPermissionPreset(request.choiceId, id, binding)
-                    if (result is AgentControlWriteState.Rejected) {
-                        service._toasts.tryEmit(result.reason ?: app.getString(R.string.dsh_preset_session_failed))
-                    }
-                }
-                "agent_preset" -> service.selectAgentPreset(request.choiceId, id, binding)
-            }
-        }
+        localChat()?.write(request)
     }
 
     override fun selectConfirmedChatOption(request: AgentControlRequest, onComplete: (AgentControlWriteState) -> Unit) {
-        localChat()?.let { it.write(request, onComplete); return }
-        val binding = request.binding
-        if (request.optionId != "permission_preset" || binding.scope != AgentControlScope.SESSION) {
-            onComplete(AgentControlWriteState.Rejected())
-            return
-        }
-        scope.launch {
-            onComplete(service.setPermissionPreset(request.choiceId, binding.conversationId, binding))
-        }
+        val owner = localChat()
+        if (owner == null) onComplete(AgentControlWriteState.Rejected())
+        else owner.write(request, onComplete)
     }
 
     fun respondApproval(eventId: String, allow: Boolean, reason: String? = null) {
