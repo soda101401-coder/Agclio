@@ -274,7 +274,13 @@ class ChatDisplayPolicyTest {
         val failedRawMessage = message.copy(structuredBlocks = listOf(failedRaw))
         val failedItems = ChatFeedCache.getOrParse(failedRawMessage)
         assertEquals(failedRaw, failedItems.filterIsInstance<ChatFeedItem.Structured>().single().block)
-        assertEquals(payload, footer(failedRawMessage).diagnosticText)
+        // App-owned header is localized; the shared footer copies the original provider/event
+        // together with the raw developer diagnostic, not a translated or truncated payload.
+        assertEquals("ACP · event\n\n$payload", footer(failedRawMessage).diagnosticText)
+        val summarizedRaw = failedRawMessage.copy(structuredBlocks = listOf(failedRaw.copy(summary = "Native summary")))
+        assertEquals("ACP · event\n\nNative summary\n\n$payload", footer(summarizedRaw).diagnosticText)
+        val repeatedRaw = failedRawMessage.copy(structuredBlocks = listOf(failedRaw.copy(summary = payload)))
+        assertEquals("ACP · event\n\n$payload", footer(repeatedRaw).diagnosticText)
         val rawAndAnswer = failedRawMessage.copy(structuredBlocks = listOf(
             failedRaw, StructuredBlock.Text("raw-answer", sequence = 1, markdown = "Result", isFinal = true)
         ))
