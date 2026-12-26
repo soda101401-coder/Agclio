@@ -110,37 +110,35 @@ fun DsSheetScrollColumn(
         derivedStateOf { scroll.viewportSize > 0 && scroll.maxValue > 0 }
     }
     val base = LocalDsSheetContainerColor.current ?: dsGroupedCanvasColor()
-    // Record the sheet surface for edge blur without painting another fill over the live body.
-    DsMaterialHost(sourceFill = base, provideWindowBackdrop = false) {
-        Box(modifier.fillMaxWidth()) {
-            val source = Modifier.dsMaterialSource()
-            DsClearMaterialBackdrop {
-                Column(
-                    modifier = source.fillMaxWidth()
-                        .verticalScroll(scroll, enabled = overflow)
-                        .padding(contentPadding),
-                    verticalArrangement = verticalArrangement,
-                    content = content,
-                )
-            }
-            // Match, never measure, the body. Only paint where content continues offscreen.
-            if (overflow) {
-                Box(Modifier.matchParentSize()) {
-                    for (edge in DsEdge.entries) {
-                        val top = edge == DsEdge.Top
-                        Box(
-                            Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .fillMaxHeight(0.25f)
-                                .wrapContentHeight(if (top) Alignment.Top else Alignment.Bottom)
-                                .height(AgclioDesign.spacing.lg)
-                                .graphicsLayer {
-                                    val remaining = if (top) scroll.value else scroll.maxValue - scroll.value
-                                    alpha = (remaining / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                                }
-                                .dsEdgeMaterial(base = base, edge = edge)
-                        )
-                    }
+    // The edge fades are painted gradients. The body cannot sample a local backdrop,
+    // so do not record its draw commands into an unused offscreen layer.
+    Box(modifier.fillMaxWidth()) {
+        DsClearMaterialBackdrop {
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .verticalScroll(scroll, enabled = overflow)
+                    .padding(contentPadding),
+                verticalArrangement = verticalArrangement,
+                content = content,
+            )
+        }
+        // Match, never measure, the body. Only paint where content continues offscreen.
+        if (overflow) {
+            Box(Modifier.matchParentSize()) {
+                for (edge in DsEdge.entries) {
+                    val top = edge == DsEdge.Top
+                    Box(
+                        Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.25f)
+                            .wrapContentHeight(if (top) Alignment.Top else Alignment.Bottom)
+                            .height(AgclioDesign.spacing.lg)
+                            .graphicsLayer {
+                                val remaining = if (top) scroll.value else scroll.maxValue - scroll.value
+                                alpha = (remaining / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            }
+                            .dsEdgeMaterial(base = base, edge = edge)
+                    )
                 }
             }
         }

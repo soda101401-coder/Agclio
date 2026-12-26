@@ -465,20 +465,23 @@ fun Modifier.dsSurfaceInnerRim(
                 tint = if (isDark) Color.White else Color.Black,
                 alphas = hairlineAlphas,
             )
+            // Tactile cards draw only the outer rim. Do not build an unused inset
+            // outline (and its clip path) whenever an animated card's draw cache refreshes.
             val insetPx = DS_PRISM_HAIRLINE_WIDTH.toPx()
-            val innerSize = androidx.compose.ui.geometry.Size(
-                (size.width - insetPx * 2f).coerceAtLeast(0f),
-                (size.height - insetPx * 2f).coerceAtLeast(0f),
-            )
-            val innerOutline = if (innerSize.width > 0f && innerSize.height > 0f) {
-                shape.createOutline(innerSize, layoutDirection, this)
+            val innerOutline = if (tier == DsSurfaceRimTier.FLOATING) {
+                val innerSize = androidx.compose.ui.geometry.Size(
+                    (size.width - insetPx * 2f).coerceAtLeast(0f),
+                    (size.height - insetPx * 2f).coerceAtLeast(0f),
+                )
+                if (innerSize.width > 0f && innerSize.height > 0f) {
+                    shape.createOutline(innerSize, layoutDirection, this)
+                } else null
             } else null
             val innerClipPath = innerOutline?.let { Path().apply { addOutline(it) } }
-            val innerH = innerSize.height.coerceAtLeast(1f)
-            val useFloatingBevel = tier == DsSurfaceRimTier.FLOATING
-            val chamferStroke = Stroke(width = (0.55.dp * 2f).toPx())
-            val topAlpha = dsFloatingBevelTopAlpha(isDark, tier)
-            val innerBrush = if (useFloatingBevel) {
+            val chamferStroke = if (innerOutline != null) Stroke(width = (0.55.dp * 2f).toPx()) else null
+            val innerBrush = if (innerOutline != null) {
+                val innerH = (size.height - insetPx * 2f).coerceAtLeast(1f)
+                val topAlpha = dsFloatingBevelTopAlpha(isDark, tier)
                 Brush.verticalGradient(
                     0.00f to Color.White.copy(alpha = topAlpha),
                     0.38f to Color.White.copy(alpha = topAlpha * 0.12f),
@@ -491,7 +494,7 @@ fun Modifier.dsSurfaceInnerRim(
                 drawContent()
                 clipPath(clipOutlinePath) {
                     drawOutline(outline = outline, brush = outerBrush, style = outerStroke)
-                    if (useFloatingBevel && innerBrush != null && innerOutline != null && innerClipPath != null) {
+                    if (innerBrush != null && innerOutline != null && innerClipPath != null && chamferStroke != null) {
                         inset(insetPx) {
                             clipPath(innerClipPath) {
                                 drawOutline(outline = innerOutline, brush = innerBrush, style = chamferStroke)

@@ -1,6 +1,7 @@
 package ai.antigem.ui.cloud
 
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
+import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsIconKind
@@ -694,25 +695,26 @@ fun CloudEnvironmentPausedBanner(
         modifier = modifier,
         containerColor = dsGroupedCardColor(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(DsRoundedIcons.Warning, null, tint = AppColors.warning, modifier = Modifier.size(18.dp))
-            Text(title, style = AgclioDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            DsButton(text = actionLabel, kind = DsButtonKind.PRIMARY, size = DsButtonSize.COMPACT,
-                leadingIcon = DsRoundedIcons.Play, loading = resuming, enabled = !resuming && conversationId.isNotBlank(), minHeight = 34.dp,
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    scope.launch {
-                        AgyCloud.resumeEnvironment(conversationId)
-                            .onSuccess { onResumed?.invoke() }
-                            .onFailure { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
-                    }
-                })
-        }
-        DsExpandableContent(expanded = !activeError.isNullOrBlank() && !resuming) {
-            Text(activeError.orEmpty(), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
+        DsSpacedColumn(verticalSpacing = 6.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(DsRoundedIcons.Warning, null, tint = AppColors.warning, modifier = Modifier.size(18.dp))
+                Text(title, style = AgclioDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                DsButton(text = actionLabel, kind = DsButtonKind.PRIMARY, size = DsButtonSize.COMPACT,
+                    leadingIcon = DsRoundedIcons.Play, loading = resuming, enabled = !resuming && conversationId.isNotBlank(), minHeight = 34.dp,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        scope.launch {
+                            AgyCloud.resumeEnvironment(conversationId)
+                                .onSuccess { onResumed?.invoke() }
+                                .onFailure { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+                        }
+                    })
+            }
+            DsExpandableContent(expanded = !activeError.isNullOrBlank() && !resuming) {
+                Text(activeError.orEmpty(), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 }

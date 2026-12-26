@@ -7,6 +7,7 @@ import ai.antigem.data.agent.extensions.SharedMcpImportResult
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
@@ -221,7 +222,7 @@ private fun AgentMcpServerFormFields(
         ) { channel ->
             val remote = channel == McpInput.REMOTE
             val details = if (remote) d.headers else d.env
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            DsSpacedColumn(verticalSpacing = AgclioDesign.spacing.sm) {
                 if (remote) {
                     DsFormFieldRow(
                         label = "URL",
