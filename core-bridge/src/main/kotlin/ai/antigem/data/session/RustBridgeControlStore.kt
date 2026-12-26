@@ -516,40 +516,67 @@ object RustBridgeControlStore {
         if (!enabled) clearAgyCloudState()
     }
 
-    fun agyCloudProjectName(projectId: String?): String? =
-        projectId?.let { id -> _agyCloudProjects.value.firstOrNull { it.id == id }?.name?.takeIf { it.isNotBlank() } }
+    private data class CloudScope(val bridge: Pair<String, String>, val hub: String, val accountRevision: Long,
+        val execution: Long)
+    private data class ReviewedCloudOwner(val scope: CloudScope, val owner: AgyCloudOwnerV2)
+    @Volatile private var reviewedCloudOwner: ReviewedCloudOwner? = null
 
-    suspend fun refreshAgyCloudProjects(
-        runtimeId: String? = null,
-        generation: Long? = null,
-    ): Result<List<AgyCloudProjectV2>> {
+    private fun cloudScope(): CloudScope = CloudScope(captureScope(), AuthPreferences.currentHubUrl,
+        LocalServerManager.agyHubPreviewStatus.value.accountRevision, ai.antigem.data.remote.AgyAccounts.executionGeneration)
+
+    fun currentAgyCloudOwner(): AgyCloudOwnerV2? =
+        reviewedCloudOwner?.takeIf { it.scope == cloudScope() && _agyCloudEnabled.value }?.owner
+
+    fun agyCloudProjectName(projectId: String?): String? = currentAgyCloudOwner()?.let {
+        projectId?.let { id -> _agyCloudProjects.value.firstOrNull { it.id == id }?.name?.takeIf { it.isNotBlank() } }
+    }
+
+    suspend fun refreshAgyCloudProjects(runtimeId: String? = null, generation: Long? = null): Result<List<AgyCloudProjectV2>> {
         if (!_agyCloudEnabled.value) return Result.success(emptyList())
-        if (!canQueryBridgeNow()) {
-            val err = IllegalStateException("Rust host is not running")
-            _agyCloudError.value = err.message
-            return Result.failure(err)
-        }
-        val captured = captureScope()
+        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
+        val captured = cloudScope()
+        val local = !AuthPreferences.isRemoteEndpoint()
+        val binding = if (local) LocalServerManager.currentAgyHubRpcBinding() else null
+        if (local && binding == null) return Result.failure(IllegalStateException("AGY Hub is not ready"))
+        val target = runtimeId ?: binding?.runtimeId
+        val nativeGeneration = generation ?: binding?.generation
         _agyCloudLoading.value = true
         return try {
-            client.agyCloudProjects(runtimeId = runtimeId, generation = generation)
-                .onSuccess { list ->
-                    if (isSameScope(captured)) {
-                        _agyCloudProjects.value = list
-                        _agyCloudError.value = null
-                        val selected = _selectedAgyCloudProjectId.value
-                        if (selected != null && list.none { it.id == selected }) {
-                            _selectedAgyCloudProjectId.value = null
-                        }
-                        _lastUpdatedAtMs.value = System.currentTimeMillis()
-                    }
-                }
-                .onFailure { err ->
-                    if (isSameScope(captured)) _agyCloudError.value = err.message
-                }
+            val receipt = AgclioV2ServicesClient.forPinnedSharedBridge(nativeHostTimeoutSeconds = 180)
+                .agyCloudProjects(runtimeId = target, generation = nativeGeneration).getOrThrow()
+            check(captured == cloudScope() && _agyCloudEnabled.value) { "云端账户或 Hub 已变化，请刷新。" }
+            val owner = checkNotNull(receipt.owner)
+            reviewedCloudOwner = ReviewedCloudOwner(captured, owner)
+            _agyCloudProjects.value = receipt.projects
+            _agyCloudError.value = null
+            val selected = _selectedAgyCloudProjectId.value
+            if (selected != null && receipt.projects.none { it.id == selected }) _selectedAgyCloudProjectId.value = null
+            _lastUpdatedAtMs.value = System.currentTimeMillis()
+            Result.success(receipt.projects)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (captured == cloudScope()) {
+                reviewedCloudOwner = null
+                _agyCloudProjects.value = emptyList()
+                _agyCloudError.value = failure.message
+            }
+            Result.failure(failure)
         } finally {
             _agyCloudLoading.value = false
         }
+    }
+
+    suspend fun mutateAgyCloudProject(command: AgyCloudMutationV2, current: () -> Boolean): Result<String> {
+        fun verified() = current() && currentAgyCloudOwner() == command.owner && canQueryBridgeNow()
+        if (!verified()) return Result.failure(IllegalStateException("云端项目来源已变化，请刷新。"))
+        val result = AgclioV2ServicesClient.forPinnedSharedBridge(nativeHostTimeoutSeconds = 120)
+            .mutateAgyCloudProject(command, ::verified)
+        if (result.isFailure && currentAgyCloudOwner() == command.owner) {
+            // An ambiguous write needs an explicit fresh inventory before more mutations.
+            reviewedCloudOwner = null
+        }
+        return result
     }
 
     fun selectAgyCloudProject(projectId: String?) {
@@ -557,6 +584,7 @@ object RustBridgeControlStore {
     }
 
     fun clearAgyCloudState() {
+        reviewedCloudOwner = null
         _agyCloudProjects.value = emptyList()
         _selectedAgyCloudProjectId.value = null
         _agyCloudError.value = null

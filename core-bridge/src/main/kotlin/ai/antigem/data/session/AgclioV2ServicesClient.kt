@@ -759,7 +759,7 @@ class AgclioV2ServicesClient(
         runtimeId: String? = null,
         generation: Long? = null,
         extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<List<AgyCloudProjectV2>> = withContext(Dispatchers.IO) {
+    ): Result<AgyCloudProjectsV2Response> = withContext(Dispatchers.IO) {
         runCatching {
             val url = "${baseUrl()}/api/v2/agy/cloud/projects".toHttpUrl().newBuilder().apply {
                 runtimeId?.takeIf { it.isNotBlank() }?.let { addQueryParameter("runtimeId", it) }
@@ -771,9 +771,32 @@ class AgclioV2ServicesClient(
                 .get()
                 .build()
             val raw = executeCheckedEnvelope(req)
-            SessionRuntimeJson.decodeFromString(AgyCloudProjectsV2Response.serializer(), raw).projects
+            SessionRuntimeJson.decodeFromString(AgyCloudProjectsV2Response.serializer(), raw).also { receipt ->
+                check(receipt.success && receipt.owner != null && receipt.runtimeId == receipt.owner.runtimeId)
+                check(runtimeId == null || receipt.owner.runtimeId == runtimeId)
+                check(generation == null || receipt.owner.generation == generation)
+            }
         }
     }
+
+    suspend fun mutateAgyCloudProject(command: AgyCloudMutationV2, mayDispatch: () -> Boolean): Result<String> =
+        withContext(Dispatchers.IO) {
+            try {
+                check(mayDispatch()) { "云端账户或 Hub 已变化，请刷新。" }
+                val payload = SessionRuntimeJson.encodeToJsonElement(AgyCloudMutationV2.serializer(), command).jsonObject
+                val body = JsonObject(payload.filterValues { it != kotlinx.serialization.json.JsonNull })
+                val request = Request.Builder().url("${baseUrl()}/api/v2/agy/cloud/projects")
+                    .applyHeaders(profile = command.owner.profile)
+                    .post(body.toString().toRequestBody(JSON_MEDIA_TYPE)).build()
+                val raw = executeCheckedEnvelope(request)
+                check(mayDispatch()) { "云端项目已提交，但当前连接发生变化，请刷新核对。" }
+                val receipt = SessionRuntimeJson.decodeFromString(AgyCloudMutationReceiptV2.serializer(), raw)
+                check(receipt.success && receipt.projectId == command.projectId) { "云端项目原生回执未确认。" }
+                Result.success(receipt.projectId)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) { Result.failure(failure) }
+        }
 
     // ── Codex & Claude P1 Extras (/api/v2/codex/..., /api/v2/claude/...) ─────
 

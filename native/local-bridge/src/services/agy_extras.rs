@@ -36,6 +36,8 @@ pub(crate) use account::project_models as project_native_models;
 
 #[path = "agy_extras/workspace_security.rs"]
 mod workspace_security;
+#[path = "agy_extras/cloud_projects.rs"]
+mod cloud_projects;
 
 #[path = "agy_extras/native_cache.rs"]
 mod native_cache;
@@ -85,7 +87,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf) -> Rou
         .route("/api/v2/agy/account", get(account::get_account))
         .route("/api/v2/agy/btw", post(post_btw))
         .route("/api/v2/agy/config", get(get_config).post(post_config))
-        .route("/api/v2/agy/cloud/projects", get(get_cloud_projects))
+        .route("/api/v2/agy/cloud/projects", get(cloud_projects::list).post(cloud_projects::mutate))
         .route("/api/v2/agy/workspaces/security", get(workspace_security::get_workspace).post(workspace_security::post_workspace))
         .with_state(state)
 }
@@ -942,141 +944,6 @@ async fn post_native_mcp(State(state):State<NativeExtensionsState>,headers:Heade
 }
 
 // ============================================================================
-// 4. GET /api/v2/agy/cloud/projects
-// ============================================================================
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct AgyCloudProjectDto {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub repository_url: Option<String>,
-    #[serde(default)]
-    pub default_branch: Option<String>,
-    #[serde(default)]
-    pub environment_ids: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct AgyCloudProjectsResponse {
-    pub success: bool,
-    pub runtime_id: String,
-    pub projects: Vec<AgyCloudProjectDto>,
-}
-
-fn parse_cloud_project(id: String, raw: &Value) -> AgyCloudProjectDto {
-    let proj = raw.get("project").unwrap_or(raw);
-    let name = proj
-        .get("displayName")
-        .or_else(|| proj.get("display_name"))
-        .or_else(|| proj.get("name"))
-        .and_then(Value::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or(&id)
-        .to_owned();
-    let repository_url = proj
-        .get("repositoryUrl")
-        .or_else(|| proj.get("repository_url"))
-        .or_else(|| proj.pointer("/gitRepo/url"))
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    let default_branch = proj
-        .get("defaultBranch")
-        .or_else(|| proj.get("default_branch"))
-        .or_else(|| proj.pointer("/gitRepo/defaultBranch"))
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    let environment_ids = proj
-        .get("environments")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|e| {
-            e.get("id")
-                .or_else(|| e.get("environmentId"))
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        })
-        .collect();
-    AgyCloudProjectDto {
-        id,
-        name,
-        repository_url,
-        default_branch,
-        environment_ids,
-    }
-}
-
-async fn get_cloud_projects(headers: HeaderMap, Query(query): Query<HubQuery>) -> Response {
-    let profile = match resolve_profile(&headers) {
-        Ok(p) => p,
-        Err(err) => return reply_err(err),
-    };
-    let endpoint = match require_hub_for_profile(query.runtime_id.as_deref(), query.generation, Some(&profile)).await {
-        Ok(ep) => ep,
-        Err(resp) => return resp,
-    };
-
-    let list_body = json!({ "backend": REMOTE_BACKEND });
-    let list_resp = match unary_rpc(
-        &endpoint.base_url,
-        endpoint.framed_header.clone(),
-        &endpoint.csrf,
-        "ListProjects",
-        &list_body,
-        RPC_TIMEOUT,
-    )
-    .await
-    {
-        Ok(v) => v,
-        Err(err) => return reply_msg(StatusCode::BAD_GATEWAY, err),
-    };
-
-    let project_ids: Vec<String> = list_resp
-        .get("projectIds")
-        .or_else(|| list_resp.get("project_ids"))
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .collect();
-
-    let mut projects = Vec::with_capacity(project_ids.len());
-    for pid in project_ids {
-        let read_body = json!({ "backend": REMOTE_BACKEND, "projectId": pid });
-        match unary_rpc(
-            &endpoint.base_url,
-            endpoint.framed_header.clone(),
-            &endpoint.csrf,
-            "ReadProject",
-            &read_body,
-            RPC_TIMEOUT,
-        )
-        .await
-        {
-            Ok(detail) => projects.push(parse_cloud_project(pid, &detail)),
-            Err(_) => projects.push(AgyCloudProjectDto {
-                id: pid.clone(),
-                name: pid,
-                repository_url: None,
-                default_branch: None,
-                environment_ids: Vec::new(),
-            }),
-        }
-    }
-
-    reply_ok(&AgyCloudProjectsResponse {
-        success: true,
-        runtime_id: endpoint.runtime_id,
-        projects,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1130,7 +997,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_plugin_list_and_cloud_project_json() {
+    fn parses_plugin_list_json() {
         let plugins = native_commands::parse_plugins(
             r#"[{"name":"git-helper","version":"1.2.0","enabled":true,"skills":["diff"]}]"#,
         ).unwrap();
@@ -1138,18 +1005,6 @@ mod tests {
         assert_eq!(plugins[0].name, "git-helper");
         assert_eq!(plugins[0].components.get("skills"), Some(&vec!["diff".to_owned()]));
 
-        let proj = parse_cloud_project(
-            "proj-1".to_owned(),
-            &json!({
-                "project": {
-                    "displayName": "Agclio Cloud",
-                    "repositoryUrl": "https://github.com/example/agclio",
-                    "defaultBranch": "main",
-                    "environments": [{"id": "env-a"}]
-                }
-            }),
-        );
-        assert_eq!(proj.name, "Agclio Cloud");
-        assert_eq!(proj.environment_ids, vec!["env-a".to_owned()]);
+
     }
 }

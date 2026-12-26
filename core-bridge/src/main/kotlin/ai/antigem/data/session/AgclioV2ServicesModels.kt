@@ -399,12 +399,29 @@ data class AgyPluginActionV2Response(
 )
 
 @Serializable
+data class AgyCloudOwnerV2(val host: String, val runtimeId: String, val generation: Long,
+    val profile: String, val account: String)
+
+@Serializable
+data class AgyCloudResourceV2(val type: String, val resourceId: String, val displayName: String = "",
+    val iconUrl: String = "", val url: String = "", val isPrivate: Boolean = false, val defaultBranch: String = "")
+
+@Serializable
+data class AgyCloudMutationV2(val owner: AgyCloudOwnerV2, val action: String, val projectId: String,
+    val name: String? = null, val resources: List<AgyCloudResourceV2>? = null,
+    val baseline: List<AgyCloudResourceV2>? = null, val selected: List<AgyCloudResourceV2>? = null)
+
+@Serializable
+data class AgyCloudMutationReceiptV2(val success: Boolean = false, val projectId: String = "")
+
+@Serializable
 data class AgyCloudProjectV2(
     val id: String,
     val name: String,
     val repositoryUrl: String? = null,
     val defaultBranch: String? = null,
     val environmentIds: List<String> = emptyList(),
+    val resources: List<AgyCloudResourceV2> = emptyList(),
 )
 
 @Serializable
@@ -412,6 +429,7 @@ data class AgyCloudProjectsV2Response(
     val success: Boolean = false,
     val runtimeId: String = "",
     val projects: List<AgyCloudProjectV2> = emptyList(),
+    val owner: AgyCloudOwnerV2? = null,
 )
 
 // ── Codex & Claude P1 Extras (/api/v2/codex/..., /api/v2/claude/...) ────────

@@ -238,9 +238,10 @@ fun CloudProjectsDialog(
     val loading by AgyCloud.loading.collectAsStateWithLifecycle()
     val error by AgyCloud.error.collectAsStateWithLifecycle()
     val owner by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
-    val origin = AgyCloud.resourceOrigin()
+    val origin = AgyCloud.projectOrigin()
     var tab by remember { mutableIntStateOf(initialTab) }
     var editor by remember(origin, owner.accountRevision) { mutableStateOf<EditorTarget?>(if (startWithCreate) EditorTarget.New else null) }
+    val createId = remember(editor) { java.util.UUID.randomUUID().toString() }
     var renaming by remember { mutableStateOf<AgyCloud.CloudProject?>(null) }
     var deleting by remember { mutableStateOf<AgyCloud.CloudProject?>(null) }
     /** A rename or delete that failed (shown here: the app's toasts are drawn under this dialog). */
@@ -336,7 +337,7 @@ fun CloudProjectsDialog(
             confirm = "创建",
             origin = origin,
             onSave = { name, repos ->
-                AgyCloud.createProject(name, repos, origin).map { id -> editor = null; onStartChatIn?.invoke(id) }
+                AgyCloud.createProject(name, repos, origin, createId).map { id -> editor = null; onStartChatIn?.invoke(id) }
             },
             onDismiss = { editor = null }
         )
@@ -364,7 +365,7 @@ fun CloudProjectsDialog(
             onDismiss = { renaming = null },
             onConfirm = { name -> scope.launch {
                 actionError = null
-                AgyCloud.rename(p.id, name).onFailure { actionError = "无法重命名：${it.message ?: "未知错误"}" }
+                AgyCloud.rename(p.id, name, p.owner).onFailure { actionError = "无法重命名：${it.message ?: "未知错误"}" }
                 renaming = null
             } },
         )
@@ -381,7 +382,7 @@ fun CloudProjectsDialog(
             onConfirm = {
                 scope.launch {
                     actionError = null
-                    AgyCloud.deleteProject(p.id).onFailure { actionError = "无法删除：${it.message ?: "未知错误"}" }
+                    AgyCloud.deleteProject(p.id, p.owner).onFailure { actionError = "无法删除：${it.message ?: "未知错误"}" }
                     deleting = null
                 }
             }
@@ -483,7 +484,7 @@ private fun CloudProjectEditor(
             .onFailure { loadError = "此资源来源未获确认。可在官方云端页面连接账户或选择资源后刷新。" }
     }
 
-    val canSave = !saving && (!askName || name.isNotBlank()) && AgyCloud.resourceOrigin() == origin
+    val canSave = !saving && (!askName || name.isNotBlank()) && origin.cloudOwner != null && AgyCloud.projectOrigin() == origin
     SettingsSheet(
         title = title,
         onDismiss = { if (!saving) onDismiss() },

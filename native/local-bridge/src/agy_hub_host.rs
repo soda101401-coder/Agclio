@@ -30,6 +30,10 @@ pub(crate) struct LiveHubEndpoint {
     pub(crate) profile: String,
 }
 
+#[path = "agy_hub_cloud_owner.rs"]
+mod cloud_owner;
+pub(crate) use cloud_owner::CloudHubOwner;
+
 static ACTIVE_HOSTS: std::sync::OnceLock<std::sync::RwLock<Vec<Host>>> = std::sync::OnceLock::new();
 
 fn register_active_hosts(hosts: Vec<Host>) {

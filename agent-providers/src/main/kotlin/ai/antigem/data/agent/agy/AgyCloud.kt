@@ -2,30 +2,28 @@ package ai.antigem.data.agent.agy
 
 import android.content.Context
 import ai.antigem.data.session.AgyCloudProjectV2
+import ai.antigem.data.session.AgyCloudOwnerV2
+import ai.antigem.data.session.AgyCloudResourceV2
+import ai.antigem.data.session.AgyCloudMutationV2
 import ai.antigem.data.session.RustBridgeControlStore
 import ai.antigem.data.remote.services.withAgyHubAccount
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyAccounts
 import exa.language_server_pb.BackendType
-import exa.language_server_pb.CreateProjectRequest
-import exa.language_server_pb.DeleteProjectRequest
 import exa.language_server_pb.DisconnectRemotePluginRequest
 import exa.language_server_pb.FetchSandboxPortRequest
 import exa.language_server_pb.FetchSandboxPortResponse
 import exa.language_server_pb.GetAuthStatusRequest
 import exa.language_server_pb.ListAvailableResourcesRequest
-import exa.language_server_pb.ListProjectsRequest
 import exa.language_server_pb.ListRemotePluginsRequest
 import exa.language_server_pb.ListResourceProvidersRequest
 import exa.language_server_pb.Project
-import exa.language_server_pb.ReadProjectRequest
 import exa.language_server_pb.RemoteAgentProxyPluginconnection_State
 import exa.language_server_pb.RemoteResource
 import exa.language_server_pb.Resource
 import exa.language_server_pb.Resources
 import exa.language_server_pb.SandboxHttpHeader
-import exa.language_server_pb.UpdateProjectRequest
 import exa.language_server_pb.WarmUpEnvironmentRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -52,7 +50,7 @@ object AgyCloud {
 
     enum class CloudEnvironmentState { UNKNOWN, ACTIVE, PAUSED, RESUMING }
 
-    data class CloudProject(val id: String, val name: String, val repos: List<RemoteResource>, val raw: Project)
+    data class CloudProject(val id: String, val name: String, val repos: List<RemoteResource>, val raw: Project, val owner: AgyCloudOwnerV2)
 
     data class CloudConnection(val id: String, val account: String, val state: String,
         val connected: Boolean, val expired: Boolean, val canDisconnect: Boolean)
@@ -151,25 +149,17 @@ object AgyCloud {
     /** Called when the cloud project list loaded: the chat list may (re)start its cloud part. */
     @Volatile var onAvailable: (() -> Unit)? = null
 
-    private fun AgyCloudProjectV2.toCloudProject(): CloudProject {
-        val remoteRepos = repositoryUrl?.takeIf { it.isNotBlank() }?.let { repoUrl ->
-            listOf(
-                RemoteResource(
-                    type = "github",
-                    resource_id = repoUrl,
-                    display_name = repoUrl.removePrefix("https://github.com/").ifBlank { repoUrl },
-                )
-            )
-        }.orEmpty()
-        val proto = Project(
-            id = id,
-            name = name.ifBlank { "云端项目" },
-            backend_type = BACKEND,
-            project_resources = if (remoteRepos.isNotEmpty()) {
-                Resources(resources = remoteRepos.map { Resource(remote_resource = it) })
-            } else null,
-        )
-        return CloudProject(id = id, name = name.ifBlank { "云端项目" }, repos = remoteRepos, raw = proto)
+    private fun RemoteResource.wireResource() = AgyCloudResourceV2(type, resource_id, display_name,
+        icon_url, url, is_private, default_branch)
+
+    private fun AgyCloudResourceV2.nativeResource() = RemoteResource(type = type, resource_id = resourceId,
+        display_name = displayName, icon_url = iconUrl, url = url, is_private = isPrivate, default_branch = defaultBranch)
+
+    private fun AgyCloudProjectV2.toCloudProject(owner: AgyCloudOwnerV2): CloudProject {
+        val remote = resources.map { it.nativeResource() }
+        val proto = Project(id = id, name = name.ifBlank { "云端项目" }, backend_type = BACKEND,
+            project_resources = Resources(resources = remote.map { Resource(remote_resource = it) }))
+        return CloudProject(id = id, name = proto.name, repos = remote, raw = proto, owner = owner)
     }
 
     suspend fun refreshProjects(): Result<List<CloudProject>> = withContext(Dispatchers.IO) {
@@ -179,6 +169,7 @@ object AgyCloud {
             val res = RustBridgeControlStore.refreshAgyCloudProjects()
             if (!enabled.value) return@withContext Result.success(emptyList())
             val list = res.getOrElse { e ->
+                _projects.value = emptyList()
                 val raw = rpcMessage(e)
                 _error.value = friendlyError(raw)
                 return@withContext if (isNonRetryablePrecondition(raw)) {
@@ -186,83 +177,53 @@ object AgyCloud {
                 } else {
                     Result.failure(e)
                 }
-            }.map { it.toCloudProject() }
-            _projects.value = list
+            }
+            val owner = RustBridgeControlStore.currentAgyCloudOwner()
+                ?: return@withContext Result.failure(IllegalStateException("云端项目来源未确认。"))
+            val mapped = list.map { it.toCloudProject(owner) }
+            _projects.value = mapped
             val wasFailing = _error.value != null
             _error.value = null
-            if (wasFailing || list.isNotEmpty()) onAvailable?.invoke()
-            if (selectedProjectId.value != null && list.none { it.id == selectedProjectId.value }) select(null)
-            Result.success(list)
+            if (wasFailing || mapped.isNotEmpty()) onAvailable?.invoke()
+            if (selectedProjectId.value != null && mapped.none { it.id == selectedProjectId.value }) select(null)
+            Result.success(mapped)
         } finally {
             _loading.value = false
         }
     }
 
-    private fun repos(p: Project): List<RemoteResource> =
-        p.project_resources?.resources.orEmpty().mapNotNull { it.remote_resource }
-
-    /**
-     * Creates a cloud project with [repos]; returns its id. The id is made here: the hub refuses a project without one
-     * ("project id "" is not a canonical lowercase UUID").
-     */
-    suspend fun createProject(name: String, repos: List<RemoteResource>,
-        origin: ResourceOrigin = resourceOrigin()): Result<String> = withContext(Dispatchers.IO) {
-        val project = Project(
-            id = java.util.UUID.randomUUID().toString().lowercase(),
-            name = name.trim().ifBlank { "云端项目" },
-            backend_type = BACKEND,
-            project_resources = Resources(resources = repos.map { Resource(remote_resource = it) })
-        )
-        val created = withAgyHubAccount(origin.endpoint) { client ->
-            checkOrigin(origin)
-            require(repos.all { it.type.isNotBlank() && it.resource_id.isNotBlank() } &&
-                repos.map(::resourceKey).distinct().size == repos.size)
-            client.CreateProject().execute(CreateProjectRequest(project = project, backend = BACKEND))
-            checkOrigin(origin)
-            val actual = checkNotNull(client.ReadProject().execute(ReadProjectRequest(id = project.id)).project)
-            check(actual.id == project.id && actual.backend_type == BACKEND)
-            val keys = actual.project_resources?.resources.orEmpty().mapNotNull { it.remote_resource }.map(::resourceKey).toSet()
-            check(repos.all { resourceKey(it) in keys }) { "项目资源尚未获原生确认" }
-            project.id
+    private suspend fun submitProject(command: AgyCloudMutationV2, origin: ResourceOrigin): Result<String> {
+        if (origin.cloudOwner != command.owner || projectOrigin() != origin || !enabled.value)
+            return Result.failure(IllegalStateException("云端账户或 Hub 已变化，请重新打开项目。"))
+        val result = RustBridgeControlStore.mutateAgyCloudProject(command) { enabled.value && projectOrigin() == origin }
+        if (result.isSuccess && projectOrigin() == origin) refreshProjects()
+        else if (result.isFailure && resourceOrigin() == origin.copy(cloudOwner = null)) refreshProjects()
+        return result.recoverCatching { failure ->
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            throw IllegalStateException(friendlyError(rpcMessage(failure)), failure)
         }
-        if (created.isSuccess && resourceOrigin() == origin) refreshProjects()
-        created
     }
 
-    suspend fun rename(projectId: String, name: String): Result<Unit> = updateProject(projectId, rename = true) { it.copy(name = name.trim()) }
-
-    private suspend fun updateProject(projectId: String, rename: Boolean = false, change: (Project) -> Project): Result<Unit> = withContext(Dispatchers.IO) {
-        val origin = resourceOrigin()
-        withAgyHubAccount(origin.endpoint) { client ->
-            checkOrigin(origin)
-            val current = checkNotNull(client.ReadProject().execute(ReadProjectRequest(id = projectId)).project) { "找不到这个项目。" }
-            check(current.id == projectId && current.backend_type == BACKEND)
-            checkOrigin(origin)
-            client.UpdateProject().execute(UpdateProjectRequest(project = change(current), rename = rename))
-            checkOrigin(origin)
-        }.getOrElse { return@withContext Result.failure(Exception(friendlyError(rpcMessage(it)), it)) }
-        if (!enabled.value || resourceOrigin() != origin)
-            return@withContext Result.failure(IllegalStateException("云端账户或 Hub 已变化。"))
-        refreshProjects()
-        Result.success(Unit)
+    suspend fun createProject(name: String, repos: List<RemoteResource>, origin: ResourceOrigin = projectOrigin(),
+        projectId: String = java.util.UUID.randomUUID().toString()): Result<String> {
+        val owner = origin.cloudOwner ?: return Result.failure(IllegalStateException("云端账户未确认，请刷新。"))
+        return submitProject(AgyCloudMutationV2(owner, "create", projectId, name.trim().ifBlank { "云端项目" },
+            resources = repos.map { it.wireResource() }), origin)
     }
 
-    /** Deletes the project with its cloud chats (in Google's cloud). */
-    suspend fun deleteProject(projectId: String): Result<Unit> = withContext(Dispatchers.IO) {
-        val origin = resourceOrigin()
-        withAgyHubAccount(origin.endpoint) { client ->
-            checkOrigin(origin)
-            val project = checkNotNull(client.ReadProject().execute(ReadProjectRequest(id = projectId)).project)
-            check(project.id == projectId && project.backend_type == BACKEND)
-            checkOrigin(origin)
-            client.DeleteProject().execute(DeleteProjectRequest(id = projectId))
-            checkOrigin(origin)
-        }.getOrElse { return@withContext Result.failure(Exception(friendlyError(rpcMessage(it)), it)) }
-        if (!enabled.value || resourceOrigin() != origin)
-            return@withContext Result.failure(IllegalStateException("云端账户或 Hub 已变化。"))
-        if (selectedProjectId.value == projectId) select(null)
-        refreshProjects()
-        Result.success(Unit)
+    suspend fun rename(projectId: String, name: String, expectedOwner: AgyCloudOwnerV2? = null): Result<Unit> {
+        val origin = projectOrigin()
+        val owner = expectedOwner ?: origin.cloudOwner ?: return Result.failure(IllegalStateException("云端账户未确认，请刷新。"))
+        return submitProject(AgyCloudMutationV2(owner, "rename", projectId, name.trim()), origin).map { Unit }
+    }
+
+    /** Deletes the project with its cloud chats only on its reviewed native account. */
+    suspend fun deleteProject(projectId: String, expectedOwner: AgyCloudOwnerV2? = null): Result<Unit> {
+        val origin = projectOrigin()
+        val owner = expectedOwner ?: origin.cloudOwner ?: return Result.failure(IllegalStateException("云端账户未确认，请刷新。"))
+        return submitProject(AgyCloudMutationV2(owner, "delete", projectId), origin).map {
+            if (projectOrigin() == origin && selectedProjectId.value == projectId) select(null)
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ paused environment & resume
@@ -336,16 +297,19 @@ object AgyCloud {
     data class ResourceProvider(val type: String, val name: String)
     data class ResourceKey(val type: String, val id: String)
     data class ResourceOrigin internal constructor(val endpoint: String, val bridge: String,
-        val rust: Boolean, val host: String?, val generation: Long?, val account: Long, val execution: Long)
+        val rust: Boolean, val host: String?, val generation: Long?, val account: Long, val execution: Long,
+        val cloudOwner: AgyCloudOwnerV2? = null)
     fun resourceOrigin(): ResourceOrigin {
         val status = LocalServerManager.agyHubPreviewStatus.value
         return ResourceOrigin(AuthPreferences.currentHubUrl, AuthPreferences.currentBridgeHttpUrl,
             LocalServerManager.ownsAgyHub(), status.hostGeneration, status.generation,
             status.accountRevision, AgyAccounts.executionGeneration)
     }
+    fun projectOrigin(): ResourceOrigin = resourceOrigin().copy(cloudOwner = RustBridgeControlStore.currentAgyCloudOwner())
     fun resourceKey(resource: RemoteResource) = ResourceKey(resource.type, resource.resource_id)
     private fun checkOrigin(origin: ResourceOrigin) {
-        check(enabled.value && resourceOrigin() == origin) { "云端账户或 Hub 已变化，请重新打开项目。" }
+        check(enabled.value && resourceOrigin() == origin.copy(cloudOwner = null) &&
+            (origin.cloudOwner == null || projectOrigin() == origin)) { "云端账户或 Hub 已变化，请重新打开项目。" }
     }
 
     suspend fun resourceProviders(origin: ResourceOrigin): Result<List<ResourceProvider>> =
@@ -380,42 +344,12 @@ object AgyCloud {
             valid.sortedBy { it.display_name.lowercase() }
         }
 
-    /** Update only the resources explicitly added/removed in this editor.
-     * Preserve local folders, existing Resource wrappers and additions from
-     * other clients. An edited/removed baseline resource is a conflict. */
+    /** Rust edits the reviewed native resources without replacing third-party or local folders. */
     suspend fun setRemoteResources(projectId: String, baseline: List<RemoteResource>,
         selected: List<RemoteResource>, origin: ResourceOrigin): Result<Unit> {
-        val result = withAgyHubAccount(origin.endpoint) { client ->
-            checkOrigin(origin)
-            require(projectId.isNotBlank())
-            val before = baseline.associateBy(::resourceKey)
-            val desired = selected.associateBy(::resourceKey)
-            check(before.size == baseline.size && desired.size == selected.size &&
-                (baseline + selected).all { it.type.isNotBlank() && it.resource_id.isNotBlank() })
-            val project = checkNotNull(client.ReadProject().execute(ReadProjectRequest(id = projectId)).project)
-            check(project.id == projectId && project.backend_type == BACKEND)
-            val resources = project.project_resources?.resources.orEmpty()
-            val native = resources.mapNotNull { it.remote_resource }.groupBy(::resourceKey)
-            check(native.values.all { it.size == 1 })
-            val removals = before.keys - desired.keys
-            val additions = desired.keys - before.keys
-            // Do not remove a resource whose descriptor changed since the editor opened.
-            check(removals.all { native[it]?.singleOrNull() == before[it] }) { "项目资源已变化，请刷新后重试。" }
-            val retained = resources.filter { it.remote_resource?.let(::resourceKey) !in removals }
-            val added = additions.filterNot { it in native }.map { Resource(remote_resource = desired.getValue(it)) }
-            checkOrigin(origin)
-            val updated = project.copy(project_resources = Resources(resources = retained + added))
-            if (updated != project) client.UpdateProject().execute(UpdateProjectRequest(project = updated))
-            checkOrigin(origin)
-            val confirmed = checkNotNull(client.ReadProject().execute(ReadProjectRequest(id = projectId)).project)
-            check(confirmed.id == projectId && confirmed.backend_type == BACKEND)
-            val actual = confirmed.project_resources?.resources.orEmpty().mapNotNull { it.remote_resource }
-                .map(::resourceKey).toSet()
-            check(removals.none { it in actual } && additions.all { it in actual }) { "资源更新尚未获原生确认" }
-            Unit
-        }
-        if (result.isSuccess && resourceOrigin() == origin) refreshProjects()
-        return result
+        val owner = origin.cloudOwner ?: return Result.failure(IllegalStateException("云端账户未确认，请刷新。"))
+        return submitProject(AgyCloudMutationV2(owner, "resources", projectId,
+            baseline = baseline.map { it.wireResource() }, selected = selected.map { it.wireResource() }), origin).map { Unit }
     }
 
     // ------------------------------------------------------------------------------------------------ GitHub and plugins
