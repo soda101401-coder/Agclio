@@ -1,15 +1,11 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.data.session.ProviderId
-
 import ai.antigem.data.agent.isPaseoDraftId
 
 import ai.antigem.data.agent.isAcpDraftId
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentBackendRegistry
-import ai.antigem.data.agent.AgentConnection
-import ai.antigem.data.agent.acp.AcpFirstPrompt
 import ai.antigem.data.context.DotSessionProfile
 import ai.antigem.data.context.DotSessionProfileRegistry
 import ai.antigem.data.local.LocalAgentLifecycleSignal
@@ -122,7 +118,6 @@ internal fun ChatViewModel.sendMessageImpl(
     deliveryMode: String? = null,
     onUndelivered: ((String, String) -> Unit)? = null,
     onOutcome: ((SendMessageResult) -> Unit)? = null,
-    allowAcpConnectionWait: Boolean = false,
     voiceTurn: PhoneCallTurn? = null,
     contextMode: ChatContextMode = ChatContextMode.STANDARD,
     dotSystemContext: String? = null,
@@ -157,7 +152,7 @@ internal fun ChatViewModel.sendMessageImpl(
     if (pending.isEmpty() && !_isUploadingAttachment.value) {
         return submitPreparedMessage(
             content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
-            allowAcpConnectionWait, contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue,
+            contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue,
         )
     }
     if (acpUploadKey != null) pendingAcpUploads.add(acpUploadKey)
@@ -180,7 +175,7 @@ internal fun ChatViewModel.sendMessageImpl(
             }
             submitPreparedMessage(
                 content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
-                allowAcpConnectionWait, contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue,
+                contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue,
             )
         } finally {
             if (acpUploadKey != null) pendingAcpUploads.remove(acpUploadKey)
@@ -197,7 +192,6 @@ private fun ChatViewModel.submitPreparedMessage(
     origin: SendOrigin,
     onUndelivered: ((String, String) -> Unit)?,
     onOutcome: ((SendMessageResult) -> Unit)?,
-    allowAcpConnectionWait: Boolean,
     contextMode: ChatContextMode = ChatContextMode.STANDARD,
     dotSystemContext: String? = null,
     dotDisableTools: Boolean = true,
@@ -233,18 +227,10 @@ private fun ChatViewModel.submitPreparedMessage(
                 onOutcome?.invoke(SendMessageResult.CANCELLED_ORIGIN_CHANGED)
             } else {
                 submitPreparedMessage(content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
-                    allowAcpConnectionWait, contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue)
+                    contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue)
             }
         }
         return SendMessageResult.QUEUED_FOR_CONNECTION
-    }
-    val isRustAcpSession = acpId != null && (isAcpDraftId(acpId) || backendRegistry.rustBackend(ProviderId.ACP) != null)
-    if (acpId != null && allowAcpConnectionWait && !isRustAcpSession) {
-        val live = acpBackend.controls(acpId)
-        if (live?.connection != AgentConnection.READY || !live.canSend) {
-            agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_wait_draft))
-            return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
-        }
     }
     return sendNow(
         content, paseoTurnBehavior, origin, onUndelivered,
@@ -279,7 +265,6 @@ internal fun ChatViewModel.sendNow(
     paseoTurnBehavior: String? = null,
     origin: SendOrigin = currentSendOrigin(),
     onUndelivered: ((String, String) -> Unit)? = null,
-    firstAcpPrompt: AcpFirstPrompt? = null,
     onDeferredOutcome: ((SendMessageResult) -> Unit)? = null,
     deliveryMode: String? = null,
     voiceTurn: PhoneCallTurn? = null,
@@ -434,51 +419,59 @@ internal fun ChatViewModel.sendNow(
             return SendMessageResult.SUBMITTED
         }
     }
+    val turnBackend = if (origin.acpProvider != null) rustAcpBackend else composerSendFeedbackBackend(origin)
+    fun submitRustTurn(
+        prompt: String,
+        nativeName: String?,
+        recoveryId: String = origin.conversationId.orEmpty(),
+        deferredRejection: Boolean = queueOffline,
+        onAccepted: (String) -> Unit,
+    ): Boolean = turnBackend.sendMessageWithAttachments(
+        content = prompt,
+        attachments = batchAttachments,
+        paseoTurnBehavior = paseoTurnBehavior.takeIf { origin.paseo && origin.acpProvider == null },
+        deliveryMode = deliveryMode.takeUnless { origin.acpProvider != null },
+        nativeSlashName = nativeName,
+        voiceTxnId = voiceTurn?.transactionId,
+        onVoiceBound = voiceTurn?.onBound ?: {},
+        submissionTxnId = pendingSubmissionId,
+        queueOffline = queueOffline,
+        queueDisplayText = draftStore.pendingOriginal(pendingSubmissionId) ?: content,
+        onQueued = ::queuedLocally,
+        memoryExtraction = rustMemoryExtraction,
+        onNativeBound = ::nativeBound,
+        onNativeAccepted = ::nativeAccepted,
+        onNativeUnsettled = ::nativeUnsettled,
+        onUnconfirmed = { recoverUnconfirmed(origin.conversationId.orEmpty()) },
+        onNotSent = {
+            recoverDraft(recoveryId, true)
+            if (deferredRejection) onDeferredOutcome?.invoke(SendMessageResult.REJECTED)
+        },
+        onAccepted = { acceptedId ->
+            uploadFolders.keys.removeAll(origin.attachmentIds)
+            onAccepted(acceptedId)
+        },
+    )
     if (origin.acpProvider != null) {
         val id = origin.conversationId ?: return SendMessageResult.REJECTED
-        val rustAcp = backendRegistry.rustBackend(ProviderId.ACP)
-        if (rustAcp != null) {
-            if (store.currentConversation.value?.acpProvider != origin.acpProvider) {
-                agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_owner))
-                return SendMessageResult.REJECTED
-            }
-            val nativeCommand = UnifiedSlashCommands.nativeName(content, nativeCommandsForOrigin(origin))
-            val basePrompt = if (nativeCommand != null || origin.acpProvider == "agy") content else PromptExpansion.expand(content, emptyList())
-            val prompt = withTurnContext(basePrompt, nativeCommand = nativeCommand != null || content.trimStart().startsWith("/"))
-            val ok = runCatching {
-                rustAcp.sendMessageWithAttachments(
-                    content = prompt,
-                    attachments = batchAttachments,
-                    nativeSlashName = nativeCommand,
-                    voiceTxnId = voiceTurn?.transactionId,
-                    onVoiceBound = voiceTurn?.onBound ?: {},
-                    submissionTxnId = pendingSubmissionId,
-                    queueOffline = queueOffline,
-                    queueDisplayText = draftStore.pendingOriginal(pendingSubmissionId) ?: content,
-                    onQueued = ::queuedLocally,
-                    memoryExtraction = rustMemoryExtraction,
-                    onNativeBound = ::nativeBound,
-                    onNativeAccepted = ::nativeAccepted,
-                    onNativeUnsettled = ::nativeUnsettled,
-                    onUnconfirmed = { recoverUnconfirmed(id) },
-                    onNotSent = {
-                        recoverDraft(id, true)
-                        onDeferredOutcome?.invoke(SendMessageResult.REJECTED)
-                    },
-                    onAccepted = { acceptedId ->
-                        if (nativeCommand == null && !content.trimStart().startsWith("/") && store.currentConversation.value?.id == acceptedId) consumeStagedThreadContexts()
-                        armMemory(acceptedId)
-                        uploadFolders.keys.removeAll(origin.attachmentIds)
-                        finishDirectSubmission(origin.attachmentIds)
-                        onDeferredOutcome?.invoke(SendMessageResult.SUBMITTED)
-                    },
-                )
-            }.getOrDefault(false)
-            if (!ok) return SendMessageResult.REJECTED
-            return if (onDeferredOutcome != null) SendMessageResult.QUEUED_FOR_CONNECTION else SendMessageResult.SUBMITTED
+        if (store.currentConversation.value?.acpProvider != origin.acpProvider) {
+            agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_owner))
+            return SendMessageResult.REJECTED
         }
-        agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_owner))
-        return SendMessageResult.REJECTED
+        val nativeCommand = UnifiedSlashCommands.nativeName(content, nativeCommandsForOrigin(origin))
+        val isCommand = nativeCommand != null || content.trimStart().startsWith("/")
+        val basePrompt = if (nativeCommand != null || origin.acpProvider == "agy") content else PromptExpansion.expand(content, emptyList())
+        val prompt = withTurnContext(basePrompt, nativeCommand = isCommand)
+        val dispatched = runCatching {
+            submitRustTurn(prompt, nativeCommand, id, deferredRejection = true) { acceptedId ->
+                if (!isCommand && store.currentConversation.value?.id == acceptedId) consumeStagedThreadContexts()
+                armMemory(acceptedId)
+                finishDirectSubmission(origin.attachmentIds)
+                onDeferredOutcome?.invoke(SendMessageResult.SUBMITTED)
+            }
+        }.getOrDefault(false)
+        if (!dispatched) return SendMessageResult.REJECTED
+        return if (onDeferredOutcome != null) SendMessageResult.QUEUED_FOR_CONNECTION else SendMessageResult.SUBMITTED
     }
     if (origin.paseo) {
         val conv = store.currentConversation.value
@@ -488,30 +481,10 @@ internal fun ChatViewModel.sendNow(
             agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_paseo_model))
             return SendMessageResult.REJECTED
         }
-        val rustPaseo = backendRegistry.rustBackend(ProviderId.PASEO) ?: return SendMessageResult.REJECTED
         val nativeCommand = UnifiedSlashCommands.nativeName(content, nativeCommandsForOrigin(origin))
         val prompt = withTurnContext(content, nativeCommand = nativeCommand != null || content.trimStart().startsWith("/"))
         val dispatched = runCatching {
-            rustPaseo.sendMessageWithAttachments(
-                content = prompt,
-                attachments = batchAttachments,
-                paseoTurnBehavior = paseoTurnBehavior,
-                deliveryMode = deliveryMode,
-                nativeSlashName = nativeCommand,
-                voiceTxnId = voiceTurn?.transactionId,
-                onVoiceBound = voiceTurn?.onBound ?: {},
-                submissionTxnId = pendingSubmissionId,
-                    queueOffline = queueOffline,
-                    queueDisplayText = draftStore.pendingOriginal(pendingSubmissionId) ?: content,
-                    onQueued = ::queuedLocally,
-                memoryExtraction = rustMemoryExtraction,
-                onNativeBound = ::nativeBound,
-                onNativeAccepted = ::nativeAccepted,
-                onNativeUnsettled = ::nativeUnsettled,
-                onUnconfirmed = { recoverUnconfirmed(origin.conversationId.orEmpty()) },
-                onNotSent = { recoverDraft(origin.conversationId.orEmpty(), true); if(queueOffline) onDeferredOutcome?.invoke(SendMessageResult.REJECTED) },
-                onAccepted = { acceptedId -> uploadFolders.keys.removeAll(origin.attachmentIds); armMemory(acceptedId) },
-            )
+            submitRustTurn(prompt, nativeCommand, onAccepted = ::armMemory)
         }.getOrDefault(false)
         if (!dispatched) return SendMessageResult.REJECTED
         if(queueOffline) return SendMessageResult.QUEUED_FOR_CONNECTION
@@ -576,7 +549,7 @@ internal fun ChatViewModel.sendNow(
             includeMemoryWrite = allowMemoryWrite,
         )
     val prompt = withTurnContext(basePrompt, nativeSlash, append = origin.agent == AgentKind.DSH)
-    fun ai.antigem.data.session.RustAgentChatBackend.submitChat(prompt: String, accepted: (String) -> Unit): Boolean {
+    fun submitNativeChat(prompt: String, onAccepted: (String) -> Unit): Boolean {
         if (isDotMode) {
             store.currentConversation.value?.let { conversation ->
                 DotSessionProfileRegistry.set(
@@ -586,31 +559,7 @@ internal fun ChatViewModel.sendNow(
             }
         }
         if(!queueOffline) markExplicitNativeUse(origin, memoryAgent)
-        val receipt: (String) -> Unit = { acceptedId ->
-            nativeAccepted()
-            // A native first send without an App ID gets its owner only from the dispatch receipt.
-            uploadFolders.keys.removeAll(origin.attachmentIds)
-            accepted(acceptedId)
-        }
-        return sendMessageWithAttachments(
-            content = prompt,
-            attachments = batchAttachments,
-            deliveryMode = deliveryMode,
-            nativeSlashName = nativeName,
-            voiceTxnId = voiceTurn?.transactionId,
-            onVoiceBound = voiceTurn?.onBound ?: {},
-            submissionTxnId = pendingSubmissionId,
-            queueOffline = queueOffline,
-            queueDisplayText = draftStore.pendingOriginal(pendingSubmissionId) ?: content,
-            onQueued = ::queuedLocally,
-            memoryExtraction = rustMemoryExtraction,
-            onNativeBound = ::nativeBound,
-            onNativeAccepted = ::nativeAccepted,
-            onNativeUnsettled = ::nativeUnsettled,
-            onUnconfirmed = { recoverUnconfirmed(origin.conversationId.orEmpty()) },
-            onNotSent = { recoverDraft(chatId ?: origin.conversationId.orEmpty(), true); if(queueOffline) onDeferredOutcome?.invoke(SendMessageResult.REJECTED) },
-            onAccepted = receipt,
-        )
+        return submitRustTurn(prompt, nativeName, chatId ?: origin.conversationId.orEmpty(), onAccepted = onAccepted)
     }
     val attemptEpoch = sendEpoch.incrementAndGet()
     if (!nativeSlash && !queueOffline) consumeStagedThreadContexts()
@@ -618,7 +567,6 @@ internal fun ChatViewModel.sendNow(
         content.isNotBlank() && memoryScope != null &&
         (memoryScope.startsWith("shared-local:") || memoryScope.startsWith("session:local:"))
     if (localRecall && memoryScope != null) {
-        val backend = backendRegistry.backendOf(origin.agent)
         viewModelScope.launch(Dispatchers.Default) {
             recallSendGate.withLock {
                 // Recall must never retarget an already composed message or delay native steering.
@@ -658,7 +606,7 @@ internal fun ChatViewModel.sendNow(
                     if (memoryAgent == AgentKind.DSH) "$prompt\n\n$hidden" else "$hidden\n\n$prompt"
                 } else prompt
                 val ok = runCatching {
-                    backend.submitChat(finalPrompt) { acceptedId ->
+                    submitNativeChat(finalPrompt) { acceptedId ->
                         armMemory(acceptedId)
                         if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
                             gc.markAccepted(acceptedId, fp, includeBuiltIn = localFacts, facts = facts,
@@ -709,7 +657,7 @@ internal fun ChatViewModel.sendNow(
                     if (agent == AgentKind.DSH) "$prompt\n\n$hiddenMem" else "$hiddenMem\n\n$prompt"
                 } else prompt
                 val ok = runCatching {
-                    backendRegistry.backendOf(agent).submitChat(finalPrompt) { acceptedId ->
+                    submitNativeChat(finalPrompt) { acceptedId ->
                         armMemory(acceptedId)
                         if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
                             gc.markAccepted(
@@ -730,7 +678,7 @@ internal fun ChatViewModel.sendNow(
         return SendMessageResult.SUBMITTED
     }
     val dispatched = runCatching {
-        backendRegistry.backendOf(origin.agent).submitChat(prompt) { acceptedId ->
+        submitNativeChat(prompt) { acceptedId ->
             armMemory(acceptedId)
             if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
                 gc.markAccepted(

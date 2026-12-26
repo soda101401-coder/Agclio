@@ -647,11 +647,17 @@ internal fun ChatComposerArea(
                 }
                 return@ChatInputBar
             }
-            val attemptEpoch = viewModel.sendEpoch.get() + 1L
             val canOptimisticClear = !queueLocal && currentConv?.acpProvider == null && !isUploadingAttachment &&
                 (attachments.isEmpty() || !isReadOnlyChat)
-            if(queueLocal) offlineSubmissionInFlight=true
-            val sendResult = viewModel.sendMessage(
+            fun originFocused() = latestConversationKey == originKey && latestStorageScope == originStorageScope
+            fun editorDraft() = androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection)
+            fun showRecoveredDraft(draft: androidx.compose.ui.text.input.TextFieldValue) = inputState.edit {
+                replace(0, length, draft.text)
+                selection = draft.selection
+            }
+
+            if (queueLocal) offlineSubmissionInFlight = true
+            viewModel.sendMessage(
                 content = text,
                 originalEditorText = submittedDraft,
                 requestOfflineQueue = queueLocal,
@@ -659,59 +665,34 @@ internal fun ChatComposerArea(
                     if (canOptimisticClear) {
                         callbacks.onUserSentMessage()
                         inputState.clearText()
+                        // Invalidate older composer writes at handoff, not when a provider-specific send result arrives.
+                        viewModel.settleOptimisticDraft(originStorageScope, editorDraft())
                     }
                 },
                 paseoTurnBehavior = paseoTurnBehavior.takeIf { isPaseoChat && isActivelyRunning },
                 deliveryMode = effectiveDeliveryMode,
-                allowAcpConnectionWait = allowAcpConnectionWait,
                 onUndelivered = { failedId, failedText ->
                     val failedScope = if (failedId == originKey) originStorageScope else viewModel.composerDraftScope(failedId)
                     val visible = latestConversationKey == failedId && latestStorageScope == failedScope &&
                         (!allowAcpConnectionWait || viewModel.currentConversation.value?.id == failedId)
-                    val liveDraft = if (visible) androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection) else null
-                    val recovered = viewModel.restoreFailedDraft(failedId, failedText, liveDraft, failedScope)
-                    if (visible) inputState.edit {
-                        replace(0, length, recovered.text)
-                        selection = recovered.selection
-                    }
+                    val recovered = viewModel.restoreFailedDraft(failedId, failedText, if (visible) editorDraft() else null, failedScope)
+                    if (visible) showRecoveredDraft(recovered)
                 },
-                onOutcome = { result ->
-                    if(queueLocal && result!=SendMessageResult.QUEUED_FOR_CONNECTION && result!=SendMessageResult.QUEUED_FOR_UPLOAD)
-                        offlineSubmissionInFlight=false
+                onOutcome = outcome@{ result ->
+                    if (result == SendMessageResult.QUEUED_FOR_CONNECTION || result == SendMessageResult.QUEUED_FOR_UPLOAD) return@outcome
+                    if (queueLocal) offlineSubmissionInFlight = false
                     if (result == SendMessageResult.SUBMITTED) {
-                        if (!canOptimisticClear) {
-                            callbacks.onUserSentMessage()
-                            val liveDraft = if (latestConversationKey == originKey && latestStorageScope == originStorageScope)
-                                androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection) else null
-                            if (viewModel.finishSubmittedDraft(originKey, submittedDraft, liveDraft, originStorageScope) &&
-                                latestConversationKey == originKey && latestStorageScope == originStorageScope
-                            ) inputState.clearText()
-                        } else if (latestConversationKey == originKey && latestStorageScope == originStorageScope && viewModel.sendEpoch.get() >= attemptEpoch) {
-                            viewModel.settleOptimisticDraft(originStorageScope, androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection))
-                        }
-                    } else if (canOptimisticClear &&
-                        result != SendMessageResult.QUEUED_FOR_UPLOAD &&
-                        result != SendMessageResult.QUEUED_FOR_CONNECTION &&
-                        latestConversationKey == originKey && latestStorageScope == originStorageScope &&
-                        inputState.text.isEmpty()
-                    ) {
-                        val recovered = viewModel.restoreFailedDraft(originKey, submittedDraft, null, originStorageScope)
-                        inputState.edit {
-                            replace(0, length, recovered.text)
-                            selection = recovered.selection
-                        }
+                        if (canOptimisticClear) return@outcome
+                        val visible = originFocused()
+                        if (visible) callbacks.onUserSentMessage()
+                        if (viewModel.finishSubmittedDraft(originKey, submittedDraft, if (visible) editorDraft() else null, originStorageScope) &&
+                            originFocused()
+                        ) inputState.clearText()
+                    } else if (canOptimisticClear && originFocused() && inputState.text.isEmpty()) {
+                        showRecoveredDraft(viewModel.restoreFailedDraft(originKey, submittedDraft, null, originStorageScope))
                     }
                 },
             )
-            if (canOptimisticClear && sendResult == SendMessageResult.REJECTED &&
-                latestConversationKey == originKey && latestStorageScope == originStorageScope && inputState.text.isEmpty()
-            ) {
-                val recovered = viewModel.restoreFailedDraft(originKey, submittedDraft, null, originStorageScope)
-                inputState.edit {
-                    replace(0, length, recovered.text)
-                    selection = recovered.selection
-                }
-            }
         },
         onStopStreaming = { callbacks.onOpenStopConfirm() },
         attachments = attachments,

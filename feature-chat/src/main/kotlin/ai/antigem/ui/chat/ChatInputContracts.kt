@@ -7,15 +7,15 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * Explicit outcome of [ChatViewModel.sendMessage].
  *
- * Callers must only clear the active input buffer and draft when [SUBMITTED] is delivered;
- * [REJECTED] and [CANCELLED_ORIGIN_CHANGED] preserve the user's draft intact.
+ * An editor can clear after durable handoff of its original input. These local results do not
+ * confirm native delivery; [REJECTED] and [CANCELLED_ORIGIN_CHANGED] leave the input recoverable.
  */
 enum class SendMessageResult {
     /** Backend took ownership of the submission, not necessarily native acceptance. */
     SUBMITTED,
     /** Message is waiting for in-flight attachment uploads; final outcome will be reported asynchronously. */
     QUEUED_FOR_UPLOAD,
-    /** An explicit ACP first send is waiting for its current connection and is not yet on the wire. */
+    /** Waiting for connection, preparation, or a durable offline handoff. */
     QUEUED_FOR_CONNECTION,
     /** Message was rejected before dispatch (e.g. blank payload with no attachments or backend failure). */
     REJECTED,

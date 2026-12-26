@@ -766,7 +766,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         paseoTurnBehavior: String? = null,
         deliveryMode: String? = null,
         onUndelivered: ((String, String) -> Unit)? = null,
-        allowAcpConnectionWait: Boolean = false,
         onOutcome: ((SendMessageResult) -> Unit)? = null,
         contextMode: ChatContextMode = ChatContextMode.STANDARD,
         dotSystemContext: String? = null,
@@ -808,7 +807,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             onOutcome?.invoke(result)
             Unit
         },
-        allowAcpConnectionWait = allowAcpConnectionWait,
         contextMode = contextMode,
         dotSystemContext = dotSystemContext,
         dotDisableTools = dotDisableTools,
