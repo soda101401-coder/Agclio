@@ -653,6 +653,7 @@ internal fun ChatWorkspacePicker(
             {
                 WorkingDirectoryEditor(
                     conversation = directoryConversation,
+                    anchored = inline,
                     onSave = { path -> viewModel.changeWorkingDirectory(directoryConversation.id, path) }
                 )
             }
@@ -713,10 +714,11 @@ internal fun ChatWorkspacePicker(
     }
 }
 
-/** Inline session CWD editor shared by the anchored and modal workspace pickers. */
+/** The anchored picker shows only the row; the sheet keeps its in-place editor. */
 @Composable
 private fun WorkingDirectoryEditor(
     conversation: Conversation,
+    anchored: Boolean,
     onSave: (String) -> String?
 ) {
     val context = LocalContext.current
@@ -740,8 +742,25 @@ private fun WorkingDirectoryEditor(
         error = null
     }
 
+    fun savePath() {
+        error = onSave(path.trim())
+        if (error == null) finishEditing()
+    }
+
+    val pathField: @Composable () -> Unit = {
+        DsTextField(
+            value = path,
+            onValueChange = { path = it; error = null },
+            modifier = Modifier.fillMaxWidth(),
+            label = stringResource(R.string.agent_working_directory_path),
+            singleLine = true,
+            isError = error != null,
+            supportingText = error
+        )
+    }
+
     DsMorphingContent(
-        targetState = editing,
+        targetState = editing && !anchored,
         modifier = Modifier.fillMaxWidth(),
         direction = { from, to ->
             if (!from && to) 1
@@ -778,25 +797,25 @@ private fun WorkingDirectoryEditor(
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 Text(stringResource(R.string.agent_working_directory), style = MaterialTheme.typography.titleSmall)
-                DsTextField(
-                    value = path,
-                    onValueChange = { path = it; error = null },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = stringResource(R.string.agent_working_directory_path),
-                    singleLine = true,
-                    isError = error != null,
-                    supportingText = error
-                )
+                pathField()
                 ai.antigem.ui.designsystem.DsActionPair(
                     secondaryLabel = stringResource(android.R.string.cancel),
                     primaryLabel = stringResource(android.R.string.ok),
                     onSecondary = { finishEditing() },
-                    onPrimary = {
-                        error = onSave(path.trim())
-                        if (error == null) finishEditing()
-                    }
+                    onPrimary = ::savePath
                 )
             }
+        }
+    }
+    if (anchored && editing) {
+        DsConfirmDialog(
+            title = stringResource(R.string.agent_working_directory),
+            confirmLabel = stringResource(android.R.string.ok),
+            dismissLabel = stringResource(android.R.string.cancel),
+            onConfirm = ::savePath,
+            onDismiss = ::finishEditing,
+        ) {
+            pathField()
         }
     }
 }

@@ -4,14 +4,12 @@ import ai.antigem.core.voice.CascadedCallSummarySnapshot
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.team.DotGroupTurnResult
 import ai.antigem.data.agent.team.dotVisibleReply
-import ai.antigem.data.agent.team.TeamSessionNode
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.memory.MemoryBridgeClient
-import ai.antigem.data.agent.team.TeamSessionStatus
-import ai.antigem.data.local.TeamControlCapabilities
 import ai.antigem.data.local.TeamControlEvent
 import ai.antigem.data.local.TeamControlMailboxStatus
 import ai.antigem.data.local.TeamControlNode
+import ai.antigem.data.local.TeamControlRecoveryStats
 import ai.antigem.data.local.TeamControlNodeStatus
 import ai.antigem.data.local.TeamControlSnapshot
 import ai.antigem.domain.model.AgentKind
@@ -64,9 +62,7 @@ internal fun TeamDotController.cancelNode(node: TeamControlNode) {
     scope.launch(Dispatchers.IO) {
         try {
             val handled = viewModel.teamRuntime.cancelChild(node.rootSessionId, node.sessionId)
-            if (!handled && node.nativeOwner==null) {
-                client.updateNodePhase(sessionId=node.sessionId,status=TeamControlNodeStatus.CANCEL_REQUESTED)
-            } else if(!handled) AppToastHelper.showToast(appContext.getString(ai.antigem.core.resources.R.string.chat_local_team_cancel_unconfirmed),ChatToastType.ERROR)
+            if (!handled) AppToastHelper.showToast(appContext.getString(ai.antigem.core.resources.R.string.chat_local_team_cancel_unconfirmed),ChatToastType.ERROR)
             channel.refreshNow()
         } finally {
             cancelingIds.update { it - node.sessionId }
@@ -82,24 +78,11 @@ internal fun TeamDotController.dismissNode(node: TeamControlNode) {
 
 internal fun TeamDotController.resolveApproval(sessionId: String, approved: Boolean) {
     scope.launch(Dispatchers.IO) {
-        val managed=_uiState.value.waitingApprovalNodes.firstOrNull{it.sessionId==sessionId&&it.nativeOwner!=null}
-        if(managed!=null){
-            // The summary row has no native approval request ID. Never fabricate approval.
-            if(approved) AppToastHelper.showToast(appContext.getString(ai.antigem.core.resources.R.string.team_dot_approval_native_required),ChatToastType.INFO)
-            else if(!viewModel.teamRuntime.cancelChild(managed.rootSessionId,managed.sessionId)) AppToastHelper.showToast(appContext.getString(ai.antigem.core.resources.R.string.chat_local_team_cancel_unconfirmed),ChatToastType.ERROR)
-            channel.refreshNow();return@launch
-        }
-        val nextStatus = if (approved) TeamControlNodeStatus.RUNNING else TeamControlNodeStatus.CANCEL_REQUESTED
-        client.updateNodePhase(
-            sessionId = sessionId,
-            status = nextStatus,
-            triggeredBy = "user",
-        )
-        if (!approved) {
-            val target = _uiState.value.waitingApprovalNodes.firstOrNull { it.sessionId == sessionId }
-            if (target != null) {
-                viewModel.teamRuntime.cancelChild(target.rootSessionId, target.sessionId)
-            }
+        val node = _uiState.value.waitingApprovalNodes.firstOrNull { it.sessionId == sessionId } ?: return@launch
+        // The summary row has no native approval request ID. Never fabricate approval.
+        if (approved) AppToastHelper.showToast(appContext.getString(ai.antigem.core.resources.R.string.team_dot_approval_native_required), ChatToastType.INFO)
+        else if (!viewModel.teamRuntime.cancelChild(node.rootSessionId, node.sessionId)) {
+            AppToastHelper.showToast(appContext.getString(ai.antigem.core.resources.R.string.chat_local_team_cancel_unconfirmed), ChatToastType.ERROR)
         }
         channel.refreshNow()
     }
@@ -215,13 +198,12 @@ internal fun TeamDotController.observeReasoningControl() {
 internal fun TeamDotController.observeUnifiedState() {
     scope.launch {
         val controlFlow = combine(
-            channel.snapshot,
-            channel.connected,
-            viewModel.teamRuntime.sessions,
+            viewModel.teamRuntime.graphSnapshot,
+            viewModel.runtimeSelection,
             viewModel.enabledAgents,
             coordinatorAgent,
-        ) { snap, connected, runtimeSessions, enabled, coord ->
-            ControlSlice(snap, connected, runtimeSessions, enabled, coord)
+        ) { graph, runtime, enabled, coord ->
+            ControlSlice(graph, runtime.id, enabled, coord)
         }
         val activeMessages = withContext(Dispatchers.IO) { convStore.activeMessages }
         val convFlow = combine(
@@ -295,24 +277,19 @@ private fun TeamDotController.projectUiState(
     val groupRunning = grp.running
     val pending = grp.pending
     val isSummarizingGroup = grp.isSummarizing
-    val snap = ctrl.snapshot
-    val runtimeAsNodes = ctrl.runtimeSessions.map { it.toControlNode() }
-    val mergedNodesById = LinkedHashMap<String, TeamControlNode>()
-    snap.nodes.forEach { mergedNodesById[it.sessionId] = it }
-    runtimeAsNodes.forEach { rt -> mergedNodesById.putIfAbsent(rt.sessionId, rt) }
-    val thread=conv.threads.firstOrNull{it.id==conv.activeThreadId}
-    val profile=ai.antigem.data.local.AgentPersistentStorage.activeProfile(appContext)
-    val ownedRoots=mergedNodesById.values.filter{it.parentSessionId==null&&it.nativeOwner?.profile==profile&&it.sessionId in thread?.boundTeamRootIds.orEmpty()}
-    val legacyRoots=mergedNodesById.values.filter{it.parentSessionId==null&&it.nativeOwner==null&&it.sessionId in thread?.boundBackendConversationIds.orEmpty()&&runtimeAsNodes.any{live->live.sessionId==it.sessionId&&live.nativeOwner==null}}.map{it.sessionId}.toSet()
-    val scopedRoots=ownedRoots.map{it.sessionId}.toSet()
-    val activeRootId=ownedRoots.maxByOrNull{it.updatedAtMs}?.sessionId ?: legacyRoots.lastOrNull() ?: conv.activeThreadId
-    val dotRoots=scopedRoots+legacyRoots+conv.activeThreadId
-    val allNodes = mergedNodesById.values.filter { it.rootSessionId in dotRoots && (it.nativeOwner?.let { owner -> owner.profile==profile } ?: true) }
-    val childNodes = allNodes.filter { it.depth > 0 || it.parentSessionId != null }
+    val snap = ctrl.graph ?: TeamControlSnapshot()
+    val thread = conv.threads.firstOrNull { it.id == conv.activeThreadId }
+    val ownedRoots = snap.nodes.filter {
+        it.parentSessionId == null && it.nativeOwner?.runtimeId == ctrl.runtimeId &&
+            it.sessionId in thread?.boundTeamRootIds.orEmpty()
+    }
+    val activeRootId = ownedRoots.maxByOrNull { it.updatedAtMs }?.sessionId ?: conv.activeThreadId
+    val scopedRoots = ownedRoots.mapTo(hashSetOf()) { it.sessionId }
+    val dotRoots = scopedRoots + conv.activeThreadId
+    val childNodes = snap.nodes.filter { it.rootSessionId in scopedRoots && it.parentSessionId != null }
 
     val activeNodes = childNodes.filter {
-        it.status == TeamControlNodeStatus.PENDING ||
-            it.status == TeamControlNodeStatus.RUNNING ||
+        it.status == TeamControlNodeStatus.RUNNING ||
             it.status == TeamControlNodeStatus.IDLE ||
             it.status == TeamControlNodeStatus.CANCEL_REQUESTED
     }
@@ -407,8 +384,8 @@ private fun TeamDotController.projectUiState(
         tasks = snap.tasks.filter { it.rootSessionId in dotRoots },
         heldMailboxCount = heldCount,
         pendingWakeupBatchCount = snap.pendingWakeups.count { it.parentSessionId in dotRoots },
-        recoveryStats = snap.recovery,
-        controlPlaneConnected = ctrl.connected,
+        recoveryStats = TeamControlRecoveryStats(recoveredNodes = interrupted.size),
+        controlPlaneConnected = ctrl.graph != null,
         isSending = extras.isSending,
         coordinatorTyping = extras.coordinatorTyping,
         coordinatorRunning = extras.coordinatorRunning,
@@ -418,9 +395,8 @@ private fun TeamDotController.projectUiState(
 
 
 private data class ControlSlice(
-    val snapshot: TeamControlSnapshot,
-    val connected: Boolean,
-    val runtimeSessions: List<TeamSessionNode>,
+    val graph: TeamControlSnapshot?,
+    val runtimeId: String,
     val enabledAgents: Set<AgentKind>,
     val coordinator: AgentKind,
 )
@@ -440,39 +416,3 @@ private data class UiExtrasSlice(
     val cancelingIds: Set<String>,
 )
 
-
-private fun TeamSessionNode.toControlNode(): TeamControlNode = TeamControlNode(
-    sessionId = sessionId,
-    rootSessionId = rootSessionId,
-    parentSessionId = parentSessionId,
-    depth = depth,
-    profileId = profileId,
-    agentKind = agentKind.name,
-    modelId = modelId,
-    title = title,
-    status = when (status) {
-        TeamSessionStatus.PENDING -> TeamControlNodeStatus.PENDING
-        TeamSessionStatus.RUNNING -> TeamControlNodeStatus.RUNNING
-        TeamSessionStatus.IDLE -> TeamControlNodeStatus.IDLE
-        TeamSessionStatus.WAITING_APPROVAL -> TeamControlNodeStatus.WAITING_APPROVAL
-        TeamSessionStatus.WAITING_INPUT -> TeamControlNodeStatus.WAITING_INPUT
-        TeamSessionStatus.COMPLETED -> TeamControlNodeStatus.COMPLETED
-        TeamSessionStatus.FAILED -> TeamControlNodeStatus.FAILED
-        TeamSessionStatus.CANCEL_REQUESTED -> TeamControlNodeStatus.CANCEL_REQUESTED
-        TeamSessionStatus.CANCELLED -> TeamControlNodeStatus.CANCELLED
-        TeamSessionStatus.REJECTED -> TeamControlNodeStatus.CANCELLED
-        TeamSessionStatus.UNCONFIRMED -> TeamControlNodeStatus.INTERRUPTED
-    },
-    turnCount = turnCount,
-    readOnly = readOnly,
-    worktreePath = worktreePath,
-    bindingEpoch = "",
-    lastSummary = this.lastSummary,
-    capabilities = TeamControlCapabilities(capabilities.supportsReadOnly,capabilities.supportsWorktree,capabilities.supportsSteer,capabilities.supportsQueue,capabilities.supportsInterrupt,capabilities.supportsMultiHop),
-    checkpoints = emptyList(),
-    lastTriggeredBy = null,
-    lastHeartbeatMs = updatedAtMs,
-    createdAtMs = createdAtMs,
-    updatedAtMs = updatedAtMs,
-    nativeOwner = nativeOwner?.let { ai.antigem.data.local.TeamControlNativeOwner(it.profile,it.provider,it.conversationId,it.runtimeId,it.generation,it.executionId) },
-)

@@ -4,7 +4,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.agy.AgyNativePluginManager
 import ai.antigem.data.agent.claude.ClaudeMcpAddRequest
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.AppMotion
 import ai.antigem.theme.QuotaAmber
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
@@ -12,13 +11,15 @@ import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsOptionRow
+import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -26,8 +27,10 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.DsTopBarExpandButton
 import ai.antigem.ui.designsystem.DsTopBarIconButton
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.settings.AgentCliPath
 import ai.antigem.ui.settings.AgentMcpPresetUi
@@ -39,23 +42,27 @@ import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsSheet
 import ai.antigem.ui.settings.NativeMemorySourceDialog
 import ai.antigem.ui.settings.SettingsTopBarActions
-import androidx.compose.animation.animateContentSize
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.PersistableBundle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -70,17 +77,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonPrimitive
-import ai.antigem.ui.designsystem.DsInsetBlock
 
 private fun activeProjectPath(): String? =
     ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.isNotBlank() }
 
 // ======================================================================== MCP servers
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.model.Conversation?) {
     val cachedServers by deps.config.mcpServers.collectAsStateWithLifecycle()
@@ -109,8 +113,7 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
     var showAddCard by remember(target) { mutableStateOf(false) }
     var addDraft by remember(target) { mutableStateOf<ClaudeMcpAddRequest?>(null) }
     var toDelete by remember(target) { mutableStateOf<ai.antigem.data.agent.claude.ClaudeMcpServer?>(null) }
-    var expandedServers by remember(target) { mutableStateOf(setOf<String>()) }
-    var expandedErrors by remember(target) { mutableStateOf(setOf<String>()) }
+    var diagnosticServer by remember(target) { mutableStateOf<Triple<String, String?, String?>?>(null) }
     val pluginManager = remember(context) { AgyNativePluginManager(context) }
     var officialLogos by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     LaunchedEffect(pluginManager) {
@@ -244,124 +247,71 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
             }
             val canRemove = srv.scope in setOf("user", "project", "local")
             val hasDetails = serverTarget.isNotBlank() || !srv.error.isNullOrBlank() || srv.tools.isNotEmpty()
-            val isOpen = srv.name in expandedServers
+            val serverIdentity = Triple(srv.name, srv.scope, srv.source)
 
-            Column(Modifier.fillMaxWidth()) {
-                // Compact ≤ 2 lines + 1 right control; statusColor applied to status indicator dot
-                DsSettingsRow(
-                    title = srv.name,
-                    leading = {
-                        Box(contentAlignment = Alignment.BottomEnd) {
-                            AgyPluginLogo(
-                                displayName = srv.name,
-                                logoUrl = serverLogoUrl,
-                                fallbackSeed = srv.name
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(statusColor)
-                                    .border(1.5.dp, cardSurface, CircleShape)
-                            )
-                        }
-                    },
-                    subtitle = listOfNotNull(
-                        statusLabel,
-                        transport,
-                        (srv.scope ?: srv.source)?.let { scopeLabel(it) }
-                    ).joinToString(" · "),
-                    trailing = when {
-                        op != null -> {
-                            { DsActivityIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
-                        }
-                        !hasDetails && canRemove -> {
-                            {
-                                DsIconButton(
-                                    icon = DsRoundedIcons.Delete,
-                                    label = stringResource(R.string.browser_screen_remove),
-                                    tint = QuotaRed.copy(alpha = 0.8f),
-                                    onClick = { toDelete = srv }
-                                )
-                            }
-                        }
-                        else -> null
-                    },
-                    expanded = if (op == null && hasDetails) isOpen else null,
-                    onClick = if (hasDetails) {
-                        { expandedServers = if (isOpen) expandedServers - srv.name else expandedServers + srv.name }
-                    } else null
-                )
-
-                if (hasDetails) {
-                    DsExpandableContent(expanded = isOpen) {
-                        Column(
+            DsSettingsRow(
+                title = srv.name,
+                leading = {
+                    Box(contentAlignment = Alignment.BottomEnd) {
+                        AgyPluginLogo(
+                            displayName = srv.name,
+                            logoUrl = serverLogoUrl,
+                            fallbackSeed = srv.name
+                        )
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                        ) {
-                            if (serverTarget.isNotBlank()) {
-                                DsInsetBlock(Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = if (transport == "stdio") "> $serverTarget" else stringResource(R.string.claude_settings_screen_url, serverTarget),
-                                        style = AgclioDesign.typography.codeInline,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                            srv.error?.takeIf { it.isNotBlank() }?.let { err ->
-                                val errOpen = srv.name in expandedErrors
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                                        .background(QuotaRed.copy(alpha = 0.08f))
-                                        .animateContentSize(AppMotion.Springs.disclosureSize(AgclioDesign.reducedMotion))
-                                        .clickable { expandedErrors = if (errOpen) expandedErrors - srv.name else expandedErrors + srv.name }
-                                ) {
-                                    Text(
-                                        text = err,
-                                        style = AgclioDesign.typography.rowSubtitle,
-                                        color = QuotaRed,
-                                        maxLines = if (errOpen) Int.MAX_VALUE else 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                            if (srv.tools.isNotEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.claude_settings_screen_tools, srv.tools.size.toString()),
-                                    style = AgclioDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    srv.tools.forEach { tool ->
-                                        DsInsetBlock(radius = AgclioDesign.radii.xs) {
-                                            Text(
-                                                text = tool.name,
-                                                style = AgclioDesign.typography.codeInline,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            if (canRemove && op == null) {
-                                DsButton(
-                                    text = stringResource(R.string.browser_screen_remove),
-                                    kind = DsButtonKind.DANGER,
-                                    onClick = { toDelete = srv },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(statusColor)
+                                .border(1.5.dp, cardSurface, CircleShape)
+                        )
+                    }
+                },
+                subtitle = listOfNotNull(
+                    statusLabel,
+                    transport,
+                    (srv.scope ?: srv.source)?.let { scopeLabel(it) }
+                ).joinToString(" · "),
+                trailing = when {
+                    op != null -> {
+                        { DsActivityIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
+                    }
+                    !hasDetails && canRemove -> {
+                        {
+                            DsIconButton(
+                                icon = DsRoundedIcons.Delete,
+                                label = stringResource(R.string.browser_screen_remove),
+                                tint = QuotaRed.copy(alpha = 0.8f),
+                                onClick = { toDelete = srv }
+                            )
                         }
                     }
+                    else -> null
+                },
+                showChevron = op == null && hasDetails,
+                onClick = if (op == null && hasDetails) {
+                    { diagnosticServer = serverIdentity }
+                } else null,
+            )
+
+            if (diagnosticServer == serverIdentity) {
+                val targetLabel = serverTarget.takeIf { it.isNotBlank() }?.let {
+                    if (transport == "stdio") "> $it" else stringResource(R.string.claude_settings_screen_url, it)
                 }
+                ClaudeMcpDiagnostics(
+                    name = srv.name,
+                    status = statusLabel,
+                    endpoint = targetLabel,
+                    error = srv.error?.takeIf { it.isNotBlank() },
+                    tools = srv.tools,
+                    onDismiss = { diagnosticServer = null },
+                    onRemove = if (canRemove && op == null) {
+                        {
+                            diagnosticServer = null
+                            toDelete = srv
+                        }
+                    } else null,
+                )
             }
         }
     }
@@ -397,6 +347,93 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
             },
             onDismiss = { toDelete = null }
         )
+    }
+}
+
+@Composable
+private fun ClaudeMcpDiagnostics(
+    name: String,
+    status: String,
+    endpoint: String?,
+    error: String?,
+    tools: List<ai.antigem.data.agent.claude.ClaudeMcpTool>,
+    onDismiss: () -> Unit,
+    onRemove: (() -> Unit)?,
+) {
+    val context = LocalContext.current
+    val copyLabel = stringResource(R.string.markdown_content_copy_error_details)
+    DsFullScreenDialog(onDismissRequest = onDismiss) {
+        DsPageFrame(
+            overlayHeader = true,
+            header = {
+                DsTopBar(
+                    title = name,
+                    navigationIcon = DsRoundedIcons.Back,
+                    navigationDescription = stringResource(R.string.agent_approval_panel_back),
+                    onNavigateBack = onDismiss,
+                    actions = {
+                        if (error != null) {
+                            DsTopBarIconButton(
+                                icon = DsRoundedIcons.Copy,
+                                contentDescription = copyLabel,
+                                onClick = {
+                                    val clip = ClipData.newPlainText(copyLabel, error)
+                                    clip.description.extras = PersistableBundle().apply {
+                                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                                    }
+                                    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+                                },
+                            )
+                        }
+                    },
+                )
+            },
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = AgclioDesign.spacing.lg,
+                    top = LocalPageHeaderHeight.current + AgclioDesign.spacing.sm,
+                    end = AgclioDesign.spacing.lg,
+                    bottom = AgclioDesign.spacing.lg,
+                ),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            ) {
+                item {
+                    Text(text = status, style = AgclioDesign.typography.rowSubtitle)
+                }
+                if (endpoint != null) {
+                    item {
+                        SelectionContainer {
+                            Text(text = endpoint, style = AgclioDesign.typography.codeBlock)
+                        }
+                    }
+                }
+                if (error != null) {
+                    item {
+                        Text(text = error, style = AgclioDesign.typography.codeBlock, color = QuotaRed)
+                    }
+                }
+                if (tools.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.claude_settings_screen_tools, tools.size.toString()),
+                            style = AgclioDesign.typography.rowTitle,
+                        )
+                    }
+                    items(tools) { tool ->
+                        SelectionContainer {
+                            Text(text = tool.name, style = AgclioDesign.typography.codeInline)
+                        }
+                    }
+                }
+                if (onRemove != null) {
+                    item {
+                        DsDangerRow(label = stringResource(R.string.browser_screen_remove), onClick = onRemove)
+                    }
+                }
+            }
+        }
     }
 }
 

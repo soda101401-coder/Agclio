@@ -20,9 +20,8 @@ import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 
 /**
- * Pure JVM native team orchestration engine.
- * Coordinates hierarchical agent delegation, guardrails, ownership checks,
- * cascade cancellation, and parent wake-up on child turn completion.
+ * Android-side Team execution adapter. Rust owns admissions and the UI graph;
+ * these local records guard delivery to the prepared platform callbacks.
  */
 internal class TeamOrchestrator(
     private val directory: TeamProfileDirectory,
@@ -65,40 +64,69 @@ internal class TeamOrchestrator(
         title: String = "Main",
         receiptScope: String? = null,
         bindingEpoch: String? = null,
-        nativeOwner:TeamNativeOwner?=null,
+        nativeOwner: TeamNativeOwner? = null,
+        ownerIsCurrent: () -> Boolean = { true },
     ): TeamSessionNode {
         require(sessionId.isNotBlank()) { "sessionId must not be blank" }
-        val node = registryMutex.withLock {
-            val now = clockMs()
-            val created = TeamSessionNode(
-                sessionId = sessionId,
-                parentSessionId = null,
-                rootSessionId = sessionId,
-                depth = 0,
-                profileId = "root",
-                agentKind = agentKind,
-                modelId = modelId,
-                title = title.ifBlank { "Main" },
-                worktreePath = null,
-                readOnly = false,
-                status = TeamSessionStatus.RUNNING,
-                lastSummary = "",
-                turnCount = 0,
-                createdAtMs = now,
-                updatedAtMs = now,
-                receiptScope = receiptScope,
-                bindingEpoch = bindingEpoch,
-                nativeOwner = nativeOwner,
-            )
-            nodes[sessionId] = created
-            publishSnapshotLocked()
-            created
+        val owner = checkNotNull(nativeOwner) { "Missing exact native Team root owner" }
+        val epoch = checkNotNull(bindingEpoch) { "Missing native Team root binding" }
+        val now = clockMs()
+        // Admission enrolls a host callback. It does not start a native turn.
+        val node = TeamSessionNode(
+            sessionId = sessionId,
+            parentSessionId = null,
+            rootSessionId = sessionId,
+            depth = 0,
+            profileId = "root",
+            agentKind = agentKind,
+            modelId = modelId,
+            title = title.ifBlank { "Main" },
+            worktreePath = null,
+            readOnly = false,
+            status = TeamSessionStatus.IDLE,
+            lastSummary = "",
+            turnCount = 0,
+            createdAtMs = now,
+            updatedAtMs = now,
+            receiptScope = checkNotNull(receiptScope),
+            bindingEpoch = epoch,
+            nativeOwner = owner,
+        )
+        val payload = JSONObject().put("action", "register_root").put("owner", owner.toNativeJson())
+            .put("receipt_scope", receiptScope)
+            .put("node", JSONObject(node.toJson().toString()).put("binding_epoch", epoch))
+        val receipt = controlPlane?.admission(payload)?.optJSONObject("node")
+        check(receipt.matchesAdmission(sessionId, sessionId, parentId = null, epoch, owner, TeamSessionStatus.IDLE)) {
+            "Rust Team root registration was not confirmed"
         }
-        val owner=checkNotNull(nativeOwner){"Missing exact native Team root owner"}
-        val payload=JSONObject().put("action","register_root").put("owner",owner.toNativeJson()).put("receipt_scope",checkNotNull(receiptScope))
-            .put("node",JSONObject(node.toJson().toString()).put("binding_epoch",bindingEpoch).put("created_at_ms",node.createdAtMs).put("updated_at_ms",node.updatedAtMs))
-        if(controlPlane?.admission(payload)==null){registryMutex.withLock{nodes.remove(sessionId);publishSnapshotLocked()};error("Rust Team root registration was not confirmed")}
-        return node
+        return registryMutex.withLock {
+            val previous = nodes[sessionId]
+            check(ownerIsCurrent() && (previous == null || previous.status.isTerminal && previous.bindingEpoch != epoch)) {
+                "Team root owner changed during admission"
+            }
+            nodes[sessionId] = node
+            publishSnapshotLocked()
+            node
+        }
+    }
+
+    private fun JSONObject?.matchesAdmission(
+        sessionId: String,
+        rootId: String,
+        parentId: String?,
+        epoch: String,
+        owner: TeamNativeOwner,
+        status: TeamSessionStatus,
+    ): Boolean {
+        val row = this ?: return false
+        val native = row.optJSONObject("native_owner") ?: return false
+        fun value(json: JSONObject, key: String) = if (json.isNull(key)) null else json.optString(key)
+        return row.optString("session_id") == sessionId && row.optString("root_session_id") == rootId &&
+            value(row, "parent_session_id") == parentId && row.optString("binding_epoch") == epoch &&
+            row.optString("status") == status.name && value(native, "profile") == owner.profile &&
+            value(native, "provider") == owner.provider && value(native, "conversationId") == owner.conversationId &&
+            value(native, "runtimeId") == owner.runtimeId && value(native, "generation") == owner.generation &&
+            value(native, "executionId") == owner.executionId
     }
 
     suspend fun markChildRunning(id: String, attemptId: String? = null) {
@@ -159,7 +187,7 @@ internal class TeamOrchestrator(
             true
         }
         if (updated) {
-            controlPlane?.mirrorNodePhase(id, TeamSessionStatus.FAILED)
+            controlPlane?.mirrorNodePhase(id, TeamSessionStatus.UNCONFIRMED)
         }
     }
 
@@ -474,11 +502,17 @@ internal class TeamOrchestrator(
 
         // Once prepared, either register and start the exact reservation, or leave a durable no-retry receipt.
         var handedOff = false
+        var admitted = false
         try {
             val owner=spawned.nativeOwner ?: return TeamToolResult(false,"Native child did not publish its exact owner")
             val payload=JSONObject().put("action","commit").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("owner",owner.toNativeJson()).put("capabilities",(spawned.capabilities ?: profile.capabilities).toControlCapabilities().toJson()).put("worktree_path",spawned.worktreePath ?: worktreePath ?: JSONObject.NULL)
             val receipt=controlPlane?.admission(payload) ?: return TeamToolResult(false,"Rust did not commit the prepared child; no first turn was issued")
-            check(receipt.getJSONObject("node").getString("session_id")==spawned.sessionId){"Native Team identity mismatch"}
+            val attempt = receipt.optJSONObject("attempt")
+            val epoch = checkNotNull(callerSnapshot.bindingEpoch)
+            admitted = receipt.optJSONObject("node").matchesAdmission(
+                spawned.sessionId, callerSnapshot.rootSessionId, callerSnapshot.sessionId, epoch, owner, TeamSessionStatus.PENDING,
+            ) && attempt != null && attempt.optString("attemptId") == intent.attemptId && attempt.optString("state") == "prepared"
+            if (!admitted) return TeamToolResult(false, "Rust Team child owner was not confirmed; no first turn was issued")
             val createdNode = registryMutex.withLock {
                 val reservation = removePreparationLocked(key, intent.attemptId)
                 val current = nodes[callerSnapshot.sessionId]
@@ -525,7 +559,11 @@ internal class TeamOrchestrator(
             )
         } finally {
             try {
-                if (!handedOff) withContext(NonCancellable) { spawned.abandon?.invoke() }
+                if (!handedOff) withContext(NonCancellable) {
+                    // Prepared is not running, and without a native turn receipt cannot be marked failed.
+                    if (admitted) controlPlane?.mirrorNodePhase(spawned.sessionId, TeamSessionStatus.UNCONFIRMED)
+                    spawned.abandon?.invoke()
+                }
             } finally {
                 releasePreparation(key, intent.attemptId)
             }

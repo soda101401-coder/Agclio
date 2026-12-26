@@ -173,8 +173,10 @@ for line in sys.stdin:
 
             assert request(port, "/api/local/codex/bind", method="POST")[0] == 401
             assert status()["bound"] is False
-            assert request(port, "/api/components/install", auth, "POST", "{}")[0] == 400
-            assert request(port, "/api/components/jobs", auth)[0] == 200
+            code, error = post("/api/components/install", {})
+            assert code == 422 and error["success"] is False and "missing field `tool`" in error["error"], error
+            code, _, body = request(port, "/api/components/jobs", auth)
+            assert code == 200 and json.loads(body)["success"] and json.loads(body)["jobs"] == []
             healthy()
             assert post("/api/codex/rpc", {"method": "account/read"})[0] == 503
             bad = dict(plan, argv=["/nonexistent-agclio-cli"])

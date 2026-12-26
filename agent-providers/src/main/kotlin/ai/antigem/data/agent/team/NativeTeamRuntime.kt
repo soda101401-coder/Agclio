@@ -14,6 +14,8 @@ import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.TeamControlChannel
 import ai.antigem.data.local.TeamControlHealthState
 import ai.antigem.data.local.TeamControlNode
+import ai.antigem.data.local.TeamControlSnapshot
+import ai.antigem.data.local.forTeamProfile
 import ai.antigem.data.local.localTeamEvents
 import ai.antigem.data.local.localTeamHosts
 import ai.antigem.data.preferences.AuthPreferences
@@ -187,8 +189,13 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     private val controlBridge = RustTeamControlBridge(controlChannel.client, jobScope) { ready.value }
     val controlHealth: StateFlow<TeamControlHealthState?> = controlChannel.health
     val isControlPlaneActive: StateFlow<Boolean> = controlChannel.connected
-    val recoveredNodes: StateFlow<List<TeamControlNode>> = controlChannel.snapshot
-        .combine(selectedProfile){snap,profile->snap.nodes.filter{it.parentSessionId!=null && it.isInterrupted && profile!=null && it.nativeOwner?.profile==profile}}
+    val graphSnapshot: StateFlow<TeamControlSnapshot?> =
+        combine(controlChannel.liveSnapshot, RustPublicServices.localTeamHosts, selectedProfile) { live, host, profile ->
+            live?.forHost(host)?.let { snap -> profile?.let(snap::forTeamProfile) }
+        }.stateIn(jobScope, SharingStarted.Eagerly, null)
+
+    val recoveredNodes: StateFlow<List<TeamControlNode>> = graphSnapshot
+        .map { snap -> snap?.nodes.orEmpty().filter { it.parentSessionId != null && it.isInterrupted } }
         .stateIn(jobScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val inFlightWakeRecipients = ConcurrentHashMap.newKeySet<String>()
@@ -201,7 +208,11 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     }
 
     suspend fun dismissRecoveredNode(sessionId: String): Boolean {
-        val ok = controlChannel.client.dismissNode(sessionId)
+        val authority = controlChannel.liveSnapshot.value ?: return false
+        val row = graphSnapshot.value?.nodes?.firstOrNull { it.sessionId == sessionId && it.isInterrupted } ?: return false
+        if (authority.forHost(RustPublicServices.localTeamHosts.value)?.nodes?.contains(row) != true ||
+            row.nativeOwner?.profile != AgentPersistentStorage.activeProfile(app)) return false
+        val ok = controlChannel.client.dismissNode(sessionId, expectedHost = authority.host)
         if (ok) {
             controlChannel.refreshNow()
         }
@@ -215,34 +226,43 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         driver = this,
         controlPlane = controlBridge,
     )
-    fun receiptScope(conversation: Conversation): String? {
+    fun receiptScope(conversation: Conversation, runtimeId: String = RuntimeEnvironments.current(app).id): String? {
         if (AuthPreferences.isRemoteEndpoint() || conversation.readOnly || conversation.isCloud || conversation.paseo) return null
         val workspace = teamWorkspace(conversation)?.takeIf { it.startsWith('/') } ?: return null
-        return teamReceiptScope(AgentPersistentStorage.activeProfile(app), RuntimeEnvironments.current(app).id,
+        return teamReceiptScope(AgentPersistentStorage.activeProfile(app), runtimeId,
             workspace, conversation.toProviderId().wire+":"+conversation.id)
     }
 
-    fun matchesNativeConversation(node:TeamSessionNode,conversation:Conversation):Boolean {
-        val owner=node.nativeOwner ?: return false
-        return owner.profile==AgentPersistentStorage.activeProfile(app)&&owner.provider==conversation.toProviderId().wire&&owner.conversationId==conversation.id
+    fun matchesNativeConversation(node: TeamSessionNode, conversation: Conversation, runtimeId: String?): Boolean {
+        val owner = node.nativeOwner ?: return false
+        return runtimeId != null && owner.runtimeId == runtimeId && !AuthPreferences.isRemoteEndpoint() &&
+            owner.profile == AgentPersistentStorage.activeProfile(app) &&
+            owner.provider == conversation.toProviderId().wire && owner.conversationId == conversation.id
     }
 
     fun receiptBelongsTo(node: TeamSessionNode, scope: String?): Boolean =
         scope != null && node.receiptScope == scope
 
     suspend fun recoveredAttempts(scope: String): List<TeamAttemptReceipt> = emptyList()
-    val sessions:StateFlow<List<TeamSessionNode>> = combine(controlChannel.snapshot,orchestrator.sessions,selectedProfile){snapshot,local,activeProfile ->
-        val byId=local.associateBy{it.sessionId}
-        val native=snapshot.nodes.mapNotNull{row ->
-            val owner=row.nativeOwner ?: return@mapNotNull null
-            if(owner.profile!=activeProfile)return@mapNotNull null
-            val kind=runCatching{AgentKind.valueOf(row.agentKind.uppercase())}.getOrNull() ?: return@mapNotNull null
-            val old=byId[row.sessionId]
-            TeamSessionNode(sessionId=row.sessionId,parentSessionId=row.parentSessionId,rootSessionId=row.rootSessionId,depth=row.depth,profileId=row.profileId,agentKind=kind,modelId=row.modelId,title=row.title,worktreePath=row.worktreePath,readOnly=row.readOnly,status=row.status.toSessionStatus(),lastSummary=row.lastSummary,turnCount=row.turnCount,createdAtMs=row.createdAtMs,updatedAtMs=row.updatedAtMs,unconfirmedReceipt=old?.unconfirmedReceipt,endReceiptAfterClose=old?.endReceiptAfterClose,attempt=old?.attempt,receiptScope=snapshot.rootReceiptScopes[row.rootSessionId] ?: old?.receiptScope,bindingEpoch=row.bindingEpoch,hasKeyedReceipt=old?.hasKeyedReceipt ?: false,roleInstructions=old?.roleInstructions.orEmpty(),capabilities=TeamProviderCapabilities(row.capabilities.readOnly,row.capabilities.worktree,row.capabilities.steer,row.capabilities.queue,row.capabilities.interrupt,row.capabilities.multiHop),nativeOwner=TeamNativeOwner(owner.profile,owner.provider,owner.conversationId,owner.runtimeId,owner.generation,owner.executionId))
-        }
-        val rustIds=snapshot.nodes.mapTo(hashSetOf()){it.sessionId}
-        (native+local.filter{it.sessionId !in rustIds && activeProfile!=null && (it.nativeOwner?.profile ?: roots[it.rootSessionId]?.binding?.profile)==activeProfile}).sortedBy{it.createdAtMs}
-    }.stateIn(jobScope,SharingStarted.Eagerly,emptyList())
+    val sessions: StateFlow<List<TeamSessionNode>> = graphSnapshot.map { snapshot ->
+        snapshot?.nodes.orEmpty().mapNotNull { row ->
+            val owner = row.nativeOwner ?: return@mapNotNull null
+            val kind = AgentKind.entries.firstOrNull { it.name.equals(row.agentKind, ignoreCase = true) }
+                ?: return@mapNotNull null
+            TeamSessionNode(
+                sessionId = row.sessionId, parentSessionId = row.parentSessionId, rootSessionId = row.rootSessionId,
+                depth = row.depth, profileId = row.profileId, agentKind = kind, modelId = row.modelId, title = row.title,
+                worktreePath = row.worktreePath, readOnly = row.readOnly, status = row.status.toSessionStatus(),
+                lastSummary = row.lastSummary, turnCount = row.turnCount, createdAtMs = row.createdAtMs,
+                updatedAtMs = row.updatedAtMs, receiptScope = snapshot?.rootReceiptScopes?.get(row.rootSessionId),
+                bindingEpoch = row.bindingEpoch,
+                capabilities = TeamProviderCapabilities(row.capabilities.readOnly, row.capabilities.worktree,
+                    row.capabilities.steer, row.capabilities.queue, row.capabilities.interrupt, row.capabilities.multiHop),
+                nativeOwner = TeamNativeOwner(owner.profile, owner.provider, owner.conversationId, owner.runtimeId,
+                    owner.generation, owner.executionId),
+            )
+        }.sortedBy { it.createdAtMs }
+    }.stateIn(jobScope, SharingStarted.Eagerly, emptyList())
     val statusFeedReady = ready.map { it != null }
         .stateIn(jobScope, SharingStarted.WhileSubscribed(5_000), ready.value != null)
 
@@ -452,14 +472,36 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         check(roots.values.none { it.nativeOwner.profile==owner.profile && it.nativeOwner.provider==owner.provider && it.nativeOwner.conversationId==owner.conversationId }){"Team root already registered"}
         val bindingEpoch=UUID.randomUUID().toString();val scopedId=teamNodeId(owner,bindingEpoch)
         val record=Root(enrollment,binding,bindingEpoch,owner,canDispatch,deliver,isIdleForRetirement)
-        check(roots.putIfAbsent(scopedId,record)==null)
         try {
-            orchestrator.registerRootSession(scopedId,kind,model,title,receiptScope=teamReceiptScope(binding.profile,binding.runtime.id,binding.workspace,owner.provider+":"+id),bindingEpoch=bindingEpoch,nativeOwner=owner)
-            aliases[enrollment.actor]=scopedId
-        }catch(failure:Throwable){roots.remove(scopedId,record);throw failure}
+            orchestrator.registerRootSession(
+                scopedId, kind, model, title,
+                receiptScope = teamReceiptScope(binding.profile, binding.runtime.id, binding.workspace, owner.provider + ":" + id),
+                bindingEpoch = bindingEpoch,
+                nativeOwner = owner,
+                ownerIsCurrent = { binding.live() && ready.value === enrollment.host && enrollment.host.isAlive },
+            )
+        } catch (failure: Throwable) {
+            // The reply could have been lost after Rust committed. Retire only this epoch on the
+            // original host, never re-register or remove a replacement binding.
+            withContext(NonCancellable) {
+                if (RustPublicServices.localTeamHosts.value === enrollment.host) {
+                    runCatching { controlChannel.client.closeRoot(scopedId, expectedHost = enrollment.host) }
+                }
+            }
+            throw failure
+        }
+        check(roots.putIfAbsent(scopedId, record) == null)
+        aliases[enrollment.actor] = scopedId
     }
 
-    internal fun scopedRootFor(owner:TeamNativeOwner):String? = nativeRootId(owner.conversationId,owner.provider,owner.profile)
+    internal fun scopedRootFor(owner: TeamNativeOwner): String? = roots.entries.singleOrNull { (_, root) ->
+        val pinned = root.nativeOwner
+        root.binding.live() && root.enrollment.host === RustPublicServices.localTeamHosts.value &&
+            owner.runtimeId != null && pinned.runtimeId == owner.runtimeId && pinned.profile == owner.profile &&
+            pinned.provider == owner.provider && pinned.conversationId == owner.conversationId &&
+            (owner.generation == null || pinned.generation == owner.generation) &&
+            (owner.executionId == null || pinned.executionId == owner.executionId)
+    }?.key
     private fun nativeRootId(id:String,provider:String,profile:String=AgentPersistentStorage.activeProfile(app)):String? = roots.entries.singleOrNull{(_,root)->root.nativeOwner.profile==profile&&root.nativeOwner.provider==provider&&root.nativeOwner.conversationId==id}?.key
     fun stopRoot(id:String,provider:String){
         val scoped=nativeRootId(id,provider) ?: return
@@ -489,7 +531,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             id in _unconfirmedWakeRoots.value || id in pendingWakeRecipients ||
             id in inFlightWakeRecipients || orchestrator.hasActiveDescendants(id)
         ) return false
-        if (sessions.value.any {
+        if (orchestrator.sessions.value.any {
                 it.rootSessionId == id && it.parentSessionId != null && it.bindingEpoch == root.bindingEpoch &&
                     (it.status == TeamSessionStatus.UNCONFIRMED || it.unconfirmedReceipt != null)
             }) return false
@@ -502,7 +544,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
 
     internal suspend fun retireIdleDotRoot(owner:TeamNativeOwner):Boolean {
         // Dot slot carries its actual native identity; no bare conversation ID lookup.
-        val id=nativeRootId(owner.conversationId,owner.provider,owner.profile) ?: return true
+        val id = scopedRootFor(owner) ?: return true
         val root=roots[id] ?: return true
         if (!mayRetire(id, root) || root.isIdleForRetirement?.invoke() != true) return false
         return retireRoot(id, root, hostExited = false, automatic = true)
@@ -529,6 +571,11 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                     children.entries.removeIf { it.value.rootId == id }
                     _unconfirmedWakeRoots.update { it - id }
                     orchestrator.closeRoot(id, includeChildren = hostExited)
+                    // A graceful Android unbind also ends this Team graph's authority. Rust
+                    // retains the interrupted row and can reconcile a later native final receipt.
+                    if (!hostExited && RustPublicServices.localTeamHosts.value === root.enrollment.host) {
+                        runCatching { controlChannel.client.closeRoot(id, expectedHost = root.enrollment.host) }
+                    }
                 }
             }
             true

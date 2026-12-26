@@ -40,6 +40,8 @@ class TeamOrchestratorTest {
 
     private class FakeControlBridge : TeamControlBridge {
         override val ownsOrchestration: Boolean = true
+        var rootAdmission: suspend (JSONObject, JSONObject) -> JSONObject? = { _, receipt -> receipt }
+        var childAdmission: (JSONObject) -> JSONObject = { it }
         val admissions = mutableListOf<JSONObject>()
         private val nodes = linkedMapOf<String, String?>() // sessionId -> parentSessionId
         private val epochs = mutableMapOf<String, String>()
@@ -72,7 +74,8 @@ class TeamOrchestratorTest {
                     val id = node.getString("session_id")
                     nodes[id] = null
                     epochs[id] = node.optString("binding_epoch", "ep-1")
-                    JSONObject().put("ok", true)
+                    val receipt = JSONObject().put("ok", true).put("node", node.put("native_owner", body.getJSONObject("owner")))
+                    rootAdmission(body, receipt)
                 }
                 "reserve" -> {
                     pendingCallers[body.getString("attempt_id")] = body.getString("caller")
@@ -84,7 +87,12 @@ class TeamOrchestratorTest {
                     val caller = pendingCallers.remove(attemptId)
                     nodes[sid] = caller
                     epochs[sid] = body.optString("epoch", "ep-1")
-                    JSONObject().put("node", JSONObject().put("session_id", sid))
+                    val root = generateSequence(sid) { nodes[it] }.last()
+                    childAdmission(JSONObject().put("node", JSONObject().put("session_id", sid)
+                        .put("root_session_id", root).put("parent_session_id", caller)
+                        .put("binding_epoch", body.getString("epoch")).put("native_owner", body.getJSONObject("owner"))
+                        .put("status", "PENDING"))
+                        .put("attempt", JSONObject().put("attemptId", attemptId).put("state", "prepared")))
                 }
                 "refuse" -> {
                     pendingCallers.remove(body.getString("attempt_id"))
@@ -181,6 +189,79 @@ class TeamOrchestratorTest {
 
     private fun TeamOrchestrator.subtree(rootId: String): List<TeamSessionNode> =
         sessions.value.filter { it.rootSessionId == rootId }.sortedBy { it.createdAtMs }
+
+    @Test fun rootIsAbsentUntilExactRustAdmissionAndNeverStartsATurn() = runBlocking {
+        val reachedRust = CompletableDeferred<Unit>()
+        val releaseReceipt = CompletableDeferred<Unit>()
+        val bridge = FakeControlBridge().apply {
+            rootAdmission = { _, reply ->
+                reachedRust.complete(Unit)
+                releaseReceipt.await()
+                reply
+            }
+        }
+        val team = TeamOrchestrator(FakeDirectory(defaultProfiles), FakeDriver(), controlPlane = bridge)
+        val enrollment = async { team.regRoot("root") }
+
+        withTimeout(5_000) { reachedRust.await() }
+        assertTrue(team.sessions.value.isEmpty())
+        assertFalse(team.handleMcpToolCall("root", "list_profiles", buildJsonObject {}).ok)
+
+        releaseReceipt.complete(Unit)
+        val enrolled = withTimeout(5_000) { enrollment.await() }
+        assertEquals(TeamSessionStatus.IDLE, enrolled.status)
+        assertEquals(listOf(enrolled), team.sessions.value)
+    }
+
+    @Test fun rejectedMismatchedOrRetiredRootDoesNotPublishOrRetry() = runBlocking {
+        val bridge = FakeControlBridge()
+        val team = TeamOrchestrator(FakeDirectory(defaultProfiles), FakeDriver(), controlPlane = bridge)
+        bridge.rootAdmission = { _, _ -> null }
+        assertTrue(runCatching { team.regRoot("rejected") }.isFailure)
+        bridge.rootAdmission = { _, reply ->
+            reply.getJSONObject("node").getJSONObject("native_owner").put("runtimeId", "wrong")
+            reply
+        }
+        assertTrue(runCatching { team.regRoot("other-owner") }.isFailure)
+        var ownerLive = true
+        bridge.rootAdmission = { _, receipt -> ownerLive = false; receipt }
+        assertTrue(runCatching {
+            team.registerRootSession("late", AgentKind.CODEX, "model", receiptScope = "scope", bindingEpoch = "epoch",
+                nativeOwner = TeamNativeOwner("profile", "codex", "late", "rt-1"),
+                ownerIsCurrent = { ownerLive })
+        }.isFailure)
+        assertTrue(team.sessions.value.isEmpty())
+        assertEquals(3, bridge.admissions.count { it.getString("action") == "register_root" })
+    }
+
+    @Test fun mismatchedRustChildReceiptAbandonsPreparationWithoutFirstTurn() = runBlocking {
+        var firstTurns = 0
+        var abandoned = 0
+        val driver = object : TeamSessionDriver {
+            override suspend fun spawnChild(request: TeamChildSpawnRequest) = TeamSpawnedSession(
+                "child", initialStatus = TeamSessionStatus.PENDING,
+                nativeOwner = TeamNativeOwner("profile", "codex", "child", "rt-1"),
+                start = { firstTurns++ }, abandon = { abandoned++ },
+            )
+            override suspend fun deliverMessage(sessionId: String, message: String, mode: TeamDeliveryMode) = false
+            override suspend fun cancelSession(sessionId: String, reason: String?) = false
+        }
+        val bridge = FakeControlBridge().apply {
+            childAdmission = { receipt ->
+                receipt.getJSONObject("node").put("binding_epoch", "another-epoch")
+                receipt
+            }
+        }
+        val team = TeamOrchestrator(FakeDirectory(defaultProfiles), driver, controlPlane = bridge)
+        team.regRoot("root")
+        val dispatch = team.handleMcpToolCall("root", TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            buildJsonObject { put("profile_id", "codex-worker"); put("prompt", "Review") })
+        assertFalse(dispatch.ok)
+        assertEquals(0, firstTurns)
+        assertEquals(1, abandoned)
+        assertEquals(listOf("root"), team.sessions.value.map { it.sessionId })
+        assertEquals(1, bridge.admissions.count { it.getString("action") == "commit" })
+    }
 
     @Test fun retiresPreparedNativeChildIfOwnerClosesBeforePublication() = runBlocking {
         val resumed = CompletableDeferred<Unit>()
@@ -494,7 +575,7 @@ class TeamOrchestratorTest {
         assertEquals(listOf("child-2", "child-1"), driver.cancelled.map { it.sessionId })
 
         val byId = orchestrator.subtree("root-1").associateBy { it.sessionId }
-        assertEquals(TeamSessionStatus.RUNNING, byId["root-1"]?.status)
+        assertEquals(TeamSessionStatus.IDLE, byId["root-1"]?.status)
         assertEquals(TeamSessionStatus.CANCEL_REQUESTED, byId["child-1"]?.status)
         assertEquals(TeamSessionStatus.CANCEL_REQUESTED, byId["child-2"]?.status)
     }
@@ -630,6 +711,10 @@ class TeamOrchestratorTest {
         now = 3_000
         orchestrator.onChildTurnFinished(id, TeamSessionStatus.CANCELLED, "Confirmed")
         assertEquals(TeamSessionStatus.CANCELLED, orchestrator.sessions.value.single { it.sessionId == id }.status)
+        orchestrator.markChildRunning(id)
+        orchestrator.markChildPhase(id, TeamSessionStatus.WAITING_INPUT)
+        assertEquals(TeamSessionStatus.CANCELLED, orchestrator.sessions.value.single { it.sessionId == id }.status)
+        assertEquals("ep-new", orchestrator.sessions.value.single { it.sessionId == "root" }.bindingEpoch)
         assertTrue(driver.delivered.isEmpty())
     }
 

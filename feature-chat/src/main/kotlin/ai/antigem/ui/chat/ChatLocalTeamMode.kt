@@ -65,7 +65,9 @@ internal fun ChatLocalTeamStatus(
     val team = viewModel.teamRuntime
     val sessions by team.sessions.collectAsStateWithLifecycle()
     val unconfirmedWakeRoots by team.unconfirmedWakeRoots.collectAsStateWithLifecycle()
-    val graphCurrent=sessions.filter{team.matchesNativeConversation(it,conversation)}.maxByOrNull{it.updatedAtMs}
+    val runtimeId = viewModel.workspaceRuntimeId(conversation)
+    val graphCurrent = sessions.filter { team.matchesNativeConversation(it, conversation, runtimeId) }
+        .maxByOrNull { it.updatedAtMs }
     if(graphCurrent?.sessionId?.let { it in unconfirmedWakeRoots } == true) {
         DsHintBanner(
             text = stringResource(R.string.chat_local_team_wake_unconfirmed),
@@ -73,12 +75,13 @@ internal fun ChatLocalTeamStatus(
             modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
         )
     }
-    val scope = team.receiptScope(conversation)
+    val scope = runtimeId?.let { team.receiptScope(conversation, it) }
     fun stillShowingOriginal(): Boolean = viewModel.store.currentConversation.value?.let {
-        it.id == currentId && (scope == null || team.receiptScope(it) == scope)
+        it.id == currentId && scope != null && viewModel.workspaceRuntimeId(it) == runtimeId &&
+            runtimeId?.let { id -> team.receiptScope(it, id) } == scope
     } == true
 
-    val treeRows = remember(sessions, currentId, scope) {
+    val treeRows = remember(sessions, graphCurrent, scope) {
         val currentNode = graphCurrent
         val pool = if (currentNode != null) {
             sessions.filter { it.rootSessionId == currentNode.rootSessionId && it.parentSessionId != null }
@@ -125,11 +128,11 @@ internal fun ChatLocalTeamStatus(
             .filterNot { it.attemptId in liveAttempts || (it.sessionId != null && it.sessionId in liveSessionIds) }
             .asReversed()
     }
-    val controlInterrupted = remember(controlRecovered, currentId, treeRows, controlPlaneActive) {
+    val controlInterrupted = remember(controlRecovered, graphCurrent, treeRows, controlPlaneActive) {
         if (!controlPlaneActive) return@remember emptyList()
         val liveSessionIds = treeRows.map { it.node.sessionId }.toSet()
         controlRecovered
-            .filter { it.rootSessionId == currentId && it.parentSessionId != null && it.isInterrupted }
+            .filter { it.rootSessionId == graphCurrent?.rootSessionId && it.parentSessionId != null && it.isInterrupted }
             .filterNot { it.sessionId in liveSessionIds }
             .sortedByDescending { it.updatedAtMs }
     }

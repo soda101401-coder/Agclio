@@ -20,11 +20,12 @@ internal fun PhoneCallTeamEffect(
         val root = viewModel.currentConversation.value?.takeIf { it.id == origin?.conversationId }
         if (!active || root == null || origin == null) return@LaunchedEffect
         val team = viewModel.teamRuntime
-        val receiptScope = team.receiptScope(root) ?: return@LaunchedEffect
+        val runtimeId = viewModel.workspaceRuntimeId(root) ?: return@LaunchedEffect
+        val receiptScope = team.receiptScope(root, runtimeId) ?: return@LaunchedEffect
         val previous = mutableMapOf<String, TeamSessionStatus>()
         team.sessions.collect { sessions ->
             if (!origin.matchesDestination(viewModel.currentSendOrigin().snapshot())) return@collect
-            val current=sessions.filter{team.matchesNativeConversation(it,root)}.maxByOrNull{it.updatedAtMs}
+            val current=sessions.filter{team.matchesNativeConversation(it, root, runtimeId)}.maxByOrNull{it.updatedAtMs}
             val children = sessions.filter {
                 it.rootSessionId == current?.rootSessionId && it.parentSessionId != null && team.receiptBelongsTo(it, receiptScope)
             }
@@ -39,7 +40,7 @@ internal fun PhoneCallTeamEffect(
                 }
             }
             controller.updatePhoneCallTeam(
-                children.count { !it.status.isTerminal },
+                children.count { !it.status.isTerminal && it.status != TeamSessionStatus.PENDING },
                 announcements.joinToString(" ").ifBlank { null }
             )
         }

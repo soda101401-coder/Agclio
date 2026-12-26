@@ -18,25 +18,34 @@ class TeamControlBridgeTest {
         override val ownsOrchestration: Boolean = true
 
         val events = mutableListOf<String>()
-        private val pendingOwners = mutableMapOf<String, org.json.JSONObject>()
+        private val callers = mutableMapOf<String, String>()
+        private val parents = mutableMapOf<String, String>()
 
         override suspend fun admission(body: org.json.JSONObject): org.json.JSONObject? {
             return when (body.getString("action")) {
                 "register_root" -> {
                     val node = body.getJSONObject("node")
                     events += "register_root:${node.getString("session_id")}"
-                    org.json.JSONObject().put("ok", true)
+                    org.json.JSONObject().put("ok", true).put("node", node.put("native_owner", body.getJSONObject("owner")))
                 }
                 "reserve" -> {
+                    callers[body.getString("attempt_id")] = body.getString("caller")
                     events += "reserve:${body.getString("profile_id")}"
                     org.json.JSONObject().put("replayed", false)
                 }
                 "commit" -> {
                     val owner = body.getJSONObject("owner")
                     val sid = owner.getString("conversationId")
-                    pendingOwners[body.getString("attempt_id")] = owner
+                    val attemptId = body.getString("attempt_id")
+                    val caller = callers.getValue(attemptId)
+                    parents[sid] = caller
+                    val root = generateSequence(sid) { parents[it] }.last()
                     events += "commit:$sid"
-                    org.json.JSONObject().put("node", org.json.JSONObject().put("session_id", sid))
+                    org.json.JSONObject().put("node", org.json.JSONObject().put("session_id", sid)
+                        .put("root_session_id", root).put("parent_session_id", caller)
+                        .put("binding_epoch", body.getString("epoch")).put("native_owner", owner)
+                        .put("status", "PENDING"))
+                        .put("attempt", org.json.JSONObject().put("attemptId", attemptId).put("state", "prepared"))
                 }
                 "refuse" -> {
                     events += "refuse:${body.getString("attempt_id")}"

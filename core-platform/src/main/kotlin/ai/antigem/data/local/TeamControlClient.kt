@@ -842,6 +842,18 @@ class TeamControlChannel private constructor(appContext: Context) {
     private val _snapshot = MutableStateFlow(TeamControlSnapshot())
     val snapshot: StateFlow<TeamControlSnapshot> = _snapshot.asStateFlow()
 
+    // Publish the authenticated host and its fresh graph atomically to UI consumers.
+    private val _liveSnapshot = MutableStateFlow<OwnedTeamControlSnapshot?>(null)
+    val liveSnapshot: StateFlow<OwnedTeamControlSnapshot?> = _liveSnapshot.asStateFlow()
+
+    private fun publishLiveSnapshot(host: RustLocalBridge.Session, snap: TeamControlSnapshot) {
+        if (RustPublicServices.localTeamHosts.value === host && client.isActive(host)) {
+            val previous = _liveSnapshot.value
+            if (previous != null && previous.host === host && previous.snapshot.epoch == snap.epoch && previous.snapshot.seq > snap.seq) return
+            _liveSnapshot.value = OwnedTeamControlSnapshot(host, snap)
+        }
+    }
+
     private val _health = MutableStateFlow<TeamControlHealthState?>(null)
     val health: StateFlow<TeamControlHealthState?> = _health.asStateFlow()
 
@@ -858,6 +870,7 @@ class TeamControlChannel private constructor(appContext: Context) {
     val resyncEvents: SharedFlow<TeamControlSnapshot> = _resyncEvents.asSharedFlow()
 
     private fun resetStateLocked() {
+        _liveSnapshot.value = null
         _connected.value = false
         _health.value = null
         _snapshot.value = TeamControlSnapshot()
@@ -868,10 +881,10 @@ class TeamControlChannel private constructor(appContext: Context) {
     init {
         scope.launch {
             RustPublicServices.localTeamHosts.collectLatest { host ->
+                syncMutex.withLock { resetStateLocked() }
                 if (host == null || AuthPreferences.isRemoteEndpoint() ||
                     TeamControlClient.CAPABILITY_TEAM_CONTROL !in host.capabilities
                 ) {
-                    syncMutex.withLock { resetStateLocked() }
                     return@collectLatest
                 }
                 var reconnectAttempt = 0
@@ -893,6 +906,7 @@ class TeamControlChannel private constructor(appContext: Context) {
                                         snapshotReady = true
                                         reconnectAttempt = 0
                                         _connected.value = true
+                                        publishLiveSnapshot(host, snap)
                                         resyncedSnap = snap
                                         while (buffered.isNotEmpty()) {
                                             val queued = buffered.removeFirst()
@@ -943,6 +957,7 @@ class TeamControlChannel private constructor(appContext: Context) {
                     } catch (_: Throwable) {
                         // Reconnect on transient drop; finally clears _connected below.
                     } finally {
+                        _liveSnapshot.value = null
                         _connected.value = false
                     }
                     val ceilingMs = (500L shl reconnectAttempt.coerceAtMost(5)).coerceAtMost(15_000L)
@@ -960,8 +975,11 @@ class TeamControlChannel private constructor(appContext: Context) {
                 resetStateLocked()
                 return
             }
-            client.snapshot()?.let { snap ->
+            val host = RustPublicServices.localTeamHosts.value ?: return
+            client.snapshot(expectedHost = host)?.takeIf { RustPublicServices.localTeamHosts.value === host }?.let { snap ->
                 _snapshot.value = snap
+                // An HTTP refresh cannot by itself make a disconnected event stream live.
+                if (_liveSnapshot.value?.host === host) publishLiveSnapshot(host, snap)
                 if (lastEventEpoch != snap.epoch || snap.seq > lastEventSeq) {
                     lastEventEpoch = snap.epoch
                     lastEventSeq = snap.seq
@@ -999,7 +1017,11 @@ class TeamControlChannel private constructor(appContext: Context) {
             when (replay) {
                 is TeamControlEventsReplay.Replay -> {
                     if (replay.events.isNotEmpty()) {
-                        client.snapshot(expectedHost = host)?.let { _snapshot.value = it }
+                        val fresh = client.snapshot(expectedHost = host)
+                        if (fresh != null) {
+                            _snapshot.value = fresh
+                            publishLiveSnapshot(host, fresh)
+                        } else _liveSnapshot.value = null
                         client.health(expectedHost = host, previous = _health.value)?.let { _health.value = it }
                         lastEventEpoch = replay.epoch.ifBlank { event.epoch }
                         lastEventSeq = replay.events.maxOf { it.seq }.coerceAtLeast(replay.seq)
@@ -1016,9 +1038,11 @@ class TeamControlChannel private constructor(appContext: Context) {
                     val snap = client.snapshot(expectedHost = host)
                     if (snap != null) {
                         _snapshot.value = snap
+                        publishLiveSnapshot(host, snap)
                         lastEventEpoch = snap.epoch
                         lastEventSeq = snap.seq
                     } else {
+                        _liveSnapshot.value = null
                         lastEventEpoch = event.epoch
                         lastEventSeq = event.seq
                     }
@@ -1035,7 +1059,9 @@ class TeamControlChannel private constructor(appContext: Context) {
         val refreshed = client.snapshot(expectedHost = host)
         if (refreshed != null && (refreshed.epoch != current.epoch || refreshed.seq >= event.seq)) {
             _snapshot.value = refreshed
+            publishLiveSnapshot(host, refreshed)
         } else {
+            _liveSnapshot.value = null
             _snapshot.value = current.copy(epoch = event.epoch, seq = event.seq)
         }
         client.health(expectedHost = host, previous = _health.value)?.let { _health.value = it }
