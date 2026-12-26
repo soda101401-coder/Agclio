@@ -115,6 +115,7 @@ internal data class ChatAgentStatuses(
     val nativeOpenCode: Boolean,
     val selectedAgyAcpMode: Boolean,
     val isAgyAcpChat: Boolean,
+    val agyHubConnection: SystemConnectionState,
     val agyNotInstalled: Boolean,
     val agyAuthInfo: ai.antigem.data.remote.AgyHubClient.AgyAuthInfo,
     val observedAgyAcpAccount: ai.antigem.data.agent.acp.AgyAcpAccount?,
@@ -261,7 +262,7 @@ internal fun rememberChatAgentStatuses(
     val dshRuntimeStatus = observedDshRuntime.takeIf { !dshRemote && it.runtimeId == runtimeSelection.id }
         ?: ai.antigem.data.local.DshLocalRuntime.Status()
     val observedDshAccount by viewModel.dshChatAccountState.collectAsStateWithLifecycle()
-    val dshRustAuth = authFor(ProviderId.DSH, !dshRemote)
+    val dshRustAuth = authFor(ProviderId.DSH, !localEndpoint && !dshRemote)
     val dshAccountState = when (dshRustAuth.authBlock()) {
         ChatAuthBlock.SIGNING_IN -> observedDshAccount.copy(phase = ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNING_IN, profile = null)
         ChatAuthBlock.SIGN_IN -> observedDshAccount.copy(phase = ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT, profile = null)
@@ -316,7 +317,11 @@ internal fun rememberChatAgentStatuses(
         claudeForeignRuntime -> ai.antigem.data.agent.claude.ClaudeStatus.BRIDGE_OFFLINE
         else -> claudeState
     }
-    val claudeChatAuth = claudeRustAuth.takeUnless { usesClaudeByok || claudeBound && claudeSessionOwner != runtimeSelection.id }
+    // The profile catalog may describe a different native CLI home. The local
+    // composer uses the account observation from its actual Claude runtime.
+    val claudeChatAuth = claudeRustAuth.takeUnless {
+        localEndpoint || usesClaudeByok || claudeBound && claudeSessionOwner != runtimeSelection.id
+    }
     val claudeChatState = displayClaudeState(claudeOwnerState, claudeChatAuth)
     val openClaudeChatLogin = {
         if (claudeForeignRuntime) AppToastHelper.showToast(
@@ -403,7 +408,7 @@ internal fun rememberChatAgentStatuses(
         onResetNativeChildren()
     }
     val showAgyStatus = mode.isAgy || AgentKind.AGY in enabledAgents
-    val codexRustAuth = authFor(ProviderId.CODEX)
+    val codexRustAuth = authFor(ProviderId.CODEX, !localEndpoint)
     val openCodeOwner = currentConv?.id?.takeIf { mode.isOpenCode }?.let(viewModel::openCodeNativeRuntimeId)
     val openCodeRustAuth = authFor(ProviderId.OPENCODE, openCodeOwner == null || openCodeOwner == runtimeSelection.id)
     val agyIsAcpRoute = isAgyAcpChat || (agyAcpMode && !(mode.isAgy && currentConv?.sessionId?.isNotBlank() == true))
@@ -416,7 +421,8 @@ internal fun rememberChatAgentStatuses(
         codexRustAuth?.phase == AuthPhase.SIGNED_IN -> ai.antigem.data.agent.codex.CodexState.READY
         else -> codexState
     }
-    val focusedRustAuth = if (currentConv?.acpProvider != null) null else when {
+    // Local login admission belongs to the provider/runtime, not profile preflight.
+    val focusedRustAuth = if (localEndpoint || currentConv?.acpProvider != null) null else when {
         mode.isAgy && !agyIsAcpRoute -> agyRustAuth
         mode.isClaude -> claudeChatAuth
         mode.isOpenCode -> openCodeRustAuth
@@ -428,7 +434,10 @@ internal fun rememberChatAgentStatuses(
     val chatAvailableModels by viewModel.availableModels.collectAsStateWithLifecycle()
     val hostPreflightOnAndroid = localEndpoint &&
         rustPreflight?.environment?.os.equals("android", ignoreCase = true)
-    fun preflightFor(provider: ProviderId) = rustPreflight?.providers?.firstOrNull {
+    val expectedProfile = if (localEndpoint) activeProfile else "default"
+    fun preflightFor(provider: ProviderId) = rustPreflight?.takeIf {
+        expectedProfile != null && it.profile == expectedProfile
+    }?.providers?.firstOrNull {
         it.provider.equals(provider.wire, ignoreCase = true)
     }?.let { row ->
         if (hostPreflightOnAndroid && row.binaryInstalled == false) row.copy(binaryInstalled = null) else row
@@ -439,11 +448,11 @@ internal fun rememberChatAgentStatuses(
     val codexRustPreflight = preflightFor(ProviderId.CODEX)
     val dshRustPreflight = preflightFor(ProviderId.DSH)
     val focusedRustPreflight = if (currentConv?.acpProvider != null) null else when {
-        mode.isAgy && !agyIsAcpRoute -> agyRustPreflight
-        mode.isClaude -> claudeRustPreflight
-        mode.isOpenCode -> openCodeRustPreflight
+        mode.isAgy && !agyIsAcpRoute && agyRuntimeId == runtimeSelection.id -> agyRustPreflight
+        mode.isClaude && !claudeForeignRuntime -> claudeRustPreflight
+        mode.isOpenCode && (openCodeOwner == null || openCodeOwner == runtimeSelection.id) -> openCodeRustPreflight
         mode.isCodex && (codexOwner == null || codexInSelectedRuntime) -> codexRustPreflight
-        mode.isDsh -> dshRustPreflight
+        mode.isDsh && !dshRemote -> dshRustPreflight
         else -> null
     }
     val localRustHostRunning = localEndpoint &&
@@ -453,8 +462,6 @@ internal fun rememberChatAgentStatuses(
         if (!localRustHostRunning || state != ai.antigem.data.agent.claude.ClaudeStatus.BRIDGE_OFFLINE) state
         else when {
             claudeRustPreflight?.binaryInstalled == false -> ai.antigem.data.agent.claude.ClaudeStatus.NOT_INSTALLED
-            claudeRustAuth?.phase == AuthPhase.SIGNED_OUT || claudeRustPreflight?.authPhase == AuthPhase.SIGNED_OUT ->
-                ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT
             claudeRustPreflight?.binaryInstalled == true ||
                 claudeRustAuth?.phase == AuthPhase.SIGNED_IN -> ai.antigem.data.agent.claude.ClaudeStatus.READY
             else -> state
@@ -476,8 +483,6 @@ internal fun rememberChatAgentStatuses(
         selectedCodexState
     } else when {
         codexRustPreflight?.binaryInstalled == false -> ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED
-        codexRustAuth?.phase == AuthPhase.SIGNED_OUT || codexRustPreflight?.authPhase == AuthPhase.SIGNED_OUT ->
-            ai.antigem.data.agent.codex.CodexState.SIGNED_OUT
         codexRustPreflight?.binaryInstalled == true ||
             codexRustAuth?.phase == AuthPhase.SIGNED_IN -> ai.antigem.data.agent.codex.CodexState.INACTIVE
         else -> selectedCodexState
@@ -485,11 +490,9 @@ internal fun rememberChatAgentStatuses(
     val agyHubEntry = if (showAgyStatus) {
         ai.antigem.ui.agents.agyStatusEntry(
             state = agyConnection,
-            rustAuthPhase = when (agyRustAuth.authBlock()) {
+            rustAuthPhase = if (localEndpoint) null else when (agyRustAuth.authBlock()) {
                 ChatAuthBlock.SIGNING_IN -> AuthPhase.SIGNING_IN
-                ChatAuthBlock.SIGN_IN -> AuthPhase.SIGNED_OUT.takeIf {
-                    !localEndpoint || (agyConnection as? SystemConnectionState.Connected)?.hasCsrfToken == true
-                }
+                ChatAuthBlock.SIGN_IN -> AuthPhase.SIGNED_OUT
                 null -> null
             },
             authInfo = agyAuthInfo,
@@ -753,6 +756,7 @@ internal fun rememberChatAgentStatuses(
         nativeOpenCode = nativeOpenCode,
         selectedAgyAcpMode = selectedAgyAcpMode,
         isAgyAcpChat = isAgyAcpChat,
+        agyHubConnection = agyConnection,
         agyNotInstalled = agyNotInstalled,
         agyAuthInfo = agyAuthInfo,
         observedAgyAcpAccount = observedAgyAcpAccount,

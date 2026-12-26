@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.codex
 
+import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.session.AgclioV2ServicesClient
@@ -173,9 +174,11 @@ internal fun CodexSessionFacade.publishLogin() {
 
 internal fun CodexSessionFacade.startLoginImpl(deviceCode: Boolean) {
     val origin = defaultAccountScope()
+    val authOwner = nativeAuthScope()
+    fun current() = authOwner == nativeAuthScope() && origin == defaultAccountScope()
     backendScope.launch(Dispatchers.IO) {
         val acquired = withContext(worker) {
-            if (origin != defaultAccountScope()) return@withContext false
+            if (!current()) return@withContext false
             if (!startingLogin.add(origin)) return@withContext false
             _startingLogin.value = true
             true
@@ -183,9 +186,13 @@ internal fun CodexSessionFacade.startLoginImpl(deviceCode: Boolean) {
         if (!acquired) return@launch
         try {
             val type = if (deviceCode) "chatgptDeviceCode" else "chatgpt"
+            // Explicit login is user-initiated, even when the Android Rust host was
+            // previously stopped. Start the host, then bind the native app-server.
+            if (client.usesRustRuntime()) LocalServerManager.prepareLocalChatHost(application)
+            if (!current()) return@launch
             val binding = client.captureLocalBinding()
             val shouldDispatch = withContext(worker) {
-                if (origin != defaultAccountScope() || !controlsDefault(binding)) return@withContext false
+                if (!current() || !controlsDefault(binding)) return@withContext false
                 if (_login.value != null) {
                     publishLogin()
                     return@withContext false
@@ -196,7 +203,7 @@ internal fun CodexSessionFacade.startLoginImpl(deviceCode: Boolean) {
             val receipt = nativeAuthAction("login-start", buildJsonObject { put("type", type) }, binding).getOrThrow().obj()
                 ?: error("Codex native login receipt missing")
             withContext(worker) {
-                if (origin == defaultAccountScope() && controlsDefault(binding)) {
+                if (current() && controlsDefault(binding)) {
                     val transaction = receipt["transaction"] as? JsonObject ?: error("Codex native transaction missing")
                     projectNativeLogin(transaction, binding, receipt.o("result").str("loginId"))
                 }
@@ -204,7 +211,7 @@ internal fun CodexSessionFacade.startLoginImpl(deviceCode: Boolean) {
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            _toasts.tryEmit("无法启动登录：${failure.message}")
+            if (current()) _toasts.tryEmit("无法启动登录：${failure.message}")
         } finally {
             withContext(kotlinx.coroutines.NonCancellable + worker) {
                 startingLogin.remove(origin)

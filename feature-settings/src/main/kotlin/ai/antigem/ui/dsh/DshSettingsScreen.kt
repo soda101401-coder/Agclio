@@ -288,9 +288,12 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
     val remoteUrl by backend.remoteBaseUrl.collectAsStateWithLifecycle()
     val remote = remoteUrl.isNotBlank()
     val navigator = ai.antigem.navigation.LocalAppNavigator.current
-    val installed by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeInstalled(context) }
-        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context).isInstalled)
-    val runtimeStatus by backend.runtimeStatus.collectAsStateWithLifecycle()
+    val selectedRuntime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val installed = selectedRuntime.isInstalled
+    val observedRuntimeStatus by backend.runtimeStatus.collectAsStateWithLifecycle()
+    val runtimeStatus = observedRuntimeStatus.takeIf { it.runtimeId == selectedRuntime.id }
+        ?: DshLocalRuntime.Status()
     val accountState by backend.accountState.collectAsStateWithLifecycle()
     val connected by backend.connected.collectAsStateWithLifecycle()
     val serviceError by backend.conversationError.collectAsStateWithLifecycle()
@@ -457,7 +460,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
                     val action = when {
                         remote -> R.string.agclio_codex_settings_open_settings
                         !installed -> R.string.agclio_chat_connection_runtime_install
-                        !connected && !runtimeStatus.installed -> R.string.agclio_setup_open_install
+                        !connected && runtimeStatus.missingExecutable -> R.string.agclio_setup_open_install
                         !connected || accountState.phase == DshAccountManager.Phase.SIGNED_OUT -> R.string.agclio_dsh_native_official_sign_in
                         else -> R.string.chat_screen_retry
                     }

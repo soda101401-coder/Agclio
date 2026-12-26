@@ -374,56 +374,31 @@ fun CodexSettingsScreen(
                         Spacer(Modifier.height(8.dp))
                     }
                     val useDeviceCode = remote || alternateLogin
-                    val hostStopped = managedLocal && hostStatus !is LocalServerStatus.Running
-                    if (hostStopped) {
-                        DsActionPair(
-                            secondaryLabel = stringResource(R.string.agclio_acp_dialog_refresh),
-                            primaryLabel = stringResource(R.string.servers_settings_screen_start),
-                            onSecondary = { scope.launch { reload() } },
-                            onPrimary = {
-                                waitingForHost = true
-                                LocalServerManager.startRustHost(context, restart = true)
-                            },
-                            secondaryEnabled = !loading,
-                            primaryEnabled = !loading && !waitingForHost,
-                            modifier = Modifier.fillMaxWidth()
+                    // Account actions always enter the native login transaction.
+                    // A stopped bridge is not a different login mode.
+                    DsActionPair(
+                        secondaryLabel = stringResource(R.string.agclio_acp_dialog_refresh),
+                        primaryLabel = stringResource(R.string.claude_settings_screen_sign_in),
+                        onSecondary = { scope.launch { reload() } },
+                        onPrimary = {
+                            loginFeedback = null
+                            backend.startLogin(deviceCode = useDeviceCode)
+                        },
+                        secondaryEnabled = !loading && !startingLogin,
+                        primaryEnabled = !startingLogin && state != CodexState.DISABLED,
+                        primaryLoading = startingLogin,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (!remote) {
+                        DsButton(
+                            text = stringResource(
+                                if (useDeviceCode) R.string.codex_settings_screen_sign_in_with_chatgpt
+                                else R.string.codex_settings_screen_use_a_code
+                            ),
+                            onClick = { alternateLogin = !alternateLogin },
+                            enabled = !startingLogin,
+                            kind = DsButtonKind.TEXT
                         )
-                    } else {
-                        DsActionPair(
-                            secondaryLabel = if (managedLocal) {
-                                stringResource(R.string.codex_settings_screen_restart)
-                            } else {
-                                stringResource(R.string.agclio_acp_dialog_refresh)
-                            },
-                            primaryLabel = stringResource(R.string.claude_settings_screen_sign_in),
-                            onSecondary = {
-                                if (managedLocal) {
-                                    waitingForHost = true
-                                    LocalServerManager.startRustHost(context, restart = true)
-                                } else {
-                                    scope.launch { reload() }
-                                }
-                            },
-                            onPrimary = {
-                                loginFeedback = null
-                                backend.startLogin(deviceCode = useDeviceCode)
-                            },
-                            secondaryEnabled = !loading && !waitingForHost && !startingLogin,
-                            primaryEnabled = !startingLogin,
-                            primaryLoading = startingLogin,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        if (!remote) {
-                            DsButton(
-                                text = stringResource(
-                                    if (useDeviceCode) R.string.codex_settings_screen_sign_in_with_chatgpt
-                                    else R.string.codex_settings_screen_use_a_code
-                                ),
-                                onClick = { alternateLogin = !alternateLogin },
-                                enabled = !startingLogin,
-                                kind = DsButtonKind.TEXT
-                            )
-                        }
                     }
                 }
             }

@@ -338,7 +338,7 @@ class ComposerPresentationResolverTest {
     }
 
     @Test
-    fun rustAuthSignedOutOrExpiredBlocksComposerEvenWhenLegacyLooksReady() {
+    fun focusedAuthBlocksComposerButUnscopedPreflightCannot() {
         val codexSignedOut = resolveComposerAvailability(
             testComposerState(
                 isCodexChat = true,
@@ -372,8 +372,8 @@ class ComposerPresentationResolverTest {
             activeControls = null,
             hasBackendControls = false,
         )
-        assertFalse(claudeExpired.isAuth)
-        assertFalse(claudeExpired.controlsReady)
+        assertTrue(claudeExpired.isAuth)
+        assertTrue(claudeExpired.controlsReady)
     }
 
     @Test
@@ -415,6 +415,33 @@ class ComposerPresentationResolverTest {
         assertTrue(installedOverride.isOnline)
         assertTrue(installedOverride.isAuth)
         assertTrue(installedOverride.controlsReady)
+    }
+
+    @Test
+    fun staleSetupAndAnotherDshOwnersPreflightCannotVetoNativeReadyOrFirstLaunch() {
+        val stale = ai.antigem.ui.agents.AgentStatusEntry(
+            agent = AgentKind.DSH,
+            label = "Another runtime is signed out",
+            color = androidx.compose.ui.graphics.Color.Unspecified,
+            isSignedOut = true,
+        )
+        val preflight = PreflightResponse(providers = listOf(
+            PreflightProviderStatus(provider = "dsh", authPhase = AuthPhase.SIGNED_OUT),
+        ))
+        val cold = testComposerState(isDshChat = true, setupEntry = stale, rustPreflight = preflight)
+        val local = resolveComposerAvailability(cold, null, false)
+        assertTrue(local.isAuth)
+        assertTrue(local.isOnline)
+        val direct = resolveComposerAvailability(cold.copy(
+            canWakeLocalCli = false, dshConnected = true,
+            dshAccountState = DshAccountManager.State(phase = DshAccountManager.Phase.SIGNED_IN),
+        ), null, false)
+        assertTrue(direct.isAuth)
+        assertTrue(direct.isOnline)
+        val rejected = resolveComposerAvailability(cold.copy(
+            dshAccountState = DshAccountManager.State(phase = DshAccountManager.Phase.SIGNED_OUT),
+        ), null, false)
+        assertFalse(rejected.isAuth)
     }
 
     @Test

@@ -69,21 +69,15 @@ internal fun resolveComposerAvailability(
     val claudeChatState = state.claudeChatState
     val systemState = state.systemConnectionState
     val preflight = state.rustPreflightProvider
-    val effectiveAuthPhase = state.rustAuthStatus?.phase ?: preflight?.authPhase
-    val authBlock = state.rustAuthStatus.authBlock() ?: when (effectiveAuthPhase) {
-        AuthPhase.SIGNED_OUT, AuthPhase.EXPIRED -> ChatAuthBlock.SIGN_IN
-        AuthPhase.SIGNING_IN -> ChatAuthBlock.SIGNING_IN
-        else -> null
-    }
-    val rustSignedIn = authBlock == null && effectiveAuthPhase == AuthPhase.SIGNED_IN
+    // Preflight is inventory, not the authentication result of the focused native owner.
+    val authBlock = state.rustAuthStatus.authBlock()
+    val rustSignedIn = state.rustAuthStatus?.phase == AuthPhase.SIGNED_IN
     val rustBinaryMissing = preflight?.binaryInstalled == false
     val rustBinaryInstalled = preflight?.binaryInstalled == true
-    val staleSetupSignedOut = state.setupEntry?.isSignedOut == true && !rustSignedIn
-
     // Installed-provider evidence belongs to the Android owner route, not the bridge host's PATH.
     val agyMissing = state.agyNotInstalled || (state.isAgyChat && rustBinaryMissing)
     val isOnline = when {
-        hasBackendControls -> activeControls?.canSend == true
+        hasBackendControls -> activeControls?.connection == AgentConnection.READY
         rustBinaryMissing -> false
         state.isPaseoChat -> state.paseoConnected
         rustSignedIn && !agyMissing -> true
@@ -95,7 +89,7 @@ internal fun resolveComposerAvailability(
     }
     val canWake = state.canWakeLocalCli && !state.isReadOnlyChat && !state.isActivelyRunning &&
         !state.serverRestarting && authBlock == null && !agyMissing && !rustBinaryMissing &&
-        state.setupEntry?.needsInstall != true && !staleSetupSignedOut && when {
+        state.setupEntry?.needsInstall != true && when {
             hasBackendControls -> activeControls?.approval == null
             state.isPaseoChat -> true
             rustBinaryInstalled -> true
@@ -111,13 +105,12 @@ internal fun resolveComposerAvailability(
         state.currentConv?.acpProvider != null || state.isPaseoChat || state.isOpenCodeChat -> true
         authBlock != null || (state.isDshChat && state.dshAccountState.signingIn) -> false
         rustSignedIn -> true
-        state.setupEntry?.isSignedOut == true -> false
         hasBackendControls -> true
         state.isCodexChat -> codexState != CodexState.SIGNED_OUT
         state.isClaudeChat -> claudeChatState != ClaudeStatus.SIGNED_OUT && claudeChatState != ClaudeStatus.SIGNING_IN
-        state.isDshChat -> (canWake && !state.dshConnected &&
-            state.dshAccountState.phase != ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT) || state.dshAccountState.signedIn ||
-            state.dshAccountState.phase == ai.antigem.data.agent.dsh.DshAccountManager.Phase.UNSUPPORTED
+        // Unknown means the backend can check at admission. Only an actual
+        // native sign-out blocks the first attempt; disconnected is not signed out.
+        state.isDshChat -> state.dshAccountState.phase != ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT
         else -> systemState.status != ai.antigem.data.remote.SystemStatus.UNAUTHENTICATED
     }
     val controlsReady = !state.serverRestarting && !rustBinaryMissing && isAuth && when {
@@ -130,11 +123,8 @@ internal fun resolveComposerAvailability(
         state.isDshChat -> (state.dshConnected && isAuth) || (canWake && isAuth)
         else -> !agyMissing && ((systemState.canSend && isAuth) || (canWake && isAuth))
     }
-    val offlineOverride = when {
-        state.setupEntry != null && !(rustSignedIn && state.setupEntry.isSignedOut && !state.setupEntry.needsInstall) ->
-            state.setupEntry.detail ?: state.setupEntry.label
-        else -> null
-    }
+    val offlineOverride = state.setupEntry?.takeUnless { isAuth && it.isSignedOut && !it.needsInstall }
+        ?.let { it.detail ?: it.label }
     val isRemoteEndpoint = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     val offlineRes = when {
         hasBackendControls -> R.string.composer_agent_not_connected

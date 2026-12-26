@@ -433,7 +433,7 @@ fun ChatScreen(
         currentQuota = currentQuota,
         enabledModels = enabledModels,
         navStyle = contextNavStyle,
-        systemConnectionState = systemConnectionState,
+        systemConnectionState = if (mode.isAgy) statuses.agyHubConnection else systemConnectionState,
         isAgyChat = mode.isAgy,
         isClaudeChat = mode.isClaude,
         isOpenCodeChat = mode.isOpenCode,
