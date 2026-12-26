@@ -837,7 +837,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         writeln!(stdout)?;
         stdout.flush()?;
     }
-    if let Some(lifecycle) = runtime_lifecycle.clone() {
+    // Android owns its selected Linux environment and enabled CLI process
+    // lifetime. No Rust focus/background/pressure reaper runs in that host.
+    if let Some(lifecycle) = runtime_lifecycle.clone().filter(|_| bootstrap::android().is_none()) {
         let codex_reaper = local_codex_cleanup.clone();
         let claude_reaper = local_claude_cleanup.clone();
         let opencode_reaper = local_opencode_cleanup.clone();

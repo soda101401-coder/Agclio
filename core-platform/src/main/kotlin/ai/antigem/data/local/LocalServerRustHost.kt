@@ -437,11 +437,8 @@ internal fun LocalServerManager.autoStartOnAppLaunchImpl(context: Context) {
         Log.d(TAG, "[ServerManager] No packaged Rust host available")
         return
     }
-    if (!ai.antigem.data.agent.AgentPreferences.hasChosenSync(context)) {
-        // the server starts with the agent flags: wait for the first-launch agent choice
-        Log.d(TAG, "[ServerManager] Agents not chosen yet, deferring auto-start until the choice is made")
-        return
-    }
+    // The installed Linux environment opens with the app. An unchosen
+    // provider list means no native CLI starts, not a closed environment.
     if (!alreadyAutoStarted && !hasInitialAutoStarted.compareAndSet(false, true)) return
     startServerImpl(context, automaticStart = true)
 }
@@ -533,9 +530,8 @@ internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
 
 internal fun LocalServerManager.onLocalEnvironmentReadyImpl(context: Context) {
     if (AuthPreferences.currentRemoteMode) return
-    // Wait for the first Agent choice before starting the selected local services.
-    if (rustHostAvailable(context) &&
-        ai.antigem.data.agent.AgentPreferences.hasChosenSync(context)) {
+    // Environment readiness precedes Agent selection/enable.
+    if (rustHostAvailable(context) && RuntimeEnvironments.current(context).isInstalled) {
         startServer(context, forceRestart = false)
     }
 }
@@ -654,8 +650,8 @@ private fun LocalServerManager.refreshLocalServicesForNetworkChange(app: Context
     reconcileDeadLocalDaemons(app)
 }
 
-/** A worker or public-host action may need the bridge without a visible chat.
- * Admission is scoped to the current UI, never inferred from enabled provider flags. */
+/** The APP opens the selected environment; its private owner launches only
+ * the explicitly enabled, installed CLIs in that environment. */
 private suspend fun LocalServerManager.startHostForRuntime(app: Context, runtime: RuntimeEnvironment) {
     ensureNetworkObserver(app)
     rustHostLock.withLock {
@@ -773,8 +769,12 @@ internal fun LocalServerManager.restartServerImpl(context: Context) {
 
 /** The existing platform host executes only claimed Rust capability requests. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-internal suspend fun LocalServerManager.serveSessionHostRequests(context: Context, session: RustLocalBridge.Session) = supervisorScope {
+internal suspend fun LocalServerManager.serveSessionHostRequests(context: Context, session: RustLocalBridge.Session,
+    initialEnvironment: PreparedLocalEnvironment? = null) = supervisorScope {
     val runtimeBinding = AndroidRuntimeBinding(context, session.generation)
+    // Launch directly in the one Android runtime owner. Never wait for a
+    // Rust reaper/prewarm loop, UI focus, or first chat submission.
+    launch { startEnabledLocalClis(context, session, runtimeBinding, initialEnvironment) }
     if ("runtime-residency-v1" in session.capabilities) launch {
         val signal=LocalAgentLifecycleSignal
         val terminalChanges=LocalTerminalManager.sessions.flatMapLatest{list->
@@ -885,7 +885,7 @@ private suspend fun LocalServerManager.stopDisabledDshForSelection(context: Cont
 }
 
 internal suspend fun LocalServerManager.applyProviderSelectionReceipt(context:Context,enabled:org.json.JSONArray){
-    val previous=ai.antigem.data.agent.AgentPreferences.enabledSync(context)
+    val previous=if(ai.antigem.data.agent.AgentPreferences.hasChosenSync(context)) ai.antigem.data.agent.AgentPreferences.enabledSync(context) else emptySet()
     val agents=applyProviderSelectionProjection(context,enabled)
     val host=checkNotNull(activeRustHost())
     val runtime=RuntimeEnvironments.current(context)

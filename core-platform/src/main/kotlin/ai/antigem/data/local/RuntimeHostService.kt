@@ -419,6 +419,18 @@ class RuntimeHostService : Service() {
             scope.launch {
                 var launched: RustLocalBridge.Session? = null
                 try {
+                    // Open the selected Linux environment in the APP owner
+                    // before bringing up the Rust protocol/status bridge.
+                    val target = checkNotNull(RuntimeSharedBridgeScope.selected.value)
+                    val preparedEnvironment = if (target.installed) {
+                        val scope = PreparedLocalEnvironment(target)
+                        prepareLocalEnvironment(target.runtime(this@RuntimeHostService), target.profile) {
+                            RuntimeSharedBridgeScope.selected.value?.let { current ->
+                                scope.matches(current) && runCatching { current.confirm(this@RuntimeHostService); true }.getOrDefault(false)
+                            } == true
+                        }
+                        scope
+                    } else null
                     val owner = RustLocalBridge.start(this@RuntimeHostService)
                     launched = owner
                     check("android-bridge-single-owner-v1" in owner.capabilities && "session-host-requests-v1" in owner.capabilities) {
@@ -465,21 +477,28 @@ class RuntimeHostService : Service() {
                     }
                     if (accepted) coroutineScope {
                         val operations = launch {
-                            LocalServerManager.serveSessionHostRequests(applicationContext, owner)
+                            LocalServerManager.serveSessionHostRequests(applicationContext, owner, preparedEnvironment)
                         }
                         val idle = launch {
                             while (owner.isAlive) {
                                 delay(5_000)
                                 val before = RuntimeSharedBridgeScope.selected.value ?: continue
-                                val idleConfirmed = !before.foreground &&
-                                    LocalServerManager.canReleaseForegroundLease(applicationContext)
+                                val idle = try { owner.call("/api/v2/runtime/lifecycle").optJSONObject("hostIdle") }
+                                    catch (cancelled: CancellationException) { throw cancelled }
+                                    catch (_: Exception) { null }
+                                val idleConfirmed = !before.foreground && !platformHostHasActiveWork() &&
+                                    idle?.optBoolean("freshHostObservation") == true &&
+                                    idle.optString("profile") == before.profile && idle.optBoolean("canRelease")
+                                // A resident CLI is not a running turn. Keep
+                                // the service/daemon, but release an idle CPU wake lock.
+                                val mayRetire = idle?.optBoolean("canRetire") == true
                                 val retire = withContext(Dispatchers.Main.immediate) {
                                     if (destroyed || bridgeOwnerRequest != id || bridgeSession !== owner ||
                                         bridgePhase != RuntimeSharedBridgePhase.RUNNING ||
                                         RuntimeSharedBridgeScope.selected.value != before) false
                                     else {
                                         bridgeIdleConfirmed = idleConfirmed
-                                        val ready = idleConfirmed &&
+                                        val ready = idleConfirmed && mayRetire &&
                                             SystemClock.elapsedRealtime() - (before.backgroundSince ?: 0L) >= 15_000L
                                         bridgeIdleRetireRequested = ready
                                         if (!ready) publish()

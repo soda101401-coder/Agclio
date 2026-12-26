@@ -572,6 +572,7 @@ object DshLocalRuntime {
         autoInstallIfMissing: Boolean = false,
         userInitiated: Boolean = true,
         runtimeId: String? = null,
+        resident: Boolean = false,
         stillRequested: () -> Boolean = { true },
     ): RunningSession {
         val target = runtimeId ?: RuntimeEnvironments.current(context).id
@@ -579,7 +580,7 @@ object DshLocalRuntime {
         fun current() = stillRequested() && AgentPersistentStorage.configuredProfile(context) == profile &&
             (runtimeId != null || RuntimeEnvironments.current(context).id == target)
         return startGate.start(userInitiated, {
-            current() && (userInitiated || mayConnectPassively(context))
+            current() && (userInitiated || if (resident) mayConnectOnDemand(context, target) else mayConnectPassively(context))
         }) {
             if (userInitiated) LocalAgentLifecycleSignal.userStart(context, AgentKind.DSH, target)
             daemon.ensureStarted(

@@ -192,7 +192,7 @@ impl SessionRuntime {
     pub(crate) fn begin_idle_shutdown(&self, profile: &str, shutdown: &tokio::sync::watch::Sender<bool>) -> bool {
         let _admission = self.idle_admission.lock().unwrap_or_else(|e| e.into_inner());
         let receipt = self.host_idle_receipt();
-        if receipt["canRelease"] != true || receipt["profile"].as_str() != Some(profile) {
+        if receipt["canRetire"] != true || receipt["profile"].as_str() != Some(profile) {
             return false;
         }
         if !self.host_requests.as_ref().and_then(|h|h.observed_activity()).is_some_and(|a|
@@ -206,7 +206,12 @@ impl SessionRuntime {
         let active_sessions=[ProviderId::Codex,ProviderId::Claude,ProviderId::Opencode,ProviderId::Acp,ProviderId::Agy,ProviderId::Dsh,ProviderId::Paseo].into_iter().any(|p|self.store.provider_has_active_work(p));
         let active_commands=self.active_commands.load(std::sync::atomic::Ordering::Acquire)>0;let team=self.host_work.as_ref().is_some_and(|f|f());let auth=self.auth.has_signing_in();
         let external=activity.as_ref().is_none_or(|a|a.external_work);
-        json!({"canRelease":!self.is_shutting_down()&&!pending&&!active_sessions&&!active_commands&&!team&&!auth&&!external,"profile":activity.as_ref().map(|a|a.profile.as_str()),"freshHostObservation":activity.is_some(),"pendingHostRequests":pending,"nativeWork":active_sessions||active_commands||auth,"teamWork":team,"externalWork":external})
+        let android=self.host_requests.as_ref().is_some_and(|b|b.has_android_binding());
+        // Read the existing selection only to refuse Bridge retirement. Android
+        // itself starts/stops native providers; Rust must not decide CLI lifetime.
+        let enabled=android && provider_selection::external_enabled(self.store.provider_selection_path()).map_or(true, |p| !p.is_empty());
+        let idle=!self.is_shutting_down()&&!pending&&!active_sessions&&!active_commands&&!team&&!auth&&!external;
+        json!({"canRelease":idle,"canRetire":idle&&!enabled,"enabledProviderResidency":enabled,"profile":activity.as_ref().map(|a|a.profile.as_str()),"freshHostObservation":activity.is_some(),"pendingHostRequests":pending,"nativeWork":active_sessions||active_commands||auth,"teamWork":team,"externalWork":external})
     }
     pub(crate) fn host_requests_handle(&self)->Option<host_requests::HostRequests>{self.host_requests.clone()}
     pub(crate) async fn workspace_read_guard(&self)->tokio::sync::OwnedRwLockReadGuard<()>{self.workspace_gate.clone().read_owned().await}
@@ -921,9 +926,11 @@ async fn post_providers_prewarm(
                     }
                 }
 
-                // Park-after-probe: immediately release idle CLI unless user is focused on it or work is active.
+                // Android owns native CLI lifetimes. A read-only catalog/auth
+                // observation must never stop one of its launched instances.
                 let mut parked = false;
-                if let Some(park) = runtime.park_provider.as_ref() {
+                if let Some(park) = runtime.park_provider.as_ref()
+                    .filter(|_| !runtime.host_requests.as_ref().is_some_and(|b| b.has_android_binding())) {
                     let focused = runtime
                         .host_requests
                         .as_ref()

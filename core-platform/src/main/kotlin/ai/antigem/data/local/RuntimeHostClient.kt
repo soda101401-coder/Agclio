@@ -266,7 +266,9 @@ object RuntimeHostClient {
         context: Context, observed: RuntimeSharedBridgeConnection,
         requestId: String? = observed.ownerRequest, allowStopping: Boolean = false,
     ): RuntimeSharedBridgeConnection {
-        val deadline = android.os.SystemClock.elapsedRealtime() + 34_000L
+        // One bounded APP guest readiness check precedes Rust startup. Keep
+        // the same owner ticket; a timeout must never trigger another launch.
+        val deadline = android.os.SystemClock.elapsedRealtime() + if (allowStopping) 34_000L else 54_000L
         do {
             val newest = sharedBridgeOwner(context)
             check(newest.serviceGeneration == observed.serviceGeneration) { "Android Bridge service changed; startup not replayed" }

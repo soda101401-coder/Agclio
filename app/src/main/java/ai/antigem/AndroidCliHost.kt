@@ -20,7 +20,16 @@ internal object AndroidCliHost {
         check(id == null || requestedRuntime != null || !intent.optBoolean("existing", true)) { "Session has no confirmed runtime" }
         val runtime = if (requestedRuntime == null) RuntimeEnvironments.current(app) else
             checkNotNull(RuntimeEnvironments.byId(app, requestedRuntime)) { "Runtime unavailable" }
-        fun current() = !AuthPreferences.isRemoteEndpoint() && AgentPersistentStorage.activeProfile(app) == profile &&
+        // The Android owner initiates resident prepare from actual enable
+        // and installation state. The same native launch path serves explicit
+        // session operations; no second daemon or default runtime fallback.
+        val resident = kind == "prepare" && intent.optBoolean("resident", false)
+        val prepareAgent = if (kind == "prepare") ai.antigem.domain.model.AgentKind.entries
+            .singleOrNull { it.name.equals(provider, ignoreCase = true) } else null
+        fun prepareAllowed() = (prepareAgent == null || prepareAgent in ai.antigem.data.agent.AgentPreferences.enabledSync(app)) &&
+            (!resident || (prepareAgent != null && !LocalAgentLifecycleSignal.isStopped(app, prepareAgent, runtime.id) &&
+                RuntimeEnvironments.isAgentCliInstalledSync(runtime, prepareAgent)))
+        fun current() = prepareAllowed() && !AuthPreferences.isRemoteEndpoint() && AgentPersistentStorage.activeProfile(app) == profile &&
             LocalServerManager.rustHostConnection().generation == ownerGeneration &&
             (if (requestedRuntime == null) RuntimeEnvironments.current(app).identity else RuntimeEnvironments.byId(app, runtime.id)?.identity) == runtime.identity
         check(current()) { "Platform scope changed" }
@@ -69,8 +78,12 @@ internal object AndroidCliHost {
                     check(bound.hostGeneration==ownerGeneration && bound.runtimeId==runtime.id)
                     result.put("generation",bound.generation)
                 }
-                "dsh" -> check(DshLocalRuntime.ensureStarted(app, autoInstallIfMissing = false,
-                    userInitiated = true, runtimeId = runtime.id, stillRequested = ::current).runtimeId == runtime.id)
+                "dsh" -> {
+                    val bound = DshLocalRuntime.ensureStarted(app, autoInstallIfMissing = false,
+                        userInitiated = !resident, runtimeId = runtime.id, resident = resident, stillRequested = ::current)
+                    check(bound.runtimeId == runtime.id && bound.profile == profile)
+                    result.put("generation", bound.generation)
+                }
                 "paseo" -> RustPaseoRuntime.ensureStarted(app, runtime)
                 "acp" -> {
                     val bound = checkNotNull(AcpSessionFacade.get(app).prepareNativeLaunch(profile,
