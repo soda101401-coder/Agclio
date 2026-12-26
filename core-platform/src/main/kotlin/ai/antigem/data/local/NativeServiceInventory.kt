@@ -149,6 +149,29 @@ internal object NativeServiceInventoryReader {
         return (0 until ids.length()).mapTo(mutableSetOf()) { ids.getString(it) }
     }
 
+    /** A busy native slot still belongs to its reported runtime; running=false does not retire it. */
+    fun dshStopTargets(value: JSONObject): Map<String, String?> {
+        val dsh = value.getJSONObject("dsh")
+        check(dsh.getBoolean("success")) { "Rust DSH inventory unavailable" }
+        val rows = dsh.getJSONArray("instances")
+        return buildMap {
+            for (index in 0 until rows.length()) {
+                val row = rows.getJSONObject(index)
+                val runtimeId = row.getString("runtimeId")
+                check(runtimeId.isNotBlank() && runtimeId !in this) { "Unconfirmed Rust DSH runtime" }
+                val executionId = if (!row.has("phase")) {
+                    check(row.isNull("executionId") && !row.getBoolean("running") && !row.getBoolean("reaped")) {
+                        "Unconfirmed Rust DSH busy slot"
+                    }
+                    null
+                } else row.getString("executionId").also {
+                    check(it.isNotBlank()) { "Unconfirmed Rust DSH execution" }
+                }
+                put(runtimeId, executionId)
+            }
+        }
+    }
+
     fun aggregated(value: JSONObject): List<NativeServiceEntry> {
         val rows = mutableListOf<NativeServiceEntry>()
         rows += query(RuntimeExecutionAgent.CODEX) {

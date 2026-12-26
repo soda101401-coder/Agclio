@@ -855,6 +855,18 @@ internal fun applyProviderSelectionProjection(context:Context,enabled:org.json.J
     val agents=ai.antigem.domain.model.AgentKind.entries.filter{it.name.lowercase(java.util.Locale.ROOT) in values}.toSet()
     ai.antigem.data.agent.AgentPreferences.publishRustSelection(context,agents);return agents
 }
+private suspend fun LocalServerManager.stopDisabledDshForSelection(context: Context, host: RustLocalBridge.Session) {
+    fun current() = activeRustHost() === host &&
+        ai.antigem.domain.model.AgentKind.DSH !in ai.antigem.data.agent.AgentPreferences.enabledSync(context)
+    check(current()) { "DSH provider selection owner changed" }
+    val targets = NativeServiceInventoryReader.dshStopTargets(host.serviceInventory())
+    check(current()) { "DSH provider selection owner changed" }
+    for ((runtimeId, executionId) in targets) {
+        DshLocalRuntime.stop(runtimeId, expectedHost = host, nativeExecutionId = executionId, stillRequested = ::current)
+    }
+    check(current()) { "DSH provider selection owner changed" }
+}
+
 internal suspend fun LocalServerManager.applyProviderSelectionReceipt(context:Context,enabled:org.json.JSONArray){
     val previous=ai.antigem.data.agent.AgentPreferences.enabledSync(context)
     val agents=applyProviderSelectionProjection(context,enabled)
@@ -869,6 +881,6 @@ internal suspend fun LocalServerManager.applyProviderSelectionReceipt(context:Co
     RustCodexRuntime.stopIfDisabled(context);RustOpenCodeRuntime.stopIfDisabled(context)
     if(ai.antigem.domain.model.AgentKind.CLAUDE !in agents)RustClaudeRuntime.stopForRuntime(null){ai.antigem.domain.model.AgentKind.CLAUDE !in ai.antigem.data.agent.AgentPreferences.enabledSync(context)}
     if(ai.antigem.domain.model.AgentKind.AGY !in agents)stopAllAgyHubs{!localAgyEnabled(context)}
-    if(ai.antigem.domain.model.AgentKind.DSH !in agents)for(id in DshLocalRuntime.recoveryRuntimeIds(host))if(ai.antigem.domain.model.AgentKind.DSH !in ai.antigem.data.agent.AgentPreferences.enabledSync(context))DshLocalRuntime.stop(id)
+    if (ai.antigem.domain.model.AgentKind.DSH !in agents) stopDisabledDshForSelection(context, host)
     LocalAgentLifecycleSignal.changed();LocalAgentLifecycleSignal.requestAdmission()
 }

@@ -427,10 +427,25 @@ internal class RustManagedDaemon(
         runtimeId: String? = null,
         expected: NativeSession? = null,
         stillRequested: () -> Boolean = { true },
+        expectedHost: RustLocalBridge.Session? = null,
+        nativeExecutionId: String? = null,
     ) = lifecycleMutex.withLock {
         withContext(Dispatchers.IO) {
             check(stillRequested()) { "Daemon owner changed" }
             if (expected != null) check(runtimeId == expected.runtimeId && currentSession(runtimeId) == expected) { "Daemon generation changed" }
+            if (expectedHost != null) {
+                val target = checkNotNull(runtimeId)
+                check(LocalServerManager.isCurrentRustHost(expectedHost)) { "Daemon owner changed" }
+                // Use the captured native owner, not a lookup on whichever host is active later.
+                if (!stopRemote(target, nativeExecutionId, expectedHost)) {
+                    val status = expectedHost.call("${spec.apiPrefix}/status", JSONObject().put("runtime_id", target),
+                        timeoutSeconds = spec.stopTimeoutSeconds)
+                    check(status.getBoolean("ok") && status.getString("runtime_id") == target && !status.getBoolean("running")) {
+                        "Native daemon stop was not confirmed"
+                    }
+                }
+                check(stillRequested() && LocalServerManager.isCurrentRustHost(expectedHost)) { "Daemon owner changed" }
+            }
             val targets = mutableListOf<Pair<String, String?>>()
             if (runtimeId != null) {
                 val slot = inventory[runtimeId]
@@ -460,6 +475,7 @@ internal class RustManagedDaemon(
                     targets.add(fallbackRuntimeId to null)
                 }
             }
+            if (expectedHost != null) return@withContext
             for ((targetRuntimeId, executionId) in targets) {
                 if (expected != null) {
                     check(stopRemote(targetRuntimeId, executionId)) { "Daemon was not stopped" }
@@ -697,13 +713,15 @@ internal class RustManagedDaemon(
         )
     }
 
-    private fun stopRemote(runtimeId: String, executionId: String?): Boolean {
-        val host = LocalServerManager.localHostForCleanup() ?: return false
+    private fun stopRemote(
+        runtimeId: String, executionId: String?, expectedHost: RustLocalBridge.Session? = null,
+    ): Boolean {
+        val host = expectedHost ?: LocalServerManager.localHostForCleanup() ?: return false
         val body = JSONObject().put("runtime_id", runtimeId).apply {
             if (!executionId.isNullOrBlank()) put("execution_id", executionId)
         }
-        return host.call("${spec.apiPrefix}/stop", body, timeoutSeconds = spec.stopTimeoutSeconds)
-            .optBoolean("stopped", true)
+        val receipt = host.call("${spec.apiPrefix}/stop", body, timeoutSeconds = spec.stopTimeoutSeconds)
+        return if (expectedHost != null) receipt.getBoolean("stopped") else receipt.optBoolean("stopped", true)
     }
 
     private fun currentBinding(runtimeId: String?): Binding? =

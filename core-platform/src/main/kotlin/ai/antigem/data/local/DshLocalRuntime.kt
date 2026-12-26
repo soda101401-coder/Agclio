@@ -613,8 +613,15 @@ object DshLocalRuntime {
         }
     }
 
-    internal suspend fun stop(runtimeId: String) =
-        startGate.stop(userInitiated = false) { daemon.stop(runtimeId) }
+    internal suspend fun stop(
+        runtimeId: String,
+        expectedHost: RustLocalBridge.Session? = null,
+        nativeExecutionId: String? = null,
+        stillRequested: () -> Boolean = { true },
+    ) = startGate.stop(userInitiated = false) {
+        daemon.stop(runtimeId, stillRequested = stillRequested,
+            expectedHost = expectedHost, nativeExecutionId = nativeExecutionId)
+    }
 
     suspend fun restart(
         context: Context,

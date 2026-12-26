@@ -98,7 +98,7 @@ private fun ChatViewModel.applyAgentSelectionToView(agents: Set<AgentKind>, befo
         if (ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(app)) {
             dshBackend.start(userInitiated = false)
         }
-    } else dshBackend.stop(stopLocalEngine = true)
+    } else dshBackend.detachDisabledProvider()
     val cur = store.currentConversation.value
     if (cur == null || (cur.acpProvider == null && cur.agent !in agents)) startNewChat()
     if (authoritative) return

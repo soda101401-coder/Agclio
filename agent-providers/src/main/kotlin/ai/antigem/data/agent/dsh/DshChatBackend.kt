@@ -215,10 +215,13 @@ class DshChatBackend(
         scope.launch { service.connectLocal(autoInstallIfMissing = autoInstallIfMissing, userInitiated = userInitiated) }
     }
 
-    fun stop(stopLocalEngine: Boolean = false) {
+    /** Provider selection owns local process retirement; this only detaches the view. */
+    fun detachDisabledProvider() {
         scope.launch {
-            nativeChat?.remoteRoute?.disconnect()
-            service.disconnect(stopLocalEngine = stopLocalEngine)
+            service.connectionTransitions.stop {
+                nativeChat?.remoteRoute?.disconnect()
+                service.disconnect()
+            }
         }
     }
 
