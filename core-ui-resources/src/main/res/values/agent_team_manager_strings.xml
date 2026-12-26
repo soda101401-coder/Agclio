@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Settings section & navigation -->
-    <string name="settings_section_agent_team_title">Agent Team</string>
-    <string name="settings_section_agent_team_subtitle">Permanent role library and delegation guardrails</string>
+    <string name="settings_section_agent_team_title">Permanent Role Library</string>
+    <string name="settings_section_agent_team_subtitle">Manage permanent roles, default engines, and delegation limits</string>
 
     <!-- Top bar & overview -->
     <string name="agent_team_action_create_role">New role</string>
@@ -27,10 +27,10 @@
     <string name="agent_team_control_plane_subtitle_offline">Local Rust team-control-v1 engine starts automatically with local team sessions.</string>
 
     <!-- Role list -->
-    <string name="agent_team_roles_section_title">Team Roles</string>
-    <string name="agent_team_roles_section_subtitle">Tap a role to edit its instructions.</string>
+    <string name="agent_team_roles_section_title">Permanent Roles</string>
+    <string name="agent_team_roles_section_subtitle">Tap a role to edit its instructions and engine.</string>
     <string name="agent_team_role_default_model">Default model</string>
-    <string name="agent_team_role_empty_title">No team roles yet</string>
+    <string name="agent_team_role_empty_title">No permanent roles yet</string>
     <string name="agent_team_role_empty_subtitle">Create your first role with an independent Markdown job description.</string>
 
     <!-- Role detail & Markdown editor -->

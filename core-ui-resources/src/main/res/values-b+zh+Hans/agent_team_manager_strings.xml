@@ -1,25 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Settings section & navigation -->
-    <string name="settings_section_agent_team_title">Agent 团队</string>
-    <string name="settings_section_agent_team_subtitle">永久岗位库与委派护栏</string>
+    <string name="settings_section_agent_team_title">常驻角色库</string>
+    <string name="settings_section_agent_team_subtitle">管理常驻角色职责、默认引擎与委派上限</string>
 
     <!-- Top bar & overview -->
-    <string name="agent_team_action_create_role">新建岗位</string>
+    <string name="agent_team_action_create_role">新建角色</string>
     <string name="agent_team_action_sync_disk">从磁盘同步</string>
-    <string name="agent_team_overview_title">永久岗位库</string>
-    <string name="agent_team_overview_active_count">已启用 %1$d / 共 %2$d 个岗位</string>
+    <string name="agent_team_overview_title">常驻角色库</string>
+    <string name="agent_team_overview_active_count">已启用 %1$d / 共 %2$d 个角色</string>
     <string name="agent_team_overview_last_synced">上次同步 %1$s</string>
     <string name="agent_team_overview_never_synced">尚未同步</string>
-    <string name="agent_team_sync_footer">已启用的岗位可在开发工作区随时委派；外部修改职责文件后会暂停等待重新确认。</string>
+    <string name="agent_team_sync_footer">已启用的常驻角色可在工作区随时委派；外部修改职责文件后会暂停等待重新确认。</string>
 
     <!-- Team guardrails -->
     <string name="agent_team_guardrails_section_title">团队护栏</string>
     <string name="agent_team_guardrails_section_subtitle">限制跨引擎嵌套委派的最大层级。</string>
-    <string name="agent_team_max_depth_title">最大委派深度</string>
+    <string name="agent_team_max_depth_title">最大委派层数</string>
     <string name="agent_team_max_depth_value">%1$d 层</string>
     <string name="agent_team_max_depth_value_single">1 层</string>
-    <string name="agent_team_feedback_depth_updated">最大委派深度已更新为 %1$d 层。</string>
+    <string name="agent_team_feedback_depth_updated">最大委派层数已更新为 %1$d 层。</string>
     <string name="agent_team_control_plane_title">团队控制引擎</string>
     <string name="agent_team_control_plane_ready">运行中</string>
     <string name="agent_team_control_plane_offline">待机</string>
@@ -27,11 +27,11 @@
     <string name="agent_team_control_plane_subtitle_offline">本地 Rust team-control-v1 引擎会随本机团队会话自动启动。</string>
 
     <!-- Role list -->
-    <string name="agent_team_roles_section_title">岗位列表</string>
-    <string name="agent_team_roles_section_subtitle">点按岗位编辑职责。</string>
+    <string name="agent_team_roles_section_title">常驻角色</string>
+    <string name="agent_team_roles_section_subtitle">点按角色编辑职责与执行引擎。</string>
     <string name="agent_team_role_default_model">默认模型</string>
-    <string name="agent_team_role_empty_title">暂无团队岗位</string>
-    <string name="agent_team_role_empty_subtitle">创建一个新岗位并编写独立的 Markdown 岗位职责文档。</string>
+    <string name="agent_team_role_empty_title">暂无常驻角色</string>
+    <string name="agent_team_role_empty_subtitle">新建一个常驻角色，并编写独立的 Markdown 职责文档。</string>
 
     <!-- Role detail & Markdown editor -->
     <string name="agent_team_editor_new_title">新建岗位</string>

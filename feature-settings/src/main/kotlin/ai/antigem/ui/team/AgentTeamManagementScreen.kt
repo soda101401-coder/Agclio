@@ -10,7 +10,7 @@ import ai.antigem.domain.model.AiModel
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.label
-import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -190,7 +190,7 @@ internal fun AgentTeamManagementScreen(
             )
 
             DsSettingsGroup(count = 1) { _ ->
-                DsAnchoredChoiceRow(
+                DsOptionRow(
                     title = stringResource(R.string.agent_team_max_depth_title),
                     options = depthOptions,
                     selected = teamSettings.maxDepth,

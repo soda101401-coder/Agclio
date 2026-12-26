@@ -65,7 +65,6 @@ import ai.antigem.ui.components.copyPlainTextToClipboard
 import android.os.Build
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsBlockScanIndicator
-import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
 import ai.antigem.ui.designsystem.DsTypingDotsIndicator
 import ai.antigem.ui.designsystem.dsSheetHeightCap
 import ai.antigem.ui.settings.AgentMemoryScreen
@@ -147,7 +146,6 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -191,24 +189,13 @@ internal fun TeamDotTopHeader(
     onLongPressCapsule: () -> Unit = onOpenHub,
     hudPull: HudPull? = null,
 ) {
-    val isDark = isAppInDarkTheme()
     val reducedMotion = AgclioDesign.reducedMotion
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val controlBg = dsElevatedFloatingSurfaceColor()
-    val controlBorder = BorderStroke(
-        AgclioDesign.borders.hairline,
-        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.09f else 0.055f),
-    )
-    val peekFill = controlBg.copy(alpha = if (isDark) 0.52f else 0.62f)
-    val peekBorder = BorderStroke(
-        AgclioDesign.borders.hairline,
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.36f else 0.30f),
-    )
     val pillInteraction = remember { MutableInteractionSource() }
     val switchThresholdPx = with(density) { 36.dp.toPx() }
     val maxDragPx = with(density) { 78.dp.toPx() }
-    val peekOffsetPx = with(density) { 6.5.dp.toPx() }
 
     var rawDragPx by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
@@ -228,31 +215,6 @@ internal fun TeamDotTopHeader(
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "dot_capsule_drag_scale",
     )
-    val capsuleSpecularBrush = remember(isDark, isDragging, crossedThreshold) {
-        if (isDark) {
-            val topAlpha = when {
-                crossedThreshold -> 0.34f
-                isDragging -> 0.26f
-                else -> 0.20f
-            }
-            Brush.verticalGradient(
-                0f to Color.White.copy(alpha = topAlpha),
-                0.55f to Color.White.copy(alpha = 0.09f),
-                1f to Color.White.copy(alpha = 0.04f),
-            )
-        } else {
-            val topAlpha = when {
-                crossedThreshold -> 0.22f
-                isDragging -> 0.17f
-                else -> 0.13f
-            }
-            Brush.verticalGradient(
-                0f to Color.Black.copy(alpha = topAlpha),
-                1f to Color.Black.copy(alpha = 0.05f),
-            )
-        }
-    }
-
     val actionSlot = when {
         state.mode == TeamDotMode.GROUP_CHAT && state.groupRunning -> HeaderActionSlot.STOP
         state.mode == TeamDotMode.COORDINATOR && (state.coordinatorTyping || state.coordinatorRunning) -> HeaderActionSlot.STOP
@@ -280,32 +242,8 @@ internal fun TeamDotTopHeader(
                         pull = hudPull,
                     ),
                 ) {
-                    // Left & Right peek surfaces matching main chat swipe capsule
-                    DsTopBarCapsuleSurface(
-                        color = peekFill,
-                        border = peekBorder,
-                        modifier = Modifier
-                            .matchParentSize()
-                            .graphicsLayer {
-                                translationX = -peekOffsetPx + displayOffsetPx * 0.16f
-                                scaleY = 0.80f
-                            },
-                    ) {}
-                    DsTopBarCapsuleSurface(
-                        color = peekFill,
-                        border = peekBorder,
-                        modifier = Modifier
-                            .matchParentSize()
-                            .graphicsLayer {
-                                translationX = peekOffsetPx + displayOffsetPx * 0.16f
-                                scaleY = 0.80f
-                            },
-                    ) {}
-
-                    DsTopBarCapsuleSurface(
-                        color = controlBg,
-                        border = if (isDragging) BorderStroke(AgclioDesign.borders.thin, capsuleSpecularBrush) else controlBorder,
-                        backdropBase = controlBg,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .dsReportButtonAnchor { bounds -> hudPull?.anchor = bounds }
                             .graphicsLayer {
@@ -451,7 +389,6 @@ internal fun TeamDotTopHeader(
                             onClick = { if (slot == activeActionSlot) onStartVoiceCall() },
                             modifier = actionSemantics,
                             containerColor = controlBg,
-                            border = controlBorder,
                             separatedSurface = true,
                             contentColor = MaterialTheme.colorScheme.onSurface,
                         )
