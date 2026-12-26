@@ -203,7 +203,7 @@ internal fun CodexSessionFacade.selectModelImpl(modelId: String, persistPreferen
     }
     _selectedModelId.value = modelId
     val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
-    if (persistPreference && (current == null || current.id !in created)) persistCodexDefault("model",modelId)
+    if (persistPreference && (current == null || isUncreatedDraft(current.id))) persistCodexDefault("model",modelId)
     syncEfforts()
     val supportedEfforts = _efforts.value
     val activeEffort = effectiveCodexEffortForTurn(current?.id, modelId).orEmpty()
@@ -321,7 +321,8 @@ internal suspend fun CodexSessionFacade.setNativePermissionProfileImpl(id: Strin
     val validation = conv.id to selectionRevision
     validatingPermission = validation
     try {
-        val binding = client.captureLocalBinding(conv.id.takeIf { it in created })
+        check(isFocusedNativeChat(conv)) { application.getString(R.string.composer_codex_open) }
+        val binding = client.captureLocalBinding(conv.id.takeUnless { isUncreatedDraft(it) })
         if (binding != null) {
             check(scope.host == binding.runtime.identity.id && scope.generation == binding.generation) {
                 application.getString(R.string.composer_codex_service)

@@ -426,7 +426,7 @@ internal fun CodexSessionFacade.refreshModelsImpl() {
                     val cur = _selectedModelId.value
                     if (cur.isBlank() || list.none { it.id == cur }) {
                         val conv = store.currentConversation.value
-                        if (conv?.agent != AgentKind.CODEX || conv.id !in created) {
+                        if (conv?.agent != AgentKind.CODEX || isUncreatedDraft(conv.id)) {
                             _selectedModelId.value = prefs.model.value.takeIf { p -> list.any { it.id == p } }
                                 ?: list.firstOrNull { it.isDefault }?.id.orEmpty()
                         }

@@ -200,6 +200,15 @@ class CodexSessionFacade(
         get() = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !rustBackend.isDraft(it.id) }?.id
     internal val wantedId: String?
         get() = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id
+
+    /** An explicit UI draft is not a native thread. Never turn an unresolved
+     * existing thread (or an unavailable owner) into the default provider scope. */
+    internal fun isUncreatedDraft(id: String): Boolean = rustBackend.isDraft(id) || isCodexDraftId(id)
+
+    internal fun isCurrentNativeThreadIntent(id: String): Boolean =
+        !isUncreatedDraft(id) && store.currentConversation.value?.let {
+            it.id == id && isFocusedNativeChat(it)
+        } == true
     internal var loopJob: Job? = null
     internal var limitsJob: Job? = null
     internal var lastNativeLoginNotice:Triple<String,Long,String>?=null

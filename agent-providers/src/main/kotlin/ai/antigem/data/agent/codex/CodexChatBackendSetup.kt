@@ -175,7 +175,6 @@ internal fun CodexSessionFacade.stopImpl() {
     backendScope.launch(worker) {
         startingLogin.clear()
         if (!RustCodexRuntime.isAgentEnabled(application)) {
-            created.clear()
             runCatching { RustCodexRuntime.stopIfDisabled(application) }
         }
     }

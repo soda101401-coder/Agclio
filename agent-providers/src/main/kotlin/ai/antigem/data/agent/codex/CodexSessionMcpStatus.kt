@@ -2,10 +2,13 @@ package ai.antigem.data.agent.codex
 
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.obj
+import ai.antigem.data.agent.opencode.o
+import ai.antigem.data.agent.opencode.long
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.data.local.RustCodexRuntime
-import ai.antigem.domain.model.AgentKind
+import ai.antigem.data.session.ProviderId
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -24,14 +27,26 @@ data class CodexSessionMcpStatus(
     val servers: List<CodexSessionMcpServer> = emptyList(),
 )
 
+/** A no-wake operation must be backed by the current Rust session projection
+ * and its exact native owner, not a Kotlin-created set or a last-used runtime. */
+internal suspend fun CodexSessionFacade.existingNativeThreadBinding(threadId: String): RustCodexRuntime.Binding? {
+    if (!client.usesRustRuntime() || !isCurrentNativeThreadIntent(threadId)) return null
+    val snapshot = rustBackend.observeFocusedSnapshot(threadId).first() ?: return null
+    if (snapshot.key.provider != ProviderId.CODEX || snapshot.key.conversationId != threadId) return null
+    val owner = snapshot.nativeExt.obj().o("codexOwner")
+    val runtimeId = owner.str("runtimeId") ?: return null
+    val generation = owner.long("generation") ?: return null
+    val binding = RustCodexRuntime.existingBinding(application, runtimeId) ?: return null
+    return binding.takeIf {
+        it.profile == snapshot.key.profile && it.generation == generation &&
+            RustCodexRuntime.isActiveBinding(application, it) && isCurrentNativeThreadIntent(threadId)
+    }
+}
+
 /** Reads only an existing local thread and generation; never starts a CLI or queries global configuration. */
 suspend fun CodexSessionFacade.readSessionMcpStatus(threadId: String): CodexSessionMcpStatus? {
-    fun currentThread() = store.currentConversation.value?.let {
-        it.id == threadId && it.agent == AgentKind.CODEX && it.acpProvider == null && !it.isCloud
-    } == true
-    if (!currentThread() || !client.usesRustRuntime() || threadId !in created) return null
-    val runtimeId = client.runtimeIdForThread(threadId) ?: return null
-    val binding = RustCodexRuntime.existingBinding(application, runtimeId) ?: return null
+    val binding = existingNativeThreadBinding(threadId) ?: return null
+    suspend fun currentThread() = existingNativeThreadBinding(threadId)?.bindingId == binding.bindingId
     return withTimeoutOrNull(10_000L) {
         try {
             val servers = linkedMapOf<String, CodexSessionMcpServer>()

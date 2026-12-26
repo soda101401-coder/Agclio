@@ -290,12 +290,12 @@ internal suspend fun CodexSessionFacade.nativePolicyImpl(
     binding: RustCodexRuntime.Binding?, settingsTarget: String?, scope: PermissionScope? = null,
 ): Result<NativePolicy> = runCatching {
     val conversation = if (settingsTarget == null && scope == null) {
-        store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo && it.acpProvider == null }
+        store.currentConversation.value?.takeIf { isFocusedNativeChat(it) }
     } else null
     val pinned = when {
         scope != null -> binding
         settingsTarget != null -> mcpBinding(null, settingsTarget)
-        else -> binding ?: client.captureLocalBinding(conversation?.id?.takeIf { it in created })
+        else -> binding ?: client.captureLocalBinding(conversation?.id?.takeUnless { isUncreatedDraft(it) })
     }
     val cwd = if (scope != null) scope.cwd else conversation?.let { executionDirectory(it, pinned?.runtime) }
     val remoteHost = scope?.host?.takeIf { pinned == null }

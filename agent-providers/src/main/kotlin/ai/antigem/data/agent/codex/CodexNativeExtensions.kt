@@ -24,14 +24,17 @@ import ai.antigem.data.agent.codex.CodexSessionFacade.Companion.BUILTIN_COMMANDS
 
 internal suspend fun CodexSessionFacade.existingBackgroundTerminalBinding(threadId: String) : RustCodexRuntime.Binding? =
     if (!client.usesRustRuntime()) null else
-        checkNotNull(RustCodexRuntime.existingBinding(application, checkNotNull(client.runtimeIdForThread(threadId)) {
-            "无法确认 Codex 会话所属运行环境。"
-        })) { "当前 Codex 实例未连接，无法查询后台终端。" }
+        checkNotNull(existingNativeThreadBinding(threadId)) {
+            "当前 Codex 会话的原生实例或代次未确认，无法查询后台终端。"
+        }
 
 internal suspend fun CodexSessionFacade.nativeBackgroundTerminalsImpl(threadId: String, binding: RustCodexRuntime.Binding?) : Result<List<NativeBackgroundTerminal>> = runCatching {
     requireCurrentCodexThread(threadId)
-    if (threadId !in created) return@runCatching emptyList()
-    val pinned = binding ?: existingBackgroundTerminalBinding(threadId)
+    if (isUncreatedDraft(threadId)) return@runCatching emptyList()
+    check(isCurrentNativeThreadIntent(threadId)) { "请先连接当前原生 Codex 会话。" }
+    val owner = existingBackgroundTerminalBinding(threadId)
+    if (binding != null) check(owner?.bindingId == binding.bindingId) { "Codex 原生会话归属已变化。" }
+    val pinned = binding ?: owner
     val values = linkedMapOf<String, NativeBackgroundTerminal>()
     val seen = mutableSetOf<String>()
     var cursor: String? = null
@@ -75,7 +78,7 @@ internal suspend fun CodexSessionFacade.terminateNativeBackgroundTerminalImpl(th
 
 internal suspend fun CodexSessionFacade.cleanNativeBackgroundTerminalsImpl(threadId: String) : Result<Unit> = runCatching {
     requireCurrentCodexThread(threadId)
-    check(threadId in created) { "当前会话尚未创建" }
+    check(isCurrentNativeThreadIntent(threadId)) { "当前会话尚未连接原生 Codex" }
     val binding = existingBackgroundTerminalBinding(threadId)
     client.rpc("thread/backgroundTerminals/clean", buildJsonObject {
         put("threadId", threadId)
@@ -106,7 +109,8 @@ internal fun CodexSessionFacade.rememberNativeChild(id: String, parentId: String
 
 internal suspend fun CodexSessionFacade.nativeChildrenImpl(parentId: String) : Result<NativeChildInventory> = runCatching {
     requireCurrentCodexThread(parentId)
-    if (parentId !in created) return@runCatching NativeChildInventory(emptyList(), false)
+    if (isUncreatedDraft(parentId)) return@runCatching NativeChildInventory(emptyList(), false)
+    check(isCurrentNativeThreadIntent(parentId)) { "请先连接当前原生 Codex 会话。" }
     val binding = client.captureLocalBinding(parentId)
     val children = linkedMapOf<String, NativeChild>()
     var truncated = false
@@ -430,7 +434,7 @@ internal fun CodexSessionFacade.refreshSkillsImpl(force: Boolean, includeExtensi
 }
 
 internal suspend fun CodexSessionFacade.mcpBinding(threadId: String?, expectedTarget: String) : RustCodexRuntime.Binding? {
-    check(threadId == null || threadId in created) { "请先连接 Codex 会话。" }
+    check(threadId == null || isCurrentNativeThreadIntent(threadId)) { "请先连接 Codex 会话。" }
     if (threadId == null || AuthPreferences.isRemoteEndpoint() || expectedTarget.startsWith("remote:")) {
         check(expectedTarget == mcpSettingsTarget()) { "MCP 设置环境已变化，请刷新。" }
     }
