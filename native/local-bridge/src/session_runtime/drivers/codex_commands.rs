@@ -614,7 +614,12 @@ impl ProviderDriver for CodexDriver {
             // can fail before dispatch or return after the native turn has ended.
             let limit = Duration::from_millis(timeout_ms.unwrap_or(120_000).clamp(1, 600_000));
             let reply = self.rpc(ctx, "turn/start", params, limit).await?;
-            extract_rpc_result(&reply)?;
+            let result = extract_rpc_result(&reply)?;
+            if !result["turn"]["id"].as_str().is_some_and(|id| !id.trim().is_empty()) {
+                // A successful RPC envelope without its native turn receipt does
+                // not establish delivery. Preserve the reserved transaction.
+                return Err(DriverError::internal("Codex native turn delivery is unconfirmed; check the conversation before retrying"));
+            }
             Ok(reply)
         })
     }

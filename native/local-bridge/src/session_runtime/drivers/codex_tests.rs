@@ -12,6 +12,7 @@ async fn exercises_codex_lifecycle_attachments_config_and_native_actions() {
     let handler: MockRpcFn = Arc::new(move |method, params| {
         rec.lock().unwrap().push((method.to_owned(), params));
         match method {
+            "turn/start" => json!({"success":true,"result":{"turn":{"id":"thr-turn","items":[],"status":"inProgress"}}}),
             "thread/fork" => json!({ "success": true, "result": { "thread": { "id": "thr-forked" } } }),
             "thread/goal/get" => json!({"success":true,"result":{"goal":null}}),
             "thread/goal/set" => json!({"success":true,"result":{"goal":{"threadId":"thr-1","objective":"Ship","status":"active","tokenBudget":null,"tokensUsed":0,"timeUsedSeconds":0}}}),
@@ -143,6 +144,69 @@ async fn exercises_codex_lifecycle_attachments_config_and_native_actions() {
     let cfg_call = recorded.iter().find(|(m, _)| m == "thread/settings/update").unwrap();
     assert_eq!(cfg_call.1["approvalPolicy"], "on-request");
     assert_eq!(cfg_call.1["sandboxPolicy"]["type"], "workspaceWrite");
+}
+
+#[tokio::test]
+async fn codex_send_receipt_requires_native_turn_id_and_never_resends_unknown() {
+    use crate::session_runtime::{dispatch_command, read_send_receipt, CommandQuery, SessionRuntime,
+        types::SessionCommand};
+    use axum::{extract::{State, Query}, http::{HeaderMap, StatusCode}, Json};
+
+    for (native, expected) in [
+        (json!({"success":true,"result":{"turn":{"id":"native-turn","items":[],"status":"inProgress"}}}), Some("native-turn")),
+        (json!({"success":true,"result":null}), None),
+        (json!({"success":true}), None),
+        (json!({"success":true,"result":{}}), None),
+        (json!({"success":true,"result":{"turn":{}}}), None),
+        (json!({"success":true,"result":{"turn":{"id":42}}}), None),
+        (json!({"success":true,"result":{"turn":{"id":""}}}), None),
+        (json!({"success":true,"result":{"turn":{"id":"  "}}}), None),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let builder = SessionRuntime::builder_with_home(home.path().to_owned());
+        let store = builder.store();
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let recorded = calls.clone();
+        let fixture = CodexSource::Mock(Arc::new(move |method, params| {
+            assert_eq!(method, "turn/start");
+            assert_eq!(params["threadId"], "thread-wire");
+            assert_eq!(params["input"][0]["text"], "first prompt");
+            recorded.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            native.clone()
+        }), None);
+        let runtime = builder.register_driver(Arc::new(CodexDriver::new(fixture, store))).build();
+        let command = || serde_json::from_value::<SessionCommand>(json!({
+            "command":"send","provider":"codex","conversationId":"thread-wire",
+            "clientTxnId":"first-send","input":"first prompt"
+        })).unwrap();
+        let query = || Query(CommandQuery{profile:Some("work".into()),runtime_id:Some("runtime-a".into())});
+        let first = dispatch_command(State(runtime.clone()), HeaderMap::new(), query(), Json(command())).await;
+        let first_status = first.status();
+        let first_body: Value = serde_json::from_slice(&axum::body::to_bytes(first.into_body(), 16384).await.unwrap()).unwrap();
+
+        let read = read_send_receipt(State(runtime.clone()), HeaderMap::new(), query(), Json(command())).await;
+        assert_eq!(read.status(), StatusCode::OK);
+        let receipt: Value = serde_json::from_slice(&axum::body::to_bytes(read.into_body(), 16384).await.unwrap()).unwrap();
+
+        let repeat = dispatch_command(State(runtime), HeaderMap::new(), query(), Json(command())).await;
+        match expected {
+            Some(id) => {
+                assert_eq!(first_status, StatusCode::OK);
+                assert_eq!(first_body["result"]["result"]["turn"]["id"], id);
+                assert_eq!(receipt["receiptStatus"], "accepted");
+                assert_eq!(receipt["result"]["turnId"], id);
+                assert_eq!(repeat.status(), StatusCode::OK);
+            }
+            None => {
+                assert_eq!(first_status, StatusCode::INTERNAL_SERVER_ERROR);
+                assert_eq!(first_body["success"], false);
+                assert!(first_body.get("outcome").is_none(), "an incomplete native reply is not a rejection");
+                assert_eq!(receipt["receiptStatus"], "unconfirmed");
+                assert_eq!(repeat.status(), StatusCode::CONFLICT);
+            }
+        }
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
 }
 
 #[tokio::test]
