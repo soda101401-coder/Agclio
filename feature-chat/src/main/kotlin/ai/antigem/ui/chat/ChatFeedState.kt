@@ -51,7 +51,7 @@ internal class ChatAgentMode(conversation: ai.antigem.domain.model.Conversation?
     private val owner = AgentBackendRegistry.classifyOwner(conversation)
     val isPaseo = owner == Owner.PASEO
     val isAcp = owner == Owner.ACP
-    private val nativeAgent = nativeChatAgent(conversation?.agent ?: draftAgent, isAcp, isPaseo)
+    val nativeAgent = nativeChatAgent(conversation?.agent ?: draftAgent, isAcp, isPaseo)
     val isClaude = nativeAgent == AgentKind.CLAUDE
     val isOpenCode = nativeAgent == AgentKind.OPENCODE
     val isCodex = nativeAgent == AgentKind.CODEX

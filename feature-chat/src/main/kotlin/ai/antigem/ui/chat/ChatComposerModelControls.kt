@@ -154,6 +154,7 @@ internal fun ChatComposerModelControls(
     activeModelAnchor: IntRect?,
     modelMenuTrigger: DsPopupTriggerState,
     activeControls: AgentChatControls?,
+    unifiedControls: AgentChatControls?,
     hasBackendControls: Boolean,
     isUploadingAttachment: Boolean,
 ) {
@@ -178,7 +179,6 @@ internal fun ChatComposerModelControls(
             !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
             ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(AgentKind.AGY) == "acp")
     val nativeOptionsBackend = viewModel.nativeChatOptionsBackend(currentConv, draftAgent)
-    val unifiedControls by viewModel.unifiedComposerControls.collectAsStateWithLifecycle()
     val rustSession = currentConv?.let { conversation ->
         viewModel.backendRegistry.rustBackendFor(conversation)?.let { backend ->
             !backend.isDraft(conversation.id)

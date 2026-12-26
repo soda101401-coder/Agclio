@@ -167,13 +167,13 @@ internal data class ChatAgentStatuses(
         if (localRuntimeEntry != null && !(mode.isDsh && dshRemote)) return localRuntimeEntry
         if (agentChoiceEntry != null) return agentChoiceEntry
         if (isAgyAcpChat && agyEntry?.requiresSetup == true) return agyEntry
-        val raw = when {
-            mode.isAgy -> agyEntry
-            mode.isClaude -> claudeSessionEntry?.takeUnless { claudeChatState != claudeOwnerState && !serverRestarting }
-            mode.isOpenCode -> openCodeEntry
-            mode.isCodex -> codexSessionEntry
-            mode.isDsh -> dshEntry
-            else -> null
+        val raw = when (mode.nativeAgent) {
+            AgentKind.AGY -> agyEntry
+            AgentKind.CLAUDE -> claudeSessionEntry?.takeUnless { claudeChatState != claudeOwnerState && !serverRestarting }
+            AgentKind.OPENCODE -> openCodeEntry
+            AgentKind.CODEX -> codexSessionEntry
+            AgentKind.DSH -> dshEntry
+            null -> null
         } ?: return null
         val isRemote = AuthPreferences.isRemoteEndpoint() || (mode.isDsh && dshRemote)
         val filtered = raw.suppressStaleSignedOut(focusedRustAuth?.phase == AuthPhase.SIGNED_IN) ?: return null

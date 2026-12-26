@@ -563,29 +563,66 @@ internal fun ChatViewModel.nativeAgentForMessage(messageId: String): AgentKind? 
     backendRegistry.nativeAgentForMessage(store.currentConversation.value, messageId)
 
 
-internal fun ChatViewModel.approveAndExecuteTerminalToolImpl(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, scope: String? = null) {
-    when (nativeAgentForMessage(messageId)) {
-        AgentKind.CODEX -> codexBackend.approveTool(toolCall)
-        AgentKind.OPENCODE -> openCodeBackend.approveTool(toolCall)
-        AgentKind.CLAUDE -> claudeBackend.approveTool(toolCall)
-        AgentKind.AGY -> agyBackend.approveAndExecuteTerminalTool(toolCall, messageId, scope)
-        AgentKind.DSH -> dshBackend.respondApproval(toolCall.id, allow = true)
-        null -> Unit
-    }
+/** Single native message-card interaction boundary replacing 5 repeated `when (agent)` switches. */
+private interface NativeMessageInteractionAdapter {
+    fun approveTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, scope: String?)
+    fun rejectTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, reason: String?)
+    fun submitChoices(
+        toolCall: ai.antigem.domain.model.ToolCall,
+        messageId: String,
+        responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>,
+        summaryDisplay: String,
+    ) = Unit
+    fun skipChoices(
+        toolCall: ai.antigem.domain.model.ToolCall,
+        messageId: String,
+        responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>,
+    ) = cancelChoices(toolCall, messageId)
+    fun cancelChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) = Unit
 }
 
+private fun ChatViewModel.messageInteractionAdapter(messageId: String): NativeMessageInteractionAdapter? =
+    when (nativeAgentForMessage(messageId)) {
+        AgentKind.CODEX -> object : NativeMessageInteractionAdapter {
+            override fun approveTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, scope: String?) = codexBackend.approveTool(toolCall)
+            override fun rejectTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, reason: String?) = codexBackend.rejectTool(toolCall, reason)
+            override fun submitChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>, summaryDisplay: String) = codexBackend.submitChoices(toolCall, responses)
+            override fun cancelChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) = codexBackend.cancelChoices(toolCall)
+        }
+        AgentKind.OPENCODE -> object : NativeMessageInteractionAdapter {
+            override fun approveTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, scope: String?) = openCodeBackend.approveTool(toolCall)
+            override fun rejectTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, reason: String?) = openCodeBackend.rejectTool(toolCall, reason)
+            override fun submitChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>, summaryDisplay: String) = openCodeBackend.submitChoices(toolCall, responses)
+            override fun cancelChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) = openCodeBackend.cancelChoices(toolCall)
+        }
+        AgentKind.CLAUDE -> object : NativeMessageInteractionAdapter {
+            override fun approveTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, scope: String?) = claudeBackend.approveTool(toolCall)
+            override fun rejectTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, reason: String?) = claudeBackend.rejectTool(toolCall, reason)
+            override fun submitChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>, summaryDisplay: String) = claudeBackend.submitChoices(toolCall, responses, summaryDisplay)
+            override fun skipChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>) = claudeBackend.skipChoices(toolCall)
+            override fun cancelChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) = claudeBackend.cancelChoices(toolCall)
+        }
+        AgentKind.AGY -> object : NativeMessageInteractionAdapter {
+            override fun approveTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, scope: String?) = agyBackend.approveAndExecuteTerminalTool(toolCall, messageId, scope)
+            override fun rejectTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, reason: String?) = agyBackend.rejectTerminalTool(toolCall, messageId, reason)
+            override fun submitChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>, summaryDisplay: String) = agyBackend.submitUserChoices(toolCall, messageId, responses, summaryDisplay)
+            override fun skipChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>) = agyBackend.skipUserChoices(toolCall, messageId, responses)
+            override fun cancelChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) = agyBackend.cancelUserChoices(toolCall, messageId)
+        }
+        AgentKind.DSH -> object : NativeMessageInteractionAdapter {
+            override fun approveTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, scope: String?) = dshBackend.respondApproval(toolCall.id, allow = true)
+            override fun rejectTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, reason: String?) = dshBackend.respondApproval(toolCall.id, allow = false, reason = reason)
+        }
+        null -> null
+    }
+
+internal fun ChatViewModel.approveAndExecuteTerminalToolImpl(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, scope: String? = null) {
+    messageInteractionAdapter(messageId)?.approveTool(toolCall, messageId, scope)
+}
 
 internal fun ChatViewModel.rejectTerminalToolImpl(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, reason: String? = null) {
-    when (nativeAgentForMessage(messageId)) {
-        AgentKind.CODEX -> codexBackend.rejectTool(toolCall, reason)
-        AgentKind.OPENCODE -> openCodeBackend.rejectTool(toolCall, reason)
-        AgentKind.CLAUDE -> claudeBackend.rejectTool(toolCall, reason)
-        AgentKind.AGY -> agyBackend.rejectTerminalTool(toolCall, messageId, reason)
-        AgentKind.DSH -> dshBackend.respondApproval(toolCall.id, allow = false, reason = reason)
-        null -> Unit
-    }
+    messageInteractionAdapter(messageId)?.rejectTool(toolCall, messageId, reason)
 }
-
 
 internal fun ChatViewModel.terminateRunningTerminalToolImpl(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) {
     val conversation = store.currentConversation.value ?: return
@@ -600,44 +637,22 @@ internal fun ChatViewModel.terminateRunningTerminalToolImpl(toolCall: ai.antigem
     }
 }
 
-
 internal fun ChatViewModel.proceedAfterTerminationImpl(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, userInstructions: String?) {
     if (nativeAgentForMessage(messageId) == AgentKind.AGY) {
         agyBackend.proceedAfterTermination(toolCall, messageId, userInstructions)
     } else store.terminatedToolDialog.value = null
 }
 
-
 internal fun ChatViewModel.submitUserChoicesImpl(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>, summaryDisplay: String) {
-    when (nativeAgentForMessage(messageId)) {
-        AgentKind.CODEX -> codexBackend.submitChoices(toolCall, responses)
-        AgentKind.OPENCODE -> openCodeBackend.submitChoices(toolCall, responses)
-        AgentKind.CLAUDE -> claudeBackend.submitChoices(toolCall, responses, summaryDisplay)
-        AgentKind.AGY -> agyBackend.submitUserChoices(toolCall, messageId, responses, summaryDisplay)
-        AgentKind.DSH, null -> Unit
-    }
+    messageInteractionAdapter(messageId)?.submitChoices(toolCall, messageId, responses, summaryDisplay)
 }
-
 
 internal fun ChatViewModel.skipUserChoicesImpl(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto> = emptyList()) {
-    when (nativeAgentForMessage(messageId)) {
-        AgentKind.CODEX -> codexBackend.cancelChoices(toolCall)
-        AgentKind.OPENCODE -> openCodeBackend.cancelChoices(toolCall)
-        AgentKind.CLAUDE -> claudeBackend.skipChoices(toolCall)
-        AgentKind.AGY -> agyBackend.skipUserChoices(toolCall, messageId, responses)
-        AgentKind.DSH, null -> Unit
-    }
+    messageInteractionAdapter(messageId)?.skipChoices(toolCall, messageId, responses)
 }
 
-
 internal fun ChatViewModel.cancelUserChoicesImpl(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) {
-    when (nativeAgentForMessage(messageId)) {
-        AgentKind.CODEX -> codexBackend.cancelChoices(toolCall)
-        AgentKind.OPENCODE -> openCodeBackend.cancelChoices(toolCall)
-        AgentKind.CLAUDE -> claudeBackend.cancelChoices(toolCall)
-        AgentKind.AGY -> agyBackend.cancelUserChoices(toolCall, messageId)
-        AgentKind.DSH, null -> Unit
-    }
+    messageInteractionAdapter(messageId)?.cancelChoices(toolCall, messageId)
 }
 
 

@@ -452,14 +452,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun updateChatDisplayPolicy(policy: ai.antigem.domain.model.ChatDisplayPolicy) {
         ai.antigem.data.preferences.ChatDisplayPrefs.update(policy)
     }
+    private val facadeModelCatalogs: Map<AgentKind, StateFlow<List<AiModel>>> by lazy {
+        mapOf(
+            AgentKind.AGY to agyBackend.availableModels,
+            AgentKind.CODEX to codexBackend.availableModels,
+            AgentKind.CLAUDE to claudeBackend.availableModels,
+            AgentKind.OPENCODE to openCodeBackend.chatAvailableModels,
+            AgentKind.DSH to dshBackend.availableModels,
+        )
+    }
+
     private fun chatModels(backend: AgentChatBackend): Flow<List<AiModel>> {
-        val facadeFlow = when (backend.kind) {
-            AgentKind.AGY -> agyBackend.availableModels
-            AgentKind.CODEX -> codexBackend.availableModels
-            AgentKind.CLAUDE -> claudeBackend.availableModels
-            AgentKind.OPENCODE -> openCodeBackend.chatAvailableModels
-            AgentKind.DSH -> dshBackend.availableModels
-        }
+        val facadeFlow = facadeModelCatalogs[backend.kind] ?: return backend.availableModels
         return combine(backend.availableModels, facadeFlow) { rust, facade ->
             rust.ifEmpty { facade }
         }
@@ -497,15 +501,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun refreshClaudeChatAccount(force: Boolean = false) = refreshClaudeChatAccountImpl(force)
     internal val claudeQuotas: Flow<List<ModelQuota>> = buildClaudeQuotasFlow()
     internal val codexQuotas: Flow<List<ModelQuota>> = buildCodexQuotasFlow()
+    private val facadeQuotaFallbacks: Map<AgentKind, Flow<List<ModelQuota>>> by lazy {
+        mapOf(
+            AgentKind.AGY to agyBackend.quotas,
+            AgentKind.CODEX to codexQuotas,
+        )
+    }
+
     val quotas = routed(
         native = { backend ->
+            if (backend.kind == AgentKind.CLAUDE) return@routed claudeQuotas
             val v2 = buildUnifiedRustQuotasFlow(backend.kind.toProviderId(), backend.selectedModelId)
-            when (backend.kind) {
-                AgentKind.AGY -> combine(v2, agyBackend.quotas) { rust, detailed -> rust.ifEmpty { detailed } }
-                AgentKind.CLAUDE -> claudeQuotas
-                AgentKind.CODEX -> combine(v2, codexQuotas) { rust, detailed -> rust.ifEmpty { detailed } }
-                AgentKind.OPENCODE, AgentKind.DSH -> v2
-            }
+            val detailedFallback = facadeQuotaFallbacks[backend.kind] ?: return@routed v2
+            combine(v2, detailedFallback) { rust, detailed -> rust.ifEmpty { detailed } }
         },
         paseo = buildUnifiedRustQuotasFlow(ProviderId.PASEO, rustPaseoBackend.selectedModelId),
         acpFallback = emptyList(),
@@ -1075,13 +1083,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal fun availableModelsFor(kind: AgentKind): List<AiModel> {
         val rustModels = backendRegistry.rustBackend(kind.toProviderId())?.availableModels?.value.orEmpty()
         if (rustModels.isNotEmpty()) return rustModels
-        return when (kind) {
-            AgentKind.CODEX -> codexBackend.availableModels.value
-            AgentKind.CLAUDE -> claudeBackend.availableModels.value
-            AgentKind.OPENCODE -> openCodeBackend.availableModels.value
-            AgentKind.AGY -> agyEnabledModels.value.ifEmpty { agyAvailableModels.value }
-            AgentKind.DSH -> dshBackend.availableModels.value
-        }
+        if (kind == AgentKind.AGY) return agyEnabledModels.value.ifEmpty { agyAvailableModels.value }
+        return if (kind == AgentKind.OPENCODE) openCodeBackend.availableModels.value
+        else facadeModelCatalogs[kind]?.value.orEmpty()
     }
     internal suspend fun refreshAgentStatus(kind: AgentKind) = when (kind) {
         AgentKind.CODEX -> codexBackend.refreshStatus()

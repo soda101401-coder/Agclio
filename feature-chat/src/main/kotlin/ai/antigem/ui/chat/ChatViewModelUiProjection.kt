@@ -175,13 +175,12 @@ internal fun ChatViewModel.focusedSlashCommandsFor(conv: Conversation?, draftAge
         )
         return UnifiedSlashCommands.mergeBackendCommands(rust, cached)
     }
-    val transportCatalog = when {
-        mode.isAcp || mode.isPaseo -> emptyList()
-        mode.isClaude -> claudeBackend.slashCommands.value
-        mode.isCodex -> codexBackend.slashCommands.value
-        mode.isOpenCode -> openCodeBackend.slashCommands.value
-        mode.isDsh -> dshBackend.slashCommands.value
-        else -> emptyList()
+    val transportCatalog = when (mode.nativeAgent) {
+        AgentKind.CLAUDE -> claudeBackend.slashCommands.value
+        AgentKind.CODEX -> codexBackend.slashCommands.value
+        AgentKind.OPENCODE -> openCodeBackend.slashCommands.value
+        AgentKind.DSH -> dshBackend.slashCommands.value
+        AgentKind.AGY, null -> emptyList()
     }
     return UnifiedSlashCommands.mergeBackendCommands(rust, transportCatalog)
 }
@@ -256,43 +255,47 @@ internal fun ChatViewModel.buildBackendConnectivityStateFlow(): StateFlow<ChatBa
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatBackendConnectivityState())
 }
 
+private class PlanModeBinding(
+    val active: Flow<Boolean>,
+    val exit: (conversationId: String?) -> Unit,
+)
+
+private fun ChatViewModel.planModeBindingFor(kind: AgentKind?): PlanModeBinding? = when (kind) {
+    AgentKind.DSH -> PlanModeBinding(
+        active = dshBackend.planModeActive,
+        exit = { dshBackend.exitPlanMode() },
+    )
+    AgentKind.CODEX -> PlanModeBinding(
+        active = codexBackend.planMode.map { it == true },
+        exit = { conversationId -> codexBackend.setPlanMode(false, conversationId) },
+    )
+    AgentKind.CLAUDE -> PlanModeBinding(
+        active = claudeBackend.permissionMode.map { it.equals("plan", ignoreCase = true) },
+        exit = { claudeBackend.setComposerPlanMode(false) },
+    )
+    AgentKind.AGY -> PlanModeBinding(
+        active = securityManager.isPlanModeActive,
+        exit = { securityManager.setPlanningMode(false) },
+    )
+    AgentKind.OPENCODE, null -> null
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun ChatViewModel.buildFocusedPlanModeActiveFlow(): StateFlow<Boolean> = combine(
     store.currentConversation,
     newChatAgent,
 ) { conv, draftAgent ->
-    if (conv?.readOnly == true) null
-    else {
-        val mode = ChatAgentMode(conv, draftAgent)
-        when {
-            mode.isDsh -> AgentKind.DSH
-            mode.isCodex -> AgentKind.CODEX
-            mode.isClaude -> AgentKind.CLAUDE
-            mode.isAgy -> AgentKind.AGY
-            else -> null
-        }
-    }
+    if (conv?.readOnly == true) null else ChatAgentMode(conv, draftAgent).nativeAgent
 }.distinctUntilChanged().flatMapLatest { kind ->
-    when (kind) {
-        AgentKind.DSH -> dshBackend.planModeActive
-        AgentKind.CODEX -> codexBackend.planMode.map { it == true }
-        AgentKind.CLAUDE -> claudeBackend.permissionMode.map { it.equals("plan", ignoreCase = true) }
-        AgentKind.AGY -> securityManager.isPlanModeActive
-        else -> flowOf(false)
-    }
+    planModeBindingFor(kind)?.active ?: flowOf(false)
 }.distinctUntilChanged()
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
 internal fun ChatViewModel.exitFocusedPlanModeImpl() {
     val conv = store.currentConversation.value
     if (conv?.readOnly == true) return
-    val mode = ChatAgentMode(conv, newChatAgent.value)
-    when {
-        mode.isDsh -> dshBackend.exitPlanMode()
-        mode.isCodex -> codexBackend.setPlanMode(false, conv?.id)
-        mode.isClaude -> claudeBackend.setComposerPlanMode(false)
-        mode.isAgy -> securityManager.setPlanningMode(false)
-    }
+    val kind = ChatAgentMode(conv, newChatAgent.value).nativeAgent
+    planModeBindingFor(kind)?.exit?.invoke(conv?.id)
 }
 
 @androidx.compose.runtime.Immutable

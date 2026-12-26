@@ -719,6 +719,7 @@ internal fun ChatComposerArea(
         activeModelAnchor = modelAnchor,
         modelMenuTrigger = modelMenuTrigger,
         activeControls = activeControls,
+        unifiedControls = unifiedControls,
         hasBackendControls = hasBackendControls,
         isUploadingAttachment = isUploadingAttachment,
     )
