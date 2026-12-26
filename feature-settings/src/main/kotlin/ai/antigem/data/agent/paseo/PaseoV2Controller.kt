@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.paseo
 
+import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.sharedBridgeScope
@@ -163,24 +164,60 @@ class PaseoV2Controller(
 
     fun reconnect() { scope.launch { reconnectSelected() } }
 
-    private suspend fun reconnectSelected(wakeLocalDaemon:Boolean=false):Boolean {
-        val stamp=scopeNow(); val client=pinned(); val remote=AuthPreferences.isRemoteEndpoint()
-        val runtime=RuntimeEnvironments.current(app)
-        val config = try {configMutex.withLock{readAuthority(client,stamp)};_connectionConfig.value} catch(cancelled:CancellationException){throw cancelled} catch(failure:Exception){if(scopeNow()==stamp){_startupError.value=failure.message;_error.value=failure.message;_startupPhase.value=PaseoStartupPhase.FAILED};return false}
-        if(!config.enabled)return false
-        fun current()=scopeNow()==stamp && _connectionConfig.value.let { it.enabled&&it.mode==config.mode&&it.endpoint==config.endpoint&&it.authMode==config.authMode&&it.dataDirectory==config.dataDirectory } && (remote||RuntimeEnvironments.current(app).identity==runtime.identity)
-        _startupPhase.value=PaseoStartupPhase.CONNECTING;_startupError.value=null;_error.value=null
+    private suspend fun reconnectSelected(): Boolean {
+        val stamp = scopeNow()
+        val remote = AuthPreferences.isRemoteEndpoint()
+        val runtime = RuntimeEnvironments.current(app)
+        val client = pinned()
+        _startupPhase.value = PaseoStartupPhase.CONNECTING
+        _startupError.value = null
+        _error.value = null
+        var requested: PaseoConnectionConfig? = null
+        fun current(): Boolean =
+            scopeNow() == stamp && AuthPreferences.isRemoteEndpoint() == remote &&
+                (remote || RuntimeEnvironments.current(app).identity == runtime.identity) &&
+                (requested?.let { config ->
+                    sameConnection(stamp, config, runtime.id.takeIf { !remote && config.mode == PaseoConnectionMode.AUTO })
+                } ?: true)
         try {
-            if(wakeLocalDaemon&&!remote&&config.mode==PaseoConnectionMode.AUTO)RustPaseoRuntime.ensureStarted(app,runtime)
-            if(!current())return false
-            val resp=client.paseoConnect(probeOnly=false,refreshProviders=true,runtimeId=runtime.id.takeIf{!remote&&config.mode==PaseoConnectionMode.AUTO}).getOrThrow()
-            if(!current())return false
-            applyStatus(resp.status);resp.providers?.let{_providers.value=parseProviders(it)}
-            _startupPhase.value=if(_connected.value)PaseoStartupPhase.READY else PaseoStartupPhase.FAILED
-            _startupError.value=resp.status.error;rustBackendProvider()?.refreshSessions()
-            if(_connected.value)refreshDirectory()
-            return current()&&_connected.value
-        }catch(cancelled:CancellationException){throw cancelled}catch(failure:Exception){if(!current())return false;_connected.value=false;_startupPhase.value=PaseoStartupPhase.FAILED;_startupError.value=failure.message;_error.value=failure.message;return false}
+            // The explicit Connect action can wake the Android bridge. Merely
+            // rendering status or enabling the preference does not start Paseo.
+            if (!remote) LocalServerManager.prepareLocalChatHost(app)
+            if (!current()) return false
+            configMutex.withLock { readAuthority(client, stamp) }
+            val config = _connectionConfig.value
+            if (!current()) return false
+            if (!config.enabled) {
+                _startupPhase.value = PaseoStartupPhase.IDLE
+                return false
+            }
+            requested = config
+            val runtimeId = runtime.id.takeIf { !remote && config.mode == PaseoConnectionMode.AUTO }
+            if (runtimeId != null) RustPaseoRuntime.ensureStarted(app, runtime)
+            if (!current()) return false
+            val response = client.paseoConnect(
+                probeOnly = false,
+                refreshProviders = true,
+                runtimeId = runtimeId,
+            ).getOrThrow()
+            if (!current()) return false
+            applyStatus(response.status)
+            response.providers?.let { _providers.value = parseProviders(it) }
+            _startupPhase.value = if (_connected.value) PaseoStartupPhase.READY else PaseoStartupPhase.FAILED
+            _startupError.value = response.status.error
+            rustBackendProvider()?.refreshSessions()
+            if (_connected.value) refreshDirectory()
+            return current() && _connected.value
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (!current()) return false
+            _connected.value = false
+            _startupPhase.value = PaseoStartupPhase.FAILED
+            _startupError.value = failure.message
+            _error.value = failure.message
+            return false
+        }
     }
 
     fun disconnect() {
@@ -215,7 +252,14 @@ class PaseoV2Controller(
                 check(scopeNow()==stamp);applyConfig(cfg,stamp)
             }
             if(scopeNow()!=stamp)return@launch
-            if(enabled)reconnectSelected()else{clearDirectory();client.paseoDisconnect().onSuccess{if(scopeNow()==stamp)applyStatus(it)};if(scopeNow()==stamp){_connected.value=false;_startupPhase.value=PaseoStartupPhase.IDLE}}
+            if (!enabled) {
+                clearDirectory()
+                client.paseoDisconnect().onSuccess { if (scopeNow() == stamp) applyStatus(it) }
+                if (scopeNow() == stamp) {
+                    _connected.value = false
+                    _startupPhase.value = PaseoStartupPhase.IDLE
+                }
+            }
         }catch(cancelled:CancellationException){throw cancelled}catch(failure:Exception){if(scopeNow()==stamp)_error.value=failure.message}
     }}
 
@@ -250,7 +294,7 @@ class PaseoV2Controller(
     }
 
     suspend fun prepareTeam(providerId: String): Boolean {
-        if (!_connected.value && !reconnectSelected(wakeLocalDaemon=true))throw IllegalStateException(_startupError.value?:"Paseo 未连接。")
+        if (!_connected.value && !reconnectSelected())throw IllegalStateException(_startupError.value?:"Paseo 未连接。")
         val stamp=scopeNow();val client=pinned();configMutex.withLock{readAuthority(client,stamp)}
         val cfg=_connectionConfig.value;val runtimeId=runtimeFor(cfg)
         val resp=client.paseoPrepareTeam(providerId,runtimeId=runtimeId).getOrThrow()
