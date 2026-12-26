@@ -4,6 +4,8 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogoSizes
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -12,7 +14,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -108,12 +109,12 @@ internal fun ProviderAccountHeroCard(
                 )
             }
             if (!actionLabel.isNullOrBlank() && onAction != null) {
-                Button(
+                DsButton(
+                    text = actionLabel,
                     onClick = onAction,
+                    kind = DsButtonKind.PRIMARY,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(actionLabel)
-                }
+                )
             }
         }
     }

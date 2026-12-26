@@ -1,26 +1,15 @@
 package ai.antigem.ui.agents
 
-import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.label
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.settings.SettingsSheet
-import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsRoundedIcons
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 private data class AccountOverviewItem(
@@ -61,15 +50,11 @@ fun AccountsDialog(
         onDismiss = onDismiss
     ) {
         if (items.isNotEmpty()) {
-            DsGroupedCard {
-                Column {
-                    items.forEachIndexed { index, item ->
-                        if (index > 0) ai.antigem.ui.designsystem.DsHairlineDivider(Modifier.padding(start = 60.dp, end = 12.dp))
-                        AccountOverviewRow(item) {
-                            onDismiss()
-                            item.onManage()
-                        }
-                    }
+            items.forEachIndexed { index, item ->
+                if (index > 0) DsInsetDivider()
+                AccountOverviewRow(item) {
+                    onDismiss()
+                    item.onManage()
                 }
             }
         } else {

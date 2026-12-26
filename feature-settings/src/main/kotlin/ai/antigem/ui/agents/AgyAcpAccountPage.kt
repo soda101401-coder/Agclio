@@ -22,14 +22,13 @@ import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.AutoOpenAgentSignIn
+import ai.antigem.ui.settings.CliIssueSummary
 import ai.antigem.ui.settings.ComponentTransferProgress
 import ai.antigem.ui.settings.SettingsSectionFooter
 import ai.antigem.ui.settings.SettingsSubPage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -50,7 +49,6 @@ private data class AgyAccountRowItem(
     val enabled: Boolean = true,
     val destructive: Boolean = false,
     val showChevron: Boolean = false,
-    val expanded: Boolean? = null,
     val onClick: (() -> Unit)? = null,
 )
 
@@ -276,7 +274,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 enabled = row.enabled,
                 destructive = row.destructive,
                 showChevron = row.showChevron,
-                expanded = row.expanded,
                 onClick = row.onClick,
             )
         }
@@ -311,9 +308,14 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 )
             }
         }
-        (failure ?: account?.verificationError)?.let {
-            if (it == account?.verificationError) ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.agclio_agy_account_unconfirmed), it)
-            else DsHintBanner(text = it, tone = DsStatusTone.DANGER)
+        (failure ?: account?.verificationError)?.let { detail ->
+            CliIssueSummary(
+                summary = stringResource(
+                    if (detail == account?.verificationError) R.string.agclio_agy_account_unconfirmed
+                    else R.string.agclio_agy_account_failed
+                ),
+                detail = detail
+            )
         }
 
         // 2. Consolidated CLI & Version metadata section below Account
@@ -390,11 +392,9 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                         },
                         icon = DsRoundedIcons.Settings,
                         enabled = !busy && terminal == null,
-                        expanded = releases != null,
+                        showChevron = true,
                         onClick = {
-                            if (releases != null) releases = null else run {
-                                releases = LocalCliJobs.installedReleases(context, "agy")
-                            }
+                            run { releases = LocalCliJobs.installedReleases(context, "agy") }
                         }
                     )
                 )
@@ -410,7 +410,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                     enabled = row.enabled,
                     destructive = row.destructive,
                     showChevron = row.showChevron,
-                    expanded = row.expanded,
                     onClick = row.onClick,
                 )
                 if (installing && index == 1) {
@@ -430,24 +429,9 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         if (pendingActivation) {
             DsHintBanner(text = stringResource(R.string.agclio_agy_account_pending_restart), tone = DsStatusTone.WARNING)
         }
-        if (managedInstall && !installing) {
-            releases?.let { inventory ->
-                if (inventory.releases.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Download,
-                    title = stringResource(R.string.agclio_agy_account_versions_empty), kind = DsEmptyStateKind.INLINE)
-                else DsSettingsGroup(inventory.releases.size) { index ->
-                    val release = inventory.releases[index]
-                    val selected = release.version == inventory.active
-                    DsSettingsRow(title = release.version, subtitle = "${release.bytes / (1024 * 1024)} MB",
-                        icon = DsRoundedIcons.Download, enabled = !selected && !busy && terminal == null,
-                        showChevron = false,
-                        trailing = { if (selected) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) },
-                        onClick = { confirmVersion = release.version })
-                }
-            }
-        }
         installJob?.let { job ->
             if (!job.running && job.exitCode != 0 && job.exitCode != 130) {
-                ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.agclio_agy_account_install_error), job.log)
+                CliIssueSummary(stringResource(R.string.agclio_agy_account_install_error), job.log)
             }
         }
 
@@ -467,6 +451,25 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     } else {
         SettingsSubPage(title = stringResource(R.string.agclio_agy_account_title), onBack = onBack,
             titleLeading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.AGY, size = 24.dp) }, content = accountContent)
+    }
+    if (managedInstall && !installing && terminal == null && confirmVersion == null) {
+        releases?.let { inventory ->
+            DsSelectionSheet(
+                title = stringResource(R.string.agclio_agy_account_versions),
+                items = inventory.releases,
+                selectedItem = inventory.releases.firstOrNull { it.version == inventory.active },
+                itemLabel = { it.version },
+                itemSubtitle = { android.text.format.Formatter.formatFileSize(context, it.bytes) },
+                itemKey = { it.version },
+                emptyTitle = stringResource(R.string.agclio_agy_account_versions_empty),
+                searchPlaceholder = stringResource(R.string.agclio_settings_picker_search),
+                clearSearchDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                onSelect = { release ->
+                    if (!busy && release.version != inventory.active) confirmVersion = release.version
+                },
+                onDismiss = { if (confirmVersion == null) releases = null }
+            )
+        }
     }
     confirmVersion?.let { version ->
         DsConfirmDialog(title = stringResource(R.string.agclio_agy_account_switch_version), message = stringResource(R.string.agclio_agy_account_switch_version_text, version),
