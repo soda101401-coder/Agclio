@@ -6,7 +6,7 @@
     <string name="agclio_agy_native_write_project">写入当前工作区 .agents/mcp_config.json</string>
     <string name="agclio_agy_native_parse_failed">无法解析此文件，请在高级配置中核对。</string>
     <string name="agclio_agy_native_servers">已配置服务器</string>
-    <string name="agclio_agy_native_hooks">已配置钩子</string>
+    <string name="agclio_agy_native_hooks">已配置 Hook</string>
     <string name="agclio_agy_native_config">当前配置</string>
     <string name="agclio_agy_native_no_mcp">当前作用域没有 MCP 服务器</string>
     <string name="agclio_agy_native_permissions_unreadable">无法读取权限字段，请在高级配置中核对。</string>

@@ -5,7 +5,7 @@
     <string name="chat_supplement_instruction">补充指令</string>
     <string name="chat_supplement_received">已接收</string>
     <string name="chat_supplement_sending">发送中</string>
-    <string name="chat_supplement_waiting">等待 Agent 接收</string>
+    <string name="chat_supplement_waiting">等待智能体接收</string>
     <string name="chat_supplement_unconfirmed">接收未确认</string>
     <string name="chat_supplement_requeued">已重新排队</string>
     <string name="chat_screen_sign_in_with_browser">"使用浏览器登录"</string>
@@ -52,7 +52,7 @@
     <string name="chat_screen_e_g_it_was_taking_too_long">"例如花费的时间太长，请使用 grep 或找到更快的方法…"</string>
     <string name="chat_screen_send_to_ai_proceed">"发送至 AI 并继续"</string>
     <string name="chat_screen_stop_turn_here">"结束本轮"</string>
-    <string name="run_notification_channel">Agent 实时通知</string>
+    <string name="run_notification_channel">智能体实时通知</string>
     <string name="run_notification_working">处理中</string>
     <string name="run_notification_thinking">思考中</string>
     <string name="run_notification_command">执行命令</string>
@@ -91,7 +91,7 @@
     <string name="paseo_composer_interrupt">中断后发送</string>
     <string name="agclio_team_sync_failed">无法同步团队</string>
     <string name="agclio_team_connect">连接 Paseo</string>
-    <string name="agclio_team_connect_hint">连接 Paseo 服务后读取已保存的 Agent 和团队。</string>
+    <string name="agclio_team_connect_hint">连接 Paseo 服务后读取已保存的智能体和团队。</string>
     <string name="agclio_team_open_settings">前往 Paseo 设置</string>
     <string name="paseo_picker_provider_loading">Paseo 正在探测此提供方。</string>
     <string name="paseo_picker_provider_disabled">此提供方已停用。</string>
@@ -123,11 +123,11 @@
     <string name="agclio_team_member_count">%1$d 个成员</string>
     <string name="agclio_team_running">运行中</string>
     <string name="agclio_team_idle">未运行</string>
-    <string name="agclio_team_root">主 Agent</string>
+    <string name="agclio_team_root">主智能体</string>
     <string name="agclio_team_member">成员</string>
     <string name="agclio_team_empty">暂无团队</string>
     <string name="agclio_team_no_match">没有匹配的团队</string>
-    <string name="agclio_team_empty_hint">新建 Codex、Claude Code 或 OpenCode 对话，在模型卡片选择 Team，并委派任务给其他 Agent。</string>
+    <string name="agclio_team_empty_hint">新建 Codex、Claude Code 或 OpenCode 对话，在模型卡片选择 Team，并委派任务给其他智能体。</string>
     <string name="agclio_team_new_chat">前往新建对话</string>
     <string name="agclio_connection_disconnected">连接已断开</string>
     <string name="agclio_connection_retry">重连</string>
@@ -208,26 +208,26 @@
     <string name="composer_panel_permission">权限</string>
     <string name="composer_panel_speed">速度</string>
     <string-array name="chat_welcome_paseo">
-        <item>一个指挥，多个帮手</item>
-        <item>让不同模型分工完成你的任务。</item>
-        <item>让模型各展所长</item>
-        <item>组织你的 Agent 团队，一起开工。</item>
-        <item>一个统筹，多个执行</item>
-        <item>今天有什么任务需要分工？</item>
-        <item>不同模型，同一个目标</item>
-        <item>让多个 Agent 协作完成任务。</item>
-        <item>把模型组织起来</item>
-        <item>让擅长不同工作的 Agent 各司其职。</item>
-        <item>一个任务，多路并进</item>
-        <item>交给多个 Agent 分头处理吧。</item>
-    </string-array>
-    <string name="chat_screen_pull_new_chat">上滑新建对话</string>
+ <item>一个指挥，多个帮手</item>
+ <item>让不同模型分工完成你的任务。</item>
+ <item>让模型各展所长</item>
+ <item>组织你的智能体团队，一起开工。</item>
+ <item>一个统筹，多个执行</item>
+ <item>今天有什么任务需要分工？</item>
+ <item>不同模型，同一个目标</item>
+ <item>让多个智能体协作完成任务。</item>
+ <item>把模型组织起来</item>
+ <item>让擅长不同工作的智能体各司其职。</item>
+ <item>一个任务，多路并进</item>
+ <item>交给多个智能体分头处理吧。</item>
+ </string-array>
+ <string name="chat_screen_pull_new_chat">上滑新建对话</string>
     <string name="chat_screen_pull_new_chat_release">松开新建对话</string>
     <string name="composer_delivery_mode_queue">排队等待下轮</string>
     <string name="composer_delivery_mode_steer">实时引导当前轮</string>
     <string name="composer_scroll_pill_queued">排队中 %1$d</string>
     <string name="composer_live_phase_compacting">正在压缩上下文…</string>
-    <string name="composer_live_phase_reconnecting">正在重连 Agent…</string>
+    <string name="composer_live_phase_reconnecting">正在重连智能体…</string>
     <string name="composer_live_phase_retrying">正在重试请求…</string>
     <string name="composer_live_phase_rate_limited">已触发限流，等待继续…</string>
     <string name="composer_mcp_progress_prefix">MCP：%1$s</string>

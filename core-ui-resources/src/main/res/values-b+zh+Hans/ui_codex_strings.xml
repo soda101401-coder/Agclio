@@ -51,7 +51,7 @@
     <string name="codex_chat_ui_allow_edits_for_session">"本次会话始终允许编辑"</string>
     <string name="codex_chat_ui_allow_for_turn">"本轮允许"</string>
     <string name="codex_hooks_title">Hooks</string>
-    <string name="codex_hooks_subtitle">原生生命周期钩子与信任管理</string>
+    <string name="codex_hooks_subtitle">生命周期 Hook 与信任管理</string>
     <string name="codex_features_title">原生功能</string>
     <string name="codex_features_subtitle">实验功能与有效权限策略</string>
     <string name="codex_remote_control_title">官方远程控制</string>
@@ -138,7 +138,7 @@
     <string name="codex_mcp_page_cancelled">已取消</string>
     <string name="codex_mcp_page_connection_unknown">连接状态未知</string>
     <string name="codex_mcp_page_not_authorized">未授权</string>
-    <string name="codex_mcp_page_token_auth">令牌认证</string>
+    <string name="codex_mcp_page_token_auth">Token 认证</string>
     <string name="codex_mcp_page_auth_unsupported">不支持认证</string>
     <string name="codex_mcp_page_auth_unknown">认证状态未知</string>
     <string name="codex_mcp_page_plugin">插件：%1$s</string>

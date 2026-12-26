@@ -83,7 +83,7 @@
     <string name="open_code_pty_name_control_characters">名称不能包含控制字符</string>
     <string name="open_code_registered_skills_directory_missing">OpenCode 未返回技能目录。</string>
     <string name="open_code_registered_skills_read_failed">无法读取技能。</string>
-    <string name="open_code_registered_skills_footer">此处显示 OpenCode 已注册的技能。能否加载取决于当前 Agent 的权限和策略；下方只管理已导入的技能文件。</string>
+    <string name="open_code_registered_skills_footer">此处显示 OpenCode 已注册的技能。能否加载取决于当前智能体的权限和策略；下方只管理已导入的技能文件。</string>
     <string name="open_code_registered_skills_title">OpenCode 已注册技能</string>
     <string name="open_code_registered_skills_default_workspace">服务默认工作区</string>
     <string name="open_code_registered_skills_loading">正在读取 OpenCode 技能目录…</string>
@@ -104,7 +104,7 @@
     <string name="open_code_mcp_catalog_tools_title">工具目录</string>
     <string name="open_code_mcp_catalog_tools_description">OpenCode 当前公开 HTTP API 未提供 MCP tools/list 的独立目录接口。工具发现、参数 Schema、授权和执行由 OpenCode MCP Client 与 Code Mode 管理；Agclio 不重复连接 MCP 服务器，也不根据聊天记录猜测完整工具清单。实际执行仍由 OpenCode 负责；Agclio 展示其返回的工具执行记录，Code Mode 内部工具调用不保证拆成单独行。</string>
     <string name="open_code_default_shell_title">默认 Shell</string>
-    <string name="open_code_default_shell_footer">OpenCode 命令使用的 Shell 由当前服务管理，不改变 Agclio 终端或其他 Agent 的配置。</string>
+    <string name="open_code_default_shell_footer">OpenCode 命令使用的 Shell 由当前服务管理，不改变 Agclio 终端或其他智能体的配置。</string>
     <string name="open_code_default_shell_loading">正在读取默认 Shell…</string>
     <string name="open_code_default_shell_auto">自动选择</string>
     <string name="open_code_default_shell_active">当前生效</string>

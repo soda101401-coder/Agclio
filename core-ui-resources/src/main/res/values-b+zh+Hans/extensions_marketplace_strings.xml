@@ -58,7 +58,7 @@
     <string name="ext_plaza_category_section">场景分类</string>
     <string name="ext_plaza_category_all">全部场景</string>
     <string name="ext_plaza_attr_all">全部属性</string>
-    <string name="ext_plaza_agent_section">适配 Agent</string>
+    <string name="ext_plaza_agent_section">适配智能体</string>
     <string name="ext_plaza_agent_all">来源推荐</string>
     <string name="ext_plaza_skills_filter_official">官方精选</string>
     <string name="ext_plaza_region_cn">国内</string>
@@ -72,7 +72,7 @@
     <string name="ext_plaza_detail_auth">鉴权方式</string>
     <string name="ext_plaza_detail_endpoint">服务地址</string>
     <string name="ext_plaza_detail_repo">仓库 / 包名</string>
-    <string name="ext_plaza_detail_agent">适用 Agent</string>
+    <string name="ext_plaza_detail_agent">适用智能体</string>
     <string name="ext_plaza_frontend">设计网页布局、字体和配色。</string>
     <string name="ext_plaza_verify">完成前核对测试结果和代码改动。</string>
     <string name="ext_plaza_astro">查询 Astro 官方文档，查询内容会发送到远端。</string>

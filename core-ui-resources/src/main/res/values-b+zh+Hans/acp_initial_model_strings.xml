@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="acp_start_model_load">先加载模型</string>
-    <string name="acp_start_model_load_failed">模型暂未加载。可以重试，或用 Agent 的默认模型发送。</string>
-    <string name="acp_start_model_unsupported">首条消息发送前暂无法选择模型。可先用 Agent 的默认模型发送，再查看列表。</string>
-    <string name="acp_start_model_pending">启动会话时，以 Agent 确认的模型为准。</string>
+    <string name="acp_start_model_load_failed">模型暂未加载。可以重试，或用智能体的默认模型发送。</string>
+    <string name="acp_start_model_unsupported">首条消息发送前暂无法选择模型。可先用智能体的默认模型发送，再查看列表。</string>
+    <string name="acp_start_model_pending">启动会话时，以智能体确认的模型为准。</string>
 </resources>

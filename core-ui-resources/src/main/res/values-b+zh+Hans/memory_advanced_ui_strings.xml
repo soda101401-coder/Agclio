@@ -25,7 +25,7 @@
     <string name="agclio_memory_advanced_codex_native_title">Codex 记忆</string>
     <string name="agclio_memory_advanced_codex_native_detail">原生记忆状态与当前会话摘要</string>
     <string name="agclio_memory_advanced_global_distribution">全局知识分发</string>
-    <string name="agclio_memory_advanced_global_distribution_detail">选择记忆，按 Agent 发布索引</string>
+    <string name="agclio_memory_advanced_global_distribution_detail">选择记忆，按智能体发布索引</string>
     <string name="agclio_memory_advanced_connection_failed">连接失败</string>
     <string name="agclio_memory_advanced_entries_count">%1$d 条</string>
     <string name="agclio_memory_advanced_project_distribution">项目分发：%1$s</string>

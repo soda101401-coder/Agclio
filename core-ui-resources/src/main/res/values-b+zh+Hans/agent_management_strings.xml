@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="agent_management_open">管理 Agent</string>
-    <string name="agent_management_install_first">先安装 Linux 环境，再启用本机 Agent。远程连接可独立配置。</string>
-    <string name="agent_management_disabled_detail">请先在 Agent 列表启用，再进入其设置。</string>
-    <string name="agent_management_choose_first">请在设置中启用需要使用的 Agent。</string>
+    <string name="agent_management_open">管理智能体</string>
+    <string name="agent_management_install_first">先安装 Linux 环境，再启用本机智能体。远程连接可独立配置。</string>
+    <string name="agent_management_disabled_detail">请先在智能体列表启用，再进入其设置。</string>
+    <string name="agent_management_choose_first">请在设置中启用需要使用的智能体。</string>
     <string name="agent_management_first_runtime">请先安装本机环境</string>
     <string name="agent_management_local_runtime">本机环境</string>
     <string name="agent_management_runtime_details">环境详情</string>
@@ -24,5 +24,5 @@
     <string name="agent_management_sign_in_again">重新登录</string>
     <string name="agent_management_other_runtime_options">其他环境与高级选项</string>
     <string name="agent_management_hide_runtime_options">收起高级选项</string>
-    <string name="agent_management_continue_agents">继续选择 Agent</string>
+    <string name="agent_management_continue_agents">继续选择智能体</string>
 </resources>

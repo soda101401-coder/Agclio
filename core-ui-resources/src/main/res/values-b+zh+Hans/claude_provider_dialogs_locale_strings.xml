@@ -18,11 +18,11 @@
     <string name="agclio_claude_provider_max_output">最大输出</string>
     <string name="agclio_claude_provider_no_pagination">不分页</string>
     <string name="agclio_claude_provider_cursor">游标</string>
-    <string name="agclio_claude_provider_page_token">页令牌</string>
+    <string name="agclio_claude_provider_page_token">页 Token</string>
     <string name="agclio_claude_provider_next_url">下一页 URL</string>
     <string name="agclio_claude_provider_more_field">下一页标记字段</string>
     <string name="agclio_claude_provider_last_id_field">末条 ID 字段</string>
-    <string name="agclio_claude_provider_token_field">下一页令牌字段</string>
+    <string name="agclio_claude_provider_token_field">下一页 Token 字段</string>
     <string name="agclio_claude_provider_url_field">下一页 URL 字段</string>
     <string name="agclio_claude_provider_default_field">默认</string>
     <string name="agclio_claude_provider_no_field">无</string>

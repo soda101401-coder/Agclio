@@ -9,8 +9,8 @@
     <string name="agclio_acp_catalog_catalog_count">ACP 官方目录（%1$d）</string>
     <string name="agclio_acp_catalog_loading">正在加载目录…</string>
     <string name="agclio_acp_catalog_registry_failed">目录加载失败。检查网络后刷新。</string>
-    <string name="agclio_acp_catalog_search">搜索 ACP Agent</string>
-    <string name="agclio_acp_catalog_no_results">没有匹配的 ACP Agent</string>
+    <string name="agclio_acp_catalog_search">搜索 ACP 智能体</string>
+    <string name="agclio_acp_catalog_no_results">没有匹配的 ACP 智能体</string>
     <string name="agclio_acp_catalog_glibc">需要 glibc</string>
     <string name="agclio_acp_catalog_node">需要 Node.js</string>
     <string name="agclio_acp_catalog_uv">需要 uv</string>

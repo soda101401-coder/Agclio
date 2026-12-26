@@ -22,13 +22,13 @@
     <string name="agclio_context_ui_native_file">原生文件</string>
     <string name="agclio_context_ui_file_missing">尚无文件 · 保存时创建</string>
     <string name="agclio_context_ui_opencode_field_help">OpenCode 配置字段说明</string>
-    <string name="agclio_context_ui_opencode_field_help_detail">instructions 为额外指令文件，agents 的 system（旧版 agent 的 prompt）为 Agent 提示词；字段编辑保留其他设置，原始配置可能含密钥。</string>
+    <string name="agclio_context_ui_opencode_field_help_detail">instructions 为额外指令文件，agents 的 system（旧版 agent 的 prompt）为智能体提示词；字段编辑保留其他设置，原始配置可能含密钥。</string>
     <string name="agclio_context_ui_inherited_default">继承默认</string>
     <string name="agclio_context_ui_configured">已配置</string>
     <string name="agclio_context_ui_native_markdown_placeholder">输入指令文件内容…</string>
     <string name="agclio_context_ui_native_json_placeholder">编辑 JSON / JSONC 配置…</string>
     <string name="agclio_context_ui_native_working">正在处理原生文件…</string>
-    <string name="agclio_context_ui_opencode_prompt_edit">编辑原生 Agent 提示词。</string>
+    <string name="agclio_context_ui_opencode_prompt_edit">编辑原生智能体提示词。</string>
     <string name="agclio_context_ui_apply">应用</string>
     <string name="agclio_context_ui_native_draft">当前编辑尚未写入原生文件。</string>
     <string name="agclio_context_ui_reload_title">重新读取原生文件？</string>
@@ -86,7 +86,7 @@
     <string name="agclio_native_instruction_codex_override">Codex 全局覆盖</string>
     <string name="agclio_native_instruction_opencode_global">OpenCode 全局指令</string>
     <string name="agclio_native_instruction_dsh_global">DSH 全局指令</string>
-    <string name="agclio_native_instruction_shared_global">共享 Agent 全局指令</string>
+    <string name="agclio_native_instruction_shared_global">共享智能体全局指令</string>
     <plurals name="agclio_native_instruction_line_count">
         <item quantity="other">%1$d 行</item>
     </plurals>

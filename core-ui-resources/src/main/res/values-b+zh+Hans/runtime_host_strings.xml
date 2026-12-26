@@ -1,5 +1,5 @@
 <resources>
-    <string name="runtime_host_boundary">独立服务管理后台命令与持久终端。退出界面不会停止这些任务；Agent 任务保留原有监管方式。</string>
+    <string name="runtime_host_boundary">独立服务管理后台命令与持久终端。退出界面不会停止这些任务；智能体任务保留原有监管方式。</string>
     <string name="runtime_host_status">后台服务运行中 · 活跃任务 %2$d 个 · %3$s · %4$s</string>
     <string name="runtime_host_foreground">前台保活中</string>
     <string name="runtime_host_background">普通后台</string>
@@ -31,7 +31,7 @@
     <string name="runtime_host_stop_one">停止任务</string>
     <string name="runtime_host_stop_one_hint">请求终止此服务任务。是否已退出以服务确认结果为准。</string>
     <string name="runtime_local_executions_title">应用进程执行记录</string>
-    <string name="runtime_local_executions_boundary">只读传输状态，显示活跃执行与最近八条已结束记录。Agent 任务通过各自的原生控制入口管理。</string>
+    <string name="runtime_local_executions_boundary">只读传输状态，显示活跃执行与最近八条已结束记录。智能体任务通过各自的原生控制入口管理。</string>
     <string name="runtime_local_executions_empty">当前进程暂无执行登记</string>
     <string name="runtime_local_execution_exited">传输进程已退出</string>
     <string name="runtime_local_execution_unspecified">未标识的运行环境</string>
@@ -41,10 +41,10 @@
     <string name="runtime_local_role_acp_terminal">ACP 客户端终端</string>
     <string name="runtime_local_role_opencode">OpenCode 服务</string>
     <string name="runtime_local_role_bridge">本地运行服务</string>
-    <string name="runtime_local_agent_other">其他 Agent</string>
+    <string name="runtime_local_agent_other">其他智能体</string>
     <string name="runtime_local_conversation_id">会话 %1$s</string>
-    <string name="runtime_native_inventory_title">Agent 原生服务状态</string>
-    <string name="runtime_native_inventory_boundary">只读查询已认证的本地服务。传输存活不代表 Agent 或工具正在执行。</string>
+    <string name="runtime_native_inventory_title">智能体原生服务状态</string>
+    <string name="runtime_native_inventory_boundary">只读查询已认证的本地服务。传输存活不代表智能体或工具正在执行。</string>
     <string name="runtime_native_host_unavailable">当前无已认证的本地 Rust 服务</string>
     <string name="runtime_native_unsupported">当前服务未提供该能力</string>
     <string name="runtime_native_unbound">暂无绑定实例</string>

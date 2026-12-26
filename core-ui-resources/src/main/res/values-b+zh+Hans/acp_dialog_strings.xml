@@ -3,8 +3,8 @@
     <string name="agclio_acp_dialog_uninstall_title">卸载并移除 %1$s？</string>
     <string name="agclio_acp_dialog_remove_title">移除 %1$s？</string>
     <string name="agclio_acp_dialog_uninstall_detail">将删除本地安装文件及设置，之后可以重新安装。</string>
-    <string name="agclio_acp_dialog_remove_detail">历史对话保留原有 Agent 配置。</string>
-    <string name="agclio_acp_dialog_custom_provider">自定义 ACP Agent</string>
+    <string name="agclio_acp_dialog_remove_detail">历史对话保留原有智能体配置。</string>
+    <string name="agclio_acp_dialog_custom_provider">自定义 ACP 智能体</string>
     <string name="agclio_acp_dialog_save">保存</string>
     <string name="agclio_acp_dialog_name">名称</string>
     <string name="agclio_acp_dialog_command">启动命令</string>
@@ -25,7 +25,7 @@
     <string name="agclio_acp_dialog_return">返回</string>
     <string name="agclio_acp_dialog_verify_return">返回并验证登录</string>
     <string name="agclio_acp_dialog_env_format">每行填写一个 NAME=value。</string>
-    <string name="agclio_acp_uninstall_incomplete">卸载未完成，Agent 设置已保留。请检查运行环境后重试。</string>
-    <string name="agclio_acp_dialog_native_login_accepted">Agent 已接受登录请求，但没有上报账号状态。</string>
-    <string name="agclio_acp_dialog_native_login_not_required">此 Agent 无需登录。</string>
+    <string name="agclio_acp_uninstall_incomplete">卸载未完成，智能体设置已保留。请检查运行环境后重试。</string>
+    <string name="agclio_acp_dialog_native_login_accepted">智能体已接受登录请求，但没有上报账号状态。</string>
+    <string name="agclio_acp_dialog_native_login_not_required">此智能体无需登录。</string>
 </resources>

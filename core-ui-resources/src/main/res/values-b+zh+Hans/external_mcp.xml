@@ -13,9 +13,9 @@
     <string name="external_mcp_check_hint">仅限本机回环的 MCP 服务，供超级小爱等客户端连接，按需开启读取与驱动权限。</string>
     <string name="external_mcp_rotate">更换密钥</string>
     <string name="external_mcp_rotate_hint">旧密钥立即失效，需重新粘贴给客户端。</string>
-    <string name="external_mcp_allow_read_sessions">允许读取会话与 Agent 状态</string>
+    <string name="external_mcp_allow_read_sessions">允许读取会话与智能体状态</string>
     <string name="external_mcp_allow_read_sessions_hint">开放 agclio_list_agents、agclio_list_sessions 与 agclio_get_session。</string>
-    <string name="external_mcp_allow_drive_agent">允许驱动 Agent 执行任务</string>
+    <string name="external_mcp_allow_drive_agent">允许驱动智能体执行任务</string>
     <string name="external_mcp_allow_drive_agent_hint">开放 agclio_run_agent 与 agclio_stop_session，可派发任务或停止运行。</string>
     <string name="external_mcp_notifications">允许检查通知权限</string>
     <string name="external_mcp_battery">允许检查电池优化豁免</string>

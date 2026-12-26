@@ -16,13 +16,13 @@
     <string name="settings_form_dsh_remote_optional">可选 · 连接已有的 DeepSeek Harness 服务</string>
     <string name="settings_form_dsh_use_local">切回本地引擎</string>
     <string name="settings_form_dsh_url">端点或启动链接</string>
-    <string name="settings_form_dsh_url_hint">启动链接可能含有令牌，默认隐藏。</string>
+    <string name="settings_form_dsh_url_hint">启动链接可能含有 Token，默认隐藏。</string>
     <string name="settings_form_dsh_host_optional">Host 请求头</string>
     <string name="settings_form_dsh_host_hint">留空自动检测。</string>
     <string name="settings_form_show_address">显示地址</string>
     <string name="settings_form_hide_address">隐藏地址</string>
-    <string name="settings_form_show_token">显示令牌</string>
-    <string name="settings_form_hide_token">隐藏令牌</string>
+    <string name="settings_form_show_token">显示 Token</string>
+    <string name="settings_form_hide_token">隐藏 Token</string>
     <string name="settings_form_identity_none">未配置</string>
     <string name="settings_form_git_name">提交用户名</string>
     <string name="settings_form_adb_pairing_port">正在通过端口 %1$d 配对…</string>

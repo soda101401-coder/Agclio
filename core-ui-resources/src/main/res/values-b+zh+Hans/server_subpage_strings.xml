@@ -16,7 +16,7 @@
     <string name="agclio_server_subpage_info_return">info 接口返回 HTTP %1$d</string>
     <string name="agclio_server_subpage_page_connection">服务连接</string>
     <string name="agclio_server_subpage_page_host_tasks">后台任务与服务</string>
-    <string name="agclio_server_subpage_page_paths">Agent 路径</string>
+    <string name="agclio_server_subpage_page_paths">智能体路径</string>
     <string name="agclio_server_subpage_page_ssh">SSH 配置</string>
     <string name="agclio_server_subpage_page_proxy">代理访问头</string>
     <string name="agclio_server_subpage_default">默认</string>

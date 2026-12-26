@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="agent_live_update_channel">Agent 实时状态</string>
-    <string name="agent_live_update_channel_description">静默显示正在运行的 Agent 任务</string>
+    <string name="agent_live_update_channel">智能体实时状态</string>
+    <string name="agent_live_update_channel_description">静默显示正在运行的智能体任务</string>
     <plurals name="agent_live_update_count">
         <item quantity="other">%1$d 个 Agent 任务正在运行</item>
     </plurals>

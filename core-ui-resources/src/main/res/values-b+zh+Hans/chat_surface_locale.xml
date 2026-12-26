@@ -22,9 +22,9 @@
     <string name="composer_applies_on_send">发送时生效</string>
     <string name="composer_confirming">正在确认设置</string>
     <string name="composer_control_next_value">下一轮：%1$s</string>
-    <string name="composer_control_rejected">Agent 未接受此设置。</string>
-    <string name="composer_control_unconfirmed">Agent 尚未确认此设置，可重试。</string>
-    <string name="composer_agent_not_connected">Agent 尚未连接，请稍后重试。</string>
+    <string name="composer_control_rejected">智能体未接受此设置。</string>
+    <string name="composer_control_unconfirmed">智能体尚未确认此设置，可重试。</string>
+    <string name="composer_agent_not_connected">智能体尚未连接，请稍后重试。</string>
     <string name="composer_next_permissions">下一轮权限</string>
     <string name="composer_codex_scope">权限配置需要在当前会话和工作区重新选择。请打开 Codex 权限设置。</string>
     <string name="composer_codex_switch_failed">权限切换失败</string>
@@ -38,7 +38,7 @@
     <string name="composer_codex_mismatch">当前会话、工作区或服务已切换，请重新选择。</string>
     <string name="composer_codex_newer">已有更新的权限选择。</string>
     <string name="composer_effort_changed">当前模型不支持「%1$s」推理档位，已切换为「%2$s」</string>
-    <string name="composer_open_child">打开子 Agent</string>
+    <string name="composer_open_child">打开子智能体</string>
     <string name="composer_image_not_supported">%1$s 无法读取这张图片。点此切换模型，也可以继续发送。</string>
     <string name="composer_busy_attachments">当前回答生成中，暂不支持追加附件，请等待完成或先停止</string>
     <string name="composer_busy_reply">当前回答生成中，请等待完成或先停止后再发送</string>
@@ -58,7 +58,7 @@
     <string name="chat_send_paseo_model">请先选择当前 Paseo 服务支持的模型。</string>
     <string name="chat_send_runtime">无法确认会话所属运行环境，请重新打开会话。</string>
     <string name="chat_send_acp_retry">ACP 会话暂不支持重新生成。</string>
-    <string name="chat_send_paseo_continue">请在 Paseo Agent 会话中继续发送消息。</string>
+    <string name="chat_send_paseo_continue">请在 Paseo 智能体会话中继续发送消息。</string>
     <string name="chat_send_acp_revert">ACP 会话暂不支持回退已发送消息。</string>
     <string name="chat_send_paseo_revert">Paseo 时间线消息不能由 Agclio 本地回退。</string>
     <string name="chat_send_unavailable">部分历史附件已不可读取，请重新选择。</string>

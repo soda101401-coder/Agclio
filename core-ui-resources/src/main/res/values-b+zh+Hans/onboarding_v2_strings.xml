@@ -38,8 +38,8 @@
 
     <string name="onboarding_remote_url_label">远程 Rust Bridge 地址</string>
     <string name="onboarding_remote_url_placeholder">https://host:8443</string>
-    <string name="onboarding_remote_token_label">访问令牌</string>
-    <string name="onboarding_remote_token_placeholder">可选访问令牌</string>
+    <string name="onboarding_remote_token_label">访问 Token</string>
+    <string name="onboarding_remote_token_placeholder">可选访问 Token</string>
     <string name="onboarding_remote_hint">远程模式直连已部署的远端 Bridge，无需在手机本地下载 Linux 根文件系统。</string>
 
     <string name="onboarding_step2_title">权限与后台保活</string>

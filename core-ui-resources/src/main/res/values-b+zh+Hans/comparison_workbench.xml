@@ -35,7 +35,7 @@
     <string name="comparison_selected">已选方案</string>
     <string name="comparison_verification_limit">验收比较实际退出码与已跟踪改动；未跟踪文件内容未认证，不会自动合并。</string>
     <string name="comparison_provider">选择 Provider</string>
-    <string name="comparison_acp">选择 ACP Agent</string>
+    <string name="comparison_acp">选择 ACP 智能体</string>
     <string name="comparison_model">选择模型</string>
     <string name="comparison_default_model">Provider 默认模型</string>
     <string name="comparison_create_uncertain">若创建未确认，请查找现有新会话，不要盲目重复创建。</string>

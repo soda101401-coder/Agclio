@@ -155,7 +155,7 @@
     <string name="local_server_output_dialog_generation">"代次 %1$s"</string>
     <string name="local_server_output_dialog_exit_code">"退出码 %1$s"</string>
     <string name="local_server_output_dialog_pending">"待处理轮次 %1$s"</string>
-    <string name="local_server_output_dialog_copy_note">"以上为实际服务状态，不是 Agent 终端日志。"</string>
+    <string name="local_server_output_dialog_copy_note">"以上为实际服务状态，不是智能体终端日志。"</string>
     <string name="local_server_output_dialog_local_title">"本地运行服务"</string>
     <string name="local_server_output_dialog_external_title">"外部服务"</string>
     <string name="local_server_output_dialog_external_connection">"外部连接"</string>
@@ -171,7 +171,7 @@
     <string name="local_server_output_dialog_loading">"正在核验原生服务…"</string>
     <string name="local_server_output_dialog_warning">"当前宿主的原生服务清单未确认。"</string>
     <string name="local_server_output_dialog_empty">"未返回原生服务记录"</string>
-    <string name="local_server_output_dialog_footer">"此处显示实际服务状态，不是 Agent 终端日志。"</string>
+    <string name="local_server_output_dialog_footer">"此处显示实际服务状态，不是智能体终端日志。"</string>
     <string name="local_server_output_dialog_unsupported">"不支持"</string>
     <string name="local_server_output_dialog_unbound">"未绑定"</string>
     <string name="local_server_output_dialog_live">"服务在线"</string>
@@ -344,7 +344,7 @@
     <string name="outbox_dispatching">发送中 · 等待回执</string>
     <string name="outbox_unknown">投递未确认 · 仅核对回执</string>
     <string name="outbox_rejected">确认未发送 · 可重试或取消</string>
-    <string name="outbox_accepted">Agent 已接收 · 等待附件确认</string>
+    <string name="outbox_accepted">智能体已接收 · 等待附件确认</string>
     <string name="outbox_transfer_pending">已本地保存 · 正在恢复草稿交接</string>
     <string name="outbox_storage_error">无法确认本地队列存储或投递，请刷新核对。</string>
     <string name="outbox_action_unavailable">队列条目已变化，请刷新后检查状态。</string>

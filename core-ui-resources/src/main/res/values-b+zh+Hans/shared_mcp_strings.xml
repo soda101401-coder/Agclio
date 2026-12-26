@@ -8,7 +8,7 @@
     <string name="shared_mcp_empty">暂无共享 MCP</string>
     <string name="shared_mcp_edit">编辑</string>
     <string name="shared_mcp_remove">移除</string>
-    <string name="shared_mcp_scope">分配作用于当前本机运行环境。工具加载和授权由 Agent 原生处理。编辑共享配置前请先解除分配。</string>
+    <string name="shared_mcp_scope">分配作用于当前本机运行环境。工具加载和授权由智能体原生处理。编辑共享配置前请先解除分配。</string>
     <string name="shared_mcp_terminal">终端</string>
     <string name="shared_mcp_theme">主题</string>
     <string name="shared_mcp_unassigned">未启用</string>
@@ -21,10 +21,10 @@
     <string name="shared_mcp_enable">启用</string>
     <string name="shared_mcp_apply_scope">使用范围</string>
     <string name="shared_mcp_apply_context">%1$s · 配置 %2$s</string>
-    <string name="shared_mcp_target_count">%1$d 个 Agent</string>
+    <string name="shared_mcp_target_count">%1$d 个智能体</string>
     <string name="shared_mcp_workspace_scope">工作区</string>
-    <string name="shared_mcp_select_targets">选择可以使用此服务的 Agent。</string>
-    <string name="shared_mcp_activation_note">保存后直接应用所选范围，登录授权与工具权限仍由各 Agent 原生处理。</string>
+    <string name="shared_mcp_select_targets">选择可以使用此服务的智能体。</string>
+    <string name="shared_mcp_activation_note">保存后直接应用所选范围，登录授权与工具权限仍由各智能体原生处理。</string>
     <string name="shared_mcp_configured">已配置</string>
     <string name="shared_mcp_wait_session">下次会话生效</string>
     <string name="shared_mcp_wait_auth">待授权</string>

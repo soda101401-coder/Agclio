@@ -5,7 +5,7 @@
     <string name="codex_background_terminals_unavailable">当前服务未提供后台终端列表</string>
     <string name="codex_background_terminals_empty">没有运行中的后台终端</string>
     <string name="codex_background_terminal_list_title">后台终端</string>
-    <string name="agy_native_terminal_scope">仅管理 Hub 确认属于当前会话的终端，不影响独立终端或其他 Agent。</string>
+    <string name="agy_native_terminal_scope">仅管理 Hub 确认属于当前会话的终端，不影响独立终端或其他智能体。</string>
     <string name="agy_native_terminal_waiting">正在等待原生终端返回…</string>
     <string name="agy_native_terminal_fallback">原生终端</string>
     <string name="agy_native_terminal_identity_missing">身份不完整</string>

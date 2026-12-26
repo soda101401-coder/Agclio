@@ -86,7 +86,7 @@
     <string name="linux_settings_host_tasks">后台任务与服务</string>
     <string name="linux_guide_host_title">后台任务与服务指南</string>
     <string name="linux_guide_host_subtitle">后台命令、停止任务与服务状态说明</string>
-    <string name="linux_guide_services">Agent 登录、CLI 安装及专属控制在各 Agent 页面完成。宿主执行记录和原生服务状态用于观察，不是另一套 Agent 管理入口。</string>
+    <string name="linux_guide_services">智能体登录、CLI 安装及专属控制在各智能体页面完成。宿主执行记录和原生服务状态用于观察，不是另一套智能体管理入口。</string>
     <string name="linux_guide_mode_title">运行方式</string>
     <string name="linux_guide_package_queries">软件包查询</string>
     <string name="linux_guide_package_actions">软件包操作</string>
@@ -104,7 +104,7 @@
     <string name="linux_executor_burrow_experimental">Burrow</string>
     <string name="linux_executor_burrow_limitations">无执行器归属且硬链接格式中性时，自动模式可选择 Burrow；不读取已有的 PRoot 硬链接元数据。</string>
     <string name="linux_executor_root_title">Root Chroot</string>
-    <string name="linux_executor_root_description">通过 su 在全局命名空间运行原生内核 chroot（需已 Root）。所有 Agent 和终端均以完整 root 权限原生运行，自动挂载宿主 Android 目录到 /mnt/android/，并内置 android-root 直接执行宿主系统命令。</string>
+    <string name="linux_executor_root_description">通过 su 在全局命名空间运行原生内核 chroot（需已 Root）。所有智能体和终端均以完整 root 权限原生运行，自动挂载宿主 Android 目录到 /mnt/android/，并内置 android-root 直接执行宿主系统命令。</string>
     <string name="linux_executor_not_available">当前安装包不支持</string>
     <string name="linux_executor_auto_description">自动选择兼容的执行器</string>
     <string name="linux_executor_explicit_description">固定使用此执行器，不自动回退</string>
@@ -161,7 +161,7 @@
     <string name="linux_root_mode_ppk_lifted_short">已放开后台进程限制</string>
     <string name="linux_root_mode_capabilities_title">已开放能力</string>
     <string name="linux_root_mode_cap_linux_title">Root Linux</string>
-    <string name="linux_root_mode_cap_linux_subtitle">所有 Agent 与终端以整机真实 uid 0 原生运行，无模拟层损耗</string>
+    <string name="linux_root_mode_cap_linux_subtitle">所有智能体与终端以整机真实 uid 0 原生运行，无模拟层损耗</string>
     <string name="linux_root_mode_cap_host_title">Android 宿主机调度</string>
     <string name="linux_root_mode_cap_host_subtitle">支持在 Linux 内直接调用 android-root 及访问 /mnt/android/</string>
     <string name="linux_root_mode_cap_auto_with_root">随 Root 自动开放</string>

@@ -10,8 +10,8 @@
     <string name="claude_chat_controls_plan_usage_is_not_available_right_now">"暂无法获取套餐用量。"</string>
     <string name="claude_chat_controls_this_chat">"这次聊天"</string>
     <string name="claude_chat_controls_cost_is_what_this_chat_would_cost">"成本是指以 API 价格进行此聊天的成本；对于订阅，它计入上述限制。"</string>
-    <string name="claude_chat_controls_read_only_subagent">"子 Agent · 只读。它服务于所属的会话，请到那里继续。"</string>
-    <string name="claude_chat_controls_read_only_subagent_named">"%1$s 子 Agent · 只读。它服务于所属的会话，请到那里继续。"</string>
+    <string name="claude_chat_controls_read_only_subagent">"子智能体 · 只读。它服务于所属的会话，请到那里继续。"</string>
+    <string name="claude_chat_controls_read_only_subagent_named">"%1$s 子智能体 · 只读。它服务于所属的会话，请到那里继续。"</string>
     <string name="claude_chat_controls_running_2">"运行中"</string>
     <string name="claude_login_dialog_sign_in_to_claude_code">"登录 Claude Code"</string>
     <string name="claude_login_dialog_choose_how_you_pay_for_claude_you">选择 Claude 的付费方式。你将在 claude.com 上完成登录。</string>
@@ -40,7 +40,7 @@
     <string name="claude_providers_page_remove">"删除 %1$s 吗？"</string>
     <string name="claude_providers_page_its_key_headers_and_models_are_removed">"其密钥、请求头与模型都会被移除，相关聊天需另选模型。"</string>
     <string name="claude_providers_page_key">"钥匙 %1$s"</string>
-    <string name="claude_providers_page_bearer_token">Bearer 令牌</string>
+    <string name="claude_providers_page_bearer_token">Bearer Token</string>
     <string name="claude_providers_page_thinking">"思维 %1$s"</string>
     <string name="claude_providers_page_header">"%1$s 接头 %2$s"</string>
     <string name="claude_providers_page_env">"%1$s 环境"</string>
@@ -76,7 +76,7 @@
     <string name="claude_providers_page_edit_model">"编辑模型"</string>
     <string name="claude_providers_page_remove_model">"删除模型"</string>
     <string name="claude_providers_page_add_model">"添加模型"</string>
-    <string name="claude_providers_page_sonnet_opus_and_subagent_requests_are_always">"Sonnet、Opus 和子 Agent 请求始终映射到聊天自身的模型，因此服务商永远不会收到 Claude 模型名称。"</string>
+    <string name="claude_providers_page_sonnet_opus_and_subagent_requests_are_always">"Sonnet、Opus 和子智能体请求始终映射到聊天自身的模型，因此服务商永远不会收到 Claude 模型名称。"</string>
     <string name="claude_providers_page_send_a_thinking_budget">"发送思考预算"</string>
     <string name="claude_providers_page_off_thinking_in_the_chat_never_sends">"关闭：不发送思考预算（最稳妥，多数服务商不支持）；开启：发送思考预算。"</string>
     <string name="claude_providers_page_thinking_budget_tokens">"思考预算（Token）"</string>
@@ -222,7 +222,7 @@
     <string name="claude_memory_settings_project_path">只在 %1$s 里用 · %2$s</string>
     <string name="claude_memory_settings_created_on_save">（保存时创建）</string>
     <string name="claude_memory_settings_share_native">共享原生记忆</string>
-    <string name="claude_memory_settings_share_native_message">将 %1$s 复制为当前项目的公共记忆，保留 Claude 原文。不自动发送给其他 Agent。</string>
+    <string name="claude_memory_settings_share_native_message">将 %1$s 复制为当前项目的公共记忆，保留 Claude 原文。不自动发送给其他智能体。</string>
     <string name="claude_settings_screen_instructions_claude_follows_in_every_chat_prefer"># Claude 在每次聊天中遵循的说明\n- 优先使用 Kotlin 协程\n- 提交前运行 ./gradlew test</string>
     <string name="claude_settings_screen_claude_s_memory">"Claude 的记忆 · %1$s"</string>
     <string name="claude_settings_screen_no_notes_yet_ask_claude_to_remember">"还没有笔记。要求 Claude 记住一些内容，它会将其保存在这里。"</string>
