@@ -264,8 +264,7 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
         }
         val session = RustLocalBridge.attach(context, confirmed)
         RuntimeHostClient.updateSharedBridgeActivity(context, confirmed)
-        try { val selection=session.call("/api/v2/providers/selection").getJSONObject("selection");val selected=selection.getJSONArray("enabled");if(selected.length()>0)applyProviderSelectionProjection(context,selected) }
-        catch(failure:Exception){session.close();throw failure}
+        loadStartupProviderSelection(context, session)
         rustHost = session
         teamHost.value = session.takeIf { "mcp-team" in it.capabilities }
         publishRustHostStatus(LocalServerStatus.Running())
@@ -849,6 +848,20 @@ internal suspend fun LocalServerManager.serveSessionHostRequests(context: Contex
                 // Malformed response: drop this private envelope, never run or retry it.
             } finally { permits.release() }
         }
+    }
+}
+
+/** Restore saved enablement when available, independently of native Bridge readiness. */
+internal fun loadStartupProviderSelection(context: Context, session: RustLocalBridge.Session) {
+    try {
+        val selected = session.call("/api/v2/providers/selection", timeoutSeconds = 3)
+            .getJSONObject("selection").getJSONArray("enabled")
+        if (selected.length() > 0) applyProviderSelectionProjection(context, selected)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        // Keep the last Android-confirmed selection. A failed read never rewrites it.
+        Log.w("LocalServerRustHost", "Saved provider selection could not be restored", failure)
     }
 }
 

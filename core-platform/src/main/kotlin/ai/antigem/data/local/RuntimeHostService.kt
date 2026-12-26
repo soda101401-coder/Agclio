@@ -448,8 +448,7 @@ class RuntimeHostService : Service() {
                             android.util.Log.w("RuntimeHostService", "Local token statistics were not initialized")
                         }
                     }
-                    val providerSelection = owner.call("/api/v2/providers/selection").getJSONObject("selection").getJSONArray("enabled")
-                    if (providerSelection.length() > 0) applyProviderSelectionProjection(this@RuntimeHostService, providerSelection)
+                    loadStartupProviderSelection(this@RuntimeHostService, owner)
                     val accepted = withContext(Dispatchers.Main.immediate) {
                         if (destroyed || bridgeOwnerRequest != id ||
                             bridgePhase != RuntimeSharedBridgePhase.STARTING) false else {
