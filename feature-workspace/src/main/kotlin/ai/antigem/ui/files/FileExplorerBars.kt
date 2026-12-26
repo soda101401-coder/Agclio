@@ -12,9 +12,7 @@ import ai.antigem.ui.designsystem.*
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -49,10 +47,6 @@ internal fun FileExplorerTopBarCircleButton(
     iconModifier: Modifier = Modifier,
 ) {
     val buttonFill = dsMaterialCardColor(dsGroupedCardColor())
-    val buttonBorder = BorderStroke(
-        AgclioDesign.borders.hairline,
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-    )
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
@@ -68,7 +62,6 @@ internal fun FileExplorerTopBarCircleButton(
     ) {
         DsTopBarCapsuleSurface(
             color = buttonFill,
-            border = buttonBorder,
             backdropBase = dsGroupedCardColor(),
             modifier = Modifier.size(40.dp)
         ) {

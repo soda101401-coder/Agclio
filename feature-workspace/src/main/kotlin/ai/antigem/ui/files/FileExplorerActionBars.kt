@@ -8,9 +8,7 @@ import ai.antigem.ui.designsystem.*
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,7 +47,6 @@ private fun SelectionTopBarChrome(
         label = "selection_close_rotation",
     )
     val pillFill = dsMaterialCardColor(dsGroupedCardColor())
-    val pillBorder = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = AgclioDesign.sizes.listRow).padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
         FileExplorerTopBarCircleButton(
             icon = DsRoundedIcons.Close,
@@ -59,7 +56,7 @@ private fun SelectionTopBarChrome(
             iconModifier = Modifier.graphicsLayer { rotationZ = navRotation },
         )
         DsTopBarCapsuleSurface(
-            color = pillFill, border = pillBorder, backdropBase = dsGroupedCardColor(),
+            color = pillFill, backdropBase = dsGroupedCardColor(),
             modifier = Modifier.align(Alignment.Center).padding(horizontal = 64.dp).animateContentSize(AppMotion.Springs.snappy(reducedMotion)),
         ) {
             DsRollingText(

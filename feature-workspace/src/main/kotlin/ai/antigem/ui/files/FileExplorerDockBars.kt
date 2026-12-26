@@ -20,7 +20,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -371,17 +370,12 @@ internal fun FolderTabs(
             items(tabs.size, key = { tabs[it].id }) { i ->
                 val t = tabs[i]
                 val on = i == active
-                val tabShape = RoundedCornerShape(AgclioDesign.radii.md)
+                val tabShape = DsSquircleShape(AgclioDesign.radii.md)
                 Box(
                     modifier = Modifier
                         .heightIn(min = AgclioDesign.sizes.topBarCircleButton)
                         .clip(tabShape)
                         .background(if (on) dsSoftSelectedFill() else dsGroupedCardColor())
-                        .border(
-                            width = if (on) 1.dp else AgclioDesign.borders.hairline,
-                            color = if (on) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                            shape = tabShape
-                        )
                         .selectable(selected = on, role = Role.Tab) { onOpen(i) },
                     contentAlignment = Alignment.Center
                 ) {

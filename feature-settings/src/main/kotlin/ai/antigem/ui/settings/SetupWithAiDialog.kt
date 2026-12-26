@@ -1,12 +1,9 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
-import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.background
 import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsBottomSheet
@@ -27,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Check
@@ -52,7 +48,6 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 
 /** What the user wants out of a repository AntiGem could not install by itself. */
 enum class RepoSetupKind(val label: String) { ALL("全部"), SKILLS("技能"), PLUGINS("插件 / 市场") }
@@ -179,14 +174,12 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                 )
 
                 Spacer(Modifier.height(AgclioDesign.spacing.md))
-                DsSettingsGroup(1) {
-                    DsOptionRow(
-                        title = stringResource(R.string.setup_with_ai_dialog_install_it_for),
-                        options = AgentKind.entries.map { a -> DsSegmentOption(a, agentName(a)) },
-                        selected = target,
-                        onSelect = { target = it },
-                    )
-                }
+                DsOptionRow(
+                    title = stringResource(R.string.setup_with_ai_dialog_install_it_for),
+                    options = AgentKind.entries.map { a -> DsSegmentOption(a, agentName(a)) },
+                    selected = target,
+                    onSelect = { target = it },
+                )
                 Text(stringResource(R.string.setup_with_ai_dialog_what_to_install), style = AgclioDesign.typography.sectionTitle, modifier = Modifier.padding(top = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.xs))
                 DsAdaptiveSlidingSelector(
                     options = RepoSetupKind.entries.map { k -> DsSegmentOption(k, k.label) },
@@ -213,24 +206,17 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                                 modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 44.dp)
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(6.dp)
-                                .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                                .background(dsGroupedCardColor())
-                        ) {
-                            DsIconButton(
-                                icon = if (copied) DsRoundedIcons.Check else DsRoundedIcons.Copy,
-                                label = stringResource(R.string.copy_text),
-                                onClick = {
-                                    copyText(context, prompt)
-                                    copied = true
-                                },
-                                tint = accent,
-                                iconSize = AgclioDesign.iconSizes.sm
-                            )
-                        }
+                        DsIconButton(
+                            icon = if (copied) DsRoundedIcons.Check else DsRoundedIcons.Copy,
+                            label = stringResource(R.string.copy_text),
+                            onClick = {
+                                copyText(context, prompt)
+                                copied = true
+                            },
+                            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+                            tint = accent,
+                            iconSize = AgclioDesign.iconSizes.sm
+                        )
                     }
                 }
 

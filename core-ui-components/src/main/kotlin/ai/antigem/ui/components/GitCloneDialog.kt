@@ -540,7 +540,6 @@ private fun GitHubRepoPicker(github: ai.antigem.data.github.GitHubManager.State,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 220.dp)
-                    .border(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(AgclioDesign.radii.sm))
             ) {
                 LazyColumn {
                     items(matches, key = { it.fullName }) { repo ->
