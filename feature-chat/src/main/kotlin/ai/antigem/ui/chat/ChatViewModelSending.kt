@@ -123,10 +123,6 @@ internal fun ChatViewModel.sendMessageImpl(
     requestOfflineQueue: Boolean = false,
     origin: SendOrigin = currentSendOrigin(),
 ): SendMessageResult {
-    if (nativeTerminalOpen) {
-        agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_terminal))
-        return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
-    }
     if (voiceTurn != null) {
         // A phone call owns an immediate turn. Reject instead of submitting after the call ends.
         if (_isUploadingAttachment.value || origin.attachmentIds.isNotEmpty()) {
@@ -160,7 +156,7 @@ internal fun ChatViewModel.sendMessageImpl(
                 for (job in (pending + origin.attachmentIds.mapNotNull(uploadJobs::get)).distinct()) job.join()
             }
             val now = currentSendOrigin()
-            if (attachmentFocus() != focus || nativeTerminalOpen ||
+            if (attachmentFocus() != focus ||
                 (runtimeIdentity != null && RuntimeEnvironments.current(app).identity != runtimeIdentity) ||
                 !origin.matchesSendOwner(now)) {
                 ai.antigem.ui.components.AppToastHelper.showToast(
@@ -222,11 +218,14 @@ private fun ChatViewModel.submitPreparedMessage(
             val rejection = checkSendOrigin(origin)
             if (rejection != null) {
                 onOutcome?.invoke(rejection)
-            } else if (result.isFailure) {
-                agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_expand))
-                onOutcome?.invoke(SendMessageResult.REJECTED)
-            } else if (CustomSlashCommands.catalog == null) {
-                onOutcome?.invoke(SendMessageResult.CANCELLED_ORIGIN_CHANGED)
+            } else if (result.isFailure || CustomSlashCommands.catalog == null) {
+                sendNow(
+                    content, paseoTurnBehavior, origin, onUndelivered,
+                    deliveryMode = deliveryMode,
+                    onDeferredOutcome = onOutcome.takeIf { acpId != null || requestOfflineQueue },
+                    contextMode = contextMode, dotSystemContext = dotSystemContext, dotDisableTools = dotDisableTools,
+                    pendingSubmissionId = pendingSubmissionId, requestOfflineQueue = requestOfflineQueue,
+                ).also { onOutcome?.invoke(it) }
             } else {
                 submitPreparedMessage(content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
                     contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue)
@@ -244,7 +243,7 @@ private fun ChatViewModel.submitPreparedMessage(
 }
 
 internal fun ChatViewModel.checkSendOrigin(origin: SendOrigin): SendMessageResult? {
-    if (nativeTerminalOpen || !origin.matchesSendOwner(currentSendOrigin())) {
+    if (!origin.matchesSendOwner(currentSendOrigin())) {
         return SendMessageResult.CANCELLED_ORIGIN_CHANGED
     }
     if (!ai.antigem.data.agent.ProviderUiPolicy.forAgent(origin.agent).allowsCloudSend && origin.cloud && !origin.paseo && origin.acpProvider == null) {
@@ -494,13 +493,6 @@ internal fun ChatViewModel.sendNow(
         return if (onDeferredOutcome != null) SendMessageResult.QUEUED_FOR_CONNECTION else SendMessageResult.SUBMITTED
     }
     if (origin.paseo) {
-        val conv = store.currentConversation.value
-        val localPaseo = !AuthPreferences.isRemoteEndpoint() &&
-            paseoBackend.connectionConfig.value.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.AUTO
-        if (!localPaseo && isPaseoDraftId(conv?.id) && conv?.modelId.isNullOrBlank()) {
-            agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_paseo_model))
-            return SendMessageResult.REJECTED
-        }
         val nativeCommand = UnifiedSlashCommands.nativeName(content, nativeCommandsForOrigin(origin))
         val prompt = withTurnContext(content, nativeCommand = nativeCommand != null || content.trimStart().startsWith("/"))
         val dispatched = runCatching {
@@ -516,7 +508,7 @@ internal fun ChatViewModel.sendNow(
     }
     val refs = ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments)
     val targetRuntime = origin.localRuntimeId?.let { RuntimeEnvironments.byId(getApplication<Application>(), it) }
-    if (origin.localRuntimeId != null && targetRuntime == null) {
+    if (refs.isNotEmpty() && origin.localRuntimeId != null && targetRuntime == null) {
         agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_runtime))
         return SendMessageResult.REJECTED
     }
@@ -592,7 +584,7 @@ internal fun ChatViewModel.sendNow(
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             recallSendGate.withLock {
                 // Recall must never retarget an already composed message or delay native steering.
-                fun sameDestination() = !nativeTerminalOpen && origin.matchesSendOwner(currentSendOrigin())
+                fun sameDestination() = origin.matchesSendOwner(currentSendOrigin())
                 if (!sameDestination()) {
                     recoverUnsent(chatId.orEmpty())
                     return@withLock
@@ -648,7 +640,7 @@ internal fun ChatViewModel.sendNow(
         val agent = origin.agent!!
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             recallSendGate.withLock {
-                fun sameDestination() = !nativeTerminalOpen && origin.matchesSendOwner(currentSendOrigin())
+                fun sameDestination() = origin.matchesSendOwner(currentSendOrigin())
                 if (!sameDestination()) {
                     recoverUnsent(chatId.orEmpty())
                     return@withLock

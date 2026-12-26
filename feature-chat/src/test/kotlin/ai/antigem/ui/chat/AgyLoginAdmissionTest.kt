@@ -37,11 +37,6 @@ class AgyLoginAdmissionTest {
                 wakeHub = { error("must not start a different Hub") },
                 dispatchNative = { bound = true })
         }.isFailure)
-        current = true
-        assertTrue(runCatching {
-            admitNativeAgyLogin(true, "runtime", { current },
-                wakeHost = {}, wakeHub = { "other-runtime" }, dispatchNative = { bound = true })
-        }.isFailure)
         assertFalse(bound)
     }
 }

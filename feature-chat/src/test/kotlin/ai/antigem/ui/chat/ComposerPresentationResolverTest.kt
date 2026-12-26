@@ -392,8 +392,8 @@ class ComposerPresentationResolverTest {
             activeControls = null,
             hasBackendControls = false,
         )
-        assertFalse(missing.isOnline)
-        assertFalse(missing.controlsReady)
+        assertTrue(missing.isOnline)
+        assertTrue(missing.controlsReady)
         assertEquals(R.string.chat_screen_codex_is_not_installed_on_the_server, missing.offlineMessageRes)
 
         val installedOverride = resolveComposerAvailability(

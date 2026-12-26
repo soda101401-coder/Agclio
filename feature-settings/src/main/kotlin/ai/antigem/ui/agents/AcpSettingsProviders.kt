@@ -96,7 +96,7 @@ internal fun AcpBuiltInModesCard(
                 val builtIn = AcpPreferences.builtIn(agent)
                 var selected by remember(preferences, agent) { mutableStateOf(preferences.selection(agent)) }
                 val builtInInstalled = builtIn?.command?.firstOrNull()?.let { command ->
-                    if (!runtime.isInstalled) false else executables?.containsKey(command)
+                    executables?.containsKey(command)
                 }
                 val nativeLabel = stringResource(R.string.agclio_acp_overview_native)
                 val options = buildList {
@@ -210,8 +210,6 @@ internal fun AcpInstalledProvidersSection(
             val installKey = provider.registryId ?: provider.id
             val installState = installStates[installKey]
             val busy = installState?.running == true
-            val command = provider.command.firstOrNull()?.trim()?.takeIf(String::isNotBlank)
-            val executableAvailable = if (command == null) false else executables?.containsKey(command)
             var providerMenuOpen by remember(provider.id) { mutableStateOf(false) }
 
             SettingsContentCard {
@@ -241,11 +239,10 @@ internal fun AcpInstalledProvidersSection(
                         DsSwitch(
                             checked = provider.enabled,
                             onCheckedChange = { nextEnabled ->
-                                if (nextEnabled && executableAvailable == false) return@DsSwitch
                                 val updated = provider.copy(enabled = nextEnabled)
                                 backend.saveRegistryProvider(updated)
                             },
-                            enabled = !busy && (provider.enabled || executableAvailable != false)
+                            enabled = !busy
                         )
                         Box {
                             DsIconButton(

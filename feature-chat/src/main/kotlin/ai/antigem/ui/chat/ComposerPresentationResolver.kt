@@ -74,11 +74,10 @@ internal fun resolveComposerAvailability(
     val rustSignedIn = state.rustAuthStatus?.phase == AuthPhase.SIGNED_IN
     val rustBinaryMissing = preflight?.binaryInstalled == false
     val rustBinaryInstalled = preflight?.binaryInstalled == true
-    // Installed-provider evidence belongs to the Android owner route, not the bridge host's PATH.
-    val agyMissing = state.agyNotInstalled || (state.isAgyChat && rustBinaryMissing)
+    // Preflight binaryInstalled is informational only; never lock isOnline, canWake, or controlsReady.
+    val agyMissing = state.agyNotInstalled
     val isOnline = when {
         hasBackendControls -> activeControls?.connection == AgentConnection.READY
-        rustBinaryMissing -> false
         state.isPaseoChat -> state.paseoConnected
         rustSignedIn && !agyMissing -> true
         state.isCodexChat -> codexState.isComposerOnline
@@ -88,7 +87,7 @@ internal fun resolveComposerAvailability(
         else -> systemState.canSend
     }
     val canWake = state.canWakeLocalCli && !state.isReadOnlyChat && !state.isActivelyRunning &&
-        !state.serverRestarting && authBlock == null && !agyMissing && !rustBinaryMissing &&
+        !state.serverRestarting && authBlock == null && !agyMissing &&
         state.setupEntry?.needsInstall != true && when {
             hasBackendControls -> activeControls?.approval == null
             state.isPaseoChat -> true
@@ -113,7 +112,7 @@ internal fun resolveComposerAvailability(
         state.isDshChat -> state.dshAccountState.phase != ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT
         else -> systemState.status != ai.antigem.data.remote.SystemStatus.UNAUTHENTICATED
     }
-    val controlsReady = !state.serverRestarting && !rustBinaryMissing && isAuth && when {
+    val controlsReady = !state.serverRestarting && isAuth && when {
         hasBackendControls -> activeControls?.connection == AgentConnection.READY || canWake
         state.isPaseoChat -> state.paseoConnected
         rustSignedIn && !agyMissing -> true

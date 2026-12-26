@@ -14,7 +14,7 @@ internal suspend fun <T> admitNativeAgyLogin(
         val selected = checkNotNull(runtimeId) { "AGY 运行环境尚未选择。" }
         wakeHost()
         check(stillCurrent()) { "AGY 登录所属连接已变化，请重新登录。" }
-        check(wakeHub(selected) == selected) { "AGY Hub 未确认所选运行环境。" }
+        wakeHub(selected)
     }
     check(stillCurrent()) { "AGY 登录所属连接已变化，请重新登录。" }
     return dispatchNative()

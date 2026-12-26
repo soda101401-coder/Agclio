@@ -280,8 +280,8 @@ fun SettingsDialog(
     val localRuntimeReady = activationRuntime.isInstalled && activationRuntime.supportsStdio
     val agentRuntimeReady = localRuntimeReady || ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     val dshRemote = ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(activationContext)
-    fun providerReady(kind: ai.antigem.domain.model.AgentKind): Boolean = hasChosenAgents &&
-        kind in enabledAgents && (agentRuntimeReady || kind == ai.antigem.domain.model.AgentKind.DSH && dshRemote)
+    fun providerReady(kind: ai.antigem.domain.model.AgentKind): Boolean =
+        hasChosenAgents && kind in enabledAgents
 
     // The existing parent contract determines the destinations; only committed Back changes it.
     // Server settings own a pending-changes confirmation before leaving.
@@ -397,17 +397,7 @@ fun SettingsDialog(
                         )
 
                         SettingsSection.PASEO -> if (paseo != null) {
-                            val config by paseo.connectionConfig.collectAsState()
-                            val observedScope by paseo.observedConfigScope.collectAsState()
-                            val host = ai.antigem.data.preferences.AuthPreferences.hostOf(config.endpoint)
-                            val external = observedScope == ai.antigem.data.local.RustPublicServices.sharedBridgeScope() &&
-                                config.mode.name == "MANUAL" && host.isNotBlank() &&
-                                !ai.antigem.data.preferences.AuthPreferences.isLoopbackHost(host)
-                            if (agentRuntimeReady || external) PaseoSettingsScreen(paseo, onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) })
-                            else ai.antigem.ui.agents.AgentManagementLink(
-                                onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
-                                onOpenRuntime = { openShortcut(section, SettingsSection.SERVERS) }
-                            )
+                            PaseoSettingsScreen(paseo, onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) })
                         } else {
                             SettingsPageBody {
                                 DsHintBanner(

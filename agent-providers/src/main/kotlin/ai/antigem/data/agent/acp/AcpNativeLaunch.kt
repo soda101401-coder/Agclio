@@ -3,7 +3,6 @@ package ai.antigem.data.agent.acp
 import ai.antigem.data.agent.opencode.OpenCodePreferences
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.AgyLocalSandbox
-import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironmentIdentity
 import ai.antigem.data.local.RuntimeEnvironments
@@ -50,12 +49,10 @@ suspend fun prepareAcpNativeLaunch(
         openCodeMode = if (providerId == "opencode") OpenCodePreferences(app).permissionMode.value else null,
     ).getOrThrow()
     val configured = checkNotNull(provider.command.firstOrNull()) { "Missing native ACP command" }
-    val managed = if (providerId == "agy" || providerId == "opencode")
-        RuntimeEnvironments.resolveManagedCli(runtime, providerId) else null
+    val managed = RuntimeEnvironments.resolveManagedCli(runtime, providerId)
     val environment = provider.environment + permissions.extraEnv +
         AgentPersistentStorage.guestAgentEnvironment(app, runtime, profile)
     val executable = managed ?: runtime.resolveExecutable(configured, runtime.homePath, environment)
-    if (providerId == "dsh") DshLocalRuntime.requireSupportedBinary(runtime, executable)
     if (providerId == "agy") AgyLocalSandbox.apply(app, runtime)
     check(!AuthPreferences.isRemoteEndpoint() && AgentPersistentStorage.activeProfile(app) == profile &&
         selectedRuntime().identity == runtime.identity) { "ACP launch route changed" }

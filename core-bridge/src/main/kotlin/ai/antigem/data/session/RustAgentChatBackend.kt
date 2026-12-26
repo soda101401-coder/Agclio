@@ -461,8 +461,7 @@ class RustAgentChatBackend(
         if (provider != ProviderId.PASEO) return projectModelBoundDraftControls(catalog, modelId)
         val specs = (catalog.nativeExt as? JsonObject)?.get("providers") as? JsonArray ?: return emptyList()
         val selected = specs.filterIsInstance<JsonObject>().singleOrNull {
-            (it["id"] as? JsonPrimitive)?.contentOrNull == owner.nativeProvider &&
-                (it["available"] as? JsonPrimitive)?.booleanOrNull == true
+            (it["id"] as? JsonPrimitive)?.contentOrNull == owner.nativeProvider
         } ?: return emptyList()
         val models = (selected["models"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         val chosen = models.singleOrNull { (it["id"] as? JsonPrimitive)?.contentOrNull == modelId }
@@ -1093,20 +1092,6 @@ class RustAgentChatBackend(
             }
             if (existing != null && focus?.key == existing) reconnectFocus()?.let(::attachStream)
             val initialTurnDispatched = provider == ProviderId.PASEO && existing == null
-            if (provider == ProviderId.ACP && existing != null) {
-                val owner = focus?.takeIf { it.key == existing && isCurrentFocus(it) }
-                if (owner != null) {
-                    resumeAcp(owner, headers).getOrElse { failure ->
-                        if (failure is CancellationException) throw failure
-                        if (isCurrentRoute(route)) reportNotSent(failure.message ?: "ACP session could not resume")
-                        return@launch
-                    }
-                    if (!isCurrentFocus(owner)) {
-                        reportNotSent("The selected ACP session changed")
-                        return@launch
-                    }
-                }
-            }
             val key = existing ?: run {
                 val resolvedCwd = draftCwd(focused)
                 val providerId = focused?.acpProvider?.takeIf(String::isNotBlank)
@@ -1445,8 +1430,7 @@ class RustAgentChatBackend(
             row.id == conversationId && row.sessionId == nativeSessionId && row.acpProvider == acpProviderId &&
                 !row.readOnly && !row.paseo
         } == true
-        fun canDispatch(): Boolean = sameOwner() && controls(conversationId).offersAcpContextCompact(conversationId) &&
-            !runState.value.isActive && !contextState.value.isCompacting && pendingRequests.value.isEmpty()
+        fun canDispatch(): Boolean = sameOwner() && controls(conversationId).offersAcpContextCompact(conversationId)
         if (!canDispatch()) return false
         scope.launch {
             client.sendTurn(

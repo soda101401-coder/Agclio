@@ -1,17 +1,9 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.session.RustBridgeControlStore
-import ai.antigem.data.local.LocalServerManager
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import ai.antigem.data.preferences.AndroidHostMode
 import ai.antigem.data.preferences.AndroidHostModePreferences
 import ai.antigem.data.automation.LocalAutomationPermissions
-import ai.antigem.domain.AppRuntimeStrategy
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -49,52 +41,6 @@ internal fun AppRuntimeStrategySettings() {
                     onClick = { LocalAutomationPermissions.openAutoStartSettings(context) },
                 )
             }
-        }
-    }
-    val policy by RustBridgeControlStore.lifecyclePolicy.collectAsStateWithLifecycle()
-    val selected=AppRuntimeStrategy.entries.firstOrNull{it.name.equals(policy.strategy,ignoreCase=true)}
-        ?: if(policy.mode==ai.antigem.data.session.RuntimeLifecycleMode.KEEP_WARM)AppRuntimeStrategy.FAST else AppRuntimeStrategy.BALANCED
-    val scope=rememberCoroutineScope();var updating by remember{mutableStateOf(false)}
-    LaunchedEffect(context){RustBridgeControlStore.refreshLifecycle()}
-    val detail = stringResource(
-        when (selected) {
-            AppRuntimeStrategy.MEMORY -> R.string.settings_app_runtime_strategy_memory_summary
-            AppRuntimeStrategy.BALANCED -> R.string.settings_app_runtime_strategy_balanced_summary
-            AppRuntimeStrategy.FAST -> R.string.settings_app_runtime_strategy_fast_summary
-        }
-    )
-    val protected = stringResource(R.string.settings_app_runtime_strategy_protected)
-    val idleReapNote = if (policy.idleReapSecs > 0L) {
-        stringResource(R.string.settings_runtime_idle_reap_label, policy.idleReapSecs.toInt())
-    } else null
-    val updateFailedText = stringResource(R.string.settings_runtime_mode_update_failed)
-    val footerText = listOfNotNull(detail, idleReapNote, protected).joinToString("\n\n")
-    SettingsSection(footer = footerText) {
-        DsSettingsGroup(count = 1) {
-            DsOptionRow(
-                title = stringResource(R.string.settings_app_runtime_strategy),
-                options = listOf(
-                    AppRuntimeStrategy.MEMORY to stringResource(R.string.settings_app_runtime_strategy_memory),
-                    AppRuntimeStrategy.BALANCED to stringResource(R.string.settings_app_runtime_strategy_balanced),
-                    AppRuntimeStrategy.FAST to stringResource(R.string.settings_app_runtime_strategy_fast),
-                ).map { (v, l) -> DsSegmentOption(v, l) },
-                selected = selected,
-                enabled = !updating,
-                onSelect = { chosen -> scope.launch {
-                    updating=true
-                    try {
-                        LocalServerManager.prepareLocalChatHost(context)
-                        RustBridgeControlStore.updateLifecyclePolicy(strategy=chosen.name.lowercase(java.util.Locale.ROOT))
-                            .onFailure { err ->
-                                ai.antigem.ui.components.AppToastHelper.showToast(
-                                    err.message ?: updateFailedText,
-                                    ai.antigem.ui.components.ChatToastType.ERROR,
-                                )
-                            }
-                    }
-                    finally { updating=false }
-                } },
-            )
         }
     }
 }

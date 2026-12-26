@@ -335,15 +335,15 @@ internal fun AcpProviderDetailPage(
     }
 }
 
-// Never echo or execute custom adapter arguments, paths, credentials or wrapper commands.
+// Map standalone ACP adapter binaries to their native CLI; otherwise use the configured executable basename.
 private fun acpNativeInteractiveCommand(provider: AcpProvider): String {
-    val name = provider.command.firstOrNull()?.substringAfterLast('/') ?: return ""
+    val raw = provider.command.firstOrNull()?.trim()?.takeIf { it.isNotBlank() } ?: return ""
+    val name = raw.substringAfterLast('/')
     return when (name) {
         "claude-agent-acp" -> "claude"
         "codex-acp" -> "codex"
         "vibe-acp" -> "vibe"
-        "gemini", "qwen", "goose", "dsh", "opencode", "amp", "claude", "codex", "vibe" -> name
-        else -> ""
+        else -> name
     }
 }
 

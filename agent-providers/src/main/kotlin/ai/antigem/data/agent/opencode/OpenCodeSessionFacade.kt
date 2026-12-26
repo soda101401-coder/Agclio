@@ -478,7 +478,8 @@ class OpenCodeSessionFacade(
                 val realId=conversation?.id?.takeUnless(rustBackend::isDraft)
                 val proof=location.connection?.let { connection -> mapOf("x-agclio-opencode-generation" to connection.generation) }.orEmpty()
                 val reply=rustBackend.readProviderControls(realId,location.runtimeId,proof,cwd=location.directory).getOrThrow()
-                check(reply.source=="native") { reply.catalogError?:"OpenCode native controls unavailable" }
+                val catalogError = reply.catalogError
+                if (!catalogError.isNullOrBlank() && reply.catalog.configOptions.isEmpty() && reply.catalog.nativeExt == null) error(catalogError)
                 val catalog=readOpenCodeCatalog(reply.catalog)
                 client.verifyLocation(location)
                 if (!current()) return@launch

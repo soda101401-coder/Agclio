@@ -323,7 +323,7 @@ class DshNativeChat(
                     (if (remoteIdentity != null) target != runtime() else selected != runtime())) return@launch
                 coroutineScope {
                     val controlReply=async { backend.readProviderControls(runtimeId=selected.takeIf{remoteIdentity==null},headers=header(target)) }
-                    val controls=controlReply.await().mapCatching{check(it.source=="native"){it.catalogError?:"DSH native controls unavailable"};it.catalog.configOptions.associateBy{option->option.id}}
+                    val controls=controlReply.await().mapCatching{val err=it.catalogError;if(!err.isNullOrBlank()&&it.catalog.configOptions.isEmpty())error(err);it.catalog.configOptions.associateBy{option->option.id}}
                     val nextCatalog=controls.mapCatching { opts ->
                         val model=checkNotNull(opts["model"]) { "DSH model catalog missing" }
                         val all=model.choices.mapNotNull { raw -> val row=raw.objOrNull();val provider=row.str("provider")?:return@mapNotNull null;val id=row.str("modelId")?:return@mapNotNull null;DshModelSpec(provider,row.str("providerLabel")?:provider,id,row.str("label")?:id,row.int("contextWindow"),row.int("maxOutputTokens"),row.array("reasoningEfforts").mapNotNull{it.objOrNull().str("id")},row.str("defaultReasoningEffort"),row.bool("supportsImages")) }

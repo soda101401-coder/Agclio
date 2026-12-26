@@ -345,7 +345,8 @@ internal fun CodexSessionFacade.refreshModelsImpl() {
             if (!current()) return@launch
             val reply = rustBackend.readProviderControls(threadId, origin.takeUnless { it.startsWith("remote:") },
                 binding?.let { mapOf(ai.antigem.data.session.AgclioSessionClient.CODEX_GENERATION_HEADER to it.generation.toString()) }.orEmpty()).getOrThrow()
-            check(reply.source=="native"){reply.catalogError?:"Codex native controls unavailable"}
+            val catalogError = reply.catalogError
+            if (!catalogError.isNullOrBlank() && reply.catalog.nativeExt == null) error(catalogError)
             val catalog=reply.catalog
             if (!current()) return@launch
             val profile=binding?.profile ?: reply.profile

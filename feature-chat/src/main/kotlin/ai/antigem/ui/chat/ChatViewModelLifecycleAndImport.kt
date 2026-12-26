@@ -37,18 +37,8 @@ internal fun ChatViewModel.applyAgentsImpl(agents: Set<AgentKind>) {
     val firstChoice = !hasChosenAgents.value
     val app = getApplication<Application>()
     val localRuntime = if (AuthPreferences.isRemoteEndpoint()) null else RuntimeEnvironments.current(app)
+    // Route local selection to the host owner directly without client-side container prechecks.
     if (localRuntime != null) {
-        val additions = agents - if (firstChoice) emptySet() else before
-        if ((!localRuntime.isInstalled || !localRuntime.supportsStdio) && additions.any {
-                it != AgentKind.DSH || !ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(app)
-            }) {
-            agentUiHooks.onErrorMessage(app.getString(R.string.agent_management_install_first))
-            return
-        }
-    }
-    // An installed environment's Bridge may be starting before the UI receives its generation.
-    // Send the first choice to that same owner, not a UI-process preference that it cannot observe.
-    if (localRuntime != null && (!firstChoice || localRuntime.isInstalled || ai.antigem.data.local.LocalServerManager.rustHostConnection().generation != null)) {
         if (_isApplyingAgents.value) return
         viewModelScope.launch {
             _isApplyingAgents.value = true
@@ -73,30 +63,19 @@ private fun ChatViewModel.applyAgentSelectionToView(agents: Set<AgentKind>, befo
     val app = getApplication<Application>()
     if (!authoritative) agentPrefs.setEnabled(agents)
     val localRuntime = if (!AuthPreferences.isRemoteEndpoint()) RuntimeEnvironments.current(app) else null
-    fun canStartLocal(agent: AgentKind): Boolean {
-        val rt = localRuntime ?: return true
-        if (agent == AgentKind.DSH && ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(app)) return true
-        return RuntimeEnvironments.isAgentCliInstalledSync(rt, agent)
-    }
     if (!authoritative && localRuntime != null) {
         for (agent in agents - before) {
-            if (canStartLocal(agent)) {
-                ai.antigem.data.local.LocalAgentLifecycleSignal.reenable(app, agent, localRuntime.id)
-            }
+            ai.antigem.data.local.LocalAgentLifecycleSignal.reenable(app, agent, localRuntime.id)
         }
     }
     if (newChatAgent.value !in agents) claudePrefs.setNewChatAgent(if (AgentKind.AGY in agents) AgentKind.AGY else agents.first())
-    if (AgentKind.AGY in agents && AgentKind.AGY !in before && canStartLocal(AgentKind.AGY)) agyBackend.start()
+    if (AgentKind.AGY in agents && AgentKind.AGY !in before) agyBackend.start()
     if (AgentKind.CLAUDE in agents) {
-        if (canStartLocal(AgentKind.CLAUDE)) claudeBackend.start()
+        claudeBackend.start()
         claudeAccount.refreshStatus()
     }
-    if (AgentKind.OPENCODE in agents) {
-        if (canStartLocal(AgentKind.OPENCODE)) openCodeBackend.start()
-    } else openCodeBackend.stop()
-    if (AgentKind.CODEX in agents) {
-        if (canStartLocal(AgentKind.CODEX)) codexBackend.start()
-    } else codexBackend.stop()
+    if (AgentKind.OPENCODE in agents) openCodeBackend.start() else openCodeBackend.stop()
+    if (AgentKind.CODEX in agents) codexBackend.start() else codexBackend.stop()
     if (AgentKind.DSH in agents) {
         if (ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(app)) {
             dshBackend.start(userInitiated = false)
@@ -109,7 +88,7 @@ private fun ChatViewModel.applyAgentSelectionToView(agents: Set<AgentKind>, befo
         val server = ai.antigem.data.local.LocalServerManager
         if (firstChoice) {
             server.autoStartOnAppLaunch(app)
-        } else if (before != agents && RuntimeEnvironments.current(app).isInstalled) {
+        } else if (before != agents) {
             server.startServer(app)
         }
     }

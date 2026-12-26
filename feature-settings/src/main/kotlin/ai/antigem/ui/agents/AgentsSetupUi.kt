@@ -119,7 +119,7 @@ fun AgentsSettingsPage(
         Triple(AgentKind.CODEX, SettingsSection.CODEX, "Codex"),
         Triple(AgentKind.OPENCODE, SettingsSection.OPENCODE, "OpenCode"),
         Triple(AgentKind.DSH, SettingsSection.DSH, "DeepSeek Harness"),
-    ).filter { runtimeReady || (it.first == AgentKind.DSH && dshRemote) }
+    )
 
     SettingsPageBody(modifier = modifier) {
         if (!runtimeReady) {
@@ -129,7 +129,7 @@ fun AgentsSettingsPage(
                     showChevron = true, onClick = { onNavigate(SettingsSection.SERVERS) })
             }
         }
-        val showPaseo = paseo != null && (runtimeReady || paseoRemote)
+        val showPaseo = paseo != null
         if (builtInRows.isNotEmpty() || showPaseo) DsSectionHeader(stringResource(R.string.settings_group_agents))
         DsSettingsGroup(count = builtInRows.size + if (showPaseo) 1 else 0, containerColor = cardBg) { index ->
             if (index < builtInRows.size) {
@@ -198,7 +198,7 @@ fun AgentsSettingsPage(
                 )
             }
         }
-        if (runtimeReady) AcpSettings(visibleEnabled, showBuiltInModes = false)
+        AcpSettings(visibleEnabled, showBuiltInModes = false)
     }
 
     pendingTarget?.let { nextSet ->

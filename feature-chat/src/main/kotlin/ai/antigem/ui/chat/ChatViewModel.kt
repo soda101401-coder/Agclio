@@ -543,7 +543,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 (agent == AgentKind.DSH && dshRemoteBaseUrl.value.isNotBlank())) return false
             val selected = RuntimeEnvironments.current(app)
             val owner = chat?.let(::workspaceRuntimeId) ?: selected.id.takeIf { chat == null }
-            return selected.isInstalled && selected.supportsStdio && selected.id == expectedRuntimeId &&
+            return selected.id == expectedRuntimeId &&
                 owner == expectedRuntimeId && (expectedSession == null || expectedSession.profile == profile)
         }
         if (!ownsSelectedRoute()) return false
@@ -569,7 +569,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val selection = RuntimeEnvironments.current(app)
         val chat = store.currentConversation.value ?: return
         if (chat.id != expectedId || chat.acpProvider == null || chat.readOnly || chat.isCloud ||
-            !selection.isInstalled || !selection.supportsStdio || selection.id != expectedRuntimeId) return
+            selection.id != expectedRuntimeId) return
         val backend = backendRegistry.rustBackend(ProviderId.ACP) ?: return
         val owner = backend.draftControlOwner(expectedId) ?: return
         if (owner.runtimeId == expectedRuntimeId) backend.previewDraftControls(owner)

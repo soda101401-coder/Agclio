@@ -69,7 +69,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     var cliStatus by remember(runtime.identity) { mutableStateOf<SharedTools.EnvToolStatus?>(null) }
     val cliAvailable = cliStatus?.installed
     val observedAccount by backend.agyAcpAccount.collectAsStateWithLifecycle()
-    val account = observedAccount?.takeIf { it.runtimeId == runtime.id && cliAvailable == true && !AuthPreferences.currentRemoteMode }
+    val account = observedAccount?.takeIf { it.runtimeId == runtime.id && !AuthPreferences.currentRemoteMode }
     var operation by remember { mutableStateOf<Job?>(null) }
     var busy by remember { mutableStateOf(false) }
     var signingIn by remember { mutableStateOf(false) }
@@ -129,7 +129,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         val receipt = SharedTools.inspectSelectedCli(context, selected, "agy")
         if (RuntimeEnvironments.current(context).identity != selected.identity) return@run
         cliStatus = receipt
-        if (receipt?.installed == true) backend.probeAgyAccount(targetRuntimeId = selected.id, atRest = !liveAuth)
+        backend.probeAgyAccount(targetRuntimeId = selected.id, atRest = !liveAuth)
     }
 
     OnAppResume { if (!installing) refresh() }
@@ -165,15 +165,14 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         val canBrowser = account?.offersGoogleLogin == true && runtime.supportsStdio
         val canEnterprise = account?.offersEnterpriseLogin == true && runtime.supportsStdio
         val canTerminal = runtime.isInstalled && runtime.capabilities.supportsPty && runtime.supportsStdio &&
-            runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX && cliStatus?.compatible == true
+            runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX
         val preferTerminal = canTerminal && !canBrowser
         val useTerminal = if (canTerminal && canBrowser && alternateLogin) !preferTerminal else preferTerminal
         val signedIn = account?.state == "authenticated"
-        val canLogin = !busy && !installing && cliAvailable == true && terminal == null &&
+        val canLogin = !busy && !installing && terminal == null &&
             !AuthPreferences.currentRemoteMode && (canBrowser || canTerminal)
         val needsLogin = account?.state == "unauthenticated"
-        val showLoginActions = !signedIn && !busy && terminal == null && cliAvailable == true &&
-            (needsLogin || canBrowser || canEnterprise || canTerminal)
+        val showLoginActions = !signedIn && !busy && terminal == null
 
         // 1. Account & Login at the very top
         DsSectionHeader(stringResource(R.string.accounts_ui_accounts))
@@ -211,7 +210,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                                     check(runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX)
                                     val selected = runtime
                                     val installed = SharedTools.inspectSelectedCli(context, selected, "agy")
-                                    val bin = requireNotNull(installed?.takeIf { it.installed && it.compatible }?.path) {
+                                    val bin = requireNotNull(installed?.takeIf { it.installed }?.path) {
                                         "AGY executable is not available in the selected environment"
                                     }
                                     check(RuntimeEnvironments.current(context).identity == selected.identity)

@@ -174,7 +174,7 @@ fun ChatScreen(
     val visibleAcpDraft = currentConv?.takeIf {
         isVisible && !openRuntimeSettings && dialogs.settingsRequest == null &&
             !AuthPreferences.isRemoteEndpoint() && !isReadOnlyChat && !it.isCloud &&
-            it.acpProvider != null && statuses.runtimeSelection.isInstalled
+            it.acpProvider != null
     }?.id
     LaunchedEffect(viewModel, visibleAcpDraft, visibleRuntime) {
         val draftId = visibleAcpDraft ?: return@LaunchedEffect

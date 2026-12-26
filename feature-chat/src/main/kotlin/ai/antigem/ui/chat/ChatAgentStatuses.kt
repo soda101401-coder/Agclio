@@ -163,7 +163,6 @@ internal data class ChatAgentStatuses(
 
     fun engineStatus(mode: ChatAgentMode): ai.antigem.ui.agents.AgentStatusEntry? {
         if (ownerSetup != null) return ownerSetup
-        if (localRuntimeEntry != null && !(mode.isDsh && dshRemote)) return localRuntimeEntry
         if (agentChoiceEntry != null) return agentChoiceEntry
         if (isAgyAcpChat && agyEntry?.requiresSetup == true) return agyEntry
         val raw = when (mode.nativeAgent) {
@@ -199,7 +198,6 @@ internal fun <T> coerceRustBackedState(
 ): T = if (!localRustHostRunning || !isOffline) {
     current
 } else when {
-    preflight?.binaryInstalled == false -> notInstalledState
     preflight?.binaryInstalled == true || auth?.phase == AuthPhase.SIGNED_IN -> readyFallbackState
     else -> current
 }
@@ -299,7 +297,7 @@ internal fun rememberChatAgentStatuses(
     LaunchedEffect(currentConv?.id, mode.isCodex, mode.isOpenCode, mode.isDsh, runtimeSelection.id, runtimeSelection.isInstalled, dshRemote) {
         if (mode.isCodex) viewModel.refreshAgentModelsForChat(AgentKind.CODEX)
         if (mode.isOpenCode) viewModel.refreshAgentModelsForChat(AgentKind.OPENCODE)
-        if (mode.isDsh) viewModel.refreshAgentModelsForChat(AgentKind.DSH, dshRuntimeReady = dshRemote || runtimeSelection.isInstalled)
+        if (mode.isDsh) viewModel.refreshAgentModelsForChat(AgentKind.DSH, dshRuntimeReady = true)
     }
     val openCodeChatState = openCodeState
 
@@ -578,20 +576,12 @@ internal fun rememberChatAgentStatuses(
             onRestartServer = null,
             notInstalled = ai.antigem.ui.agents.agyNotInstalled(selectedConnection, agyCliInfo),
             onInstall = { onOpenSettings(ChatSettingsRequest(section = SettingsSection.AGY_CLI, agyUseAcp = false)) },
-            allowOfflineLogin = runtimeSelection.isInstalled && agyCliInfo?.installed == true,
+            allowOfflineLogin = true,
         )
     } else agyHubEntry
     val agyEntry = if (showAgyStatus) {
         if (agyIsAcpRoute) {
-            val missing = preflights[ProviderId.AGY]?.binaryInstalled == false
-            if (missing) AgentStatusEntry(
-                AgentKind.AGY, stringResource(R.string.upgrade_201_agy_not_installed), AppColors.warning,
-                detail = stringResource(R.string.agclio_setup_install_detail, "Antigravity"),
-                action = AgentStatusAction(stringResource(R.string.agclio_setup_open_install)) {
-                    onOpenSettings(ChatSettingsRequest(section = SettingsSection.AGY_CLI, agyUseAcp = true))
-                },
-                needsInstall = true,
-            ) else agyAcpStatusEntry(
+            agyAcpStatusEntry(
                 account = agyAcpAccount,
                 overview = false,
                 signingIn = agyAcpSigningIn,
@@ -682,14 +672,7 @@ internal fun rememberChatAgentStatuses(
             onOpenSettings = openOwnerSettings,
         )
     } else codexEntry
-    val linuxInstallStates by ai.antigem.data.local.LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
-    val activeLinuxInstall = RuntimeEnvironments.independentDistro(runtimeSelection)
-        ?.let { linuxInstallStates[it] }?.takeIf { it.phase.busy }
-    val isLocalRuntimeMissing = !AuthPreferences.isRemoteEndpoint() &&
-        currentConv?.isCloud != true &&
-        !mode.isPaseo &&
-        !isAgyAcpChat &&
-        !runtimeSelection.isInstalled
+    val isLocalRuntimeMissing = false
     val openDshAccountSettings = {
         onOpenSettings(ChatSettingsRequest(
             section = ai.antigem.ui.settings.SettingsSection.DSH_PAGE,
@@ -716,45 +699,7 @@ internal fun rememberChatAgentStatuses(
             authStatus = dshRustAuth,
         )
     } else null
-    val localRuntimeEntry = if (isLocalRuntimeMissing) {
-        val currentAgent = currentConv?.agent ?: when {
-            mode.isClaude -> AgentKind.CLAUDE
-            mode.isOpenCode -> AgentKind.OPENCODE
-            mode.isCodex -> AgentKind.CODEX
-            mode.isDsh -> AgentKind.DSH
-            else -> AgentKind.AGY
-        }
-        val agentName = when (currentAgent) {
-            AgentKind.CLAUDE -> "Claude"
-            AgentKind.CODEX -> "Codex"
-            AgentKind.OPENCODE -> "OpenCode"
-            AgentKind.AGY -> ai.antigem.domain.model.AgentNames.chat(AgentKind.AGY)
-            AgentKind.DSH -> ai.antigem.domain.model.AgentNames.chat(AgentKind.DSH)
-        }
-        val installing = activeLinuxInstall != null
-        val percent = activeLinuxInstall?.percent?.takeIf { it > 0 }
-        val navigator = ai.antigem.navigation.LocalAppNavigator.current
-        ai.antigem.ui.agents.AgentStatusEntry(
-            agent = currentAgent,
-            label = if (installing) stringResource(R.string.agclio_chat_connection_runtime_installing) else stringResource(R.string.agclio_chat_connection_runtime_missing),
-            color = if (installing) MaterialTheme.colorScheme.onSurfaceVariant else AppColors.warning,
-            detail = if (installing) {
-                percent?.let { stringResource(R.string.agclio_chat_connection_runtime_initialize_progress, it) } ?: stringResource(R.string.agclio_chat_connection_runtime_initialize)
-            } else {
-                stringResource(R.string.agclio_chat_connection_runtime_required, agentName)
-            },
-            action = ai.antigem.ui.agents.AgentStatusAction(
-                if (installing) stringResource(R.string.agclio_chat_connection_runtime_progress) else stringResource(R.string.agclio_chat_connection_runtime_install),
-                navigator::openRuntimeSetup
-            ),
-            needsInstall = true,
-            pending = installing,
-            isReady = false,
-            secondaryAction = if (installing) null else ai.antigem.ui.agents.AgentStatusAction(stringResource(R.string.agclio_chat_connection_connect_remote)) {
-                onOpenSettings(ChatSettingsRequest(section = SettingsSection.SERVERS))
-            }
-        )
-    } else null
+    val localRuntimeEntry: ai.antigem.ui.agents.AgentStatusEntry? = null
     val agentEntries = listOfNotNull(agyEntry, claudeEntry, openCodeEntry, codexSessionEntry, dshEntry)
         .filter { it.agent in enabledAgents }
 
@@ -765,7 +710,7 @@ internal fun rememberChatAgentStatuses(
         claudeForeignRuntime -> claudeSessionEntry
         else -> null
     }
-    val ownerSetup = foreignEntry?.takeIf { it.requiresSetup || isLocalRuntimeMissing }?.copy(
+    val ownerSetup = foreignEntry?.takeIf { it.requiresSetup }?.copy(
         label = stringResource(R.string.agclio_setup_original_runtime),
         detail = null,
         isReady = false,
