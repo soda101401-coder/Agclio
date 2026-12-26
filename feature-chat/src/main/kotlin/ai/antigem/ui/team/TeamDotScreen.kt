@@ -577,6 +577,7 @@ internal fun TeamDotConversation(
             onSetRoutingPolicy = controller::setGroupRoutingPolicy,
             onSetMaxRelayRounds = controller::setMaxRelayRounds,
             onOpenDotSettings = {
+                showGroupInfoSheet = false
                 hubInitialPage = DotHubPage.SETTINGS
                 showHubSheet = true
             },

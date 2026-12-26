@@ -223,6 +223,8 @@
     <string name="team_dot_role_preset_summarizer">Summarizer</string>
     <string name="team_dot_member_persona_label">Member Persona / Responsibility</string>
     <string name="team_dot_member_persona_placeholder">Describe this member\'s perspective, tone, or duty...</string>
+    <string name="team_dot_group_member_remove_confirm_message">Remove “%1$s” from this group?</string>
+    <string name="team_dot_group_unpin_confirm_message">Remove %1$d pins from this group?</string>
     <string name="team_dot_member_remove_action">Remove from Group</string>
     <string name="team_dot_add_member_title">Invite Member</string>
     <string name="team_dot_add_member_subtitle">Add any model or a new persona clone of an existing model</string>

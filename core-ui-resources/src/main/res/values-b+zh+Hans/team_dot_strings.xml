@@ -223,6 +223,8 @@
     <string name="team_dot_role_preset_summarizer">总结官</string>
     <string name="team_dot_member_persona_label">专属人设与职责</string>
     <string name="team_dot_member_persona_placeholder">描述该成员在群里的视角、风格或职责...</string>
+    <string name="team_dot_group_member_remove_confirm_message">要将「%1$s」移出此群组吗？</string>
+    <string name="team_dot_group_unpin_confirm_message">要取消此群组中 %1$d 条置顶吗？</string>
     <string name="team_dot_member_remove_action">移出群聊</string>
     <string name="team_dot_add_member_title">拉人进群</string>
     <string name="team_dot_add_member_subtitle">随时邀请新模型，或为已有模型再拉一个不同人设的分身</string>

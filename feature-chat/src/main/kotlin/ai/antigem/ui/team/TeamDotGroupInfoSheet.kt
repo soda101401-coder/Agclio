@@ -9,6 +9,7 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
@@ -21,6 +22,7 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,9 +114,11 @@ internal fun TeamDotGroupInfoSheet(
     var showAddMember by remember { mutableStateOf(false) }
     var showProfileEditor by remember { mutableStateOf(false) }
     var showAnnouncementEditor by remember { mutableStateOf(false) }
-    var showFiles by remember { mutableStateOf(false) }
+    var showFiles by remember(state.activeThreadId) { mutableStateOf(false) }
     var showSummaryConfirm by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var pendingRemoveMemberId by remember(state.activeThreadId) { mutableStateOf<String?>(null) }
+    var pendingUnpinIds by remember(state.activeThreadId) { mutableStateOf<List<String>?>(null) }
 
     val displayGroupName = state.groupName.ifBlank {
         stringResource(R.string.team_dot_group_default_name)
@@ -122,11 +127,30 @@ internal fun TeamDotGroupInfoSheet(
         stringResource(R.string.team_dot_you)
     }
 
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        Column(Modifier.fillMaxWidth()) {
-            DsSheetHeader(
+    val groupPageState = rememberSaveableStateHolder()
+    DsBottomSheet(onDismiss = onDismiss) {
+        BackHandler(enabled = showFiles) { showFiles = false }
+        DsMorphingContent(
+            targetState = showFiles,
+            modifier = Modifier.fillMaxWidth(),
+            direction = { _, filesPage -> if (filesPage) 1 else -1 },
+            label = "team_dot_group_info_route",
+        ) { filesPage ->
+            groupPageState.SaveableStateProvider(if (filesPage) "group_files" else "group_info") {
+                Column(Modifier.fillMaxWidth()) {
+                    if (filesPage) {
+                        TeamDotGroupFilesContent(
+                            threadId = state.activeThreadId,
+                            files = state.groupFiles,
+                            onBack = { showFiles = false },
+                            onAddFile = onAddGroupFile,
+                            onRemoveFile = onRemoveGroupFile,
+                        )
+                    } else {
+                        DsSheetHeader(
                             title = stringResource(R.string.team_dot_group_info_title, state.groupMembers.size + 1),
                             subtitle = displayGroupName,
+                            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
                         )
                         DsSheetScrollColumn(
                             contentPadding = PaddingValues(
@@ -144,7 +168,7 @@ internal fun TeamDotGroupInfoSheet(
                                 onClickMember = { member ->
                                     if (removeMode) {
                                         if (state.groupMembers.size > TeamDotPreferences.MIN_GROUP_MEMBERS) {
-                                            onRemoveMember(member.memberId)
+                                            pendingRemoveMemberId = member.memberId
                                         }
                                     } else {
                                         editingMemberId = member.memberId
@@ -206,7 +230,7 @@ internal fun TeamDotGroupInfoSheet(
                                             stringResource(R.string.team_dot_action_clear_all)
                                         } else null,
                                         onClick = if (state.pinnedMessages.isNotEmpty()) {
-                                            { state.pinnedMessages.forEach { onUnpinMessage(it.id) } }
+                                            { pendingUnpinIds = state.pinnedMessages.map { it.id } }
                                         } else null,
                                     )
                                     else -> DsSettingsRow(
@@ -273,18 +297,9 @@ internal fun TeamDotGroupInfoSheet(
                                 onClick = { showClearConfirm = true },
                             )
                         }
-        }
-    }
-
-    if (showFiles) {
-        DsBottomSheet(onDismiss = { showFiles = false }, skipPartiallyExpanded = true) {
-            TeamDotGroupFilesContent(
-                threadId = state.activeThreadId,
-                files = state.groupFiles,
-                onBack = { showFiles = false },
-                onAddFile = onAddGroupFile,
-                onRemoveFile = onRemoveGroupFile,
-            )
+                    }
+                }
+            }
         }
     }
 
@@ -306,7 +321,7 @@ internal fun TeamDotGroupInfoSheet(
                     )
                 }
             },
-            onRemove = { onRemoveMember(editingMember.memberId) },
+            onRemove = { pendingRemoveMemberId = editingMember.memberId },
         )
     }
 
@@ -336,6 +351,45 @@ internal fun TeamDotGroupInfoSheet(
             onDismiss = { showAnnouncementEditor = false },
             onSave = onUpdateAnnouncement,
         )
+    }
+
+    val removableMember = pendingRemoveMemberId?.let { id ->
+        state.groupMembers.firstOrNull { it.memberId == id }
+            ?.takeIf { state.groupMembers.size > TeamDotPreferences.MIN_GROUP_MEMBERS }
+    }
+    if (removableMember != null) {
+        DsConfirmDialog(
+            title = stringResource(R.string.team_dot_member_remove_action),
+            message = stringResource(R.string.team_dot_group_member_remove_confirm_message, removableMember.displayName),
+            confirmLabel = stringResource(R.string.team_dot_member_remove_action),
+            dismissLabel = stringResource(R.string.team_dot_clear_history_cancel),
+            destructive = true,
+            onConfirm = {
+                pendingRemoveMemberId = null
+                onRemoveMember(removableMember.memberId)
+                if (editingMemberId == removableMember.memberId) editingMemberId = null
+            },
+            onDismiss = { pendingRemoveMemberId = null },
+        )
+    }
+
+    pendingUnpinIds?.let { requestedIds ->
+        val stillPinned = state.pinnedMessages.map { it.id }.toSet()
+        val currentIds = requestedIds.filter(stillPinned::contains)
+        if (currentIds.isNotEmpty()) {
+            DsConfirmDialog(
+                title = stringResource(R.string.team_dot_action_clear_all),
+                message = stringResource(R.string.team_dot_group_unpin_confirm_message, currentIds.size),
+                confirmLabel = stringResource(R.string.team_dot_action_clear_all),
+                dismissLabel = stringResource(R.string.team_dot_clear_history_cancel),
+                destructive = true,
+                onConfirm = {
+                    pendingUnpinIds = null
+                    currentIds.forEach(onUnpinMessage)
+                },
+                onDismiss = { pendingUnpinIds = null },
+            )
+        }
     }
 
     if (showSummaryConfirm) {

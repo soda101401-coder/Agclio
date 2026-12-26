@@ -157,10 +157,7 @@ internal fun TeamDotMemberProfileSheet(
                 DsDangerRow(
                     label = stringResource(R.string.team_dot_member_remove_action),
                     icon = DsRoundedIcons.Remove,
-                    onClick = {
-                        onRemove()
-                        onDismiss()
-                    },
+                    onClick = onRemove,
                 )
             }
         }
