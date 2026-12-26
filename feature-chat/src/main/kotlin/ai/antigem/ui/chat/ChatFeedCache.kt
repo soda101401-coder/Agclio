@@ -15,6 +15,8 @@ import ai.antigem.ui.components.diagnosticText
 import ai.antigem.ui.components.diagnosticOnlyFooterText
 import ai.antigem.ui.components.parseMarkdownBlocks
 
+private fun turnExecutionFeedKey(anchor: String) = "completed_tools_$anchor"
+
 @Immutable
 sealed class ChatFeedItem(val key: String, val contentType: String) {
     @Immutable
@@ -30,8 +32,9 @@ sealed class ChatFeedItem(val key: String, val contentType: String) {
         val thoughtText: String,
         val durationMs: Long?,
         val isStreaming: Boolean,
-        val blockId: String = "thought"
-    ) : ChatFeedItem("thought_${messageId}_$blockId", "THOUGHT")
+        val blockId: String = "thought",
+        val turnAnchorKey: String? = null
+    ) : ChatFeedItem(turnAnchorKey?.let(::turnExecutionFeedKey) ?: "thought_${messageId}_$blockId", "THOUGHT")
     @Immutable
     data class AssistantBlock(
         val messageId: String,
@@ -61,7 +64,7 @@ sealed class ChatFeedItem(val key: String, val contentType: String) {
         val noticeCount: Int = 0,
         val failureCount: Int = 0,
         val records: List<ChatFeedItem> = emptyList()
-    ) : ChatFeedItem("completed_tools_$firstBlockKey", "COMPLETED_TOOLS")
+    ) : ChatFeedItem(turnExecutionFeedKey(firstBlockKey), "COMPLETED_TOOLS")
     @Immutable
     data class AssistantTyping(val messageId: String, val modelId: String) : ChatFeedItem("active_assistant_typing", "TYPING")
     @Immutable
@@ -268,8 +271,12 @@ object ChatFeedCache {
                 } else {
                     emitLegacyMarkdownBlocks(msg, isStreaming, msgItems)
                 }
+                val isolatedRawFailure = (msgItems.singleOrNull() as? ChatFeedItem.Structured)?.block.let {
+                    it is StructuredBlock.RawEventFallback && it.status == ExecutionState.FAILED
+                }
                 if (!isStreaming && (msg.attachments.isNotEmpty() ||
-                    msgItems.any { !it.isExecutionStep() } && (msg.content.isNotEmpty() || msg.structuredBlocks.isNotEmpty()))) {
+                    (isolatedRawFailure || msgItems.any { !it.isExecutionStep() }) &&
+                    (msg.content.isNotEmpty() || msg.structuredBlocks.isNotEmpty()))) {
                     val diagnostic = msgItems.mapNotNull { item ->
                         when (item) {
                             is ChatFeedItem.AssistantBlock -> (item.block as? MarkdownBlock.AgentError)?.diagnosticText()

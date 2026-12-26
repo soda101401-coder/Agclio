@@ -271,7 +271,14 @@ class ChatDisplayPolicyTest {
         val raw = StructuredBlock.RawEventFallback("raw", provider = "ACP", eventType = "event", rawPayload = payload)
         assertTrue(ChatFeedCache.getOrParse(message.copy(structuredBlocks = listOf(raw))).isEmpty())
         val failedRaw = raw.copy(status = ExecutionState.FAILED)
-        assertEquals(payload, footer(message.copy(structuredBlocks = listOf(failedRaw))).diagnosticText)
+        val failedRawMessage = message.copy(structuredBlocks = listOf(failedRaw))
+        val failedItems = ChatFeedCache.getOrParse(failedRawMessage)
+        assertEquals(failedRaw, failedItems.filterIsInstance<ChatFeedItem.Structured>().single().block)
+        assertEquals(payload, footer(failedRawMessage).diagnosticText)
+        val rawAndAnswer = failedRawMessage.copy(structuredBlocks = listOf(
+            failedRaw, StructuredBlock.Text("raw-answer", sequence = 1, markdown = "Result", isFinal = true)
+        ))
+        assertNull(footer(rawAndAnswer).diagnosticText)
         val legacy = message.copy(content = "<!-- error -->\nCodex 未接收消息\n$payload\n<!-- /error -->", structuredBlocks = emptyList())
         assertEquals(payload, footer(legacy).diagnosticText)
     }
@@ -480,7 +487,7 @@ class ChatDisplayPolicyTest {
         val answer = tool(1).copy(messageId = "a1", block = MarkdownBlock.Paragraph("Direct answer"))
         val standard = display(listOf(prompt, thought, answer), ChatDisplayMode.STANDARD)
         assertFalse(standard.any { it is ChatFeedItem.CompletedTools })
-        assertEquals(listOf(prompt, thought, answer), standard)
+        assertEquals(listOf(prompt, thought.copy(turnAnchorKey = prompt.key), answer), standard)
         val concise = display(listOf(prompt, thought, answer), ChatDisplayMode.CONCISE)
         assertEquals(listOf(prompt, answer), concise)
     }
@@ -676,17 +683,22 @@ class ChatDisplayPolicyTest {
         val tool1 = tool(1, status = "RUNNING")
         val tool2 = tool(2, status = "SUCCESS")
 
-        // STANDARD: live pure thinking already occupies top-of-turn CompletedTools with the same key;
-        // once a tool arrives, the same CompletedTools slot updates in place with zero jump.
+        // STANDARD: the reasoning disclosure stays above prose, using the same
+        // timeline slot that a mixed execution group will occupy if a tool arrives.
         val beforeTool = display(listOf(prompt, liveThought, text1), ChatDisplayMode.STANDARD)
-        val capsule0 = beforeTool.filterIsInstance<ChatFeedItem.CompletedTools>().single()
-        assertEquals(listOf(prompt, capsule0, text1), beforeTool)
-        assertEquals(prompt.key, capsule0.firstBlockKey)
+        val liveDisclosure = beforeTool.filterIsInstance<ChatFeedItem.AssistantThinking>().single()
+        assertEquals(listOf(prompt, liveDisclosure, text1), beforeTool)
+        assertEquals(prompt.key, liveDisclosure.turnAnchorKey)
+        val proseBeforeThought = display(listOf(prompt, text1, liveThought), ChatDisplayMode.STANDARD)
+        assertEquals(beforeTool, proseBeforeThought)
+        val settledDisclosure = display(listOf(prompt, doneThought, text1), ChatDisplayMode.STANDARD)
+            .filterIsInstance<ChatFeedItem.AssistantThinking>().single()
+        assertEquals(liveDisclosure.key, settledDisclosure.key)
 
         val afterTool1 = display(listOf(prompt, doneThought, text1, tool1), ChatDisplayMode.STANDARD)
         val capsule1 = afterTool1.filterIsInstance<ChatFeedItem.CompletedTools>().single()
         assertEquals(listOf(prompt, capsule1, text1), afterTool1)
-        assertEquals(capsule0.key, capsule1.key)
+        assertEquals(liveDisclosure.key, capsule1.key)
         assertEquals(listOf(doneThought, tool1), capsule1.records)
 
         val afterTool2 = display(listOf(prompt, doneThought, text1, tool1, tool2), ChatDisplayMode.STANDARD)

@@ -32,11 +32,12 @@ class UnifiedComposerControlsProjectionTest {
     )
 
     @Test
-    fun `orders controls by Zed semantic priority and pushes MODEL_CONFIG to overflow`() {
+    fun `orders controls while preserving generic overflow and explicit native quick placement`() {
         val raw = listOf(
             control("extra", AgentControlCategory.OTHER, AgentControlPlacement.MORE),
             control("thinking", AgentControlCategory.REASONING),
-            control("temp", AgentControlCategory.MODEL_CONFIG, AgentControlPlacement.QUICK),
+            control("temp", AgentControlCategory.MODEL_CONFIG, AgentControlPlacement.MORE),
+            control("persistent", AgentControlCategory.MODEL_CONFIG, AgentControlPlacement.QUICK, AgentControlType.TOGGLE),
             control("fast", AgentControlCategory.SPEED, type = AgentControlType.TOGGLE),
             control("perm", AgentControlCategory.PERMISSION),
             control("mode", AgentControlCategory.MODE),
@@ -50,13 +51,20 @@ class UnifiedComposerControlsProjectionTest {
         )
 
         assertEquals(
-            listOf("mode", "fast", "model", "thinking", "perm", "temp", "extra"),
+            listOf("mode", "fast", "model", "thinking", "perm", "temp", "persistent", "extra"),
             groups.map { it.id },
         )
         assertFalse(groups.first { it.id == "mode" }.advanced)
         assertFalse(groups.first { it.id == "fast" }.advanced)
         assertTrue(groups.first { it.id == "temp" }.advanced)
         assertTrue(groups.first { it.id == "extra" }.advanced)
+        assertFalse(groups.first { it.id == "persistent" }.advanced)
+        assertEquals(
+            listOf("mode", "thinking", "perm", "fast", "persistent", "model"),
+            projectQuickComposerControlGroups(groups).map { it.id },
+        )
+        val temperature = groups.single { it.id == "temp" }
+        assertEquals(listOf("a", "b"), temperature.options.map { it.id })
     }
     @Test
     fun `all seven providers route same conversation id only to selected backend`() {
@@ -106,6 +114,8 @@ class UnifiedComposerControlsProjectionTest {
             control("model", AgentControlCategory.MODEL),
             control("reasoning", AgentControlCategory.REASONING),
             control("permission", AgentControlCategory.PERMISSION),
+            control("mode", AgentControlCategory.MODE),
+            control("speed", AgentControlCategory.SPEED),
         )
         val staged = choices.map { it.copy(selectedId = "b") }
         var tapped: Pair<String, String>? = null
@@ -115,7 +125,11 @@ class UnifiedComposerControlsProjectionTest {
             group.id to group.options.map { Triple(it.id, it.label, it.selected) }
         }
         assertEquals(visible(before), visible(after))
-        before.first { it.id == "permission" }.options.single { it.id == "b" }.onSelect()
+        val quickBefore = projectQuickComposerControlGroups(before)
+        val quickAfter = projectQuickComposerControlGroups(after)
+        assertEquals(listOf("mode", "reasoning", "permission", "speed", "model"), quickBefore.map { it.id })
+        assertEquals(visible(quickBefore), visible(quickAfter))
+        quickBefore.single { it.id == "permission" }.options.single { it.id == "b" }.onSelect()
         assertEquals("permission" to "b", tapped)
     }
 

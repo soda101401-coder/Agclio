@@ -259,11 +259,7 @@ internal fun ComposerModelCardPopover(
                                     )
                                 )
                             }
-                            addAll(
-                                controlGroups
-                                    .filter { !it.advanced && (it.options.isNotEmpty() || it.type == AgentControlType.READ_ONLY) }
-                                    .sortedBy { cardCategoryOrder(it.category) }
-                            )
+                            addAll(projectQuickComposerControlGroups(controlGroups))
                         }
                     }
                     if (unifiedControls.isNotEmpty()) {

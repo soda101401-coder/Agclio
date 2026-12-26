@@ -47,7 +47,9 @@ def component_lifecycle(binary):
             assert request(port, "/api/components/inventory")[0] == 401
             def inventory():
                 return next(item for item in json.loads(request(port, "/api/components/inventory", auth)[2])["components"] if item["tool"] == "node")
-            assert inventory() == {"tool": "node", "active": None, "releases": [], "bytes": 0, "cacheBytes": 0}
+            initial = inventory()
+            assert initial == {"tool": "node", "kind": "shared", "missing": True,
+                               "active": None, "releases": [], "bytes": 0, "cacheBytes": 0}, initial
             root = Path(work) / "components"
             target = root / "node" / "linux-arm64"
             for version in ("v1.0.0", "v2.0.0"):
@@ -57,8 +59,12 @@ def component_lifecycle(binary):
                 entry.chmod(0o700)
                 (entry.parent.parent / ".agclio-source-sha256").write_text("a" * 64 + "\n")
             (target / "active").write_text("v1.0.0\n")
-            assert inventory()["active"] == "v1.0.0"
-            assert len(inventory()["releases"]) == 2
+            installed = inventory()
+            assert installed["active"] == "v1.0.0"
+            assert installed["missing"] is False
+            assert len(installed["releases"]) == 2
+            assert [item["target"] for item in installed["targets"]] == ["linux-arm64"]
+            assert installed["targets"][0]["releases"] == installed["releases"]
             # App-owned commands do not need a bridge endpoint or guest.
             def component_command(*args, check=True):
                 return subprocess.run([binary, "component-tool", str(root), *args],

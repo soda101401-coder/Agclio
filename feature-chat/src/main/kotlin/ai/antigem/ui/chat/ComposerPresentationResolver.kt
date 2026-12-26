@@ -181,6 +181,10 @@ internal fun cardCategoryOrder(category: AgentControlCategory): Int = when (cate
     AgentControlCategory.OTHER -> 7
 }
 
+internal fun projectQuickComposerControlGroups(groups: List<ComposerOptionGroup>): List<ComposerOptionGroup> =
+    groups.filter { !it.advanced && (it.options.isNotEmpty() || it.type == AgentControlType.READ_ONLY) }
+        .sortedBy { cardCategoryOrder(it.category) }
+
 internal data class ComposerControlOption(
     val id: String,
     val label: String,

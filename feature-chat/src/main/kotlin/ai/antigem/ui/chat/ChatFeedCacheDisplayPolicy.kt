@@ -142,11 +142,14 @@ private inline fun forEachFoldRun(
             val candidate = items[idx]
             candidate is ChatFeedItem.User && !candidate.message.isSupplement
         }
-        // Live pure-thinking always uses the unified CompletedTools trace slot across
-        // Standard and Concise so every agent transitions in place without layout jump.
-        // Settled thought-only turns stay inline in Standard and are omitted in Concise.
         val pureThinking = records.isNotEmpty() && records.all { it.isThinkingStep() }
-        if (pureThinking && records.none { it.isLiveProcess() }) {
+        val singleThought = records.singleOrNull() as? ChatFeedItem.AssistantThinking
+        if (!omitPureThinking && singleThought != null) {
+            // The same turn anchor follows this disclosure into a mixed execution group
+            // if a tool arrives, without swapping past prose or restarting the live entrance.
+            onPlain(listOf(singleThought.copy(turnAnchorKey = anchor ?: singleThought.key)))
+            emitNonExecutionItems(items, start, end, onPlain)
+        } else if (pureThinking && records.none { it.isLiveProcess() }) {
             if (omitPureThinking) {
                 emitNonExecutionItems(items, start, end, onPlain)
             } else {
