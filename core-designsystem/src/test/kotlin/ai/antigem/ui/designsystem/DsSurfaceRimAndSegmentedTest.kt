@@ -6,6 +6,19 @@ import org.junit.Test
 
 class DsSurfaceRimAndSegmentedTest {
     @Test
+    fun segmentedIndicatorsStayOpaqueAndNeutral() {
+        for (style in DsSlidingSelectorStyle.entries) {
+            for (dark in listOf(false, true)) {
+                val fill = dsSegmentIndicatorColor(style, dark)
+                assertEquals(1f, fill.alpha, 0f)
+                assertEquals(fill.red, fill.green, 0f)
+                assertEquals(fill.green, fill.blue, 0f)
+                assertEquals(dark, fill.red < 0.5f)
+            }
+        }
+    }
+
+    @Test
     fun surfaceRimTiersKeepFloatingFullAndTactileCrisp() {
         val floating = dsSurfaceRimAlphaScale(DsSurfaceRimTier.FLOATING)
         val tactile = dsSurfaceRimAlphaScale(DsSurfaceRimTier.TACTILE)

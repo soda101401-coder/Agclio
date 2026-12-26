@@ -26,13 +26,6 @@ import java.util.UUID
  * Light / Dark / Auto is still the app's theme mode setting (Settings → Themes); this decides which light theme
  * and which dark theme those mean. Everything here is Compose snapshot state: reading it in the UI recomposes on change.
  */
-enum class CapsuleSelectorStyle {
-    /** High-contrast solid monochrome indicator pill (ink black in light mode, crisp light in dark mode). */
-    MONOCHROME,
-    /** Subtle tonal track with a translucent selected pill. */
-    SOFT_MIST
-}
-
 enum class PopupMotionStyle {
     /** Original crisp spring without dual-axis jelly stretch or trigger button collapse rebound. */
     CRISP,
@@ -94,8 +87,6 @@ object ThemeManager {
     var cardTransparency by mutableStateOf(DEFAULT_FROSTED_CARD_TRANSPARENCY)
         private set
     var glassMaterialStyle by mutableStateOf(GlassMaterialStyle.FROSTED)
-        private set
-    var capsuleSelectorStyle by mutableStateOf(CapsuleSelectorStyle.SOFT_MIST)
         private set
     var popupMotionStyle by mutableStateOf(PopupMotionStyle.JELLY)
         private set
@@ -244,9 +235,6 @@ object ThemeManager {
         ChatPaletteSettings.init(p)
         glassBlurRadius = DEFAULT_FROSTED_BLUR_RADIUS
         glassMaterialStyle = readGlassMaterialStyle(p)
-        capsuleSelectorStyle = runCatching {
-            p.getString("capsule_selector_style", null)?.let { CapsuleSelectorStyle.valueOf(it) }
-        }.getOrNull() ?: CapsuleSelectorStyle.SOFT_MIST
         popupMotionStyle = resolvePopupMotionStyle(
             runCatching { p.getString("popup_motion_style", null) }.getOrNull()
         )

@@ -12,7 +12,6 @@ import ai.antigem.data.preferences.ChatDisplayPrefs
 import ai.antigem.data.preferences.ChatVisualStyle
 import ai.antigem.domain.model.ChatDisplayMode
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.CapsuleSelectorStyle
 import ai.antigem.theme.DarkSurfaceStyle
 import ai.antigem.theme.GlassMaterialStyle
 import ai.antigem.theme.PopupMotionStyle

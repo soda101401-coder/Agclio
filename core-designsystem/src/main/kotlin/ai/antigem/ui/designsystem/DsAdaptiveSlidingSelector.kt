@@ -78,7 +78,7 @@ fun <T> DsAdaptiveSlidingSelector(
             selected = selected,
             onSelect = onSelect,
             modifier = if (overflow == null) Modifier.fillMaxWidth() else Modifier.horizontalScroll(overflow),
-            style = style,
+            style = if (floatingTrack) DsSlidingSelectorStyle.Soft else style,
             enabled = enabled,
             equalWidth = equalWidth,
             size = size,

@@ -169,7 +169,7 @@ internal fun DrawScope.drawSlidingPillSurface(
         val drawColor = if (isFrosted && liftProgress > 0.01f) {
             // Restrained translucent mist pill behind sharp labels
             val mistTarget = if (isDark) {
-                Color(0xFF2E323C).copy(alpha = 0.72f)
+                Color(0xFF323232).copy(alpha = 0.72f)
             } else {
                 Color.White.copy(alpha = 0.80f)
             }

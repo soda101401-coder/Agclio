@@ -3,6 +3,7 @@ package ai.antigem.ui.designsystem
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -22,12 +23,19 @@ enum class DsSlidingSelectorSize(val indicatorMinHeight: Dp, val inset: Dp, val 
 }
 
 enum class DsSlidingSelectorStyle {
-    /** Standard subtle track with a solid tonal indicator pill. */
+    /** Standard subtle track with a neutral indicator pill. */
     Surface,
-    /** High-contrast track with solid monochrome indicator pill. */
+    /** Neutral indicator for adaptive and floating tracks. */
     HighContrast,
     /** Borderless transparent track with soft neutral selected pill. */
     Soft
+}
+
+/** Keep the resting pill independent of accent, selection and press colors. */
+internal fun dsSegmentIndicatorColor(style: DsSlidingSelectorStyle, dark: Boolean): Color = when {
+    dark -> Color(0xFF414141)
+    style == DsSlidingSelectorStyle.Soft -> Color(0xFFE6E6E6)
+    else -> Color(0xFFFAFAFA)
 }
 
 /** Geometry for the moving indicator, allowing horizontal overhang margin for rubber-band reach. */
