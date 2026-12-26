@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="adb_connect_ui_devices">Devices</string>
+    <string name="adb_connect_ui_checking_devices">Checking devices…</string>
+    <string name="adb_connect_ui_status_devices_unknown">Status unknown</string>
+    <string name="adb_connect_ui_devices_read_failed">Could not read the ADB device list.</string>
     <string name="adb_connect_ui_device_count">Devices (%1$d)</string>
     <string name="adb_connect_ui_no_devices">No connected devices</string>
     <string name="adb_connect_ui_developer_options">Developer options</string>

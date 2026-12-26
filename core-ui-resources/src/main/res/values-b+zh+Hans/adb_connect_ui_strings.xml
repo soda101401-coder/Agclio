@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="adb_connect_ui_devices">设备</string>
+    <string name="adb_connect_ui_checking_devices">正在检查设备…</string>
+    <string name="adb_connect_ui_status_devices_unknown">状态未知</string>
+    <string name="adb_connect_ui_devices_read_failed">无法读取 ADB 设备列表。</string>
     <string name="adb_connect_ui_device_count">设备（%1$d）</string>
     <string name="adb_connect_ui_no_devices">暂无连接设备</string>
     <string name="adb_connect_ui_developer_options">开发者选项</string>

@@ -3,6 +3,7 @@ package ai.antigem.ui.settings
 import ai.antigem.core.resources.R
 import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.adb.AdbConnectManager.Pairing
+import ai.antigem.data.adb.AdbDeviceInventory
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
@@ -11,6 +12,8 @@ import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
@@ -97,6 +100,7 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
     }
 
     val installed = state.adbInstalled == true
+    val deviceProbeFailed = state.deviceInventory == AdbDeviceInventory.Failed && !state.refreshing
     val connected = state.connectedDevice
     val wirelessReady = devOptionsOn && wirelessOn
     var page by remember { mutableStateOf<AdbConnectPage?>(null) }
@@ -130,7 +134,9 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                 stringResource(when {
                     installed -> R.string.agclio_shared_tool_ui_installed
                     state.adbBroken != null -> R.string.adb_connect_screen_needs_repair
-                    else -> R.string.android_dev_screen_not_installed
+                    state.adbInstalled == false -> R.string.android_dev_screen_not_installed
+                    deviceProbeFailed -> R.string.adb_connect_ui_status_devices_unknown
+                    else -> R.string.adb_connect_screen_checking_the_terminal_for_adb
                 }),
                 installed,
             ) { page = AdbConnectPage.TOOLS },
@@ -219,19 +225,36 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                 }
             )
         }
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(stringResource(R.string.adb_connect_ui_device_count, state.devices.size))
-            if (state.devices.isEmpty()) {
-                SettingsContentCard { ai.antigem.ui.designsystem.DsEmptyState(icon = DsRoundedIcons.Device, title = stringResource(R.string.adb_connect_ui_no_devices)) }
-            } else DsSettingsGroup(state.devices.size, containerColor = cardBg) { index ->
-                val device = state.devices[index]
-                DsSettingsRow(title = device.serial, icon = DsRoundedIcons.Device, trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                        DsStatusPill(device.state, if (device.state == "device") DsStatusTone.SUCCESS else DsStatusTone.WARNING)
-                        DsIconButton(icon = DsRoundedIcons.Disconnected, label = stringResource(R.string.agy_cloud_ui_disconnect),
-                            onClick = { AdbConnectManager.disconnect(device.serial) })
+        val inventory = state.deviceInventory
+        if (inventory != AdbDeviceInventory.Unavailable) {
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                DsSectionHeader(
+                    if (inventory is AdbDeviceInventory.Checked) stringResource(R.string.adb_connect_ui_device_count, inventory.devices.size)
+                    else stringResource(R.string.adb_connect_ui_devices)
+                )
+                when (inventory) {
+                    AdbDeviceInventory.Pending -> DsLoadingRow(stringResource(R.string.adb_connect_ui_checking_devices))
+                    AdbDeviceInventory.Unavailable -> Unit
+                    AdbDeviceInventory.Failed -> if (state.refreshing) {
+                        DsLoadingRow(stringResource(R.string.adb_connect_ui_checking_devices))
+                    } else AdbDeviceProbeError()
+                    is AdbDeviceInventory.Checked -> if (inventory.devices.isEmpty()) {
+                        DsEmptyState(
+                            icon = DsRoundedIcons.Device,
+                            title = stringResource(R.string.adb_connect_ui_no_devices),
+                            kind = DsEmptyStateKind.INLINE
+                        )
+                    } else DsSettingsGroup(inventory.devices.size, containerColor = cardBg) { index ->
+                        val device = inventory.devices[index]
+                        DsSettingsRow(title = device.serial, icon = DsRoundedIcons.Device, trailing = {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                                DsStatusPill(device.state, if (device.state == "device") DsStatusTone.SUCCESS else DsStatusTone.WARNING)
+                                DsIconButton(icon = DsRoundedIcons.Disconnected, label = stringResource(R.string.agy_cloud_ui_disconnect),
+                                    onClick = { AdbConnectManager.disconnect(device.serial) })
+                            }
+                        })
                     }
-                })
+                }
             }
         }
 
@@ -241,7 +264,9 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
             when (selected) {
                 AdbConnectPage.TOOLS -> {
         // Step 1: adb in the terminal
-        StepCard(
+        if (state.adbInstalled == null && deviceProbeFailed && !state.installing) {
+            AdbDeviceProbeError()
+        } else StepCard(
             stringResource(R.string.adb_connect_screen_install_adb),
             if (installed) stringResource(R.string.claude_settings_screen_installed) else if (state.adbBroken != null) stringResource(R.string.adb_connect_screen_broken) else null,
             cardBg,
@@ -394,10 +419,25 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
 }
 
 @Composable
+private fun AdbDeviceProbeError() {
+    DsHintBanner(
+        text = stringResource(R.string.adb_connect_ui_devices_read_failed),
+        icon = DsRoundedIcons.Error,
+        tone = DsStatusTone.WARNING,
+        actionLabel = stringResource(R.string.shared_tools_retry),
+        onAction = { AdbConnectManager.refresh() }
+    )
+}
+
+@Composable
 private fun StatusCard(state: AdbConnectManager.State, cardBg: Color) {
     val connected = state.connectedDevice
     val busy = state.busy
     val (tint, title, subtitle) = when {
+        state.deviceInventory == AdbDeviceInventory.Failed && !state.refreshing ->
+            Triple(Amber, stringResource(R.string.adb_connect_ui_status_devices_unknown), null)
+        state.deviceInventory == AdbDeviceInventory.Pending || state.deviceInventory == AdbDeviceInventory.Failed ->
+            Triple(MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.adb_connect_ui_checking_devices), null)
         state.adbBroken != null -> Triple(MaterialTheme.colorScheme.error, stringResource(R.string.adb_connect_ui_status_start_failed), stringResource(R.string.adb_connect_ui_repair_in_tools))
         state.adbInstalled == false -> Triple(Amber, stringResource(R.string.adb_connect_ui_status_not_installed), stringResource(R.string.adb_connect_ui_install_in_tools))
         connected != null -> Triple(QuotaGreen, stringResource(R.string.connection_status_connected), connected.serial)

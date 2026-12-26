@@ -24,7 +24,7 @@ import ai.antigem.data.local.LinuxSystemManagement
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.InetAddress
 import java.net.NetworkInterface
@@ -85,7 +86,7 @@ object AdbConnectManager {
         val installing: Boolean = false,
         val installLog: List<String> = emptyList(),
         val installError: String? = null,
-        val devices: List<Device> = emptyList(),
+        val deviceInventory: AdbDeviceInventory = AdbDeviceInventory.Pending,
         val busy: String? = null,
         val message: String? = null,
         val isError: Boolean = false,
@@ -94,6 +95,7 @@ object AdbConnectManager {
         val autoReconnect: Boolean = true,
         val pairedOnce: Boolean = false
     ) {
+        val devices: List<Device> get() = (deviceInventory as? AdbDeviceInventory.Checked)?.devices.orEmpty()
         val connectedDevice: Device? get() = devices.firstOrNull { it.state == "device" }
     }
 
@@ -205,20 +207,17 @@ object AdbConnectManager {
     // `timeout` keeps a stuck adb from blocking the output reader forever
     private suspend fun adb(args: String, seconds: Int = 20) = shell("timeout $seconds adb $args", seconds + 5L)
 
+    // A late background listing must not overwrite a result read after connect/disconnect.
+    private val deviceInventoryMutex = Mutex()
+
     /** [quiet] skips the spinner, for background re-checks. */
     fun refresh(quiet: Boolean = false) = scope.launch {
-        if (!quiet) _state.update { it.copy(refreshing = true) }
-        try { refreshNow() } finally { _state.update { it.copy(refreshing = false) } }
+        if (!quiet || !deviceInventoryMutex.isLocked) refreshNow(showProgress = !quiet)
     }
 
     /** Reconnect a previously paired phone when the user opens or refreshes ADB settings. */
     fun refreshAndConnect() = scope.launch {
-        _state.update { it.copy(refreshing = true) }
-        try {
-            if (!refreshNow()) return@launch
-        } finally {
-            _state.update { it.copy(refreshing = false) }
-        }
+        if (!refreshNow(showProgress = true)) return@launch
         val state = _state.value
         if (remote || !state.autoReconnect || !state.pairedOnce || state.adbInstalled != true ||
             state.connectedDevice != null || pairingJob?.isActive == true || autoConnectJob?.isActive == true ||
@@ -227,45 +226,67 @@ object AdbConnectManager {
         connectJob = scope.launch { connectNow(null, quiet = true) }
     }
 
-    /** A switch may reject a new lease or stop an already running probe. Neither means ADB broke. */
-    private suspend fun refreshNow(requireDevices: Boolean = true): Boolean {
+    private suspend fun refreshNow(
+        requireDevices: Boolean = true,
+        showProgress: Boolean = false,
+    ): Boolean = deviceInventoryMutex.withLock {
         var versionVerified = false
-        fun interrupted(): Boolean {
-            _state.update { it.copy(devices = emptyList()) }
+        fun failed(): Boolean {
+            _state.update { it.copy(deviceInventory = AdbDeviceInventory.Failed) }
             return versionVerified && !requireDevices
         }
+        if (showProgress) _state.update { it.copy(refreshing = true) }
         try {
             val found = shell("command -v adb >/dev/null 2>&1 || exit 127; adb version", 15)
-            if (!remote && found.exitCode == 143) return interrupted()
+            // Transport errors, timeouts and an interrupted runtime lease are not a broken adb binary.
+            if (found.exitCode < 0 || found.exitCode == 124 || found.exitCode == 143) return@withLock failed()
             val output = found.output.trim()
             val works = found.exitCode == 0 && output.startsWith("Android Debug Bridge")
             if (!works) {
                 val broken = if (found.exitCode == 127) null else
                     output.ifBlank { appContext.getString(R.string.notification_adb_exited, found.exitCode) }.take(600)
-                _state.update { it.copy(adbInstalled = false, adbBroken = broken, adbVersion = null, devices = emptyList()) }
-                return false
+                _state.update {
+                    it.copy(adbInstalled = false, adbBroken = broken, adbVersion = null, deviceInventory = AdbDeviceInventory.Unavailable)
+                }
+                return@withLock false
             }
+
             versionVerified = true
             _state.update { it.copy(adbInstalled = true, adbBroken = null, adbVersion = output.lineSequence().first()) }
-            // Never run a shell command inside StateFlow.update: its lambda may be retried.
-            val server = shell("adb start-server >/dev/null 2>&1; true", 20)
-            if (!remote && server.exitCode == 143) return interrupted()
-            val devices = queryDevices() ?: return interrupted()
-            _state.update { it.copy(devices = devices) }
-            return true
+            val server = shell("adb start-server >/dev/null 2>&1", 20)
+            if (server.exitCode == 143) return@withLock failed()
+            // adb devices can start/reach the daemon itself, so its own receipt is authoritative.
+            val inventory = queryDevices()
+            _state.update { it.copy(deviceInventory = inventory) }
+            inventory is AdbDeviceInventory.Checked || !requireDevices
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: LinuxEnvironmentBusyException) {
-            return interrupted()
+            failed()
+        } catch (failure: Exception) {
+            Log.w(TAG, "Cannot check ADB devices", failure)
+            failed()
+        } finally {
+            if (showProgress) _state.update { it.copy(refreshing = false) }
         }
     }
 
-    private suspend fun listDevices(): List<Device> = queryDevices().orEmpty()
+    private suspend fun queryDevices(): AdbDeviceInventory = try {
+        val result = adb("devices")
+        parseAdbDeviceInventory(result.exitCode, result.output)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: LinuxEnvironmentBusyException) {
+        AdbDeviceInventory.Failed
+    } catch (failure: Exception) {
+        Log.w(TAG, "Cannot list ADB devices", failure)
+        AdbDeviceInventory.Failed
+    }
 
-    private suspend fun queryDevices(): List<Device>? =
-        adb("devices").takeIf { it.exitCode == 0 }?.output?.lineSequence()
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() && !it.startsWith("List of devices") && !it.startsWith("*") }
-            ?.mapNotNull { line -> line.split(Regex("\\s+")).takeIf { it.size >= 2 }?.let { Device(it[0], it[1]) } }
-            ?.toList()
+    private suspend fun updateDevices() = deviceInventoryMutex.withLock {
+        val inventory = queryDevices()
+        _state.update { it.copy(deviceInventory = inventory) }
+    }
 
     fun installAdb() {
         if (installJob?.isActive == true) return
@@ -347,7 +368,7 @@ object AdbConnectManager {
     /** Disconnects every device (in server mode: takes the phone away from the server's adb). */
     fun disconnectAll() = scope.launch {
         if (remote) DeviceBridgeHooks.disconnectServerAdb(appContext) else adb("disconnect", 10)
-        _state.update { it.copy(devices = listDevices()) }
+        updateDevices()
         report(appContext.getString(R.string.notification_adb_disconnected))
     }
 
@@ -364,7 +385,7 @@ object AdbConnectManager {
                 _state.update { it.copy(busy = appContext.getString(R.string.notification_adb_connecting_server)) }
                 val r = DeviceBridgeHooks.connectServerAdb(appContext, port)
                 r.fold({ report(it) }, { if (!quiet) report(it.message ?: appContext.getString(R.string.notification_adb_failed_to_connect), true) })
-                _state.update { it.copy(devices = listDevices()) }
+                updateDevices()
                 return r.isSuccess
             } finally {
                 _state.update { it.copy(busy = null) }
@@ -382,11 +403,12 @@ object AdbConnectManager {
             }
             _state.update { it.copy(busy = appContext.getString(R.string.notification_adb_connecting_host, host, target)) }
             // Old ports from an earlier Wireless debugging session show up as offline; drop them first
-            listDevices().filter { it.state == "offline" }.forEach { adb("disconnect ${it.serial}", 10) }
+            (queryDevices() as? AdbDeviceInventory.Checked)?.devices
+                ?.filter { it.state == "offline" }?.forEach { adb("disconnect ${it.serial}", 10) }
             val out = adb("connect ${shellQuote("$host:$target")}").output.trim()
             val ok = out.contains("connected to") && !out.contains("failed") && !out.contains("cannot")
             if (ok) report(appContext.getString(R.string.notification_adb_connected_host, host, target)) else if (!quiet) report(out.ifBlank { appContext.getString(R.string.notification_adb_connect_failed) }, true)
-            _state.update { it.copy(devices = listDevices()) }
+            updateDevices()
             return ok
         } finally {
             _state.update { it.copy(busy = null) }
@@ -395,7 +417,7 @@ object AdbConnectManager {
 
     fun disconnect(serial: String) = scope.launch {
         if (remote) DeviceBridgeHooks.disconnectServerAdb(appContext) else adb("disconnect $serial", 10)
-        _state.update { it.copy(devices = listDevices()) }
+        updateDevices()
         report(appContext.getString(R.string.notification_adb_disconnected_host, serial))
     }
 
