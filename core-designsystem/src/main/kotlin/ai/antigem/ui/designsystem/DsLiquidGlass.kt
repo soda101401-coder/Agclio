@@ -224,6 +224,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
     val routeMotionActive by rememberUpdatedState(LocalRouteMotionActive.current)
     val activeInteraction = if (reducedMotion) null else interaction
     val resolvedHighlight = highlight
+    val supportsLens = shape is androidx.compose.foundation.shape.CornerBasedShape
     return this
         .drawBackdrop(
             backdrop = backdrop,
@@ -254,8 +255,8 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
                     ) * blurScale
                     blur(restBlurPx.coerceAtLeast(0.5f))
                     // Keep refractionHeight bounded below the medial axis and skip lens refraction
-                    // when the surface shrinks below 4px.
-                    if (size.minDimension >= 4f) {
+                    // when the surface shrinks below 4px or uses a non-CornerBasedShape (e.g. RectangleShape).
+                    if (supportsLens && size.minDimension >= 4f) {
                         val maxLens = (size.minDimension * 0.44f).coerceAtLeast(1f)
                         val restLensHeight = (lensHeight?.toPx() ?: (size.minDimension / 4f))
                             .coerceIn(1f, maxLens)
