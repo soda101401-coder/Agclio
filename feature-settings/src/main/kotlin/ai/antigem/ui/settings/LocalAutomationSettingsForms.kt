@@ -7,19 +7,23 @@ import ai.antigem.data.automation.LocalAutomationTask
 import ai.antigem.data.automation.LocalAutomationScheduler
 import androidx.compose.ui.platform.LocalContext
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsChoiceRow
 import ai.antigem.ui.designsystem.DsFormFieldRow
-import ai.antigem.ui.designsystem.DsFormGroup
+import ai.antigem.ui.designsystem.DsInputDialog
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsNumberPicker
 import ai.antigem.ui.designsystem.DsOptionRow
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.ui.designsystem.DsTopBarIconButton
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,330 +42,283 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 
-@Composable
-internal fun LocalAutomationCreateCard(
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    onCreate: (LocalAutomationTask) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var prompt by remember { mutableStateOf("") }
-    var engine by remember { mutableStateOf(AutomationEngine.CODEX) }
-    var nativeTarget by remember { mutableStateOf("") }
-    val nativeTargets = rememberAutomationTargets(engine,expanded)
-    var scheduleType by remember { mutableStateOf(AutomationScheduleType.INTERVAL) }
-    var intervalText by remember { mutableStateOf("60") }
-    val dailyTime = remember { DailyAutomationTime() }
-    var workingDir by remember { mutableStateOf("") }
-    var detailsExpanded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            name = ""
-            prompt = ""
-            engine = AutomationEngine.CODEX
-            nativeTarget = ""
-            scheduleType = AutomationScheduleType.INTERVAL
-            intervalText = "60"
-            dailyTime.hour = 9
-            dailyTime.minute = 0
-            workingDir = ""
-            detailsExpanded = false
-        }
-    }
-
-    val engineOptions = remember {
-        AutomationEngine.entries
-            .filterNot { it == AutomationEngine.INSPECTION }
-            .map { DsSegmentOption(it, it.displayName) }
-    }
-    val scheduleOptions = listOf(
-        DsSegmentOption(AutomationScheduleType.INTERVAL, stringResource(R.string.local_automations_sched_interval)),
-        DsSegmentOption(AutomationScheduleType.DAILY, stringResource(R.string.local_automations_sched_daily)),
-        DsSegmentOption(AutomationScheduleType.ONCE, stringResource(R.string.local_automations_sched_once))
-    )
-
-    val validMinutes = (intervalText.toIntOrNull() ?: 0) >= LocalAutomationTask.MIN_INTERVAL_MINUTES
-    val canCreate = prompt.isNotBlank() && (!engine.requiresNativeIdentity || nativeTargets.any{it.id==nativeTarget}) && when (scheduleType) {
-        AutomationScheduleType.DAILY -> dailyTime.isReady
-        else -> validMinutes
-    }
-
-    DsTopBarExpandCard(
-        expanded = expanded,
-        title = stringResource(R.string.local_automations_new_task),
-        label = "local_automation_create_card"
-    ) {
-        DsOptionRow(
-            title = stringResource(R.string.local_automations_field_engine),
-            options = engineOptions,
-            selected = engine,
-            onSelect = { engine = it; nativeTarget = "" },
-            modifier = Modifier.fillMaxWidth()
-        )
-        AutomationNativeTarget(engine,nativeTargets,nativeTarget){ nativeTarget=it }
-        DsTextField(
-            value = prompt,
-            onValueChange = { prompt = it },
-            label = stringResource(R.string.local_automations_field_prompt),
-            placeholder = stringResource(R.string.local_automations_field_prompt_hint),
-            singleLine = false,
-            minLines = 3,
-            maxLines = 6
-        )
-        DsOptionRow(
-            title = stringResource(R.string.local_automations_field_schedule),
-            options = scheduleOptions,
-            selected = scheduleType,
-            onSelect = { scheduleType = it },
-            modifier = Modifier.fillMaxWidth()
-        )
-        DsSegmentedContent(
-            selected = scheduleType,
-            indexOf = { t -> scheduleOptions.indexOfFirst { it.value == t } },
-            modifier = Modifier.fillMaxWidth(),
-            label = "local_automation_schedule_kind"
-        ) { selectedType ->
-            if (selectedType == AutomationScheduleType.DAILY) {
-                AutomationDailyTimeWheels(dailyTime)
-            } else {
-                AutomationMinutesField(
-                    value = intervalText,
-                    onValueChange = { intervalText = it },
-                    once = selectedType == AutomationScheduleType.ONCE
-                )
-            }
-        }
-        AutomationTaskDetailsFields(
-            name, { name = it }, workingDir, { workingDir = it },
-            detailsExpanded, { detailsExpanded = !detailsExpanded }
-        )
-        DsActionPair(
-            secondaryLabel = stringResource(R.string.local_automations_cancel),
-            primaryLabel = stringResource(R.string.local_automations_save),
-            primaryEnabled = canCreate,
-            onSecondary = onDismiss,
-            onPrimary = {
-                if (scheduleType == AutomationScheduleType.DAILY && !dailyTime.isReady) return@DsActionPair
-                val intervalMins = intervalText.toIntOrNull()?.coerceAtLeast(LocalAutomationTask.MIN_INTERVAL_MINUTES) ?: 60
-                val hour = dailyTime.hour.coerceIn(0, 23)
-                val minute = dailyTime.minute.coerceIn(0, 59)
-                val onceAt = if (scheduleType == AutomationScheduleType.ONCE) {
-                    System.currentTimeMillis() + intervalMins * 60_000L
-                } else {
-                    0L
-                }
-                val task = LocalAutomationTask(name = "", prompt = "").copy(
-                    name = name.trim().ifBlank { engine.displayName },
-                    prompt = prompt.trim(),
-                    engine = engine,
-                    nativeTarget=nativeTarget,
-                    nativeIdentity=nativeTargets.singleOrNull{it.id==nativeTarget}?.identity.orEmpty(),
-                    workingDir = workingDir.trim(),
-                    scheduleType = scheduleType,
-                    intervalMinutes = intervalMins,
-                    dailyHour = hour,
-                    dailyMinute = minute,
-                    onceAtMs = onceAt,
-                    enabled = true
-                )
-                onCreate(task)
-            }
-        )
-    }
-}
+private enum class AutomationEditorPage { FORM, ENGINE, TARGET }
 
 @Composable
 internal fun LocalAutomationEditorDialog(
     initial: LocalAutomationTask?,
     reschedule: Boolean,
     onDismiss: () -> Unit,
-    onSave: (LocalAutomationTask) -> Unit
+    onSave: (LocalAutomationTask) -> Unit,
 ) {
-    val rescheduleTask = initial.takeIf { reschedule }
-    var name by remember { mutableStateOf(initial?.name ?: "") }
-    var prompt by remember { mutableStateOf(initial?.prompt ?: "") }
-    var engine by remember { mutableStateOf(initial?.engine ?: AutomationEngine.CODEX) }
-    var nativeTarget by remember { mutableStateOf(initial?.nativeTarget.orEmpty()) }
-    val nativeTargets = rememberAutomationTargets(engine,rescheduleTask==null)
-    var scheduleType by remember { mutableStateOf(initial?.scheduleType ?: AutomationScheduleType.INTERVAL) }
-    var intervalText by remember { mutableStateOf(if (rescheduleTask != null) "" else (initial?.intervalMinutes ?: 60).toString()) }
-    val dailyTime = remember { DailyAutomationTime(initial?.dailyHour ?: 9, initial?.dailyMinute ?: 0) }
-    var workingDir by remember { mutableStateOf(initial?.workingDir ?: "") }
-    var requireWifi by remember { mutableStateOf(initial?.requireWifi ?: false) }
-    var requireCharging by remember { mutableStateOf(initial?.requireCharging ?: false) }
-    var notifyOnlyOnIssue by remember { mutableStateOf(initial?.notifyOnlyOnIssue ?: false) }
-    var detailsExpanded by remember { mutableStateOf(false) }
-
-    val validMinutes = (intervalText.toIntOrNull() ?: 0) >= LocalAutomationTask.MIN_INTERVAL_MINUTES
-    val canSave = if (rescheduleTask != null) validMinutes else prompt.isNotBlank() && (!engine.requiresNativeIdentity || nativeTargets.any{it.id==nativeTarget}) && when (scheduleType) {
-        AutomationScheduleType.DAILY -> dailyTime.isReady
-        else -> validMinutes
+    if (reschedule && initial != null) {
+        LocalAutomationRescheduleDialog(initial, onDismiss, onSave)
+        return
     }
 
+    var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
+    var prompt by remember(initial?.id) { mutableStateOf(initial?.prompt.orEmpty()) }
+    var engine by remember(initial?.id) { mutableStateOf(initial?.engine ?: AutomationEngine.CODEX) }
+    var nativeTarget by remember(initial?.id) { mutableStateOf(initial?.nativeTarget.orEmpty()) }
+    val nativeTargets = rememberAutomationTargets(engine, shown = true)
+    var scheduleType by remember(initial?.id) { mutableStateOf(initial?.scheduleType ?: AutomationScheduleType.INTERVAL) }
+    var intervalText by remember(initial?.id) { mutableStateOf((initial?.intervalMinutes ?: 60).toString()) }
+    val dailyTime = remember(initial?.id) { DailyAutomationTime(initial?.dailyHour ?: 9, initial?.dailyMinute ?: 0) }
+    var workingDir by remember(initial?.id) { mutableStateOf(initial?.workingDir.orEmpty()) }
+    var requireWifi by remember(initial?.id) { mutableStateOf(initial?.requireWifi ?: false) }
+    var requireCharging by remember(initial?.id) { mutableStateOf(initial?.requireCharging ?: false) }
+    var notifyOnlyOnIssue by remember(initial?.id) { mutableStateOf(initial?.notifyOnlyOnIssue ?: false) }
+    var page by remember(initial?.id) { mutableStateOf(AutomationEditorPage.FORM) }
+
+    val engineOptions = remember { AutomationEngine.entries.filterNot { it == AutomationEngine.INSPECTION } }
+    val scheduleOptions = listOf(
+        DsSegmentOption(AutomationScheduleType.INTERVAL, stringResource(R.string.local_automations_sched_interval)),
+        DsSegmentOption(AutomationScheduleType.DAILY, stringResource(R.string.local_automations_sched_daily)),
+        DsSegmentOption(AutomationScheduleType.ONCE, stringResource(R.string.local_automations_sched_once))
+    )
+    val selectedTarget = nativeTargets.singleOrNull { it.id == nativeTarget }
+    val interval = intervalText.toIntOrNull()
+    val canSave = prompt.isNotBlank() && (!engine.requiresNativeIdentity || selectedTarget != null) &&
+        if (scheduleType == AutomationScheduleType.DAILY) dailyTime.isReady
+        else interval != null && interval >= LocalAutomationTask.MIN_INTERVAL_MINUTES
+
+    fun selectEngine(value: AutomationEngine) {
+        if (value != engine) {
+            engine = value
+            nativeTarget = ""
+        }
+        page = AutomationEditorPage.FORM
+    }
+
+    fun submit() {
+        if (!canSave) return
+        val mins = interval?.coerceAtLeast(LocalAutomationTask.MIN_INTERVAL_MINUTES) ?: 60
+        val now = System.currentTimeMillis()
+        val onceAt = if (scheduleType != AutomationScheduleType.ONCE) 0L
+            else if (initial != null && initial.scheduleType == scheduleType &&
+                initial.intervalMinutes == mins && initial.onceAtMs > now) initial.onceAtMs
+            else now + mins * 60_000L
+        onSave(
+            (initial ?: LocalAutomationTask(name = "", prompt = "")).copy(
+                name = name.trim().ifBlank { engine.displayName },
+                prompt = prompt.trim(),
+                engine = engine,
+                nativeTarget = nativeTarget,
+                nativeIdentity = selectedTarget?.identity.orEmpty(),
+                workingDir = workingDir.trim(),
+                scheduleType = scheduleType,
+                intervalMinutes = mins,
+                dailyHour = dailyTime.hour.coerceIn(0, 23),
+                dailyMinute = dailyTime.minute.coerceIn(0, 59),
+                onceAtMs = onceAt,
+                enabled = initial?.enabled ?: true,
+                requireWifi = requireWifi,
+                requireCharging = requireCharging,
+                notifyOnlyOnIssue = notifyOnlyOnIssue
+            )
+        )
+    }
+
+    val choosing = page != AutomationEditorPage.FORM
     SettingsSheet(
         title = stringResource(
-            when {
-                rescheduleTask != null -> R.string.local_automations_reschedule
-                initial == null -> R.string.local_automations_new_task
-                else -> R.string.local_automations_edit_task
+            when (page) {
+                AutomationEditorPage.ENGINE -> R.string.local_automations_field_engine
+                AutomationEditorPage.TARGET -> R.string.local_automation_choose_native
+                AutomationEditorPage.FORM -> if (initial == null) R.string.local_automations_new_task
+                    else R.string.local_automations_edit_task
             }
         ),
-        subtitle = if (rescheduleTask != null) stringResource(R.string.local_automations_reschedule_detail) else null,
         onDismiss = onDismiss,
-        footer = {
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.local_automations_cancel),
-                primaryLabel = stringResource(
-                    if (rescheduleTask != null) R.string.local_automations_reschedule_confirm else R.string.local_automations_save
+        leading = {
+            DsTopBarIconButton(
+                icon = if (choosing) DsRoundedIcons.Back else DsRoundedIcons.Close,
+                contentDescription = stringResource(
+                    if (choosing) R.string.agent_approval_panel_back else R.string.local_automations_cancel
                 ),
-                primaryEnabled = canSave,
-                onSecondary = onDismiss,
-                onPrimary = {
-                    if (rescheduleTask != null) {
-                        val now = System.currentTimeMillis()
-                        val minutes = intervalText.toIntOrNull()
-                        if (minutes != null && minutes >= LocalAutomationTask.MIN_INTERVAL_MINUTES &&
-                            rescheduleTask.requiresReschedule(now)
-                        ) onSave(rescheduleTask.rescheduleOnce(now, minutes))
-                        return@DsActionPair
-                    }
-                    if (scheduleType == AutomationScheduleType.DAILY && !dailyTime.isReady) return@DsActionPair
-                    val intervalMins = intervalText.toIntOrNull()?.coerceAtLeast(LocalAutomationTask.MIN_INTERVAL_MINUTES) ?: 60
-                    val hour = dailyTime.hour.coerceIn(0, 23)
-                    val minute = dailyTime.minute.coerceIn(0, 59)
-                    val onceAt = if (scheduleType == AutomationScheduleType.ONCE) {
-                        val now = System.currentTimeMillis()
-                        if (initial != null && initial.scheduleType == scheduleType &&
-                            initial.intervalMinutes == intervalMins && initial.onceAtMs > now) initial.onceAtMs
-                        else now + intervalMins * 60_000L
-                    } else {
-                        0L
-                    }
-                    val result = (initial ?: LocalAutomationTask(name = "", prompt = "")).copy(
-                        name = name.trim().ifBlank { engine.displayName },
-                        prompt = prompt.trim(),
-                        engine = engine,
-                        nativeTarget=nativeTarget,
-                        nativeIdentity=nativeTargets.singleOrNull{it.id==nativeTarget}?.identity.orEmpty(),
-                        workingDir = workingDir.trim(),
-                        scheduleType = scheduleType,
-                        intervalMinutes = intervalMins,
-                        dailyHour = hour,
-                        dailyMinute = minute,
-                        onceAtMs = onceAt,
-                        enabled = initial?.enabled ?: true,
-                        requireWifi = requireWifi,
-                        requireCharging = requireCharging,
-                        notifyOnlyOnIssue = notifyOnlyOnIssue
-                    )
-                    onSave(result)
-                }
+                onClick = { if (choosing) page = AutomationEditorPage.FORM else onDismiss() }
             )
+        },
+        headerActions = {
+            if (!choosing) {
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Check,
+                    contentDescription = stringResource(R.string.local_automations_save),
+                    enabled = canSave,
+                    onClick = ::submit
+                )
+            }
         }
     ) {
-        if (rescheduleTask != null) {
-            AutomationMinutesField(intervalText, { intervalText = it }, once = true)
-            return@SettingsSheet
-        }
-        Column(
+        BackHandler(enabled = choosing) { page = AutomationEditorPage.FORM }
+        DsMorphingContent(
+            targetState = page,
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-        ) {
-            DsOptionRow(
-                title = stringResource(R.string.local_automations_field_engine),
-                options = AutomationEngine.entries.filterNot { it == AutomationEngine.INSPECTION }.map { DsSegmentOption(it, it.displayName) },
-                selected = engine,
-                onSelect = { engine = it; nativeTarget="" },
-                modifier = Modifier.fillMaxWidth()
-            )
-            AutomationNativeTarget(engine,nativeTargets,nativeTarget){nativeTarget=it}
-
-            DsTextField(
-                value = prompt,
-                onValueChange = { prompt = it },
-                label = stringResource(
-                    R.string.local_automations_field_prompt
-                ),
-                placeholder = stringResource(R.string.local_automations_field_prompt_hint),
-                singleLine = false,
-                minLines = 3,
-                maxLines = 6
-            )
-
-            DsOptionRow(
-                title = stringResource(R.string.local_automations_field_schedule),
-                options = listOf(
-                    DsSegmentOption(AutomationScheduleType.INTERVAL, stringResource(R.string.local_automations_sched_interval)),
-                    DsSegmentOption(AutomationScheduleType.DAILY, stringResource(R.string.local_automations_sched_daily)),
-                    DsSegmentOption(AutomationScheduleType.ONCE, stringResource(R.string.local_automations_sched_once))
-                ),
-                selected = scheduleType,
-                onSelect = { scheduleType = it },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (scheduleType == AutomationScheduleType.DAILY) {
-                AutomationDailyTimeWheels(dailyTime)
-            } else {
-                AutomationMinutesField(intervalText, { intervalText = it }, once = scheduleType == AutomationScheduleType.ONCE)
+            direction = { _, to -> if (to == AutomationEditorPage.FORM) -1 else 1 },
+            label = "local_automation_editor_page"
+        ) { current ->
+            when (current) {
+                AutomationEditorPage.ENGINE -> AutomationEditorChoices(
+                    entries = engineOptions,
+                    selected = engine,
+                    label = { it.displayName },
+                    onSelect = ::selectEngine
+                )
+                AutomationEditorPage.TARGET -> AutomationEditorChoices(
+                    entries = nativeTargets,
+                    selected = selectedTarget,
+                    label = { it.label },
+                    onSelect = {
+                        nativeTarget = it.id
+                        page = AutomationEditorPage.FORM
+                    }
+                )
+                AutomationEditorPage.FORM -> Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                ) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.local_automations_field_engine),
+                        trailingText = engine.displayName,
+                        showChevron = true,
+                        onClick = { page = AutomationEditorPage.ENGINE }
+                    )
+                    if (engine.requiresNativeIdentity) {
+                        when {
+                            nativeTargets.isEmpty() ->
+                                DsSectionFooter(stringResource(R.string.local_automation_native_unavailable))
+                            !engine.requiresTarget -> DsSectionFooter(nativeTargets.single().label)
+                            nativeTargets.size in 2..5 -> DsOptionRow(
+                                title = stringResource(R.string.local_automation_choose_native),
+                                options = nativeTargets.map { DsSegmentOption(it.id, it.label) },
+                                selected = nativeTarget,
+                                onSelect = { nativeTarget = it }
+                            )
+                            else -> DsSettingsRow(
+                                title = stringResource(R.string.local_automation_choose_native),
+                                trailingText = selectedTarget?.label,
+                                showChevron = true,
+                                onClick = { page = AutomationEditorPage.TARGET }
+                            )
+                        }
+                    }
+                    DsTextField(
+                        value = prompt,
+                        onValueChange = { prompt = it },
+                        label = stringResource(R.string.local_automations_field_prompt),
+                        placeholder = stringResource(R.string.local_automations_field_prompt_hint),
+                        singleLine = false,
+                        minLines = 3,
+                        maxLines = 6
+                    )
+                    DsOptionRow(
+                        title = stringResource(R.string.local_automations_field_schedule),
+                        options = scheduleOptions,
+                        selected = scheduleType,
+                        onSelect = { scheduleType = it }
+                    )
+                    DsSegmentedContent(
+                        selected = scheduleType,
+                        indexOf = { type -> scheduleOptions.indexOfFirst { it.value == type } },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "local_automation_schedule_kind"
+                    ) { type ->
+                        if (type == AutomationScheduleType.DAILY) AutomationDailyTimeWheels(dailyTime)
+                        else AutomationMinutesField(intervalText, { intervalText = it }, once = type == AutomationScheduleType.ONCE)
+                    }
+                    DsSectionHeader(title = stringResource(R.string.local_automations_name_and_directory))
+                    DsFormFieldRow(
+                        label = stringResource(R.string.local_automations_field_name),
+                        value = name,
+                        onValueChange = { name = it },
+                        placeholder = stringResource(R.string.local_automations_field_name_hint),
+                        imeAction = ImeAction.Next
+                    )
+                    DsFormFieldRow(
+                        label = stringResource(R.string.local_automations_field_workdir),
+                        value = workingDir,
+                        onValueChange = { workingDir = it },
+                        placeholder = stringResource(R.string.local_automations_field_workdir_hint),
+                        imeAction = ImeAction.Done,
+                        showDivider = false
+                    )
+                    DsSettingsRow(
+                        title = stringResource(R.string.local_automations_opt_wifi),
+                        trailing = { DsSwitch(checked = requireWifi, onCheckedChange = { requireWifi = it }) }
+                    )
+                    DsSettingsRow(
+                        title = stringResource(R.string.local_automations_opt_charging),
+                        trailing = { DsSwitch(checked = requireCharging, onCheckedChange = { requireCharging = it }) }
+                    )
+                    DsSettingsRow(
+                        title = stringResource(R.string.local_automations_opt_quiet),
+                        trailing = { DsSwitch(checked = notifyOnlyOnIssue, onCheckedChange = { notifyOnlyOnIssue = it }) }
+                    )
+                    DsSectionFooter(stringResource(R.string.local_automations_opt_quiet_desc))
+                }
             }
-
-            AutomationTaskDetailsFields(
-                name, { name = it }, workingDir, { workingDir = it },
-                detailsExpanded, { detailsExpanded = !detailsExpanded }
-            )
-
-            DsSettingsRow(
-                title = stringResource(R.string.local_automations_opt_wifi),
-                trailing = { DsSwitch(checked = requireWifi, onCheckedChange = { requireWifi = it }) }
-            )
-            DsSettingsRow(
-                title = stringResource(R.string.local_automations_opt_charging),
-                trailing = { DsSwitch(checked = requireCharging, onCheckedChange = { requireCharging = it }) }
-            )
-            DsSettingsRow(
-                title = stringResource(R.string.local_automations_opt_quiet),
-                trailing = { DsSwitch(checked = notifyOnlyOnIssue, onCheckedChange = { notifyOnlyOnIssue = it }) }
-            )
-            DsSectionFooter(stringResource(R.string.local_automations_opt_quiet_desc))
         }
     }
 }
 
 @Composable
-private fun AutomationTaskDetailsFields(
-    name: String,
-    onNameChange: (String) -> Unit,
-    workingDir: String,
-    onWorkingDirChange: (String) -> Unit,
-    expanded: Boolean,
-    onToggle: () -> Unit
+private fun <T> AutomationEditorChoices(
+    entries: List<T>,
+    selected: T?,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
 ) {
-    DsSettingsRow(
-        title = stringResource(R.string.local_automations_name_and_directory),
-        expanded = expanded,
-        onClick = onToggle
-    )
-    DsExpandableContent(expanded = expanded) {
-        DsFormGroup {
-            DsFormFieldRow(
-                label = stringResource(R.string.local_automations_field_name),
-                value = name,
-                onValueChange = onNameChange,
-                placeholder = stringResource(R.string.local_automations_field_name_hint),
-                imeAction = ImeAction.Next
-            )
-            DsFormFieldRow(
-                label = stringResource(R.string.local_automations_field_workdir),
-                value = workingDir,
-                onValueChange = onWorkingDirChange,
-                placeholder = stringResource(R.string.local_automations_field_workdir_hint),
-                imeAction = ImeAction.Done,
-                showDivider = false
+    var query by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+        if (entries.size >= 10) {
+            DsSearchField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = stringResource(R.string.agclio_settings_picker_search),
+                clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
+        val visible = if (query.isBlank()) entries else entries.filter { label(it).contains(query.trim(), ignoreCase = true) }
+        if (visible.isEmpty()) {
+            DsSectionFooter(stringResource(R.string.agclio_settings_picker_empty))
+        }
+        visible.forEach { item ->
+            DsChoiceRow(title = label(item), selected = item == selected, onClick = { onSelect(item) })
+        }
     }
+}
+
+@Composable
+private fun LocalAutomationRescheduleDialog(
+    task: LocalAutomationTask,
+    onDismiss: () -> Unit,
+    onSave: (LocalAutomationTask) -> Unit,
+) {
+    val delay = stringResource(R.string.local_automations_field_delay_mins)
+    DsInputDialog(
+        title = stringResource(R.string.local_automations_reschedule),
+        label = delay,
+        supportingText = stringResource(R.string.local_automations_reschedule_detail),
+        initialValue = "",
+        confirmLabel = stringResource(R.string.local_automations_reschedule_confirm),
+        dismissLabel = stringResource(R.string.local_automations_cancel),
+        unit = "min",
+        digitsOnly = true,
+        maxLength = 4,
+        validator = { value ->
+            if ((value.toIntOrNull() ?: 0) < LocalAutomationTask.MIN_INTERVAL_MINUTES) delay else null
+        },
+        onConfirm = { value ->
+            val now = System.currentTimeMillis()
+            val mins = value.toIntOrNull()
+            if (mins != null && mins >= LocalAutomationTask.MIN_INTERVAL_MINUTES &&
+                task.requiresReschedule(now)
+            ) onSave(task.rescheduleOnce(now, mins))
+        },
+        onDismiss = onDismiss
+    )
 }
 
 private class DailyAutomationTime(hour: Int = 9, minute: Int = 0) {
@@ -407,20 +364,18 @@ private fun AutomationDailyTimeWheels(time: DailyAutomationTime) {
 
 @Composable
 private fun AutomationMinutesField(value: String, onValueChange: (String) -> Unit, once: Boolean) {
-    DsFormGroup {
-        DsFormFieldRow(
-            label = stringResource(
-                if (once) R.string.local_automations_field_delay_mins else R.string.local_automations_field_interval_mins
-            ),
-            value = value,
-            onValueChange = onValueChange,
-            unit = "min",
-            digitsOnly = true,
-            maxLength = 4,
-            imeAction = ImeAction.Done,
-            showDivider = false
-        )
-    }
+    DsFormFieldRow(
+        label = stringResource(
+            if (once) R.string.local_automations_field_delay_mins else R.string.local_automations_field_interval_mins
+        ),
+        value = value,
+        onValueChange = onValueChange,
+        unit = "min",
+        digitsOnly = true,
+        maxLength = 4,
+        imeAction = ImeAction.Done,
+        showDivider = false
+    )
 }
 
 @Composable
@@ -435,20 +390,4 @@ private fun rememberAutomationTargets(engine:AutomationEngine,shown:Boolean):Lis
         }
     }
     return choices
-}
-
-@Composable
-private fun AutomationNativeTarget(engine:AutomationEngine,choices:List<LocalAutomationScheduler.NativeTarget>,selected:String,onSelect:(String)->Unit){
-    if(!engine.requiresNativeIdentity)return
-    if(choices.isEmpty()) {
-        DsSectionFooter(stringResource(R.string.local_automation_native_unavailable))
-    } else if(engine.requiresTarget) {
-        // A blank "choose" item avoids silently assigning the first provider.
-        val options=listOf(DsSegmentOption("",stringResource(R.string.local_automation_choose_native)))+
-            choices.map{DsSegmentOption(it.id,it.label)}
-        DsOptionRow(title=stringResource(R.string.local_automations_field_engine),options=options,
-            selected=selected,onSelect=onSelect,modifier=Modifier.fillMaxWidth())
-    } else {
-        DsSectionFooter(choices.single().label)
-    }
 }

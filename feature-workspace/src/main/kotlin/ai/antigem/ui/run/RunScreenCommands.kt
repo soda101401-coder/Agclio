@@ -29,7 +29,6 @@ import ai.antigem.data.run.RunTemplateGroup
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsBottomSheet
@@ -37,6 +36,7 @@ import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -48,6 +48,7 @@ import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSegmentedContent
@@ -436,37 +437,44 @@ internal fun CommandEditorDialog(
     val canSave = name.isNotBlank() && command.isNotBlank() &&
         (global || canSaveToProject) && (edit.originalName == null || edit.wasGlobal || canSaveToProject)
 
-    DsBottomSheet(
-        onDismiss = onDismiss,
-        skipPartiallyExpanded = true,
-        imePadding = true
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .dsSheetHeightCap(0.85f)
-        ) {
+    DsBottomSheet(onDismiss = onDismiss, imePadding = true) {
+        Column(Modifier.fillMaxWidth().dsSheetHeightCap(0.85f)) {
             DsSheetHeader(
                 title = if (edit.originalName == null) stringResource(R.string.run_screen_new_command) else stringResource(R.string.run_screen_edit_command),
-                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg)
-            )
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg),
+            ) {
+                DsIconButton(
+                    icon = DsRoundedIcons.Close,
+                    label = stringResource(R.string.accounts_ui_cancel),
+                    onClick = onDismiss,
+                )
+                DsIconButton(
+                    icon = DsRoundedIcons.Check,
+                    label = stringResource(R.string.claude_providers_page_save),
+                    enabled = canSave,
+                    onClick = {
+                        val base = edit.config ?: RunConfiguration(name = name.trim())
+                        onSave(
+                            base.copy(name = name.trim(), type = "terminal", command = command.trim(), cwd = cwd.trim().ifBlank { null }),
+                            global,
+                        )
+                    },
+                )
+            }
             DsSheetScrollColumn(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .fillMaxWidth(),
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
                 contentPadding = PaddingValues(
                     horizontal = AgclioDesign.spacing.lg,
-                    vertical = AgclioDesign.spacing.sm
+                    vertical = AgclioDesign.spacing.md,
                 ),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             ) {
-                DsTextField(
+                DsFormFieldRow(
+                    label = stringResource(R.string.browser_screen_name),
                     value = name,
                     onValueChange = { name = it },
-                    label = stringResource(R.string.browser_screen_name),
                     placeholder = stringResource(R.string.run_screen_build_debug_apk),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    required = true,
                 )
                 DsTextField(
                     value = command,
@@ -477,55 +485,37 @@ internal fun CommandEditorDialog(
                     singleLine = false,
                     minLines = 2,
                     maxLines = 6,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                DsTextField(
+                DsFormFieldRow(
+                    label = stringResource(R.string.run_screen_folder_optional),
                     value = cwd,
                     onValueChange = { cwd = it },
-                    label = stringResource(R.string.run_screen_folder_optional),
                     placeholder = stringResource(R.string.run_screen_android_empty_the_project_folder),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
                 )
-                DsGroupedCard {
-                    DsOptionRow(
-                        title = stringResource(R.string.run_screen_save_to),
-                        options = listOf(
-                            DsSegmentOption(value = false, label = "本项目", enabled = canSaveToProject),
-                            DsSegmentOption(value = true, label = "全局（任何文件夹）")
-                        ),
-                        selected = global,
-                        onSelect = { if (it || canSaveToProject) global = it },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                DsOptionRow(
+                    title = stringResource(R.string.run_screen_save_to),
+                    options = listOf(
+                        DsSegmentOption(value = false, label = stringResource(R.string.run_screen_save_to_this_project), enabled = canSaveToProject),
+                        DsSegmentOption(value = true, label = stringResource(R.string.agclio_agent_skill_global)),
+                    ),
+                    selected = global,
+                    onSelect = { if (it || canSaveToProject) global = it },
+                )
                 DsMorphingContent(
                     targetState = global,
                     modifier = Modifier.fillMaxWidth(),
-                    label = "command_editor_scope_hint"
+                    label = "command_editor_scope_hint",
                 ) { isGlobal ->
-                    Text(
-                        if (isGlobal) stringResource(R.string.run_screen_kept_in_the_app_s_home_agclio)
-                        else stringResource(R.string.run_screen_saved_in_the_project_s_agclio_run),
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    DsSectionFooter(
+                        text = stringResource(
+                            if (isGlobal) R.string.run_screen_kept_in_the_app_s_home_agclio
+                            else R.string.run_screen_saved_in_the_project_s_agclio_run,
+                        ),
                     )
                 }
             }
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                primaryLabel = stringResource(R.string.claude_providers_page_save),
-                onSecondary = onDismiss,
-                onPrimary = {
-                    val base = edit.config ?: RunConfiguration(name = name.trim())
-                    onSave(base.copy(name = name.trim(), type = "terminal", command = command.trim(), cwd = cwd.trim().ifBlank { null }), global)
-                },
-                primaryEnabled = canSave,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AgclioDesign.spacing.lg)
-                    .padding(top = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.lg)
-            )
         }
     }
 }

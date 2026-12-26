@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsChoiceRow
+import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -14,7 +15,6 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,6 +56,7 @@ internal fun NewProjectSheet(
         DsMorphingContent(
             targetState = choosingTemplate,
             modifier = Modifier.fillMaxWidth(),
+            direction = { _, showing -> if (showing) 1 else -1 },
             label = "new_project_template",
         ) { showTemplates ->
             Column(
@@ -107,14 +108,13 @@ internal fun NewProjectSheet(
                     DsSheetScrollColumn(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
                         if (busy) DsLoadingRow(stringResource(R.string.explorer_dialogs_creating))
-                        DsTextField(
+                        DsFormFieldRow(
+                            label = stringResource(R.string.agy_cloud_ui_project_name),
                             value = name,
                             onValueChange = { name = it; error = null },
-                            label = stringResource(R.string.agy_cloud_ui_project_name),
                             isError = error != null,
                             enabled = !busy,
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                            required = true,
                         )
                         DsSettingsRow(
                             title = stringResource(R.string.new_project_dialog_choose_template),

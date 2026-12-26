@@ -19,11 +19,11 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -32,28 +32,17 @@ import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.DsTopBarExpandButton
-import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import android.content.Context
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,16 +58,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import java.text.SimpleDateFormat
@@ -96,15 +80,14 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
     val runningTaskId by LocalAutomationScheduler.runningTaskId.collectAsStateWithLifecycle()
 
     var permStatus by remember { mutableStateOf(LocalAutomationPermissions.check(context)) }
-    var permsExpanded by remember { mutableStateOf(false) }
+    var showPermissions by remember { mutableStateOf(false) }
     var detailTaskId by remember { mutableStateOf<String?>(null) }
     var editingTask by remember { mutableStateOf<LocalAutomationTask?>(null) }
     var rescheduling by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
-    var showCreateCard by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<LocalAutomationTask?>(null) }
     var confirmClearHistory by remember { mutableStateOf(false) }
-    var expandedRunId by remember { mutableStateOf<String?>(null) }
+    var selectedRunId by remember { mutableStateOf<String?>(null) }
 
     val missingPermIndices = remember(permStatus) {
         buildList {
@@ -116,7 +99,6 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
     val allPermsGranted = missingPermIndices.isEmpty()
 
     fun openEditor(task: LocalAutomationTask? = null, reschedule: Boolean = false) {
-        showCreateCard = false
         editingTask = task
         rescheduling = reschedule
         showEditor = true
@@ -138,30 +120,20 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
     }
 
     SettingsTopBarActions {
-        DsTopBarExpandButton(
-            expanded = showCreateCard,
-            onToggle = { showCreateCard = !showCreateCard },
-            contentDescription = stringResource(R.string.local_automations_new_task)
+        DsTopBarIconButton(
+            icon = DsRoundedIcons.Add,
+            contentDescription = stringResource(R.string.local_automations_new_task),
+            onClick = { openEditor() }
         )
     }
 
     SettingsPageBody {
-        LocalAutomationCreateCard(
-            expanded = showCreateCard,
-            onDismiss = { showCreateCard = false },
-            onCreate = { task ->
-                LocalAutomationScheduler.upsertTask(context, task, keepBinding = false)
-                showCreateCard = false
-            }
-        )
-
         // 1. Missing Background Permissions (only shown concisely at top when any permission is missing)
         if (!allPermsGranted) {
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                DsSectionHeader(
-                    title = stringResource(R.string.local_automations_perms_title),
-                    subtitle = stringResource(R.string.local_automations_perms_subtitle)
-                )
+            SettingsSection(
+                title = stringResource(R.string.local_automations_perms_title),
+                footer = stringResource(R.string.local_automations_perms_subtitle)
+            ) {
                 DsSettingsGroup(count = missingPermIndices.size, containerColor = cardBg) { i ->
                     LocalAutomationPermissionRow(missingPermIndices[i], permStatus, context)
                 }
@@ -174,18 +146,17 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
         )
 
         // 2. Scheduled Tasks List (appears immediately on screen 1)
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(
-                title = stringResource(R.string.local_automations_tasks_title),
-                subtitle = stringResource(R.string.local_automations_tasks_subtitle)
-            )
+        SettingsSection(
+            title = stringResource(R.string.local_automations_tasks_title),
+            footer = stringResource(R.string.local_automations_tasks_subtitle)
+        ) {
             if (tasks.isEmpty()) {
                 DsEmptyState(
                     icon = DsRoundedIcons.Clock,
                     title = stringResource(R.string.local_automations_empty_title),
                     subtitle = stringResource(R.string.local_automations_empty_subtitle),
                     actionLabel = stringResource(R.string.local_automations_new_task),
-                    onAction = { showCreateCard = true }
+                    onAction = { openEditor() }
                 )
             } else {
                 DsSettingsGroup(count = tasks.size, containerColor = cardBg) { index ->
@@ -207,7 +178,7 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
         LocalProjectReviewEntry(cardBg, codex)
         ExternalMcpSettings(cardBg)
 
-        // 3. Background Permissions (auto-collapsed into a single compact status row below Tasks when all granted)
+        // Background permission controls remain reachable after the grants are in place.
         if (allPermsGranted) {
             DsGroupedCard(containerColor = cardBg) {
                 DsSettingsRow(
@@ -219,45 +190,29 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
                             tone = DsStatusTone.SUCCESS
                         )
                     },
-                    expanded = permsExpanded,
-                    onClick = { permsExpanded = !permsExpanded }
+                    showChevron = true,
+                    onClick = { showPermissions = true }
                 )
-                DsExpandableContent(expanded = permsExpanded) {
-                    Column(Modifier.fillMaxWidth()) {
-                        for (idx in 0 until 4) {
-                            DsHairlineDivider()
-                            LocalAutomationPermissionRow(idx, permStatus, context)
-                        }
-                    }
-                }
             }
         }
 
         // 4. Recent Execution History
         if (runs.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                DsSectionHeader(
-                    title = stringResource(R.string.local_automations_history_title),
-                    subtitle = stringResource(R.string.local_automations_history_subtitle),
-                    trailingAction = {
-                        DsButton(
-                            text = stringResource(R.string.local_automations_clear_history),
-                            kind = DsButtonKind.TEXT,
-                            onClick = { confirmClearHistory = true }
-                        )
-                    }
-                )
+            SettingsSection(
+                title = stringResource(R.string.local_automations_history_title),
+                footer = stringResource(R.string.local_automations_history_subtitle),
+                action = {
+                    DsButton(
+                        text = stringResource(R.string.local_automations_clear_history),
+                        kind = DsButtonKind.TEXT,
+                        onClick = { confirmClearHistory = true }
+                    )
+                }
+            ) {
                 SettingsContentCard(containerColor = cardBg) {
                     runs.take(20).forEachIndexed { index, run ->
                         if (index > 0) DsHairlineDivider()
-                        val expanded = expandedRunId == run.id
-                        LocalAutomationRunRow(
-                            run = run,
-                            expanded = expanded,
-                            onToggleExpand = {
-                                expandedRunId = if (expanded) null else run.id
-                            }
-                        )
+                        LocalAutomationRunRow(run = run, onOpen = { selectedRunId = run.id })
                     }
                 }
             }
@@ -265,15 +220,34 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
 
     }
 
+    if (showPermissions) {
+        SettingsSheet(
+            title = stringResource(R.string.local_automations_perms_title),
+            onDismiss = { showPermissions = false }
+        ) {
+            for (idx in 0 until 4) {
+                if (idx > 0) DsHairlineDivider()
+                LocalAutomationPermissionRow(idx, permStatus, context)
+            }
+        }
+    }
+
+    selectedRunId?.let { id -> runs.firstOrNull { it.id == id } }?.let { run ->
+        LocalAutomationRunDetail(run = run, onDismiss = { selectedRunId = null })
+    }
+
     val detailTask = detailTaskId?.let { id -> tasks.firstOrNull { it.id == id } }
-    if (detailTask != null) {
+    if (detailTask != null && !showEditor && confirmDelete == null) {
         LocalAutomationTaskDetailSheet(
             task = detailTask,
             isRunning = runningTaskId == detailTask.id,
             onDismiss = { detailTaskId = null },
             onRunNow = {
-                if (runningTaskId == detailTask.id || detailTask.manualPending) LocalAutomationScheduler.stop(context, detailTask.id)
-                else LocalAutomationScheduler.runNow(context, detailTask.id)
+                if (runningTaskId == detailTask.id || detailTask.manualPending) {
+                    LocalAutomationScheduler.stop(context, detailTask.id)
+                } else {
+                    LocalAutomationScheduler.runNow(context, detailTask.id)
+                }
             },
             onEdit = {
                 openEditor(detailTask)
@@ -414,10 +388,6 @@ private fun LocalAutomationTaskCard(
         }
     }
     val needsReschedule = task.requiresReschedule(scheduleClock)
-    val tileTint = if (task.enabled || isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    val tileBg = if (task.enabled || isRunning) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-
     val schedulePart = if (needsReschedule) stringResource(R.string.local_automations_summary_once_elapsed)
         else formatScheduleSummary(task)
     val statusPart = when {
@@ -432,22 +402,7 @@ private fun LocalAutomationTaskCard(
     DsSettingsRow(
         title = task.name,
         subtitle = summaryLine,
-        leading = {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(tileBg),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = DsRoundedIcons.Clock,
-                    contentDescription = null,
-                    tint = tileTint,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        },
+        icon = DsRoundedIcons.Clock,
         trailing = {
             if (needsReschedule) {
                 DsButton(
@@ -457,7 +412,7 @@ private fun LocalAutomationTaskCard(
                     onClick = onReschedule
                 )
             } else if (task.engine != AutomationEngine.INSPECTION || task.scheduleType != AutomationScheduleType.ONCE) {
-                DsSwitch(checked = task.enabled, onCheckedChange = onToggle, enabled = !isRunning)
+                DsSwitch(checked = task.enabled, onCheckedChange = onToggle, enabled = !isRunning && !task.manualPending)
             }
         },
         onClick = onOpenDetail
@@ -478,6 +433,7 @@ private fun LocalAutomationTaskDetailSheet(
     val needsReschedule = task.requiresReschedule(System.currentTimeMillis())
     val scheduleText = if (needsReschedule) stringResource(R.string.local_automations_summary_once_elapsed)
         else formatScheduleSummary(task)
+    val pendingOrActive = isRunning || task.manualPending
 
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         DsSheetScrollColumn(
@@ -490,7 +446,7 @@ private fun LocalAutomationTaskDetailSheet(
         ) {
             DsSheetHeader(
                 title = task.name,
-                subtitle = scheduleText
+                subtitle = "${task.engine.displayName} · $scheduleText"
             )
 
             if (task.pausedByCircuitBreaker) {
@@ -505,7 +461,6 @@ private fun LocalAutomationTaskDetailSheet(
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
             ) {
-                DsStatusPill(label = task.engine.displayName, tone = DsStatusTone.NEUTRAL)
                 if (isRunning) {
                     DsStatusPill(
                         label = stringResource(R.string.local_automations_status_running),
@@ -532,105 +487,90 @@ private fun LocalAutomationTaskDetailSheet(
                 }
             }
 
-            DsGroupedCard {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(AgclioDesign.spacing.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                ) {
-                    Text(
-                        text = stringResource(R.string.local_automations_field_prompt),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    SelectionContainer {
-                        Text(
-                            text = if (task.engine == AutomationEngine.INSPECTION) stringResource(R.string.local_project_review_title) else task.prompt,
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    if (task.workingDir.isNotBlank()) {
-                        Spacer(Modifier.height(AgclioDesign.spacing.xs))
-                        Text(
-                            text = task.workingDir,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                if (needsReschedule) {
-                    DsButton(
-                        text = stringResource(R.string.local_automations_reschedule),
-                        kind = DsButtonKind.PRIMARY,
-                        enabled = !isRunning && !task.manualPending,
-                        onClick = onReschedule,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    DsButton(
-                        text = stringResource(
-                            if (isRunning || task.manualPending) R.string.local_automations_stop
-                            else R.string.local_automations_run_now
-                        ),
-                        kind = DsButtonKind.PRIMARY,
-                        leadingIcon = if (isRunning || task.manualPending) null else DsRoundedIcons.Play,
-                        onClick = onRunNow,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (task.engine != AutomationEngine.INSPECTION) {
-                    DsButton(
-                        text = stringResource(R.string.local_automations_edit),
-                        kind = DsButtonKind.SECONDARY,
-                        leadingIcon = DsRoundedIcons.Edit,
-                        enabled = !isRunning,
-                        onClick = onEdit,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                DsDangerRow(
-                    label = stringResource(R.string.local_automations_delete_confirm),
-                    icon = DsRoundedIcons.Delete,
-                    enabled = !isRunning,
-                    onClick = onDelete
+            DsSectionHeader(title = stringResource(R.string.local_automations_field_prompt))
+            SelectionContainer {
+                Text(
+                    text = if (task.engine == AutomationEngine.INSPECTION)
+                        stringResource(R.string.local_project_review_title) else task.prompt,
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
+            if (task.workingDir.isNotBlank()) {
+                DsSectionFooter(text = task.workingDir)
+            }
+
+            DsHairlineDivider()
+            when {
+                pendingOrActive -> DsButton(
+                    text = stringResource(R.string.local_automations_stop),
+                    kind = DsButtonKind.DANGER,
+                    onClick = onRunNow,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                needsReschedule -> DsButton(
+                    text = stringResource(R.string.local_automations_reschedule),
+                    kind = DsButtonKind.PRIMARY,
+                    onClick = onReschedule,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                else -> DsButton(
+                    text = stringResource(R.string.local_automations_run_now),
+                    kind = DsButtonKind.PRIMARY,
+                    leadingIcon = DsRoundedIcons.Play,
+                    onClick = onRunNow,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (task.engine != AutomationEngine.INSPECTION) {
+                DsSettingsRow(
+                    title = stringResource(R.string.local_automations_edit),
+                    icon = DsRoundedIcons.Edit,
+                    enabled = !pendingOrActive,
+                    showChevron = true,
+                    onClick = onEdit
+                )
+            }
+            DsDangerRow(
+                label = stringResource(R.string.local_automations_delete_confirm),
+                icon = DsRoundedIcons.Delete,
+                enabled = !pendingOrActive,
+                onClick = onDelete
+            )
         }
     }
 }
 
 @Composable
-private fun LocalAutomationRunRow(
-    run: LocalAutomationRun,
-    expanded: Boolean,
-    onToggleExpand: () -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        DsSettingsRow(
-            title = run.taskName,
-            subtitle = "${run.engine.displayName} · ${formatShortTime(run.startedAtMs)} · ${(run.durationMs / 1000L).coerceAtLeast(1L)}s",
-            trailing = {
-                DsStatusPill(label = runStatusLabel(run.status), tone = runStatusTone(run.status))
-            },
-            expanded = expanded,
-            onClick = onToggleExpand
-        )
-        DsExpandableContent(expanded = expanded) {
+private fun LocalAutomationRunRow(run: LocalAutomationRun, onOpen: () -> Unit) {
+    DsSettingsRow(
+        title = run.taskName,
+        subtitle = runDetailsSubtitle(run),
+        trailing = {
+            DsStatusPill(label = runStatusLabel(run.status), tone = runStatusTone(run.status))
+        },
+        showChevron = true,
+        onClick = onOpen
+    )
+}
+
+@Composable
+private fun LocalAutomationRunDetail(run: LocalAutomationRun, onDismiss: () -> Unit) {
+    SettingsSheet(title = run.taskName, subtitle = runDetailsSubtitle(run), onDismiss = onDismiss) {
+        DsStatusPill(label = runStatusLabel(run.status), tone = runStatusTone(run.status))
+        SelectionContainer {
             Text(
                 text = if (run.engine == AutomationEngine.INSPECTION) inspectionSummary(run)
                     else run.summary.ifBlank { "exit=${run.exitCode}" },
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth()
+                style = AgclioDesign.typography.codeBlock,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }
 }
+
+private fun runDetailsSubtitle(run: LocalAutomationRun): String =
+    "${run.engine.displayName} · ${formatShortTime(run.startedAtMs)} · ${(run.durationMs / 1000L).coerceAtLeast(1L)}s"
 
 /** History is app-wide. Only expose relative paths to the original local scope. */
 @Composable

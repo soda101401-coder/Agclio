@@ -29,15 +29,17 @@ import coil.compose.SubcomposeAsyncImage
 import ai.antigem.data.files.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsTransferProgress
-import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsSheetHeightCap
 import kotlinx.coroutines.launch
 
 private const val MAX_EDITOR_TEXT = 20L * 1024 * 1024
@@ -122,24 +124,34 @@ fun IncomingShareDialog(
             val item = single ?: return
             val tooBig = item.size > MAX_EDITOR_BINARY
             DsConfirmDialog(
-                title = if (tooBig) stringResource(R.string.incoming_share_dialog_too_large_for_the_editor) else stringResource(R.string.incoming_share_dialog_this_may_not_work),
-                message = if (tooBig) stringResource(R.string.incoming_share_dialog_is_not_a_text_file_and_is, item.name.toString(), (FileKinds.formatSize(item.size)).toString())
-                else stringResource(R.string.incoming_share_dialog_is_not_text_the_code_editor_may, item.name.toString(), (item.kind.label.lowercase()).toString()),
-                confirmLabel = if (tooBig) stringResource(R.string.incoming_share_dialog_save_to_folder) else stringResource(R.string.incoming_share_dialog_save_instead),
+                title = stringResource(
+                    if (tooBig) R.string.incoming_share_dialog_too_large_for_the_editor
+                    else R.string.incoming_share_dialog_this_may_not_work,
+                ),
+                message = if (tooBig) {
+                    stringResource(
+                        R.string.incoming_share_dialog_is_not_a_text_file_and_is,
+                        item.name,
+                        FileKinds.formatSize(item.size),
+                    )
+                } else {
+                    stringResource(
+                        R.string.incoming_share_dialog_is_not_text_the_code_editor_may,
+                        item.name,
+                        item.kind.label.lowercase(),
+                    )
+                },
+                confirmLabel = stringResource(
+                    if (tooBig) R.string.incoming_share_dialog_save_to_folder
+                    else R.string.explorer_dialogs_open_anyway,
+                ),
                 dismissLabel = stringResource(R.string.agent_approval_panel_back),
-                onConfirm = { step = ShareStep.PickFolder },
+                destructive = !tooBig,
+                onConfirm = {
+                    if (tooBig) step = ShareStep.PickFolder
+                    else { onOpenInEditor(item); onDismiss() }
+                },
                 onDismiss = { step = ShareStep.Choose },
-                content = if (!tooBig) {
-                    {
-                        DsButton(
-                            text = stringResource(R.string.explorer_dialogs_open_anyway),
-                            onClick = { onOpenInEditor(item); onDismiss() },
-                            kind = DsButtonKind.TEXT,
-                            contentColor = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                } else null
             )
         }
 
@@ -171,44 +183,62 @@ fun IncomingShareDialog(
         is ShareStep.Saved -> {
             val savedOne = s.paths.singleOrNull()
             val textual = savedOne != null && FileKinds.of(savedOne.substringAfterLast('/')).isTextual
-            val primaryLabel = when {
-                textual && savedOne != null -> stringResource(R.string.file_link_handler_open_in_ide)
-                s.paths.isNotEmpty() -> stringResource(R.string.incoming_share_dialog_show_in_files)
-                else -> stringResource(R.string.checkpoint_restore_sheet_try_again)
+            val title = when {
+                s.paths.isEmpty() -> stringResource(R.string.incoming_share_dialog_nothing_was_saved)
+                s.failed.isEmpty() -> if (s.paths.size == 1) {
+                    stringResource(R.string.incoming_share_dialog_saved)
+                } else {
+                    stringResource(R.string.incoming_share_dialog_saved_files, s.paths.size.toString())
+                }
+                else -> stringResource(R.string.incoming_share_dialog_saved_failed, s.paths.size.toString(), s.failed.size.toString())
             }
-            DsConfirmDialog(
-                title = when {
-                    s.paths.isEmpty() -> stringResource(R.string.incoming_share_dialog_nothing_was_saved)
-                    s.failed.isEmpty() -> if (s.paths.size == 1) stringResource(R.string.incoming_share_dialog_saved) else stringResource(R.string.incoming_share_dialog_saved_files, s.paths.size.toString())
-                    else -> stringResource(R.string.incoming_share_dialog_saved_failed, s.paths.size.toString(), s.failed.size.toString())
-                },
-                confirmLabel = primaryLabel,
-                dismissLabel = stringResource(R.string.browser_screen_done),
-                onConfirm = {
-                    when {
-                        textual && savedOne != null -> {
-                            onOpenSavedInIde(savedOne, savedOne.substringAfterLast('/'), single?.size ?: 0)
-                            onDismiss()
+            DsBottomSheet(onDismiss = onDismiss) {
+                Column(Modifier.fillMaxWidth().dsSheetHeightCap(0.84f).padding(horizontal = AgclioDesign.spacing.lg)) {
+                    DsSheetHeader(title = title)
+                    DsSheetScrollColumn(
+                        modifier = Modifier.weight(1f, fill = false),
+                        contentPadding = PaddingValues(bottom = AgclioDesign.spacing.md),
+                    ) {
+                        if (s.paths.isNotEmpty()) {
+                            DsSectionFooter(
+                                text = savedOne ?: stringResource(R.string.incoming_share_dialog_in, s.folder),
+                            )
                         }
-                        s.paths.isNotEmpty() -> {
-                            onShowInFiles(s.folder)
-                            onDismiss()
+                        if (savedOne != null && textual) {
+                            DsSettingsRow(
+                                title = stringResource(R.string.file_link_handler_open_in_ide),
+                                icon = DsRoundedIcons.Code,
+                                showChevron = true,
+                                onClick = {
+                                    onOpenSavedInIde(savedOne, savedOne.substringAfterLast('/'), single?.size ?: 0)
+                                    onDismiss()
+                                },
+                            )
+                            DsInsetDivider()
                         }
-                        else -> step = ShareStep.Choose
+                        if (s.paths.isNotEmpty()) {
+                            DsSettingsRow(
+                                title = stringResource(R.string.incoming_share_dialog_show_in_files),
+                                icon = DsRoundedIcons.FolderOpen,
+                                showChevron = true,
+                                onClick = { onShowInFiles(s.folder); onDismiss() },
+                            )
+                        } else {
+                            DsSettingsRow(
+                                title = stringResource(R.string.checkpoint_restore_sheet_try_again),
+                                icon = DsRoundedIcons.Refresh,
+                                onClick = { step = ShareStep.Choose },
+                            )
+                        }
+                        s.failed.forEach { failure ->
+                            DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                            Text(
+                                text = failure,
+                                style = AgclioDesign.typography.rowSubtitle,
+                                modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md),
+                            )
+                        }
                     }
-                },
-                onDismiss = onDismiss
-            ) {
-                if (savedOne != null) Text(savedOne, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else if (s.paths.isNotEmpty()) Text(stringResource(R.string.incoming_share_dialog_in, s.folder.toString()), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                s.failed.take(4).forEach { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-                if (textual) {
-                    DsButton(
-                        text = stringResource(R.string.incoming_share_dialog_show_in_files),
-                        onClick = { onShowInFiles(s.folder); onDismiss() },
-                        kind = DsButtonKind.SECONDARY,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
         }
