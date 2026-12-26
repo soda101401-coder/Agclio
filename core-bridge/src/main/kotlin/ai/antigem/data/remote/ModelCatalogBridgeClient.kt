@@ -1,12 +1,9 @@
 package ai.antigem.data.remote
 
 import ai.antigem.data.local.RustPublicServices
-import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.local.canAttemptSharedBridge
 import ai.antigem.data.local.localSharedBridgeScope
-import ai.antigem.data.local.routeSharedBridge
 import ai.antigem.data.local.sharedBridgeScope
-import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ModelFamily
 import ai.antigem.domain.model.NativeModelContextOption
@@ -14,7 +11,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -23,15 +19,11 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
 
 @Serializable
 data class ModelEntryDto(
@@ -100,23 +92,6 @@ data class ModelCatalogSnapshotDto(
  */
 object ModelCatalogBridgeClient {
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-        coerceInputValues = true
-    }
-
-    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
-
-    private val client: OkHttpClient by lazy {
-        SharedHttpClient.root.newBuilder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
-            .followRedirects(false)
-            .build()
-    }
-
     fun storageScope(): String = RustPublicServices.sharedBridgeScope()
 
     fun localStorageScope(): String? = RustPublicServices.localSharedBridgeScope("model-catalog-v1")
@@ -148,19 +123,19 @@ object ModelCatalogBridgeClient {
         runCatching {
             val encoded = URLEncoder.encode(provider, "UTF-8")
             val req = Request.Builder()
-                .url("${baseUrl()}/api/models/catalog?provider=$encoded")
+                .url("${SharedBridgeJsonClient.baseUrl()}/api/models/catalog?provider=$encoded")
                 .tag(
                     RustPublicServices.ModelCatalogRequest::class.java,
                     RustPublicServices.ModelCatalogRequest(scope, allowColdStart),
                 )
                 .get()
                 .build()
-            executeJson(req, scope) { obj ->
+            SharedBridgeJsonClient.executeJson(req, scope, "model-catalog-v1") { obj ->
                 val el = obj["snapshot"]
                 if (el == null || el is JsonNull) {
                     null
                 } else {
-                    json.decodeFromJsonElement<ModelCatalogSnapshotDto>(el)
+                    SharedBridgeJsonClient.json.decodeFromJsonElement<ModelCatalogSnapshotDto>(el)
                 }
             }
         }.onFailure { if (it is CancellationException) throw it }
@@ -188,38 +163,17 @@ object ModelCatalogBridgeClient {
                 put("models", JsonArray(models))
             }
             val req = Request.Builder()
-                .url("${baseUrl()}/api/models/catalog")
+                .url("${SharedBridgeJsonClient.baseUrl()}/api/models/catalog")
                 .tag(
                     RustPublicServices.ModelCatalogRequest::class.java,
                     RustPublicServices.ModelCatalogRequest(scope, allowColdStart),
                 )
-                .post(payload.toString().toRequestBody(jsonMediaType))
+                .post(payload.toString().toRequestBody(SharedBridgeJsonClient.jsonMediaType))
                 .build()
-            executeJson(req, scope) { obj ->
+            SharedBridgeJsonClient.executeJson(req, scope, "model-catalog-v1") { obj ->
                 val el = obj["snapshot"] ?: error("Missing model catalog snapshot in response")
-                json.decodeFromJsonElement<ModelCatalogSnapshotDto>(el)
+                SharedBridgeJsonClient.json.decodeFromJsonElement<ModelCatalogSnapshotDto>(el)
             }
         }.onFailure { if (it is CancellationException) throw it }
-    }
-
-    private fun baseUrl(): String = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-
-    private suspend fun <T> executeJson(req: Request, scope: String, parse: (JsonObject) -> T): T {
-        val routed = RustPublicServices.routeSharedBridge(req, scope, "model-catalog-v1")
-        client.newCall(routed).execute().use { resp ->
-            val raw = resp.body?.string().orEmpty()
-            val obj = if (raw.isNotBlank()) {
-                runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
-            } else {
-                null
-            }
-            val ok = obj?.get("success")?.jsonPrimitive?.booleanOrNull == true
-            if (!resp.isSuccessful || !ok || obj == null) {
-                val msg = obj?.get("error")?.jsonPrimitive?.contentOrNull
-                    ?: "HTTP ${resp.code}"
-                error(msg)
-            }
-            return parse(obj)
-        }
     }
 }

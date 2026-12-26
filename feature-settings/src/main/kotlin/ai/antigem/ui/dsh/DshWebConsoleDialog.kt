@@ -2,65 +2,18 @@ package ai.antigem.ui.dsh
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshWebConsoleSession
-import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.openAgentSignInBrowser
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsFullScreenDialog
-import ai.antigem.ui.settings.AgentWebConsoleHeader
-import ai.antigem.ui.settings.IsolatedAgentWebConsoleView
-import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import android.annotation.SuppressLint
-import android.graphics.Bitmap
-import android.webkit.WebResourceResponse
-import androidx.webkit.ProfileStore
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
-import java.io.ByteArrayInputStream
-import java.util.UUID
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.displayCutoutPadding
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
+import ai.antigem.ui.settings.AgentWebConsoleDialog
+import ai.antigem.ui.settings.agentConsoleProfileSupported
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 
-internal fun dshConsoleProfileSupported(): Boolean =
-    runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }.getOrDefault(false)
+internal fun dshConsoleProfileSupported(): Boolean = agentConsoleProfileSupported()
 
 /** Never share the app WebView profile or transfer a native DSH credential into a browser. */
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun DshWebConsoleDialog(
     session: DshWebConsoleSession,
@@ -68,121 +21,21 @@ internal fun DshWebConsoleDialog(
 ) {
     val context = LocalContext.current
     val initialUrl = session.baseUrl + "/"
-    val origin = remember(initialUrl) { initialUrl.toHttpUrl() }
-    val supported = remember { dshConsoleProfileSupported() }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var loadProgress by remember { mutableIntStateOf(0) }
-    var canGoBack by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    var attempt by remember { mutableIntStateOf(0) }
-
-    fun allowed(raw: String?): Boolean {
-        val target = raw?.toHttpUrlOrNull() ?: return false
-        return target.scheme == origin.scheme && target.host == origin.host && target.port == origin.port &&
-            target.username.isEmpty() && target.password.isEmpty() && session.isCurrent()
-    }
-
-    fun refresh() {
-        if (!session.isCurrent()) return onDismiss()
-        failed = false
-        val view = webViewRef
-        if (view == null) attempt++ else view.loadUrl(initialUrl)
-    }
-
-    fun goBackInConsole() {
-        val view = webViewRef
-        if (view?.canGoBack() != true) return onDismiss()
-        failed = false
-        view.goBack()
-    }
-
-    DsFullScreenDialog(
-        onDismissRequest = ::goBackInConsole,
-        dismissOnBackPress = !canGoBack,
-    ) {
-        BackHandler(enabled = canGoBack, onBack = ::goBackInConsole)
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .displayCutoutPadding()
-        ) {
-            AgentWebConsoleHeader(
-                title = stringResource(R.string.agclio_dsh_ui_web_console_title),
-                baseUrl = session.baseUrl,
-                onDismiss = onDismiss,
-                webBack = if (canGoBack) DsTopBarCapsuleAction(
-                    DsRoundedIcons.Back,
-                    stringResource(R.string.agclio_dsh_ui_web_console_back),
-                    onClick = ::goBackInConsole
-                ) else null,
-                refresh = DsTopBarCapsuleAction(
-                    DsRoundedIcons.Refresh,
-                    stringResource(R.string.agclio_dsh_native_refresh_engine),
-                    onClick = ::refresh,
-                    enabled = supported
-                ),
-                external = DsTopBarCapsuleAction(
-                    DsRoundedIcons.External,
-                    stringResource(R.string.agclio_dsh_ui_web_console_external),
-                    onClick = { if (session.isCurrent()) openAgentSignInBrowser(context, initialUrl) }
-                ),
-                loadProgress = loadProgress
-            )
-
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                if (supported) key(session, attempt) {
-                    IsolatedAgentWebConsoleView(
-                        profilePrefix = "agclio-dsh-",
-                        initialUrl = initialUrl,
-                        isCurrentSession = session.isCurrent,
-                        isAllowedUrl = ::allowed,
-                        currentWebView = { webViewRef },
-                        onAttachWebView = { webViewRef = it },
-                        onReleaseWebView = { view ->
-                            if (view === webViewRef) {
-                                webViewRef = null
-                                canGoBack = false
-                                loadProgress = 0
-                            }
-                        },
-                        onLoadProgress = { loadProgress = it },
-                        onCanGoBackChange = { canGoBack = it },
-                        onFailed = { failed = true },
-                    )
-                }
-
-                if (failed || !supported) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f))
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.agclio_dsh_ui_web_console_load_failed),
-                            style = AgclioDesign.typography.rowTitle,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(R.string.agclio_dsh_ui_web_console_unavailable),
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        if (supported) DsButton(
-                            text = stringResource(R.string.agclio_dsh_native_refresh_engine),
-                            kind = DsButtonKind.PRIMARY,
-                            onClick = ::refresh,
-                        )
-                    }
-                }
-            }
-        }
-    }
+    AgentWebConsoleDialog(
+        sessionKey = session,
+        baseUrl = session.baseUrl,
+        isCurrentSession = session.isCurrent,
+        profilePrefix = "agclio-dsh-",
+        title = stringResource(R.string.agclio_dsh_ui_web_console_title),
+        backLabel = stringResource(R.string.agclio_dsh_ui_web_console_back),
+        refreshLabel = stringResource(R.string.agclio_dsh_native_refresh_engine),
+        loadFailedTitle = stringResource(R.string.agclio_dsh_ui_web_console_load_failed),
+        unavailableMessage = stringResource(R.string.agclio_dsh_ui_web_console_unavailable),
+        externalAction = DsTopBarCapsuleAction(
+            DsRoundedIcons.External,
+            stringResource(R.string.agclio_dsh_ui_web_console_external),
+            onClick = { if (session.isCurrent()) openAgentSignInBrowser(context, initialUrl) }
+        ),
+        onDismiss = onDismiss,
+    )
 }

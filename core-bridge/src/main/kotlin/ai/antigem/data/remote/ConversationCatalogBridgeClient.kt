@@ -1,33 +1,20 @@
 package ai.antigem.data.remote
 
 import ai.antigem.data.local.RustPublicServices
-import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.local.localSharedBridgeScope
-import ai.antigem.data.local.routeSharedBridge
 import ai.antigem.data.local.sharedBridgeScope
-import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
 
 @Serializable
 data class ConversationCatalogRowDto(
@@ -101,24 +88,6 @@ data class ConversationCatalogSnapshotDto(
  */
 object ConversationCatalogBridgeClient {
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-        coerceInputValues = true
-        encodeDefaults = true
-    }
-
-    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
-
-    private val client: OkHttpClient by lazy {
-        SharedHttpClient.root.newBuilder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
-            .followRedirects(false)
-            .build()
-    }
-
     fun storageScope(): String = RustPublicServices.sharedBridgeScope()
 
     fun localStorageScope(): String? = RustPublicServices.localSharedBridgeScope("conversation-catalog-v1")
@@ -134,45 +103,24 @@ object ConversationCatalogBridgeClient {
         runCatching {
             val payload = buildJsonObject {
                 put("source", source)
-                put("rows", json.encodeToJsonElement(rows))
+                put("rows", SharedBridgeJsonClient.json.encodeToJsonElement(rows))
                 if (acknowledgeIds.isNotEmpty()) {
-                    put("acknowledgeIds", buildJsonArray { acknowledgeIds.forEach { add(json.encodeToJsonElement(it)) } })
+                    put("acknowledgeIds", buildJsonArray { acknowledgeIds.forEach { add(SharedBridgeJsonClient.json.encodeToJsonElement(it)) } })
                 }
                 if (updatedAtMs != null && updatedAtMs > 0L) put("updatedAtMs", updatedAtMs)
             }
             val req = Request.Builder()
-                .url("${baseUrl()}/api/catalog/conversations/upsert")
+                .url("${SharedBridgeJsonClient.baseUrl()}/api/catalog/conversations/upsert")
                 .tag(
                     RustPublicServices.ConversationCatalogRequest::class.java,
                     RustPublicServices.ConversationCatalogRequest(scope, allowColdStart),
                 )
-                .post(payload.toString().toRequestBody(jsonMediaType))
+                .post(payload.toString().toRequestBody(SharedBridgeJsonClient.jsonMediaType))
                 .build()
-            executeJson(req, scope) { obj ->
+            SharedBridgeJsonClient.executeJson(req, scope, "conversation-catalog-v1") { obj ->
                 val el = obj["snapshot"] ?: error("Missing conversation catalog snapshot")
-                json.decodeFromJsonElement<ConversationCatalogSnapshotDto>(el)
+                SharedBridgeJsonClient.json.decodeFromJsonElement<ConversationCatalogSnapshotDto>(el)
             }
         }.onFailure { if (it is CancellationException) throw it }
-    }
-
-    private fun baseUrl(): String = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-
-    private suspend fun <T> executeJson(req: Request, scope: String, parse: (JsonObject) -> T): T {
-        val routed = RustPublicServices.routeSharedBridge(req, scope, "conversation-catalog-v1")
-        client.newCall(routed).execute().use { resp ->
-            val raw = resp.body?.string().orEmpty()
-            val obj = if (raw.isNotBlank()) {
-                runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
-            } else {
-                null
-            }
-            val ok = obj?.get("success")?.jsonPrimitive?.booleanOrNull == true
-            if (!resp.isSuccessful || !ok || obj == null) {
-                val msg = obj?.get("error")?.jsonPrimitive?.contentOrNull
-                    ?: "HTTP ${resp.code}"
-                error(msg)
-            }
-            return parse(obj)
-        }
     }
 }

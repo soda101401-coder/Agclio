@@ -8,7 +8,29 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.DsTopBarActionCapsule
 import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsTopBarIconButton
+import android.annotation.SuppressLint
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import androidx.webkit.WebViewFeature
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import android.graphics.Bitmap
 import android.webkit.HttpAuthHandler
 import android.webkit.WebChromeClient
@@ -206,4 +228,158 @@ internal fun IsolatedAgentWebConsoleView(
             runCatching { ProfileStore.getInstance().deleteProfile(profileName) }
         },
     )
+}
+
+internal fun agentConsoleProfileSupported(): Boolean =
+    runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }.getOrDefault(false)
+
+/** Shared full-screen isolated WebView console dialog used by DSH and OpenCode consoles. */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+internal fun AgentWebConsoleDialog(
+    sessionKey: Any,
+    baseUrl: String,
+    isCurrentSession: () -> Boolean,
+    profilePrefix: String,
+    title: String,
+    backLabel: String,
+    refreshLabel: String,
+    loadFailedTitle: String,
+    unavailableMessage: String,
+    authRequiredMessage: String? = null,
+    externalAction: DsTopBarCapsuleAction? = null,
+    handleHttpAuth: Boolean = false,
+    hideWebViewOnFailure: Boolean = false,
+    onDismiss: () -> Unit,
+) {
+    val initialUrl = baseUrl + "/"
+    val origin = remember(initialUrl) { initialUrl.toHttpUrl() }
+    val supported = remember { agentConsoleProfileSupported() }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var loadProgress by remember { mutableIntStateOf(0) }
+    var canGoBack by remember { mutableStateOf(false) }
+    var authRequired by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+
+    fun allowed(raw: String?): Boolean {
+        val target = raw?.toHttpUrlOrNull() ?: return false
+        return target.scheme == origin.scheme && target.host == origin.host && target.port == origin.port &&
+            target.username.isEmpty() && target.password.isEmpty() && isCurrentSession()
+    }
+
+    fun refresh() {
+        if (!isCurrentSession()) return onDismiss()
+        authRequired = false
+        failed = false
+        val view = webViewRef
+        if (view == null) attempt++ else view.loadUrl(initialUrl)
+    }
+
+    fun goBackInConsole() {
+        val view = webViewRef
+        if (view?.canGoBack() != true) return onDismiss()
+        failed = false
+        view.goBack()
+    }
+
+    DsFullScreenDialog(
+        onDismissRequest = ::goBackInConsole,
+        dismissOnBackPress = !canGoBack,
+    ) {
+        BackHandler(enabled = canGoBack, onBack = ::goBackInConsole)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .displayCutoutPadding()
+        ) {
+            AgentWebConsoleHeader(
+                title = title,
+                baseUrl = baseUrl,
+                onDismiss = onDismiss,
+                webBack = if (canGoBack) DsTopBarCapsuleAction(
+                    DsRoundedIcons.Back,
+                    backLabel,
+                    onClick = ::goBackInConsole
+                ) else null,
+                refresh = DsTopBarCapsuleAction(
+                    DsRoundedIcons.Refresh,
+                    refreshLabel,
+                    onClick = ::refresh,
+                    enabled = supported
+                ),
+                external = externalAction,
+                loadProgress = loadProgress
+            )
+
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (supported && (!hideWebViewOnFailure || !failed)) key(sessionKey, attempt) {
+                    IsolatedAgentWebConsoleView(
+                        profilePrefix = profilePrefix,
+                        initialUrl = initialUrl,
+                        isCurrentSession = isCurrentSession,
+                        isAllowedUrl = ::allowed,
+                        currentWebView = { webViewRef },
+                        onAttachWebView = { webViewRef = it },
+                        onReleaseWebView = { view ->
+                            if (view === webViewRef) {
+                                webViewRef = null
+                                canGoBack = false
+                                loadProgress = 0
+                            }
+                        },
+                        onLoadProgress = { loadProgress = it },
+                        onCanGoBackChange = { canGoBack = it },
+                        onFailed = { failed = true },
+                        onReceivedHttpAuthRequest = if (handleHttpAuth) {
+                            {
+                                authRequired = true
+                                failed = true
+                            }
+                        } else null,
+                        onReceivedHttpError = if (handleHttpAuth) {
+                            { request, response ->
+                                if (request.isForMainFrame || response.statusCode == 401) {
+                                    authRequired = response.statusCode == 401
+                                    failed = true
+                                }
+                            }
+                        } else null,
+                    )
+                }
+
+                if (failed || !supported) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f))
+                            .padding(24.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = loadFailedTitle,
+                            style = AgclioDesign.typography.rowTitle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = if (authRequired && authRequiredMessage != null) authRequiredMessage else unavailableMessage,
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        if (supported) DsButton(
+                            text = refreshLabel,
+                            kind = DsButtonKind.PRIMARY,
+                            onClick = ::refresh,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
