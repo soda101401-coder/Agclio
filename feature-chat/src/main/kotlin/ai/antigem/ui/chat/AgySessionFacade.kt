@@ -15,6 +15,8 @@ import ai.antigem.data.remote.SystemConnectionState
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.data.remote.services.AgyHubPinnedOperation
 import ai.antigem.data.agent.AgentChatOptionsBackend
+import ai.antigem.data.agent.AgentMessageActionsBackend
+import ai.antigem.data.agent.MessageEditOutcome
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.session.AgclioV2ServicesClient
 import ai.antigem.data.session.toAgentControl
@@ -78,7 +80,7 @@ class AgySessionFacade(
     private val v2Services: AgclioV2ServicesClient,
     val agyHubClient: AgyHubClient = AgyHubClient(),
     val agyBridgeService: AgyBridgeService = AgyBridgeService.instance,
-) : AgentChatOptionsBackend {
+) : AgentChatOptionsBackend, AgentMessageActionsBackend {
     data class NativeVoiceStart(
         val conversationId: String,
         val localBinding: LocalServerManager.AgyHubRpcBinding?,
@@ -691,6 +693,23 @@ class AgySessionFacade(
 
     fun cancelUserChoices(toolCall: ToolCall, messageId: String) =
         respondToQuestion(toolCall, messageId, emptyList(), cancelled = true)
+
+    override fun sendQueuedNow(conversation: Conversation, queuedMessageId: String) =
+        sendQueuedNow(queuedMessageId)
+
+    override fun deleteQueued(conversation: Conversation, queuedMessageId: String) =
+        deleteQueued(queuedMessageId)
+
+    override fun retryMessage(conversation: Conversation, target: ChatMessage): Boolean {
+        retryMessage(target.id)
+        return true
+    }
+
+    override fun editUserMessage(
+        conversation: Conversation,
+        target: ChatMessage,
+        onOutcome: (MessageEditOutcome) -> Unit,
+    ) = revertAndEditLastUserMessage(target) { onOutcome(MessageEditOutcome.RestoredInPlace(it)) }
 
     fun retryMessage(messageId: String) {
         val id = rustBackend.currentConversation.value?.id ?: return

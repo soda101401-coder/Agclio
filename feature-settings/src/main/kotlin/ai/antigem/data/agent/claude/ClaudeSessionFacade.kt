@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.claude
 
 import ai.antigem.data.agent.AgentChatOptionsBackend
+import ai.antigem.data.agent.AgentMessageActionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlBinding
 import ai.antigem.data.agent.AgentControlChoice
@@ -52,7 +53,7 @@ class ClaudeSessionFacade(
     val prefs: ClaudePreferences,
     val rustBackend: RustAgentChatBackend,
     val client: ClaudeBridgeClient = ClaudeBridgeClient(context = application),
-) : AgentChatOptionsBackend {
+) : AgentChatOptionsBackend, AgentMessageActionsBackend {
     companion object {
         private const val TAG = "ClaudeSessionFacade"
         fun providerOf(modelId: String): String =
@@ -435,6 +436,12 @@ class ClaudeSessionFacade(
     }
 
     fun cancelChoices(toolCall: ToolCall) { currentPermission(toolCall)?.let(::cancelChoices) }
+
+    override fun sendQueuedNow(conversation: Conversation, queuedMessageId: String) =
+        sendQueuedNow(queuedMessageId)
+
+    override fun deleteQueued(conversation: Conversation, queuedMessageId: String) =
+        deleteQueued(queuedMessageId)
 
     fun sendQueuedNow(id: String) = queuedAction("send_queued_now", id)
     fun deleteQueued(id: String) = queuedAction("cancel_queued", id)

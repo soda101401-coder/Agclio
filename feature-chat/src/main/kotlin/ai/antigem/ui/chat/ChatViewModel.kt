@@ -116,6 +116,43 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val teamRuntime: ai.antigem.data.agent.team.NativeTeamRuntime = ai.antigem.data.agent.team.NativeTeamRuntime.get(application)
     internal val backendRegistry = AgentBackendRegistry(rustSessionHub)
 
+    internal val messageActionsRouter: ai.antigem.data.agent.AgentMessageActionsRouter by lazy {
+        ai.antigem.data.agent.AgentMessageActionsRouter(
+            nativeBackends = mapOf(
+                AgentKind.AGY to agyBackend,
+                AgentKind.DSH to dshBackend,
+                AgentKind.CODEX to codexBackend,
+                AgentKind.CLAUDE to claudeBackend,
+                AgentKind.OPENCODE to openCodeBackend,
+            ),
+            paseoBackend = object : ai.antigem.data.agent.AgentMessageActionsBackend {
+                override fun sendQueuedNow(conversation: Conversation, queuedMessageId: String) {
+                    if (rustPaseoBackend.queuedMessages.value.any { it.id == queuedMessageId && it.canSendNow }) {
+                        rustPaseoBackend.dispatchNativeAction(
+                            conversation.id,
+                            "promoteQueueItem",
+                            kotlinx.serialization.json.buildJsonObject {
+                                put("messageId", kotlinx.serialization.json.JsonPrimitive(queuedMessageId))
+                            },
+                        )
+                    }
+                }
+
+                override fun deleteQueued(conversation: Conversation, queuedMessageId: String) {
+                    if (rustPaseoBackend.queuedMessages.value.any { it.id == queuedMessageId && it.canDelete }) {
+                        rustPaseoBackend.dispatchNativeAction(
+                            conversation.id,
+                            "withdrawQueueItem",
+                            kotlinx.serialization.json.buildJsonObject {
+                                put("messageId", kotlinx.serialization.json.JsonPrimitive(queuedMessageId))
+                            },
+                        )
+                    }
+                }
+            },
+        )
+    }
+
     internal val rustAcpBackend get() = rustSessionHub.backend(ai.antigem.data.session.ProviderId.ACP)
 
     internal fun nativeChatOptionsBackend(conversation: Conversation?, draftAgent: AgentKind): ai.antigem.data.agent.AgentChatOptionsBackend? =

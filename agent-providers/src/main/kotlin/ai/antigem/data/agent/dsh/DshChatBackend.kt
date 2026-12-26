@@ -3,6 +3,8 @@ package ai.antigem.data.agent.dsh
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatOptionsBackend
+import ai.antigem.data.agent.AgentMessageActionsBackend
+import ai.antigem.data.agent.MessageEditOutcome
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlBinding
 import ai.antigem.data.agent.AgentControlRequest
@@ -83,7 +85,7 @@ class DshChatBackend(
     context: Context,
     parentScope: CoroutineScope,
     private val nativeChat: DshNativeChat,
-) : AgentChatBackend, AgentChatOptionsBackend, ai.antigem.data.agent.AgentRuntimeFailureBackend {
+) : AgentChatBackend, AgentChatOptionsBackend, AgentMessageActionsBackend, ai.antigem.data.agent.AgentRuntimeFailureBackend {
 
     private val scope: CoroutineScope = CoroutineScope(
         parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[kotlinx.coroutines.Job]) + Dispatchers.IO
@@ -607,6 +609,25 @@ class DshChatBackend(
 
     fun rejectQuestion(request: DshUserQuestionRequest) {
         localChat()?.answer(request, null)
+    }
+
+    override fun sendQueuedNow(conversation: Conversation, queuedMessageId: String) =
+        sendQueuedNow(queuedMessageId)
+
+    override fun deleteQueued(conversation: Conversation, queuedMessageId: String) =
+        deleteQueued(queuedMessageId)
+
+    override fun retryMessage(conversation: Conversation, target: ChatMessage): Boolean {
+        regenerate(target.id)
+        return true
+    }
+
+    override fun editUserMessage(
+        conversation: Conversation,
+        target: ChatMessage,
+        onOutcome: (MessageEditOutcome) -> Unit,
+    ) = editMessage(conversation.id, target.id) { fork ->
+        onOutcome(MessageEditOutcome.ForkedToConversation(fork.conversationId, fork.text))
     }
 
     fun sendQueuedNow(id: String) {

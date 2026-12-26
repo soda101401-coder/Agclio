@@ -6,6 +6,7 @@ import ai.antigem.data.agent.isAcpDraftId
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentBackendRegistry
+import ai.antigem.data.agent.MessageEditOutcome
 import ai.antigem.data.context.DotSessionProfile
 import ai.antigem.data.context.DotSessionProfileRegistry
 import ai.antigem.data.local.LocalAgentLifecycleSignal
@@ -22,8 +23,6 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.MessageRole
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -732,12 +731,11 @@ internal fun ChatViewModel.retryMessageImpl(target: ChatMessage) {
             val origin = currentSendOrigin()
             if (origin.conversationId != conversation.id || origin.agent != agent || checkSendOrigin(origin) != null) return
             markExplicitNativeUse(origin, agent)
-            when (agent) {
-                AgentKind.CLAUDE -> ai.antigem.ui.components.AppToastHelper.showToast(getApplication<Application>().getString(R.string.chat_send_claude_retry_unsupported), ai.antigem.ui.components.ChatToastType.INFO)
-                AgentKind.OPENCODE -> openCodeBackend.regenerate(target.id)
-                AgentKind.CODEX -> codexBackend.regenerate(target.id)
-                AgentKind.AGY -> agyBackend.retryMessage(target.id)
-                AgentKind.DSH -> dshBackend.regenerate(target.id)
+            if (!messageActionsRouter.retryMessage(conversation, target)) {
+                ai.antigem.ui.components.AppToastHelper.showToast(
+                    getApplication<Application>().getString(R.string.chat_send_claude_retry_unsupported),
+                    ai.antigem.ui.components.ChatToastType.INFO,
+                )
             }
         }
     }
@@ -793,29 +791,41 @@ internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessa
             recoverDirectAttachments()
         }
     }
-    when (agent) {
-        AgentKind.CODEX -> editCodexUserMessage(conversation, targetMsg.id, restored)
-        AgentKind.OPENCODE -> openCodeBackend.editMessage(targetMsg.id, restoreFiles = false, restored)
-        AgentKind.CLAUDE -> ai.antigem.ui.components.AppToastHelper.showToast(getApplication<Application>().getString(R.string.chat_send_claude_edit_unsupported), ai.antigem.ui.components.ChatToastType.INFO)
-        AgentKind.AGY -> agyBackend.revertAndEditLastUserMessage(targetMsg, restored)
-        AgentKind.DSH -> {
-            val editFocus = attachmentFocus()
-            dshBackend.editMessage(conversation.id, targetMsg.id) { fork ->
-                val current = store.currentConversation.value
-                if (current == null || current.agent != AgentKind.DSH ||
-                    backendRegistry.ownerOf(current) != AgentBackendRegistry.Owner.NATIVE ||
-                    attachmentFocus() != editFocus) return@editMessage
-                val cleaned = cleanPrompt(fork.text)
-                val draft = editableText(cleaned)
-                // The composer saves the source and loads the target on navigation.
-                setDraft(fork.conversationId, TextFieldValue(draft, TextRange(draft.length)))
-                saveCurrentAttachments()
-                backendRegistry.backendOf(AgentKind.DSH).selectConversation(fork.conversationId)
-                if (store.currentConversation.value?.id == fork.conversationId) {
-                    restoreAttachmentsFor(fork.conversationId)
-                    clearPendingThreadContexts()
-                    restoreAttachedFiles(cleaned)
-                    recoverDirectAttachments()
+    val editFocus = attachmentFocus()
+    messageActionsRouter.editUserMessage(conversation, targetMsg) { outcome ->
+        viewModelScope.launch {
+            when (outcome) {
+                is MessageEditOutcome.RestoredInPlace -> {
+                    if (attachmentFocus() != editFocus) return@launch
+                    restored(outcome.text)
+                }
+                is MessageEditOutcome.ForkedToConversation -> {
+                    val current = store.currentConversation.value
+                    if (current == null || current.agent != agent ||
+                        backendRegistry.ownerOf(current) != AgentBackendRegistry.Owner.NATIVE ||
+                        attachmentFocus() != editFocus) return@launch
+                    val cleaned = cleanPrompt(outcome.text)
+                    val draft = editableText(cleaned)
+                    // The composer saves the source and loads the target on navigation.
+                    setDraft(outcome.conversationId, TextFieldValue(draft, TextRange(draft.length)))
+                    saveCurrentAttachments()
+                    backendRegistry.backendOf(agent).selectConversation(outcome.conversationId)
+                    if (store.currentConversation.value?.id == outcome.conversationId) {
+                        restoreAttachmentsFor(outcome.conversationId)
+                        clearPendingThreadContexts()
+                        restoreAttachedFiles(cleaned)
+                        recoverDirectAttachments()
+                    }
+                }
+                is MessageEditOutcome.Failed -> {
+                    if (attachmentFocus() != editFocus) return@launch
+                    agentUiHooks.onErrorMessage(outcome.message)
+                }
+                MessageEditOutcome.Unsupported -> {
+                    ai.antigem.ui.components.AppToastHelper.showToast(
+                        getApplication<Application>().getString(R.string.chat_send_claude_edit_unsupported),
+                        ai.antigem.ui.components.ChatToastType.INFO,
+                    )
                 }
             }
         }
@@ -825,33 +835,11 @@ internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessa
 
 internal fun ChatViewModel.sendQueuedNowImpl(conversationId: String?, id: String) {
     val conversation = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return
-    if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.PASEO) {
-        if(rustPaseoBackend.queuedMessages.value.any{it.id==id&&it.canSendNow})rustPaseoBackend.dispatchNativeAction(conversation.id,"promoteQueueItem",buildJsonObject{put("messageId",id)})
-        return
-    }
-    if (backendRegistry.ownerOf(conversation) != AgentBackendRegistry.Owner.NATIVE) return
-    when (conversation.agent) {
-        AgentKind.CODEX -> codexBackend.sendQueuedNow(id)
-        AgentKind.CLAUDE -> claudeBackend.sendQueuedNow(id)
-        AgentKind.AGY -> agyBackend.sendQueuedNow(id)
-        AgentKind.DSH -> dshBackend.sendQueuedNow(id)
-        AgentKind.OPENCODE -> openCodeBackend.sendQueuedNow(id)
-    }
+    messageActionsRouter.sendQueuedNow(conversation, id)
 }
 
 
 internal fun ChatViewModel.deleteQueuedImpl(conversationId: String?, id: String) {
     val conversation = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return
-    if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.PASEO) {
-        if(rustPaseoBackend.queuedMessages.value.any{it.id==id&&it.canDelete})rustPaseoBackend.dispatchNativeAction(conversation.id,"withdrawQueueItem",buildJsonObject{put("messageId",id)})
-        return
-    }
-    if (backendRegistry.ownerOf(conversation) != AgentBackendRegistry.Owner.NATIVE) return
-    when (conversation.agent) {
-        AgentKind.CODEX -> codexBackend.deleteQueued(id)
-        AgentKind.AGY -> agyBackend.deleteQueued(id)
-        AgentKind.DSH -> dshBackend.deleteQueued(id)
-        AgentKind.CLAUDE -> claudeBackend.deleteQueued(id)
-        AgentKind.OPENCODE -> openCodeBackend.deleteQueued(id)
-    }
+    messageActionsRouter.deleteQueued(conversation, id)
 }

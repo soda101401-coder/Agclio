@@ -10,8 +10,6 @@ import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.data.session.ApprovalItem
-import ai.antigem.data.session.editFocusedCodexUserMessage
-import androidx.lifecycle.viewModelScope
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ToolCall
@@ -22,7 +20,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlinx.coroutines.launch
 
 internal fun ChatViewModel.codexRequestBackend(conversation: Conversation?) =
     conversation?.takeIf { it.agent == AgentKind.CODEX && backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.NATIVE }
@@ -68,23 +65,5 @@ internal fun CodexPending.denialNote(feedback: String?): JsonObject? {
             put("text", text)
             put("text_elements", JsonArray(emptyList()))
         })))
-    }
-}
-
-internal fun ChatViewModel.editCodexUserMessage(
-    conversation: Conversation,
-    messageId: String,
-    onRestored: (String) -> Unit,
-) {
-    if (conversation.isCloud) {
-        agentUiHooks.onErrorMessage("Codex 云端任务不能通过本机会话回退。")
-        return
-    }
-    val backend = codexRequestBackend(conversation) ?: return
-    val origin = attachmentFocus()
-    viewModelScope.launch {
-        val result = backend.editFocusedCodexUserMessage(conversation.id, messageId)
-        if (attachmentFocus() != origin) return@launch
-        result.onSuccess(onRestored).onFailure { agentUiHooks.onErrorMessage(it.message ?: "无法编辑此 Codex 消息。") }
     }
 }

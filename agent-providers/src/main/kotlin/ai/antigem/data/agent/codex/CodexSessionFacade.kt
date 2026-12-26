@@ -1,6 +1,8 @@
 package ai.antigem.data.agent.codex
 
 import ai.antigem.data.agent.AgentChatOptionsBackend
+import ai.antigem.data.agent.AgentMessageActionsBackend
+import ai.antigem.data.agent.MessageEditOutcome
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlBinding
 import ai.antigem.data.agent.AgentControlRequest
@@ -17,6 +19,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.data.session.RustAgentChatBackend
+import ai.antigem.data.session.editFocusedCodexUserMessage
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AiModel
@@ -61,7 +64,7 @@ class CodexSessionFacade(
     val prefs: CodexPreferences,
     val rustBackend: RustAgentChatBackend,
     val client: CodexBridgeClient = CodexBridgeClient(context = application),
-) : AgentChatOptionsBackend {
+) : AgentChatOptionsBackend, AgentMessageActionsBackend {
 
     init { client.projectedRuntimeId = rustBackend::sessionRuntimeId }
 
@@ -570,6 +573,34 @@ class CodexSessionFacade(
             it.isQuestion && (CodexTranscript.questionToolId(it.key) == toolCall.id || it.key == toolCall.id)
         } ?: return
         answerRequest(pending.key, buildJsonObject { put("answers", JsonObject(emptyMap())) })
+    }
+
+    override fun sendQueuedNow(conversation: Conversation, queuedMessageId: String) =
+        sendQueuedNow(queuedMessageId)
+
+    override fun deleteQueued(conversation: Conversation, queuedMessageId: String) =
+        deleteQueued(queuedMessageId)
+
+    override fun retryMessage(conversation: Conversation, target: ChatMessage): Boolean {
+        regenerate(target.id)
+        return true
+    }
+
+    override fun editUserMessage(
+        conversation: Conversation,
+        target: ChatMessage,
+        onOutcome: (MessageEditOutcome) -> Unit,
+    ) {
+        if (conversation.isCloud) {
+            onOutcome(MessageEditOutcome.Failed("Codex 云端任务不能通过本机会话回退。"))
+            return
+        }
+        if (attachedId != conversation.id) return
+        backendScope.launch {
+            rustBackend.editFocusedCodexUserMessage(conversation.id, target.id)
+                .onSuccess { onOutcome(MessageEditOutcome.RestoredInPlace(it)) }
+                .onFailure { onOutcome(MessageEditOutcome.Failed(it.message ?: "无法编辑此 Codex 消息。")) }
+        }
     }
 
     fun sendQueuedNow(id: String) {

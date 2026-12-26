@@ -1,6 +1,8 @@
 package ai.antigem.data.agent.opencode
 
 import ai.antigem.data.agent.AgentChatOptionsBackend
+import ai.antigem.data.agent.AgentMessageActionsBackend
+import ai.antigem.data.agent.MessageEditOutcome
 import ai.antigem.data.agent.activeWorkspaceUri
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
@@ -64,7 +66,7 @@ class OpenCodeSessionFacade(
     val rustBackend: RustAgentChatBackend,
     private val v2Services: AgclioV2ServicesClient = AgclioV2ServicesClient.forSharedBridge(),
     val client: OpenCodeBridgeClient = OpenCodeBridgeClient(context = application),
-) : AgentChatOptionsBackend {
+) : AgentChatOptionsBackend, AgentMessageActionsBackend {
 
     companion object {
         @Volatile
@@ -713,6 +715,23 @@ class OpenCodeSessionFacade(
             _submittingForms.value -= key
         }
     }
+
+    override fun sendQueuedNow(conversation: Conversation, queuedMessageId: String) =
+        sendQueuedNow(queuedMessageId)
+
+    override fun deleteQueued(conversation: Conversation, queuedMessageId: String) =
+        deleteQueued(queuedMessageId)
+
+    override fun retryMessage(conversation: Conversation, target: ChatMessage): Boolean {
+        regenerate(target.id)
+        return true
+    }
+
+    override fun editUserMessage(
+        conversation: Conversation,
+        target: ChatMessage,
+        onOutcome: (MessageEditOutcome) -> Unit,
+    ) = editMessage(target.id, restoreFiles = false) { onOutcome(MessageEditOutcome.RestoredInPlace(it)) }
 
     fun sendQueuedNow(id: String) {
         val sid = activeOpenCodeSessionId() ?: return
