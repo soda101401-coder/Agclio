@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -754,12 +753,7 @@ fun DsSnapBottomSheet(
                                             .consumeWindowInsets(WindowInsets.navigationBars),
                                     ) {
                                         if (dismissible) {
-                                            Box(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                BottomSheetDefaults.DragHandle(color = dragHandleColor)
-                                            }
+                                            DsSheetDragHandle(color = dragHandleColor)
                                         }
                                         if (animateContentSize) {
                                             Column(

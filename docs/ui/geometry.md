@@ -10,6 +10,11 @@
 - **硬件窗口圆角**：全屏预测返回等页面级裁切通过 `ProvideDevicePageShape` / `rememberDevicePageShape`（`DevicePageShape.kt`）读取设备物理圆角（RTL 安全的 `AbsoluteRoundedCornerShape`），无硬件圆角时回退至 `AgclioDesign.radii.sheet`（`26dp`）。
 - **排版与 Insets**：窄屏和大字体按实测宽度换行或改排，不缩字；Insets 由容器统一处理，终端与编辑器保留专用排版。
 
+## 半屏卡片头部（已确认）
+
+- `DsSnapBottomSheet` / `DsBottomSheet` 统一使用 `DsSheetDragHandle`：公共尺寸令牌规定横杠 32×4dp，卡片顶边留 6dp，向下到头部内容留 2dp，仅占 12dp 流式布局高度；`DsSheetHeader` 保留原有 2dp 纵向内边距、标题与操作按钮。不再调用 Android Material 默认上下大留白拖拽把手。
+- 横杠只负责视觉和无障碍描述，真实拖拽及关闭语义仍由整张半屏卡共同承载，不压缩至横杠命中域；标题/关闭/操作按钮触控尺寸、内容滚动区、键盘/导航栏避让及半屏停驻规则不变。
+
 ## 分组卡片几何（已确认）
 
 `DsSettingsGroup`、`DsGroupedCard` 与 `DsStatusHeroCard` 统一渲染为单张无描边、零投影整卡（外圆角 `AgclioDesign.radii.cardGroup = 22dp`，`border = null`，`shadowElevation = 0dp`）。`LazyColumn` 场景下的 `DsGroupedListRow`（`dsGroupedRowShape`）首尾行使用 `22dp` 外圆角、中间行使用 `0dp` 内圆角与 `0dp` 行间距无缝拼合为整卡，并在非末行底部附加 `DsInsetDivider`。不再使用旧版 2dp 缝隙 + 4dp 内圆角的拆散小卡样式。独立内容块 `DsCard` 保留 `dsStaticCardBorder`（`0.75dp` 细描边）。

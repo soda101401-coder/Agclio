@@ -91,8 +91,15 @@ data class AppComponentSizes(
     val composerActionButton: Dp = 36.dp,
     val agentExecutionCompactRow: Dp = 30.dp,
     val agentExecutionRow: Dp = 36.dp,
-    val agentExecutionIcon: Dp = 16.dp
-)
+    val agentExecutionIcon: Dp = 16.dp,
+    val sheetDragHandleWidth: Dp = 32.dp,
+    val sheetDragHandleHeight: Dp = 4.dp,
+    val sheetDragHandleTopInset: Dp = 6.dp,
+    val sheetDragHandleBottomInset: Dp = 2.dp,
+) {
+    val sheetDragHandleStripHeight: Dp
+        get() = sheetDragHandleTopInset + sheetDragHandleHeight + sheetDragHandleBottomInset
+}
 
 @Immutable
 data class AppBorders(

@@ -1,8 +1,10 @@
 package ai.antigem.ui.designsystem
 
+import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,9 +16,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +39,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -142,6 +148,26 @@ fun DsSheetScrollColumn(
                 }
             }
         }
+    }
+}
+
+/** Compact visual strip only; the whole snap-sheet surface owns the vertical drag and dismissal. */
+@Composable
+internal fun DsSheetDragHandle(color: Color) {
+    val sizes = AgclioDesign.sizes
+    val description = stringResource(R.string.ds_sheet_drag_handle_description)
+    Box(
+        modifier = Modifier.fillMaxWidth()
+            .height(sizes.sheetDragHandleStripHeight)
+            .semantics { contentDescription = description }
+            .padding(top = sizes.sheetDragHandleTopInset, bottom = sizes.sheetDragHandleBottomInset),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.width(sizes.sheetDragHandleWidth)
+                .height(sizes.sheetDragHandleHeight)
+                .background(color, CircleShape)
+        )
     }
 }
 
