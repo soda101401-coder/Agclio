@@ -388,9 +388,6 @@ internal fun BoxScope.ChatScreenDialogsHost(
         showUsage = dialogs.showClaudeUsage,
         onDismissUsage = { dialogs.showClaudeUsage = false }
     )
-    if (statuses.isApplyingAgents) {
-        ai.antigem.ui.agents.AgentsApplyingDialog()
-    }
     ChatAccountsDialogHost(
         visible = dialogs.showAccountsDialog,
         viewModel = viewModel,

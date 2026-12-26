@@ -3,31 +3,18 @@ package ai.antigem.ui.agents
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogoTone
-import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsRefreshStatusBanner
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTopStatusPopup
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.settings.SettingsPageBody
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.AgentSetupDestination
 import ai.antigem.ui.settings.agentSetupDestination
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import ai.antigem.data.local.RustPublicServices
@@ -37,11 +24,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** Provider details configure native/ACP transport only. The global Agent list owns enablement. */
@@ -69,6 +54,10 @@ fun AgentManagementLink(onOpenAgents: () -> Unit, onOpenRuntime: (() -> Unit)? =
         }
     }
 }
+
+/** Enablement and authentication are distinct; keep a real one-line subtitle during auth refresh. */
+internal fun agentManagementSubtitle(mode: String?, account: String?, enabledLabel: String): String =
+    listOfNotNull(mode, account).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { enabledLabel }
 
 /** Settings → Agents & ACP: unified hub to toggle built-in agents and manage custom ACP providers. */
 @Composable
@@ -121,6 +110,8 @@ fun AgentsSettingsPage(
     val signedInLabel = stringResource(R.string.claude_settings_screen_signed_in)
     val signingInLabel = stringResource(R.string.claude_settings_screen_signing_in)
     val signedOutLabel = stringResource(R.string.main_ui_sign_in_required)
+    val enabledLabel = stringResource(R.string.agclio_agent_enabled)
+    val tapEnableLabel = stringResource(R.string.agent_management_tap_enable)
 
     val builtInRows = listOf(
         Triple(AgentKind.AGY, SettingsSection.ANTIGRAVITY, "Antigravity"),
@@ -131,10 +122,6 @@ fun AgentsSettingsPage(
     ).filter { runtimeReady || (it.first == AgentKind.DSH && dshRemote) }
 
     SettingsPageBody(modifier = modifier) {
-        DsRefreshStatusBanner(
-            visible = isApplying,
-            label = stringResource(R.string.agents_setup_ui_applying_agents)
-        )
         if (!runtimeReady) {
             DsSettingsGroup(1, containerColor = cardBg) {
                 DsSettingsRow(title = stringResource(R.string.agclio_chat_connection_runtime_missing),
@@ -154,7 +141,7 @@ fun AgentsSettingsPage(
                 val auth = authStatuses[provider]?.takeIf { ownsNativeAccount && it.runtimeId == null && it.profile == activeProfile }
                 val phase = auth?.phase
                 val destination = agentSetupDestination(actual, ownsNativeAccount, phase)
-                val account = if (!actual) stringResource(R.string.agent_management_tap_enable) else when (phase) {
+                val account = if (!actual) tapEnableLabel else when (phase) {
                     ai.antigem.data.session.AuthPhase.SIGNED_IN -> auth?.email?.takeIf { it.isNotBlank() } ?: signedInLabel
                     ai.antigem.data.session.AuthPhase.SIGNING_IN -> signingInLabel
                     ai.antigem.data.session.AuthPhase.SIGNED_OUT -> signedOutLabel
@@ -164,7 +151,8 @@ fun AgentsSettingsPage(
                 }
                 DsSettingsRow(
                     title = title,
-                    subtitle = listOfNotNull(modeSubtitle, account).joinToString(" · ").ifBlank { null },
+                    subtitle = agentManagementSubtitle(modeSubtitle, account, enabledLabel),
+                    subtitleMaxLines = 1,
                     leading = {
                         AgentBrandLogo(
                             agent = kind,
@@ -179,7 +167,6 @@ fun AgentsSettingsPage(
                             enabled = !isApplying && (!actual || canTurnOff)
                         )
                     },
-                    enabled = !isApplying,
                     onClick = {
                         when (destination) {
                             AgentSetupDestination.ENABLE -> changeEnabled(kind, true)
@@ -191,7 +178,12 @@ fun AgentsSettingsPage(
             } else {
                 DsSettingsRow(
                     title = "Paseo",
-                    subtitle = if (!paseoKnown) stringResource(R.string.agent_management_state_unknown) else null,
+                    subtitle = when {
+                        !paseoKnown -> stringResource(R.string.agent_management_state_unknown)
+                        paseoEnabled -> enabledLabel
+                        else -> tapEnableLabel
+                    },
+                    subtitleMaxLines = 1,
                     leading = {
                         ai.antigem.ui.components.BrandLogo(ai.antigem.ui.components.BrandMarks.PASEO, size = 24.dp)
                     },
@@ -218,46 +210,5 @@ fun AgentsSettingsPage(
             onConfirm = { pendingTarget = null; onApply(nextSet) },
             onDismiss = { pendingTarget = null }
         )
-    }
-}
-
-/** Shown while the server stops before the app restarts for a new agent selection. */
-@Composable
-fun AgentsApplyingDialog() {
-    DsTopStatusPopup(
-        topOffsetDp = 12.dp,
-        shape = RoundedCornerShape(AgclioDesign.radii.lg),
-        modifier = Modifier
-            .padding(horizontal = AgclioDesign.spacing.lg)
-            .widthIn(max = 420.dp),
-    ) {
-        Row(
-            modifier = Modifier.padding(
-                horizontal = AgclioDesign.spacing.lg,
-                vertical = AgclioDesign.spacing.md
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-        ) {
-            DsActivityIndicator(
-                diameter = 18.dp,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Column(modifier = Modifier.weight(1f, fill = false)) {
-                Text(
-                    text = stringResource(R.string.agents_setup_ui_applying_agents),
-                    style = AgclioDesign.typography.rowTitle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = stringResource(R.string.agents_setup_ui_stopping_the_local_server_then_restarting_the),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
     }
 }
