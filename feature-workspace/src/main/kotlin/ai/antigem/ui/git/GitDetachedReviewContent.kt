@@ -4,8 +4,8 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.git.GitDetachedReviewRepository
 import ai.antigem.data.git.GitRepoSnapshot
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
@@ -27,7 +27,11 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.ensureActive
 
 @Composable
-internal fun GitDetachedReviewContent(review: GitDetachedReviewRepository.Review, onBack: () -> Unit) {
+internal fun GitDetachedReviewContent(
+    review: GitDetachedReviewRepository.Review,
+    onOpenDiff: (path: String, diff: String) -> Unit,
+    onBack: () -> Unit,
+) {
     val context = LocalContext.current
     var snapshot by remember(review) { mutableStateOf<GitRepoSnapshot?>(null) }
     var error by remember(review) { mutableStateOf<String?>(null) }
@@ -73,6 +77,7 @@ internal fun GitDetachedReviewContent(review: GitDetachedReviewRepository.Review
                 expandedDiffError = diffError,
                 commitMsg = "", busy = false, onRequestDiscard = {}, onCommitMsgChange = {}, onCommit = {},
                 readOnly = true,
+                onOpenDiff = onOpenDiff,
                 onToggleFile = { change ->
                     expanded = if (expanded == change.path) null else change.path
                     if (expanded != null && change.untracked) diffs[change.path] = untracked

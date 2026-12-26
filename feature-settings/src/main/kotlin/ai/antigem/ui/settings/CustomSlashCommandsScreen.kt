@@ -4,7 +4,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.remote.CustomSlashCommand
 import ai.antigem.data.remote.CustomSlashCommands
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsEmptyState
@@ -16,8 +15,7 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.DsTopBarExpandButton
-import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,18 +59,18 @@ fun CustomSlashCommandsScreen() {
         refresh()
     }
     var editing by remember { mutableStateOf<Pair<CustomSlashCommands.Catalog, CustomSlashCommand>?>(null) }
-    var creating by remember { mutableStateOf(false) }
+    var createOwner by remember { mutableStateOf<CustomSlashCommands.Catalog?>(null) }
     var confirmRestore by remember { mutableStateOf<CustomSlashCommands.Catalog?>(null) }
 
     SettingsTopBarActions {
-        DsTopBarExpandButton(
-            expanded = creating,
-            onToggle = {
+        DsTopBarIconButton(
+            icon = DsRoundedIcons.Add,
+            onClick = {
                 if (catalogue == null) {
                     if (!loading) coroutineScope.launch { refresh() }
                 } else {
-                    creating = !creating
-                    if (creating) editing = null
+                    createOwner = catalogue
+                    editing = null
                 }
             },
             contentDescription = stringResource(R.string.custom_slash_commands_screen_add_command)
@@ -80,16 +78,6 @@ fun CustomSlashCommandsScreen() {
     }
 
     SettingsPageBody {
-        if (catalogue != null) {
-            key(catalogue.scope, catalogue.profile) {
-                CustomSlashCommandCreateCard(
-                    expanded = creating,
-                    owner = catalogue,
-                    onDismiss = { creating = false }
-                )
-            }
-        }
-
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(title = stringResource(R.string.agclio_chat_commands))
             catalogueError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
@@ -111,7 +99,7 @@ fun CustomSlashCommandsScreen() {
                     actionLabel = stringResource(R.string.custom_slash_commands_screen_add_command),
                     onAction = {
                         editing = null
-                        creating = true
+                        createOwner = catalogue
                     }
                 )
             } else if (commands.isNotEmpty()) {
@@ -125,7 +113,7 @@ fun CustomSlashCommandsScreen() {
                             stringResource(R.string.custom_slash_commands_screen_built_in) else null,
                         showChevron = true,
                         onClick = {
-                            creating = false
+                            createOwner = null
                             editing = catalogue?.let { it to command }
                         }
                     )
@@ -142,6 +130,12 @@ fun CustomSlashCommandsScreen() {
         }
     }
 
+    val createTarget = createOwner
+    if (catalogue != null && createTarget != null && createTarget.scope == catalogue.scope && createTarget.profile == catalogue.profile) {
+        key(createTarget.scope, createTarget.profile) {
+            CustomSlashCommandCreateSheet(owner = createTarget, onDismiss = { createOwner = null })
+        }
+    }
     editing?.let { (owner, target) ->
         if (catalogue != null && owner.scope == catalogue.scope && owner.profile == catalogue.profile) {
             CustomSlashCommandEditor(
@@ -177,8 +171,7 @@ fun CustomSlashCommandsScreen() {
 }
 
 @Composable
-private fun CustomSlashCommandCreateCard(
-    expanded: Boolean,
+private fun CustomSlashCommandCreateSheet(
     owner: CustomSlashCommands.Catalog,
     onDismiss: () -> Unit
 ) {
@@ -192,40 +185,60 @@ private fun CustomSlashCommandCreateCard(
     var skill by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            name = ""
-            description = ""
-            expansion = ""
-            pluginId = ""
-            skill = ""
-            error = null
-        }
-    }
-
-    DsTopBarExpandCard(
-        expanded = expanded,
+    SettingsSheet(
         title = stringResource(R.string.custom_slash_commands_screen_new_slash_command),
-        label = "custom_slash_command_create_card"
-    ) {
-        DsFormGroup {
-            DsFormFieldRow(
-                label = stringResource(R.string.browser_screen_name),
-                value = name,
-                onValueChange = {
-                    name = it.removePrefix("/").trim()
-                    error = null
-                },
-                placeholder = "/" + stringResource(R.string.custom_slash_commands_screen_name_example)
+        dismissible = !saving,
+        onDismiss = { if (!saving) onDismiss() },
+        leading = {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Close,
+                contentDescription = stringResource(R.string.accounts_ui_cancel),
+                enabled = !saving,
+                onClick = onDismiss
             )
-            DsFormFieldRow(
-                label = stringResource(R.string.custom_slash_commands_screen_description_shown_in_the_list),
-                value = description,
-                onValueChange = { description = it },
-                placeholder = stringResource(R.string.custom_slash_commands_screen_description_hint),
-                showDivider = false
+        },
+        headerActions = {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Check,
+                contentDescription = stringResource(R.string.claude_providers_page_save),
+                enabled = !saving && name.isNotBlank() && (expansion.isNotBlank() || pluginId.isNotBlank() || skill.isNotBlank()),
+                onClick = {
+                    val draft = CustomSlashCommand(name, description.trim(), expansion.trim(), pluginId.trim(), skill.trim())
+                    saving = true
+                    error = null
+                    coroutineScope.launch {
+                        try {
+                            CustomSlashCommands.save(owner, draft)
+                                .onSuccess { onDismiss() }.onFailure { error = it.message ?: failureMessage }
+                        } finally {
+                            saving = false
+                        }
+                    }
+                }
             )
         }
+    ) {
+        if (saving) DsLoadingRow(stringResource(R.string.custom_slash_commands_screen_loading))
+        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        DsFormFieldRow(
+            label = stringResource(R.string.browser_screen_name),
+            value = name,
+            onValueChange = {
+                name = it.removePrefix("/").trim()
+                error = null
+            },
+            placeholder = "/" + stringResource(R.string.custom_slash_commands_screen_name_example),
+            required = true,
+            enabled = !saving
+        )
+        DsFormFieldRow(
+            label = stringResource(R.string.custom_slash_commands_screen_description_shown_in_the_list),
+            value = description,
+            onValueChange = { description = it },
+            placeholder = stringResource(R.string.custom_slash_commands_screen_description_hint),
+            enabled = !saving,
+            showDivider = false
+        )
         DsTextField(
             value = expansion,
             onValueChange = {
@@ -233,51 +246,33 @@ private fun CustomSlashCommandCreateCard(
                 error = null
             },
             modifier = Modifier.fillMaxWidth(),
+            enabled = !saving,
             label = stringResource(R.string.custom_slash_commands_screen_expands_to),
             placeholder = stringResource(R.string.custom_slash_commands_screen_e_g_review_arguments_for_bugs_and),
             singleLine = false,
             minLines = 3,
             maxLines = 8
         )
-        DsFormGroup {
-            DsFormFieldRow(
-                label = stringResource(R.string.custom_slash_commands_screen_optional_plugin_id),
-                value = pluginId,
-                onValueChange = {
-                    pluginId = it
-                    error = null
-                },
-                placeholder = "plugin-name@marketplace"
-            )
-            DsFormFieldRow(
-                label = stringResource(R.string.custom_slash_commands_screen_optional_skill_reference),
-                value = skill,
-                onValueChange = {
-                    skill = it
-                    error = null
-                },
-                placeholder = "/path/to/SKILL.md",
-                showDivider = false
-            )
-        }
-        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-        DsActionPair(
-            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-            primaryLabel = stringResource(R.string.claude_providers_page_save),
-            primaryEnabled = !saving && name.isNotBlank() && (expansion.isNotBlank() || pluginId.isNotBlank() || skill.isNotBlank()),
-            onSecondary = { if (!saving) onDismiss() },
-            onPrimary = {
-                val draft = CustomSlashCommand(name, description.trim(), expansion.trim(), pluginId.trim(), skill.trim())
-                saving = true
-                coroutineScope.launch {
-                    try {
-                        CustomSlashCommands.save(owner, draft)
-                            .onSuccess { onDismiss() }.onFailure { error = it.message ?: failureMessage }
-                    } finally {
-                        saving = false
-                    }
-                }
-            }
+        DsFormFieldRow(
+            label = stringResource(R.string.custom_slash_commands_screen_optional_plugin_id),
+            value = pluginId,
+            onValueChange = {
+                pluginId = it
+                error = null
+            },
+            placeholder = "plugin-name@marketplace",
+            enabled = !saving
+        )
+        DsFormFieldRow(
+            label = stringResource(R.string.custom_slash_commands_screen_optional_skill_reference),
+            value = skill,
+            onValueChange = {
+                skill = it
+                error = null
+            },
+            placeholder = "/path/to/SKILL.md",
+            enabled = !saving,
+            showDivider = false
         )
     }
 }

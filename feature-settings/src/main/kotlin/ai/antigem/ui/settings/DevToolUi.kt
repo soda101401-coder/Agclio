@@ -1,11 +1,11 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import ai.antigem.ui.designsystem.DsSettingsGroup
-import ai.antigem.ui.designsystem.DsSettingsRow
 
 internal data class DevToolEntry(
     val title: String, val icon: ImageVector, val status: String? = null,
@@ -31,14 +31,20 @@ internal fun DevToolMenu(entries: List<DevToolEntry>, cardBg: Color) {
 @Composable
 internal fun DevToolLog(lines: List<String>) {
     if (lines.isEmpty()) return
-    var expanded by remember { mutableStateOf(false) }
+    var showLog by remember { mutableStateOf(false) }
     DsSettingsGroup(1) {
         DsSettingsRow(
             title = "任务日志",
             trailingText = lines.size.toString(),
-            expanded = expanded,
-            onClick = { expanded = !expanded }
+            showChevron = true,
+            onClick = { showLog = true }
         )
     }
-    DsExpandableContent(expanded = expanded) { LogBox(lines) }
+    if (showLog) {
+        SettingsSheet(title = "任务日志", onDismiss = { showLog = false }) {
+            DsLogPanel(lines = lines, containerColor = Color.Transparent) { line ->
+                Text(text = line, style = AgclioDesign.typography.codeBlock)
+            }
+        }
+    }
 }

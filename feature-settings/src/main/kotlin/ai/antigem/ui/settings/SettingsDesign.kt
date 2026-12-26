@@ -398,9 +398,10 @@ internal fun SettingsSheet(
     headerActions: (@Composable RowScope.() -> Unit)? = null,
     scrollContent: Boolean = true,
     footer: (@Composable () -> Unit)? = null,
+    dismissible: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
+    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true, dismissible = dismissible) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

@@ -11,6 +11,7 @@ import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.SharedProjectGitScope
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.checkpoint.FullDiffContent
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsBottomSheet
@@ -19,31 +20,41 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
-import ai.antigem.ui.designsystem.dsSheetHeightCap
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.DsTopBarIconButton
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.ui.designsystem.dsSheetHeightCap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -60,8 +71,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -136,6 +149,7 @@ fun GitWorkbenchSheet(
 
     var expandedPath by remember { mutableStateOf<String?>(null) }
     val diffCache = remember { mutableStateMapOf<String, String>() }
+    val diffErrors = remember { mutableStateMapOf<String, String>() }
     var loadingDiffPath by remember { mutableStateOf<String?>(null) }
     var pendingDiscard by remember { mutableStateOf<Pair<GitRepoSnapshot,GitFileChange>?>(null) }
     var pendingRemoveWt by remember { mutableStateOf<GitWorktreeEntry?>(null) }
@@ -153,6 +167,13 @@ fun GitWorkbenchSheet(
         workspacePath, comparisonRuntime.id, snapshot?.repositoryId, snapshot?.ownerScope, snapshot?.ownerBinding,
     ) { ComparisonDraft() }
 
+    var fullDiff by remember(
+        workspacePath, comparisonRuntime.id, snapshot?.repositoryId, snapshot?.ownerScope, snapshot?.ownerBinding,
+    ) { mutableStateOf<Pair<String, String>?>(null) }
+    val openFileDiff: (String, String) -> Unit = { path, diff ->
+        if (isTargetCurrent()) fullDiff = path to diff
+    }
+
     suspend fun reload() {
         if (!isTargetCurrent()) return
         loading = true
@@ -169,6 +190,7 @@ fun GitWorkbenchSheet(
                 snapshot = it
                 reviewScope = capturedReviewScope
                 diffCache.clear()
+                diffErrors.clear()
             }
             .onFailure {
                 snapshot = null
@@ -381,6 +403,8 @@ fun GitWorkbenchSheet(
                                     expandedPath = expandedPath,
                                     diffCache = diffCache,
                                     loadingDiffPath = loadingDiffPath,
+                                    expandedDiffError = expandedPath?.let { diffErrors[it] },
+                                    onOpenDiff = openFileDiff,
                                     commitMsg = commitMsg,
                                     busy = busy,
                                     onToggleFile = { change ->
@@ -390,11 +414,12 @@ fun GitWorkbenchSheet(
                                             expandedPath = change.path
                                             if (change.path !in diffCache) {
                                                 loadingDiffPath = change.path
+                                                diffErrors.remove(change.path)
                                                 scope.launch {
                                                     if (!isTargetCurrent()) return@launch
                                                     WorkspaceGitRepository.fileDiff(context, snap.repoRoot, change, runtime(), snap.repositoryId, snap.ownerScope, snap.ownerBinding)
                                                         .onSuccess { diffCache[change.path] = it }
-                                                        .onFailure { diffCache[change.path] = it.message ?: context.getString(R.string.agclio_git_workbench_diff_failed) }
+                                                        .onFailure { diffErrors[change.path] = it.message ?: context.getString(R.string.agclio_git_workbench_diff_failed) }
                                                     if (loadingDiffPath == change.path) loadingDiffPath = null
                                                 }
                                             }
@@ -431,7 +456,9 @@ fun GitWorkbenchSheet(
                                     label = "git_worktree_review",
                                 ) { selected ->
                                     if (selected != null) {
-                                        key(selected) { GitDetachedReviewContent(selected) { review = null } }
+                                        key(selected) {
+                                            GitDetachedReviewContent(selected, openFileDiff) { review = null }
+                                        }
                                     } else {
                                         GitWorktreesTabContent(
                                             snap = snap,
@@ -516,6 +543,10 @@ fun GitWorkbenchSheet(
         }
     }
 
+    fullDiff?.let { (path, diff) ->
+        GitFullDiffDialog(path = path, diff = diff, onDismiss = { fullDiff = null })
+    }
+
     pendingDiscard?.let { (selected,change) ->
         val root = selected.repoRoot
         DsConfirmDialog(
@@ -582,3 +613,40 @@ fun GitWorkbenchSheet(
     }
 }
 
+
+@Composable
+private fun GitFullDiffDialog(path: String, diff: String, onDismiss: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    DsFullScreenDialog(onDismissRequest = onDismiss) {
+        DsPageFrame(
+            overlayHeader = true,
+            containerColor = dsGroupedCanvasColor(),
+            header = {
+                DsTopBar(
+                    title = path,
+                    navigationIcon = DsRoundedIcons.Back,
+                    navigationDescription = stringResource(R.string.agent_approval_panel_back),
+                    onNavigateBack = onDismiss,
+                ) {
+                    DsTopBarIconButton(
+                        icon = DsRoundedIcons.Copy,
+                        label = stringResource(R.string.file_link_handler_copy_content),
+                        onClick = { clipboard.setText(AnnotatedString(diff)) },
+                    )
+                }
+            },
+        ) {
+            val headerHeight = LocalPageHeaderHeight.current
+            SelectionContainer {
+                FullDiffContent(
+                    diff = diff,
+                    modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                    contentPadding = PaddingValues(
+                        top = headerHeight + AgclioDesign.spacing.sm,
+                        bottom = AgclioDesign.spacing.xl,
+                    ),
+                )
+            }
+        }
+    }
+}

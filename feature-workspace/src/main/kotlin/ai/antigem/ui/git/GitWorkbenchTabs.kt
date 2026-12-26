@@ -6,24 +6,26 @@ import ai.antigem.data.git.GitRepoSnapshot
 import ai.antigem.data.git.GitReviewIdentity
 import ai.antigem.data.git.GitWorktreeEntry
 import ai.antigem.data.git.WorkspaceGitRepository
+import ai.antigem.feature.workspace.R as WorkspaceR
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
-import ai.antigem.ui.checkpoint.DiffBlock
+import ai.antigem.ui.checkpoint.DiffBlockPreview
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.dsSheetContainerColor
 import ai.antigem.ui.designsystem.dsReadableForeground
+import ai.antigem.ui.designsystem.dsSheetContainerColor
 import ai.antigem.ui.designsystem.dsStatusContentColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -62,6 +64,7 @@ internal fun GitChangesTabContent(
     commitMsg: String,
     busy: Boolean,
     onToggleFile: (GitFileChange) -> Unit,
+    onOpenDiff: (path: String, diff: String) -> Unit,
     onRequestDiscard: (GitFileChange) -> Unit,
     onCommitMsgChange: (String) -> Unit,
     onCommit: (push: Boolean) -> Unit,
@@ -178,7 +181,17 @@ internal fun GitChangesTabContent(
                                 DsLoadingRow(stringResource(R.string.agclio_git_workbench_loading_diff))
                             expandedPath == change.path && expandedDiffError != null ->
                                 DsHintBanner(text = expandedDiffError, tone = DsStatusTone.WARNING)
-                            else -> DiffBlock(diffCache[change.path].orEmpty())
+                            else -> {
+                                val diff = diffCache[change.path].orEmpty()
+                                DiffBlockPreview(diff = diff, maxLines = 5)
+                                if (diff.isNotBlank() && !(readOnly && change.untracked)) {
+                                    DsSettingsRow(
+                                        title = stringResource(WorkspaceR.string.workspace_git_view_full_diff),
+                                        showChevron = true,
+                                        onClick = { onOpenDiff(change.path, diff) },
+                                    )
+                                }
+                            }
                         }
                         if (!readOnly) Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             DsButton(
