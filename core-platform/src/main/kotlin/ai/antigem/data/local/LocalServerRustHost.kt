@@ -768,6 +768,9 @@ internal suspend fun LocalServerManager.serveSessionHostRequests(context: Contex
     // Launch directly in the one Android runtime owner. Never wait for a
     // Rust reaper/prewarm loop, UI focus, or first chat submission.
     launch { startEnabledLocalClis(context, session, runtimeBinding) }
+    if ("cli-stop-idle-v1" in session.capabilities) launch {
+        runAndroidCliSleepScheduler(context, session)
+    }
     if ("runtime-residency-v1" in session.capabilities) launch {
         val signal=LocalAgentLifecycleSignal
         val terminalChanges=LocalTerminalManager.sessions.flatMapLatest{list->
@@ -833,7 +836,41 @@ internal suspend fun LocalServerManager.serveSessionHostRequests(context: Contex
                 }
                 try {
                     check(current() && remaining>0){"Platform host request expired or changed scope"}
-                    kotlinx.coroutines.withTimeout(remaining){ prepared=RuntimeBridgeHooks.executeSessionHostCapability(context,request) }
+                    val reqKind = request.optString("kind")
+                    val reqProvider = request.optString("provider")
+                    if (reqKind == "prepare" && reqProvider.isNotBlank() && CliLaunchCircuitBreaker.isTripped(reqProvider)) {
+                        throw IllegalStateException("Provider $reqProvider failed repeatedly; retry explicitly after checking login or environment")
+                    }
+                    kotlinx.coroutines.withTimeout(remaining) {
+                        prepared = try {
+                            RuntimeBridgeHooks.executeSessionHostCapability(context, request)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (firstFailure: Exception) {
+                            val retryDelay = if (reqKind == "prepare" && reqProvider.isNotBlank()) {
+                                CliLaunchCircuitBreaker.recordFailure(reqProvider)
+                            } else {
+                                null
+                            }
+                            if (retryDelay != null && current()) {
+                                delay(retryDelay)
+                                check(current()) { "Platform host scope changed before retry" }
+                                try {
+                                    RuntimeBridgeHooks.executeSessionHostCapability(context, request)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (secondFailure: Exception) {
+                                    CliLaunchCircuitBreaker.recordFailure(reqProvider)
+                                    throw secondFailure
+                                }
+                            } else {
+                                throw firstFailure
+                            }
+                        }
+                    }
+                    if (reqKind == "prepare" && reqProvider.isNotBlank()) {
+                        CliLaunchCircuitBreaker.recordSuccess(reqProvider)
+                    }
                     val receipt=checkNotNull(prepared)
                     if(!current()){
                         releaseKnown()

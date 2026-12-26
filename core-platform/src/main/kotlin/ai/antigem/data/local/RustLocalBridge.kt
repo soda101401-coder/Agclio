@@ -244,6 +244,27 @@ object RustLocalBridge {
                 call("/api/local/session-host/idle-retire", JSONObject().put("profile",profile), 8, hostControlHeaders())
                     .optBoolean("accepted")
 
+        internal data class StopIdleResult(val stopped: Int, val busy: Boolean)
+
+        internal fun stopIdleCli(
+            provider: String,
+            runtimeId: String? = null,
+            profile: String? = null,
+            idleAfterMs: Long = 0L,
+        ): StopIdleResult {
+            if ("cli-stop-idle-v1" !in capabilities) return StopIdleResult(stopped = 0, busy = false)
+            val body = JSONObject()
+                .put("provider", provider)
+                .put("idleAfterMs", idleAfterMs.coerceAtLeast(0L))
+            runtimeId?.takeIf { it.isNotBlank() }?.let { body.put("runtimeId", it) }
+            profile?.takeIf { it.isNotBlank() }?.let { body.put("profile", it) }
+            val resp = call("/api/local/cli/stop-idle", body, 10)
+            return StopIdleResult(
+                stopped = resp.optInt("stopped", 0),
+                busy = resp.optBoolean("busy", false),
+            )
+        }
+
         internal fun publishHostActivity(body:JSONObject):Boolean = call("/api/local/session-host/activity",body,8,hostControlHeaders()).optBoolean("success")
 
         internal fun nextSessionHostRequest(): JSONObject? = call("/api/local/session-host/next", JSONObject(), 25, hostControlHeaders()).optJSONObject("item")
