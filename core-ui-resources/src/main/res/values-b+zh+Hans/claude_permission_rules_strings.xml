@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_claude_rule_allow_list">允许规则</string>
+    <string name="agclio_claude_rule_ask_list">询问规则</string>
+    <string name="agclio_claude_rule_deny_list">拒绝规则</string>
+    <string name="agclio_claude_rule_expression">规则</string>
+    <string name="agclio_claude_rule_decision">处理方式</string>
+    <string name="agclio_claude_rule_remove_title">移除这条规则？</string>
+</resources>

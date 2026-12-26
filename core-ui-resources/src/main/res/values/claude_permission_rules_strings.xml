@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_claude_rule_allow_list">Allow rules</string>
+    <string name="agclio_claude_rule_ask_list">Ask rules</string>
+    <string name="agclio_claude_rule_deny_list">Deny rules</string>
+    <string name="agclio_claude_rule_expression">Rule</string>
+    <string name="agclio_claude_rule_decision">Decision</string>
+    <string name="agclio_claude_rule_remove_title">Remove this rule?</string>
+</resources>

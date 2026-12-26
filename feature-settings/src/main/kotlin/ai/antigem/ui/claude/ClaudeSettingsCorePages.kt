@@ -15,11 +15,9 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
-import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -377,8 +375,6 @@ internal fun DefaultsPage(deps: ClaudeSettingsDeps) {
 internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
     val settings by deps.config.settings.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { deps.config.loadSettings() }
-    var newRule by remember { mutableStateOf("") }
-    var behavior by remember { mutableStateOf("allow") }
     if (settings == null) Hint(stringResource(R.string.claude_settings_screen_loading_settings))
 
     val context = LocalContext.current
@@ -450,81 +446,7 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
         }
     }
 
-    var addRuleExpanded by remember { mutableStateOf(false) }
-    var expandedRuleGroups by remember { mutableStateOf(setOf<String>()) }
-    DsSettingsGroup(1) {
-        DsSettingsRow(
-            title = stringResource(R.string.claude_settings_screen_add_a_rule),
-            icon = DsRoundedIcons.Add,
-            expanded = addRuleExpanded,
-            onClick = { addRuleExpanded = !addRuleExpanded }
-        )
-    }
-    DsExpandableContent(expanded = addRuleExpanded) {
-        SettingsSection(footer = stringResource(R.string.claude_settings_screen_rules_use_the_cli_syntax_bash_npm)) {
-            SettingsContentCard {
-                DsTextField(
-                    value = newRule,
-                    onValueChange = { newRule = it },
-                    placeholder = stringResource(R.string.claude_settings_screen_bash_npm_run_test),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(6.dp))
-                DsOptionRow(
-                    title = stringResource(R.string.claude_settings_screen_add_a_rule),
-                    options = listOf(
-                        DsSegmentOption("allow", stringResource(R.string.settings_dialog_allow)),
-                        DsSegmentOption("ask", stringResource(R.string.settings_dialog_ask)),
-                        DsSegmentOption("deny", stringResource(R.string.settings_dialog_deny))
-                    ),
-                    selected = behavior,
-                    onSelect = { behavior = it }
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    DsButton(
-                        text = stringResource(R.string.browser_screen_add),
-                        onClick = {
-                            deps.config.addRule(behavior, newRule)
-                            newRule = ""
-                        },
-                        kind = DsButtonKind.PRIMARY,
-                        enabled = newRule.isNotBlank()
-                    )
-                }
-            }
-        }
-    }
-    val ruleGroups = listOf("allow" to "允许规则", "ask" to "询问规则", "deny" to "拒绝规则")
-    DsSettingsGroup(ruleGroups.size) { i ->
-        val (b, title) = ruleGroups[i]
-        val rules = deps.config.rules(b)
-        val isOpen = b in expandedRuleGroups
-        Column {
-            DsSettingsRow(
-                title = title,
-                icon = DsRoundedIcons.Security,
-                trailingText = "${rules.size} 条",
-                expanded = isOpen,
-                onClick = { expandedRuleGroups = if (isOpen) expandedRuleGroups - b else expandedRuleGroups + b }
-            )
-            DsExpandableContent(expanded = isOpen) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    if (rules.isEmpty()) Hint(stringResource(R.string.claude_settings_screen_no_rules))
-                    rules.forEach { rule ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(rule, style = AgclioDesign.typography.codeInline, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            DsIconButton(
-                                icon = DsRoundedIcons.Delete,
-                                label = stringResource(R.string.browser_screen_remove),
-                                tint = QuotaRed.copy(alpha = 0.8f),
-                                onClick = { deps.config.removeRule(b, rule) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    ClaudePermissionRules(config = deps.config)
 }
 
 /** Edit the user-level hooks object through the structured visual/JSON editor. */
