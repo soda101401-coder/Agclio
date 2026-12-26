@@ -87,7 +87,9 @@ enum class SettingsSection(
     VOICE("Voice & Speech", "Dictation, read aloud, full-duplex voice mode & offline models", R.string.settings_section_voice_title, R.string.settings_section_voice_subtitle),
     STEM_RENDERING("STEM & diagrams", "Chat diagrams, interactive previews and chemical equations", R.string.settings_section_stem_rendering_title, R.string.settings_section_stem_rendering_subtitle),
     SERVERS("Where agents run", "This phone (independent Linux) or your server, and how the app reaches it", R.string.settings_section_servers_title, R.string.settings_section_servers_subtitle),
-    EXTENSIONS("Shared extensions", "Shared MCP servers & skills assigned across agents (per-agent configs stay separate)", R.string.settings_section_extensions_title, R.string.settings_section_extensions_subtitle),
+    SHARED_MCP("MCP", "Manage MCP servers shared across agents", R.string.settings_section_shared_mcp_title, R.string.settings_section_shared_mcp_subtitle),
+    SHARED_SKILLS("Skills", "Install and manage skills shared across agents", R.string.extension_skills, R.string.settings_section_shared_skills_subtitle),
+    EXTENSIONS("Discover", "Discover MCP servers, skills and plugins", R.string.ext_plaza_tab_title, R.string.settings_section_extensions_subtitle),
     SLASH_COMMANDS("Slash Commands", "Your own / commands and what they expand to", R.string.settings_section_slash_commands_title, R.string.settings_section_slash_commands_subtitle),
     MCP("MCP Servers", "Model Context Protocol tools & integrations", R.string.settings_section_mcp_title, R.string.settings_section_mcp_subtitle),
     SKILLS_PLUGINS("Skills & Plugins", "Agent capabilities, Google plugins, and extensions", R.string.settings_section_skills_plugins_title, R.string.settings_section_skills_plugins_subtitle),
@@ -129,9 +131,6 @@ enum class SettingsSection(
     ANDROID_AUTOMATION("Android Automation", "Let AI agents see and control this phone", R.string.settings_section_android_automation_title, R.string.settings_section_android_automation_subtitle),
     ROOT_ACCESS("Root Full Access", "Grant Root to unlock full Linux chroot and Android host control", R.string.settings_section_root_access_title, R.string.settings_section_root_access_subtitle),
     LOCAL_AUTOMATIONS("Local Automations", "On-device scheduled agent tasks without cloud servers", R.string.settings_section_local_automations_title, R.string.settings_section_local_automations_subtitle),
-    PROMPT_AND_MEMORY("Prompts & memory", "Memory, global context & custom slash commands", R.string.settings_section_prompt_and_memory_title, R.string.settings_section_prompt_and_memory_subtitle),
-    DEVICE_CONTROLS("Device & permissions", "Android automation, ADB / Shizuku & Root access", R.string.settings_section_device_controls_title, R.string.settings_section_device_controls_subtitle),
-    DATA_AND_STORAGE("Storage & backups", "Space manager, project checkpoints & backups", R.string.settings_section_data_and_storage_title, R.string.settings_section_data_and_storage_subtitle),
     ABOUT("About", "App version, updates & repository", R.string.settings_section_about_title, R.string.settings_section_about_subtitle);
 
     /** Where Back goes from this section. */
@@ -213,6 +212,11 @@ fun SettingsDialog(
     teamModelCatalog: (ai.antigem.domain.model.AgentKind, String?) -> List<ai.antigem.domain.model.AiModel> = { _, _ -> emptyList() },
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val sharedMcpManager = remember(context, mcpManager, claude?.config, codex, openCode, enabledAgents, dsh) {
+        ai.antigem.data.agent.extensions.SharedMcpManager(
+            context, mcpManager, claude?.config, codex, openCode, enabledAgents, dsh
+        )
+    }
     val entrySection = when {
         initialSection != null -> initialSection
         initialCodexPage != null && codex != null && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents -> SettingsSection.CODEX_PAGE
@@ -222,10 +226,10 @@ fun SettingsDialog(
         else -> SettingsSection.MAIN
     }
     // Retired routes are not restored as hidden settings pages after an app upgrade.
-    val sectionState = androidx.compose.runtime.key("settings-owner-tree-v3") {
+    val sectionState = androidx.compose.runtime.key("settings-owner-tree-v4") {
         rememberSaveable { mutableStateOf(entrySection) }
     }
-    val shortcutState = androidx.compose.runtime.key("settings-owner-shortcuts-v3") {
+    val shortcutState = androidx.compose.runtime.key("settings-owner-shortcuts-v4") {
         rememberSaveable { mutableStateOf(emptyList<SettingsSection>()) }
     }
     var currentSection by sectionState
@@ -428,13 +432,26 @@ fun SettingsDialog(
 
                         SettingsSection.VOICE -> VoiceSettingsScreen(cardBg = cardBg)
 
-                        SettingsSection.EXTENSIONS -> ExtensionsMenuScreen(
-                            mcpManager = mcpManager,
-                            cardBg = cardBg,
+                        SettingsSection.SHARED_MCP -> SettingsPageBody {
+                            SharedMcpContent(sharedMcpManager)
+                        }
+
+                        SettingsSection.SHARED_SKILLS -> SettingsPageBody {
+                            AgentSkillsContent(
+                                agent = null,
+                                accent = AppColors.primary,
+                                showAdd = true,
+                                showInstalled = true,
+                            )
+                        }
+
+                        SettingsSection.EXTENSIONS -> ExtensionDiscoveryScreen(
+                            mcpManager = sharedMcpManager,
                             claude = claude?.config, codex = codex, openCode = openCode,
                             enabledAgents = enabledAgents,
                             dsh = dsh,
-                            openInstalled = SettingsSection.ANDROID_AUTOMATION in shortcutSources,
+                            onOpenMcp = { openShortcut(section, SettingsSection.SHARED_MCP) },
+                            onOpenSkills = { openShortcut(section, SettingsSection.SHARED_SKILLS) },
                             onOpenCodexSource = { entry ->
                                 codexPage = ai.antigem.ui.codex.CodexSettingsPage.PLUGINS
                                 codexPluginEntry = entry
@@ -491,7 +508,7 @@ fun SettingsDialog(
                         SettingsSection.SLASH_COMMANDS -> CustomSlashCommandsScreen()
 
                         SettingsSection.PROJECT_CHECKPOINTS -> ai.antigem.ui.checkpoint.ProjectCheckpointsScreen(
-                            onBack = { currentSection = SettingsSection.PROJECT_CHECKPOINTS.parent }
+                            onBack = { navigateBackFrom(section) }
                         )
 
                         SettingsSection.MCP -> McpSettingsScreen(
@@ -800,33 +817,6 @@ fun SettingsDialog(
                             offset = tokenStatsOffset,
                             groupBy = tokenStatsDetailGroup,
                             initialMetric = tokenStatsDetailMetric,
-                        )
-
-                        SettingsSection.PROMPT_AND_MEMORY -> PromptAndMemoryHubScreen(
-                            codex = codex,
-                            onOpenClaudeMemory = if (claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) ({
-                                claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY
-                                openShortcut(section, SettingsSection.CLAUDE_PAGE)
-                            }) else null,
-                            onOpenCodexMemory = if (codex != null && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) ({
-                                codexPage = ai.antigem.ui.codex.CodexSettingsPage.MEMORY
-                                openShortcut(section, SettingsSection.CODEX_PAGE)
-                            }) else null,
-                        )
-
-                        SettingsSection.DEVICE_CONTROLS -> DeviceControlsHubScreen(
-                            cardBg = cardBg,
-                            cardBorder = cardBorder,
-                            onOpenServers = { openShortcut(section, SettingsSection.SERVERS) },
-                        )
-
-                        SettingsSection.DATA_AND_STORAGE -> DataAndStorageHubScreen(
-                            cardBg = cardBg,
-                            cardBorder = cardBorder,
-                            onBack = { currentSection = SettingsSection.DATA_AND_STORAGE.parent },
-                            onFactoryReset = {
-                                (context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.clearApplicationUserData()
-                            },
                         )
 
                         SettingsSection.ABOUT -> AboutSubScreen(cardBg = cardBg)

@@ -12,8 +12,6 @@ import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.ChatCompletionMonitor
@@ -61,7 +59,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +72,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.launch
-import ai.antigem.ui.designsystem.DsSegmentedContent
 
 /** Settings → 聊天：消息显示、上下文指示器位置、工作区分组与通知反馈。 */
 @Composable
@@ -340,165 +336,5 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
                 ChatCompletionMonitor.setXiaomiCustomIsland(true)
             },
         )
-    }
-}
-
-/** Shared library first; discovery never owns a second manual import form. */
-@Composable
-internal fun ExtensionsMenuScreen(
-    mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
-    cardBg: Color,
-    claude: ai.antigem.data.agent.claude.ClaudeConfigManager?,
-    codex: ai.antigem.data.agent.codex.CodexSessionFacade?,
-    openCode: ai.antigem.data.agent.opencode.OpenCodeSessionFacade?,
-    enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
-    dsh: ai.antigem.data.agent.dsh.DshChatBackend? = null,
-    onOpenPlugins: (ai.antigem.domain.model.AgentKind) -> Unit,
-    onOpenCodexSource: (ai.antigem.ui.codex.CodexPluginEntry.Source) -> Unit,
-    openInstalled: Boolean = false
-) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var selectedTabId by rememberSaveable { mutableStateOf(ExtensionPage.MCP.savedId) }
-    val selectedTab = ExtensionPage.fromSavedId(selectedTabId)
-    LaunchedEffect(openInstalled) { if (openInstalled) selectedTabId = ExtensionPage.MCP.savedId }
-    var discoveryType by rememberSaveable { mutableStateOf(ai.antigem.ui.settings.marketplace.PlazaExtensionType.MCP) }
-    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
-    val remote by remember(auth) { auth.observeRemoteMode() }
-        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
-    val endpoint by auth.agyBridgeHttpUrl
-        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
-    val hubUrl by auth.agyHubUrl
-        .collectAsStateWithLifecycle(initialValue = ai.antigem.data.preferences.AuthPreferences.currentHubUrl)
-    val codexRemote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint(remote, endpoint, hubUrl)
-    val openCodexSource = { source: String ->
-        onOpenCodexSource(ai.antigem.ui.codex.CodexPluginEntry.Source(source, runtime.id, codexRemote, endpoint))
-    }
-    val skillsTarget = remember(runtime.id, remote, endpoint) {
-        ai.antigem.data.skills.AgentSkillsClient.Target(
-            runtimeId = if (remote) null else runtime.id,
-            remoteUrl = if (remote) endpoint.trimEnd('/') else null
-        )
-    }
-    androidx.compose.runtime.key(skillsTarget, enabledAgents) {
-        var mcpRevision by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-        var skillsRevision by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-        var mcpBusy by remember { mutableStateOf(false) }
-        var skillsBusy by remember { mutableStateOf(false) }
-        var pluginSourceBusy by remember { mutableStateOf(false) }
-        var discoveryBusy by remember { mutableStateOf(false) }
-        val mutationBusy = mcpBusy || skillsBusy || pluginSourceBusy || discoveryBusy
-        var skillInstallSheet by remember {
-            mutableStateOf<ai.antigem.ui.settings.marketplace.SkillsInstallSheetRequest?>(null)
-        }
-        val sharedMcpManager = remember(context, mcpManager, claude, codex, openCode, enabledAgents, dsh) {
-            ai.antigem.data.agent.extensions.SharedMcpManager(
-                context, mcpManager, claude, codex, openCode, enabledAgents, dsh
-            )
-        }
-        val c = AppColors
-        var pluginSourceOpen by rememberSaveable { mutableStateOf(false) }
-        val pluginSourceAvailable = canAddNativePluginSource(claude != null, codex != null, enabledAgents)
-        fun openPage(page: ExtensionPage) {
-            if (mutationBusy || selectedTab == page) return
-            if (page == ExtensionPage.DISCOVER) {
-                discoveryType = if (selectedTab == ExtensionPage.SKILLS)
-                    ai.antigem.ui.settings.marketplace.PlazaExtensionType.SKILLS
-                else ai.antigem.ui.settings.marketplace.PlazaExtensionType.MCP
-            }
-            pluginSourceOpen = false
-            selectedTabId = page.savedId
-        }
-
-        SettingsPageBody {
-            DsAdaptiveSlidingSelector(
-                options = listOf(
-                    DsSegmentOption(ExtensionPage.MCP, stringResource(R.string.shared_mcp_title)),
-                    DsSegmentOption(ExtensionPage.SKILLS, stringResource(R.string.extension_skills)),
-                    DsSegmentOption(ExtensionPage.DISCOVER, stringResource(R.string.ext_plaza_tab_title))
-                ),
-                selected = selectedTab,
-                onSelect = ::openPage,
-                enabled = !mutationBusy,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            DsSegmentedContent(
-                selected = selectedTab,
-                indexOf = { it.ordinal },
-                modifier = Modifier.fillMaxWidth(),
-                label = "extensions_menu_tab"
-            ) { activeTab ->
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-                ) {
-                    if (activeTab == ExtensionPage.DISCOVER) {
-                        if (pluginSourceAvailable) {
-                            DsSettingsGroup(1) {
-                                DsSettingsRow(
-                                    title = stringResource(R.string.ext_plaza_plugins_add_source),
-                                    icon = DsRoundedIcons.Add,
-                                    showChevron = true,
-                                    enabled = !mutationBusy,
-                                    onClick = { pluginSourceOpen = true },
-                                )
-                            }
-                        }
-                        ai.antigem.ui.settings.marketplace.UnifiedExtensionsPlaza(
-                            mcpManager = sharedMcpManager,
-                            claude = claude,
-                            codexAvailable = codex != null,
-                            openCode = openCode,
-                            enabledAgents = enabledAgents,
-                            dsh = dsh,
-                            skillsTarget = skillsTarget,
-                            onInspectSkillRepo = { skillInstallSheet = it },
-                            onOpenPlugins = onOpenPlugins,
-                            onOpenCodexSource = openCodexSource,
-                            onNavigateToInstalled = { pluginSourceOpen = false; mcpRevision++; selectedTabId = ExtensionPage.MCP.savedId },
-                            onNavigateToInstalledSkills = { pluginSourceOpen = false; skillsRevision++; selectedTabId = ExtensionPage.SKILLS.savedId },
-                            initialType = discoveryType,
-                            onBusyChanged = { discoveryBusy = it }
-                        )
-                    } else if (activeTab == ExtensionPage.MCP) {
-                        SharedMcpContent(sharedMcpManager, mcpRevision,
-                            onBusyChanged = { mcpBusy = it })
-                    } else {
-                        AgentSkillsContent(null, c.primary, showAdd = true, showInstalled = true, inventoryRevision = skillsRevision,
-                            onBusyChanged = { skillsBusy = it })
-                    }
-                }
-            }
-        }
-
-        if (selectedTab == ExtensionPage.DISCOVER && pluginSourceAvailable && pluginSourceOpen) {
-            ai.antigem.ui.settings.marketplace.ExternalPluginSourceSheet(
-                skillsTarget = skillsTarget,
-                claude = claude,
-                codexAvailable = codex != null,
-                enabledAgents = enabledAgents,
-                onOpenCodexSource = openCodexSource,
-                onDismiss = { pluginSourceOpen = false },
-                onBusyChanged = { pluginSourceBusy = it },
-            )
-        }
-
-        skillInstallSheet?.let { req ->
-            ai.antigem.ui.settings.marketplace.SkillsRepoInstallBottomSheet(
-                request = req,
-                skillsTarget = skillsTarget,
-                onDismiss = { skillInstallSheet = null },
-                onInstalled = { count ->
-                    ai.antigem.ui.settings.marketplace.plazaToast(
-                        context.getString(R.string.ext_plaza_skills_installed_toast, count),
-                        ok = true
-                    )
-                    skillInstallSheet = null
-                    skillsRevision++
-                    selectedTabId = ExtensionPage.SKILLS.savedId
-                }
-            )
-        }
     }
 }

@@ -31,6 +31,19 @@ class SettingsNavigationTest {
     }
 
     @Test
+    fun independentSettingsAreDirectSiblings() {
+        val main = SettingsSection.MAIN
+        listOf(
+            SettingsSection.SHARED_MCP, SettingsSection.SHARED_SKILLS, SettingsSection.EXTENSIONS,
+            SettingsSection.GLOBAL_CONTEXT, SettingsSection.AGENT_MEMORY, SettingsSection.SLASH_COMMANDS,
+            SettingsSection.LOCAL_AUTOMATIONS, SettingsSection.ANDROID_AUTOMATION, SettingsSection.ADB_CONNECT, SettingsSection.ROOT_ACCESS,
+            SettingsSection.STORAGE_MANAGEMENT, SettingsSection.PROJECT_CHECKPOINTS, SettingsSection.BACKUPS, SettingsSection.AGENT_HISTORY,
+        ).forEach { page ->
+            assertEquals(listOf(main, page), settingsNavigationPath(page, main))
+        }
+    }
+
+    @Test
     fun shortcutsKeepTheirSourceAndChatSetupKeepsItsExit() {
         val main = SettingsSection.MAIN
         val agents = SettingsSection.AGENTS
@@ -75,23 +88,27 @@ class SettingsNavigationTest {
     }
 
     @Test
-    fun automationAndTerminalShortcutsKeepThePreviewAndReturnPath() {
+    fun automationAndTerminalShortcutsKeepTheirBackPath() {
         val main = SettingsSection.MAIN
         val phone = SettingsSection.ANDROID_AUTOMATION
         val adb = SettingsSection.ADB_CONNECT
-        val plaza = SettingsSection.EXTENSIONS
         val terminal = SettingsSection.TERMINAL
         val servers = SettingsSection.SERVERS
         assertEquals(listOf(main, adb), settingsNavigationPath(adb, main))
         assertEquals(listOf(main, phone, adb), settingsNavigationPath(adb, main, listOf(phone)))
         assertEquals(listOf(main, terminal, servers), settingsNavigationPath(servers, main, listOf(terminal)))
         assertEquals(listOf(terminal, servers), settingsNavigationPath(servers, terminal, listOf(terminal)))
-        val plugin = SettingsSection.CODEX_PAGE
-        val sources = listOf(phone, plaza)
-        val full = settingsNavigationPath(plugin, main, sources)
-        assertEquals(listOf(main, phone, plaza, plugin), full)
-        assertEquals(full.dropLast(1), settingsNavigationPath(plaza, main, sources.dropLast(1)))
-        assertEquals(full.drop(1), settingsNavigationPath(plugin, phone, sources))
+    }
+
+    @Test
+    fun discoveryInstallLinksOpenTheSameInventoriesAndReturnToDiscovery() {
+        val main = SettingsSection.MAIN
+        val discovery = SettingsSection.EXTENSIONS
+        listOf(SettingsSection.SHARED_MCP, SettingsSection.SHARED_SKILLS).forEach { inventory ->
+            assertEquals(listOf(main, inventory), settingsNavigationPath(inventory, main))
+            assertEquals(listOf(main, discovery, inventory), settingsNavigationPath(inventory, main, listOf(discovery)))
+            assertEquals(listOf(discovery, inventory), settingsNavigationPath(inventory, discovery, listOf(discovery)))
+        }
     }
     @Test
     fun providerBackPathHasOneAgentDirectoryAndNeverCycles() {
