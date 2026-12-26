@@ -57,4 +57,6 @@
     <string name="agclio_execution_in_progress_summary">进行中 · %1$s</string>
     <string name="agclio_execution_in_progress_steps">进行中 · %1$d 步</string>
     <string name="agclio_execution_show_more_records">展开其余 %1$d 条记录</string>
+    <string name="agclio_execution_native_event">执行事件</string>
+    <string name="agclio_execution_count_unsuccessful">失败 %1$d 项</string>
 </resources>

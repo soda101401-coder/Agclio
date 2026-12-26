@@ -264,9 +264,17 @@ private fun acpInstallGuide(resources: Resources, agent: AgentKind, missingBinar
     }
 }
 
-internal fun AgentApproval.toApprovalItem(agent: AgentKind, cancelLabel: String, answer: (String, String?) -> Unit): ApprovalItem {
+internal fun AgentApproval.toApprovalItem(
+    agent: AgentKind,
+    resources: Resources,
+    requestKind: String? = null,
+    answer: (String, String?) -> Unit,
+): ApprovalItem {
+    val cancelLabel = resources.getString(R.string.accounts_ui_cancel)
+    fun choiceLabel(choice: ai.antigem.data.agent.AgentControlChoice): String =
+        executionApprovalChoiceLabelRes(choice)?.let { resources.getString(it) } ?: choice.label
     val actions = choices.filterNot { it.id == denyId }
-        .map { choice -> ApprovalChoice(choice.label, choice.description.ifBlank { null }) { answer(id, choice.id) } }
+        .map { choice -> ApprovalChoice(choiceLabel(choice), choice.description.ifBlank { null }) { answer(id, choice.id) } }
     val nativeActions = if (choices.any { it.approvalKind != null }) buildList<Pair<ApprovalChoice, DsButtonKind>> {
         choices.forEach { choice ->
             val kind = when (choice.approvalKind) {
@@ -274,7 +282,7 @@ internal fun AgentApproval.toApprovalItem(agent: AgentKind, cancelLabel: String,
                 "reject_once", "reject_always" -> DsButtonKind.DANGER
                 else -> DsButtonKind.SECONDARY
             }
-            add(ApprovalChoice(choice.label, choice.description.ifBlank { null }) { answer(id, choice.id) } to kind)
+            add(ApprovalChoice(choiceLabel(choice), choice.description.ifBlank { null }) { answer(id, choice.id) } to kind)
         }
         if (denyId == null) add(ApprovalChoice(cancelLabel) { answer(id, null) } to DsButtonKind.TEXT)
     } else null
@@ -282,11 +290,13 @@ internal fun AgentApproval.toApprovalItem(agent: AgentKind, cancelLabel: String,
         key = id,
         agent = agent,
         icon = DsRoundedIcons.Security,
-        title = SecretMasking.mask(title).maskedText,
+        title = SecretMasking.mask(
+            executionApprovalTitleRes(title, requestKind)?.let { resources.getString(it) } ?: title
+        ).maskedText,
         preview = preview?.let { SecretMasking.mask(it).maskedText },
         primary = actions.firstOrNull() ?: ApprovalChoice(cancelLabel) { answer(id, null) },
         secondary = actions.drop(1),
-        denyLabel = choices.firstOrNull { it.id == denyId }?.label ?: cancelLabel,
+        denyLabel = choices.firstOrNull { it.id == denyId }?.let(::choiceLabel) ?: cancelLabel,
         nativeActions = nativeActions,
         onDeny = { answer(id, denyId) },
     )
@@ -371,7 +381,7 @@ internal fun AgentComposerRequests(
         }
         activeControls != null && currentConv != null ->
             remember(publication, activeApproval, currentConv.agent, viewModel, locales) {
-                listOfNotNull(activeApproval?.toApprovalItem(currentConv.agent, resources.getString(android.R.string.cancel)) { request, choice ->
+                listOfNotNull(activeApproval?.toApprovalItem(currentConv.agent, resources) { request, choice ->
                     if (mayAnswer(request)) viewModel.answerChatApproval(activeControls.conversationId, request, choice)
                 })
             }
@@ -498,7 +508,7 @@ internal fun AgentComposerRequests(
     }
     val genericApprovals=unifiedRequests.filterIsInstance<UnifiedChatRequest.Approval>()
     val genericRows=genericApprovals.map { req ->
-        req.approval.toApprovalItem(currentConv?.agent ?: AgentKind.AGY, resources.getString(android.R.string.cancel)) { _, choiceId ->
+        req.approval.toApprovalItem(currentConv?.agent ?: AgentKind.AGY, resources, req.raw.kind) { _, choiceId ->
             if(choiceId!=null) submitUnified(req,result=UnifiedChatRequestPayloads.approvalResult(choiceId))
             else submitUnified(req,error=UnifiedChatRequestPayloads.approvalCancelError())
             Unit

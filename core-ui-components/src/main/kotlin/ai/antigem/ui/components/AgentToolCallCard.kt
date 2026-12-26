@@ -113,32 +113,16 @@ fun AgentToolCallCard(
     val runPhase = AgentRunPhase.fromToolCategory(
         toolCall.toolType.toSemanticCategory(toolCall.name, toolCall.command)
     )
-    val isObserve = isObserveToolCall(toolCall)
-    val isSubagent = !isObserve && isSubagentToolCall(toolCall)
-    val nativeDescription = toolCall.actionTitle?.trim()?.takeIf(String::isNotBlank)
-    val nativeTitle = nativeDescription?.let(::shortDiagnosticTitle)
-    val nativeAction = nativeTitle?.takeIf { toolCall.toolType == ToolType.UNKNOWN && !isObserve && !isSubagent }
-    val actionLabel = nativeAction ?: stringResource(when {
-        isObserve -> R.string.agclio_chat_tool_action_background_observe
-        isSubagent -> R.string.agclio_chat_tool_action_subagent
-        isBash -> bashActionResource(toolCall.command, toolCall.name)
-        isMcp -> R.string.agclio_chat_tool_action_mcp
-        isEditFile -> R.string.agclio_chat_tool_action_edit
-        isViewFile -> R.string.agclio_chat_tool_action_read
-        isListDir -> R.string.agclio_chat_tool_action_directory_view
-        isFind || isGrep -> R.string.agclio_chat_tool_action_code_search
-        isSearch -> R.string.agclio_chat_tool_action_web_search
-        isReader -> R.string.agclio_chat_tool_action_page_read
-        isGenImg -> R.string.agclio_chat_tool_action_image_generation
-        isMath -> R.string.agclio_chat_tool_action_calculation
-        isSystemNotice -> R.string.agclio_chat_tool_action_system_event
-        else -> R.string.agclio_chat_tool_action_tool
-    })
+    val actionResource = toolActionLabelResource(toolCall)
+    val isObserve = actionResource == R.string.agclio_chat_tool_action_background_observe
+    val nativeDescription = toolCall.actionTitle?.takeIf(String::isNotBlank)
+    val actionLabel = stringResource(actionResource)
     val actionPrefix = when {
         isQueued -> stringResource(R.string.agclio_execution_state_queued)
         isWaitingInput -> stringResource(R.string.agclio_execution_state_waiting_input)
         isPendingApproval && isMcp -> stringResource(R.string.agclio_chat_tool_approve_mcp)
-        isPendingApproval -> stringResource(R.string.agclio_chat_tool_approve_command)
+        isPendingApproval && isBash -> stringResource(R.string.agclio_chat_tool_approve_command)
+        isPendingApproval -> stringResource(R.string.agclio_chat_tool_action_waiting_approval, actionLabel)
         isRunning && isObserve -> stringResource(R.string.agclio_chat_tool_action_background_observing)
         isSuccess && isObserve -> stringResource(R.string.agclio_chat_tool_action_background_observed)
         isRunning && isSystemNotice -> stringResource(R.string.agclio_chat_tool_action_system_event_in_progress)
@@ -146,11 +130,10 @@ fun AgentToolCallCard(
         isRunning -> stringResource(R.string.agclio_chat_tool_action_in_progress, actionLabel)
         isSuccess -> stringResource(R.string.agclio_chat_tool_action_completed, actionLabel)
         isCanceled -> stringResource(R.string.agclio_execution_state_canceled)
-        isTerminated -> stringResource(R.string.agclio_chat_tool_action_terminated, nativeAction ?: stringResource(runPhase.compactLabelResource()))
-        isRejected -> stringResource(R.string.agclio_chat_tool_action_rejected, nativeAction ?: stringResource(runPhase.compactLabelResource()))
-        isFailed -> stringResource(R.string.agclio_chat_tool_action_failed, nativeAction ?: stringResource(runPhase.compactLabelResource()))
-        nativeAction != null -> nativeAction
-        else -> stringResource(R.string.agclio_chat_tool_generic_prefix)
+        isTerminated -> stringResource(R.string.agclio_chat_tool_action_terminated, actionLabel)
+        isRejected -> stringResource(R.string.agclio_chat_tool_action_rejected, actionLabel)
+        isFailed -> stringResource(R.string.agclio_chat_tool_action_failed, actionLabel)
+        else -> actionLabel
     }
 
     val contentColors = chatContentColors()

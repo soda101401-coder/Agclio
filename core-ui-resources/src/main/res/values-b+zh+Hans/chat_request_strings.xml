@@ -43,4 +43,7 @@
     <string name="agclio_chat_eli_no_credentials">请勿在表单中填写密码、密钥或其他登录凭据。</string>
     <string name="agclio_chat_btw_thinking">正在思考旁白问题…</string>
     <string name="agclio_chat_btw_generating">正在生成…</string>
+    <string name="agclio_chat_approval_permission_request">权限审批</string>
+    <string name="agclio_chat_approval_always_allow">始终允许</string>
+    <string name="agclio_chat_approval_always_decline">始终拒绝</string>
 </resources>

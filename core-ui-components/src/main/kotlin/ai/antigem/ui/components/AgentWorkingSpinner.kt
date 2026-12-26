@@ -103,10 +103,10 @@ private fun mapRawStatusLabelResource(rawLabel: String): Int? {
             AgentRunPhase.WAITING_APPROVAL.compactLabelResource()
         "waiting for input", "waiting input", "awaiting input" -> AgentRunPhase.WAITING_INPUT.compactLabelResource()
         "compacting", "compacting context" -> AgentRunPhase.COMPACTING.compactLabelResource()
-        "retrying" -> AgentRunPhase.RETRYING.compactLabelResource()
+        "retrying", "retrying model request" -> AgentRunPhase.RETRYING.compactLabelResource()
         "rate limited", "rate-limited" -> AgentRunPhase.RATE_LIMITED.compactLabelResource()
         "reconnecting" -> AgentRunPhase.RECONNECTING.compactLabelResource()
-        "canceling", "cancelling", "stopping", "正在取消" -> R.string.agclio_chat_run_status_canceling
+        "canceling", "cancelling", "stopping", "interrupting", "正在取消" -> R.string.agclio_chat_run_status_canceling
         "analyzing", "analyzing results" -> R.string.agclio_chat_run_status_analyzing
         "continuing" -> R.string.agclio_chat_run_status_continuing
         "running hook" -> R.string.agclio_chat_run_status_hook
@@ -127,9 +127,12 @@ private fun formatLocalizedRetryLabel(snapshot: AgentRunSnapshot, nowMs: Long): 
         snapshot.retryAttempt > 0 -> "(#${snapshot.retryAttempt})"
         else -> null
     }
+    val countdown = remainSec?.takeIf { it > 0L }?.let {
+        stringResource(R.string.agclio_chat_run_status_retry_countdown, it)
+    }
     return buildString {
         append(base)
-        if (remainSec != null && remainSec > 0L) append(" · ${remainSec}s")
+        if (countdown != null) append(" · $countdown")
         if (attemptPart != null) append(" $attemptPart")
     }
 }
@@ -153,7 +156,7 @@ fun localizedWorkingStatusLabel(
     val rawLabel = snapshot.label.trim()
     if (rawLabel.isNotEmpty() && rawLabel != snapshot.phase.defaultLabel() && rawLabel != snapshot.phase.compactLabel()) {
         val bgCount = BG_OBSERVING_COUNT_REGEX.matchEntire(rawLabel)?.groupValues?.get(1)?.toIntOrNull()
-        return when {
+        val localized = when {
             rawLabel == "后台观察中" -> stringResource(R.string.agclio_chat_tool_action_background_observing)
             bgCount != null -> stringResource(R.string.agclio_chat_tool_action_background_observing_count, bgCount)
             rawLabel == "正在执行钩子" && !hookName.isNullOrBlank() ->
@@ -163,9 +166,12 @@ fun localizedWorkingStatusLabel(
                 stringResource(R.string.agclio_chat_run_status_slash_command)
             rawLabel == "分析结果中" -> stringResource(R.string.agclio_chat_run_status_analyzing)
             rawLabel == "继续执行中" -> stringResource(R.string.agclio_chat_run_status_continuing)
-            else -> mapRawStatusLabelResource(rawLabel)?.let { stringResource(it) } ?: rawLabel
+            else -> mapRawStatusLabelResource(rawLabel)?.let { stringResource(it) }
         }
+        if (localized != null) return localized
     }
+    // The live row is system chrome. Unrecognized native status/detail stays in the
+    // snapshot and trajectory; don't show it (or a provider enum) as an app phase.
     if (
         !hookName.isNullOrBlank() &&
         (snapshot.phase == AgentRunPhase.RUNNING_COMMAND || snapshot.phase == AgentRunPhase.WAITING_MODEL)

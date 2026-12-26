@@ -381,7 +381,9 @@ internal fun UnifiedChatRequestContent(
                 )
             }
             is UnifiedChatRequest.Unsupported -> AgentRequestFrame(
-                title=req.title,subtitle=stringResource(R.string.agclio_chat_native_question_unsupported),
+                title = req.title.takeUnless { it.isBlank() || it == req.raw.kind }
+                    ?: stringResource(R.string.choice_questionnaire_card_request_title),
+                subtitle = stringResource(R.string.agclio_chat_native_question_unsupported),
                 actions={DsButton(text=stringResource(R.string.accounts_ui_cancel),enabled=req.requestId !in submittingIds,onClick={onRespondElicitation(req,"cancel",null)})},
             ){}
             is UnifiedChatRequest.Approval, null -> Unit

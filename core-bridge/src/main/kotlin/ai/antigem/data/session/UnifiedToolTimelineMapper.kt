@@ -24,7 +24,9 @@ object UnifiedToolTimelineMapper {
     fun resolveToolType(kind: String, name: String): ToolType {
         val k = kind.trim().lowercase()
         val n = name.trim().lowercase()
-        return resolveToken(k)
+        // Rust AGY stores the exact native step kind. The recognized step enum names
+        // must hit semantic aliases before broad "read"/"view" fallbacks.
+        return resolveToken(k.removePrefix("cortex_step_type_"))
             ?: resolveToken(n)
             ?: when {
                 k.contains("command") || k.contains("bash") || k.contains("shell") || k.contains("exec") -> ToolType.BASH
@@ -46,11 +48,11 @@ object UnifiedToolTimelineMapper {
         "bash", "run_command", "command", "command_execution", "command_run", "shell", "terminal", "execute", "exec" -> ToolType.BASH
         "edit_file", "file_change", "file_edit", "write_file", "write", "edit", "patch", "apply_patch", "multi_edit", "delete_file", "move_file", "delete", "move" -> ToolType.EDIT_FILE
         "view_file", "read_file", "file_read", "read", "open_file", "cat" -> ToolType.VIEW_FILE
-        "list_dir", "list_files", "ls", "dir" -> ToolType.LIST_DIR
+        "list_dir", "list_directory", "list_files", "ls", "dir" -> ToolType.LIST_DIR
         "grep_search", "grep", "search", "code_search", "text_search", "ripgrep" -> ToolType.GREP_SEARCH
         "find", "find_by_name", "glob", "file_search" -> ToolType.FIND
         "search_web", "web_search", "google_search" -> ToolType.SEARCH_WEB
-        "read_url", "web_fetch", "fetch", "fetch_url", "browse" -> ToolType.READ_URL
+        "read_url", "read_url_content", "web_fetch", "fetch", "fetch_url", "browse" -> ToolType.READ_URL
         "generate_image", "image_view", "view_image", "image" -> ToolType.GENERATE_IMAGE
         "mcp", "mcp_tool_call", "dynamic_tool_call", "hook" -> ToolType.MCP
         "ask_question", "ask_user_question", "ask_choice", "user_input", "question" -> ToolType.ASK_CHOICE

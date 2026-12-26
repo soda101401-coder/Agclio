@@ -293,7 +293,7 @@ fun ExecutionDiagnosticDetails(details: String, compactActions: Boolean = false)
 
 fun StructuredBlock.RawEventFallback.diagnosticText(): String {
     val label = "$provider · $eventType"
-    return listOfNotNull(label.takeIf { shortDiagnosticTitle(it) == null }, summary, rawPayload)
+    return listOfNotNull(label, summary, rawPayload)
         .filter { it.isNotBlank() }.distinct().joinToString("\n\n").ifBlank { label }
 }
 
@@ -308,10 +308,9 @@ fun RawEventFallbackCard(
 ) {
     if (!block.isVisibleInChat()) return
     var expanded by remember(block.id) { mutableStateOf(false) }
-    val title = shortDiagnosticTitle("${block.provider} · ${block.eventType}")
-        ?: executionStateLabel(block.status)
     AgentExecutionGroup(
-        title = title,
+        title = stringResource(R.string.agclio_execution_native_event),
+        summary = executionStateLabel(block.status),
         expanded = expanded,
         onToggle = { expanded = !expanded },
         modifier = modifier,
@@ -357,8 +356,12 @@ fun TurnExecutionSummaryCard(
     val noticeLabel = if (noticeCount > 0) {
         stringResource(R.string.agclio_execution_count_notice, noticeCount)
     } else null
-    val countsLabel = remember(categorySummary, thinkingLabel, noticeLabel) {
+    val failureLabel = if (failureCount > 0) {
+        stringResource(R.string.agclio_execution_count_unsuccessful, failureCount)
+    } else null
+    val countsLabel = remember(categorySummary, thinkingLabel, noticeLabel, failureLabel) {
         listOfNotNull(
+            failureLabel,
             thinkingLabel,
             categorySummary.takeIf { it.isNotBlank() },
             noticeLabel
@@ -396,6 +399,8 @@ fun TurnExecutionSummaryCard(
             stepCount > 0 -> stringResource(R.string.agclio_execution_steps_count, stepCount)
             else -> null
         }
+        totalToolCalls == 0 && countsLabel.isNotBlank() && summaryText.isBlank() -> null
+        failureLabel != null -> countsLabel
         summaryText.isNotBlank() -> null
         totalToolCalls > 0 && countsLabel.isNotBlank() -> countsLabel
         countsLabel.isNotBlank() -> null

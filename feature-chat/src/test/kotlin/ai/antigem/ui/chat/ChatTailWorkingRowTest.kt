@@ -211,6 +211,31 @@ class ChatTailWorkingRowTest {
         assertEquals(null, activeTailTraceKey(wave2Feed, null))
     }
 
+    @Test fun coarseRustRunningPhaseUsesOnlyTheCurrentReplysLiveToolSemantics() {
+        val user = message("user")
+        val feed = listOf(ChatFeedItem.User(user))
+        val run = AgentRunSnapshot(
+            conversationId = "chat", agent = AgentKind.AGY,
+            phase = AgentRunPhase.GENERATING, label = "CASCADE_RUN_STATUS_RUNNING", turnId = "active",
+        )
+        val tool = ToolCall(id = "read", toolType = ToolType.VIEW_FILE, command = "/tmp/README.md", status = "RUNNING")
+        val reply = message("reply", MessageRole.ASSISTANT).copy(nativeTurnId = "active", toolCalls = listOf(tool))
+        fun display(r: ChatMessage) = chatTailWorkingSnapshot(listOf(user, r), run, true, feed, false)
+        assertEquals(AgentRunPhase.READING, display(reply)?.phase)
+        assertEquals("", display(reply)?.label)
+        assertEquals(run, display(reply.copy(nativeTurnId = "old")))
+        assertEquals(run, display(reply.copy(toolCalls = listOf(tool.copy(status = "SUCCESS")))))
+
+        val agyTrajectory = run.copy(turnId = "chat")
+        val step = reply.copy(
+            nativeTurnId = "step:12", isStreaming = true, toolCalls = listOf(tool.copy(stepIndex = 12)),
+        )
+        fun displayAgy(r: ChatMessage) = chatTailWorkingSnapshot(listOf(user, r), agyTrajectory, true, feed, false)
+        assertEquals(AgentRunPhase.READING, displayAgy(step)?.phase)
+        assertEquals(agyTrajectory, displayAgy(step.copy(nativeTurnId = "step:11")))
+        assertEquals(agyTrajectory, displayAgy(step.copy(isStreaming = false)))
+    }
+
     @Test fun pendingTurnWaitsForModelBeforeThereIsThoughtOrProse() {
         val user = message("user")
         val feed = listOf(ChatFeedItem.User(user))

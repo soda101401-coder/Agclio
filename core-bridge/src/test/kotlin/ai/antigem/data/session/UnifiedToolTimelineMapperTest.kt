@@ -35,6 +35,24 @@ class UnifiedToolTimelineMapperTest {
     }
 
     @Test
+    fun agyNativeStepKindsSelectExistingActionSemanticsWithoutReadingTheDisplayTitle() {
+        val expected = mapOf(
+            "view_file" to ToolType.VIEW_FILE,
+            "grep_search" to ToolType.GREP_SEARCH,
+            "find" to ToolType.FIND,
+            "list_directory" to ToolType.LIST_DIR,
+            "read_url_content" to ToolType.READ_URL,
+            "search_web" to ToolType.SEARCH_WEB,
+            // The broad native code-action kind does not identify a specific tool operation.
+            "code_action" to ToolType.UNKNOWN,
+        )
+        expected.forEach { (suffix, type) ->
+            val kind = "cortex_step_type_$suffix"
+            assertEquals(type, UnifiedToolTimelineMapper.resolveToolType(kind, "Native description"))
+        }
+    }
+
+    @Test
     fun executionState_parsesExtendedStatusesAndComputesWorstSeverity() {
         assertEquals(ExecutionState.QUEUED, ExecutionState.fromLegacyStatus("created"))
         assertEquals(ExecutionState.RUNNING, ExecutionState.fromLegacyStatus("inProgress"))

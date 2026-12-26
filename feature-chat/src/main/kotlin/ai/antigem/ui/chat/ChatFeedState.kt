@@ -23,6 +23,8 @@ import ai.antigem.domain.model.FirstPromptHandoff
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.ExecutionState
+import ai.antigem.domain.model.toSemanticCategory
 import ai.antigem.theme.*
 import ai.antigem.ui.components.CodeBlockCache
 import ai.antigem.ui.components.MarkdownBlock
@@ -457,5 +459,33 @@ internal fun chatTailWorkingSnapshot(
             else -> AgentRunPhase.WAITING_MODEL
         }
     )
-    return applySlashCommandRunStatus(snapshot, messages)
+    // Rust owns the turn and the event. Refine only a coarse Running label from a
+    // tool that is still running in the current reply, never from a previous turn.
+    val coarseRunning = snapshot.phase == AgentRunPhase.GENERATING && !snapshot.isCanceling && (
+        snapshot.label.isBlank() || snapshot.label == snapshot.phase.defaultLabel() ||
+            (snapshot.agent == AgentKind.AGY && snapshot.label in setOf("CASCADE_RUN_STATUS_RUNNING", "CASCADE_RUN_STATUS_BUSY"))
+        )
+    val currentReply = last?.takeIf {
+        it.role == MessageRole.ASSISTANT && it.conversationId == snapshot.conversationId
+    }
+    val turn = snapshot.turnId
+    val tool = if (coarseRunning) currentReply?.let { reply ->
+        reply.toolCalls.lastOrNull { candidate ->
+            val current = when {
+                turn == null -> reply.isStreaming
+                reply.nativeTurnId == turn -> true
+                // AGY reports trajectory as the run ID and step:N as the tool message ID.
+                snapshot.agent == AgentKind.AGY && turn == reply.conversationId &&
+                    reply.isStreaming && candidate.stepIndex != null ->
+                    reply.nativeTurnId == "step:${candidate.stepIndex}"
+                else -> false
+            }
+            current && ExecutionState.fromLegacyStatus(candidate.status) == ExecutionState.RUNNING
+        }
+    } else null
+    val phase = tool?.let { AgentRunPhase.fromToolCategory(it.toolType.toSemanticCategory(it.name, it.command)) }
+    return applySlashCommandRunStatus(
+        if (phase == null || phase == snapshot.phase) snapshot else snapshot.copy(phase = phase, label = ""),
+        messages,
+    )
 }
