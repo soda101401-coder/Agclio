@@ -181,8 +181,7 @@ internal fun ChatComposerModelControls(
     val unifiedControls by viewModel.unifiedComposerControls.collectAsStateWithLifecycle()
     val rustSession = currentConv?.let { conversation ->
         viewModel.backendRegistry.rustBackendFor(conversation)?.let { backend ->
-            !backend.isDraft(conversation.id) &&
-                (conversation.toProviderId() != ProviderId.DSH || viewModel.dshBackend.usesNativeChat())
+            !backend.isDraft(conversation.id)
         }
     } == true
     val effectiveControls = (if (rustSession) unifiedControls else activeControls)
@@ -506,7 +505,17 @@ private fun rememberDraftQuickPanelControls(
             emptyList(), advanced = false, id = "rust-controls-loading", type = ai.antigem.data.agent.AgentControlType.READ_ONLY))
     } else emptyList()
     val staged = selection?.takeIf { it.owner == target }?.choices.orEmpty()
-    val model = currentModel.ifBlank { backend.selectedModelId.value.ifBlank { state.currentConv?.modelId.orEmpty() } }
+    fun visibleModel(): String = currentModel.ifBlank {
+        backend.selectedModelId.value.ifBlank { state.currentConv?.modelId.orEmpty() }
+    }.ifBlank {
+        if (panelProvider == ProviderId.DSH) {
+            val default = currentCatalog.configOptions.firstOrNull { it.id == "model" }?.value
+            (default as? kotlinx.serialization.json.JsonPrimitive)?.let {
+                if (it.isString) it.content else ""
+            }.orEmpty()
+        } else ""
+    }
+    val model = visibleModel()
     val native = backend.draftCatalogOptions(target, currentCatalog, model)
     val options = native.map { option ->
         val current = option.toAgentControl()
@@ -521,7 +530,7 @@ private fun rememberDraftQuickPanelControls(
     return projectComposerControlGroups(options, {
         if (panelProvider == ProviderId.ACP) acpControlText(context, it) else AgentControlText.localize(context, it)
     }, acpSessionKey = acpKey) { control, choice ->
-        if (ownerNow() == target && model == currentModel.ifBlank { backend.selectedModelId.value.ifBlank { state.currentConv?.modelId.orEmpty() } }) {
+        if (ownerNow() == target && model == visibleModel()) {
             byId[control.id]?.let { backend.stageDraftControl(target, it, choice, model) }
         } else if (nativeConversation != null && backend.isDraftControlPromotion(target, nativeConversation)) {
             // Resolve this tap against the real current native control binding, never a stale receipt.

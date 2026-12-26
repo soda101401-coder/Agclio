@@ -20,18 +20,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** Hub-reported enablement and admin-block state for an installed plugin. */
-data class HubPluginState(
-    val name: String,
-    val displayName: String,
-    val path: String,
-    val enabled: Boolean,
-    val disabledByAdmin: Boolean = false,
-    val disabledReason: String? = null,
-    val isBuiltin: Boolean = false,
-    val isGlobal: Boolean = false
-)
-
 /** Antigravity skills, installed plugins and the Google plugins catalog. */
 class AgyPluginsManager(
     private val backendScope: CoroutineScope,
@@ -55,8 +43,6 @@ class AgyPluginsManager(
 
     private val _installedPlugins = MutableStateFlow<List<InstalledPluginDto>>(emptyList())
     val installedPlugins: StateFlow<List<InstalledPluginDto>> = _installedPlugins.asStateFlow()
-
-    private val _pluginStates = MutableStateFlow<Map<String, HubPluginState>>(emptyMap())
 
     private val _isInstalledPluginsLoading = MutableStateFlow(false)
     val isInstalledPluginsLoading: StateFlow<Boolean> = _isInstalledPluginsLoading.asStateFlow()
@@ -152,7 +138,6 @@ class AgyPluginsManager(
         installedPluginsJob?.cancel()
         installedOrigin = null
         _installedPlugins.value = emptyList()
-        _pluginStates.value = emptyMap()
         _isInstalledPluginsLoading.value = true
         installedPluginsJob = backendScope.launch {
             try {
@@ -184,38 +169,8 @@ class AgyPluginsManager(
                             }
                         )
                     }
-                    _pluginStates.value = plugins.associate { p ->
-                        p.name to HubPluginState(
-                            name = p.name,
-                            displayName = p.display_name.ifBlank { p.name },
-                            path = p.path,
-                            enabled = !p.disabled && !p.force_disabled,
-                            disabledByAdmin = p.force_disabled,
-                            disabledReason = p.disabled_reason.takeIf { it.isNotBlank() },
-                            isBuiltin = p.is_builtin,
-                            isGlobal = p.is_global
-                        )
-                    }
                 } else {
-                    val fallbackRes = agyHubClient.getAllPlugins(origin.hub)
-                    currentCoroutineContext().ensureActive()
-                    if (mcpManager.readOrigin() != origin) return@launch
-                    if (fallbackRes.isSuccess) {
-                        val list = fallbackRes.getOrDefault(emptyList())
-                        installedOrigin = origin
-                        _installedPlugins.value = list
-                        _pluginStates.value = list.associate { p ->
-                            p.name to HubPluginState(
-                                name = p.name,
-                                displayName = p.displayName.ifBlank { p.name },
-                                path = p.path,
-                                enabled = true,
-                                isGlobal = p.isGlobal
-                            )
-                        }
-                    } else {
-                        _pluginActionErrorMessage.value = "加载插件失败：${fallbackRes.exceptionOrNull()?.message}"
-                    }
+                    _pluginActionErrorMessage.value = "加载插件失败：${protoRes.exceptionOrNull()?.message}"
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

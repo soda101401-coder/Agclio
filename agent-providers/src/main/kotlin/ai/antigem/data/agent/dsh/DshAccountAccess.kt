@@ -4,11 +4,12 @@ import ai.antigem.protocol.dsh.*
 import kotlinx.coroutines.flow.Flow
 
 internal interface DshAccountAccess {
-    val identity:String? get()=null
-    fun current():Boolean=true
+    val identity: String
+    val snapshot: DshAccountView
+    fun current(): Boolean
     suspend fun getAccountState():DshAccountView
     fun watchAccount():Flow<DshAccountView>
-    suspend fun startSignIn(callbackOrigin:String,loginSource:String):DshAccountView
+    suspend fun startSignIn(): DshAccountView
     suspend fun cancelSignIn(id:String):DshAccountView
     suspend fun signOut():DshAccountView
     suspend fun getAccountProfile():DshAccountProfile?

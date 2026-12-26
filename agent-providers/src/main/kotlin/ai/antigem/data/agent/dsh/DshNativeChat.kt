@@ -180,7 +180,6 @@ class DshNativeChat(
         })
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
     val queue = backend.queuedMessages
-    private val draftControls = MutableStateFlow<Pair<String, JsonObject>?>(null)
 
     fun runtimeOf(id: String): String? = backend.currentConversation.value?.takeIf {
         it.id == id && backend.dshFocusToken(id) != null
@@ -244,18 +243,19 @@ class DshNativeChat(
         val runtimeId=selected.takeIf{direct==null}
         fun scopeCurrent()=profile()==boundProfile&&direct==remoteRoute?.identity()?.first&&route==RustPublicServices.sharedBridgeScope()&&hostGeneration==LocalServerManager.rustHostConnection().generation&&
             (if(direct==null)runtime()==selected else remoteRoute?.instance()==instance)
-        val snapshot = bridge.providerAuthAction(
+        val accountReceipt = bridge.providerAuthAction(
             ProviderId.DSH, "account_snapshot", profile = boundProfile, runtimeId = runtimeId,
             extraHeaders = headers, mayDispatch = ::scopeCurrent, allowHostWake = allowWake,
         ).getOrElse { failure ->
             if (!allowWake && (failure as? BridgeApiException)?.httpStatus == 503) return null
             throw failure
         } as JsonObject
-        val generation = checkNotNull(snapshot.str("generation")?.takeIf(String::isNotBlank))
+        val generation = checkNotNull(accountReceipt.str("generation")?.takeIf(String::isNotBlank))
         check(scopeCurrent()) { "DSH account owner changed" }
         val invalidated = java.util.concurrent.atomic.AtomicBoolean(false)
         return object : DshAccountAccess {
             override val identity = listOf(boundProfile, runtimeId.orEmpty(), instance.orEmpty(), generation, hostGeneration.toString()).joinToString("|")
+            override val snapshot = DshProtocol.decodeAccountView(checkNotNull(accountReceipt["view"]))
             // This lease comes from Rust's scoped account receipt. A UI-side
             // process/port cache is not evidence for or against this owner.
             override fun current() = !invalidated.get() && scopeCurrent()
@@ -275,7 +275,7 @@ class DshNativeChat(
                 if(frame.str("type")=="error")throw DshRemoteException(frame.str("code").orEmpty(),frame.str("message").orEmpty())
                 check(frame.str("type")=="account");DshProtocol.decodeAccountView(checkNotNull(frame["view"]))
             }
-            override suspend fun startSignIn(callbackOrigin:String,loginSource:String)=DshProtocol.decodeAccountView(native("account_start_sign_in",buildJsonObject{put("loginSource",loginSource)}))
+            override suspend fun startSignIn() = DshProtocol.decodeAccountView(native("account_start_sign_in"))
             override suspend fun cancelSignIn(id:String)=DshProtocol.decodeAccountView(native("account_cancel_sign_in",buildJsonObject{put("attemptId",id)}))
             override suspend fun signOut()=DshProtocol.decodeAccountView(native("account_sign_out"))
             override suspend fun getAccountProfile()=DshProtocol.decodeAccountProfile(native("account_profile"))
@@ -316,7 +316,7 @@ class DshNativeChat(
             if (!stillRequested() || oldProfile != profile() || remoteIdentity != remoteRoute?.identity()?.first ||
                 selected != runtime()) return@launch
             _refreshing.value = true
-            val previous = current.value?.takeIf { !it.sessionId.isNullOrBlank() }?.id
+            val previous = current.value?.id?.takeUnless(backend::isDraft)
             try {
                 val target = warm(selected, userInitiated)
                 if (!stillRequested() || oldProfile != profile() || remoteIdentity != remoteRoute?.identity()?.first ||
@@ -361,27 +361,29 @@ class DshNativeChat(
 
     fun binding(conversationId: String?, modelId: String): AgentControlBinding? {
         val chat = backend.currentConversation.value?.takeIf {
-            it.agent == ai.antigem.domain.model.AgentKind.DSH && it.acpProvider == null && !it.paseo
+            it.agent == ai.antigem.domain.model.AgentKind.DSH && it.acpProvider == null && !it.paseo &&
+                !it.readOnly && !backend.isDraft(it.id)
         } ?: return null
         if (conversationId != null && chat.id != conversationId) return null
-        val owner = if (chat.sessionId.isNullOrBlank()) chat.id else backend.dshFocusToken(chat.id) ?: return null
+        val owner = backend.dshFocusToken(chat.id) ?: return null
         return AgentControlBinding(owner, AgentControlScope.SESSION, chat.id, chat.sessionId, null, modelId)
     }
 
     fun options(
         modelId: String,
         permissionLabel: (DshPermissionPreset) -> String,
-        permissionTitle: (Boolean, Boolean) -> String,
+        permissionTitle: (Boolean) -> String,
     ): Flow<List<AgentControl>> = combine(
         combine(catalog, permissions, agents, ::Triple),
-        backend.nativeExt, current, draftControls,
-    ) { (catalog, presets, agents), wire, chat, draft ->
+        backend.nativeExt, current,
+    ) { (catalog, presets, agents), wire, chat ->
+        // Draft controls belong to the shared Rust catalog and first-send receipt path.
+        if (chat == null || backend.isDraft(chat.id)) return@combine emptyList()
         val selected = wire.obj("modelSelection").obj("next")
-        val draftConfig = draft?.second?.takeIf { draft.first == chat?.id }
-        val effort = if (chat?.sessionId.isNullOrBlank()) draftConfig.str("reasoningEffort") else selected.str("reasoningEffort")
-        val currentPermission = if (chat?.sessionId.isNullOrBlank()) draftConfig.str("permissionPreset") else wire.obj("permissions").str("currentValue")
-        val currentAgent = if (chat?.sessionId.isNullOrBlank()) draftConfig.str("agentPreset") else (wire.obj("agentPreset").str("id")
-            ?: (wire.obj("agentPreset").str("currentValue")) ?: wire.objOrNull()?.str("agentPreset"))
+        val effort = selected.str("reasoningEffort")
+        val currentPermission = wire.obj("permissions").str("currentValue")
+        val currentAgent = wire.obj("agentPreset").str("id")
+            ?: wire.obj("agentPreset").str("currentValue") ?: wire.objOrNull()?.str("agentPreset")
         val plan = wire.obj("plan").bool("active")
         val spec = catalog.providers.asSequence().flatMap { it.models.asSequence() }
             .firstOrNull { it.compositeId == modelId.ifBlank { catalog.defaultSelection?.compositeId.orEmpty() } }
@@ -400,7 +402,7 @@ class DshNativeChat(
             ))
             if (presets.isNotEmpty()) add(AgentControl(
                 id = "permission_preset",
-                label = permissionTitle(chat?.sessionId.isNullOrBlank(), currentPermission.isNullOrBlank()),
+                label = permissionTitle(currentPermission.isNullOrBlank()),
                 category = "permission", confirmedWrite = true,
                 selectedId = currentPermission?.takeIf { id -> presets.any { it.id == id } },
                 choices = presets.map { AgentControlChoice(it.id, permissionLabel(it), it.description.orEmpty()) },
@@ -411,17 +413,9 @@ class DshNativeChat(
                 choices = listOf(AgentControlChoice("execute", "Execute"), AgentControlChoice("plan", "Plan")),
             ))
             if (wire.objOrNull()?.bool("agentPresetSelectable") != false) {
-                dshAgentPresetControl(agents, currentAgent.orEmpty(), null, draft = chat?.sessionId.isNullOrBlank())?.let(::add)
+                dshAgentPresetControl(agents, currentAgent.orEmpty(), null, draft = false)?.let(::add)
             }
         }
-    }
-
-    fun draftParams(id: String?): JsonObject = draftControls.value?.takeIf { it.first == id }?.second ?: JsonObject(emptyMap())
-
-    fun selectModel(modelId: String) {
-        val target = binding(current.value?.id, backend.selectedModelId.value) ?: return
-        if (target.sessionId.isNullOrBlank()) backend.selectModel(modelId)
-        else write(AgentControlRequest(target, "model", modelId))
     }
 
     fun write(request: AgentControlRequest, completed: (AgentControlWriteState) -> Unit = {}) {
@@ -434,10 +428,9 @@ class DshNativeChat(
                 }
                 buildJsonObject { put("planMode", on) }
             }
-            "model" -> buildJsonObject { put("model", request.choiceId) }
             "reasoning" -> buildJsonObject {
                 put("reasoningEffort", request.choiceId)
-                if (!request.binding.sessionId.isNullOrBlank()) put("expectedModel", request.binding.modelId)
+                put("expectedModel", request.binding.modelId)
             }
             "permission_preset" -> buildJsonObject { put("permissionPreset", request.choiceId) }
             "agent_preset" -> buildJsonObject { put("agentPreset", request.choiceId) }
@@ -447,23 +440,13 @@ class DshNativeChat(
         val nativeOwner = backend.nativeExt.value.obj("dshOwner")
         fun current() = binding(target.conversationId, target.modelId) == target &&
             backend.nativeExt.value.obj("dshOwner") == nativeOwner &&
-            (request.optionId != "reasoning" || target.sessionId.isNullOrBlank() ||
+            (request.optionId != "reasoning" ||
                 (target.modelId.isNotBlank() && backend.selectedModelId.value == target.modelId))
         if (!current()) return completed(AgentControlWriteState.Rejected())
         val id = target.conversationId ?: return completed(AgentControlWriteState.Rejected())
-        if (target.sessionId.isNullOrBlank()) {
-            if (request.optionId == "plan_mode") return completed(AgentControlWriteState.Rejected())
-            val effortFor = if (request.optionId == "reasoning") target.modelId.ifBlank { catalog.value.defaultSelection?.compositeId.orEmpty() } else ""
-            if (request.optionId == "reasoning" && effortFor.isBlank()) return completed(AgentControlWriteState.Rejected())
-            draftControls.value = id to buildJsonObject {
-                (draftParams(id) + options).forEach { (name, value) -> put(name, value) }
-                if (effortFor.isNotBlank()) put("reasoningModel", effortFor)
-            }
-            return completed(AgentControlWriteState.PreparedForNextTurn)
-        }
         scope.launch {
             if (!current()) return@launch completed(AgentControlWriteState.Rejected())
-            client.setConfig(key(id), wireConfig(nativeOwner, options), extraHeaders = header(runtime())).fold(
+            client.setConfig(key(id), wireConfig(nativeOwner, options), extraHeaders = header(runtime()), mayDispatch = ::current).fold(
                 onSuccess = { completed(if (current()) AgentControlWriteState.Accepted else AgentControlWriteState.Rejected()) },
                 onFailure = { it.rethrowCancellation(); if (current()) error(it.message); completed(AgentControlWriteState.Rejected(it.message)) },
             )

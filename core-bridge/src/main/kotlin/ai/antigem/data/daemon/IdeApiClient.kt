@@ -12,7 +12,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
+import java.io.IOException
 
 data class ProjectItem(
     val name: String,
@@ -302,61 +302,39 @@ object IdeApiClient {
         }
     }
 
-    suspend fun getMcpConfig(): String? = withContext(Dispatchers.IO) {
-        try {
-            val req = Request.Builder().url("$baseUrl/api/mcp/config")
-                .tag(ai.antigem.data.local.RustPublicServices.IdeRequest::class.java, ai.antigem.data.local.RustPublicServices.IdeRequest)
-                .get().build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val body = resp.body?.string() ?: return@use null
-                    if (body.trim().startsWith("{")) {
-                        val obj = JSONObject(body)
-                        if (obj.has("content")) return@withContext obj.getString("content")
-                        return@withContext body
-                    }
-                    return@withContext body
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "getMcpConfig via /api/mcp/config failed: ${e.message}")
-        }
-        // Fallback to relative file read via IDE daemon
-        try {
-            val content = readFile("~/.gemini/config/mcp_config.json")
-            if (!content.isNullOrBlank()) return@withContext content
-            val legacyContent = readFile("~/.gemini/antigravity/mcp_config.json")
-            if (!legacyContent.isNullOrBlank()) return@withContext legacyContent
-        } catch (e: Exception) {
-            Log.w(TAG, "getMcpConfig file fallback failed: ${e.message}")
-        }
-        null
+    // The Rust route selects the native AGY volume and returns its receipt.
+    // A rejected request must never be retried through the generic file editor.
+    suspend fun getMcpConfig(): String? = mcpConfigRequest().getString("content")
+
+    suspend fun saveMcpConfig(content: String, expectedContent: String? = null): Boolean {
+        mcpConfigRequest(content, expectedContent)
+        return true
     }
 
-    suspend fun saveMcpConfig(content: String): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val payload = JSONObject().apply {
-                put("content", content)
-            }.toString()
-            val req = Request.Builder()
-                .url("$baseUrl/api/mcp/config")
-                .tag(ai.antigem.data.local.RustPublicServices.IdeRequest::class.java, ai.antigem.data.local.RustPublicServices.IdeRequest)
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) return@withContext true
+    private suspend fun mcpConfigRequest(content: String? = null, expectedContent: String? = null): JSONObject =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder().url("$baseUrl/api/mcp/config").apply {
+                if (content == null) get()
+                else {
+                    val payload = JSONObject().put("content", content)
+                    expectedContent?.let { payload.put("expectedContent", it) }
+                    post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                }
+            }.build()
+            client.newCall(request).execute().use { response ->
+                val receipt = try {
+                    JSONObject(response.body?.string().orEmpty())
+                } catch (e: org.json.JSONException) {
+                    throw IOException("原生 MCP 配置响应无效（HTTP ${response.code}）。", e)
+                }
+                if (!response.isSuccessful || !receipt.optBoolean("success")) {
+                    throw IOException(receipt.optString("error").takeIf { it.isNotBlank() }
+                        ?: "原生 MCP 配置请求失败（HTTP ${response.code}）。")
+                }
+                if (content == null && receipt.opt("content") !is String) {
+                    throw IOException("原生 MCP 配置回执缺少内容。")
+                }
+                receipt
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "saveMcpConfig via /api/mcp/config failed: ${e.message}")
         }
-        // Fallback to relative file save via IDE daemon
-        try {
-            val savedPrimary = saveFile("~/.gemini/config/mcp_config.json", content)
-            val savedLegacy = saveFile("~/.gemini/antigravity/mcp_config.json", content)
-            return@withContext savedPrimary || savedLegacy
-        } catch (e: Exception) {
-            Log.w(TAG, "saveMcpConfig file fallback failed: ${e.message}")
-        }
-        false
-    }
 }

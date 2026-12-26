@@ -37,20 +37,6 @@ class AgyProjectService {
     }
 
     /**
-     * Reads a file via LanguageServerService/ReadFile RPC.
-     * Returns base64 encoded content string.
-     */
-    suspend fun readFileAsBase64(
-        uri: String,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<String> = withContext(Dispatchers.IO) {
-        val req = ReadFileRequest(uri = formatReadFileUri(uri))
-        withAgyHubAccount(hubUrl) { it.ReadFile().execute(req) }.map { res ->
-            res.content.base64()
-        }
-    }
-
-    /**
      * Deletes a media artifact file on the host.
      */
     suspend fun deleteMediaArtifact(

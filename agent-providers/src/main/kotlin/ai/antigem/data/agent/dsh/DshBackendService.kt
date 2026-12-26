@@ -107,8 +107,11 @@ class DshBackendService(
     internal val nativeSettingsOwner: DshNativeChat? = null,
 ) {
     val accountManager = DshAccountManager(
-        context = context,
         scope = scope,
+        onAuthChanged = {
+            val profile = if (AuthPreferences.isRemoteEndpoint()) "default" else AgentPersistentStorage.activeProfile(context)
+            ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(profile)
+        },
         onSignedIn = {
             _accountAlert.value = null
             scope.launch {
@@ -273,7 +276,6 @@ class DshBackendService(
         hostHeader: String? = null
     ): Result<Unit> =
         connectRemoteImpl(baseUrlOrLaunchUrl, hostHeader)
-    suspend fun startOfficialSignIn(autoInstallIfMissing: Boolean = false): Result<Unit> = startOfficialSignInImpl(autoInstallIfMissing)
     suspend fun onAppForegrounded() = onAppForegroundedImpl()
     suspend fun installLocalEngine(): Result<String> = installLocalEngineImpl()
     suspend fun restartLocalEngine(): Result<Unit> = restartLocalEngineImpl()

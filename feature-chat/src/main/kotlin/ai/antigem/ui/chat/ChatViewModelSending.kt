@@ -408,8 +408,7 @@ internal fun ChatViewModel.sendNow(
         }
     }
     if (origin.agent == AgentKind.CODEX && !origin.paseo && origin.acpProvider == null &&
-        batchAttachments.isEmpty() && content.trim().equals("/compact", ignoreCase = true) &&
-        backendRegistry.backendOf(AgentKind.CODEX) is ai.antigem.data.session.RustAgentChatBackend) {
+        batchAttachments.isEmpty() && content.trim().equals("/compact", ignoreCase = true)) {
         return if (requestContextCompact(currentCompact())) SendMessageResult.SUBMITTED else SendMessageResult.REJECTED
     }
     if (origin.agent == AgentKind.AGY && !origin.paseo && origin.acpProvider == null &&
@@ -554,7 +553,7 @@ internal fun ChatViewModel.sendNow(
         return SendMessageResult.REJECTED
     }
     val nativeName = UnifiedSlashCommands.nativeName(typed, nativeItems)
-    val expanded = if (wireRefs.isEmpty() || (nativeName != null && backendRegistry.backendOf(origin.agent) is ai.antigem.data.session.RustAgentChatBackend)) typed
+    val expanded = if (wireRefs.isEmpty() || nativeName != null) typed
         else listOf(typed, ai.antigem.data.files.AttachedFiles.block(wireRefs)).filter { it.isNotBlank() }.joinToString("\n\n")
     if (expanded.isBlank() && batchAttachments.isEmpty()) return SendMessageResult.REJECTED
     val gc = ai.antigem.data.context.GlobalContext
@@ -574,7 +573,7 @@ internal fun ChatViewModel.sendNow(
             includeMemoryWrite = allowMemoryWrite,
         )
     val prompt = withTurnContext(basePrompt, nativeSlash, append = origin.agent == AgentKind.DSH)
-    fun ai.antigem.data.agent.AgentChatBackend.submitChat(prompt: String, accepted: (String) -> Unit): Boolean {
+    fun ai.antigem.data.session.RustAgentChatBackend.submitChat(prompt: String, accepted: (String) -> Unit): Boolean {
         if (isDotMode) {
             store.currentConversation.value?.let { conversation ->
                 DotSessionProfileRegistry.set(
@@ -590,31 +589,25 @@ internal fun ChatViewModel.sendNow(
             uploadFolders.keys.removeAll(origin.attachmentIds)
             accepted(acceptedId)
         }
-        return if (this is ai.antigem.data.session.RustAgentChatBackend) {
-            sendMessageWithAttachments(
-                content = prompt,
-                attachments = batchAttachments,
-                deliveryMode = deliveryMode,
-                nativeSlashName = nativeName,
-                voiceTxnId = voiceTurn?.transactionId,
-                onVoiceBound = voiceTurn?.onBound ?: {},
-                submissionTxnId = pendingSubmissionId,
-                    queueOffline = queueOffline,
-                    queueDisplayText = draftStore.pendingOriginal(pendingSubmissionId) ?: content,
-                    onQueued = ::queuedLocally,
-                memoryExtraction = rustMemoryExtraction,
-                onNativeBound = ::nativeBound,
-                onNativeAccepted = ::nativeAccepted,
-                onNativeUnsettled = ::nativeUnsettled,
-                onUnconfirmed = { recoverUnconfirmed(origin.conversationId.orEmpty()) },
-                onNotSent = { recoverDraft(chatId ?: origin.conversationId.orEmpty(), true); if(queueOffline) onDeferredOutcome?.invoke(SendMessageResult.REJECTED) },
-                onAccepted = receipt,
-            )
-        } else if (backendRegistry.rustHub != null) {
-            false
-        } else if (this is ai.antigem.data.agent.AgentRuntimeFailureBackend) {
-            sendWithDiagnostics(prompt, { recoverDraft(it, false) }, receipt)
-        } else sendMessageWithReceipt(prompt, recoverUnsent, receipt)
+        return sendMessageWithAttachments(
+            content = prompt,
+            attachments = batchAttachments,
+            deliveryMode = deliveryMode,
+            nativeSlashName = nativeName,
+            voiceTxnId = voiceTurn?.transactionId,
+            onVoiceBound = voiceTurn?.onBound ?: {},
+            submissionTxnId = pendingSubmissionId,
+            queueOffline = queueOffline,
+            queueDisplayText = draftStore.pendingOriginal(pendingSubmissionId) ?: content,
+            onQueued = ::queuedLocally,
+            memoryExtraction = rustMemoryExtraction,
+            onNativeBound = ::nativeBound,
+            onNativeAccepted = ::nativeAccepted,
+            onNativeUnsettled = ::nativeUnsettled,
+            onUnconfirmed = { recoverUnconfirmed(origin.conversationId.orEmpty()) },
+            onNotSent = { recoverDraft(chatId ?: origin.conversationId.orEmpty(), true); if(queueOffline) onDeferredOutcome?.invoke(SendMessageResult.REJECTED) },
+            onAccepted = receipt,
+        )
     }
     val attemptEpoch = sendEpoch.incrementAndGet()
     if (!nativeSlash && !queueOffline) consumeStagedThreadContexts()

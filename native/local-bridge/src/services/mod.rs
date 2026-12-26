@@ -27,6 +27,7 @@ mod git_workbench;
 pub(crate) mod worktrees;
 pub(crate) mod comparison;
 pub mod mcp_memory;
+mod agy_mcp_config;
 mod mcp_protocol;
 pub mod mcp_team;
 pub mod team_control;
@@ -175,7 +176,6 @@ impl PublicServices {
             .route("/api/local/checkpoint/git/bind",post(git_runtime::GitRuntime::bind_checkpoint)).with_state(checkpoint_runtime);
         let shared_router = Router::new()
             .route("/api/local/archive/restore", post(mcp_memory::archive_restore))
-            .route("/api/mcp/config", any(mcp_memory::mcp_config))
             .route("/api/mcp/memory", post(mcp_memory::memory_mcp))
             .route("/api/memory/{*route}", any(mcp_memory::memory_dispatch)
                 .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))
@@ -210,6 +210,7 @@ impl PublicServices {
             .merge(git_router)
             .merge(git_binding_router)
             .merge(shared_router)
+            .merge(agy_mcp_config::routes(self.home_dir.clone(), self.host_requests.clone()))
             .merge(acp_history_router)
             .merge(unified_history_router)
             .merge(model_catalog_router)

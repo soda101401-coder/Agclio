@@ -555,25 +555,26 @@ internal fun RustPublicServices.memoryRoute(
 
 internal fun RustPublicServices.mcpConfigRoute(context: Context, request: Request): Request {
     val runtime = RuntimeEnvironments.current(context)
+    val profile = AgentPersistentStorage.configuredProfile(context)
     val distro = RuntimeEnvironments.independentDistro(runtime)
     val termux = runtime is RuntimeEnvironment.Termux
-    if (!termux && distro == null) throw IOException("当前环境不支持本地 MCP 配置。")
-    if (!runtime.isInstalled) throw IOException("当前运行环境尚未安装。")
-    if (distro != null) {
-        LinuxEnvironmentLease.preparePersistenceLease(context, distro)
-    } else {
-        LinuxEnvironmentLease.prepareTermuxPersistenceLease(context)
+    if (!runtime.isInstalled || (!termux && distro == null)) {
+        throw IOException("当前运行环境不支持本地 MCP 配置。")
     }
-    val homeIdentity = persistenceHomeIdentity(context, runtime)
-    val environment = distro?.container ?: "termux"
+    if (termux) LinuxEnvironmentLease.prepareTermuxPersistenceLease(context)
+    else LinuxEnvironmentLease.preparePersistenceLease(context, checkNotNull(distro))
     val session = host(context)
+    if (AuthPreferences.isRemoteEndpoint() || RuntimeEnvironments.current(context).identity != runtime.identity ||
+        AgentPersistentStorage.configuredProfile(context) != profile || !LocalServerManager.isCurrentRustHost(session)) {
+        throw IOException("MCP 配置所属运行环境已切换，请刷新。")
+    }
     val address = session.baseUrl.toHttpUrl()
     val target = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port).build()
     return request.newBuilder().url(target)
         .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
         .removeHeader("Authorization").removeHeader("Cookie")
         .header(session.authHeaderName, "1")
-        .header("X-Agclio-Persistence-Environment", environment)
-        .header("X-Agclio-Persistence-Home-Identity", homeIdentity)
+        .header("X-Agclio-Persistence-Environment", "shared:$profile")
+        .header("X-Agclio-AGY-MCP-Runtime", runtime.id)
         .build()
 }

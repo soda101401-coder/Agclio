@@ -18,5 +18,17 @@ internal fun dshNativeSelectedModel(ext: JsonElement?): String? {
     return "$provider:$model"
 }
 
-internal fun JsonObject.withDshDraft(draft: JsonObject?): JsonObject =
-    if (draft.isNullOrEmpty()) this else JsonObject(this + ("dshDraft" to draft))
+/** Existing model writes must keep the native owner that produced the visible controls. */
+internal fun dshModelMutation(model: String, owner: JsonObject?): JsonObject? {
+    if (model.isBlank()) return null
+    val generation = dshText(owner, "generation") ?: return null
+    val values = mapOf("model" to JsonPrimitive(model))
+    return when (dshText(owner, "kind")) {
+        "hosted" -> {
+            val runtimeId = dshText(owner, "runtimeId") ?: return null
+            JsonObject(values + mapOf("runtimeId" to JsonPrimitive(runtimeId), "generation" to JsonPrimitive(generation)))
+        }
+        "direct" -> JsonObject(values) // The bound bridge and Rust endpoint owner carry the direct generation.
+        else -> null
+    }
+}

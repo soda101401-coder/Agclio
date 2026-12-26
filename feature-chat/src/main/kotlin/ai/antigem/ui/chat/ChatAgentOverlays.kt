@@ -314,6 +314,7 @@ internal fun ChatModelSheetsHost(
     } else if (showModelSelector && isDshChat && dshBackend != null) {
         ai.antigem.ui.dsh.DshModelSheet(
             backend = dshBackend,
+            onSelectModel = { modelId -> onSelectModel(currentConv?.id, modelId) },
             onOpenSettings = onOpenDshSettings,
             onDismiss = onDismissModelSelector
         )

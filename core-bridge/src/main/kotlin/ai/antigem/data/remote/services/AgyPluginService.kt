@@ -1,21 +1,17 @@
 package ai.antigem.data.remote.services
 
-import android.util.Base64
 import android.util.Log
+import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.dto.*
 import exa.language_server_pb.DeletePluginRequest
 import exa.language_server_pb.DownloadBuildWithGooglePluginRequest
-import exa.language_server_pb.GetAllPluginsRequest
 import exa.language_server_pb.GetAllSkillsRequest
 import exa.language_server_pb.GetAvailableCascadePluginsRequest
 import exa.language_server_pb.GetBuildWithGooglePluginsRequest
 import exa.language_server_pb.Metadata
-import exa.language_server_pb.WriteFileRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okio.ByteString
-import okio.ByteString.Companion.decodeBase64
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -24,7 +20,6 @@ import org.json.JSONObject
  * Uses typed Square Wire AgyLanguageService gRPC client.
  */
 class AgyPluginService(
-    private val projectService: AgyProjectService = AgyProjectService.instance,
     private val mcpService: AgyMcpService = AgyMcpService.instance
 ) {
     companion object {
@@ -88,23 +83,15 @@ class AgyPluginService(
         }
     }
 
-    private fun getCandidateConfigUris(runtimeHomePath: String?): List<String> = buildList {
-        val home = runtimeHomePath?.trimEnd('/')?.takeIf { it.isNotBlank() }
-        if (home != null) {
-            add("file://$home/.gemini/config/mcp_config.json")
-            add("file://$home/.gemini/antigravity/mcp_config.json")
-        }
-    }.distinct()
-
     /**
-     * Installs an MCP / Cascade plugin by reading mcp_config.json, merging the server spec,
-     * writing via dynamic WriteFile RPC or IdeApiClient, and triggering RefreshMcpServers.
+     * Applies a Cascade server definition through the selected native MCP configuration
+     * service and then asks the same Hub to reload it.
      */
     suspend fun installCascadePlugin(
         plugin: AvailableCascadePluginDto,
         hubUrl: String = AuthPreferences.currentHubUrl,
         processEnvironmentDefaults: Map<String, String> = emptyMap(),
-        runtimeHomePath: String? = null
+        stillCurrent: () -> Boolean
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val initialHub = AuthPreferences.currentHubUrl
@@ -113,10 +100,9 @@ class AgyPluginService(
             val initialStatus = ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value
             val initialRust = ai.antigem.data.local.LocalServerManager.ownsAgyHub()
             val initialBinding = ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding()
-            val useIde = !initialRust && !AuthPreferences.isRemoteEndpoint()
             fun verify() {
                 val current = ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value
-                check(hubUrl == initialHub && AuthPreferences.currentHubUrl == initialHub &&
+                check(stillCurrent() && !AuthPreferences.isRemoteEndpoint() && hubUrl == initialHub && AuthPreferences.currentHubUrl == initialHub &&
                     AuthPreferences.currentBridgeHttpUrl == initialBridge &&
                     ai.antigem.data.remote.AgyAccounts.executionGeneration == initialAccount &&
                     current.accountRevision == initialStatus.accountRevision &&
@@ -129,58 +115,13 @@ class AgyPluginService(
                 }
             }
             verify()
-            val candidateUris = getCandidateConfigUris(runtimeHomePath)
-            var currentJsonStr = ""
-            var targetWriteUri: String? = null
-
-            // 1. Try reading via IdeApiClient (works on local Termux / daemon)
-            try {
-                val ideConfig = if (useIde) ai.antigem.data.daemon.IdeApiClient.getMcpConfig() else null
-                if (!ideConfig.isNullOrBlank() && ideConfig.trim().startsWith("{")) {
-                    currentJsonStr = ideConfig
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "IdeApiClient.getMcpConfig failed: ${e.message}")
-            }
-
-            // 2. If not read yet, try reading from candidate URIs via LanguageServer ReadFile RPC
-            if (currentJsonStr.isBlank()) {
-                for (uri in candidateUris) {
-                    val readRes = projectService.readFileAsBase64(uri, hubUrl)
-                    if (readRes.isSuccess) {
-                        val b64 = readRes.getOrThrow()
-                        if (b64.isNotBlank()) {
-                            try {
-                                val decoded = String(Base64.decode(b64, Base64.DEFAULT), Charsets.UTF_8)
-                                if (decoded.trim().startsWith("{")) {
-                                    currentJsonStr = decoded
-                                    targetWriteUri = uri
-                                    break
-                                }
-                            } catch (e: Exception) {
-                                Log.w(TAG, "Decode error for $uri: ${e.message}")
-                            }
-                        }
-                    }
-                }
-            }
-
+            val currentJson = checkNotNull(IdeApiClient.getMcpConfig()) { "无法确认原生 MCP 配置。" }
             verify()
-            if (!currentJsonStr.trim().startsWith("{")) {
-                if (useIde) {
-                    currentJsonStr = "{}"
-                } else if (candidateUris.isNotEmpty()) {
-                    currentJsonStr = "{}"
-                    targetWriteUri = candidateUris.first()
-                }
-            }
-            check(currentJsonStr.trim().startsWith("{")) { "无法确认原生 MCP 配置，请使用原生配置管理或 CLI。" }
-            val rootObj = JSONObject(currentJsonStr)
+            val rootObj = JSONObject(currentJson)
             val mcpServersObj = rootObj.optJSONObject("mcpServers") ?: JSONObject().also { rootObj.put("mcpServers", it) }
 
             val serverKey = plugin.id.ifBlank { plugin.title.lowercase().replace("\\s+".toRegex(), "-") }
 
-            // 3. Build server config object
             val serverSpecObj = JSONObject()
             val localPlugin = plugin.local
             val remoteTemplate = plugin.remote?.template
@@ -210,36 +151,13 @@ class AgyPluginService(
 
             mcpServersObj.put(serverKey, serverSpecObj)
 
-            // 4. Save updated JSON (multi-strategy: IdeApiClient + WriteFile RPC to discovered URIs)
-            val updatedJsonStr = rootObj.toString(2)
-            var saveSucceeded = false
-
-            // Try IdeApiClient save
-            try {
-                verify()
-                if (useIde && targetWriteUri == null) {
-                    saveSucceeded = ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(updatedJsonStr)
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "IdeApiClient.saveMcpConfig error: ${e.message}")
-            }
-
-            // Do not write again after a successful IDE save. If the file was
-            // read through native RPC, only that exact URI is eligible.
             verify()
-            if (!saveSucceeded && targetWriteUri != null) {
-                val updatedB64 = Base64.encodeToString(updatedJsonStr.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-                val writeRes = writeFile(targetWriteUri, updatedB64, overwrite = true, hubUrl = hubUrl)
-                saveSucceeded = writeRes.isSuccess
-            }
-
-            if (!saveSucceeded) {
-                return@withContext Result.failure(Exception("Failed to save mcp_config.json to phone/system paths."))
-            }
-
-            // 5. Trigger RefreshMcpServers
+            check(IdeApiClient.saveMcpConfig(rootObj.toString(), expectedContent = currentJson)) { "原生 MCP 配置写入未确认，请刷新。" }
             verify()
-            mcpService.refreshMcpServers(hubUrl).getOrThrow()
+            mcpService.refreshMcpServers(hubUrl).getOrElse { failure ->
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                throw IllegalStateException("配置已保存，但原生刷新未确认，请刷新后再试。", failure)
+            }
             verify()
             Result.success(Unit)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -348,39 +266,6 @@ class AgyPluginService(
     }
 
     /**
-     * Lists all locally installed plugins.
-     */
-    suspend fun getAllPlugins(
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<List<InstalledPluginDto>> = withContext(Dispatchers.IO) {
-        val req = GetAllPluginsRequest()
-        withAgyHubAccount(hubUrl) { it.GetAllPlugins().execute(req) }.map { res ->
-            val list = res.plugins.map { p ->
-                val skillsList = p.skills.map { s ->
-                    InstalledSkillDto(
-                        name = s.name,
-                        description = s.description,
-                        path = s.path,
-                        content = s.content,
-                        baseDir = s.base_dir
-                    )
-                }
-
-                InstalledPluginDto(
-                    name = p.name,
-                    displayName = p.name,
-                    description = p.description,
-                    path = p.path,
-                    isGlobal = p.is_global,
-                    skills = skillsList
-                )
-            }
-
-            list
-        }
-    }
-
-    /**
      * Lists all skills (global or workspace-scoped).
      */
     suspend fun getAllSkills(
@@ -407,28 +292,5 @@ class AgyPluginService(
 
             list
         }
-    }
-
-    /**
-     * Writes Base64 encoded content to file via WriteFile RPC.
-     */
-    suspend fun writeFile(
-        uri: String,
-        base64Content: String,
-        overwrite: Boolean = true,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        val formattedUri = if (uri.startsWith("file://") || uri.startsWith("http://") || uri.startsWith("https://")) {
-            uri
-        } else {
-            "file://$uri"
-        }
-        val bytes = base64Content.decodeBase64() ?: ByteString.EMPTY
-        val req = WriteFileRequest(
-            uri = formattedUri,
-            content = bytes,
-            overwrite = overwrite
-        )
-        withAgyHubAccount(hubUrl) { it.WriteFile().execute(req); Unit }
     }
 }

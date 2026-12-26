@@ -63,6 +63,35 @@ fn shared_lock(dir: &File, name: &str, create: bool) -> io::Result<File> {
     Ok(file)
 }
 
+pub(in crate::services) fn lock_runtime_storage(leases: &Path, environment: &str) -> io::Result<(File, File)> {
+    if environment != "termux" && (!environment.starts_with("agclio-") || environment.len() > 80 ||
+        !environment.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')) {
+        return Err(invalid());
+    }
+    let backup = leases.parent().ok_or_else(invalid)?;
+    let saved = open_directory(backup, backup)?;
+    let admission = shared_lock(&saved, "linux-environment-admission-v1.lock", true)?;
+    let runtime_dir = open_directory(backup, &leases.join(environment))?;
+    let runtime_lock = shared_lock(&runtime_dir, "use.lock", false)?;
+    let maintenance = backup.join("linux-maintenance-v1");
+    match fs::symlink_metadata(&maintenance) {
+        Ok(meta) if meta.is_dir() && maintenance.canonicalize()? == maintenance => {
+            match fs::symlink_metadata(maintenance.join(format!("{environment}.json"))) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                _ => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WouldBlock,
+                        "AGY runtime maintenance is pending",
+                    ))
+                }
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        _ => return Err(invalid()),
+    }
+    Ok((admission, runtime_lock))
+}
+
 fn open_scope(
     home: &Path,
     leases: &Path,
@@ -89,27 +118,7 @@ fn open_scope(
     {
         return Err(invalid());
     }
-    let backup = leases.parent().ok_or_else(invalid)?;
-    let saved = open_directory(backup, backup)?;
-    let admission = shared_lock(&saved, "linux-environment-admission-v1.lock", true)?;
-    let runtime_dir = open_directory(backup, &leases.join(distro))?;
-    let runtime_lock = shared_lock(&runtime_dir, "use.lock", false)?;
-    let maintenance = backup.join("linux-maintenance-v1");
-    match fs::symlink_metadata(&maintenance) {
-        Ok(meta) if meta.is_dir() && maintenance.canonicalize()? == maintenance => {
-            match fs::symlink_metadata(maintenance.join(format!("{distro}.json"))) {
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                _ => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::WouldBlock,
-                        "AGY runtime maintenance is pending",
-                    ))
-                }
-            }
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        _ => return Err(invalid()),
-    }
+    let (admission, runtime_lock) = lock_runtime_storage(leases, distro)?;
     let installation = open_directory(home, &home.join("linux-runtimes").join(distro))?;
     if receipt["installIdentity"].as_str() != Some(identity(&installation)?.as_str()) {
         return Err(invalid());

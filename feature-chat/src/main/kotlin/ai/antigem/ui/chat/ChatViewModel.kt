@@ -114,15 +114,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         acpPrefs.providers.value.filter { it.detectedRuntimeId == null })
     val acpBackend = ai.antigem.data.agent.acp.AcpSessionFacade.get(application).also { it.bindRustBackend { rustSessionHub.backend(ai.antigem.data.session.ProviderId.ACP) } }
     val teamRuntime: ai.antigem.data.agent.team.NativeTeamRuntime = ai.antigem.data.agent.team.NativeTeamRuntime.get(application)
-    internal val backendRegistry = AgentBackendRegistry(
-        agy = rustSessionHub.backend(ai.antigem.data.session.ProviderId.AGY),
-        claude = rustSessionHub.backend(ai.antigem.data.session.ProviderId.CLAUDE),
-        openCode = rustSessionHub.backend(ai.antigem.data.session.ProviderId.OPENCODE),
-        codex = rustSessionHub.backend(ai.antigem.data.session.ProviderId.CODEX),
-        acp = acpBackend,
-        dsh = dshBackend,
-        rustHub = rustSessionHub,
-    )
+    internal val backendRegistry = AgentBackendRegistry(rustSessionHub)
 
     internal val rustAcpBackend get() = rustSessionHub.backend(ai.antigem.data.session.ProviderId.ACP)
 
@@ -1161,8 +1153,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     ) = dshBackend.answerQuestion(question, answers)
     internal fun rejectDshQuestion(question: ai.antigem.protocol.dsh.DshUserQuestionRequest) =
         dshBackend.rejectQuestion(question)
-    internal fun startDshOfficialSignIn(autoInstallIfMissing: Boolean = false) =
-        dshBackend.startOfficialSignIn(autoInstallIfMissing = autoInstallIfMissing)
+    internal val dshSignInAccountManager get() = dshBackend.accountManager
+
+    internal fun startDshOfficialSignIn() = dshBackend.startOfficialSignIn()
     internal fun dismissDshAccountAlert() = dshBackend.dismissAccountAlert()
     internal fun actOnDshActionCard(cardId: String, verb: String) = dshBackend.actOnActionCard(cardId, verb)
     internal val dshRemoteBaseUrl get() = dshBackend.remoteBaseUrl

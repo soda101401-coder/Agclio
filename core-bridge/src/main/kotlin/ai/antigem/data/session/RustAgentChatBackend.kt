@@ -75,7 +75,6 @@ class RustAgentChatBackend(
     private val connectionIdentity: () -> Pair<String, String?> = { "" to null },
     private val prepareDirectDsh: (suspend (String?) -> String?)? = null,
     private val selectedRuntimeIntent: () -> String? = { null },
-    private val dshDraftOptions: ((String?) -> JsonObject)? = null,
     private val openCodeDraftOptions: (() -> JsonObject)? = null,
     private val prepareChatHost: (suspend () -> Unit)? = null,
     private val attachmentContext: android.content.Context? = null,
@@ -486,6 +485,10 @@ class RustAgentChatBackend(
         val retained = previous.filterValues { !modelControl || !it.modelControl && (!it.modelScoped || it.modelId == choiceId) }
         _draftControlSelection.value = DraftControlSelection(owner, retained + (option.id to choice))
         if (modelControl) _selectedModelId.value = choiceId
+        // Choosing an effort for DSH's published default commits to that exact model on first send.
+        else if (provider == ProviderId.DSH && modelScoped && _selectedModelId.value.isBlank() && selectedModel.isNotBlank()) {
+            _selectedModelId.value = selectedModel
+        }
         return true
     }
 
@@ -632,82 +635,55 @@ class RustAgentChatBackend(
     }
 
     override fun selectModel(modelId: String) {
-        if (provider == ProviderId.CLAUDE) {
-            currentConversation.value?.id?.let { selectModel(it, modelId) }
-            return
-        }
-        if (provider == ProviderId.ACP) {
-            activeKey?.let { selectModel(it.conversationId, modelId) }
-            return
-        }
-        val owner = focus?.takeIf { isCurrentFocus(it) }
-        if (owner == null) {
-            if (draftId != null) _selectedModelId.value = modelId
-            return
-        }
-        val key = owner.key
-        scope.launch {
-            client.setConfig(
-                key = key,
-                patch = buildJsonObject { put("model", modelId) },
-                extraHeaders = headersForSession(key),
-                mayDispatch = { isCurrentFocus(owner) },
-            ).onSuccess {
-                if (isCurrentFocus(owner) && provider != ProviderId.DSH) {
-                    _selectedModelId.value = modelId
-                }
-            }.onFailure { err ->
-                if (err is CancellationException) throw err
-                if (isCurrentFocus(owner)) {
-                    store.conversationError.value = err.message ?: "Failed to update model"
-                }
-            }
-        }
+        currentConversation.value?.takeIf { it.toProviderId() == provider }?.let { selectModel(it.id, modelId) }
     }
 
     override fun selectModel(conversationId: String, modelId: String) {
+        val chat = currentConversation.value?.takeIf {
+            it.id == conversationId && it.toProviderId() == provider && !it.readOnly
+        } ?: return
+        if (modelId.isBlank()) return
+        if (provider == ProviderId.ACP) {
+            val options = lastSnapshot.value?.takeIf { it.key == activeKey && it.key.conversationId == chat.id }
+                ?.acpSessionOptions().orEmpty()
+            options.firstOrNull { it.control.semantic == AgentControlCategory.MODEL }
+                ?.let { selectOption(chat.id, it.control.id, modelId) }
+            return
+        }
+        if (isDraft(chat.id)) {
+            _draftControlSelection.value = _draftControlSelection.value
+                ?.takeIf { it.owner == draftControlOwner(chat.id) }
+                ?.let { selection ->
+                    selection.copy(choices = selection.choices.filterValues {
+                        !it.modelControl && (!it.modelScoped || it.modelId == modelId)
+                    })
+                }
+            _selectedModelId.value = modelId
+            return
+        }
         if (provider == ProviderId.CLAUDE) {
-            if (currentConversation.value?.id != conversationId) return
-            if (isDraft(conversationId)) {
-                _selectedModelId.value = modelId
-                return
-            }
-            val owner = claudeInteractionOwner(conversationId) ?: return
-            configureClaude(owner, conversationId, buildJsonObject { put("model", modelId) }) { result ->
-                if (claudeInteractionOwner(conversationId) === owner) {
+            val owner = claudeInteractionOwner(chat.id) ?: return
+            configureClaude(owner, chat.id, buildJsonObject { put("model", modelId) }) { result ->
+                if (claudeInteractionOwner(chat.id) === owner) {
                     result.onFailure { store.conversationError.value = it.message }
                 }
             }
             return
         }
-        if (provider == ProviderId.ACP) {
-            val options = lastSnapshot.value?.takeIf { it.key == activeKey && it.key.conversationId == conversationId }
-                ?.acpSessionOptions().orEmpty()
-            options.firstOrNull { it.control.semantic == ai.antigem.data.agent.AgentControlCategory.MODEL }
-                ?.let { selectOption(conversationId, it.control.id, modelId) }
-            return
-        }
-        if (isDraft(conversationId)) {
-            _selectedModelId.value = modelId
-            return
-        }
-        val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) } ?: return
+        val owner = focus?.takeIf { it.key.conversationId == chat.id && isCurrentFocus(it) } ?: return
         val key = owner.key
+        fun dshOwner() = lastSnapshot.value?.takeIf { it.key == key }?.nativeExt?.let { dshObject(it, "dshOwner") }
+        val nativeDshOwner = if (provider == ProviderId.DSH) dshOwner() else null
+        val patch = if (provider == ProviderId.DSH) dshModelMutation(modelId, nativeDshOwner) ?: return
+            else buildJsonObject { put("model", modelId) }
+        fun stillCurrent() = isCurrentFocus(owner) && (provider != ProviderId.DSH || nativeDshOwner == dshOwner())
         scope.launch {
-            client.setConfig(
-                key = key,
-                patch = buildJsonObject { put("model", modelId) },
-                extraHeaders = headersForSession(key),
-                mayDispatch = { isCurrentFocus(owner) },
-            ).onSuccess {
-                if (isCurrentFocus(owner) && provider != ProviderId.DSH) {
-                    _selectedModelId.value = modelId
-                }
+            if (!stillCurrent()) return@launch
+            client.setConfig(key, patch, headersForSession(key), mayDispatch = ::stillCurrent).onSuccess {
+                if (stillCurrent() && provider != ProviderId.DSH) _selectedModelId.value = modelId
             }.onFailure { err ->
                 if (err is CancellationException) throw err
-                if (isCurrentFocus(owner)) {
-                    store.conversationError.value = err.message ?: "Failed to update model"
-                }
+                if (stillCurrent()) store.conversationError.value = err.message ?: "Failed to update model"
             }
         }
     }
@@ -1059,7 +1035,7 @@ class RustAgentChatBackend(
                 }
                 val draftParams = draftCreateParams(provider, firstTurnModel,
                     openCodeDraft, resolvedCwd, providerId, focused, text, sessionAttachments)
-                    .withDshDraft(dshDraftOptions?.invoke(focused?.id)).withDraftNativeControls(firstTurnValues)
+                    .withDraftNativeControls(firstTurnValues)
                     .let { params ->
                         if (provider == ProviderId.ACP && focused != null && isDraft(focused.id) &&
                             !creationRuntime.isNullOrBlank() && resolvedCwd?.startsWith("/") == true)
@@ -1436,7 +1412,10 @@ class RustAgentChatBackend(
     }
 
     fun selectDraftWorkingDirectory(id: String, cwd: String): Boolean {
-        if (!isDraft(id) || currentConversation.value?.id != id) return false
+        val chat = currentConversation.value?.takeIf { it.id == id && it.toProviderId() == provider && !it.readOnly }
+            ?: return false
+        if (!isDraft(id)) return false
+        if (chat.workingDirectory != cwd) releaseAbandonedAcpPreview()
         store.currentConversation.updateFocusedConversation(id) { it.copy(workingDirectory = cwd) }
         return true
     }
@@ -1576,22 +1555,7 @@ class RustAgentChatBackend(
             }
             return
         }
-        if (provider == ProviderId.ACP || provider == ProviderId.PASEO || option != null) return
-        val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) } ?: return
-        val key = owner.key
-        scope.launch {
-            client.setConfig(
-                key = key,
-                patch = buildJsonObject { put(optionId, choiceId) },
-                extraHeaders = headersForSession(key),
-                mayDispatch = { isCurrentFocus(owner) },
-            ).onFailure { err ->
-                if (err is CancellationException) throw err
-                if (isCurrentFocus(owner)) {
-                    store.conversationError.value = err.message ?: "Failed to update option"
-                }
-            }
-        }
+
     }
 
     override fun answerApproval(conversationId: String, requestId: String, choiceId: String?) {

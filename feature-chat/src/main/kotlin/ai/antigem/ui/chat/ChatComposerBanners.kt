@@ -229,6 +229,10 @@ internal fun ChatComposerLiveStrips(
 ) {
     val isReadOnlyChat = state.isReadOnlyChat
 
+    if (state.isDshChat && !isReadOnlyChat) {
+        ai.antigem.ui.settings.OpenPendingDshSignIn(viewModel.dshSignInAccountManager)
+    }
+
     // DSH account quota / action cards / live strip unified under a single DSH-gated projection.
     val dshBanner by viewModel.focusedDshBannerState.collectAsStateWithLifecycle()
     DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && state.setupEntry == null && dshBanner.accountAlert != null) {
@@ -236,7 +240,7 @@ internal fun ChatComposerLiveStrips(
             ai.antigem.ui.dsh.DshAccountAlertBanner(
                 alert = alert,
                 topUpUrl = dshBanner.topUpUrl,
-                onSignIn = { viewModel.startDshOfficialSignIn(autoInstallIfMissing = false) },
+                onSignIn = viewModel::startDshOfficialSignIn,
                 onDismiss = { viewModel.dismissDshAccountAlert() }
             )
         }

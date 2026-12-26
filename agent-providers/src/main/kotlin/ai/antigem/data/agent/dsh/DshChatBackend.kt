@@ -22,7 +22,6 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
-import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.QueuedMessage
@@ -93,35 +92,20 @@ import kotlinx.coroutines.launch
 class DshChatBackend(
     context: Context,
     parentScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val store: ChatSessionStore? = null,
     private val nativeChat: DshNativeChat? = null,
-    private val onCurrentConversationChanged: (Conversation?) -> Unit = {}
 ) : AgentChatBackend, AgentChatOptionsBackend, ai.antigem.data.agent.AgentRuntimeFailureBackend {
 
     private val scope: CoroutineScope = CoroutineScope(
         parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[kotlinx.coroutines.Job]) + Dispatchers.IO
     )
 
-    @Volatile
-    private var attached = false
-
     private val app = context.applicationContext
     val service = DshBackendService(app, scope,
         preferences = nativeChat?.remoteRoute?.preferences ?: DshPreferences(app), nativeSettingsOwner = nativeChat)
     val localTeam = DshLocalTeam(this)
 
-    init {
-        activeInstance = this
-        // Serialize the display publication with UI attach/detach. An IO
-        // callback must not restore DSH after the user selects another Agent.
-        scope.launch(Dispatchers.Main.immediate) {
-            service.currentConversation.collect { conv ->
-                if (attached && conv != null && !usesNativeChat()) {
-                    onCurrentConversationChanged(conv)
-                }
-            }
-        }
-    }
+    init { activeInstance = this }
+
     fun usesNativeChat(): Boolean = nativeChat != null && (service.preferences.remoteBaseUrl.value.isBlank() ||
         nativeChat.remoteRoute?.configured() == true)
     private fun localChat(): DshNativeChat? = nativeChat.takeIf { usesNativeChat() }
@@ -240,15 +224,12 @@ class DshChatBackend(
 
     /** Starts official DeepSeek OAuth login (WeChat / Phone / Password, no external API key). */
     private suspend fun <T> accountResult(block:suspend ()->T):Result<T> = try {Result.success(block())}catch(cancelled:CancellationException){throw cancelled}catch(failure:Exception){Result.failure(failure)}
-    fun startOfficialSignIn(autoInstallIfMissing: Boolean = true) {
+    fun startOfficialSignIn() {
         scope.launch {
-            if(usesNativeChat()){
-                accountResult {
-                    if(autoInstallIfMissing&&service.preferences.remoteBaseUrl.value.isBlank()&&!service.probeLocalEngine().installed)service.installLocalEngine().getOrThrow()
-                    check(bindNativeAccount(true)){"DSH native account unavailable"}
-                    accountManager.startSignIn(autoOpenBrowser=false).getOrThrow()
-                }.onFailure{service._error.value=it.message}
-            }else service.startOfficialSignIn(autoInstallIfMissing = autoInstallIfMissing)
+            accountResult {
+                check(bindNativeAccount(true)) { "DSH native account unavailable" }
+                accountManager.startSignIn().getOrThrow()
+            }.onFailure { service._error.value = it.message }
         }
     }
 
@@ -609,12 +590,8 @@ class DshChatBackend(
     }
 
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
-        localChat()?.options(modelId, ::permissionPresetLabel) { draft, unknown ->
-            app.getString(when {
-                draft -> R.string.dsh_preset_title
-                unknown -> R.string.dsh_preset_current_unconfirmed
-                else -> R.string.dsh_preset_current
-            })
+        localChat()?.options(modelId, ::permissionPresetLabel) { unknown ->
+            app.getString(if (unknown) R.string.dsh_preset_current_unconfirmed else R.string.dsh_preset_current)
         } ?: combine(
             combine(modelCatalog, service.preferences.reasoningEffort, currentConversation, service._sessionControls) { catalog, draftEffort, chat, projection ->
                 val live = chat?.let { projection?.displayedModel(it.id, catalog.defaultSelection) }
@@ -837,7 +814,7 @@ class DshChatBackend(
     }
 
     override fun selectModel(modelId: String) {
-        localChat()?.selectModel(modelId)
+        nativeChat?.backend?.selectModel(modelId)
     }
 
     override fun startNewChat() {
@@ -874,9 +851,7 @@ class DshChatBackend(
         localChat()?.backend?.stopStreaming(conversation)
     }
 
-    override fun detach() {
-        attached = false
-    }
+    override fun detach() = Unit
 
     suspend fun loadMessages(conversationId: String): List<ChatMessage> =
         localChat()?.loadMessages(conversationId).orEmpty()

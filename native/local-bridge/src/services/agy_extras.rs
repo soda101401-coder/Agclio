@@ -45,6 +45,7 @@ mod native_commands;
 mod native_config_fs;
 #[path = "agy_extras/native_config_scope.rs"]
 mod native_config_scope;
+pub(super) use native_config_scope::lock_runtime_storage;
 #[path = "agy_extras/native_guest_config.rs"]
 mod native_guest_config;
 

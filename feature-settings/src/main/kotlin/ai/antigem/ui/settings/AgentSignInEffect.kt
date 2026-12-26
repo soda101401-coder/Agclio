@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.data.agent.dsh.DshAccountManager
 import ai.antigem.ui.components.openAgentSignInBrowser
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,5 +25,19 @@ internal fun AutoOpenAgentSignIn(attempt: String?, url: String?, enabled: Boolea
         }
         lastAttempt = attempt
         openAgentSignInBrowser(context, url)
+    }
+}
+
+/** Opens a provider-confirmed link once, only in a resumed surface after an explicit DSH login. */
+@Composable
+fun OpenPendingDshSignIn(manager: DshAccountManager) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val state by lifecycle.currentStateFlow.collectAsState()
+    val account by manager.state.collectAsState()
+    val request = account.browserRequest
+    LaunchedEffect(manager, request, state) {
+        if (request == null || lifecycle.currentState != Lifecycle.State.RESUMED) return@LaunchedEffect
+        manager.takeBrowserUrl(request)?.let { openAgentSignInBrowser(context, it) }
     }
 }

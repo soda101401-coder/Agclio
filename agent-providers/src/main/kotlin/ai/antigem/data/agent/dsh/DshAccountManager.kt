@@ -7,15 +7,10 @@ import ai.antigem.protocol.dsh.DshAccountView
 import ai.antigem.protocol.dsh.DshRemoteException
 import ai.antigem.protocol.dsh.DshSignInErrorCode
 import ai.antigem.protocol.dsh.DshSignInPhase
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -24,26 +19,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/**
- * Manages DeepSeek Official Account OAuth sign-in (`account/` methods namespace) on the
- * on-device `dsh web` host.
- *
- * Flow (zero external API key required — supports WeChat, Phone/SMS, and Password
- * login on `platform.deepseek.com`):
- * 1. `startSignIn()` calls `account/startSignIn(callbackOrigin = http://127.0.0.1:<port>, loginSource = "web")`.
- * 2. `account/watch` transitions `initializing -> waiting-browser` with `authorizeUrl`.
- * 3. App opens `authorizeUrl` in the system browser / Custom Tab (RFC 8252).
- * 4. User signs in via WeChat / Phone / Password -> browser redirects to `127.0.0.1:<port>/oauth/callback`.
- * 5. Host exchanges PKCE code and saves grant -> `exchanging -> committing -> succeeded + credential-stored`.
- * 6. Manager asks the host to initialize a default when needed, so `deepseek-account` models work immediately,
- *    then loads [DshAccountProfile] and [DshAccountBalance].
- */
+/** Projects one authenticated Rust DSH account owner. Android UI handles the browser. */
 class DshAccountManager(
-    private val context: Context,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val browserOpener: (Context, String) -> Boolean = ::openSystemBrowser,
-    private val onSignedIn: (() -> Unit)? = null
+    private val scope: CoroutineScope,
+    private val onSignedIn: (() -> Unit)? = null,
+    private val onAuthChanged: suspend () -> Unit = {},
 ) {
+    @ConsistentCopyVisibility
+    data class BrowserRequest internal constructor(
+        internal val owner: String,
+        internal val attemptId: String,
+        internal val url: String,
+    )
+
     enum class Phase {
         UNKNOWN,
         SIGNED_OUT,
@@ -63,7 +51,7 @@ class DshAccountManager(
         val stage: SignInStage? = null,
         val attemptId: String? = null,
         val authorizeUrl: String? = null,
-        val browserOpened: Boolean = false,
+        val browserRequest: BrowserRequest? = null,
         val profile: DshAccountProfile? = null,
         val balance: DshAccountBalance? = null,
         val links: DshAccountLinks? = null,
@@ -80,45 +68,26 @@ class DshAccountManager(
     @Volatile
     private var rpc: DshAccountAccess? = null
 
-    @Volatile
-    private var callbackOrigin: String? = null
-
-    @Volatile
+    private val accountGate = Any()
+    private var viewRevision = 0L
+    private var explicitAttempt: String? = null
+    private var openedAttempt: String? = null
     private var watchJob: Job? = null
-
-    @Volatile
-    private var signInPollJob: Job? = null
-
-    @Volatile
-    private var openedAttemptId: String? = null
-
-    @Volatile
     private var initializedForSignedIn = false
 
-    internal fun attachNative(client:DshAccountAccess){attachAccess(client,"")}
-    internal fun hasCurrentNativeAccess():Boolean=rpc?.let{it.identity!=null&&it.current()}==true
-    private fun attachAccess(client:DshAccountAccess,loopbackCallbackOrigin:String?){
-        if(client.identity!=null&&rpc?.identity==client.identity&&rpc?.current()==true)return
+    internal fun hasCurrentNativeAccess(): Boolean = rpc?.current() == true
+
+    internal fun attachNative(client: DshAccountAccess) = synchronized(accountGate) {
+        if (rpc?.identity == client.identity && rpc?.current() == true) return@synchronized
         detach()
         rpc = client
-        callbackOrigin = loopbackCallbackOrigin
-        _state.value = _state.value.copy(connected = client.identity==null, error = null)
+        applyView(client, client.snapshot)
 
         watchJob = scope.launch {
-            try {
-                applyView(client,client.getAccountState())
-            } catch (e: DshRemoteException) {
-                if (rpc!==client||!client.current()||handleRemoteError(e)) return@launch
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                Log.w(TAG, "Initial account/getState failed: ${e.message}")
-            }
-
             while (rpc===client&&client.current()) {
                 try {
                     client.watchAccount().collect { view ->
-                        applyView(client,view, autoOpenBrowser = false)
+                        applyView(client, view)
                     }
                     delay(1_000L)
                 } catch (cancelled: CancellationException) {
@@ -131,49 +100,67 @@ class DshAccountManager(
                     delay(1_500L)
                 }
             }
-            if(rpc===client&&!client.current()) _state.value=State(connected=false)
+            synchronized(accountGate) {
+                if (rpc === client && !client.current()) _state.value = State(connected = false)
+            }
         }
     }
 
-    fun detach() {
+    fun detach() = synchronized(accountGate) {
         watchJob?.cancel()
         watchJob = null
-        signInPollJob?.cancel()
-        signInPollJob = null
         rpc = null
-        callbackOrigin = null
-        openedAttemptId = null
+        explicitAttempt = null
+        openedAttempt = null
+        viewRevision = 0L
         initializedForSignedIn = false
         _state.value = State(connected = false)
     }
 
-    /**
-     * Begins official DeepSeek OAuth sign-in (WeChat / Phone / Password).
-     * Automatically opens the authorization URL in the browser once the host provides it.
-     */
-    suspend fun startSignIn(autoOpenBrowser: Boolean = false): Result<DshAccountView> {
-        val client = rpc ?: return Result.failure(IllegalStateException("DSH 本地引擎尚未连接"))
-        val origin = callbackOrigin
-            ?: return Result.failure(IllegalStateException("官方账号登录仅支持本机回环引擎 (http://127.0.0.1:<port>)"))
-
-        if(!client.current())return Result.failure(IllegalStateException("DSH account owner changed"))
-        if(client.identity==null) _state.value = _state.value.copy(phase=Phase.SIGNING_IN,stage=SignInStage.PREPARING,error=null)
-        return try {
-            val view = client.startSignIn(callbackOrigin = origin, loginSource = "web")
-            applyView(client,view, autoOpenBrowser = autoOpenBrowser)
-            if (client.identity==null&&!view.signedIn && view.attempt?.phase?.isActive == true) {
-                startActiveSignInFallbackPoll(client, autoOpenBrowser)
-            }
-            Result.success(view)
+    /** Only a user-started transaction may ask the foreground UI to open a link. */
+    suspend fun startSignIn(): Result<DshAccountView> = withRpc { client ->
+        val before = synchronized(accountGate) { viewRevision }
+        val view = try {
+            client.startSignIn()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (e: Exception) {
-            val msg = (e as? DshRemoteException)?.remoteMessage ?: e.message ?: "启动 DeepSeek 官方登录失败"
-            if(rpc===client&&client.current())_state.value = _state.value.copy(
-                phase = if(client.identity==null) Phase.SIGNED_OUT else _state.value.phase,stage = if(client.identity==null) null else _state.value.stage,error = msg
-            )
-            Result.failure(e)
+        } catch (failure: Exception) {
+            synchronized(accountGate) {
+                if (rpc === client && client.current()) {
+                    _state.value = _state.value.copy(error =
+                        (failure as? DshRemoteException)?.remoteMessage ?: failure.message)
+                }
+            }
+            throw failure
         }
+        synchronized(accountGate) {
+            check(rpc === client && client.current()) { "DSH account owner changed" }
+            explicitAttempt = view.attempt?.takeIf { !view.signedIn && it.phase.isActive }?.id
+            // A watch observation received while the write was in flight is newer to
+            // this projection; do not replace it with the write response.
+            if (viewRevision == before) applyView(client, view)
+            else _state.value = withBrowserRequest(client, _state.value)
+        }
+        view
+    }
+
+    /** Settings and chat share this one foreground browser authorization. */
+    fun takeBrowserUrl(request: BrowserRequest): String? = synchronized(accountGate) {
+        val client = rpc ?: return@synchronized null
+        val current = _state.value
+        if (!client.current() || client.identity != request.owner || current.browserRequest != request ||
+            current.attemptId != explicitAttempt || openedAttempt == request.attemptId) return@synchronized null
+        openedAttempt = request.attemptId
+        _state.value = current.copy(browserRequest = null)
+        request.url
+    }
+
+    private fun withBrowserRequest(client: DshAccountAccess, state: State): State {
+        val id = state.attemptId
+        val url = state.authorizeUrl
+        val matches = state.stage == SignInStage.WAITING_BROWSER && id != null &&
+            id == explicitAttempt && id != openedAttempt && !url.isNullOrBlank()
+        return state.copy(browserRequest = if (matches) BrowserRequest(client.identity, checkNotNull(id), checkNotNull(url)) else null)
     }
 
     suspend fun cancelSignIn(): Result<Unit> {
@@ -181,17 +168,15 @@ class DshAccountManager(
         val id = _state.value.attemptId ?: return Result.success(Unit)
         return safeCall {
             val view = client.cancelSignIn(id)
-            applyView(client,view, autoOpenBrowser = false)
+            applyView(client, view)
         }
     }
 
     suspend fun signOut(): Result<Unit> = withRpc { client ->
         val view = client.signOut()
         check(rpc===client&&client.current()){ "DSH account owner changed" }
-        initializedForSignedIn = false
-        applyView(client,view, autoOpenBrowser = false)
-        ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(context))
-        Unit
+        applyView(client, view)
+        onAuthChanged()
     }
 
     /**
@@ -212,7 +197,7 @@ class DshAccountManager(
             Log.w(TAG, "account/getState refresh failed: ${e.message}")
             return
         }
-        applyView(client,view, autoOpenBrowser = false)
+        applyView(client, view)
         if (view.signedIn && forceProfileRefresh) {
             refreshProfileAndBalance()
         }
@@ -247,14 +232,12 @@ class DshAccountManager(
     /** Optional fallback: configure a manual DeepSeek API key in `$DSH_HOME/.credentials.yaml`. */
     suspend fun setApiKey(apiKey: String, ref: String = "DEEPSEEK_API_KEY"): Result<Unit> = withRpc { client ->
         client.setProviderKey(apiKey, ref)
-        ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(context))
-        Unit
+        onAuthChanged()
     }
 
     suspend fun clearApiKey(ref: String = "DEEPSEEK_API_KEY"): Result<Unit> = withRpc { client ->
         client.clearProviderKey(ref)
-        ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(context))
-        Unit
+        onAuthChanged()
     }
 
     private suspend inline fun <T> withRpc(block: suspend (DshAccountAccess) -> T): Result<T> {
@@ -286,15 +269,16 @@ class DshAccountManager(
         return unsupported
     }
 
-    private fun applyView(client:DshAccountAccess,view: DshAccountView, autoOpenBrowser: Boolean = true) {
-        if(rpc!==client||!client.current())return
+    private fun applyView(client: DshAccountAccess, view: DshAccountView) = synchronized(accountGate) {
+        if (rpc !== client || !client.current()) return@synchronized
+        ++viewRevision
         val attempt = view.attempt
         val current = _state.value
 
         if (view.signedIn) {
-            signInPollJob?.cancel()
-            signInPollJob = null
+            explicitAttempt = null
             _state.value = current.copy(
+                browserRequest = null,
                 phase = Phase.SIGNED_IN,
                 stage = null,
                 attemptId = null,
@@ -317,11 +301,11 @@ class DshAccountManager(
                     refreshProfileAndBalance()
                     if (transitionedFromSignIn && rpc===client && client.current()) {
                         onSignedIn?.invoke()
-                        ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "default" else ai.antigem.data.local.AgentPersistentStorage.activeProfile(context))
+                        onAuthChanged()
                     }
                 }
             }
-            return
+            return@synchronized
         }
 
         if (attempt != null && attempt.phase.isActive) {
@@ -331,27 +315,16 @@ class DshAccountManager(
                 DshSignInPhase.EXCHANGING, DshSignInPhase.COMMITTING -> SignInStage.FINISHING
                 else -> null
             }
-            var browserOpened = current.browserOpened
-            val authUrl = attempt.authorizeUrl
-            if (autoOpenBrowser &&
-                attempt.phase == DshSignInPhase.WAITING_BROWSER &&
-                !authUrl.isNullOrBlank() &&
-                openedAttemptId != attempt.id
-            ) {
-                openedAttemptId = attempt.id
-                browserOpened = browserOpener(context, authUrl)
-            }
-            _state.value = current.copy(
+            _state.value = withBrowserRequest(client, current.copy(
                 phase = Phase.SIGNING_IN,
                 stage = stage,
                 attemptId = attempt.id,
-                authorizeUrl = authUrl,
-                browserOpened = browserOpened,
+                authorizeUrl = attempt.authorizeUrl,
                 links = view.links ?: current.links,
                 error = null,
-                connected = true
-            )
-            return
+                connected = true,
+            ))
+            return@synchronized
         }
 
         val failureText = when (attempt?.phase) {
@@ -359,44 +332,20 @@ class DshAccountManager(
             DshSignInPhase.FAILED -> mapErrorCode(attempt.errorCode)
             else -> null
         }
-        signInPollJob?.cancel()
-        signInPollJob = null
+        explicitAttempt = null
+        initializedForSignedIn = false
         _state.value = current.copy(
             phase = Phase.SIGNED_OUT,
             stage = null,
             attemptId = null,
             authorizeUrl = null,
-            browserOpened = false,
+            browserRequest = null,
             profile = null,
             balance = null,
             links = view.links ?: current.links,
             error = failureText,
             connected = true
         )
-    }
-
-    /**
-     * Fallback poller throughout an active sign-in attempt:
-     * - Polls fast (250ms) while `initializing` so `authorizeUrl` opens without delay.
-     * - Continues polling (1500ms) while `waiting-browser` / `exchanging` / `committing`
-     *   so an Android background WebSocket pause never strands the UI after OAuth completes.
-     */
-    private fun startActiveSignInFallbackPoll(client: DshAccountAccess, autoOpenBrowser: Boolean) {
-        signInPollJob?.cancel()
-        signInPollJob = scope.launch {
-            repeat(240) {
-                val intervalMs = if (_state.value.authorizeUrl.isNullOrBlank()) 250L else 1_500L
-                delay(intervalMs)
-                if (rpc !== client||!client.current()) return@launch
-                val cur = _state.value
-                if (cur.signedIn || !cur.signingIn) return@launch
-                val latest = runCatching { client.getAccountState() }.getOrNull() ?: return@repeat
-                applyView(client,latest, autoOpenBrowser = autoOpenBrowser)
-                if (latest.signedIn || latest.attempt?.phase?.isActive != true) {
-                    return@launch
-                }
-            }
-        }
     }
 
     private fun mapErrorCode(code: DshSignInErrorCode?): String = when (code) {
@@ -409,16 +358,5 @@ class DshAccountManager(
 
     companion object {
         private const val TAG = "DshAccountManager"
-
-        fun openSystemBrowser(context: Context, url: String): Boolean = runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url.trim())).apply {
-                addCategory(Intent.CATEGORY_BROWSABLE)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-            true
-        }.onFailure { err ->
-            Log.w(TAG, "Failed to open system browser for DSH auth URL: ${err.message}", err)
-        }.getOrDefault(false)
     }
 }

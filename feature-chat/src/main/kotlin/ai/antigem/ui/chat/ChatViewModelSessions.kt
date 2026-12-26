@@ -27,15 +27,23 @@ internal fun ChatViewModel.prepareHistoryStop(conversation: Conversation): (() -
 }
 
 internal fun ChatViewModel.canChangeWorkingDirectoryImpl(conversation: Conversation?): Boolean =
-    conversation?.acpProvider != null ||
-        (conversation?.agent == AgentKind.CODEX && !conversation.paseo && codexBackend.canChangeWorkingDirectory())
+    conversation != null && !conversation.readOnly && when (backendRegistry.ownerOf(conversation)) {
+        AgentBackendRegistry.Owner.ACP -> backendRegistry.rustBackend(ProviderId.ACP).isDraft(conversation.id)
+        AgentBackendRegistry.Owner.NATIVE -> conversation.agent == AgentKind.CODEX && codexBackend.canChangeWorkingDirectory()
+        AgentBackendRegistry.Owner.PASEO -> false
+    }
 
 
 internal fun ChatViewModel.changeWorkingDirectoryImpl(conversationId: String, path: String): String? {
-    val target = store.currentConversation.value?.takeIf { it.id == conversationId }
-        ?: return getApplication<Application>().getString(R.string.agent_working_directory_unavailable)
+    val unavailable = getApplication<Application>().getString(R.string.agent_working_directory_unavailable)
+    val target = store.currentConversation.value?.takeIf { it.id == conversationId && !it.readOnly } ?: return unavailable
     return when (backendRegistry.ownerOf(target)) {
-        AgentBackendRegistry.Owner.ACP -> null
+        AgentBackendRegistry.Owner.ACP -> {
+            val cwd = path.removePrefix("file://")
+            if (cwd.startsWith('/') && cwd.none(Char::isISOControl) &&
+                backendRegistry.rustBackend(ProviderId.ACP).selectDraftWorkingDirectory(conversationId, cwd)) null
+            else unavailable
+        }
         AgentBackendRegistry.Owner.NATIVE -> if (target.agent == AgentKind.CODEX)
             codexBackend.changeWorkingDirectory(conversationId, path).also { error ->
                 if (error == null && target.id.startsWith("codex-new-")) {
@@ -47,8 +55,8 @@ internal fun ChatViewModel.changeWorkingDirectoryImpl(conversationId: String, pa
                     ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(project)
                 }
             }
-        else getApplication<Application>().getString(R.string.agent_working_directory_unavailable)
-        else -> getApplication<Application>().getString(R.string.agent_working_directory_unavailable)
+        else unavailable
+        AgentBackendRegistry.Owner.PASEO -> unavailable
     }
 }
 
@@ -60,59 +68,24 @@ internal fun ChatViewModel.onProjectChangedImpl(projectPath: String) {
 /** Change only the selected chat, using its owner's existing workspace semantics. */
 
 internal fun ChatViewModel.applyChatWorkspace(projectPath: String, onError: (String) -> Unit = {}): Boolean {
-    val conversation = store.currentConversation.value ?: return false
+    val chat = store.currentConversation.value?.takeUnless { it.readOnly } ?: return false
+    val rust = backendRegistry.rustBackendFor(chat) ?: return false
+    if (rust.isDraft(chat.id)) return rust.selectDraftWorkspace(chat.id, projectPath)
+
     val desired = projectPath.removePrefix("file://").trimEnd('/')
-    val owner = backendRegistry.ownerOf(conversation)
-    backendRegistry.rustBackendFor(conversation)?.let { rust ->
-        if (rust.isDraft(conversation.id)) {
-            return rust.selectDraftWorkspace(conversation.id, projectPath)
-        }
+    val checkDirectory = rust.provider == ProviderId.OPENCODE || rust.provider == ProviderId.CODEX
+    val cwd = chat.workingDirectory?.removePrefix("file://")?.trimEnd('/')
+    val unchanged = chat.workspaceUri.removePrefix("file://").trimEnd('/') == desired &&
+        (!checkDirectory || cwd == null || cwd == desired)
+    if (!unchanged && rust.provider == ProviderId.CODEX && codexBackend.canChangeWorkingDirectory()) {
+        onError("已有消息的 Codex 会话无法更改工作目录。")
     }
-    val checkDirectory = owner == AgentBackendRegistry.Owner.NATIVE &&
-        (conversation.agent == AgentKind.OPENCODE || conversation.agent == AgentKind.CODEX)
-    fun matches(): Boolean = store.currentConversation.value?.let {
-        val cwd = it.workingDirectory?.removePrefix("file://")?.trimEnd('/')
-        it.id == conversation.id && it.workspaceUri.removePrefix("file://").trimEnd('/') == desired &&
-            (!checkDirectory || cwd == null || cwd == desired)
-    } == true
-    if (matches()) return true
-    when (owner) {
-        AgentBackendRegistry.Owner.ACP -> return true
-        AgentBackendRegistry.Owner.PASEO -> paseoBackend.setDraftProject(projectPath)
-        AgentBackendRegistry.Owner.NATIVE -> when (conversation.agent) {
-            AgentKind.AGY -> agyBackend.onProjectChanged(projectPath)
-            AgentKind.CODEX -> if (codexBackend.canChangeWorkingDirectory()) {
-                codexBackend.updateWorkspace(projectPath)?.let {
-                    onError(it)
-                    return false
-                }
-            } else codexBackend.setWorkspaceOfNewChat(projectPath)
-            AgentKind.CLAUDE -> claudeBackend.setWorkspaceOfNewChat(projectPath)
-            AgentKind.OPENCODE -> openCodeBackend.setWorkspaceOfNewChat(projectPath)
-            AgentKind.DSH -> dshBackend.setWorkspaceOfNewChat(projectPath)
-        }
-    }
-    return matches()
+    return unchanged
 }
 
-
-internal fun ChatViewModel.canChangeChatWorkspaceImpl(conversation: Conversation?): Boolean {
-    if (conversation == null) return true
-    backendRegistry.rustBackendFor(conversation)?.let { rust ->
-        if (rust.isDraft(conversation.id)) return true
-    }
-    return when (backendRegistry.ownerOf(conversation)) {
-        AgentBackendRegistry.Owner.ACP -> true
-        AgentBackendRegistry.Owner.PASEO -> isPaseoDraftId(conversation.id)
-        AgentBackendRegistry.Owner.NATIVE -> when (conversation.agent) {
-            AgentKind.AGY -> agyBackend.canChangeWorkspace(conversation.id)
-            AgentKind.CODEX -> codexBackend.canChangeWorkspace(conversation.id)
-            AgentKind.CLAUDE -> claudeBackend.canChangeWorkspace()
-            AgentKind.OPENCODE -> openCodeBackend.canChangeWorkspace(conversation.id)
-            AgentKind.DSH -> dshBackend.canChangeWorkspace(conversation.id)
-        }
-    }
-}
+internal fun ChatViewModel.canChangeChatWorkspaceImpl(conversation: Conversation?): Boolean =
+    conversation == null || (!conversation.readOnly &&
+        backendRegistry.rustBackendFor(conversation)?.isDraft(conversation.id) == true)
 
 /** Publish the active project only after the selected chat accepts it. */
 
@@ -470,32 +443,12 @@ internal fun ChatViewModel.selectConversationImpl(id: String) {
     if (dotIsolatedRegistry.contains(id)) return
     val target = requireConversation(id) ?: return
     if (dotIsolatedRegistry.isIsolated(target)) return
-    val owner = backendRegistry.ownerOf(target)
-    val rustTarget = backendRegistry.rustBackendFor(target)
-    val useRustPaseo = owner == AgentBackendRegistry.Owner.PASEO && rustTarget != null &&
-        (id.startsWith("paseo-new-") || rustTarget.conversations.value.any { it.id == id })
-    val switching = store.currentConversation.value?.id != id
+    val owner = backendRegistry.rustBackendFor(target) ?: return
+    val current = store.currentConversation.value
+    val switching = current?.id != id || backendRegistry.rustBackendFor(current) !== owner
     if (switching) saveCurrentAttachments()
-    when (owner) {
-        AgentBackendRegistry.Owner.ACP -> {
-            backendRegistry.detachAllExceptProvider(ProviderId.ACP)
-            rustTarget?.selectConversation(id)
-        }
-        AgentBackendRegistry.Owner.PASEO -> {
-            if (useRustPaseo) {
-                backendRegistry.detachAllExceptProvider(ProviderId.PASEO)
-                paseoBackend.detach()
-                rustTarget?.selectConversation(id)
-            } else {
-                backendRegistry.detachAllExcept(keep = null)
-                paseoBackend.selectConversation(id)
-            }
-        }
-        AgentBackendRegistry.Owner.NATIVE -> {
-            backendRegistry.detachAllExcept(keep = target.agent)
-            backendRegistry.backendOf(target.agent).selectConversation(id)
-        }
-    }
+    backendRegistry.detachAllExceptProvider(owner.provider)
+    owner.selectConversation(id)
     if (switching) {
         restoreAttachmentsFor(id)
         clearPendingThreadContexts()
@@ -570,10 +523,9 @@ internal fun ChatViewModel.forkConversationImpl(id: String) {
 }
 
 internal fun ChatViewModel.reconnectChatControlsImpl() {
-    store.currentConversation.value?.let {
-        if (backendRegistry.ownsAcp(it.id)) acpBackend.reconnectByUser(it.id)
-        else backendRegistry.controlBackend(it)?.connect(it.id)
-    }
+    val chat = store.currentConversation.value?.takeUnless { it.readOnly } ?: return
+    val owner = backendRegistry.rustBackendFor(chat) ?: return
+    if (!owner.isDraft(chat.id)) owner.connect(chat.id)
 }
 
 
@@ -619,9 +571,7 @@ internal fun ChatViewModel.renameConversationImpl(id: String, title: String) {
 
 internal fun ChatViewModel.setConversationArchivedImpl(id: String, archived: Boolean) {
     val target = requireConversation(id) ?: return
-    if (!backendRegistry.setArchived(target, archived)) {
-        ai.antigem.ui.components.AppToastHelper.showToast("Paseo Daemon 不支持取消归档。", ai.antigem.ui.components.ChatToastType.INFO)
-    }
+    backendRegistry.setArchived(target, archived)
 }
 
 /** Sidebar archive view (archived chats only). Kept in memory only: the app always starts on the normal list. */

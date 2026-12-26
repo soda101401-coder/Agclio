@@ -55,7 +55,6 @@ class RustSessionHub(
     }
     private val dshRuntimeId: () -> String? = ::selectedDshRuntimeId
     private val dshRemoteIdentity: () -> Pair<String, String?>? = dshRemoteRoute::identity
-    private val dshDraftOptions: (String?) -> kotlinx.serialization.json.JsonObject = { id -> dshNativeChat.draftParams(id) }
     private val openCodeDraftOptions: () -> kotlinx.serialization.json.JsonObject = { openCodeBackend.draftOptions() }
     private val profileProvider: () -> String = ::chatStorageProfile
     private val prepareCodexCommand: suspend (String,String,String?,kotlinx.serialization.json.JsonObject) -> AgclioSessionClient.CodexCommandBinding? = { profile,command,id,params ->
@@ -74,9 +73,7 @@ class RustSessionHub(
         ai.antigem.data.agent.dsh.DshNativeChat(backend(ProviderId.DSH),dshClient,::chatStorageProfile,::selectedDshRuntimeId,::prepareDshChat,scope,dshRemoteRoute)
     }
     val dshBackend: ai.antigem.data.agent.dsh.DshChatBackend by lazy {
-        ai.antigem.data.agent.dsh.DshChatBackend(application,scope,store,dshNativeChat) { conv ->
-            if (conv != null) store.currentConversation.value = conv
-        }
+        ai.antigem.data.agent.dsh.DshChatBackend(application, scope, dshNativeChat)
     }
     val paseoBackend: ai.antigem.data.agent.paseo.PaseoV2Controller by lazy {
         ai.antigem.data.agent.paseo.PaseoV2Controller(context=application,scope=scope,v2=v2Services,rustBackendProvider={backend(ProviderId.PASEO)})
@@ -133,7 +130,6 @@ class RustSessionHub(
                 attachmentContext = application,
                 prepareChatHost = prepareChatHost,
                 prepareDirectDsh = prepareDirectDsh.takeIf { provider == ProviderId.DSH },
-                dshDraftOptions = dshDraftOptions.takeIf { provider == ProviderId.DSH },
                 openCodeDraftOptions = openCodeDraftOptions.takeIf { provider == ProviderId.OPENCODE },
                 selectedRuntimeIntent = {
                     if (AuthPreferences.isRemoteEndpoint() || (provider == ProviderId.DSH && dshRemoteRoute.configured())) null

@@ -61,9 +61,6 @@ internal suspend fun DshBackendService.connectRemoteImpl(
     }
 } ?: Result.failure(DshLocalRuntime.ExplicitlyStopped())
 
-internal suspend fun DshBackendService.startOfficialSignInImpl(autoInstallIfMissing: Boolean = false): Result<Unit> =
-    Result.failure(IOException("DSH sign-in uses the Rust provider gateway"))
-
 internal suspend fun DshBackendService.onAppForegroundedImpl() {
     settingsOwner(false)?.refresh()
 }

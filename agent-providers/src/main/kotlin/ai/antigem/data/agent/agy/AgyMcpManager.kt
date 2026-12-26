@@ -93,18 +93,23 @@ class AgyMcpManager(
         val hostGeneration: String?,
         val generation: Long?,
         val accountRevision: Long,
-        val executionGeneration: Long
+        val executionGeneration: Long,
+        val runtimeId: String?,
+        val profile: String?
     )
 
     fun readOrigin(): ReadOrigin {
         val owner = ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value
+        val local = !AuthPreferences.isRemoteEndpoint()
         return ReadOrigin(
             AuthPreferences.currentHubUrl,
             AuthPreferences.currentBridgeHttpUrl,
             owner.hostGeneration,
             owner.generation,
             owner.accountRevision,
-            ai.antigem.data.remote.AgyAccounts.executionGeneration
+            ai.antigem.data.remote.AgyAccounts.executionGeneration,
+            if (local) RuntimeEnvironments.current(context).id else null,
+            if (local) ai.antigem.data.local.AgentPersistentStorage.activeProfile(context) else null
         )
     }
 
@@ -170,14 +175,21 @@ class AgyMcpManager(
             if (liveResult.isFailure) {
                 val err = liveResult.exceptionOrNull()?.message ?: "无法连接 Antigravity Hub"
                 Log.w(TAG, "loadMcpServers liveResult failed: $err")
-                fetchError = err
+                fetchError = "无法连接 Antigravity 守护进程（$hubUrl）：$err"
             }
             val liveList = liveResult.getOrDefault(emptyList())
                 .filter { isSafeMcpName(it.name) }
                 .toMutableList()
 
             // 2. Read persistent config from mcp_config.json to ensure any unstarted / disabled servers are also represented
-            val configRaw = ai.antigem.data.daemon.IdeApiClient.getMcpConfig()
+            val configRaw = try {
+                ai.antigem.data.daemon.IdeApiClient.getMcpConfig()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                fetchError = failure.message ?: "无法读取原生 MCP 配置。"
+                null
+            }
             if (!configRaw.isNullOrBlank()) {
                 try {
                     val cfgJson = JSONObject(configRaw)
@@ -254,7 +266,7 @@ class AgyMcpManager(
             }
 
             if (fetchError != null) {
-                _mcpErrorMessage.value = "无法连接 Antigravity 守护进程（$hubUrl）：$fetchError"
+                _mcpErrorMessage.value = fetchError
             }
 
             currentCoroutineContext().ensureActive()
@@ -343,7 +355,7 @@ class AgyMcpManager(
                     if (readOrigin() != origin) return@launch
                     if (target != null && target.optBoolean("disabled", false) == enabled) {
                         target.put("disabled", !enabled)
-                        check(ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(config.toString(2))) {
+                        check(ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(config.toString(2), expectedContent = raw)) {
                             "无法保存 MCP 启停配置。"
                         }
                     }
@@ -414,7 +426,7 @@ class AgyMcpManager(
                 serversObj.put(spec.serverName, serverObj)
 
                 check(readOrigin() == origin) { "Hub 已切换，请刷新。" }
-                check(ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2))) { "无法将配置保存到 mcp_config.json" }
+                check(ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2), expectedContent = rawConfig)) { "无法将配置保存到 mcp_config.json" }
                 if (readOrigin() != origin) return@launch
                 val refresh = agyHubClient.refreshMcpServers(origin.hub)
                 if (readOrigin() != origin) return@launch
@@ -447,7 +459,7 @@ class AgyMcpManager(
                 check(serversObj != null && serversObj.has(serverName)) { "该服务不在用户 MCP 配置中，请在所属插件或工作区管理。" }
                 serversObj.remove(serverName)
                 check(readOrigin() == origin) { "Hub 已切换，请刷新。" }
-                check(ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2))) { "无法删除原生 MCP 配置。" }
+                check(ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2), expectedContent = rawConfig)) { "无法删除原生 MCP 配置。" }
                 if (readOrigin() != origin) return@launch
                 val refresh = agyHubClient.refreshMcpServers(origin.hub)
                 if (readOrigin() != origin) return@launch
@@ -492,6 +504,7 @@ class AgyMcpManager(
         else RuntimeEnvironments.current(context).processEnvironmentDefaults()
 
     fun installCascadeMcpPlugin(plugin: ai.antigem.data.remote.dto.AvailableCascadePluginDto) {
+        val origin = readOrigin()
         backendScope.launch {
             _installingCascadePluginId.value = plugin.id
             _mcpErrorMessage.value = null
@@ -500,9 +513,11 @@ class AgyMcpManager(
                 val runtime = RuntimeEnvironments.current(context).takeUnless { AuthPreferences.isRemoteEndpoint() }
                 val res = agyHubClient.installCascadePlugin(
                     plugin,
+                    hubUrl = origin.hub,
                     processEnvironmentDefaults = runtime?.processEnvironmentDefaults().orEmpty(),
-                    runtimeHomePath = runtime?.homePath
+                    stillCurrent = { origin == readOrigin() }
                 )
+                if (origin != readOrigin()) return@launch
                 if (res.isSuccess) {
                     _mcpStatusMessage.value = "已安装并激活“${plugin.title}”MCP 服务器"
                     delay(500)

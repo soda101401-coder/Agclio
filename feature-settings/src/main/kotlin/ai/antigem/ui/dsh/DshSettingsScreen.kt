@@ -36,7 +36,7 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.SettingsRowItem
 import ai.antigem.ui.designsystem.SettingsRowList
-import ai.antigem.ui.settings.AutoOpenAgentSignIn
+import ai.antigem.ui.settings.OpenPendingDshSignIn
 import ai.antigem.ui.settings.SettingsContentCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -314,11 +314,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
         backend.refreshAccountInfo()
     }
 
-    AutoOpenAgentSignIn(
-        attempt = accountState.attemptId,
-        url = accountState.authorizeUrl,
-        enabled = accountState.signingIn
-    )
+    OpenPendingDshSignIn(backend.accountManager)
 
     val engineBusy = runtimeStatus.phase == DshLocalRuntime.Phase.INSTALLING ||
         runtimeStatus.phase == DshLocalRuntime.Phase.STARTING
@@ -471,7 +467,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
                             when (action) {
                                 R.string.agclio_codex_settings_open_settings, R.string.agclio_setup_open_install -> onOpenServer()
                                 R.string.agclio_chat_connection_runtime_install -> navigator.openRuntimeSetup()
-                                R.string.agclio_dsh_native_official_sign_in -> backend.startOfficialSignIn(autoInstallIfMissing = false)
+                                R.string.agclio_dsh_native_official_sign_in -> backend.startOfficialSignIn()
                                 R.string.servers_settings_screen_start -> backend.start(autoInstallIfMissing = false)
                                 else -> backend.refreshAccountInfo()
                             }

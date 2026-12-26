@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 @Composable
 fun DshModelSheet(
     backend: DshChatBackend,
+    onSelectModel: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -92,7 +93,7 @@ fun DshModelSheet(
                         onSelect = {
                             choose {
                                 if (model.id != selected) {
-                                    backend.selectModel(model.id)
+                                    onSelectModel(model.id)
                                 }
                             }
                         },
