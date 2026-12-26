@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -443,30 +442,28 @@ fun FileExplorerDialog(
         onDismissRequest = onDismiss,
         systemBarSurfaceColor = MaterialTheme.colorScheme.background
     ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            FileExplorer(
-                stateKey = stateKey,
-                onClose = onDismiss,
-                initialPath = initialPath,
-                inDialog = true,
-                title = title,
-                confirmLabel = confirmLabel,
-                onConfirmFolder = onConfirmFolder,
-                onPickFile = onPickFile,
-                onPickFiles = onPickFiles,
-                pickFilesLabel = pickFilesLabel,
-                saveFileName = saveFileName,
-                onSave = onSave,
-                onOpenedInIde = onOpenedInIde,
-                onOpenFolderInIde = onOpenFolderInIde,
-                onProjectCreated = onProjectCreated,
-                showClipboard = showClipboard,
-                allowPhoneTab = allowPhoneTab,
-                initialSide = initialSide,
-                onConfirmFolderAt = onConfirmFolderAt,
-                allowHomeDestination = allowHomeDestination
-            )
-        }
+        FileExplorer(
+            stateKey = stateKey,
+            onClose = onDismiss,
+            initialPath = initialPath,
+            inDialog = true,
+            title = title,
+            confirmLabel = confirmLabel,
+            onConfirmFolder = onConfirmFolder,
+            onPickFile = onPickFile,
+            onPickFiles = onPickFiles,
+            pickFilesLabel = pickFilesLabel,
+            saveFileName = saveFileName,
+            onSave = onSave,
+            onOpenedInIde = onOpenedInIde,
+            onOpenFolderInIde = onOpenFolderInIde,
+            onProjectCreated = onProjectCreated,
+            showClipboard = showClipboard,
+            allowPhoneTab = allowPhoneTab,
+            initialSide = initialSide,
+            onConfirmFolderAt = onConfirmFolderAt,
+            allowHomeDestination = allowHomeDestination
+        )
     }
 }
 

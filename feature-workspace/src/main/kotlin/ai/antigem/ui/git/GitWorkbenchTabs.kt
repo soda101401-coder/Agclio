@@ -16,14 +16,13 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsSheetContainerColor
 import ai.antigem.ui.designsystem.dsReadableForeground
 import ai.antigem.ui.designsystem.dsStatusContentColor
 import androidx.compose.foundation.background
@@ -77,12 +76,12 @@ internal fun GitChangesTabContent(
         )
         return
     }
-    val cardFill = dsGroupedCardColor()
+    val cardFill = dsSheetContainerColor()
     val addedTextColor = dsReadableForeground(cardFill, dsStatusContentColor(DsStatusTone.SUCCESS))
     val deletedTextColor = dsReadableForeground(cardFill, dsStatusContentColor(DsStatusTone.DANGER))
-    DsGroupedCard(containerColor = cardFill) {
+    Column(Modifier.fillMaxWidth()) {
         snap.changes.forEachIndexed { idx, change ->
-            if (idx > 0) DsHairlineDivider()
+            if (idx > 0) DsInsetDivider()
             val isOpen = expandedPath == change.path
             val badgeColor = when (change.status) {
                 "A", "?" -> AppColors.current.success
@@ -196,28 +195,26 @@ internal fun GitChangesTabContent(
     }
 
     if (readOnly) return
-    DsGroupedCard {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            DsTextField(
-                value = commitMsg,
-                onValueChange = onCommitMsgChange,
-                label = stringResource(R.string.agclio_git_workbench_commit_message),
-                placeholder = stringResource(R.string.agclio_git_workbench_commit_hint),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.agclio_git_workbench_commit_only),
-                primaryLabel = stringResource(R.string.agclio_git_workbench_commit_push),
-                secondaryEnabled = !busy && commitMsg.isNotBlank(),
-                primaryEnabled = !busy && commitMsg.isNotBlank(),
-                onSecondary = { onCommit(false) },
-                onPrimary = { onCommit(true) },
-            )
-        }
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        DsTextField(
+            value = commitMsg,
+            onValueChange = onCommitMsgChange,
+            label = stringResource(R.string.agclio_git_workbench_commit_message),
+            placeholder = stringResource(R.string.agclio_git_workbench_commit_hint),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        DsActionPair(
+            secondaryLabel = stringResource(R.string.agclio_git_workbench_commit_only),
+            primaryLabel = stringResource(R.string.agclio_git_workbench_commit_push),
+            secondaryEnabled = !busy && commitMsg.isNotBlank(),
+            primaryEnabled = !busy && commitMsg.isNotBlank(),
+            onSecondary = { onCommit(false) },
+            onPrimary = { onCommit(true) },
+        )
     }
 }
 
@@ -236,10 +233,10 @@ internal fun GitWorktreesTabContent(
     onCreateReview: (String) -> Unit,
 ) {
     if (snap.worktrees.isNotEmpty()) {
-        val cardFill = dsGroupedCardColor()
-        DsGroupedCard(containerColor = cardFill) {
+        val cardFill = dsSheetContainerColor()
+        Column(Modifier.fillMaxWidth()) {
             snap.worktrees.forEachIndexed { idx, wt ->
-                if (idx > 0) DsHairlineDivider()
+                if (idx > 0) DsInsetDivider()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -330,44 +327,42 @@ internal fun GitWorktreesTabContent(
         }
     }
 
-    DsGroupedCard {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(stringResource(R.string.agclio_git_workbench_create_title), style = AgclioDesign.typography.rowTitle)
-            DsTextField(
-                value = newBranch,
-                onValueChange = onNewBranchChange,
-                label = stringResource(R.string.agclio_git_workbench_branch),
-                placeholder = stringResource(R.string.agclio_git_workbench_branch_hint),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(stringResource(R.string.workspace_worktree_native_location_hint),style=AgclioDesign.typography.rowSubtitle,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.size(2.dp))
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(stringResource(R.string.agclio_git_workbench_create_title), style = AgclioDesign.typography.rowTitle)
+        DsTextField(
+            value = newBranch,
+            onValueChange = onNewBranchChange,
+            label = stringResource(R.string.agclio_git_workbench_branch),
+            placeholder = stringResource(R.string.agclio_git_workbench_branch_hint),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(stringResource(R.string.workspace_worktree_native_location_hint),style=AgclioDesign.typography.rowSubtitle,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.size(2.dp))
+        DsButton(
+            text = if (canSwitch) stringResource(R.string.agclio_git_workbench_create_switch) else stringResource(R.string.agclio_git_workbench_create),
+            kind = DsButtonKind.PRIMARY,
+            enabled = !busy && WorkspaceGitRepository.isValidBranchName(newBranch),
+            onClick = onCreateWorktree,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        val base = snap.worktrees.firstOrNull { it.isCurrent }?.head?.takeIf(GitReviewIdentity::validOid)
+        if (base != null && canReview) {
             DsButton(
-                text = if (canSwitch) stringResource(R.string.agclio_git_workbench_create_switch) else stringResource(R.string.agclio_git_workbench_create),
-                kind = DsButtonKind.PRIMARY,
-                enabled = !busy && WorkspaceGitRepository.isValidBranchName(newBranch),
-                onClick = onCreateWorktree,
+                text = stringResource(R.string.git_review_create),
+                kind = DsButtonKind.SECONDARY,
+                enabled = !busy,
+                onClick = { onCreateReview(base) },
                 modifier = Modifier.fillMaxWidth(),
             )
-            val base = snap.worktrees.firstOrNull { it.isCurrent }?.head?.takeIf(GitReviewIdentity::validOid)
-            if (base != null && canReview) {
-                DsButton(
-                    text = stringResource(R.string.git_review_create),
-                    kind = DsButtonKind.SECONDARY,
-                    enabled = !busy,
-                    onClick = { onCreateReview(base) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    stringResource(R.string.git_review_create_hint),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                stringResource(R.string.git_review_create_hint),
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

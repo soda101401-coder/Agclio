@@ -4,18 +4,16 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.git.GitDetachedReviewRepository
 import ai.antigem.data.git.GitRepoSnapshot
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.ensureActive
 
 @Composable
@@ -54,12 +51,19 @@ internal fun GitDetachedReviewContent(review: GitDetachedReviewRepository.Review
             .onFailure { diffError = it.message ?: context.getString(R.string.agclio_git_workbench_diff_failed) }
     }
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
     ) {
-        DsButton(text = stringResource(R.string.git_review_back), kind = DsButtonKind.SECONDARY, onClick = onBack)
-        Text(stringResource(R.string.git_review_base, review.base), style = AgclioDesign.typography.rowTitle)
-        DsHintBanner(text = stringResource(R.string.git_review_note), tone = DsStatusTone.NEUTRAL)
+        DsSheetHeader(
+            title = stringResource(R.string.git_review_base, review.base),
+            leading = {
+                DsIconButton(
+                    icon = DsRoundedIcons.Back,
+                    label = stringResource(R.string.git_review_back),
+                    onClick = onBack,
+                )
+            },
+        )
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         val snap = snapshot
         if (snap != null) {
@@ -75,5 +79,6 @@ internal fun GitDetachedReviewContent(review: GitDetachedReviewRepository.Review
                 },
             )
         } else if (error == null) DsLoadingRow(stringResource(R.string.agclio_git_workbench_loading_status))
+        DsSectionFooter(text = stringResource(R.string.git_review_note))
     }
 }

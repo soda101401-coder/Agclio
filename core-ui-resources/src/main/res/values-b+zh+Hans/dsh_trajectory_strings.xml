@@ -26,6 +26,7 @@
     <string name="agclio_dsh_trajectory_by_turn">按轮次耗时账本</string>
     <string name="agclio_dsh_trajectory_by_tool">按工具耗时排行</string>
     <string name="agclio_dsh_trajectory_records">%1$d 条记录</string>
+    <string name="agclio_dsh_trajectory_filter">筛选</string>
     <string name="agclio_dsh_trajectory_filter_all">全部（%1$d）</string>
     <string name="agclio_dsh_trajectory_filter_model">模型（%1$d）</string>
     <string name="agclio_dsh_trajectory_filter_tool">工具（%1$d）</string>

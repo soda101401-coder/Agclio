@@ -26,6 +26,7 @@
     <string name="agclio_dsh_trajectory_by_turn">Timing by turn</string>
     <string name="agclio_dsh_trajectory_by_tool">Tool timings</string>
     <string name="agclio_dsh_trajectory_records">Records: %1$d</string>
+    <string name="agclio_dsh_trajectory_filter">Filter</string>
     <string name="agclio_dsh_trajectory_filter_all">All (%1$d)</string>
     <string name="agclio_dsh_trajectory_filter_model">Model (%1$d)</string>
     <string name="agclio_dsh_trajectory_filter_tool">Tools (%1$d)</string>

@@ -130,7 +130,7 @@ internal fun FileExplorerOverlays(
 
     val onProjectCreated = state.onProjectCreated
     if (state.newProjectOpen && !state.isProjectsPage && onProjectCreated != null) {
-        NewProjectDialog(
+        NewProjectSheet(
             locationHint = localStorageHint(context, state.side),
             onCreate = { name, template ->
                 val created = IdeApiClient.createProject(name = name, template = template, path = state.path)

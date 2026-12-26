@@ -4,24 +4,15 @@ import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import ai.antigem.ui.designsystem.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CodexBackgroundTerminalsSheet(
     conversationId: String,
@@ -37,6 +28,7 @@ internal fun CodexBackgroundTerminalsSheet(
         var busy by remember { mutableStateOf(false) }
         var notice by remember { mutableStateOf<String?>(null) }
         var noticeTone by remember { mutableStateOf(DsStatusTone.DANGER) }
+        var detailTerminal by remember { mutableStateOf<CodexSessionFacade.NativeBackgroundTerminal?>(null) }
         var selected by remember { mutableStateOf<CodexSessionFacade.NativeBackgroundTerminal?>(null) }
         var confirmAll by remember { mutableStateOf(false) }
         suspend fun reload() {
@@ -53,45 +45,75 @@ internal fun CodexBackgroundTerminalsSheet(
             }
         }
         LaunchedEffect(conversationId) { operation { reload() } }
-        DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.codex_background_terminal_list_title), style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f).semantics { heading() })
-                    DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), enabled = !busy, loading = busy,
-                        onClick = { operation { reload() } })
+        ChatNativeTerminalPanel(
+            title = stringResource(R.string.codex_background_terminal_list_title),
+            terminal = detailTerminal,
+            terminalKey = { it.processId },
+            busy = busy,
+            notice = notice,
+            noticeTone = noticeTone,
+            onShowList = { detailTerminal = null },
+            onRefresh = { operation { reload() } },
+            onDismiss = onDismiss,
+            listContent = {
+                if (!busy && terminals?.isEmpty() == true) {
+                    DsEmptyState(
+                        icon = DsRoundedIcons.Terminal,
+                        title = stringResource(R.string.codex_background_terminals_empty),
+                        kind = DsEmptyStateKind.INLINE,
+                    )
                 }
-                Text(stringResource(R.string.codex_background_terminal_scope),
-                    style = AgclioDesign.typography.rowSubtitle)
-                notice?.let { DsHintBanner(text = it, tone = noticeTone) }
-                if (!busy && terminals?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Terminal, title = stringResource(R.string.codex_background_terminals_empty), kind = DsEmptyStateKind.INLINE)
-                terminals.orEmpty().forEach { terminal ->
-                    var expanded by remember(terminal.processId) { mutableStateOf(false) }
-                    ai.antigem.ui.components.AgentExecutionGroup(
-                        title = terminal.command, summary = terminal.osPid?.let { "PID $it" },
-                        expanded = expanded, onToggle = { expanded = !expanded }, compact = true,
-                        leading = { androidx.compose.material3.Icon(DsRoundedIcons.Terminal, null) }
-                    ) {
-                        SelectionContainer { Text(terminal.command, style = AgclioDesign.typography.rowTitle) }
-                        SelectionContainer { Text(terminal.cwd, style = AgclioDesign.typography.rowSubtitle) }
-                        Text(listOfNotNull("Codex ID: ${terminal.processId}",
-                            terminal.osPid?.let { "PID: $it" }, terminal.cpuPercent?.let { "CPU: $it%" },
-                            terminal.rssKb?.let { "RSS: $it KB" }).joinToString(" · "),
-                            style = AgclioDesign.typography.rowSubtitle)
-                        DsDangerRow(
-                            label = stringResource(R.string.codex_background_terminal_stop), detail = stringResource(R.string.choice_questionnaire_card_request_title),
-                            enabled = !busy, onClick = { selected = terminal }
-                        )
-                    }
+                terminals.orEmpty().forEachIndexed { index, terminal ->
+                    if (index > 0) DsInsetDivider()
+                    DsSettingsRow(
+                        title = terminal.command,
+                        trailingText = terminal.osPid?.let { "PID $it" },
+                        icon = DsRoundedIcons.Terminal,
+                        showChevron = true,
+                        enabled = !busy,
+                        onClick = { detailTerminal = terminal },
+                    )
                 }
+                if (terminals?.isNotEmpty() == true) {
+                    DsInsetDivider()
+                    DsDangerRow(
+                        label = stringResource(R.string.codex_background_terminal_clean_all),
+                        enabled = !busy,
+                        standalone = false,
+                        onClick = { confirmAll = true },
+                    )
+                }
+                DsSectionFooter(text = stringResource(R.string.codex_background_terminal_scope))
+            },
+            detailContent = { terminal ->
+                SelectionContainer {
+                    Text(
+                        terminal.command,
+                        style = AgclioDesign.typography.rowTitle,
+                        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
+                    )
+                }
+                SelectionContainer {
+                    Text(
+                        terminal.cwd,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
+                    )
+                }
+                DsSectionFooter(text = listOfNotNull(
+                    "Codex ID: ${terminal.processId}",
+                    terminal.osPid?.let { "PID: $it" },
+                    terminal.cpuPercent?.let { "CPU: $it%" },
+                    terminal.rssKb?.let { "RSS: $it KB" },
+                ).joinToString(" · "))
                 DsDangerRow(
-                    label = stringResource(R.string.codex_background_terminal_clean_all), detail = stringResource(R.string.choice_questionnaire_card_request_title),
-                    enabled = !busy && terminals?.isNotEmpty() == true,
-                    onClick = { confirmAll = true }
+                    label = stringResource(R.string.codex_background_terminal_stop),
+                    enabled = !busy,
+                    standalone = false,
+                    onClick = { selected = terminal },
                 )
-            }
-        }
+            },
+        )
         selected?.let { terminal ->
             DsConfirmDialog(title = stringResource(R.string.codex_background_terminal_stop_title), message = terminal.command, confirmLabel = stringResource(R.string.codex_background_terminal_stop_confirm), dismissLabel = stringResource(R.string.native_terminal_cancel),
                 destructive = true, confirmEnabled = !busy, onDismiss = { selected = null }, onConfirm = {
@@ -99,6 +121,7 @@ internal fun CodexBackgroundTerminalsSheet(
                     operation {
                         onTerminateTerminal(conversationId, terminal).onSuccess { terminated ->
                             reload()
+                            detailTerminal = null
                             if (!terminated && notice == null) {
                                 noticeTone = DsStatusTone.WARNING
                                 notice = context.getString(R.string.codex_background_terminal_not_stopped)

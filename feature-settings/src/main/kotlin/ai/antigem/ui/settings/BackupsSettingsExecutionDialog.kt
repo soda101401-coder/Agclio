@@ -9,35 +9,32 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.RustPublicServices.ArchiveOperation
-import ai.antigem.theme.*
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsLogPanel
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTopBarIconButton
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.DsSpacedColumn
 
 @Composable
 internal fun ScriptExecutionDialog(
@@ -120,6 +117,8 @@ internal fun ScriptExecutionDialog(
     )
 }
 
+private val backupLogAnsi = Regex("\u001B\\[[;?0-9]*[a-zA-Z]")
+
 @Composable
 private fun ExecutionStatusDialog(
     title: String,
@@ -131,80 +130,79 @@ private fun ExecutionStatusDialog(
     onStop: () -> Unit,
     canStop: Boolean = true,
 ) {
-    var logsExpanded by remember { mutableStateOf(false) }
+    var showLogs by remember { mutableStateOf(false) }
     DsBottomSheet(
-        onDismiss = { if (!isRunning) onDismiss() },
-        skipPartiallyExpanded = true,
-        dismissible = !isRunning
+        onDismiss = { if (!isRunning && !showLogs) onDismiss() },
+        dismissible = !isRunning && !showLogs
     ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-            ) {
-                DsSpacedColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState()),
-                    verticalSpacing = AgclioDesign.spacing.md
-                ) {
-                Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center)
-                DsMorphingContent(
-                    targetState = isRunning,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "backup_execution_status"
-                ) { running ->
-                    if (running) {
-                        DsLoadingRow(status, modifier = Modifier.fillMaxWidth())
-                    } else {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            DsStatusPill(
-                                label = status,
-                                tone = if (exitCode == 0) DsStatusTone.SUCCESS else DsStatusTone.DANGER
+        BackHandler(enabled = showLogs) { showLogs = false }
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+        ) {
+            DsMorphingContent(
+                targetState = showLogs,
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                direction = { _, to -> if (to) 1 else -1 },
+                label = "backup_execution_page"
+            ) { logsVisible ->
+                if (logsVisible) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                        DsSheetHeader(
+                            title = stringResource(R.string.agclio_ui_backup_logs),
+                            leading = {
+                                DsTopBarIconButton(
+                                    icon = DsRoundedIcons.Back,
+                                    contentDescription = stringResource(R.string.agent_approval_panel_back),
+                                    onClick = { showLogs = false }
+                                )
+                            }
+                        )
+                        DsLogPanel(lines = logs, containerColor = Color.Transparent) { line ->
+                            Text(
+                                text = line.replace(backupLogAnsi, ""),
+                                style = AgclioDesign.typography.codeBlock,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
-                }
-                DsSettingsRow(
-                    title = stringResource(R.string.agclio_ui_backup_logs),
-                    trailing = {
-                        Icon(
-                            if (logsExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    onClick = { logsExpanded = !logsExpanded }
-                )
-                DsExpandableContent(expanded = logsExpanded) {
-                    DsLogPanel(lines = logs) { line ->
-                                val cleanLine = line.replace(Regex("\u001B\\[[;?0-9]*[a-zA-Z]"), "")
-                                val lineColor = when {
-                                    cleanLine.startsWith("\u274C") || cleanLine.contains("error", ignoreCase = true) ||
-                                        cleanLine.contains("failed", ignoreCase = true) -> AppColors.danger
-                                    cleanLine.startsWith("\u2705") || cleanLine.startsWith("\uD83C\uDF89") ||
-                                        cleanLine.contains("success", ignoreCase = true) || cleanLine.contains("\u2713") -> AppColors.success
-                                    cleanLine.startsWith("\u26A0\uFE0F") || cleanLine.contains("warning:", ignoreCase = true) -> AppColors.warning
-                                    else -> MaterialTheme.colorScheme.onSurface
+                } else {
+                    DsSheetScrollColumn(
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                    ) {
+                        DsSheetHeader(title = title)
+                        DsMorphingContent(
+                            targetState = isRunning,
+                            modifier = Modifier.fillMaxWidth(),
+                            label = "backup_execution_status"
+                        ) { running ->
+                            if (running) {
+                                DsLoadingRow(status, modifier = Modifier.fillMaxWidth())
+                            } else {
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    DsStatusPill(
+                                        label = status,
+                                        tone = if (exitCode == 0) DsStatusTone.SUCCESS else DsStatusTone.DANGER
+                                    )
                                 }
-                                Text(
-                                    text = cleanLine,
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = lineColor,
-                                    lineHeight = 15.sp
-                                )
+                            }
+                        }
+                        DsSettingsRow(
+                            title = stringResource(R.string.agclio_ui_backup_logs),
+                            enabled = logs.isNotEmpty(),
+                            showChevron = true,
+                            onClick = { showLogs = true }
+                        )
                     }
                 }
-                }
-                DsButton(
-                    text = stringResource(if (isRunning) R.string.settings_dialog_stop_execution else R.string.browser_screen_done),
-                    onClick = if (isRunning) onStop else onDismiss,
-                    enabled = !isRunning || canStop,
-                    modifier = Modifier.fillMaxWidth(),
-                    kind = if (isRunning) DsButtonKind.DANGER else DsButtonKind.PRIMARY
-                )
             }
+            DsButton(
+                text = stringResource(if (isRunning) R.string.settings_dialog_stop_execution else R.string.browser_screen_done),
+                onClick = if (isRunning) onStop else onDismiss,
+                enabled = !isRunning || canStop,
+                modifier = Modifier.fillMaxWidth(),
+                kind = if (isRunning) DsButtonKind.DANGER else DsButtonKind.PRIMARY
+            )
+        }
     }
 }

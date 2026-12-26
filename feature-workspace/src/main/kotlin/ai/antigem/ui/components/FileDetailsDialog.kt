@@ -5,10 +5,8 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
-import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
@@ -121,99 +119,97 @@ fun FileDetailsDialog(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true
     ) {
-            DsSheetScrollColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AgclioDesign.spacing.lg)
-                    .padding(bottom = AgclioDesign.spacing.lg)
+        DsSheetScrollColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.lg)
+                .padding(bottom = AgclioDesign.spacing.lg)
+        ) {
+            // Header: Icon + Name + Badge
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                // Header: Icon + Name + Badge
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (isDir) {
-                        DsFolderIcon(size = 42.dp)
-                    } else {
-                        AttachmentTypeBadge(
-                            name = name,
-                            uri = "",
-                            isAudio = ext in setOf("mp3", "wav", "m4a", "ogg", "opus", "flac", "aac"),
-                            isVideo = ext in setOf("mp4", "mov", "mkv", "webm", "avi", "m4v"),
-                            isFolder = false,
-                            size = 42.dp,
-                            cornerRadius = 12.dp,
-                        )
-                    }
-                    Spacer(Modifier.width(AgclioDesign.spacing.md))
-                    Text(
-                        text = name,
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f)
+                if (isDir) {
+                    DsFolderIcon(size = 42.dp)
+                } else {
+                    AttachmentTypeBadge(
+                        name = name,
+                        uri = "",
+                        isAudio = ext in setOf("mp3", "wav", "m4a", "ogg", "opus", "flac", "aac"),
+                        isVideo = ext in setOf("mp4", "mov", "mkv", "webm", "avi", "m4v"),
+                        isFolder = false,
+                        size = 42.dp,
+                        cornerRadius = 12.dp,
                     )
                 }
+                Spacer(Modifier.width(AgclioDesign.spacing.md))
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
-                Spacer(Modifier.height(AgclioDesign.spacing.lg))
+            Spacer(Modifier.height(AgclioDesign.spacing.lg))
 
-                DsGroupedCard(containerColor = dsGroupedCanvasColor()) {
-                    DetailRow(
-                        icon = DsRoundedIcons.Extensions,
-                        label = stringResource(R.string.file_details_dialog_type),
-                        value = typeName
-                    )
+            DetailRow(
+                icon = DsRoundedIcons.Extensions,
+                label = stringResource(R.string.file_details_dialog_type),
+                value = typeName
+            )
 
-                    DsHairlineDivider()
+            DsInsetDivider()
 
-                    DetailRow(
-                        icon = DsRoundedIcons.FolderOpen,
-                        label = stringResource(R.string.file_details_dialog_location),
-                        value = path,
-                        isMonospace = true,
-                        actionIcon = DsRoundedIcons.Copy,
-                        actionDescription = stringResource(R.string.file_link_handler_copy_path),
-                        onActionClick = {
-                            clipboardManager.setText(AnnotatedString(path))
-                            AppToastHelper.showToast(context.getString(R.string.file_details_dialog_path_copied), ChatToastType.SUCCESS)
-                        }
-                    )
+            DetailRow(
+                icon = DsRoundedIcons.FolderOpen,
+                label = stringResource(R.string.file_details_dialog_location),
+                value = path,
+                isMonospace = true,
+                actionIcon = DsRoundedIcons.Copy,
+                actionDescription = stringResource(R.string.file_link_handler_copy_path),
+                onActionClick = {
+                    clipboardManager.setText(AnnotatedString(path))
+                    AppToastHelper.showToast(context.getString(R.string.file_details_dialog_path_copied), ChatToastType.SUCCESS)
+                }
+            )
 
-                    DsHairlineDivider()
+            DsInsetDivider()
 
-                    val sizeText = remember(isDir, resolvedSize, childCount, locale) {
-                        if (isDir) {
-                            if (childCount != null) resources.getString(R.string.agclio_file_ui_child_count, childCount)
-                            else if (resolvedSize > 0) formatDetailedFileSize(resolvedSize, resources, locale)
-                            else resources.getString(R.string.agclio_file_ui_size_directory)
-                        } else {
-                            formatDetailedFileSize(resolvedSize, resources, locale)
-                        }
-                    }
-                    DetailRow(
-                        icon = DsRoundedIcons.Usage,
-                        label = stringResource(R.string.file_details_dialog_size),
-                        value = sizeText
-                    )
-
-                    DsHairlineDivider()
-
-                    DetailRow(
-                        icon = DsRoundedIcons.Security,
-                        label = stringResource(R.string.app_permissions_dialog_permissions),
-                        value = permissionsInfo,
-                        isMonospace = true
-                    )
-
-                    if (resolvedModTime > 0) {
-                        DsHairlineDivider()
-                        val dateFormat = remember(locale) { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.MEDIUM, locale) }
-                        DetailRow(
-                            icon = DsRoundedIcons.Clock,
-                            label = stringResource(R.string.file_details_dialog_last_modified),
-                            value = dateFormat.format(Date(resolvedModTime))
-                        )
-                    }
+            val sizeText = remember(isDir, resolvedSize, childCount, locale) {
+                if (isDir) {
+                    if (childCount != null) resources.getString(R.string.agclio_file_ui_child_count, childCount)
+                    else if (resolvedSize > 0) formatDetailedFileSize(resolvedSize, resources, locale)
+                    else resources.getString(R.string.agclio_file_ui_size_directory)
+                } else {
+                    formatDetailedFileSize(resolvedSize, resources, locale)
                 }
             }
+            DetailRow(
+                icon = DsRoundedIcons.Usage,
+                label = stringResource(R.string.file_details_dialog_size),
+                value = sizeText
+            )
+
+            DsInsetDivider()
+
+            DetailRow(
+                icon = DsRoundedIcons.Security,
+                label = stringResource(R.string.app_permissions_dialog_permissions),
+                value = permissionsInfo,
+                isMonospace = true
+            )
+
+            if (resolvedModTime > 0) {
+                DsInsetDivider()
+                val dateFormat = remember(locale) { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.MEDIUM, locale) }
+                DetailRow(
+                    icon = DsRoundedIcons.Clock,
+                    label = stringResource(R.string.file_details_dialog_last_modified),
+                    value = dateFormat.format(Date(resolvedModTime))
+                )
+            }
+        }
     }
 }
 

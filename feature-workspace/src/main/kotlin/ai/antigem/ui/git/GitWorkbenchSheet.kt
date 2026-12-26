@@ -17,20 +17,24 @@ import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
-import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSegmentedContent
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
+import ai.antigem.ui.designsystem.dsSheetHeightCap
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -62,7 +66,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -138,6 +141,7 @@ fun GitWorkbenchSheet(
     var pendingRemoveWt by remember { mutableStateOf<GitWorktreeEntry?>(null) }
     var reviewScope by remember(workspacePath) { mutableStateOf<SharedProjectGitScope?>(null) }
     var review by remember(workspacePath) { mutableStateOf<GitDetachedReviewRepository.Review?>(null) }
+    val reviewScroll = remember(review) { ScrollState(0) }
 
     var commitMsg by remember { mutableStateOf("") }
     var newBranch by remember { mutableStateOf("") }
@@ -175,6 +179,9 @@ fun GitWorkbenchSheet(
     LaunchedEffect(workspacePath) { reload() }
 
     DsBottomSheet(onDismiss = onDismiss, animateContentSize = true) {
+        BackHandler(enabled = diagnosticsExpanded || (review != null && activeTab == GitWorkbenchTab.WORKTREES)) {
+            if (diagnosticsExpanded) diagnosticsExpanded = false else review = null
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -273,62 +280,73 @@ fun GitWorkbenchSheet(
                         GitWorkbenchErrorKind.NOT_REPO -> DsRoundedIcons.Code
                         GitWorkbenchErrorKind.OTHER -> DsRoundedIcons.Error
                     }
-                    Column(
+                    val rawDetail = errorRawDetail?.takeIf(String::isNotBlank) ?: error.orEmpty()
+                    val hasDiagnostics = kind == GitWorkbenchErrorKind.OTHER && rawDetail.isNotBlank()
+                    DsMorphingContent(
+                        targetState = diagnosticsExpanded && hasDiagnostics,
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        DsEmptyState(
-                            icon = icon,
-                            title = title,
-                            subtitle = body,
-                            kind = DsEmptyStateKind.INLINE,
-                        )
-                        if (kind == GitWorkbenchErrorKind.RUNTIME_MISSING && onInstallRuntime != null) {
-                            DsActionPair(
-                                secondaryLabel = stringResource(R.string.workspace_guidance_retry),
-                                primaryLabel = stringResource(R.string.workspace_guidance_install_linux_runtime),
-                                onSecondary = { scope.launch { notice = null; reload() } },
-                                onPrimary = onInstallRuntime,
-                                secondaryEnabled = !loading && !busy,
-                                primaryEnabled = !loading && !busy,
-                            )
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                            ) {
-                                DsButton(
-                                    text = stringResource(R.string.workspace_guidance_retry),
-                                    kind = DsButtonKind.SECONDARY,
-                                    enabled = !loading && !busy,
-                                    onClick = { scope.launch { notice = null; reload() } },
+                        direction = { _, showing -> if (showing) 1 else -1 },
+                        label = "git_workbench_diagnostics",
+                    ) { showDiagnostics ->
+                        if (showDiagnostics) {
+                            Column(Modifier.fillMaxWidth()) {
+                                DsSheetHeader(
+                                    title = stringResource(R.string.workspace_guidance_view_diagnostics),
+                                    leading = {
+                                        DsIconButton(
+                                            icon = DsRoundedIcons.Back,
+                                            label = stringResource(R.string.agent_approval_panel_back),
+                                            onClick = { diagnosticsExpanded = false },
+                                        )
+                                    },
                                 )
-                            }
-                        }
-                        val rawDetail = errorRawDetail?.takeIf { it.isNotBlank() } ?: error.orEmpty()
-                        if (kind == GitWorkbenchErrorKind.OTHER && rawDetail.isNotBlank()) {
-                            DsDisclosureHeader(
-                                title = stringResource(R.string.workspace_guidance_view_diagnostics),
-                                expanded = diagnosticsExpanded,
-                                onToggle = { diagnosticsExpanded = !diagnosticsExpanded },
-                                compact = true,
-                            )
-                            DsExpandableContent(expanded = diagnosticsExpanded) {
-                                DsInsetBlock(
-                                    radius = AgclioDesign.radii.sm,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 180.dp),
-                                ) {
+                                DsSheetScrollColumn(Modifier.dsSheetHeightCap(0.62f)) {
                                     Text(
                                         text = rawDetail,
-                                        fontSize = 11.5.sp,
-                                        fontFamily = FontFamily.Monospace,
+                                        style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(10.dp)
-                                            .verticalScroll(rememberScrollState()),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                DsEmptyState(
+                                    icon = icon,
+                                    title = title,
+                                    subtitle = body,
+                                    kind = DsEmptyStateKind.INLINE,
+                                )
+                                if (kind == GitWorkbenchErrorKind.RUNTIME_MISSING && onInstallRuntime != null) {
+                                    DsActionPair(
+                                        secondaryLabel = stringResource(R.string.workspace_guidance_retry),
+                                        primaryLabel = stringResource(R.string.workspace_guidance_install_linux_runtime),
+                                        onSecondary = { scope.launch { notice = null; reload() } },
+                                        onPrimary = onInstallRuntime,
+                                        secondaryEnabled = !loading && !busy,
+                                        primaryEnabled = !loading && !busy,
+                                    )
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                    ) {
+                                        DsButton(
+                                            text = stringResource(R.string.workspace_guidance_retry),
+                                            kind = DsButtonKind.SECONDARY,
+                                            enabled = !loading && !busy,
+                                            onClick = { scope.launch { notice = null; reload() } },
+                                        )
+                                    }
+                                }
+                                if (hasDiagnostics) {
+                                    DsSettingsRow(
+                                        title = stringResource(R.string.workspace_guidance_view_diagnostics),
+                                        showChevron = true,
+                                        onClick = { diagnosticsExpanded = true },
                                     )
                                 }
                             }
@@ -343,146 +361,153 @@ fun GitWorkbenchSheet(
                         modifier = Modifier.fillMaxWidth(),
                         label = "git_workbench_tab",
                     ) { tab ->
+                        val tabScroll = rememberScrollState()
+                        val scroll = if (review != null && tab == GitWorkbenchTab.WORKTREES) reviewScroll else tabScroll
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = 460.dp)
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScroll(scroll),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             if (tab == GitWorkbenchTab.CHANGES) {
-                            GitChangesTabContent(
-                                snap = snap,
-                                expandedPath = expandedPath,
-                                diffCache = diffCache,
-                                loadingDiffPath = loadingDiffPath,
-                                commitMsg = commitMsg,
-                                busy = busy,
-                                onToggleFile = { change ->
-                                    if (expandedPath == change.path) {
-                                        expandedPath = null
-                                    } else {
-                                        expandedPath = change.path
-                                        if (change.path !in diffCache) {
-                                            loadingDiffPath = change.path
-                                            scope.launch {
-                                                if (!isTargetCurrent()) return@launch
-                                                WorkspaceGitRepository.fileDiff(context, snap.repoRoot, change, runtime(), snap.repositoryId, snap.ownerScope, snap.ownerBinding)
-                                                    .onSuccess { diffCache[change.path] = it }
-                                                    .onFailure { diffCache[change.path] = it.message ?: context.getString(R.string.agclio_git_workbench_diff_failed) }
-                                                if (loadingDiffPath == change.path) loadingDiffPath = null
-                                            }
-                                        }
-                                    }
-                                },
-                                onRequestDiscard = { pendingDiscard = snap to it },
-                                onCommitMsgChange = { commitMsg = it },
-                                onCommit = { push ->
-                                    busy = true
-                                    notice = null
-                                    scope.launch {
-                                        if (!isTargetCurrent()) return@launch
-                                        WorkspaceGitRepository.commit(context, snap.repoRoot, commitMsg, push, runtime(), snap)
-                                            .onSuccess { msg ->
-                                                commitMsg = ""
-                                                expandedPath = null
-                                                noticeTone = DsStatusTone.SUCCESS
-                                                notice = msg
-                                                reload()
-                                            }
-                                            .onFailure { err ->
-                                                noticeTone = DsStatusTone.DANGER
-                                                notice = err.message ?: context.getString(R.string.agclio_git_workbench_commit_failed)
-                                            }
-                                        busy = false
-                                    }
-                                },
-                            )
-                        } else {
-                            GitWorktreesTabContent(
-                                snap = snap,
-                                newBranch = newBranch,
-                                busy = busy,
-                                canSwitch = onSelectWorkspace != null,
-                                onNewBranchChange = { newBranch = it },
-                                onSelectWorktree = { wt ->
-                                    busy=true;notice=null
-                                    scope.launch { try{
-                                        if (!isTargetCurrent()) return@launch
-                                        WorkspaceGitRepository.selectWorktree(context,snap.repoRoot,wt.path,runtime(),snap.repositoryId).onSuccess { selected->
-                                            if(isTargetCurrent()&&onSelectWorkspace?.invoke(selected.path,selected.path.substringAfterLast('/').ifBlank{selected.branch})==true)onDismiss()
-                                        }.onFailure{ noticeTone=DsStatusTone.DANGER;notice=it.message }
-                                    }finally{busy=false} }
-                                },
-                                onRequestRemove = { pendingRemoveWt = it },
-                                onReviewWorktree = { wt ->
-                                    val pinned = reviewScope ?: return@GitWorktreesTabContent
-                                    busy = true
-                                    notice = null
-                                    scope.launch {
-                                        if (!isTargetCurrent()) return@launch
-                                        GitDetachedReviewRepository.open(context, pinned, snap.repoRoot, wt.path)
-                                            .onSuccess { review = it }
-                                            .onFailure { noticeTone = DsStatusTone.WARNING; notice = it.message }
-                                        busy = false
-                                    }
-                                },
-                                canReview = reviewScope != null,
-                                onCreateReview = { head ->
-                                    val pinned = reviewScope ?: return@GitWorktreesTabContent
-                                    busy = true
-                                    notice = null
-                                    scope.launch {
-                                        if (!isTargetCurrent()) return@launch
-                                        GitDetachedReviewRepository.create(context, pinned, snap.repoRoot, head)
-                                            .onSuccess {
-                                                reload()
-                                                review = it
-                                            }
-                                            .onFailure { noticeTone = DsStatusTone.WARNING; notice = it.message }
-                                        busy = false
-                                    }
-                                },
-                                onCreateWorktree = {
-                                    busy = true
-                                    notice = null
-                                    scope.launch {
-                                        if (!isTargetCurrent()) return@launch
-                                        WorkspaceGitRepository.createWorktree(context, snap.repoRoot, newBranch, runtime(),snap.repositoryId)
-                                            .onSuccess { created ->
-                                                newBranch = ""
-                                                if (!isTargetCurrent()) return@onSuccess
-                                                if (onSelectWorkspace?.invoke(
-                                                        created.path,
-                                                        created.path.substringAfterLast('/').ifBlank { created.branch },
-                                                    ) == true) {
-                                                    onDismiss()
-                                                } else {
-                                                    noticeTone = DsStatusTone.SUCCESS
-                                                    notice = context.getString(R.string.agclio_git_workbench_created, created.branch)
-                                                    reload()
+                                GitChangesTabContent(
+                                    snap = snap,
+                                    expandedPath = expandedPath,
+                                    diffCache = diffCache,
+                                    loadingDiffPath = loadingDiffPath,
+                                    commitMsg = commitMsg,
+                                    busy = busy,
+                                    onToggleFile = { change ->
+                                        if (expandedPath == change.path) {
+                                            expandedPath = null
+                                        } else {
+                                            expandedPath = change.path
+                                            if (change.path !in diffCache) {
+                                                loadingDiffPath = change.path
+                                                scope.launch {
+                                                    if (!isTargetCurrent()) return@launch
+                                                    WorkspaceGitRepository.fileDiff(context, snap.repoRoot, change, runtime(), snap.repositoryId, snap.ownerScope, snap.ownerBinding)
+                                                        .onSuccess { diffCache[change.path] = it }
+                                                        .onFailure { diffCache[change.path] = it.message ?: context.getString(R.string.agclio_git_workbench_diff_failed) }
+                                                    if (loadingDiffPath == change.path) loadingDiffPath = null
                                                 }
                                             }
-                                            .onFailure { err ->
-                                                noticeTone = DsStatusTone.DANGER
-                                                notice = err.message ?: context.getString(R.string.agclio_git_workbench_create_failed)
-                                            }
-                                        busy = false
+                                        }
+                                    },
+                                    onRequestDiscard = { pendingDiscard = snap to it },
+                                    onCommitMsgChange = { commitMsg = it },
+                                    onCommit = { push ->
+                                        busy = true
+                                        notice = null
+                                        scope.launch {
+                                            if (!isTargetCurrent()) return@launch
+                                            WorkspaceGitRepository.commit(context, snap.repoRoot, commitMsg, push, runtime(), snap)
+                                                .onSuccess { msg ->
+                                                    commitMsg = ""
+                                                    expandedPath = null
+                                                    noticeTone = DsStatusTone.SUCCESS
+                                                    notice = msg
+                                                    reload()
+                                                }
+                                                .onFailure { err ->
+                                                    noticeTone = DsStatusTone.DANGER
+                                                    notice = err.message ?: context.getString(R.string.agclio_git_workbench_commit_failed)
+                                                }
+                                            busy = false
+                                        }
+                                    },
+                                )
+                            } else {
+                                DsMorphingContent(
+                                    targetState = review,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    direction = { _, selected -> if (selected != null) 1 else -1 },
+                                    label = "git_worktree_review",
+                                ) { selected ->
+                                    if (selected != null) {
+                                        key(selected) { GitDetachedReviewContent(selected) { review = null } }
+                                    } else {
+                                        GitWorktreesTabContent(
+                                            snap = snap,
+                                            newBranch = newBranch,
+                                            busy = busy,
+                                            canSwitch = onSelectWorkspace != null,
+                                            onNewBranchChange = { newBranch = it },
+                                            onSelectWorktree = { wt ->
+                                                busy=true;notice=null
+                                                scope.launch { try{
+                                                    if (!isTargetCurrent()) return@launch
+                                                    WorkspaceGitRepository.selectWorktree(context,snap.repoRoot,wt.path,runtime(),snap.repositoryId).onSuccess { selected->
+                                                        if(isTargetCurrent()&&onSelectWorkspace?.invoke(selected.path,selected.path.substringAfterLast('/').ifBlank{selected.branch})==true)onDismiss()
+                                                    }.onFailure{ noticeTone=DsStatusTone.DANGER;notice=it.message }
+                                                }finally{busy=false} }
+                                            },
+                                            onRequestRemove = { pendingRemoveWt = it },
+                                            onReviewWorktree = { wt ->
+                                                val pinned = reviewScope ?: return@GitWorktreesTabContent
+                                                busy = true
+                                                notice = null
+                                                scope.launch {
+                                                    if (!isTargetCurrent()) return@launch
+                                                    GitDetachedReviewRepository.open(context, pinned, snap.repoRoot, wt.path)
+                                                        .onSuccess { review = it }
+                                                        .onFailure { noticeTone = DsStatusTone.WARNING; notice = it.message }
+                                                    busy = false
+                                                }
+                                            },
+                                            canReview = reviewScope != null,
+                                            onCreateReview = { head ->
+                                                val pinned = reviewScope ?: return@GitWorktreesTabContent
+                                                busy = true
+                                                notice = null
+                                                scope.launch {
+                                                    if (!isTargetCurrent()) return@launch
+                                                    GitDetachedReviewRepository.create(context, pinned, snap.repoRoot, head)
+                                                        .onSuccess {
+                                                            reload()
+                                                            review = it
+                                                        }
+                                                        .onFailure { noticeTone = DsStatusTone.WARNING; notice = it.message }
+                                                    busy = false
+                                                }
+                                            },
+                                            onCreateWorktree = {
+                                                busy = true
+                                                notice = null
+                                                scope.launch {
+                                                    if (!isTargetCurrent()) return@launch
+                                                    WorkspaceGitRepository.createWorktree(context, snap.repoRoot, newBranch, runtime(),snap.repositoryId)
+                                                        .onSuccess { created ->
+                                                            newBranch = ""
+                                                            if (!isTargetCurrent()) return@onSuccess
+                                                            if (onSelectWorkspace?.invoke(
+                                                                    created.path,
+                                                                    created.path.substringAfterLast('/').ifBlank { created.branch },
+                                                                ) == true) {
+                                                                onDismiss()
+                                                            } else {
+                                                                noticeTone = DsStatusTone.SUCCESS
+                                                                notice = context.getString(R.string.agclio_git_workbench_created, created.branch)
+                                                                reload()
+                                                            }
+                                                        }
+                                                        .onFailure { err ->
+                                                            noticeTone = DsStatusTone.DANGER
+                                                            notice = err.message ?: context.getString(R.string.agclio_git_workbench_create_failed)
+                                                        }
+                                                    busy = false
+                                                }
+                                            },
+                                        )
                                     }
-                                },
-                            )
-                            GitComparisonContent(snap, runtime(), isTargetCurrent, onOpenComparisonSession)
-                        }
+                                }
+                                GitComparisonContent(snap, runtime(), isTargetCurrent, onOpenComparisonSession)
+                            }
                         }
                     }
                 }
             }
-        }
-    }
-
-    review?.let { selected ->
-        DsBottomSheet(onDismiss = { review = null }, skipPartiallyExpanded = true) {
-            key(selected) { GitDetachedReviewContent(selected) { review = null } }
         }
     }
 

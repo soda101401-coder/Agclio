@@ -110,34 +110,40 @@ internal fun OpenWithSheet(
                     onClick = { expanded = !expanded; if (!expanded) rememberIt = false }
                 )
             }
-            DsSettingsGroup(visible.size + if (onAttach == null) 0 else 1) { index ->
-                if (index == visible.size) {
+            Column(Modifier.fillMaxWidth()) {
+                visible.forEachIndexed { index, option ->
+                    if (index > 0) DsInsetDivider()
+                    DsSettingsRow(
+                        title = option.title,
+                        subtitle = if (option.warn || expanded) option.subtitle else null,
+                        leading = {
+                            Icon(
+                                option.icon,
+                                contentDescription = null,
+                                tint = if (option.warn) MaterialTheme.colorScheme.error else DsRoundedIcons.foreground(),
+                                modifier = Modifier.size(DsRoundedIcons.settingsSize),
+                            )
+                        },
+                        trailingText = if (option.recommended) stringResource(R.string.explorer_dialogs_recommended) else null,
+                        onClick = { onChoose(option.choice, rememberIt && canRemember && option.choice != OpenChoice.SHARE) },
+                    )
+                }
+                onAttach?.let { attach ->
+                    if (visible.isNotEmpty()) DsInsetDivider()
                     DsSettingsRow(
                         title = stringResource(R.string.agclio_attachment_add_to_chat),
                         icon = DsRoundedIcons.Attachment,
-                        onClick = { onAttach?.invoke() },
+                        onClick = attach,
                     )
-                    return@DsSettingsGroup
                 }
-                val o = visible[index]
-                DsSettingsRow(
-                    title = o.title,
-                    subtitle = if (o.warn || expanded) o.subtitle else null,
-                    leading = {
-                        Icon(o.icon, null,
-                            tint = if (o.warn) MaterialTheme.colorScheme.error else DsRoundedIcons.foreground(),
-                            modifier = Modifier.size(DsRoundedIcons.settingsSize))
-                    },
-                    trailingText = if (o.recommended) stringResource(R.string.explorer_dialogs_recommended) else null,
-                    onClick = { onChoose(o.choice, rememberIt && canRemember && o.choice != OpenChoice.SHARE) }
-                )
-            }
-            if (expanded && canRemember) {
-                DsSettingsRow(
-                    title = stringResource(R.string.explorer_dialogs_always_open_files_this_way, ext),
-                    trailing = { DsCheckbox(checked = rememberIt, onCheckedChange = { rememberIt = it }) },
-                    onClick = { rememberIt = !rememberIt }
-                )
+                if (expanded && canRemember) {
+                    DsInsetDivider()
+                    DsSettingsRow(
+                        title = stringResource(R.string.explorer_dialogs_always_open_files_this_way, ext),
+                        trailing = { DsSwitch(checked = rememberIt, onCheckedChange = { rememberIt = it }) },
+                        onClick = { rememberIt = !rememberIt },
+                    )
+                }
             }
         }
     }

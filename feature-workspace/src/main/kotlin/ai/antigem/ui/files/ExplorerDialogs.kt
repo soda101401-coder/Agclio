@@ -46,7 +46,6 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsEmptyState
@@ -54,7 +53,8 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
+import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -399,53 +399,6 @@ internal fun CreateSheet(allowProject: Boolean, onFolder: () -> Unit, onFile: ()
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun NewProjectDialog(
-    locationHint: String? = null,
-    onCreate: suspend (name: String, template: String) -> String?,
-    onDismiss: () -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var template by remember { mutableStateOf("python") }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val templates = listOf("python" to "Python", "node" to "Node.js", "web" to "Web", "kotlin" to "Kotlin", "cpp" to "C++", "blank" to stringResource(R.string.agclio_file_ui_blank_project))
-    DsBottomSheet(onDismiss = { if (!busy) onDismiss() }, skipPartiallyExpanded = true, imePadding = true, dismissible = !busy) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.xl).padding(bottom = AgclioDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-        ) {
-            DsSheetHeader(title = stringResource(R.string.explorer_dialogs_new_project))
-            Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-                DsTextField(
-                    value = name,
-                    onValueChange = { name = it; error = null },
-                    label = stringResource(R.string.agy_cloud_ui_project_name),
-                    singleLine = true,
-                    isError = error != null,
-                    supportingText = error ?: locationHint,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                DsAnchoredChoiceRow(
-                    title = stringResource(R.string.new_project_dialog_choose_template),
-                    options = templates.map { (value, label) -> DsSegmentOption(value, label) },
-                    selected = template,
-                    onSelect = { template = it },
-                )
-            }
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                primaryLabel = if (busy) stringResource(R.string.explorer_dialogs_creating) else stringResource(R.string.explorer_dialogs_create_open),
-                onSecondary = { if (!busy) onDismiss() },
-                onPrimary = { busy = true; scope.launch { error = onCreate(name.trim(), template); busy = false } },
-                secondaryEnabled = !busy, primaryEnabled = name.isNotBlank() && !busy && !name.contains('/'), primaryLoading = busy
-            )
-        }
-    }
-}
-
 // ---------------- details ----------------
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -556,30 +509,44 @@ private fun DetailRow(label: String, value: String, mono: Boolean = false, onCop
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ConflictDialog(names: List<String>, move: Boolean, onChoose: (ConflictPolicy) -> Unit, onDismiss: () -> Unit) {
+    var confirmReplace by remember(names, move) { mutableStateOf(false) }
+    val title = if (names.size == 1) {
+        stringResource(R.string.explorer_dialogs_already_exists, names.first())
+    } else {
+        stringResource(R.string.explorer_dialogs_items_already_exist_here, names.size.toString())
+    }
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.lg).padding(bottom = AgclioDesign.spacing.lg)
         ) {
-            Text(
-                if (names.size == 1) stringResource(R.string.explorer_dialogs_already_exists, (names.first()).toString()) else stringResource(R.string.explorer_dialogs_items_already_exist_here, names.size.toString()),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (names.size > 1) Text(names.take(5).joinToString("\n") + if (names.size > 5) "\n…" else "", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(stringResource(if (move) R.string.workspace_file_conflict_move else R.string.workspace_file_conflict_copy), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DsGroupedCard {
+            DsSheetHeader(title = title)
+            DsSheetScrollColumn {
+                if (names.size > 1) {
+                    Text(
+                        names.take(5).joinToString("\n") + if (names.size > 5) "\n…" else "",
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 ChoiceButton(DsRoundedIcons.Copy, stringResource(R.string.workspace_file_keep_both), stringResource(R.string.workspace_file_rename_conflict)) { onChoose(ConflictPolicy.RENAME) }
                 DsInsetDivider()
                 ChoiceButton(DsRoundedIcons.Skip, stringResource(R.string.workspace_file_skip), stringResource(R.string.workspace_file_skip_conflict)) { onChoose(ConflictPolicy.SKIP) }
                 DsInsetDivider()
-                ChoiceButton(DsRoundedIcons.Replace, stringResource(R.string.workspace_file_replace), stringResource(R.string.workspace_file_replace_conflict), danger = true) { onChoose(ConflictPolicy.OVERWRITE) }
+                ChoiceButton(DsRoundedIcons.Replace, stringResource(R.string.workspace_file_replace), stringResource(R.string.workspace_file_replace_conflict), danger = true) { confirmReplace = true }
+                DsSectionFooter(text = stringResource(if (move) R.string.workspace_file_conflict_move else R.string.workspace_file_conflict_copy))
             }
         }
+    }
+    if (confirmReplace) {
+        DsConfirmDialog(
+            title = title,
+            message = stringResource(R.string.workspace_file_replace_conflict),
+            confirmLabel = stringResource(R.string.workspace_file_replace),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onDismiss = { confirmReplace = false },
+            onConfirm = { confirmReplace = false; onChoose(ConflictPolicy.OVERWRITE) },
+        )
     }
 }
 
