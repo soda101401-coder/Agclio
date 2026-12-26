@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workspace_preview_reset_confirmation">This clears the app’s WebView cookies and cache and resets the current preview’s site data. You may have to sign in again.</string>
+</resources>

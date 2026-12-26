@@ -12,10 +12,6 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -59,7 +55,7 @@ internal fun AgyNativeConfigScreen(
         var importExcerpt by remember { mutableStateOf("") }
         var importScope by remember { mutableStateOf("") }
         var importNotice by remember { mutableStateOf<String?>(null) }
-        var showEditor by remember { mutableStateOf(kind.markdown) }
+        var showEditor by remember { mutableStateOf(false) }
         var selectedField by remember(snapshot) { mutableStateOf<ai.antigem.data.agent.agy.AgyNativeField?>(null) }
         var selectedServer by remember(snapshot) { mutableStateOf<String?>(null) }
         var addMcpExpanded by remember(snapshot) { mutableStateOf(false) }
@@ -83,7 +79,36 @@ internal fun AgyNativeConfigScreen(
             }
         }
         LaunchedEffect(Unit) { perform(false) }
-        if (kind == AgyNativeConfigKind.MCP && !historical && selectedServer == null) {
+        val configFeedback: @Composable () -> Unit = {
+            if (busy) DsLoadingRow(label = stringResource(R.string.agclio_agy_native_working))
+            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            if (saved) DsHintBanner(
+                text = stringResource(if (kind.markdown) R.string.agclio_agy_native_saved_markdown
+                    else R.string.agclio_agy_native_saved_native),
+                tone = DsStatusTone.SUCCESS
+            )
+        }
+        val editorFields: @Composable (AgyNativeConfigSnapshot) -> Unit = { state ->
+            DsSectionFooter(text = "${state.runtimeId} · ${state.path}")
+            val guidance = when {
+                kind.skill && !state.exists -> R.string.agclio_agy_native_skill_format
+                kind.agentDefinition && !state.exists -> R.string.agclio_agy_native_agent_format
+                kind.named && kind.markdown && !state.exists -> R.string.agclio_agy_native_rule_format
+                !kind.markdown -> R.string.agclio_agy_native_sensitive
+                else -> null
+            }
+            if (guidance != null) DsSectionFooter(text = stringResource(guidance))
+            DsTextField(
+                value = draft,
+                onValueChange = { draft = it; saved = false },
+                enabled = !busy,
+                singleLine = false,
+                minLines = 8,
+                maxLines = 22,
+                placeholder = if (kind.markdown) "Markdown" else "{}"
+            )
+        }
+        if (!showEditor && kind == AgyNativeConfigKind.MCP && !historical && selectedServer == null) {
             SettingsTopBarActions {
                 DsTopBarExpandButton(
                     expanded = addMcpExpanded,
@@ -93,7 +118,7 @@ internal fun AgyNativeConfigScreen(
                 )
             }
         }
-        SettingsPageBody {
+        if (!showEditor) SettingsPageBody {
             if (kind == AgyNativeConfigKind.SETTINGS && showAcpControls && !historical) {
                 val backend = remember(context) {
                     ai.antigem.data.agent.acp.AcpSessionFacade.get(context.applicationContext as android.app.Application)
@@ -191,40 +216,33 @@ internal fun AgyNativeConfigScreen(
                         }
                     )
                 }
-                DsSettingsGroup(1) {
-                    Column(Modifier.fillMaxWidth()) {
+                if (kind.markdown) {
+                    editorFields(state)
+                    DsActionPair(
+                        secondaryLabel = stringResource(R.string.agclio_agy_native_reload),
+                        primaryLabel = stringResource(R.string.agclio_agy_native_save),
+                        onSecondary = { if (draft != state.text) confirmReload = true else perform(false) },
+                        onPrimary = { confirmSave = true },
+                        primaryEnabled = !busy && draft != state.text,
+                        secondaryEnabled = !busy
+                    )
+                } else {
+                    DsSettingsGroup(1) {
                         DsSettingsRow(
-                            title = stringResource(R.string.agclio_agy_native_advanced, state.path.substringAfterLast('/').ifBlank { "settings.json" }),
-                            subtitle = if (state.exists) stringResource(R.string.agclio_agy_native_loaded) else stringResource(R.string.agclio_agy_native_create_on_save),
-                            expanded = showEditor,
-                            onClick = { showEditor = !showEditor }
+                            title = stringResource(
+                                R.string.agclio_agy_native_advanced,
+                                state.path.substringAfterLast('/').ifBlank { "settings.json" }
+                            ),
+                            subtitle = stringResource(
+                                when {
+                                    draft != state.text -> R.string.ide_screen_unsaved_changes
+                                    state.exists -> R.string.agclio_agy_native_loaded
+                                    else -> R.string.agclio_agy_native_create_on_save
+                                }
+                            ),
+                            showChevron = true,
+                            onClick = { showEditor = true }
                         )
-                        DsExpandableContent(expanded = showEditor) {
-                            Column(
-                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "${state.runtimeId} · ${state.path}",
-                                    style = AgclioDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (kind.skill && !state.exists) Text(stringResource(R.string.agclio_agy_native_skill_format),
-                                    style = MaterialTheme.typography.bodySmall)
-                                else if (kind.agentDefinition && !state.exists) Text(stringResource(R.string.agclio_agy_native_agent_format),
-                                    style = MaterialTheme.typography.bodySmall)
-                                else if (kind.named && kind.markdown && !state.exists) Text(stringResource(R.string.agclio_agy_native_rule_format),
-                                    style = MaterialTheme.typography.bodySmall)
-                                else if (!kind.markdown) Text(stringResource(R.string.agclio_agy_native_sensitive), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                DsTextField(value = draft, onValueChange = { draft = it; saved = false },
-                                    enabled = !busy, singleLine = false, minLines = 8, maxLines = 22,
-                                    placeholder = if (kind.markdown) "Markdown" else "{}")
-                                DsActionPair(secondaryLabel = stringResource(R.string.agclio_agy_native_reload), primaryLabel = stringResource(R.string.agclio_agy_native_save),
-                                    onSecondary = { if (draft != state.text) confirmReload = true else perform(false) },
-                                    onPrimary = { confirmSave = true },
-                                    primaryEnabled = !busy && draft != state.text, secondaryEnabled = !busy)
-                            }
-                        }
                     }
                 }
             }
@@ -244,13 +262,7 @@ internal fun AgyNativeConfigScreen(
                 }
             }
             importNotice?.let { DsHintBanner(text = it) }
-            if (busy) DsLoadingRow(label = stringResource(R.string.agclio_agy_native_working))
-            error?.let {
-                DsHintBanner(text = it, tone = DsStatusTone.DANGER)
-            }
-            if (saved) DsHintBanner(text = if (kind.markdown)
-                stringResource(R.string.agclio_agy_native_saved_markdown)
-                else stringResource(R.string.agclio_agy_native_saved_native), tone = DsStatusTone.SUCCESS)
+            configFeedback()
             DsSettingsGroup(1) {
                 DsSettingsRow(title = stringResource(R.string.agclio_agy_native_official_docs), icon = DsRoundedIcons.External,
                     onClick = { uri.openUri(when {
@@ -265,7 +277,26 @@ internal fun AgyNativeConfigScreen(
         }
         val activeServer = selectedServer
         val currentSnap = snapshot
-        if (kind == AgyNativeConfigKind.MCP && activeServer != null && currentSnap != null) {
+        if (showEditor && currentSnap != null) {
+            SettingsSubPage(
+                title = currentSnap.path.substringAfterLast('/').ifBlank { "settings.json" },
+                onBack = { showEditor = false },
+                actions = {
+                    DsTopBarIconButton(
+                        icon = DsRoundedIcons.Refresh,
+                        contentDescription = stringResource(R.string.agclio_agy_native_reload),
+                        enabled = !busy,
+                        onClick = { if (draft != currentSnap.text) confirmReload = true else perform(false) }
+                    )
+                },
+                onSave = { confirmSave = true },
+                canSave = !busy && draft != currentSnap.text
+            ) {
+                configFeedback()
+                editorFields(currentSnap)
+            }
+        }
+        if (!showEditor && kind == AgyNativeConfigKind.MCP && activeServer != null && currentSnap != null) {
             SettingsSubPage(title = activeServer, onBack = { selectedServer = null }) {
                 AgyNativeMcpFieldRows(currentSnap, activeServer, !busy && draft == currentSnap.text) { selectedField = it }
                 if (!historical) AgyNativeMcpCachePanel(currentSnap, activeServer, !busy)
@@ -292,43 +323,60 @@ internal fun AgyNativeConfigScreen(
             val valid = remember(original, importExcerpt) {
                 runCatching { ai.antigem.data.memory.AgyLearningExcerpt.validate(original.text, importExcerpt) }.isSuccess
             }
-            DsConfirmDialog(
+            SettingsSheet(
                 title = stringResource(R.string.agclio_agy_native_extract_title),
-                message = stringResource(
-                    if (original.target.workspace == null) R.string.agclio_agy_native_extract_global_warning else R.string.agclio_agy_native_extract_project_warning,
-                    original.path,
-                ),
-                confirmLabel = stringResource(R.string.agclio_agy_native_save_excerpt), dismissLabel = stringResource(R.string.accounts_ui_cancel), confirmEnabled = valid && review.ready && !busy,
                 onDismiss = { importSnapshot = null },
-                onConfirm = {
-                    val excerpt = importExcerpt
-                    val capturedScope = importScope
-                    importSnapshot = null
-                    pageOperation.launch(scope, onStart = { error = null }) {
-                        try {
-                            val created = importer.importExcerpt(original, excerpt, capturedScope)
-                            importNotice = context.getString(when {
-                                !created -> R.string.agclio_agy_native_import_unchanged
-                                original.target.workspace == null -> R.string.agclio_agy_native_global_saved
-                                else -> R.string.agclio_agy_native_project_saved
-                            })
-                        } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (failure: Exception) { error = failure.message ?: context.getString(R.string.agclio_agy_native_import_failed) }
-                    }
+                leading = {
+                    DsTopBarIconButton(
+                        icon = DsRoundedIcons.Close,
+                        contentDescription = stringResource(R.string.accounts_ui_cancel),
+                        onClick = { importSnapshot = null }
+                    )
                 },
-                content = {
-                    Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NativeMemoryReviewContent(review)
-                        DsTextField(value = importExcerpt, onValueChange = { importExcerpt = it },
-                            singleLine = false, minLines = 4, maxLines = 12, label = stringResource(R.string.agclio_agy_native_excerpt),
-                            isError = importExcerpt.isNotBlank() && !valid,
-                            supportingText = if (importExcerpt.isNotBlank() && !valid)
-                                stringResource(R.string.agclio_agy_native_excerpt_invalid) else null,
-                                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-                    }
+                headerActions = {
+                    DsTopBarIconButton(
+                        icon = DsRoundedIcons.Check,
+                        contentDescription = stringResource(R.string.agclio_agy_native_save_excerpt),
+                        enabled = valid && review.ready && !busy,
+                        onClick = {
+                            val excerpt = importExcerpt
+                            val capturedScope = importScope
+                            importSnapshot = null
+                            pageOperation.launch(scope, onStart = { error = null }) {
+                                try {
+                                    val created = importer.importExcerpt(original, excerpt, capturedScope)
+                                    importNotice = context.getString(when {
+                                        !created -> R.string.agclio_agy_native_import_unchanged
+                                        original.target.workspace == null -> R.string.agclio_agy_native_global_saved
+                                        else -> R.string.agclio_agy_native_project_saved
+                                    })
+                                } catch (cancelled: CancellationException) { throw cancelled }
+                                catch (failure: Exception) { error = failure.message ?: context.getString(R.string.agclio_agy_native_import_failed) }
+                            }
+                        }
+                    )
                 }
-            )
+            ) {
+                DsSectionFooter(
+                    text = stringResource(
+                        if (original.target.workspace == null) R.string.agclio_agy_native_extract_global_warning
+                        else R.string.agclio_agy_native_extract_project_warning,
+                        original.path
+                    )
+                )
+                NativeMemoryReviewContent(review)
+                DsTextField(
+                    value = importExcerpt,
+                    onValueChange = { importExcerpt = it },
+                    singleLine = false,
+                    minLines = 4,
+                    maxLines = 12,
+                    label = stringResource(R.string.agclio_agy_native_excerpt),
+                    isError = importExcerpt.isNotBlank() && !valid,
+                    supportingText = if (importExcerpt.isNotBlank() && !valid)
+                        stringResource(R.string.agclio_agy_native_excerpt_invalid) else null
+                )
+            }
         }
         if (confirmSave) DsConfirmDialog(title = stringResource(R.string.agclio_agy_native_confirm_save),
             message = stringResource(R.string.agclio_agy_native_save_warning),

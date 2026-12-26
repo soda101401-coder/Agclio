@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workspace_preview_reset_confirmation">将清除应用内网页的 Cookie 和缓存，并重置当前预览的站点数据。你可能需要重新登录。</string>
+</resources>

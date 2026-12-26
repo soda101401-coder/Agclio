@@ -10,13 +10,18 @@ import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSegmentedContent
+import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import android.app.Activity
@@ -523,30 +528,37 @@ internal fun DiagnosticPeekSheet(
                         icon = DsRoundedIcons.Refresh,
                         label = stringResource(R.string.run_preview_reload),
                         onClick = { refresh() },
-                        modifier = Modifier.size(32.dp),
-                        iconSize = 16.dp,
+                        enabled = !loading,
                     )
                 },
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PreviewActionChip(DsRoundedIcons.Warning, stringResource(R.string.run_preview_diag_tab_issues), tab == 0) { tab = 0 }
-                PreviewActionChip(DsRoundedIcons.Bug, stringResource(R.string.run_preview_diag_tab_console), tab == 1) { tab = 1 }
-                PreviewActionChip(DsRoundedIcons.Network, stringResource(R.string.run_preview_diag_tab_network), tab == 2) { tab = 2 }
-            }
-            Column(
-                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (loading) {
-                    Text(
-                        text = stringResource(R.string.run_preview_diag_loading),
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else when (tab) {
-                    0 -> DiagnosticIssuesTab(auditJson, url, onHighlightSelector, onFixInChat)
-                    1 -> DiagnosticConsoleTab(consoleLogs, url, onFixInChat)
-                    else -> DiagnosticNetworkTab(networkLogs, url, onFixInChat)
+            DsAdaptiveSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(0, stringResource(R.string.run_preview_diag_tab_issues)),
+                    DsSegmentOption(1, stringResource(R.string.run_preview_diag_tab_console)),
+                    DsSegmentOption(2, stringResource(R.string.run_preview_diag_tab_network)),
+                ),
+                selected = tab,
+                onSelect = { tab = it },
+                size = DsSlidingSelectorSize.Compact,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (loading) {
+                DsLoadingRow(stringResource(R.string.run_preview_diag_loading))
+            } else {
+                DsSegmentedContent(
+                    selected = tab,
+                    indexOf = { it },
+                    modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
+                    label = "web_preview_diagnostics_tab",
+                ) { selected ->
+                    DsSheetScrollColumn(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                        when (selected) {
+                            0 -> DiagnosticIssuesTab(auditJson, url, onHighlightSelector, onFixInChat)
+                            1 -> DiagnosticConsoleTab(consoleLogs, url, onFixInChat)
+                            else -> DiagnosticNetworkTab(networkLogs, url, onFixInChat)
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -695,80 +707,6 @@ private fun DiagnosticCard(
                     PreviewActionChip(DsRoundedIcons.Send, stringResource(R.string.run_preview_fix_error), false, danger = danger, onClick = onFix)
                 }
             }
-        }
-    }
-}
-
-/** Environment & SPA tools sheet: Theme, Pause Animations, Network Sim, Clean Slate, Recent Routes. */
-@Composable
-internal fun EnvironmentToolsSheet(
-    colorScheme: String,
-    motionPaused: Boolean,
-    networkSim: String,
-    recentRoutes: List<String>,
-    onColorScheme: (String) -> Unit,
-    onMotionPaused: (Boolean) -> Unit,
-    onNetworkSim: (String) -> Unit,
-    onCleanSlate: () -> Unit,
-    onJumpRoute: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    DsBottomSheet(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            DsSheetHeader(title = stringResource(R.string.run_preview_env_sheet_title))
-
-            DsSectionHeader(title = stringResource(R.string.run_preview_env_theme))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PreviewActionChip(DsRoundedIcons.Theme, stringResource(R.string.run_preview_env_system), colorScheme == "system") { onColorScheme("system") }
-                PreviewActionChip(DsRoundedIcons.Theme, stringResource(R.string.run_preview_env_light), colorScheme == "light") { onColorScheme("light") }
-                PreviewActionChip(DsRoundedIcons.Theme, stringResource(R.string.run_preview_env_dark), colorScheme == "dark") { onColorScheme("dark") }
-            }
-
-            DsSectionHeader(title = stringResource(R.string.run_preview_env_network))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PreviewActionChip(DsRoundedIcons.Network, stringResource(R.string.run_preview_env_net_normal), networkSim == "normal") { onNetworkSim("normal") }
-                PreviewActionChip(DsRoundedIcons.Network, stringResource(R.string.run_preview_env_net_slow), networkSim == "slow") { onNetworkSim("slow") }
-                PreviewActionChip(DsRoundedIcons.Network, stringResource(R.string.run_preview_env_net_offline), networkSim == "offline", danger = networkSim == "offline") { onNetworkSim("offline") }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PreviewActionChip(
-                    icon = if (motionPaused) DsRoundedIcons.Play else DsRoundedIcons.Pause,
-                    label = stringResource(if (motionPaused) R.string.run_preview_env_resume_motion else R.string.run_preview_env_pause_motion),
-                    selected = motionPaused,
-                    onClick = { onMotionPaused(!motionPaused) },
-                )
-                PreviewActionChip(
-                    icon = DsRoundedIcons.Delete,
-                    label = stringResource(R.string.run_preview_env_clean_slate),
-                    selected = false,
-                    danger = true,
-                    onClick = onCleanSlate,
-                )
-            }
-
-            if (recentRoutes.isNotEmpty()) {
-                DsSectionHeader(title = stringResource(R.string.run_preview_env_recent_routes))
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    recentRoutes.forEach { route ->
-                        PreviewActionChip(
-                            icon = DsRoundedIcons.RouteSwitch,
-                            label = route,
-                            selected = false,
-                            onClick = { onJumpRoute(route) },
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
         }
     }
 }

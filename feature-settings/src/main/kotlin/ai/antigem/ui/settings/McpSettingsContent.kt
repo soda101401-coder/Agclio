@@ -17,27 +17,30 @@ import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsKeyValueCard
 import ai.antigem.ui.designsystem.DsKeyValueItem
+import ai.antigem.ui.designsystem.DsKeyValueRow
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsLoadingState
 import ai.antigem.ui.designsystem.DsRefreshStatusBanner
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
@@ -48,8 +51,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
@@ -411,135 +412,131 @@ private fun McpServerDetailSheet(
     }
     val statusTone = mcpServerStatusTone(server)
     val statusLabel = mcpServerStatusLabel(server)
-    var toolsExpanded by remember(server.name) { mutableStateOf(false) }
+    var showDiscoveredTools by remember(server.name) { mutableStateOf(false) }
+    val oauthContent = hubMcpOAuthContent(server, onRefreshAll)
+    val toolsTitle = stringResource(
+        R.string.settings_dialog_discovered_tool,
+        server.tools.size.toString(),
+        if (server.tools.size > 1) "s" else ""
+    )
 
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        DsSheetScrollColumn(
-            contentPadding = PaddingValues(
-                horizontal = AgclioDesign.spacing.lg,
-                vertical = AgclioDesign.spacing.md
-            ),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+    DsBottomSheet(onDismiss = onDismiss, dismissible = !showDiscoveredTools) {
+        BackHandler(enabled = showDiscoveredTools) { showDiscoveredTools = false }
+        DsMorphingContent(
+            targetState = showDiscoveredTools,
+            modifier = Modifier.fillMaxWidth(),
+            direction = { _, to -> if (to) 1 else -1 },
+            label = "mcp_server_detail_route"
+        ) { toolsVisible ->
+            DsSheetScrollColumn(
+                contentPadding = PaddingValues(
+                    horizontal = AgclioDesign.spacing.lg,
+                    vertical = AgclioDesign.spacing.md
+                ),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
-                Text(
-                    text = server.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                DsStatusPill(label = statusLabel, tone = statusTone)
-            }
-
-            DsRefreshStatusBanner(
-                visible = isThisRefreshing,
-                label = stringResource(R.string.settings_dialog_testing)
-            )
-
-            val metaRows = buildList {
-                add(DsKeyValueItem(stringResource(R.string.ordinary_mcp_transport), transportLabel))
-                server.serverVersion?.takeIf { it.isNotBlank() }?.let {
-                    add(DsKeyValueItem("Version", "v$it"))
-                }
-                if (cmdText.isNotBlank()) {
-                    add(
-                        DsKeyValueItem(
-                            label = if (isSse) "URL" else stringResource(R.string.settings_dialog_command),
-                            value = cmdText,
-                            monospace = true
-                        )
+                if (toolsVisible) {
+                    DsSheetHeader(
+                        title = toolsTitle,
+                        leading = {
+                            DsTopBarIconButton(
+                                icon = DsRoundedIcons.Back,
+                                contentDescription = stringResource(R.string.agent_approval_panel_back),
+                                onClick = { showDiscoveredTools = false }
+                            )
+                        }
                     )
-                }
-                if (server.toolErrors.isNotEmpty()) {
-                    add(
-                        DsKeyValueItem(
-                            label = stringResource(R.string.settings_dialog_connection_issue),
-                            value = stringResource(R.string.ordinary_mcp_tool_errors, server.toolErrors.size)
-                        )
-                    )
-                }
-            }
-            if (metaRows.isNotEmpty()) {
-                DsKeyValueCard(rows = metaRows)
-            }
-
-            if (!server.error.isNullOrBlank()) {
-                DsHintBanner(
-                    text = server.error.orEmpty(),
-                    icon = DsRoundedIcons.Warning,
-                    tone = DsStatusTone.DANGER
-                )
-            }
-
-            if (server.hasAuthToken || server.needsPluginSignIn || server.oauthAvailable) {
-                DsGroupedCard(
-                    contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                ) {
-                    HubMcpOAuthPanel(server, onRefreshAll)
-                }
-            }
-
-            if (server.tools.isNotEmpty()) {
-                DsGroupedCard(contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)) {
-                    DsDisclosureHeader(
-                        title = stringResource(R.string.settings_dialog_discovered_tool, server.tools.size.toString(), if (server.tools.size > 1) "s" else ""),
-                        expanded = toolsExpanded,
-                        onToggle = { toolsExpanded = !toolsExpanded },
-                        compact = true
-                    )
-                    DsExpandableContent(expanded = toolsExpanded) {
-                        Column(Modifier.padding(top = AgclioDesign.spacing.xs)) {
-                            DsHairlineDivider(Modifier.padding(vertical = 4.dp))
-                            server.tools.forEach { tool ->
-                                Column(modifier = Modifier.padding(vertical = 3.dp)) {
-                                    Text(tool.name, style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurface)
-                                    if (tool.description.isNotBlank()) {
-                                        Text(
-                                            tool.description,
-                                            style = AgclioDesign.typography.rowSubtitle,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(top = 2.dp)
-                                        )
-                                    }
-                                }
+                    server.tools.forEachIndexed { index, tool ->
+                        if (index > 0) DsInsetDivider()
+                        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
+                            Text(
+                                text = tool.name,
+                                style = AgclioDesign.typography.codeInline,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (tool.description.isNotBlank()) {
+                                Text(
+                                    text = tool.description,
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
-                }
-            }
-
-            val showRefreshRecovery = statusTone == DsStatusTone.DANGER || statusTone == DsStatusTone.WARNING || !server.error.isNullOrBlank()
-            DsSettingsGroup(if (showRefreshRecovery) 3 else 2) { index ->
-                when (if (showRefreshRecovery) index else index + 1) {
-                    0 -> DsSettingsRow(
-                        title = if (isThisRefreshing) stringResource(R.string.settings_dialog_testing) else stringResource(R.string.agent_sheet_ui_refresh),
-                        icon = DsRoundedIcons.Refresh,
-                        trailing = if (isThisRefreshing) {
-                            { DsActivityIndicator(diameter = 16.dp) }
-                        } else null,
-                        enabled = !isRefreshing && !isLoading,
-                        onClick = onRefreshServer
+                } else {
+                    DsSheetHeader(title = server.name, actions = { DsStatusPill(label = statusLabel, tone = statusTone) })
+                    DsRefreshStatusBanner(
+                        visible = isThisRefreshing,
+                        label = stringResource(R.string.settings_dialog_testing)
                     )
-                    1 -> DsSettingsRow(
-                        title = stringResource(R.string.chat_screen_edit),
-                        icon = DsRoundedIcons.Edit,
-                        showChevron = true,
-                        onClick = onEdit
-                    )
-                    else -> DsSettingsRow(
-                        title = stringResource(R.string.browser_screen_remove),
-                        icon = DsRoundedIcons.Delete,
-                        destructive = true,
-                        onClick = onDelete
-                    )
+                    val metaRows = buildList {
+                        add(DsKeyValueItem(stringResource(R.string.ordinary_mcp_transport), transportLabel))
+                        server.serverVersion?.takeIf { it.isNotBlank() }?.let {
+                            add(DsKeyValueItem("Version", "v$it"))
+                        }
+                        if (cmdText.isNotBlank()) {
+                            add(
+                                DsKeyValueItem(
+                                    label = if (isSse) "URL" else stringResource(R.string.settings_dialog_command),
+                                    value = cmdText,
+                                    monospace = true
+                                )
+                            )
+                        }
+                        if (server.toolErrors.isNotEmpty()) {
+                            add(
+                                DsKeyValueItem(
+                                    label = stringResource(R.string.settings_dialog_connection_issue),
+                                    value = stringResource(R.string.ordinary_mcp_tool_errors, server.toolErrors.size)
+                                )
+                            )
+                        }
+                    }
+                    metaRows.forEachIndexed { index, row ->
+                        if (index > 0) DsInsetDivider()
+                        DsKeyValueRow(label = row.label, value = row.value, monospaceValue = row.monospace)
+                    }
+                    if (!server.error.isNullOrBlank()) {
+                        DsHintBanner(
+                            text = server.error.orEmpty(),
+                            icon = DsRoundedIcons.Warning,
+                            tone = DsStatusTone.DANGER
+                        )
+                    }
+                    if (server.hasAuthToken || server.needsPluginSignIn || server.oauthAvailable) {
+                        oauthContent()
+                    }
+                    if (server.tools.isNotEmpty()) {
+                        DsSettingsRow(title = toolsTitle, showChevron = true, onClick = { showDiscoveredTools = true })
+                    }
+                    val showRefreshRecovery = statusTone == DsStatusTone.DANGER ||
+                        statusTone == DsStatusTone.WARNING || !server.error.isNullOrBlank()
+                    for (index in (if (showRefreshRecovery) 0 else 1)..2) {
+                        DsInsetDivider()
+                        when (index) {
+                            0 -> DsSettingsRow(
+                                title = if (isThisRefreshing) stringResource(R.string.settings_dialog_testing) else stringResource(R.string.agent_sheet_ui_refresh),
+                                icon = DsRoundedIcons.Refresh,
+                                trailing = if (isThisRefreshing) {
+                                    { DsActivityIndicator(diameter = 16.dp) }
+                                } else null,
+                                enabled = !isRefreshing && !isLoading,
+                                onClick = onRefreshServer
+                            )
+                            1 -> DsSettingsRow(
+                                title = stringResource(R.string.chat_screen_edit),
+                                icon = DsRoundedIcons.Edit,
+                                showChevron = true,
+                                onClick = onEdit
+                            )
+                            else -> DsSettingsRow(
+                                title = stringResource(R.string.browser_screen_remove),
+                                icon = DsRoundedIcons.Delete,
+                                destructive = true,
+                                onClick = onDelete
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -548,7 +545,10 @@ private fun McpServerDetailSheet(
 
 /** Official browser + authorization-code flow; credentials stay with AGY. */
 @Composable
-private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, refresh: () -> Unit) {
+private fun hubMcpOAuthContent(
+    server: ai.antigem.domain.model.McpServerState,
+    refresh: () -> Unit,
+): @Composable () -> Unit {
     val context = LocalContext.current
     val service = ai.antigem.data.remote.services.AgyMcpService.instance
     val scope = rememberCoroutineScope()
@@ -558,50 +558,52 @@ private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, ref
     val pageOperation = rememberSettingsOperation(server.name)
     val busy by pageOperation.busy
     var error by remember(server.name) { mutableStateOf<String?>(null) }
-    if (server.hasAuthToken) Text(stringResource(R.string.agy_mcp_oauth_confirmed), style = AgclioDesign.typography.rowSubtitle)
-    if (server.needsPluginSignIn) {
-        Text(
-            text = stringResource(R.string.agy_mcp_oauth_plugin_signin),
-            style = AgclioDesign.typography.rowSubtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-    if (server.oauthAvailable && !server.needsPluginSignIn && attempt == null) {
-        DsButton(text = stringResource(R.string.agy_mcp_oauth_open_browser), kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
-            pageOperation.launch(scope, onStart = { error = null }) {
-                try {
-                    val challenge = service.prepareOAuth(server.name).getOrThrow()
-                    attempt = challenge
-                    browser.openUri(challenge.authUrl)
-                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                catch (_: Exception) { attempt = null; error = context.getString(R.string.agy_mcp_oauth_browser_failed) }
-            }
-        })
-    }
-    attempt?.let { challenge ->
-        Text(stringResource(R.string.agy_mcp_oauth_instructions), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        DsTextField(value = code, onValueChange = { code = it.take(4096) }, label = stringResource(R.string.agy_mcp_oauth_code),
-            singleLine = true,
-            placeholder = stringResource(R.string.agy_mcp_oauth_paste_code),
-            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-        DsActionPair(
-            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-            primaryLabel = stringResource(R.string.agy_mcp_oauth_submit),
-            onSecondary = { code = ""; attempt = null },
-            onPrimary = {
-                if (!busy && code.isNotBlank()) {
-                    val submitted = code
-                    pageOperation.launch(scope, onStart = { code = ""; attempt = null; error = null }) {
-                        try { service.completeOAuth(challenge, submitted).getOrThrow(); refresh() }
-                        catch (cancelled: CancellationException) { throw cancelled }
-                        catch (_: Exception) { error = context.getString(R.string.agy_mcp_oauth_unconfirmed) }
-                    }
+    return {
+        if (server.hasAuthToken) Text(stringResource(R.string.agy_mcp_oauth_confirmed), style = AgclioDesign.typography.rowSubtitle)
+        if (server.needsPluginSignIn) {
+            Text(
+                text = stringResource(R.string.agy_mcp_oauth_plugin_signin),
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (server.oauthAvailable && !server.needsPluginSignIn && attempt == null) {
+            DsButton(text = stringResource(R.string.agy_mcp_oauth_open_browser), kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
+                pageOperation.launch(scope, onStart = { error = null }) {
+                    try {
+                        val challenge = service.prepareOAuth(server.name).getOrThrow()
+                        attempt = challenge
+                        browser.openUri(challenge.authUrl)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { attempt = null; error = context.getString(R.string.agy_mcp_oauth_browser_failed) }
                 }
-            },
-            secondaryEnabled = !busy,
-            primaryEnabled = !busy && code.isNotBlank(),
-        )
+            })
+        }
+        attempt?.let { challenge ->
+            Text(stringResource(R.string.agy_mcp_oauth_instructions), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DsTextField(value = code, onValueChange = { code = it.take(4096) }, label = stringResource(R.string.agy_mcp_oauth_code),
+                singleLine = true,
+                placeholder = stringResource(R.string.agy_mcp_oauth_paste_code),
+                colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = stringResource(R.string.agy_mcp_oauth_submit),
+                onSecondary = { code = ""; attempt = null },
+                onPrimary = {
+                    if (!busy && code.isNotBlank()) {
+                        val submitted = code
+                        pageOperation.launch(scope, onStart = { code = ""; attempt = null; error = null }) {
+                            try { service.completeOAuth(challenge, submitted).getOrThrow(); refresh() }
+                            catch (cancelled: CancellationException) { throw cancelled }
+                            catch (_: Exception) { error = context.getString(R.string.agy_mcp_oauth_unconfirmed) }
+                        }
+                    }
+                },
+                secondaryEnabled = !busy,
+                primaryEnabled = !busy && code.isNotBlank(),
+            )
+        }
+        if (busy) DsLoadingRow(label = stringResource(R.string.agy_mcp_oauth_waiting))
+        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
     }
-    if (busy) DsLoadingRow(label = stringResource(R.string.agy_mcp_oauth_waiting))
-    error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
 }
