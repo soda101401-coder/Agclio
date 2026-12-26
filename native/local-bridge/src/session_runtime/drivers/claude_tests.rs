@@ -287,7 +287,7 @@ async fn dispatches_config_compact_and_live_approval_over_host() {
     assert_eq!(mode_ctrl["request"]["subtype"], "set_permission_mode");
     assert_eq!(mode_ctrl["request"]["mode"], "acceptEdits");
 
-    // Usage quota groups computation via native_action
+    // Quota requests may not impersonate a native CLI receipt with client-supplied usage.
     let quota = driver
         .native_action(
             &ctx,
@@ -304,9 +304,12 @@ async fn dispatches_config_compact_and_live_approval_over_host() {
             }),
         )
         .await
-        .unwrap();
-    assert_eq!(quota["quotaGroups"][0]["id"], "all");
-    assert_eq!(quota["quotaGroups"][1]["id"], "model:opus");
+        .unwrap_err();
+    assert_eq!(quota.status, axum::http::StatusCode::BAD_REQUEST);
+    assert_eq!(quota.outcome, Some("notDispatched"));
+    assert_eq!(quota.message, "Claude quota requires a native usage receipt");
+    assert!(store.snapshot(&key).unwrap().native_ext["quotaGroups"].is_null());
+    assert!(written_rx.try_recv().is_err());
 }
 
 #[tokio::test]

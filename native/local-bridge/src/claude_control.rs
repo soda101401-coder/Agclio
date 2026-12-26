@@ -227,6 +227,19 @@ fn oauth_url(v:&Value)->io::Result<String> {
     Ok(s.to_owned())
 }
 
+fn native_usage_receipt(init: &Value, value: Value) -> io::Result<Value> {
+    let mut usage=crate::session_runtime::drivers::claude_projection::usage_with_quota_groups(value)
+        .ok_or_else(||invalid("Missing native usage response"))?;
+    // The account belongs to the exact CLI process that answered get_usage.
+    // Do not accept UI account selection or reuse an owner from another probe.
+    let account = init["account"]["email"].as_str().filter(|id| !id.trim().is_empty());
+    if account.is_none() && usage["quotaGroups"].as_array().is_some_and(|groups| !groups.is_empty()) {
+        usage["quotaGroups"] = Value::Null;
+    }
+    let org = init["account"]["organization"].as_str().filter(|name| !name.trim().is_empty());
+    Ok(json!({"success":true,"usage":usage,"quotaAccount":account,"quotaOrganization":org}))
+}
+
 async fn query(host:ControlHost,plan:Plan,kind:&str)->io::Result<Value> {
     let _permit=host.query_gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
     if *host.shutdown.borrow() { return Err(invalid("Bridge stopping")); }
@@ -238,16 +251,7 @@ async fn query(host:ControlHost,plan:Plan,kind:&str)->io::Result<Value> {
             "info"=>Ok(json!({"success":true,"info":init})),
             "usage"=>{
                 let value=managed_request(&proc,host.shutdown.clone(),json!({"subtype":"get_usage"}),CONTROL_TIMEOUT).await?;
-                let mut usage=crate::session_runtime::drivers::claude_projection::usage_with_quota_groups(value)
-                    .ok_or_else(||invalid("Missing native usage response"))?;
-                // The account belongs to the exact CLI process that answered get_usage.
-                // Do not accept UI account selection or reuse an owner from another probe.
-                let account = init["account"]["email"].as_str().filter(|id| !id.trim().is_empty());
-                if account.is_none() && usage["quotaGroups"].as_array().is_some_and(|groups| !groups.is_empty()) {
-                    usage["quotaGroups"] = Value::Null;
-                }
-                let org = init["account"]["organization"].as_str().filter(|name| !name.trim().is_empty());
-                Ok(json!({"success":true,"usage":usage,"quotaAccount":account,"quotaOrganization":org}))
+                native_usage_receipt(&init, value)
             }
             "mcp"=>{
                 let value=managed_request(&proc,host.shutdown.clone(),json!({"subtype":"mcp_status"}),CONTROL_TIMEOUT).await?;
@@ -560,6 +564,39 @@ pub(super) fn routes_with_host<S:Clone+Send+Sync+'static>(host:ControlHost)->Rou
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_usage_receipt_requires_measured_windows_and_uses_the_initializing_account() {
+        let init = json!({"account":{"email":"owner@example.test","organization":"Team"}});
+        let observation = json!({
+            "rate_limits": {
+                "five_hour":{"utilization":25.0,"resets_at":"2026-12-23T00:00:00Z"},
+                "seven_day":{"utilization":0.0},
+                "seven_day_opus":{"utilization":60.0}
+            }
+        });
+        let receipt = native_usage_receipt(&init, observation.clone()).unwrap();
+        assert_eq!(receipt["success"], true);
+        assert_eq!(receipt["quotaAccount"], "owner@example.test");
+        assert_eq!(receipt["quotaOrganization"], "Team");
+        assert_eq!(receipt["usage"]["quotaGroups"][0]["id"], "all");
+        assert_eq!(receipt["usage"]["quotaGroups"][0]["fiveHour"]["remaining"], 0.75);
+        assert_eq!(receipt["usage"]["quotaGroups"][0]["weekly"][0]["remaining"], 1.0);
+        assert_eq!(receipt["usage"]["quotaGroups"][1]["id"], "model:opus");
+        assert_eq!(receipt["usage"]["quotaGroups"][1]["weekly"][0]["remaining"], 0.4);
+    }
+
+    #[test]
+    fn native_usage_receipt_keeps_unknown_and_confirmed_empty_distinct() {
+        let observation = json!({"rate_limits":{"five_hour":{"utilization":25.0}}});
+        let unowned = native_usage_receipt(&json!({"account":{}}), observation).unwrap();
+        assert!(unowned["quotaAccount"].is_null());
+        assert!(unowned["usage"]["quotaGroups"].is_null());
+        let known = json!({"account":{"email":"owner@example.test"}});
+        let empty = native_usage_receipt(&known, json!({"rate_limits":{"five_hour":{}}})).unwrap();
+        assert_eq!(empty["usage"]["quotaGroups"], json!([]));
+        assert!(native_usage_receipt(&known, Value::Null).is_err());
+    }
+
     #[test]
     fn only_native_https_login_origins() {
         assert!(oauth_url(&json!("https://claude.ai/oauth/authorize?state=x")).is_ok());
