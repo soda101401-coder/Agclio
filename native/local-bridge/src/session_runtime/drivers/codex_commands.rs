@@ -1020,12 +1020,17 @@ mod permission_catalog_cwd_tests {
 
     #[test]
     fn draft_and_live_use_the_same_working_directory() {
-        for work in ["/workspace/a", "/workspace/b"] {
+        let root = std::env::current_dir().unwrap();
+        let a = root.join("workspace").join("a");
+        let b = root.join("workspace").join("b");
+        let (a, b) = (a.to_str().unwrap(), b.to_str().unwrap());
+        for work in [a, b] {
             assert_eq!(permission_catalog_cwd(Some(work), None, false).unwrap(), Some(work));
             assert_eq!(permission_catalog_cwd(None, Some(work), true).unwrap(), Some(work));
         }
-        assert!(permission_catalog_cwd(Some("/workspace/b"), Some("/workspace/a"), true).is_err());
+        assert!(permission_catalog_cwd(Some(b), Some(a), true).is_err());
         assert!(permission_catalog_cwd(Some("../a"), None, false).is_err());
-        assert!(permission_catalog_cwd(Some("/workspace/../a"), None, false).is_err());
+        let traversal = root.join("workspace").join("..").join("a");
+        assert!(permission_catalog_cwd(traversal.to_str(), None, false).is_err());
     }
 }

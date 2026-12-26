@@ -393,7 +393,13 @@ object RustBridgeControlStore {
         val captured = captureScope()
         fun current() = isSameScope(captured) && mayPublish()
         if (!current()) return Result.failure(IllegalStateException("Auth scope changed"))
-        val pinned = AgclioV2ServicesClient.forPinnedSharedBridge()
+        val localUrl = AuthPreferences.currentBridgeHttpUrl
+        val pinned = AgclioV2ServicesClient(baseUrlProvider = { localUrl }, requestAuthorizer = { request ->
+            check(current()) { "Auth scope changed" }
+            RustPublicServices.routeSharedBridge(request, captured.first, AgclioSessionClient.CAPABILITY).also {
+                check(current()) { "Auth scope changed" }
+            }
+        })
         val result = if (probe) pinned.updateAuthStatus(AuthStatusUpdateRequest(provider, profile, probeOnly = true),
             runtimeId = runtimeId, requireNative = true)
             else pinned.getAuthStatus(provider, profile = profile, runtimeId = runtimeId)
