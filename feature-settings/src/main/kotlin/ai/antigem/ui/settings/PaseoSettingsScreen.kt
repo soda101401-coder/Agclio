@@ -14,9 +14,8 @@ import ai.antigem.ui.components.BrandLogoSizes
 import ai.antigem.ui.components.BrandMarks
 import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsTopBarExpandButton
-import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.ui.designsystem.DsTopBarIconButton
+import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
@@ -24,7 +23,6 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
-import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -38,9 +36,6 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsTextFieldColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -109,7 +104,6 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller, onOpenAgents: () -> Unit) {
     var localSaveError by remember { mutableStateOf<String?>(null) }
 
     var showHostDialog by remember { mutableStateOf(false) }
-    var addHostExpanded by remember { mutableStateOf(false) }
     var editingHostId by remember { mutableStateOf<String?>(null) }
     var hostLabel by remember { mutableStateOf("") }
     var hostConnection by remember { mutableStateOf("") }
@@ -128,7 +122,7 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller, onOpenAgents: () -> Unit) {
 
     var page by rememberSaveable { mutableStateOf<PaseoSettingsPage?>(null) }
     LaunchedEffect(saved.enabled) { if (!saved.enabled) page = null }
-    var diagnosticsExpanded by remember { mutableStateOf(false) }
+    var showDiagnostics by remember { mutableStateOf(false) }
     val connectionUnavailable = !connected && (startupPhase == PaseoStartupPhase.IDLE || startupPhase == PaseoStartupPhase.FAILED || startupPhase == PaseoStartupPhase.READY)
     val paseoScreenContext = androidx.compose.ui.platform.LocalContext.current
     val unifiedStatusSubtitle = if (!saved.enabled) {
@@ -248,62 +242,65 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller, onOpenAgents: () -> Unit) {
             DsSettingsRow(
                 title = stringResource(R.string.agclio_paseo_diagnostics),
                 icon = DsRoundedIcons.About,
-                expanded = diagnosticsExpanded,
-                onClick = { diagnosticsExpanded = !diagnosticsExpanded }
+                showChevron = true,
+                onClick = { showDiagnostics = true }
             )
-            DsExpandableContent(expanded = diagnosticsExpanded) {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                ) {
-                    if (diagnostic == null) {
-                        Text(stringResource(R.string.agclio_paseo_no_diagnostics), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        val snapshot = diagnostic
-                        Text(stringResource(R.string.agclio_paseo_diag_address,
-                            stringResource(if (snapshot?.mode == PaseoConnectionMode.AUTO) R.string.agclio_paseo_auto else R.string.agclio_paseo_manual),
-                            snapshot?.endpoint.orEmpty()), style = AgclioDesign.typography.rowSubtitle)
-                        Text(stringResource(R.string.agclio_paseo_diag_connection,
-                            stringResource(if (snapshot?.daemonOnline == true) R.string.agclio_paseo_online else R.string.agclio_paseo_offline),
-                            stringResource(if (snapshot?.handshakeSuccessful == true) R.string.agclio_paseo_success else R.string.agclio_paseo_not_success),
-                            stringResource(if (snapshot?.authenticationSuccessful == true) R.string.agclio_paseo_success else R.string.agclio_paseo_unconfirmed)),
-                            style = AgclioDesign.typography.rowSubtitle)
-                        Text(stringResource(R.string.agclio_paseo_diag_counts, snapshot?.workspaceCount ?: 0,
-                            snapshot?.agentCount ?: 0, snapshot?.providerCount ?: 0), style = AgclioDesign.typography.rowSubtitle)
-                        snapshot?.serverVersion?.let { ver ->
-                            Text(stringResource(R.string.agclio_paseo_diag_version, ver, snapshot.protocolVersion?.toString() ?: "?"),
-                                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        snapshot?.error?.let {
-                            DsHintBanner(text = stringResource(R.string.agclio_paseo_diag_error, it), icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER)
-                        }
-                    }
-                }
-            }
         }
         }
         FeatureGuideRow(title = stringResource(R.string.agclio_paseo_guide), subtitle = stringResource(R.string.agclio_paseo_guide_subtitle), onClick = { showGuide = true })
         }
     }
 
+    if (showDiagnostics) {
+        SettingsSheet(
+            title = stringResource(R.string.agclio_paseo_diagnostics),
+            onDismiss = { showDiagnostics = false }
+        ) {
+            val snapshot = diagnostic
+            if (snapshot == null) {
+                SettingsSectionFooter(stringResource(R.string.agclio_paseo_no_diagnostics))
+            } else {
+                SettingsSectionFooter(stringResource(
+                    R.string.agclio_paseo_diag_address,
+                    stringResource(if (snapshot.mode == PaseoConnectionMode.AUTO) R.string.agclio_paseo_auto else R.string.agclio_paseo_manual),
+                    snapshot.endpoint.orEmpty()
+                ))
+                SettingsSectionFooter(stringResource(
+                    R.string.agclio_paseo_diag_connection,
+                    stringResource(if (snapshot.daemonOnline == true) R.string.agclio_paseo_online else R.string.agclio_paseo_offline),
+                    stringResource(if (snapshot.handshakeSuccessful == true) R.string.agclio_paseo_success else R.string.agclio_paseo_not_success),
+                    stringResource(if (snapshot.authenticationSuccessful == true) R.string.agclio_paseo_success else R.string.agclio_paseo_unconfirmed)
+                ))
+                SettingsSectionFooter(stringResource(
+                    R.string.agclio_paseo_diag_counts,
+                    snapshot.workspaceCount ?: 0,
+                    snapshot.agentCount ?: 0,
+                    snapshot.providerCount ?: 0
+                ))
+                snapshot.serverVersion?.let { ver ->
+                    SettingsSectionFooter(stringResource(R.string.agclio_paseo_diag_version, ver, snapshot.protocolVersion?.toString() ?: "?"))
+                }
+                snapshot.error?.let {
+                    DsHintBanner(text = stringResource(R.string.agclio_paseo_diag_error, it), icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER)
+                }
+            }
+        }
+    }
+
     page?.let { currentPage ->
         SettingsSubPage(
             title = stringResource(currentPage.labelRes),
-            onBack = { addHostExpanded = false; page = null },
+            onBack = { showHostDialog = false; page = null },
             actions = if (currentPage == PaseoSettingsPage.CONNECTION) {
                 {
-                    DsTopBarExpandButton(
-                        expanded = addHostExpanded,
-                        onToggle = {
-                            if (addHostExpanded) {
-                                addHostExpanded = false
-                            } else {
-                                editingHostId = null
-                                hostLabel = ""
-                                hostConnection = ""
-                                hostFormError = null
-                                addHostExpanded = true
-                            }
+                    DsTopBarIconButton(
+                        icon = DsRoundedIcons.Add,
+                        onClick = {
+                            editingHostId = null
+                            hostLabel = ""
+                            hostConnection = ""
+                            hostFormError = null
+                            showHostDialog = true
                         },
                         contentDescription = stringResource(R.string.agclio_paseo_add_host)
                     )
@@ -312,48 +309,6 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller, onOpenAgents: () -> Unit) {
         ) {
             if (currentPage == PaseoSettingsPage.CONNECTION) {
                 LaunchedEffect(backend) { backend.refreshHosts() }
-                val missingAddressMessage = stringResource(R.string.agclio_paseo_missing_address)
-                DsTopBarExpandCard(
-                    expanded = addHostExpanded,
-                    title = stringResource(R.string.agclio_paseo_add_host_title),
-                    label = "paseo_add_host_card"
-                ) {
-                    DsTextField(
-                        value = hostLabel,
-                        onValueChange = { hostLabel = it },
-                        label = stringResource(R.string.agclio_paseo_host_name),
-                        singleLine = true,
-                        placeholder = stringResource(R.string.agclio_paseo_ui_host_name_example),
-                        colors = dsTextFieldColors(dsGroupedCardColor()),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    DsTextField(
-                        value = hostConnection,
-                        onValueChange = { hostConnection = it; hostFormError = null },
-                        label = stringResource(R.string.agclio_paseo_host_address),
-                        singleLine = true,
-                        isError = hostFormError != null,
-                        supportingText = hostFormError,
-                        placeholder = stringResource(R.string.agclio_paseo_ui_host_address_example),
-                        colors = dsTextFieldColors(dsGroupedCardColor()),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    DsActionPair(
-                        secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                        primaryLabel = stringResource(R.string.claude_providers_page_save),
-                        primaryEnabled = hostConnection.isNotBlank(),
-                        onSecondary = { addHostExpanded = false },
-                        onPrimary = {
-                            val conn = hostConnection.trim()
-                            if (conn.isBlank()) {
-                                hostFormError = missingAddressMessage
-                                return@DsActionPair
-                            }
-                            backend.addHost(PaseoHostInput(connection = conn, label = hostLabel.trim().ifBlank { null }))
-                            addHostExpanded = false
-                        }
-                    )
-                }
                 Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 DsSectionHeader(stringResource(R.string.agclio_paseo_daemon_connection))
                 DsGroupedCard {
@@ -557,29 +512,56 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller, onOpenAgents: () -> Unit) {
         )
     }
 
-    if (showHostDialog) {
+    if (showHostDialog && page == PaseoSettingsPage.CONNECTION) {
         val missingAddressMessage = stringResource(R.string.agclio_paseo_missing_address)
-        SettingsEditor(
-            title = if (editingHostId == null) stringResource(R.string.agclio_paseo_add_host_title) else stringResource(R.string.agclio_paseo_edit_host_title),
-            onBack = { showHostDialog = false },
-            canSave = hostConnection.isNotBlank(),
-            onSave = {
-                val conn = hostConnection.trim()
-                if (conn.isBlank()) {
-                    hostFormError = missingAddressMessage
-                    return@SettingsEditor
-                }
-                val targetId = editingHostId
-                if (targetId == null) {
-                    backend.addHost(PaseoHostInput(connection = conn, label = hostLabel.trim().ifBlank { null }))
-                } else {
-                    backend.updateHost(targetId, label = hostLabel.trim().ifBlank { null }, connection = conn)
-                }
-                showHostDialog = false
+        SettingsSheet(
+            title = stringResource(if (editingHostId == null) R.string.agclio_paseo_add_host_title else R.string.agclio_paseo_edit_host_title),
+            onDismiss = { showHostDialog = false },
+            leading = {
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Close,
+                    contentDescription = stringResource(R.string.accounts_ui_cancel),
+                    onClick = { showHostDialog = false }
+                )
+            },
+            headerActions = {
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Check,
+                    contentDescription = stringResource(R.string.claude_providers_page_save),
+                    enabled = hostConnection.isNotBlank(),
+                    onClick = {
+                        val conn = hostConnection.trim()
+                        if (conn.isBlank()) {
+                            hostFormError = missingAddressMessage
+                        } else {
+                            val targetId = editingHostId
+                            if (targetId == null) {
+                                backend.addHost(PaseoHostInput(connection = conn, label = hostLabel.trim().ifBlank { null }))
+                            } else {
+                                backend.updateHost(targetId, label = hostLabel.trim().ifBlank { null }, connection = conn)
+                            }
+                            showHostDialog = false
+                        }
+                    }
+                )
             }
         ) {
-            DsTextField(value = hostLabel, onValueChange = { hostLabel = it }, label = stringResource(R.string.agclio_paseo_host_name), singleLine = true, placeholder = stringResource(R.string.agclio_paseo_ui_host_name_example), colors = dsTextFieldColors(dsGroupedCardColor()))
-            DsTextField(value = hostConnection, onValueChange = { hostConnection = it; hostFormError = null }, label = stringResource(R.string.agclio_paseo_host_address), singleLine = true, isError = hostFormError != null, supportingText = hostFormError, placeholder = stringResource(R.string.agclio_paseo_ui_host_address_example), colors = dsTextFieldColors(dsGroupedCardColor()))
+            DsFormFieldRow(
+                value = hostLabel,
+                onValueChange = { hostLabel = it },
+                label = stringResource(R.string.agclio_paseo_host_name),
+                placeholder = stringResource(R.string.agclio_paseo_ui_host_name_example)
+            )
+            DsFormFieldRow(
+                value = hostConnection,
+                onValueChange = { hostConnection = it; hostFormError = null },
+                label = stringResource(R.string.agclio_paseo_host_address),
+                isError = hostFormError != null,
+                supportingText = hostFormError,
+                placeholder = stringResource(R.string.agclio_paseo_ui_host_address_example),
+                required = true,
+                showDivider = false
+            )
         }
     }
 

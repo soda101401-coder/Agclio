@@ -12,12 +12,9 @@ import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.protocol.dsh.DshScheduleDelivery
 import ai.antigem.protocol.dsh.DshScheduleEntry
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFormFieldRow
-import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -31,10 +28,11 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.DsTopBarExpandButton
-import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.ui.designsystem.DsTopBarIconButton
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsTopBarActions
+import ai.antigem.ui.settings.SettingsSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -54,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,14 +73,15 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
     var loading by remember { mutableStateOf(false) }
     var busyId by remember { mutableStateOf<String?>(null) }
     var feedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    var showCreateCard by remember { mutableStateOf(false) }
+    var showCreate by remember { mutableStateOf(false) }
     var confirmCleanup by remember(backend, connected) { mutableStateOf(false) }
     val cleanupFailed = stringResource(R.string.dsh_schedule_cleanup_failed)
     val context = androidx.compose.ui.platform.LocalContext.current
     var confirmDelete by remember { mutableStateOf<DshScheduleEntry?>(null) }
-    var expandedHistoryId by remember { mutableStateOf<String?>(null) }
+    var historyEntryId by remember { mutableStateOf<String?>(null) }
     var historyMap by remember { mutableStateOf<Map<String, List<DshScheduleDelivery>>>(emptyMap()) }
     var historyLoadingId by remember { mutableStateOf<String?>(null) }
+    var historyErrors by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     fun reload() {
         if (!connected) return
@@ -96,15 +94,16 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
     }
 
     LaunchedEffect(connected) {
-        if (connected) reload() else showCreateCard = false
+        if (connected) reload() else showCreate = false
     }
 
     if (connected) {
         SettingsTopBarActions {
-            DsTopBarExpandButton(
-                expanded = showCreateCard,
-                onToggle = { showCreateCard = !showCreateCard },
-                contentDescription = stringResource(R.string.agclio_dsh_schedule_new)
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Add,
+                onClick = { showCreate = true },
+                contentDescription = stringResource(R.string.agclio_dsh_schedule_new),
+                enabled = busyId != "__create__"
             )
         }
     }
@@ -117,30 +116,6 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
             )
             return@SettingsPageBody
         }
-
-        DshScheduleCreateCard(
-            expanded = showCreateCard,
-            currentSessionId = currentConv?.id,
-            currentSessionTitle = currentConv?.title,
-            onDismiss = { showCreateCard = false },
-            onCreate = { title, prompt, timing, targetSessionId ->
-                showCreateCard = false
-                scope.launch {
-                    busyId = "__create__"
-                    backend.createSchedule(
-                        title = title,
-                        prompt = prompt,
-                        timing = timing,
-                        targetSessionId = targetSessionId
-                    ).onSuccess {
-                        feedback = context.getString(R.string.agclio_dsh_schedule_created, title) to true
-                    }.onFailure {
-                        feedback = (it.message ?: context.getString(R.string.agclio_dsh_schedule_create_failed)) to false
-                    }
-                    busyId = null
-                }
-            }
-        )
 
         val endedCount = remember(schedules) { schedules.count { it.isEnded } }
 
@@ -162,7 +137,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                 title = stringResource(R.string.agclio_dsh_schedule_empty),
                 subtitle = stringResource(R.string.agclio_dsh_schedule_empty_detail),
                 actionLabel = stringResource(R.string.agclio_dsh_schedule_new),
-                onAction = { showCreateCard = true }
+                onAction = { showCreate = true }
             )
         } else {
             schedules.forEach { entry ->
@@ -173,7 +148,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                     entry.isEnded -> stringResource(R.string.agclio_dsh_schedule_ended) to DsStatusTone.NEUTRAL
                     else -> null
                 }
-                val isHistoryExpanded = expandedHistoryId == entry.id
+
 
                 SettingsContentCard {
                     Row(
@@ -276,21 +251,21 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                                     }
                                 )
                                 DsActionItem(
-                                    text = { Text(if (isHistoryExpanded) stringResource(R.string.agclio_dsh_schedule_hide_history) else stringResource(R.string.agclio_dsh_schedule_history)) },
+                                    text = { Text(stringResource(R.string.agclio_dsh_schedule_history)) },
                                     leadingIcon = { Icon(DsRoundedIcons.History, contentDescription = null) },
                                     onClick = {
                                         schedMenuOpen = false
-                                        if (isHistoryExpanded) {
-                                            expandedHistoryId = null
-                                        } else {
-                                            expandedHistoryId = entry.id
-                                            scope.launch {
-                                                historyLoadingId = entry.id
-                                                backend.scheduleHistory(entry.id, limit = 10)
-                                                    .onSuccess { list -> historyMap = historyMap + (entry.id to list) }
-                                                    .onFailure { feedback = (it.message ?: context.getString(R.string.agclio_dsh_schedule_history_failed)) to false }
-                                                if (historyLoadingId == entry.id) historyLoadingId = null
-                                            }
+                                        historyEntryId = entry.id
+                                        scope.launch {
+                                            historyLoadingId = entry.id
+                                            historyErrors = historyErrors - entry.id
+                                            backend.scheduleHistory(entry.id, limit = 10)
+                                                .onSuccess { list -> historyMap = historyMap + (entry.id to list) }
+                                                .onFailure {
+                                                    historyErrors = historyErrors + (entry.id to
+                                                        (it.message ?: context.getString(R.string.agclio_dsh_schedule_history_failed)))
+                                                }
+                                            if (historyLoadingId == entry.id) historyLoadingId = null
                                         }
                                     }
                                 )
@@ -308,45 +283,6 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                             }
                         }
                     }
-
-                    DsExpandableContent(expanded = isHistoryExpanded) {
-                        Spacer(Modifier.height(8.dp))
-                        DsHairlineDivider()
-                        Spacer(Modifier.height(8.dp))
-                        val isHistoryLoading = historyLoadingId == entry.id
-                        val rows = historyMap[entry.id].orEmpty()
-                        val historyPhase = when {
-                            isHistoryLoading -> 0
-                            rows.isEmpty() -> 1
-                            else -> 2
-                        }
-                        DsMorphingContent(
-                            targetState = historyPhase,
-                            modifier = Modifier.fillMaxWidth(),
-                            label = "dsh_schedule_history"
-                        ) { phase ->
-                            when (phase) {
-                                0 -> DsLoadingRow(stringResource(R.string.agclio_dsh_schedule_history_loading))
-                                1 -> Text(
-                                    text = stringResource(R.string.agclio_dsh_schedule_history_empty),
-                                    style = AgclioDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    rows.forEach { d ->
-                                        Text(
-                                            text = listOfNotNull(
-                                                d.deliveredAt.takeIf { it.isNotBlank() } ?: d.scheduledAt.takeIf { it.isNotBlank() },
-                                                d.targetSessionId.takeIf { it.isNotBlank() }?.let { stringResource(R.string.agclio_dsh_schedule_chat_id, it.take(8)) }
-                                            ).joinToString(" · "),
-                                            style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -357,6 +293,74 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                 enabled = busyId == null,
                 onClick = { confirmCleanup = true }
             )
+        }
+    }
+
+    if (connected && showCreate) {
+        DshScheduleCreateSheet(
+            currentSessionId = currentConv?.id,
+            currentSessionTitle = currentConv?.title,
+            onDismiss = { showCreate = false },
+            onCreate = { title, prompt, timing, targetSessionId ->
+                showCreate = false
+                scope.launch {
+                    busyId = "__create__"
+                    backend.createSchedule(
+                        title = title,
+                        prompt = prompt,
+                        timing = timing,
+                        targetSessionId = targetSessionId
+                    ).onSuccess {
+                        feedback = context.getString(R.string.agclio_dsh_schedule_created, title) to true
+                    }.onFailure {
+                        feedback = (it.message ?: context.getString(R.string.agclio_dsh_schedule_create_failed)) to false
+                    }
+                    busyId = null
+                }
+            }
+        )
+    }
+
+    historyEntryId?.takeIf { connected }?.let { id ->
+        val entry = schedules.firstOrNull { it.id == id }
+        if (entry != null) {
+            SettingsSheet(
+                title = stringResource(R.string.agclio_dsh_schedule_history),
+                subtitle = entry.title,
+                onDismiss = { historyEntryId = null }
+            ) {
+                val rows = historyMap[id].orEmpty()
+                historyErrors[id]?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                val historyPhase = when {
+                    historyLoadingId == id -> 0
+                    rows.isEmpty() -> 1
+                    else -> 2
+                }
+                DsMorphingContent(
+                    targetState = historyPhase,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "dsh_schedule_history"
+                ) { phase ->
+                    when (phase) {
+                        0 -> DsLoadingRow(stringResource(R.string.agclio_dsh_schedule_history_loading))
+                        1 -> Text(
+                            text = stringResource(R.string.agclio_dsh_schedule_history_empty),
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        else -> Column {
+                            rows.forEach { item ->
+                                DsSettingsRow(
+                                    title = item.deliveredAt.takeIf { it.isNotBlank() } ?: item.scheduledAt,
+                                    subtitle = item.targetSessionId.takeIf { it.isNotBlank() }?.let {
+                                        stringResource(R.string.agclio_dsh_schedule_chat_id, it.take(8))
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -411,8 +415,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
 }
 
 @Composable
-private fun DshScheduleCreateCard(
-    expanded: Boolean,
+private fun DshScheduleCreateSheet(
     currentSessionId: String?,
     currentSessionTitle: String?,
     onDismiss: () -> Unit,
@@ -427,19 +430,6 @@ private fun DshScheduleCreateCard(
     var cronExpr by remember { mutableStateOf("0 9 * * 1-5") }
     var useCurrentSession by remember { mutableStateOf(false) }
 
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            title = ""
-            prompt = ""
-            kind = "daily"
-            dailyTime = "09:00"
-            intervalMinutes = "60"
-            afterMinutes = "10"
-            cronExpr = "0 9 * * 1-5"
-            useCurrentSession = false
-        }
-    }
-
     val kinds = listOf(
         DsSegmentOption("daily", stringResource(R.string.agclio_dsh_schedule_daily)),
         DsSegmentOption("every", stringResource(R.string.agclio_dsh_schedule_interval)),
@@ -449,21 +439,72 @@ private fun DshScheduleCreateCard(
 
     val tz = remember { TimeZone.getDefault().id.ifBlank { "Asia/Shanghai" } }
 
-    DsTopBarExpandCard(
-        expanded = expanded,
+    SettingsSheet(
         title = stringResource(R.string.agclio_dsh_schedule_new),
-        label = "dsh_schedule_create_card"
-    ) {
-        DsFormGroup {
-            DsFormFieldRow(
-                label = stringResource(R.string.agclio_dsh_schedule_name),
-                value = title,
-                onValueChange = { title = it },
-                placeholder = stringResource(R.string.agclio_dsh_schedule_name_example),
-                imeAction = ImeAction.Next,
-                showDivider = false
+        onDismiss = onDismiss,
+        leading = {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Close,
+                contentDescription = stringResource(R.string.accounts_ui_cancel),
+                onClick = onDismiss
+            )
+        },
+        headerActions = {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Check,
+                contentDescription = stringResource(R.string.agclio_dsh_schedule_create),
+                enabled = prompt.isNotBlank(),
+                onClick = {
+                    val trimmedPrompt = prompt.trim()
+                    val finalTitle = title.trim().ifBlank { trimmedPrompt.take(24) }
+                    val timing: JsonObject = when (kind) {
+                        "daily" -> buildJsonObject {
+                            put("kind", JsonPrimitive("daily"))
+                            put("daily", buildJsonObject {
+                                put("time", JsonPrimitive(dailyTime.trim().ifBlank { "09:00" }))
+                                put("timeZone", JsonPrimitive(tz))
+                            })
+                        }
+                        "every" -> {
+                            val mins = (intervalMinutes.toIntOrNull() ?: 60).coerceAtLeast(1)
+                            buildJsonObject {
+                                put("kind", JsonPrimitive("every"))
+                                put("every_seconds", JsonPrimitive(mins * 60))
+                            }
+                        }
+                        "after" -> {
+                            val mins = (afterMinutes.toIntOrNull() ?: 10).coerceAtLeast(1)
+                            buildJsonObject {
+                                put("kind", JsonPrimitive("after"))
+                                put("after_seconds", JsonPrimitive(mins * 60))
+                            }
+                        }
+                        else -> buildJsonObject {
+                            put("kind", JsonPrimitive("cron"))
+                            put("cron", buildJsonObject {
+                                put("expression", JsonPrimitive(cronExpr.trim().ifBlank { "0 9 * * 1-5" }))
+                                put("timeZone", JsonPrimitive(tz))
+                            })
+                        }
+                    }
+                    onCreate(
+                        finalTitle,
+                        trimmedPrompt,
+                        timing,
+                        if (useCurrentSession) currentSessionId else null
+                    )
+                }
             )
         }
+    ) {
+        DsFormFieldRow(
+            label = stringResource(R.string.agclio_dsh_schedule_name),
+            value = title,
+            onValueChange = { title = it },
+            placeholder = stringResource(R.string.agclio_dsh_schedule_name_example),
+            imeAction = ImeAction.Next,
+            showDivider = false
+        )
         DsTextField(
             value = prompt,
             onValueChange = { prompt = it },
@@ -471,131 +512,71 @@ private fun DshScheduleCreateCard(
             placeholder = stringResource(R.string.agclio_dsh_schedule_prompt_example),
             singleLine = false
         )
-        DsSettingsGroup(1) {
-            DsOptionRow(
-                title = stringResource(R.string.local_automations_field_schedule),
-                options = kinds,
-                selected = kind,
-                onSelect = { kind = it }
-            )
-        }
+        DsOptionRow(
+            title = stringResource(R.string.local_automations_field_schedule),
+            options = kinds,
+            selected = kind,
+            onSelect = { kind = it }
+        )
         DsSegmentedContent(
             selected = kind,
             indexOf = { k -> kinds.indexOfFirst { it.value == k } },
             modifier = Modifier.fillMaxWidth(),
             label = "dsh_schedule_kind"
         ) { selectedKind ->
-            DsFormGroup {
-                when (selectedKind) {
-                    "daily" -> DsFormFieldRow(
-                        label = stringResource(R.string.agclio_dsh_schedule_time),
-                        value = dailyTime,
-                        onValueChange = { dailyTime = it },
-                        placeholder = "09:00",
-                        maxLength = 5,
-                        imeAction = ImeAction.Done,
-                        showDivider = false
-                    )
-                    "every" -> DsFormFieldRow(
-                        label = stringResource(R.string.agclio_dsh_schedule_minutes),
-                        value = intervalMinutes,
-                        onValueChange = { intervalMinutes = it },
-                        placeholder = "60",
-                        unit = "min",
-                        digitsOnly = true,
-                        maxLength = 6,
-                        imeAction = ImeAction.Done,
-                        showDivider = false
-                    )
-                    "after" -> DsFormFieldRow(
-                        label = stringResource(R.string.agclio_dsh_schedule_after_minutes),
-                        value = afterMinutes,
-                        onValueChange = { afterMinutes = it },
-                        placeholder = "10",
-                        unit = "min",
-                        digitsOnly = true,
-                        maxLength = 6,
-                        imeAction = ImeAction.Done,
-                        showDivider = false
-                    )
-                    "cron" -> DsFormFieldRow(
-                        label = stringResource(R.string.agclio_dsh_schedule_cron_format),
-                        value = cronExpr,
-                        onValueChange = { cronExpr = it },
-                        placeholder = "0 9 * * 1-5",
-                        imeAction = ImeAction.Done,
-                        showDivider = false
-                    )
-                }
+            when (selectedKind) {
+                "daily" -> DsFormFieldRow(
+                    label = stringResource(R.string.agclio_dsh_schedule_time),
+                    value = dailyTime,
+                    onValueChange = { dailyTime = it },
+                    placeholder = "09:00",
+                    maxLength = 5,
+                    imeAction = ImeAction.Done,
+                    showDivider = false
+                )
+                "every" -> DsFormFieldRow(
+                    label = stringResource(R.string.agclio_dsh_schedule_minutes),
+                    value = intervalMinutes,
+                    onValueChange = { intervalMinutes = it },
+                    placeholder = "60",
+                    unit = "min",
+                    digitsOnly = true,
+                    maxLength = 6,
+                    imeAction = ImeAction.Done,
+                    showDivider = false
+                )
+                "after" -> DsFormFieldRow(
+                    label = stringResource(R.string.agclio_dsh_schedule_after_minutes),
+                    value = afterMinutes,
+                    onValueChange = { afterMinutes = it },
+                    placeholder = "10",
+                    unit = "min",
+                    digitsOnly = true,
+                    maxLength = 6,
+                    imeAction = ImeAction.Done,
+                    showDivider = false
+                )
+                "cron" -> DsFormFieldRow(
+                    label = stringResource(R.string.agclio_dsh_schedule_cron_format),
+                    value = cronExpr,
+                    onValueChange = { cronExpr = it },
+                    placeholder = "0 9 * * 1-5",
+                    imeAction = ImeAction.Done,
+                    showDivider = false
+                )
             }
         }
         if (!currentSessionId.isNullOrBlank()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.agclio_dsh_schedule_current_chat), style = AgclioDesign.typography.rowTitle)
-                    Text(
-                        text = currentSessionTitle?.takeIf { it.isNotBlank() } ?: currentSessionId.take(8),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+            DsSettingsRow(
+                title = stringResource(R.string.agclio_dsh_schedule_current_chat),
+                subtitle = currentSessionTitle?.takeIf { it.isNotBlank() } ?: currentSessionId.take(8),
+                trailing = {
+                    DsSwitch(
+                        checked = useCurrentSession,
+                        onCheckedChange = { useCurrentSession = it }
                     )
                 }
-                DsSwitch(
-                    checked = useCurrentSession,
-                    onCheckedChange = { useCurrentSession = it }
-                )
-            }
+            )
         }
-        DsActionPair(
-            secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-            primaryLabel = stringResource(R.string.agclio_dsh_schedule_create),
-            primaryEnabled = prompt.isNotBlank(),
-            onSecondary = onDismiss,
-            onPrimary = {
-                val trimmedPrompt = prompt.trim()
-                val finalTitle = title.trim().ifBlank { trimmedPrompt.take(24) }
-                val timing: JsonObject = when (kind) {
-                    "daily" -> buildJsonObject {
-                        put("kind", JsonPrimitive("daily"))
-                        put("daily", buildJsonObject {
-                            put("time", JsonPrimitive(dailyTime.trim().ifBlank { "09:00" }))
-                            put("timeZone", JsonPrimitive(tz))
-                        })
-                    }
-                    "every" -> {
-                        val mins = (intervalMinutes.toIntOrNull() ?: 60).coerceAtLeast(1)
-                        buildJsonObject {
-                            put("kind", JsonPrimitive("every"))
-                            put("every_seconds", JsonPrimitive(mins * 60))
-                        }
-                    }
-                    "after" -> {
-                        val mins = (afterMinutes.toIntOrNull() ?: 10).coerceAtLeast(1)
-                        buildJsonObject {
-                            put("kind", JsonPrimitive("after"))
-                            put("after_seconds", JsonPrimitive(mins * 60))
-                        }
-                    }
-                    else -> buildJsonObject {
-                        put("kind", JsonPrimitive("cron"))
-                        put("cron", buildJsonObject {
-                            put("expression", JsonPrimitive(cronExpr.trim().ifBlank { "0 9 * * 1-5" }))
-                            put("timeZone", JsonPrimitive(tz))
-                        })
-                    }
-                }
-                onCreate(
-                    finalTitle,
-                    trimmedPrompt,
-                    timing,
-                    if (useCurrentSession) currentSessionId else null
-                )
-            }
-        )
     }
 }
