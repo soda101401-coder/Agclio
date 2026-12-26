@@ -240,7 +240,6 @@ internal class FileExplorerState(
         )
     }
     var dockPage by mutableStateOf(FileDockPage.HOME)
-    var viewOptionsOpen by mutableStateOf(false)
     var newIsDir by mutableStateOf<Boolean?>(null)
     var newProjectOpen by mutableStateOf(false)
     var actionsFor by mutableStateOf<ExplorerEntry?>(null)

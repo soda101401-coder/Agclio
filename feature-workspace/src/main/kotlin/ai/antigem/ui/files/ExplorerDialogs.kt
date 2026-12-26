@@ -4,7 +4,6 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.core.resources.R
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -48,8 +48,6 @@ import ai.antigem.data.files.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -62,6 +60,7 @@ import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsPopupBackHeader
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSheetHeader
@@ -574,80 +573,141 @@ private fun ChoiceButton(icon: ImageVector, title: String, subtitle: String, dan
 
 @Composable
 internal fun ViewOptionsContent(
+    page: FileMenuPage,
     settings: ExplorerSettings,
     pickingFolder: Boolean,
     onChange: ((ExplorerSettings) -> ExplorerSettings) -> Unit,
+    onNavigate: (FileMenuPage) -> Unit,
     onForgetChoices: () -> Unit,
     rememberedCount: Int,
-    showTitle: Boolean = true
 ) {
+    val sortTitle = stringResource(R.string.explorer_dialogs_sort_by)
+    val directionTitle = stringResource(R.string.agclio_explorer_sort_direction)
+    val layoutTitle = stringResource(R.string.explorer_dialogs_layout)
+    val sortOptions = SortBy.entries.map { sort ->
+        DsSegmentOption(
+            sort,
+            stringResource(when (sort) {
+                SortBy.NAME -> R.string.browser_screen_name
+                SortBy.DATE -> R.string.workspace_file_sort_date
+                SortBy.SIZE -> R.string.agclio_explorer_size_count
+                SortBy.TYPE -> R.string.file_details_dialog_type
+            }),
+        )
+    }
+    val directionOptions = listOf(
+        DsSegmentOption(false, stringResource(R.string.explorer_dialogs_ascending)),
+        DsSegmentOption(true, stringResource(R.string.explorer_dialogs_descending)),
+    )
+    val layoutOptions = listOf(
+        DsSegmentOption(false, stringResource(R.string.explorer_dialogs_list)),
+        DsSegmentOption(true, stringResource(R.string.explorer_dialogs_grid)),
+    )
+    val backToView: () -> Unit = { onNavigate(FileMenuPage.VIEW_OPTIONS) }
+
     DsSpacedColumn(Modifier.widthIn(min = 220.dp), verticalSpacing = AgclioDesign.spacing.xs) {
-        if (showTitle) {
-            Text(stringResource(R.string.explorer_dialogs_sort_view),
-                style = AgclioDesign.typography.rowTitle,
-                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm))
-        }
-        DsOptionRow(
-            title = stringResource(R.string.explorer_dialogs_sort_by),
-            options = SortBy.entries.map { sort ->
-                DsSegmentOption(
-                    sort,
-                    stringResource(when (sort) {
-                        SortBy.NAME -> R.string.browser_screen_name
-                        SortBy.DATE -> R.string.workspace_file_sort_date
-                        SortBy.SIZE -> R.string.agclio_explorer_size_count
-                        SortBy.TYPE -> R.string.file_details_dialog_type
-                    })
+        when (page) {
+            FileMenuPage.SORT_BY -> FileViewChoices(sortTitle, sortOptions, settings.sortBy, backToView) { sort ->
+                onChange { it.copy(sortBy = sort) }
+            }
+            FileMenuPage.SORT_DIRECTION -> FileViewChoices(directionTitle, directionOptions, settings.descending, backToView) { desc ->
+                onChange { it.copy(descending = desc) }
+            }
+            FileMenuPage.LAYOUT -> FileViewChoices(layoutTitle, layoutOptions, settings.grid, backToView) { grid ->
+                onChange { it.copy(grid = grid) }
+            }
+            FileMenuPage.VIEW_OPTIONS -> {
+                DsPopupBackHeader(
+                    title = stringResource(R.string.file_explorer_sort_view),
+                    onBack = { onNavigate(FileMenuPage.MAIN) },
                 )
-            },
-            selected = settings.sortBy,
-            onSelect = { sort -> onChange { it.copy(sortBy = sort) } },
-        )
-        DsHairlineDivider()
-        DsOptionRow(
-            title = stringResource(R.string.agclio_explorer_sort_direction),
-            options = listOf(
-                DsSegmentOption(false, stringResource(R.string.explorer_dialogs_ascending)),
-                DsSegmentOption(true, stringResource(R.string.explorer_dialogs_descending))
-            ),
-            selected = settings.descending,
-            onSelect = { desc -> onChange { it.copy(descending = desc) } },
-        )
-        DsOptionRow(
-            title = stringResource(R.string.explorer_dialogs_layout),
-            options = listOf(
-                DsSegmentOption(false, stringResource(R.string.explorer_dialogs_list)),
-                DsSegmentOption(true, stringResource(R.string.explorer_dialogs_grid))
-            ),
-            selected = settings.grid,
-            onSelect = { grid -> onChange { it.copy(grid = grid) } },
-        )
-        DsHairlineDivider()
-        FileViewToggle(
-            title = stringResource(R.string.workspace_file_folders_first),
-            icon = { ExplorerFolderIcon(20.dp) },
-            checked = pickingFolder || settings.foldersFirst,
-            enabled = !pickingFolder,
-            onToggle = { onChange { it.copy(foldersFirst = !it.foldersFirst) } },
-        )
-        FileViewToggle(
-            title = stringResource(R.string.workspace_file_show_hidden),
-            icon = { Icon(DsRoundedIcons.Eye, contentDescription = null) },
-            checked = settings.showHidden,
-            onToggle = { onChange { it.copy(showHidden = !it.showHidden) } },
-        )
-        FileViewToggle(
-            title = stringResource(R.string.workspace_file_thumbnails),
-            icon = { Icon(DsRoundedIcons.Image, contentDescription = null) },
-            checked = settings.thumbnails,
-            onToggle = { onChange { it.copy(thumbnails = !it.thumbnails) } },
-        )
-        if (rememberedCount > 0) {
-            DsHairlineDivider()
+                FileViewOptionLink(sortTitle, sortOptions.first { it.value == settings.sortBy }.label) {
+                    onNavigate(FileMenuPage.SORT_BY)
+                }
+                DsHairlineDivider()
+                FileViewOptionLink(directionTitle, directionOptions.first { it.value == settings.descending }.label) {
+                    onNavigate(FileMenuPage.SORT_DIRECTION)
+                }
+                FileViewOptionLink(layoutTitle, layoutOptions.first { it.value == settings.grid }.label) {
+                    onNavigate(FileMenuPage.LAYOUT)
+                }
+                DsHairlineDivider()
+                FileViewToggle(
+                    title = stringResource(R.string.workspace_file_folders_first),
+                    icon = { ExplorerFolderIcon(20.dp) },
+                    checked = pickingFolder || settings.foldersFirst,
+                    enabled = !pickingFolder,
+                    onToggle = { onChange { it.copy(foldersFirst = !it.foldersFirst) } },
+                )
+                FileViewToggle(
+                    title = stringResource(R.string.workspace_file_show_hidden),
+                    icon = { Icon(DsRoundedIcons.Eye, contentDescription = null) },
+                    checked = settings.showHidden,
+                    onToggle = { onChange { it.copy(showHidden = !it.showHidden) } },
+                )
+                FileViewToggle(
+                    title = stringResource(R.string.workspace_file_thumbnails),
+                    icon = { Icon(DsRoundedIcons.Image, contentDescription = null) },
+                    checked = settings.thumbnails,
+                    onToggle = { onChange { it.copy(thumbnails = !it.thumbnails) } },
+                )
+                if (rememberedCount > 0) {
+                    DsHairlineDivider()
+                    DsActionItem(
+                        text = { Text(stringResource(R.string.explorer_dialogs_forget_always_open_with_choices, rememberedCount.toString())) },
+                        destructive = true,
+                        onClick = onForgetChoices,
+                    )
+                }
+            }
+            FileMenuPage.MAIN -> Unit
+        }
+    }
+}
+
+@Composable
+private fun FileViewOptionLink(title: String, value: String, onOpen: () -> Unit) {
+    DsActionItem(
+        text = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        trailingIcon = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
+                Text(
+                    text = value,
+                    modifier = Modifier.widthIn(max = 112.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(DsRoundedIcons.Right, contentDescription = null, modifier = Modifier.size(16.dp))
+            }
+        },
+        onClick = onOpen,
+        onDwell = onOpen,
+    )
+}
+
+@Composable
+private fun <T> FileViewChoices(
+    title: String,
+    options: List<DsSegmentOption<T>>,
+    selected: T,
+    onBack: () -> Unit,
+    onSelect: (T) -> Unit,
+) {
+    DsPopupBackHeader(title = title, onBack = onBack)
+    Column(Modifier.selectableGroup()) {
+        options.forEach { option ->
             DsActionItem(
-                text = { Text(stringResource(R.string.explorer_dialogs_forget_always_open_with_choices, rememberedCount.toString())) },
-                destructive = true,
-                onClick = onForgetChoices,
+                text = { Text(option.label) },
+                selected = option.value == selected,
+                onClick = {
+                    onSelect(option.value)
+                    onBack()
+                },
             )
         }
     }
@@ -685,21 +745,38 @@ internal fun FileViewToggle(
 // ---------------- binary warning ----------------
 
 @Composable
-internal fun NotTextDialog(name: String, mime: String, onOpenAnyway: () -> Unit, onOpenElsewhere: () -> Unit, onDismiss: () -> Unit) {
-    DsConfirmDialog(
-        title = stringResource(R.string.explorer_dialogs_not_a_text_file),
-        message = stringResource(R.string.explorer_dialogs_looks_like_the_code_editor_may_show, name.toString(), (mime.ifBlank { "binary data" }).toString()),
-        confirmLabel = stringResource(R.string.explorer_dialogs_other_app),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        onConfirm = onOpenElsewhere,
-        onDismiss = onDismiss
-    ) {
-        DsButton(
-            text = stringResource(R.string.explorer_dialogs_open_anyway),
-            onClick = onOpenAnyway,
-            kind = DsButtonKind.TEXT,
-            contentColor = MaterialTheme.colorScheme.error,
-            modifier = Modifier.fillMaxWidth()
-        )
+internal fun NonTextActionsSheet(
+    name: String,
+    mime: String,
+    onOpenAnyway: () -> Unit,
+    onOpenElsewhere: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    DsBottomSheet(onDismiss = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.lg)) {
+            DsSheetHeader(title = stringResource(R.string.explorer_dialogs_not_a_text_file))
+            DsSheetScrollColumn(contentPadding = PaddingValues(bottom = AgclioDesign.spacing.lg)) {
+                DsHintBanner(
+                    text = stringResource(
+                        R.string.explorer_dialogs_looks_like_the_code_editor_may_show,
+                        name,
+                        mime.ifBlank { "binary data" },
+                    ),
+                    tone = DsStatusTone.WARNING,
+                )
+                DsSettingsRow(
+                    title = stringResource(R.string.explorer_dialogs_other_app),
+                    icon = DsRoundedIcons.External,
+                    onClick = onOpenElsewhere,
+                )
+                DsInsetDivider()
+                DsSettingsRow(
+                    title = stringResource(R.string.explorer_dialogs_open_anyway),
+                    icon = DsRoundedIcons.Code,
+                    destructive = true,
+                    onClick = onOpenAnyway,
+                )
+            }
+        }
     }
 }

@@ -4,8 +4,6 @@ import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,11 +26,13 @@ import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.ui.designsystem.DsSelectionSheet
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -64,6 +64,8 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
     var outcome by remember { mutableStateOf<Int?>(null) }
     var revision by remember { mutableStateOf(0) }
     var confirmation by remember { mutableStateOf<BackupConfirmation?>(null) }
+    var showBackupPicker by remember(distro) { mutableStateOf(false) }
+    var detailsBackupId by remember(distro) { mutableStateOf<String?>(null) }
 
     fun perform(block: suspend ((LinuxEnvironmentBackups.Progress) -> Unit) -> Unit) {
         if (job != null) return
@@ -117,37 +119,72 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
 
     DsHintBanner(text = stringResource(R.string.linux_backup_warning), tone = DsStatusTone.WARNING)
 
-    if (visible.isEmpty()) Text(stringResource(R.string.linux_backup_empty), style = AgclioDesign.typography.rowSubtitle)
-    else DsGroupedCard(containerColor = cardBg) {
-        DsAnchoredChoiceRow(
-            title = stringResource(R.string.linux_backup_restore),
-            options = visible.map { item ->
-                DsSegmentOption(
-                    value = item.id,
-                    label = "${DateFormat.getDateTimeInstance().format(Date(item.createdAt))} · ${Formatter.formatFileSize(context, item.archiveBytes)}",
-                    enabled = !busy
-                )
+    fun backupLabel(item: LinuxEnvironmentBackups.Info): String =
+        "${DateFormat.getDateTimeInstance().format(Date(item.createdAt))} · ${Formatter.formatFileSize(context, item.archiveBytes)}"
+
+    when {
+        selected == null -> Text(
+            stringResource(R.string.linux_backup_empty),
+            style = AgclioDesign.typography.rowSubtitle,
+        )
+        !busy && visible.size in 2..5 -> DsGroupedCard(containerColor = cardBg) {
+            DsAnchoredChoiceRow(
+                title = stringResource(R.string.linux_backup_selected),
+                options = visible.map { DsSegmentOption(it.id, backupLabel(it)) },
+                selected = selected.id,
+                onSelect = { id -> selectedId = id },
+            )
+        }
+        else -> DsSettingsGroup(1) {
+            val canChoose = !busy && visible.size >= 6
+            DsSettingsRow(
+                title = stringResource(R.string.linux_backup_selected),
+                subtitle = backupLabel(selected),
+                showChevron = canChoose,
+                onClick = if (canChoose) ({ showBackupPicker = true }) else null,
+            )
+        }
+    }
+    if (showBackupPicker && !busy && visible.size >= 6) {
+        DsSelectionSheet(
+            title = stringResource(R.string.linux_backup_selected),
+            items = visible,
+            selectedItem = selected,
+            itemLabel = ::backupLabel,
+            itemKey = { it.id },
+            onSelect = { item ->
+                selectedId = item.id
+                showBackupPicker = false
             },
-            selected = selected?.id,
-            onSelect = { id -> if (id != null) selectedId = id }
+            onDismiss = { showBackupPicker = false },
+            searchPlaceholder = stringResource(R.string.agclio_settings_picker_search),
+            clearSearchDescription = stringResource(R.string.team_dot_models_search_clear_cd),
+            emptyTitle = stringResource(R.string.agclio_settings_picker_empty),
         )
     }
     selected?.let { item ->
-        var detailsExpanded by rememberSaveable(item.id) { mutableStateOf(false) }
         DsSettingsGroup(1) {
             DsSettingsRow(
                 title = stringResource(R.string.linux_settings_diagnostics),
-                expanded = detailsExpanded,
-                onClick = { detailsExpanded = !detailsExpanded }
+                showChevron = true,
+                onClick = { detailsBackupId = item.id },
             )
         }
-        DsExpandableContent(expanded = detailsExpanded) {
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-                Text(stringResource(R.string.linux_backup_details,
+    }
+    visible.firstOrNull { it.id == detailsBackupId }?.let { item ->
+        SettingsSheet(
+            title = stringResource(R.string.linux_settings_diagnostics),
+            onDismiss = { detailsBackupId = null },
+        ) {
+            Text(
+                stringResource(
+                    R.string.linux_backup_details,
                     item.distro.title, item.entries.toString(), Formatter.formatFileSize(context, item.bytes),
-                    item.image, item.sha256, item.source), style = AgclioDesign.typography.rowSubtitle)
-                Text(stringResource(R.string.linux_backup_unknown), style = AgclioDesign.typography.rowSubtitle)
-            }
+                    item.image, item.sha256, item.source,
+                ),
+                style = AgclioDesign.typography.rowSubtitle,
+            )
+            DsSectionFooter(text = stringResource(R.string.linux_backup_unknown))
         }
     }
     val actions = mutableListOf<Pair<String, () -> Unit>>()
@@ -162,25 +199,36 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
         })
         if (selected != null) {
             actions.add(stringResource(R.string.linux_backup_export) to { confirmation = BackupConfirmation("EXPORT", distro, selected) })
-            if (restoreAllowed) actions.add(stringResource(R.string.linux_backup_restore) to {
-                confirmation = BackupConfirmation("RESTORE", distro, selected, report?.identity)
-            })
-            actions.add(stringResource(R.string.linux_backup_delete) to { confirmation = BackupConfirmation("DELETE", distro, selected) })
         }
     }
     if (actions.isNotEmpty()) DsSettingsGroup(actions.size, containerColor = cardBg) { index ->
         val action = actions[index]
-        val deleteLabel = stringResource(R.string.linux_backup_delete)
         val icon = when (action.first) {
-            deleteLabel -> DsRoundedIcons.Delete
             stringResource(R.string.linux_backup_create) -> DsRoundedIcons.Add
             stringResource(R.string.linux_backup_export) -> DsRoundedIcons.Upload
-            stringResource(R.string.linux_backup_restore) -> DsRoundedIcons.History
             stringResource(R.string.linux_maintenance_cancel) -> DsRoundedIcons.Stop
             else -> DsRoundedIcons.Download
         }
-        DsSettingsRow(title = action.first, icon = icon, destructive = action.first == deleteLabel,
-            showChevron = false, onClick = action.second)
+        DsSettingsRow(title = action.first, icon = icon, showChevron = false, onClick = action.second)
+    }
+    if (!busy && selected != null) {
+        DsSettingsGroup(if (restoreAllowed) 2 else 1, containerColor = cardBg) { index ->
+            if (restoreAllowed && index == 0) {
+                DsDangerRow(
+                    label = stringResource(R.string.linux_backup_restore),
+                    icon = DsRoundedIcons.History,
+                    standalone = false,
+                    onClick = { confirmation = BackupConfirmation("RESTORE", distro, selected, report?.identity) },
+                )
+            } else {
+                DsDangerRow(
+                    label = stringResource(R.string.linux_backup_delete),
+                    icon = DsRoundedIcons.Delete,
+                    standalone = false,
+                    onClick = { confirmation = BackupConfirmation("DELETE", distro, selected) },
+                )
+            }
+        }
     }
     if (busy) {
         val phase = stringResource(when (progress.phase) {

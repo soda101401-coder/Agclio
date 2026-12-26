@@ -277,7 +277,7 @@ internal fun FileExplorerOverlays(
     }
 
     state.notText?.let { (e, mime) ->
-        NotTextDialog(
+        NonTextActionsSheet(
             name = e.name, mime = mime,
             onOpenAnyway = { state.notText = null; state.openInIde(e, force = true) },
             onOpenElsewhere = { state.notText = null; state.openExternal(e) },

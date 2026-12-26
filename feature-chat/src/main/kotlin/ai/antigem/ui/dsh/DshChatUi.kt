@@ -28,19 +28,21 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsConnectionNotice
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
-import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTextLogPanel
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.dsAnimatedSelectionFill
 import ai.antigem.ui.designsystem.dsSheetHeightCap
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,7 +58,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -66,6 +70,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -90,7 +95,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import ai.antigem.ui.designsystem.DsSpacedColumn
 
 /**
  * Projects pending DeepSeek Harness (`dsh web`) tool approval requests into shared
@@ -402,18 +406,23 @@ private fun DshJobsDialog(
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var selectedJobId by remember { mutableStateOf<String?>(jobs.firstOrNull { it.isLive }?.id ?: jobs.firstOrNull()?.id) }
+    var viewingJobId by remember { mutableStateOf<String?>(null) }
+    val jobListState = rememberLazyListState()
     var outputText by remember(selectedJobId) { mutableStateOf("") }
     var streamError by remember(selectedJobId) { mutableStateOf<String?>(null) }
     var killingId by remember { mutableStateOf<String?>(null) }
     var confirmKillJob by remember { mutableStateOf<DshBackgroundJob?>(null) }
 
+    fun showJobList() {
+        viewingJobId = null
+    }
+
     LaunchedEffect(jobs) {
+        if (viewingJobId != null && jobs.none { it.id == viewingJobId }) showJobList()
         if (selectedJobId == null || jobs.none { it.id == selectedJobId }) {
             selectedJobId = jobs.firstOrNull { it.isLive }?.id ?: jobs.firstOrNull()?.id
         }
     }
-
-    val selectedJob = jobs.firstOrNull { it.id == selectedJobId }
 
     LaunchedEffect(selectedJobId) {
         val jid = selectedJobId ?: return@LaunchedEffect
@@ -472,38 +481,54 @@ private fun DshJobsDialog(
 
     DsBottomSheet(
         onDismiss = onDismiss,
-        skipPartiallyExpanded = true
+        skipPartiallyExpanded = true,
     ) {
-        DsSpacedColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .dsSheetHeightCap(0.82f)
-                .padding(horizontal = AgclioDesign.spacing.lg)
-                .padding(bottom = AgclioDesign.spacing.lg),
-            verticalSpacing = AgclioDesign.spacing.md
-        ) {
+        BackHandler(enabled = viewingJobId != null, onBack = ::showJobList)
+        val detailJob = jobs.firstOrNull { it.id == viewingJobId }
+        val horizontalPadding = AgclioDesign.spacing.lg
+        if (detailJob == null) {
             AgentSheetHeader(
                 agent = AgentKind.DSH,
                 title = stringResource(R.string.agclio_dsh_chat_runtime_jobs_title),
-                detail = if (jobs.isEmpty()) stringResource(R.string.agclio_dsh_chat_runtime_jobs_empty) else stringResource(R.string.agclio_dsh_chat_runtime_jobs_total, jobs.size)
+                detail = if (jobs.isEmpty()) stringResource(R.string.agclio_dsh_chat_runtime_jobs_empty)
+                    else stringResource(R.string.agclio_dsh_chat_runtime_jobs_total, jobs.size),
+                modifier = Modifier.padding(horizontal = horizontalPadding),
             )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-            ) {
+        } else {
+            DsSheetHeader(
+                title = detailJob.label.ifBlank { detailJob.id },
+                subtitle = stringResource(R.string.agclio_dsh_chat_runtime_jobs_title),
+                modifier = Modifier.padding(horizontal = horizontalPadding),
+                leading = {
+                    DsTopBarIconButton(
+                        icon = DsRoundedIcons.Back,
+                        contentDescription = stringResource(R.string.agent_approval_panel_back),
+                        onClick = ::showJobList,
+                    )
+                },
+            )
+        }
+        DsMorphingContent(
+            targetState = viewingJobId,
+            modifier = Modifier.fillMaxWidth(),
+            direction = { _, to -> if (to == null) -1 else 1 },
+            label = "dsh_job_output",
+        ) { visibleJobId ->
+            if (visibleJobId == null) {
                 if (jobs.isEmpty()) {
                     DsEmptyState(
                         icon = DsRoundedIcons.Terminal,
                         title = stringResource(R.string.agclio_dsh_chat_runtime_jobs_none_in_session),
-                        kind = DsEmptyStateKind.INLINE
+                        kind = DsEmptyStateKind.INLINE,
+                        modifier = Modifier.padding(horizontal = horizontalPadding, vertical = AgclioDesign.spacing.md),
                     )
                 } else {
-                    DsGroupedCard {
-                        jobs.forEachIndexed { index, job ->
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().dsSheetHeightCap(0.74f),
+                        state = jobListState,
+                        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = AgclioDesign.spacing.md),
+                    ) {
+                        itemsIndexed(jobs, key = { _, job -> job.id }) { index, job ->
                             if (index > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                             val active = job.id == selectedJobId
                             val rowBg by dsAnimatedSelectionFill(active)
@@ -515,27 +540,28 @@ private fun DshJobsDialog(
                                     .clickable(
                                         interactionSource = interaction,
                                         indication = LocalIndication.current,
+                                        enabled = viewingJobId == null,
                                         role = Role.Button,
-                                        onClick = { selectedJobId = job.id }
+                                        onClick = {
+                                            selectedJobId = job.id
+                                            viewingJobId = job.id
+                                        },
                                     )
                                     .semantics { selected = active }
                                     .heightIn(min = AgclioDesign.sizes.touchTarget)
-                                    .padding(
-                                        horizontal = AgclioDesign.spacing.lg,
-                                        vertical = AgclioDesign.spacing.sm
-                                    ),
+                                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                             ) {
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
+                                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs),
                                 ) {
                                     Text(
                                         text = job.label,
                                         style = AgclioDesign.typography.rowTitle,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         text = buildString {
@@ -544,7 +570,7 @@ private fun DshJobsDialog(
                                             job.exitCode?.let { append(" · exit ").append(it) }
                                         },
                                         style = AgclioDesign.typography.rowSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 DsStatusPill(
@@ -560,60 +586,52 @@ private fun DshJobsDialog(
                                         "completed", "succeeded" -> DsStatusTone.SUCCESS
                                         "failed" -> DsStatusTone.DANGER
                                         else -> DsStatusTone.NEUTRAL
-                                    }
+                                    },
                                 )
                             }
                         }
                     }
-
-                    DsMorphingContent(
-                        targetState = selectedJobId,
-                        modifier = Modifier.fillMaxWidth(),
-                        label = "dsh_job_output"
-                    ) { activeJobId ->
-                        val job = jobs.firstOrNull { it.id == activeJobId }
-                        if (job != null) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                            ) {
-                                DsInsetBlock(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    radius = AgclioDesign.radii.md
-                                ) {
-                                    SelectionContainer {
-                                        Text(
-                                            text = outputText.ifBlank { job.summary ?: stringResource(R.string.agclio_dsh_chat_runtime_output_wait) },
-                                            style = AgclioDesign.typography.codeInline,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(AgclioDesign.spacing.md)
-                                        )
-                                    }
-                                }
-                                streamError?.let { err ->
+                }
+            } else {
+                jobs.firstOrNull { it.id == visibleJobId }?.let { job ->
+                    key(job.id) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = horizontalPadding)
+                                .padding(bottom = AgclioDesign.spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                        ) {
+                            val waiting = stringResource(R.string.agclio_dsh_chat_runtime_output_wait)
+                            val visibleText = if (job.id == selectedJobId) {
+                                outputText.ifBlank { job.summary ?: waiting }
+                            } else {
+                                job.summary ?: waiting
+                            }
+                            DsTextLogPanel(text = visibleText)
+                            if (job.id == selectedJobId) {
+                                streamError?.let { error ->
                                     DsHintBanner(
-                                        text = stringResource(R.string.agclio_dsh_chat_runtime_stream_lost, err),
-                                        tone = DsStatusTone.DANGER
+                                        text = stringResource(R.string.agclio_dsh_chat_runtime_stream_lost, error),
+                                        tone = DsStatusTone.DANGER,
                                     )
                                 }
                             }
+                            if (job.id == viewingJobId && job.isLive) {
+                                DsButton(
+                                    text = stringResource(
+                                        if (killingId == job.id) R.string.agclio_dsh_chat_runtime_terminating
+                                        else R.string.agclio_dsh_chat_runtime_terminate,
+                                    ),
+                                    onClick = { confirmKillJob = job },
+                                    kind = DsButtonKind.DANGER,
+                                    enabled = killingId == null,
+                                    loading = killingId == job.id,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
                     }
-                }
-            }
-
-            DsExpandableContent(expanded = selectedJob != null && selectedJob.isLive) {
-                selectedJob?.let { liveJob ->
-                    DsButton(
-                        text = if (killingId == liveJob.id) stringResource(R.string.agclio_dsh_chat_runtime_terminating) else stringResource(R.string.agclio_dsh_chat_runtime_terminate),
-                        onClick = { confirmKillJob = liveJob },
-                        kind = DsButtonKind.DANGER,
-                        enabled = killingId == null,
-                        loading = killingId == liveJob.id,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
         }

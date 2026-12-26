@@ -50,6 +50,7 @@
     <string name="linux_maintenance_confirm_safe">%1$s：仅处理已确认的应用管理路径及事务记录。未确认执行或不安全路径将阻止维护。</string>
     <string name="linux_maintenance_confirm_recovery">%1$s：继续未完成的环境维护。没有受管进程在运行时，归档终端或 CLI 的旧运行记录。归档记录本身不会删除聊天、Linux 文件或已安装的软件。请先停止脱离应用管理的进程；不确定时，请先重启设备。</string>
     <string name="linux_backup_title">环境备份</string>
+    <string name="linux_backup_selected">所选备份</string>
     <string name="linux_backup_create">创建离线备份</string>
     <string name="linux_backup_import">导入原生备份</string>
     <string name="linux_backup_export">导出备份</string>

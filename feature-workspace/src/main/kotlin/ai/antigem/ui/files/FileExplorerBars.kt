@@ -36,7 +36,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 private enum class FileTopBarMode { NORMAL, SELECTION, PICK_SELECTION, SEARCH }
-private enum class FileMenuPage { MAIN, VIEW_OPTIONS }
+internal enum class FileMenuPage(val depth: Int) {
+    MAIN(0), VIEW_OPTIONS(1), SORT_BY(2), SORT_DIRECTION(2), LAYOUT(2)
+}
 
 @Composable
 internal fun FileExplorerTopBarCircleButton(
@@ -237,6 +239,13 @@ internal fun FileExplorerTopBar(
                     var afterOverflowClose by remember(state, state.side, state.path) {
                         mutableStateOf<(() -> Unit)?>(null)
                     }
+                    var menuPage by remember(state, state.side, state.path) { mutableStateOf(FileMenuPage.MAIN) }
+                    fun openOverflow() {
+                        pathMenuOpen = false
+                        createMenuOpen = false
+                        menuPage = FileMenuPage.MAIN
+                        state.menuOpen = true
+                    }
                     fun closeThen(action: () -> Unit) {
                         afterOverflowClose = action
                         state.menuOpen = false
@@ -246,35 +255,21 @@ internal fun FileExplorerTopBar(
                             expanded = state.menuOpen,
                             onDismissRequest = { state.menuOpen = false },
                             onClosed = {
+                                menuPage = FileMenuPage.MAIN
                                 val action = afterOverflowClose
                                 afterOverflowClose = null
                                 action?.invoke()
                             },
                             fitContent = true
                         ) {
-                            val menuPage = if (state.viewOptionsOpen) FileMenuPage.VIEW_OPTIONS else FileMenuPage.MAIN
                             DsNestedPopupContent(
                                 targetState = menuPage,
-                                isForward = { _, to -> to == FileMenuPage.VIEW_OPTIONS }
+                                isForward = { from, to -> to.depth > from.depth }
                             ) { page ->
+                                fun navigate(target: FileMenuPage) {
+                                    if (state.menuOpen && menuPage == page) menuPage = target
+                                }
                                 when (page) {
-                                    FileMenuPage.VIEW_OPTIONS -> {
-                                        DsPopupBackHeader(
-                                            title = stringResource(R.string.file_explorer_sort_view),
-                                            onBack = { state.viewOptionsOpen = false }
-                                        )
-                                        val remembered = remember(state.menuOpen, pendingForgetChoices) {
-                                            ExplorerPrefs.rememberedExtensions().size
-                                        }
-                                        ViewOptionsContent(
-                                            settings = settings,
-                                            pickingFolder = state.pickingFolder,
-                                            onChange = { ExplorerPrefs.update(it) },
-                                            rememberedCount = remembered,
-                                            onForgetChoices = { closeThen { pendingForgetChoices = remembered } },
-                                            showTitle = false
-                                        )
-                                    }
                                     FileMenuPage.MAIN -> {
                                         if (useCompactDialogBar) {
                                             DsActionItem(
@@ -300,8 +295,8 @@ internal fun FileExplorerTopBar(
                                             text = { Text(stringResource(R.string.file_explorer_sort_view)) },
                                             leadingIcon = { Icon(DsRoundedIcons.Sort, null) },
                                             trailingIcon = { Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                                            onClick = { state.viewOptionsOpen = true },
-                                            onDwell = { state.viewOptionsOpen = true }
+                                            onClick = { navigate(FileMenuPage.VIEW_OPTIONS) },
+                                            onDwell = { navigate(FileMenuPage.VIEW_OPTIONS) }
                                         )
                                         DsHairlineDivider()
                                             if (!state.pickingFolder) {
@@ -355,6 +350,22 @@ internal fun FileExplorerTopBar(
                                             }
                                         )
                                     }
+                                    else -> {
+                                        val remembered = remember(state.menuOpen, pendingForgetChoices) {
+                                            ExplorerPrefs.rememberedExtensions().size
+                                        }
+                                        ViewOptionsContent(
+                                            page = page,
+                                            settings = settings,
+                                            pickingFolder = state.pickingFolder,
+                                            onChange = { if (state.menuOpen && menuPage == page) ExplorerPrefs.update(it) },
+                                            onNavigate = ::navigate,
+                                            rememberedCount = remembered,
+                                            onForgetChoices = {
+                                                if (state.menuOpen && menuPage == page) closeThen { pendingForgetChoices = remembered }
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -398,7 +409,7 @@ internal fun FileExplorerTopBar(
                                     DsTopBarCapsuleAction(
                                         icon = DsRoundedIcons.More,
                                         contentDescription = moreDesc,
-                                        onClick = { pathMenuOpen = false; createMenuOpen = false; state.viewOptionsOpen = false; state.menuOpen = true },
+                                        onClick = ::openOverflow,
                                         menuExpanded = state.menuOpen,
                                         menuContent = overflowMenu,
                                     ),
@@ -482,7 +493,7 @@ internal fun FileExplorerTopBar(
                                         DsTopBarCapsuleAction(
                                             icon = DsRoundedIcons.More,
                                             contentDescription = moreDesc,
-                                            onClick = { pathMenuOpen = false; createMenuOpen = false; state.viewOptionsOpen = false; state.menuOpen = true },
+                                            onClick = ::openOverflow,
                                             menuExpanded = state.menuOpen,
                                             menuContent = overflowMenu,
                                         ),

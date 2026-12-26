@@ -50,6 +50,7 @@
     <string name="linux_maintenance_confirm_safe">%1$s: only known managed paths and recorded transactions are handled. Unconfirmed executions or unsafe paths prevent maintenance.</string>
     <string name="linux_maintenance_confirm_recovery">%1$s: Resume interrupted maintenance and archive old terminal or CLI execution records when no managed processes are running. Archiving those records does not delete chats, Linux files, or installed software. Make sure any processes you started outside the app’s supervision have stopped. If you are unsure, restart your device first.</string>
     <string name="linux_backup_title">Environment backups</string>
+    <string name="linux_backup_selected">Selected backup</string>
     <string name="linux_backup_create">Create offline backup</string>
     <string name="linux_backup_import">Import native backup</string>
     <string name="linux_backup_export">Export backup</string>
