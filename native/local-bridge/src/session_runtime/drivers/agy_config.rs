@@ -2,6 +2,8 @@
 
 use serde_json::{Map, Value, json};
 
+pub(super) const DEFAULT_AUTO_EXECUTION_POLICY: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER";
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SessionCascadeConfig {
     pub(crate) model: Option<String>,

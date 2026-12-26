@@ -2,7 +2,7 @@
 //! CascadeConfig, ConversationAnnotations, slash command resolution, and all
 //! HandleCascadeUserInteraction payloads.
 
-use super::config::SessionCascadeConfig;
+use super::config::{DEFAULT_AUTO_EXECUTION_POLICY, SessionCascadeConfig};
 use crate::session_runtime::{
     driver::DriverError,
     types::{ApprovalItem, SessionAttachment},
@@ -203,10 +203,9 @@ pub(crate) fn build_send_message_request(
 ) -> (String, Value) {
     let mut effective_cfg = session_cfg.clone();
     effective_cfg.merge_patch(params);
-    if effective_cfg.auto_execution_policy.is_none() {
-        effective_cfg.auto_execution_policy =
-            Some("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER".to_owned());
-    }
+    effective_cfg
+        .auto_execution_policy
+        .get_or_insert_with(|| DEFAULT_AUTO_EXECUTION_POLICY.to_owned());
 
     let items = if let Some(resolved) = override_items {
         resolved

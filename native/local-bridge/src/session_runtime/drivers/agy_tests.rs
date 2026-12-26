@@ -191,7 +191,7 @@ async fn handle_mock_rpc(
             "forkedAtStepIndex": req_json["forkAtStepIndex"]
         })),
         "GetAvailableModels" => {
-            grpc_web_ok(&json!({ "response": { "defaultAgentModelId": "m1" } }))
+            grpc_web_ok(&json!({ "response": { "defaultAgentModelId": "m1", "models": {} } }))
         }
         "GetCascadeModelConfigs" => grpc_web_ok(&json!({ "clientModelConfigs": [] })),
         "RetrieveUserQuotaSummary" => grpc_web_ok(&json!({ "response": { "groups": [] } })),
@@ -294,6 +294,9 @@ async fn agy_driver_executes_real_grpc_web_lifecycle_and_streams_updates() {
     .expect("live gRPC-Web stream frame should project into SessionStore");
 
     // 4. send_turn with steering tag & image attachment
+    let catalog = driver.control_catalog(&ctx, Some(&created.key), None).await.unwrap();
+    let displayed_policy = &catalog.config_options.iter()
+        .find(|option| option.id == "autoExecutionPolicy").unwrap().value;
     let sent = driver
         .send_turn(
             &ctx,
@@ -483,6 +486,11 @@ async fn agy_driver_executes_real_grpc_web_lifecycle_and_streams_updates() {
         .filter(|(m, _)| m == "SendUserCascadeMessage")
         .map(|(_, v)| v)
         .collect();
+    assert_eq!(
+        &send_reqs[0]["cascadeConfig"]["plannerConfig"]["toolConfig"]["runCommand"]
+            ["autoCommandConfig"]["autoExecutionPolicy"],
+        displayed_policy,
+    );
     assert!(
         send_reqs[0]["tags"]
             .as_array()

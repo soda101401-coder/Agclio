@@ -149,7 +149,7 @@ impl ProviderDriver for AgyDriver {
             let value=|id:&str| snapshot.as_ref().and_then(|s|s.config_options.iter().find(|o|o.id==id)).map(|o|o.value.clone()).filter(|v|!v.is_null()).unwrap_or_else(|| match id {
                 "model" => models["defaultAgentModelId"].clone(),
                 "planningMode" => json!(false),
-                "autoExecutionPolicy" => json!("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO"),
+                "autoExecutionPolicy" => json!(config::DEFAULT_AUTO_EXECUTION_POLICY),
                 _ => Value::Null,
             });
             let option=|id:&str,category:&str,label:&str,choices:Vec<Value>| ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some((if id=="planningMode"||id=="thinking" {"boolean"}else{"select"}).into()),value:value(id),choices};
