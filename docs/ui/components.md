@@ -11,11 +11,11 @@
 | 状态摘要与指标卡 | `DsStatusHeroCard`、`DsMetricTileRow`、`DsUsageMeter`、`DsMetricTile`、`DsMetricBar` |
 | 普通、多行、搜索、密码、分组表单行 | `DsTextField`、`DsStateTextField`、`DsPasswordField`、`DsSearchField`、`DsCollapsibleSearchBar`、`DsJellySearchBarHost`、`DsCompactSearchField`、`DsFormGroup`、`DsFormFieldRow`、`DsPasswordFormFieldRow` |
 | 开关、复选、单选、数值 | `DsSwitch`、`DsCheckbox`、`DsRadioButton`、`DsSlider`、`DsSelectionCheck` / `DsAnimatedSelectionCheck`、`DsChoiceSurface` |
-| 单选控件（三场景收口） | **2–5 项设置枚举**：`DsOptionRow`（右侧胶囊触发 `DsAnchoredChoiceMenu`）；**2–3 项平级视图/Tab 或 2 项面板模式头**：`DsAdaptiveSlidingSelector`；**≥6 项 / 分组 / 需搜索**：`DsSelectionSheet` |
+| 单选控件（三场景收口） | **2–5 项设置枚举**：`DsOptionRow`（整行触发 `DsAnchoredPopup`，右侧显示当前值和下箭头）；**2–3 项平级视图/Tab 或 2 项面板模式头**：`DsAdaptiveSlidingSelector`；**≥6 项 / 分组 / 需搜索**：`DsSelectionSheet` |
 
 `DsSlider` 默认使用半透明主题色轨道和滑钮，主题色盘可传入渐变画刷展示数值对应的颜色范围。
 
-- **整卡分组 + 单层面板纪律（严禁卡套卡）**：`DsSettingsGroup`、`DsGroupedCard` 与 `DsGroupedListRow` 统一使用单张无描边整卡（连续外圆角 `AgclioDesign.radii.cardGroup`、`border = null`），相邻行取消旧版 2dp 拆散缝隙，改用 `DsInsetDivider`（左缩进对齐文字起线）分隔；`LazyColumn` 中的 `DsGroupedListRow` 以 0dp 行间距与 0dp 内圆角无缝拼合成整卡。**严禁在 `DsSettingsGroup`、`DsGroupedCard` 或 `DsBottomSheet` 内部再套一层带底色/圆角的分组卡片**；静态解释文案一律下沉至卡片外下方 `DsSectionFooter` / `SettingsSection(footer = ...)`，不塞在卡片内部占行。含折叠项的纵向列改用 `DsSpacedColumn` + `Modifier.dsCollapsibleGap()` 避免间距跳动。
+- **整卡分组 + 单层面板纪律（严禁卡套卡）**：`DsSettingsGroup`、`DsGroupedCard` 与 `DsGroupedListRow` 统一使用单张无描边整卡（连续外圆角 `AgclioDesign.radii.cardGroup`、`border = null`），相邻行取消旧版 2dp 拆散缝隙，改用 `DsInsetDivider`（左缩进对齐文字起线）分隔；`LazyColumn` 中的 `DsGroupedListRow` 以 0dp 行间距与 0dp 内圆角无缝拼合成整卡。**严禁在 `DsSettingsGroup`、`DsGroupedCard` 或 `DsBottomSheet` 内部再套一层带底色/圆角的分组卡片**；一般解释放在组外 `DsSectionFooter` / `SettingsSection(footer = ...)`。必须在操作前读到的风险或前提用组内无框 `DsInlineHint`，详见[行高与内容对齐](geometry.md#行高与内容对齐)。含折叠项的纵向列改用 `DsSpacedColumn` + `Modifier.dsCollapsibleGap()` 避免间距跳动。
 - **状态摘要与 KPI 卡片**：仅在具备真实运行状态、配额或存储指标的中心页（如 Runtime & Linux、Codex Home、DSH Home、Project Checkpoints）顶部使用 `DsStatusHeroCard` + `DsMetricTileRow` + `DsUsageMeter`，严格绑定真实状态与主题令牌，不在纯配置菜单页堆砌指标卡，也不在设置页顶部放带并排胶囊按钮的操作仪表盘卡（新建、同步等页面动作统一收进顶栏 `DsTopBarIconButton` / `DsTopBarActionCapsule`）。
 - **设置页动作位置固定**：设置行仅显示影响操作的副标题，普通入口不重复画箭头。整页只允许两类可点入口——整行设置项（左图标、右 chevron）与顶栏图标；服务类动作（检查更新、重启、安装、测试连接）做成设置行，状态写进副标题，不再在卡片内堆并排或孤立胶囊按钮。
 - **危险操作走 `DsDangerRow`**：警告图标 + 错误色文字，独立置于页面或卡片末尾，点击进 `DsConfirmDialog` 二次确认；不用整宽红色按钮。
@@ -31,7 +31,7 @@
     - **IDE / 日志微工具栏搜索（`DsCompactSearchField`）**：严格限定于 `36.dp` 密集工具栏，不用于常规页面。
 - **分段选择（`DsSlidingSelector` / `DsAdaptiveSlidingSelector`）**：优先用 `DsAdaptiveSlidingSelector`（按实测文本宽度在等宽拖拽与自然宽横滑间自动切换），支持 `Compact` / `Standard` 尺寸与 `Surface` / `HighContrast` / `Soft` 三种样式；液态档按压或拖拽选中块时通过 `DsSlidingPillGlassOverlay`（绘制期零重组）平滑浮起为实时折射胶囊，静止态旁路着色器，默认使用轻透主题色填充；等待后端时不移动布局，失败回到已确认项。大字体增高，不裁字。
 - **单选控件三场景铁律（全端统一，与 `governance.md` 完全一致）**：
-  - **2–5 项设置枚举单选**：统一使用锚定弹出菜单行 **`DsOptionRow`**（右侧胶囊触发 `DsAnchoredChoiceMenu`），单行零副标题；解释性说明统一下沉到卡片外 `DsSectionFooter` / `SettingsSection(footer = ...)`；涉及高风险切换时在回调中接入 `DsConfirmDialog` 守卫。
+  - **2–5 项设置枚举单选**：统一使用锚定弹出菜单行 **`DsOptionRow`**（整行触发 `DsAnchoredPopup`，右侧显示当前值和下箭头），默认只写标题，影响选择的短信息可用副标题；解释性说明统一下沉到卡片外 `DsSectionFooter` / `SettingsSection(footer = ...)`；涉及高风险切换时在回调中接入 `DsConfirmDialog` 守卫。
   - **2–3 项平级视图/Tab 切换或 2 项面板模式头**：使用滑块分段选择器 **`DsAdaptiveSlidingSelector`**（如页面顶部 Tab、筛选器、或「跟随系统 / 自定义」类 2 项面板模式头），禁止把多个设置枚举堆叠成一排排滑块。
   - **≥6 项 / 分组 / 带副标题或需搜索的单选**（如语音音色、回滚缓冲、执行器、备份历史、模型预设、动态分页等）：统一使用 **`DsSelectionSheet`**（条目 `≥10` 时自动开启 `DsSearchField` 搜索栏）；已有锚点轻列表可复用 `DsAnchoredChoiceRow` / `DsAnchoredChoiceMenu`。
   - **严禁事项**：禁止用折叠手风琴包裹单选（如已移除的 `ChatExpandableSelectorRow`）、禁止用整页手写 `DsRadioButton` / `DsSelectionCheck` 列表或卡片内横排 `FlowRow` 预设 Chip（`DsPresetChip`）承接常规单选或预设套用、禁止将多选项拆成两排堆叠滑块。`DsSelectionCheck` 仅限多选或带多列复杂元数据的专用列表，`DsRadioButton` 仅限对话内 Agent 问答表单。
@@ -104,5 +104,5 @@
 - **设置页统一容器收口（`SettingsDesign.kt` & `DsSettingsLayout.kt`）**：所有设置二级页走 `SettingsSubPage` 或 `DsSettingsSubPage`（悬浮顶栏穿透滚动 + `LocalPageHeaderHeight` 统一间距），一次性支线任务与多字段表单统一走 `SettingsSheet` / `DsSnapBottomSheet`（不再新增命名混淆的 `SettingsFormDialog` 包装）；禁止新增已废弃的 `DsContentDialog`。
 - **保留就地锚定浮层**：明确按钮触发且一张小卡片即可完成的交互紧贴锚点弹出（行尾/顶部用 `DsAnchoredPopup`，底部输入区贴触发器上沿用 `DsButtonAnchoredPopup`），二级子菜单原地复用 `DsNestedPopupContent` + `DsPopupBackHeader` 或 `DsAnchoredChoiceMenu`（`DsChoiceMenuOption.children`）。
 - **收紧居中弹窗**：禁止用居中弹窗承接多字段表单、信息/状态/详情/列表展示；无就地锚点的按需信息卡改用底部自适应短 Sheet，靠下拉或遮罩关闭，**不设多余的「关闭」按钮**。
-- **单选弹窗边界**：2–5 项设置枚举走 `DsOptionRow` + `DsAnchoredChoiceMenu`；2–3 项平级视图/Tab 或 2 项面板模式头走 `DsAdaptiveSlidingSelector`；≥6 项、分组、带副标题或需搜索的单选走 `DsSelectionSheet`（`≥10` 项自动带搜索栏）。
+- **单选弹窗边界**：2–5 项设置枚举走 `DsOptionRow`；2–3 项平级视图/Tab 或 2 项面板模式头走 `DsAdaptiveSlidingSelector`；≥6 项、分组、带副标题或需搜索的单选走 `DsSelectionSheet`（`≥10` 项自动带搜索栏）。
 - 工作区菜单复用 `ProjectPickerContent`，先显示已有项目；多个添加入口走同一浮层内的子菜单。复杂编辑和多步任务用独立页面；过渡、预测返回及 Tooltip 见[交互与动效](motion.md)。

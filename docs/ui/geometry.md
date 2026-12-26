@@ -7,9 +7,29 @@
 边距、圆角、字号、线宽、阴影、透明度与组件尺寸只从 `AgclioDesign`（`DesignTokens.kt`）、`ThemeTokens` 及 `MaterialTheme` 读取，不复制数值。
 
 - **核心圆角**：以代码 `AgclioDesign.radii` 为唯一值源。普通阶梯为 `xs/sm/md/lg/xl/xxl`；分组卡 `cardGroup`、浮层菜单 `popover`、底部面板 `sheet`、居中确认 `alert`、聊天输入栏 `composer` 使用各自令牌，不互借半径。常态浮层、分组外缘和独立输入凹槽走 `DsSquircleShape` 公共连续轮廓；圆按钮、胶囊保留真正的圆形或胶囊。
-- **核心尺寸**：触控区下限 `touchTarget = 48dp`，设置行最小高 `settingsRowMinHeight = 54dp`，列表行 `listRow = 56dp`，顶栏圆钮 `topBarCircleButton = 44dp`，主胶囊按钮 `primaryPillHeight = 40dp`。
+- **核心尺寸**：触控区下限 `touchTarget = 48dp`，行高按下表区分场景，顶栏圆钮 `topBarCircleButton = 44dp`，主胶囊按钮 `primaryPillHeight = 40dp`。
 - **硬件窗口圆角**：全屏预测返回等页面级裁切通过 `ProvideDevicePageShape` / `rememberDevicePageShape`（`DevicePageShape.kt`）读取设备物理圆角（RTL 安全的 `AbsoluteRoundedCornerShape`），无硬件圆角时回退至 `AgclioDesign.radii.sheet`。
 - **排版与 Insets**：窄屏和大字体按实测宽度换行或改排，不缩字；Insets 由容器统一处理，终端与编辑器保留专用排版。
+
+## 行高与内容对齐
+
+下表标注默认值。行高用 dp 表示，文字行高用 sp 表示。最小高度已包含内边距。实际高度取最小高度和「最高内容加上下内边距」中的较大值。副标题换行、大字体、预览图或尾部控件都可以撑高整行。分割线由组容器另画。
+
+| 用途与组件 | 最小高度 | 左右各 | 上下各 | 排版 |
+| --- | --- | --- | --- | --- |
+| 设置与操作 `DsSettingsRow` | `settingsRowMinHeight` 54dp | 16dp | 12dp | 标题最多 2 行，副标题默认最多 2 行，两者间距 2dp，尾值 1 行 |
+| 设置枚举 `DsOptionRow` | 同上 | 16dp | 12dp | 标题与副标题各最多 2 行，右侧当前值 1 行，值与下箭头合计最宽 176dp |
+| 简式锚点选择 `DsAnchoredChoiceRow` | 同上 | 16dp | 8dp | 标题、当前值和下箭头 |
+| 菜单与选择器 `DsChoiceRow` | `touchTarget` 48dp | 12dp | 默认 8dp | 标题默认 1 行，副标题默认最多 2 行，按需使用组件的行数和内边距参数 |
+| 折叠标题 `DsDisclosureHeader` | 常规至少 54dp，紧凑默认 48dp | 常规 16dp，紧凑 8dp | 无额外内边距 | 按行内最高内容垂直居中 |
+| 对象列表 `DsObjectRow` | `listRow` 56dp | 16dp | 8dp | 有 44dp 前导槽时至少 60dp |
+| 紧凑列表 `DsCompactRow` | `touchTarget` 48dp | 8dp | 8dp | 前导槽 24dp |
+| 分组输入 `DsFormFieldRow` | 52dp | 起始 12dp，末端有图标时 4dp，否则 12dp | 标签 10dp | 标签与输入区间距 12dp |
+
+- `SettingsRowGroup`、`AgentSettingAction` 和 `DsPreviewChoiceGroup` 复用 `DsSettingsRow`。预览选择的副标题限 1 行。设置行与枚举行的前导槽最小宽 24dp，槽后留 14dp，普通文字起线为 16 + 24 + 14 = 54dp。30dp 色块图标对应 60dp 起线。无前导图标时文字从 16dp 起排。
+- `DsSettingsRow` 与 `DsChoiceRow` 使用 `rowTitle`（15.5sp / 行高 21sp）、`rowSubtitle`（13sp / 行高 18sp）。`DsOptionRow` 使用主题的 `bodyLarge`、`bodySmall` 和 `bodyMedium`。不要为追求等高把多行文字裁到单行高度。
+- 操作前的 `DsInlineHint` 按文字自然增高。无障碍授权组使用左右各 16dp、上下各 12dp，20dp 状态图标与正文间隔 8dp。说明没有独立点击区，分割线从组内 16dp 起。一般补充说明放在组外 `DsSectionFooter`。
+- 多列卡片逐行等高。参考 `DsMetricTileRow`，外层行用 `height(IntrinsicSize.Min)`，同排卡片用 `weight(1f).fillMaxHeight()`，跟随本排最高内容。两列间距和排间距均为 8dp，末排单项保留另一列空位。
 
 ## 半屏卡片头部（已确认）
 

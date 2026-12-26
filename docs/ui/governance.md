@@ -51,7 +51,7 @@
 
 除聊天主舞台（消息气泡、工具调用卡、思考折叠、Diff 与输入栏）外，全端设置、管理、表单与选择场景统一收口到同一套交互语法，严禁在业务页自创额外变体：
 
-- **2–5 项设置枚举单选 → 锚定弹出菜单行（`DsOptionRow`）**：统一使用 `DsOptionRow`（右侧胶囊触发 `DsAnchoredChoiceMenu`），单行零副标题，解释性说明统一落到卡片外 `DsSectionFooter` / `SettingsSection(footer = ...)`。
+- **2–5 项设置枚举单选 → 锚定弹出菜单行（`DsOptionRow`）**：统一使用 `DsOptionRow`（整行触发 `DsAnchoredPopup`，右侧显示当前值和下箭头），默认只写标题，影响选择的短信息可用副标题，解释性说明统一落到卡片外 `DsSectionFooter` / `SettingsSection(footer = ...)`。
 - **2–3 项平级视图/Tab 切换或 2 项面板模式头 → 滑块分段器（`DsSlidingSelector` / `DsAdaptiveSlidingSelector`）**：仅用于平级视图切换（如页面 Tab / 筛选器）或 2 项面板模式头（如「跟随系统 / 自定义」），禁止把多个设置枚举堆叠成一排排滑块。
 - **≥6 项 / 分组 / 带副标题或需搜索的单选 → 统一选择抽屉（`DsSelectionSheet`）**：条目 `≥10` 时自动开启搜索栏；`DsCheckbox` 仅用于多选实体列表。
 - **单字段输入弹窗 → `DsInputDialog`**：居中单字段输入（支持密文小眼睛、校验提示、取消→重置按钮切换）；≥2 字段表单一律进底部 `FormSheet`（左标签右无框输入、顶栏 `✕`/`✓`、移动端 0 底部悬浮按钮栏、顶部单条 `ErrorBanner`）。
