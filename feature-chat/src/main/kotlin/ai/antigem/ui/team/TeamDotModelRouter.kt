@@ -72,13 +72,7 @@ internal object TeamDotModelRouter {
             .toList()
         val options = mutableListOf<TeamDotModelOption>()
         enabled.forEach { kind ->
-            val models = when (kind) {
-                AgentKind.AGY -> viewModel.agyAvailableModels.value
-                AgentKind.CODEX -> viewModel.codexBackend.availableModels.value
-                AgentKind.CLAUDE -> viewModel.claudeBackend.availableModels.value
-                AgentKind.OPENCODE -> viewModel.openCodeBackend.availableModels.value
-                AgentKind.DSH -> viewModel.dshBackend.availableModels.value
-            }
+            val models = viewModel.availableModelsFor(kind)
             if (models.isEmpty()) {
                 options += TeamDotModelOption(
                     agentKind = kind,

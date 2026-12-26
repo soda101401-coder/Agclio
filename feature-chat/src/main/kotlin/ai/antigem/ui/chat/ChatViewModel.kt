@@ -241,18 +241,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         onFailure: (String) -> Unit = { agentUiHooks.onErrorMessage(it) },
     ): Boolean {
         val current = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return false
-        val targetProvider = when (backendRegistry.ownerOf(current)) {
-            AgentBackendRegistry.Owner.ACP -> ai.antigem.data.session.ProviderId.ACP
-            AgentBackendRegistry.Owner.PASEO -> ai.antigem.data.session.ProviderId.PASEO
-            AgentBackendRegistry.Owner.NATIVE -> when (current.agent) {
-                AgentKind.CLAUDE -> ai.antigem.data.session.ProviderId.CLAUDE
-                AgentKind.CODEX -> ai.antigem.data.session.ProviderId.CODEX
-                AgentKind.OPENCODE -> ai.antigem.data.session.ProviderId.OPENCODE
-                AgentKind.DSH -> ai.antigem.data.session.ProviderId.DSH
-                AgentKind.AGY -> ai.antigem.data.session.ProviderId.AGY
-            }
-        }
-        val backend = backendRegistry.rustBackend(targetProvider) ?: return false
+        val backend = backendRegistry.rustBackendFor(current) ?: return false
         return backend.respondUnifiedRequest(
             conversationId = conversationId,
             approval = approval,
@@ -1023,13 +1012,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val observedAgyAcpLoginUrl get() = acpBackend.agyLoginUrl
     internal val acpDraftModels get() = acpBackend.draftModels
     internal fun acpControls(conversationId: String) = acpBackend.controls(conversationId)
-    internal suspend fun loadConversationMessages(id: String) = when {
-        rustAcpBackend.conversations.value.any { it.id == id } -> loadAcpMessages(id)
-        rustPaseoBackend.conversations.value.any { it.id == id } -> loadPaseoMessages(id)
-        (backendRegistry.rustBackend(ProviderId.OPENCODE)?.conversations?.value ?: openCodeBackend.conversations.value).any { it.id == id } -> loadOpenCodeMessages(id)
-        (backendRegistry.rustBackend(ProviderId.CODEX)?.conversations?.value ?: codexBackend.conversations.value).any { it.id == id } -> loadCodexMessages(id)
-        (backendRegistry.rustBackend(ProviderId.DSH)?.conversations?.value ?: dshBackend.conversations.value).any { it.id == id } -> loadDshMessages(id)
-        else -> loadClaudeMessages(id)
+    internal suspend fun loadConversationMessages(id: String): List<ChatMessage> {
+        backendRegistry.findConversation(id, store.currentConversation.value)?.let { conversation ->
+            val rustMessages = backendRegistry.rustBackendFor(conversation)?.readSessionMessages(id).orEmpty()
+            if (rustMessages.isNotEmpty() || conversation.acpProvider != null || conversation.paseo) {
+                return rustMessages
+            }
+        }
+        return when {
+            openCodeBackend.conversations.value.any { it.id == id } -> loadOpenCodeMessages(id)
+            codexBackend.conversations.value.any { it.id == id } -> loadCodexMessages(id)
+            dshBackend.conversations.value.any { it.id == id } -> loadDshMessages(id)
+            else -> loadClaudeMessages(id)
+        }
     }
     internal suspend fun createPaseoAgent(
         title: String,

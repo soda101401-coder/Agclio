@@ -363,6 +363,7 @@ fun ChatScreen(
     ) {
         scope.launch { teamDotPagerState.animateScrollToPage(0) }
     }
+    val resolvedEngineStatus = statuses.engineStatus(mode)
     val timelineUiState = ChatTimelineUiState(
         currentConv = currentConv,
         isExistingConversation = listedConversationId != null && currentConv?.title != "New Chat",
@@ -386,7 +387,7 @@ fun ChatScreen(
         conversationError = conversationError,
         connectingAcp = mode.isAcp && backendControls?.conversationId == currentConv?.id &&
             backendControls?.connection == ai.antigem.data.agent.AgentConnection.CONNECTING,
-        engineStatus = statuses.engineStatus(mode),
+        engineStatus = resolvedEngineStatus,
         effectiveSlashCommands = effectiveSlashCommands,
         slashTrigger = draftState.slashTrigger,
         mentionTrigger = draftState.mentionTrigger,
@@ -482,7 +483,7 @@ fun ChatScreen(
         isOpenCodeChat = mode.isOpenCode,
         isCodexChat = mode.isCodex,
         isDshChat = mode.isDsh,
-        setupEntry = statuses.ownerSetup ?: statuses.engineStatus(mode)?.takeIf { it.requiresSetup || it == statuses.agentChoiceEntry },
+        setupEntry = statuses.ownerSetup ?: resolvedEngineStatus?.takeIf { it.requiresSetup || it == statuses.agentChoiceEntry },
         dshConnected = statuses.dshConnected,
         dshRuntimeStatus = statuses.dshRuntimeStatus,
         dshAccountState = statuses.dshAccountState,

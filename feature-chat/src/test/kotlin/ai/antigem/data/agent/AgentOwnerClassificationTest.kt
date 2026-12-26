@@ -27,4 +27,17 @@ class AgentOwnerClassificationTest {
         }
         assertEquals(AgentBackendRegistry.Owner.NATIVE, AgentBackendRegistry.classifyOwner(null))
     }
+
+    @Test
+    fun providerUiPolicyCapturesDeclarativeTurnRules() {
+        assertEquals(true, ProviderUiPolicy.forAgent(AgentKind.DSH).appendTurnContext)
+        assertEquals(false, ProviderUiPolicy.forAgent(AgentKind.CODEX).appendTurnContext)
+        assertEquals(false, ProviderUiPolicy.forAgent(AgentKind.CODEX).allowsCloudSend)
+        assertEquals(true, ProviderUiPolicy.forAgent(AgentKind.AGY).allowsCloudSend)
+        assertEquals(true, ProviderUiPolicy.forAgent(AgentKind.CODEX).matchesNativeSlashAlias("/COMPACT"))
+        assertEquals(true, ProviderUiPolicy.forAgent(AgentKind.AGY).matchesNativeSlashAlias("/btw"))
+        assertEquals(true, ProviderUiPolicy.forAgent(AgentKind.AGY).matchesNativeSlashAlias("/side"))
+        assertEquals(false, ProviderUiPolicy.forAgent(AgentKind.CLAUDE).matchesNativeSlashAlias("/compact"))
+        assertEquals(false, ProviderUiPolicy.forAgent(null).appendTurnContext)
+    }
 }

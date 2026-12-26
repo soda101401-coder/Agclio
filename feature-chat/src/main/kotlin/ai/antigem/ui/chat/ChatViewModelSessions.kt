@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.session.toProviderId
 import ai.antigem.data.session.ProviderId
 
 import ai.antigem.data.agent.isPaseoDraftId
@@ -464,22 +465,12 @@ internal fun ChatViewModel.startPersistentStreamImpl(conversationId: String) {
 
 internal fun ChatViewModel.deleteConversationImpl(id: String) {
     val target = requireConversation(id) ?: return
-    val owner = backendRegistry.ownerOf(target)
-    if (owner == AgentBackendRegistry.Owner.PASEO) {
-        if (backendRegistry.capabilitiesFor(target)?.supportsDelete == true) {
-            backendRegistry.rustBackend(ProviderId.PASEO)?.deleteConversation(id)
-            if (discardConversationDraft(id)) startNewChat()
-        } else {
-            ai.antigem.ui.components.AppToastHelper.showToast("Paseo 会话由 Daemon 保管；这里不删除其历史记录。", ai.antigem.ui.components.ChatToastType.INFO)
-        }
+    if (backendRegistry.ownerOf(target) == AgentBackendRegistry.Owner.PASEO &&
+        backendRegistry.capabilitiesFor(target)?.supportsDelete != true) {
+        ai.antigem.ui.components.AppToastHelper.showToast("Paseo 会话由 Daemon 保管；这里不删除其历史记录。", ai.antigem.ui.components.ChatToastType.INFO)
         return
     }
-    if (owner == AgentBackendRegistry.Owner.ACP) {
-        backendRegistry.rustBackend(ProviderId.ACP)?.deleteConversation(id)
-        if (discardConversationDraft(id)) startNewChat()
-        return
-    }
-    backendRegistry.backendOf(target.agent).deleteConversation(id)
+    backendRegistry.deleteConversation(target)
     if (discardConversationDraft(id)) startNewChat()
     // The owning backend releases saved copies after confirming native deletion.
 }
@@ -499,27 +490,19 @@ internal fun ChatViewModel.discardConversationDraft(id: String): Boolean {
 internal fun ChatViewModel.forkConversationImpl(id: String) {
     val target = requireConversation(id) ?: return
     val owner = backendRegistry.ownerOf(target)
-    if (owner == AgentBackendRegistry.Owner.ACP || owner == AgentBackendRegistry.Owner.PASEO) {
-        val supportsFork = backendRegistry.capabilitiesFor(target)?.supportsFork == true
-        if (!supportsFork) {
-            if (owner == AgentBackendRegistry.Owner.ACP) {
-                agentUiHooks.onErrorMessage("当前 ACP 尚未开放可安全使用的原生分叉。")
-            } else {
-                ai.antigem.ui.components.AppToastHelper.showToast("Paseo 会话暂不支持在本地分叉。", ai.antigem.ui.components.ChatToastType.INFO)
-            }
-            return
+    if ((owner == AgentBackendRegistry.Owner.ACP || owner == AgentBackendRegistry.Owner.PASEO) &&
+        backendRegistry.capabilitiesFor(target)?.supportsFork != true) {
+        if (owner == AgentBackendRegistry.Owner.ACP) {
+            agentUiHooks.onErrorMessage("当前 ACP 尚未开放可安全使用的原生分叉。")
+        } else {
+            ai.antigem.ui.components.AppToastHelper.showToast("Paseo 会话暂不支持在本地分叉。", ai.antigem.ui.components.ChatToastType.INFO)
         }
-        val provider = if (owner == AgentBackendRegistry.Owner.ACP) ProviderId.ACP else ProviderId.PASEO
-        saveCurrentAttachments()
-        backendRegistry.detachAllExceptProvider(provider)
-        restoreAttachmentsFor(null)
-        backendRegistry.rustBackend(provider)?.forkConversation(id)
         return
     }
     saveCurrentAttachments()
-    backendRegistry.detachAllExcept(keep = target.agent)
+    backendRegistry.detachAllExceptProvider(target.toProviderId())
     restoreAttachmentsFor(null)
-    backendRegistry.backendOf(target.agent).forkConversation(id)
+    backendRegistry.forkConversation(target)
 }
 
 internal fun ChatViewModel.reconnectChatControlsImpl() {

@@ -60,14 +60,10 @@ internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
         val bound = conv?.let {
             when {
                 it.acpProvider != null -> null
-                it.agent == AgentKind.CODEX -> codexBackend.nativeRuntimeId(it.id)
-                it.agent == AgentKind.OPENCODE -> openCodeBackend.nativeRuntimeId(it.id)
-                it.agent == AgentKind.CLAUDE -> runCatching {
+                it.agent == AgentKind.CLAUDE -> backendRegistry.sessionRuntimeId(it) ?: runCatching {
                     ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(app, it.id)
                 }.getOrElse { "" } // Ambiguous/unavailable ownership must not become the default.
-                it.agent == AgentKind.DSH -> dshBackend.nativeRuntimeId(it.id)
-                it.agent == AgentKind.AGY -> agyBackend.nativeRuntimeId(it.id)
-                else -> null
+                else -> backendRegistry.sessionRuntimeId(it)
             }
         }
         bound ?: RuntimeEnvironments.current(app).id
@@ -206,11 +202,7 @@ private fun ChatViewModel.submitPreparedMessage(
         val leading = content.trimStart().takeWhile { !it.isWhitespace() }
         val nativeShortcut = leading.startsWith("/") && (
             UnifiedSlashCommands.nativeName(content, nativeCommandsForOrigin(origin)) != null ||
-                when (origin.agent) {
-                    AgentKind.CODEX -> leading.equals("/compact", ignoreCase = true)
-                    AgentKind.AGY -> leading.equals("/btw", ignoreCase = true) || leading.equals("/side", ignoreCase = true)
-                    else -> false
-                }
+                ai.antigem.data.agent.ProviderUiPolicy.forAgent(origin.agent).matchesNativeSlashAlias(leading)
             )
         !nativeShortcut
     }
@@ -246,7 +238,7 @@ internal fun ChatViewModel.checkSendOrigin(origin: SendOrigin): SendMessageResul
     if (nativeTerminalOpen || !origin.matchesSendOwner(currentSendOrigin())) {
         return SendMessageResult.CANCELLED_ORIGIN_CHANGED
     }
-    if (origin.agent == AgentKind.CODEX && origin.cloud && !origin.paseo && origin.acpProvider == null) {
+    if (!ai.antigem.data.agent.ProviderUiPolicy.forAgent(origin.agent).allowsCloudSend && origin.cloud && !origin.paseo && origin.acpProvider == null) {
         agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_codex_cloud_unavailable))
         return SendMessageResult.REJECTED
     }
@@ -557,7 +549,7 @@ internal fun ChatViewModel.sendNow(
             agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
             includeMemoryWrite = allowMemoryWrite,
         )
-    val prompt = withTurnContext(basePrompt, nativeSlash, append = origin.agent == AgentKind.DSH)
+    val prompt = withTurnContext(basePrompt, nativeSlash, append = ai.antigem.data.agent.ProviderUiPolicy.forAgent(origin.agent).appendTurnContext)
     fun submitNativeChat(prompt: String, onAccepted: (String) -> Unit): Boolean {
         if (isDotMode) {
             store.currentConversation.value?.let { conversation ->
@@ -610,7 +602,7 @@ internal fun ChatViewModel.sendNow(
                     .takeIf { !isCurrentChatActivelyRunning.value && ai.antigem.data.memory.AgentMemory.canRecall(memoryAgent) }
                 val finalPrompt = if (memText != null) {
                     val hidden = PromptExpansion.hidden(memText)
-                    if (memoryAgent == AgentKind.DSH) "$prompt\n\n$hidden" else "$hidden\n\n$prompt"
+                    if (ai.antigem.data.agent.ProviderUiPolicy.forAgent(memoryAgent).appendTurnContext) "$prompt\n\n$hidden" else "$hidden\n\n$prompt"
                 } else prompt
                 val ok = runCatching {
                     submitNativeChat(finalPrompt) { acceptedId ->
@@ -660,7 +652,7 @@ internal fun ChatViewModel.sendNow(
                 }
                 val finalPrompt = if (memText != null) {
                     val hiddenMem = PromptExpansion.hidden(memText)
-                    if (agent == AgentKind.DSH) "$prompt\n\n$hiddenMem" else "$hiddenMem\n\n$prompt"
+                    if (ai.antigem.data.agent.ProviderUiPolicy.forAgent(agent).appendTurnContext) "$prompt\n\n$hiddenMem" else "$hiddenMem\n\n$prompt"
                 } else prompt
                 val ok = runCatching {
                     submitNativeChat(finalPrompt) { acceptedId ->

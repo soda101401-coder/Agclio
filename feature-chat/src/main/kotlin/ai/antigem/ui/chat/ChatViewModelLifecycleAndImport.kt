@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.session.toProviderId
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.local.RuntimeEnvironments
@@ -228,18 +229,9 @@ internal fun ChatViewModel.workspaceRuntimeIdImpl(conversation: Conversation): S
     if (conversation.isCloud || conversation.paseo ||
         AuthPreferences.isRemoteEndpoint()) return null
     val app = getApplication<Application>()
-    backendRegistry.rustBackendFor(conversation)?.let { rust ->
-        return if (rust.isDraft(conversation.id)) RuntimeEnvironments.current(app).id
-        else rust.sessionRuntimeId(conversation.id)?.takeIf { it.isNotBlank() }
-    }
-    return when {
-        conversation.acpProvider != null -> null
-        conversation.agent == AgentKind.CODEX -> codexBackend.nativeRuntimeId(conversation.id)
-        conversation.agent == AgentKind.OPENCODE -> openCodeBackend.nativeRuntimeId(conversation.id)
-        conversation.agent == AgentKind.CLAUDE -> claudeBackend.nativeRuntimeId(conversation.id)
-        conversation.agent == AgentKind.DSH -> dshBackend.nativeRuntimeId(conversation.id)
-        else -> agyBackend.nativeRuntimeId(conversation.id)
-    }?.takeIf { it.isNotBlank() }
+    val rust = backendRegistry.rustBackend(conversation.toProviderId())
+    return if (rust.isDraft(conversation.id)) RuntimeEnvironments.current(app).id
+    else rust.sessionRuntimeId(conversation.id)?.takeIf { it.isNotBlank() }
 }
 
 

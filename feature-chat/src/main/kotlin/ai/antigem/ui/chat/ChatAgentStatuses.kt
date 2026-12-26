@@ -176,13 +176,33 @@ internal data class ChatAgentStatuses(
             else -> null
         } ?: return null
         val isRemote = AuthPreferences.isRemoteEndpoint() || (mode.isDsh && dshRemote)
-        // Rust auth is the single source of truth; suppress stale legacy sign-in prompts.
-        if (focusedRustAuth?.phase == AuthPhase.SIGNED_IN && raw.isSignedOut && !raw.needsInstall) return null
+        val filtered = raw.suppressStaleSignedOut(focusedRustAuth?.phase == AuthPhase.SIGNED_IN) ?: return null
         // In local Rust-hosted mode, CLIs wake transparently on send; never block the chat
         // screen with manual "offline / start server / restart" prompts. Only surface
         // actionable setup or login prompts (needsInstall, isSignedOut, or active sign-in).
-        return if (isRemote || raw.requiresSetup || (raw.pending && raw.action != null)) raw else null
+        return if (isRemote || filtered.requiresSetup || (filtered.pending && filtered.action != null)) filtered else null
     }
+}
+
+/** Single-source Rust-auth precedence rule: suppresses stale legacy sign-in prompts once Rust confirms SIGNED_IN. */
+internal fun AgentStatusEntry?.suppressStaleSignedOut(rustSignedIn: Boolean): AgentStatusEntry? =
+    this?.takeUnless { rustSignedIn && it.isSignedOut && !it.needsInstall }
+
+/** Shared Orca-style projector helper coercing local Rust-hosted offline states from preflight/auth evidence. */
+internal fun <T> coerceRustBackedState(
+    current: T,
+    localRustHostRunning: Boolean,
+    isOffline: Boolean,
+    preflight: ai.antigem.data.session.PreflightProviderStatus?,
+    auth: ProviderAuthStatus?,
+    notInstalledState: T,
+    readyFallbackState: T,
+): T = if (!localRustHostRunning || !isOffline) {
+    current
+} else when {
+    preflight?.binaryInstalled == false -> notInstalledState
+    preflight?.binaryInstalled == true || auth?.phase == AuthPhase.SIGNED_IN -> readyFallbackState
+    else -> current
 }
 
 @Composable
@@ -438,51 +458,49 @@ internal fun rememberChatAgentStatuses(
     }?.let { row ->
         if (hostPreflightOnAndroid && row.binaryInstalled == false) row.copy(binaryInstalled = null) else row
     }
-    val agyRustPreflight = preflightFor(ProviderId.AGY)
-    val claudeRustPreflight = preflightFor(ProviderId.CLAUDE)
-    val openCodeRustPreflight = preflightFor(ProviderId.OPENCODE)
-    val codexRustPreflight = preflightFor(ProviderId.CODEX)
-    val dshRustPreflight = preflightFor(ProviderId.DSH)
-    val focusedRustPreflight = if (currentConv?.acpProvider != null) null else when {
-        mode.isAgy && !agyIsAcpRoute && agyRuntimeId == runtimeSelection.id -> agyRustPreflight
-        mode.isClaude && !claudeForeignRuntime -> claudeRustPreflight
-        mode.isOpenCode && (openCodeOwner == null || openCodeOwner == runtimeSelection.id) -> openCodeRustPreflight
-        mode.isCodex && (codexOwner == null || codexInSelectedRuntime) -> codexRustPreflight
-        mode.isDsh && !dshRemote -> dshRustPreflight
+    val preflights = ProviderId.entries.associateWith(::preflightFor)
+    val focusedPreflightProvider = if (currentConv?.acpProvider != null) null else when {
+        mode.isAgy && !agyIsAcpRoute && agyRuntimeId == runtimeSelection.id -> ProviderId.AGY
+        mode.isClaude && !claudeForeignRuntime -> ProviderId.CLAUDE
+        mode.isOpenCode && (openCodeOwner == null || openCodeOwner == runtimeSelection.id) -> ProviderId.OPENCODE
+        mode.isCodex && (codexOwner == null || codexInSelectedRuntime) -> ProviderId.CODEX
+        mode.isDsh && !dshRemote -> ProviderId.DSH
         else -> null
     }
+    val focusedRustPreflight = focusedPreflightProvider?.let(preflights::get)
     val localRustHostRunning = localEndpoint &&
         rustHostStatus is ai.antigem.data.local.LocalServerStatus.Running
     var agyWaking by remember { mutableStateOf(false) }
     val effectiveClaudeState = displayClaudeState(claudeState, claudeRustAuth).let { state ->
-        if (!localRustHostRunning || state != ai.antigem.data.agent.claude.ClaudeStatus.BRIDGE_OFFLINE) state
-        else when {
-            claudeRustPreflight?.binaryInstalled == false -> ai.antigem.data.agent.claude.ClaudeStatus.NOT_INSTALLED
-            claudeRustPreflight?.binaryInstalled == true ||
-                claudeRustAuth?.phase == AuthPhase.SIGNED_IN -> ai.antigem.data.agent.claude.ClaudeStatus.READY
-            else -> state
-        }
+        coerceRustBackedState(
+            current = state,
+            localRustHostRunning = localRustHostRunning,
+            isOffline = state == ai.antigem.data.agent.claude.ClaudeStatus.BRIDGE_OFFLINE,
+            preflight = preflights[ProviderId.CLAUDE],
+            auth = claudeRustAuth,
+            notInstalledState = ai.antigem.data.agent.claude.ClaudeStatus.NOT_INSTALLED,
+            readyFallbackState = ai.antigem.data.agent.claude.ClaudeStatus.READY,
+        )
     }
-    val effectiveOpenCodeState = if (!localRustHostRunning ||
-        (openCodeChatState != ai.antigem.data.agent.opencode.OpenCodeState.OFFLINE &&
-            openCodeChatState != ai.antigem.data.agent.opencode.OpenCodeState.ERROR)
-    ) {
-        openCodeChatState
-    } else when {
-        openCodeRustPreflight?.binaryInstalled == false -> ai.antigem.data.agent.opencode.OpenCodeState.NOT_INSTALLED
-        openCodeRustPreflight?.binaryInstalled == true ||
-            openCodeRustAuth?.phase == AuthPhase.SIGNED_IN ->
-            ai.antigem.data.agent.opencode.OpenCodeState.INACTIVE
-        else -> openCodeChatState
-    }
-    val effectiveCodexState = if (!localRustHostRunning || selectedCodexState != ai.antigem.data.agent.codex.CodexState.OFFLINE) {
-        selectedCodexState
-    } else when {
-        codexRustPreflight?.binaryInstalled == false -> ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED
-        codexRustPreflight?.binaryInstalled == true ||
-            codexRustAuth?.phase == AuthPhase.SIGNED_IN -> ai.antigem.data.agent.codex.CodexState.INACTIVE
-        else -> selectedCodexState
-    }
+    val effectiveOpenCodeState = coerceRustBackedState(
+        current = openCodeChatState,
+        localRustHostRunning = localRustHostRunning,
+        isOffline = openCodeChatState == ai.antigem.data.agent.opencode.OpenCodeState.OFFLINE ||
+            openCodeChatState == ai.antigem.data.agent.opencode.OpenCodeState.ERROR,
+        preflight = preflights[ProviderId.OPENCODE],
+        auth = openCodeRustAuth,
+        notInstalledState = ai.antigem.data.agent.opencode.OpenCodeState.NOT_INSTALLED,
+        readyFallbackState = ai.antigem.data.agent.opencode.OpenCodeState.INACTIVE,
+    )
+    val effectiveCodexState = coerceRustBackedState(
+        current = selectedCodexState,
+        localRustHostRunning = localRustHostRunning,
+        isOffline = selectedCodexState == ai.antigem.data.agent.codex.CodexState.OFFLINE,
+        preflight = preflights[ProviderId.CODEX],
+        auth = codexRustAuth,
+        notInstalledState = ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED,
+        readyFallbackState = ai.antigem.data.agent.codex.CodexState.INACTIVE,
+    )
     val agyHubEntry = if (showAgyStatus) {
         ai.antigem.ui.agents.agyStatusEntry(
             state = agyConnection,

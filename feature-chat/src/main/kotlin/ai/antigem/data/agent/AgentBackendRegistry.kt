@@ -130,11 +130,53 @@ class AgentBackendRegistry(val rustHub: RustSessionHub) {
         rustBackend(conversation.toProviderId()).setArchived(conversation.id, archived)
     }
 
+    fun deleteConversation(conversation: Conversation) {
+        rustBackend(conversation.toProviderId()).deleteConversation(conversation.id)
+    }
+
+    fun forkConversation(conversation: Conversation) {
+        rustBackend(conversation.toProviderId()).forkConversation(conversation.id)
+    }
+
+    fun sessionRuntimeId(conversation: Conversation?): String? =
+        conversation?.let { rustBackend(it.toProviderId()).sessionRuntimeId(it.id)?.takeIf(String::isNotBlank) }
+
     fun stopStreaming(conversation: Conversation?) {
         val chat = conversation ?: return
         rustBackend(chat.toProviderId()).stopStreaming(chat)
     }
 
+}
+
+/**
+ * Declarative per-provider UI & turn policy (modeled on t3code ProviderClientDefinition),
+ * replacing scattered `when (agent)` turn/composer quirks in `feature-chat`.
+ */
+data class ProviderUiPolicy(
+    val appendTurnContext: Boolean = false,
+    val allowsCloudSend: Boolean = true,
+    val nativeSlashAliases: Set<String> = emptySet(),
+) {
+    fun matchesNativeSlashAlias(leadingCommand: String): Boolean =
+        nativeSlashAliases.any { leadingCommand.equals(it, ignoreCase = true) }
+
+    companion object {
+        private val DEFAULT = ProviderUiPolicy()
+        private val BY_AGENT: Map<AgentKind, ProviderUiPolicy> = mapOf(
+            AgentKind.CODEX to ProviderUiPolicy(
+                allowsCloudSend = false,
+                nativeSlashAliases = setOf("/compact"),
+            ),
+            AgentKind.AGY to ProviderUiPolicy(
+                nativeSlashAliases = setOf("/btw", "/side"),
+            ),
+            AgentKind.DSH to ProviderUiPolicy(
+                appendTurnContext = true,
+            ),
+        )
+
+        fun forAgent(agent: AgentKind?): ProviderUiPolicy = agent?.let(BY_AGENT::get) ?: DEFAULT
+    }
 }
 
 fun isPaseoDraftId(id: String?): Boolean =

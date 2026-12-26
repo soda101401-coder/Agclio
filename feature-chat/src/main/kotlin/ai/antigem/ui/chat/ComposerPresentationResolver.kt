@@ -133,30 +133,36 @@ internal fun resolveComposerAvailability(
             ai.antigem.data.local.DshLocalRuntime.Phase.STARTING -> R.string.agclio_settings_dsh_starting
             else -> R.string.agclio_settings_not_connected
         }
-        state.isCodexChat -> when {
-            rustBinaryMissing || (!rustBinaryInstalled && codexState == CodexState.NOT_INSTALLED) ->
-                R.string.chat_screen_codex_is_not_installed_on_the_server
-            !isRemoteEndpoint -> R.string.composer_agent_not_connected
-            codexState == CodexState.DISABLED || codexState == CodexState.OUTDATED ->
-                R.string.chat_screen_restart_the_server_to_use_codex
-            else -> R.string.chat_screen_the_server_is_offline_start_it_to
-        }
-        state.isOpenCodeChat -> when {
-            rustBinaryMissing || (!rustBinaryInstalled && openCodeState == OpenCodeState.NOT_INSTALLED) ->
-                R.string.chat_screen_opencode_is_not_installed_on_the_server
-            !isRemoteEndpoint -> R.string.composer_agent_not_connected
-            openCodeState == OpenCodeState.DISABLED || openCodeState == OpenCodeState.OUTDATED ->
-                R.string.chat_screen_restart_the_server_to_use_opencode
-            else -> R.string.chat_screen_the_server_is_offline_start_it_to
-        }
-        state.isClaudeChat -> when {
-            rustBinaryMissing || (!rustBinaryInstalled && claudeState == ClaudeStatus.NOT_INSTALLED) ->
-                R.string.chat_screen_claude_code_is_not_installed_set_it
-            !isRemoteEndpoint -> R.string.composer_agent_not_connected
-            claudeState == ClaudeStatus.BRIDGE_OUTDATED ->
-                R.string.chat_screen_restart_the_local_server_to_use_claude
-            else -> R.string.chat_screen_the_local_server_is_offline_start_it
-        }
+        state.isCodexChat -> resolveCliOfflineMessage(
+            rustBinaryMissing = rustBinaryMissing,
+            rustBinaryInstalled = rustBinaryInstalled,
+            isRemoteEndpoint = isRemoteEndpoint,
+            legacyNotInstalled = codexState == CodexState.NOT_INSTALLED,
+            needsRestart = codexState == CodexState.DISABLED || codexState == CodexState.OUTDATED,
+            notInstalledRes = R.string.chat_screen_codex_is_not_installed_on_the_server,
+            restartRes = R.string.chat_screen_restart_the_server_to_use_codex,
+            offlineRes = R.string.chat_screen_the_server_is_offline_start_it_to,
+        )
+        state.isOpenCodeChat -> resolveCliOfflineMessage(
+            rustBinaryMissing = rustBinaryMissing,
+            rustBinaryInstalled = rustBinaryInstalled,
+            isRemoteEndpoint = isRemoteEndpoint,
+            legacyNotInstalled = openCodeState == OpenCodeState.NOT_INSTALLED,
+            needsRestart = openCodeState == OpenCodeState.DISABLED || openCodeState == OpenCodeState.OUTDATED,
+            notInstalledRes = R.string.chat_screen_opencode_is_not_installed_on_the_server,
+            restartRes = R.string.chat_screen_restart_the_server_to_use_opencode,
+            offlineRes = R.string.chat_screen_the_server_is_offline_start_it_to,
+        )
+        state.isClaudeChat -> resolveCliOfflineMessage(
+            rustBinaryMissing = rustBinaryMissing,
+            rustBinaryInstalled = rustBinaryInstalled,
+            isRemoteEndpoint = isRemoteEndpoint,
+            legacyNotInstalled = claudeState == ClaudeStatus.NOT_INSTALLED,
+            needsRestart = claudeState == ClaudeStatus.BRIDGE_OUTDATED,
+            notInstalledRes = R.string.chat_screen_claude_code_is_not_installed_set_it,
+            restartRes = R.string.chat_screen_restart_the_local_server_to_use_claude,
+            offlineRes = R.string.chat_screen_the_local_server_is_offline_start_it,
+        )
         agyMissing -> R.string.upgrade_201_chat_antigravity_not_installed
         !isRemoteEndpoint -> R.string.composer_agent_not_connected
         else -> R.string.chat_screen_server_is_offline_start_the_server_to
@@ -168,6 +174,22 @@ internal fun resolveComposerAvailability(
         offlineMessageRes = offlineRes,
         offlineMessageOverride = offlineOverride,
     )
+}
+
+internal fun resolveCliOfflineMessage(
+    rustBinaryMissing: Boolean,
+    rustBinaryInstalled: Boolean,
+    isRemoteEndpoint: Boolean,
+    legacyNotInstalled: Boolean,
+    needsRestart: Boolean,
+    notInstalledRes: Int,
+    restartRes: Int,
+    offlineRes: Int,
+): Int = when {
+    rustBinaryMissing || (!rustBinaryInstalled && legacyNotInstalled) -> notInstalledRes
+    !isRemoteEndpoint -> R.string.composer_agent_not_connected
+    needsRestart -> restartRes
+    else -> offlineRes
 }
 
 internal fun cardCategoryOrder(category: AgentControlCategory): Int = when (category) {
