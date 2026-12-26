@@ -8,9 +8,12 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.BrandLogo
 import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.components.BrandMarks
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -22,6 +25,7 @@ import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.settings.SettingsContentCard
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -40,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -58,6 +63,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
+private fun openCodeCustomModelIds(input: String): List<String> =
+    input.split(',', '\n').map(String::trim).filter(String::isNotEmpty).distinct()
+
 /** Which of a provider's models the list shows. */
 private enum class ModelFilter(val labelRes: Int) {
     ALL(R.string.open_code_custom_provider_all),
@@ -67,12 +75,18 @@ private enum class ModelFilter(val labelRes: Int) {
 }
 
 /**
- * Adding or editing a custom provider. Nearly full screen: an endpoint can list hundreds of models (OpenRouter has over
- * 400), so they sit in a lazy list with search, filters and select all / none, and each added model has its chips.
+ * A single custom provider draft and save action. The compact create card can open the same
+ * detailed editor used for existing providers, without giving up its draft or pasting model IDs again.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun CustomProviderDialog(backend: OpenCodeSessionFacade, initial: OpenCodeCustomProvider, onDismiss: () -> Unit, onSaved: () -> Unit) {
+internal fun OpenCodeCustomProviderEditor(
+    backend: OpenCodeSessionFacade,
+    initial: OpenCodeCustomProvider,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit,
+    expanded: Boolean? = null,
+) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val isNew = initial.id.isBlank()
@@ -84,6 +98,8 @@ internal fun CustomProviderDialog(backend: OpenCodeSessionFacade, initial: OpenC
     val models = remember { mutableStateMapOf<String, OpenCodeCustomModel>().apply { initial.models.forEach { put(it.id, it) } } }
     var fetched by remember { mutableStateOf<List<OpenCodeCustomModel>>(emptyList()) }
     var newModel by remember { mutableStateOf("") }
+    var quickModelInput by remember { mutableStateOf("") }
+    var showModelEditor by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(ModelFilter.ALL) }
     var fetching by remember { mutableStateOf(false) }
@@ -91,6 +107,14 @@ internal fun CustomProviderDialog(backend: OpenCodeSessionFacade, initial: OpenC
     var discoveryRevision by remember { mutableStateOf(0) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var keyExpanded by remember(expanded) { mutableStateOf(apiKey.isNotBlank()) }
+    val quickModelIds = remember(quickModelInput) { openCodeCustomModelIds(quickModelInput) }
+    val canSave = !saving && name.isNotBlank() && baseUrl.isNotBlank() &&
+        (models.isNotEmpty() || quickModelIds.isNotEmpty())
+    LaunchedEffect(expanded) {
+        if (expanded == false) showModelEditor = false
+        if (expanded == true) error = null
+    }
 
     // every model the list can show: the endpoint's, then the saved or hand-added ones it does not list
     val rows by remember {
@@ -161,29 +185,195 @@ internal fun CustomProviderDialog(backend: OpenCodeSessionFacade, initial: OpenC
         }
     }
 
+    fun addModels(ids: List<String>) {
+        ids.forEach { id -> if (!models.containsKey(id)) models[id] = OpenCodeCustomModel(id) }
+    }
+
     fun save() {
+        if (saving || !canSave) return
+        val pendingModels = quickModelIds.filterNot(models::containsKey).map { OpenCodeCustomModel(it) }
+        val request = initial.copy(
+            name = name.trim(), kind = kind, base_url = baseUrl.trim(), api_key = apiKey.trim().ifBlank { null },
+            models = (models.values + pendingModels).sortedBy { it.id.lowercase() },
+        )
         saving = true
         error = null
         scope.launch {
-            backend.client.saveCustomProvider(
-                initial.copy(
-                    name = name.trim(), kind = kind, base_url = baseUrl.trim(), api_key = apiKey.trim().ifBlank { null },
-                    models = models.values.sortedBy { it.id.lowercase() }
-                )
-            ).onSuccess { openCodeSettingsToast(context.getString(R.string.open_code_custom_provider_saved, it.name)); onSaved() }
-                .onFailure {
-                    error = it.message?.takeIf(String::isNotBlank) ?: context.getString(R.string.open_code_custom_provider_save_failed)
-                }
-            saving = false
+            try {
+                backend.client.saveCustomProvider(request)
+                    .onSuccess {
+                        openCodeSettingsToast(context.getString(R.string.open_code_custom_provider_saved, it.name))
+                        if (expanded != null) {
+                            name = ""
+                            baseUrl = ""
+                            apiKey = ""
+                            quickModelInput = ""
+                            newModel = ""
+                            query = ""
+                            filter = ModelFilter.ALL
+                            models.clear()
+                            invalidateDiscovery()
+                            showModelEditor = false
+                        }
+                        onSaved()
+                    }
+                    .onFailure {
+                        error = it.message?.takeIf(String::isNotBlank)
+                            ?: context.getString(R.string.open_code_custom_provider_save_failed)
+                    }
+            } finally {
+                saving = false
+            }
         }
     }
 
+    val passwordField: @Composable () -> Unit = {
+        DsPasswordFormFieldRow(
+            label = stringResource(R.string.open_code_custom_provider_api_key),
+            value = apiKey,
+            onValueChange = {
+                if (apiKey != it) {
+                    apiKey = it
+                    invalidateDiscovery()
+                }
+            },
+            supportingText = if (!isNew && initial.has_api_key) {
+                val hint = initial.api_key_hint ?: stringResource(R.string.open_code_custom_provider_saved_key)
+                stringResource(R.string.open_code_custom_provider_keep_key, hint)
+            } else {
+                stringResource(R.string.open_code_custom_provider_local_key_hint)
+            },
+            showDescription = stringResource(R.string.open_code_custom_provider_show_key),
+            hideDescription = stringResource(R.string.open_code_custom_provider_hide_key),
+            imeAction = ImeAction.Done,
+            enabled = !saving,
+            showDivider = false
+        )
+    }
+    val fields: @Composable (Boolean) -> Unit = { compact ->
+        val detectedMark = remember(name, baseUrl) { BrandMarks.forProvider(name, baseUrl) }
+        SettingsContentCard {
+            if (detectedMark != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BrandLogo(spec = detectedMark, size = 20.dp, tone = BrandLogoTone.BrandColor)
+                    Text(
+                        text = name.ifBlank { stringResource(R.string.open_code_custom_provider_provider_fallback) },
+                        style = AgclioDesign.typography.rowTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            DsOptionRow(
+                title = stringResource(R.string.agclio_dsh_models_protocol),
+                options = listOf(
+                    DsSegmentOption("openai", stringResource(R.string.open_code_custom_provider_openai_compatible)),
+                    DsSegmentOption("anthropic", "Anthropic")
+                ),
+                selected = kind,
+                onSelect = {
+                    if (!saving && kind != it) {
+                        kind = it
+                        invalidateDiscovery()
+                    }
+                }
+            )
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = stringResource(R.string.open_code_custom_provider_name),
+                    value = name,
+                    enabled = !saving,
+                    onValueChange = { name = it },
+                    placeholder = stringResource(R.string.open_code_custom_provider_provider_example),
+                    required = true,
+                    imeAction = ImeAction.Next
+                )
+                DsFormFieldRow(
+                    label = stringResource(R.string.claude_providers_page_base_url),
+                    value = baseUrl,
+                    enabled = !saving,
+                    onValueChange = {
+                        if (baseUrl != it) {
+                            baseUrl = it
+                            invalidateDiscovery()
+                        }
+                    },
+                    placeholder = if (kind == "anthropic") "https://api.example.com/v1" else "http://localhost:11434/v1",
+                    isUrl = true,
+                    required = true,
+                    imeAction = ImeAction.Next,
+                    showDivider = !compact,
+                )
+                if (!compact) passwordField()
+            }
+            if (compact) {
+                DsDisclosureHeader(
+                    title = stringResource(R.string.extension_form_optional_key),
+                    expanded = keyExpanded,
+                    summary = stringResource(R.string.extension_form_configured).takeIf { apiKey.isNotBlank() },
+                    onToggle = { if (!saving) keyExpanded = !keyExpanded },
+                    compact = true,
+                )
+                DsExpandableContent(expanded = keyExpanded) { DsFormGroup { passwordField() } }
+            }
+        }
+    }
+    if (expanded != null) {
+        DsTopBarExpandCard(
+            expanded = expanded,
+            title = stringResource(R.string.open_code_custom_provider_add_title),
+            label = "opencode_add_custom_provider_card",
+        ) {
+            fields(true)
+            DsFormGroup {
+                DsFormFieldRow(
+                    label = stringResource(R.string.open_code_custom_provider_model_id),
+                    value = quickModelInput,
+                    onValueChange = { quickModelInput = it; error = null },
+                    placeholder = stringResource(R.string.open_code_custom_provider_model_example),
+                    enabled = !saving,
+                    required = models.isEmpty(),
+                    imeAction = ImeAction.Done,
+                    showDivider = false,
+                )
+            }
+            DsButton(
+                text = if (models.isEmpty()) stringResource(R.string.open_code_custom_provider_models)
+                else stringResource(R.string.open_code_custom_provider_models_selected, models.size),
+                kind = DsButtonKind.SECONDARY,
+                enabled = !saving,
+                onClick = {
+                    addModels(quickModelIds)
+                    quickModelInput = ""
+                    showModelEditor = true
+                },
+            )
+            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = stringResource(R.string.browser_screen_add),
+                onSecondary = { if (!saving) onDismiss() },
+                secondaryEnabled = !saving,
+                primaryEnabled = canSave,
+                primaryLoading = saving,
+                onPrimary = { save() },
+            )
+        }
+        if (!expanded || !showModelEditor) return
+    }
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     ai.antigem.ui.settings.SettingsSubPage(
         title = if (isNew) stringResource(R.string.open_code_custom_provider_add_title) else stringResource(R.string.open_code_custom_provider_edit_title, initial.name),
-        onBack = { if (!saving) onDismiss() },
+        onBack = {
+            if (!saving) {
+                if (expanded != null) showModelEditor = false else onDismiss()
+            }
+        },
         onSave = { save() },
-        canSave = !saving && name.isNotBlank() && baseUrl.isNotBlank() && models.isNotEmpty(),
+        canSave = canSave,
         scrollContent = false
     ) {
                 error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
@@ -194,81 +384,7 @@ internal fun CustomProviderDialog(backend: OpenCodeSessionFacade, initial: OpenC
                     contentPadding = PaddingValues(bottom = AgclioDesign.spacing.lg)
                 ) {
                     item(key = "fields") {
-                        val detectedMark = remember(name, baseUrl) { BrandMarks.forProvider(name, baseUrl) }
-                        SettingsContentCard {
-                            if (detectedMark != null) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    BrandLogo(spec = detectedMark, size = 20.dp, tone = BrandLogoTone.BrandColor)
-                                    Text(
-                                        text = name.ifBlank { stringResource(R.string.open_code_custom_provider_provider_fallback) },
-                                        style = AgclioDesign.typography.rowTitle,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            DsOptionRow(
-                                title = stringResource(R.string.agclio_dsh_models_protocol),
-                                options = listOf(
-                                    DsSegmentOption("openai", stringResource(R.string.open_code_custom_provider_openai_compatible)),
-                                    DsSegmentOption("anthropic", "Anthropic")
-                                ),
-                                selected = kind,
-                                onSelect = {
-                                    if (kind != it) {
-                                        kind = it
-                                        invalidateDiscovery()
-                                    }
-                                }
-                            )
-                            DsFormGroup {
-                                DsFormFieldRow(
-                                    label = stringResource(R.string.open_code_custom_provider_name),
-                                    value = name,
-                                    onValueChange = { name = it },
-                                    placeholder = stringResource(R.string.open_code_custom_provider_provider_example),
-                                    required = true,
-                                    imeAction = ImeAction.Next
-                                )
-                                DsFormFieldRow(
-                                    label = stringResource(R.string.claude_providers_page_base_url),
-                                    value = baseUrl,
-                                    onValueChange = {
-                                        if (baseUrl != it) {
-                                            baseUrl = it
-                                            invalidateDiscovery()
-                                        }
-                                    },
-                                    placeholder = if (kind == "anthropic") "https://api.example.com/v1" else "http://localhost:11434/v1",
-                                    isUrl = true,
-                                    required = true,
-                                    imeAction = ImeAction.Next
-                                )
-                                DsPasswordFormFieldRow(
-                                    label = stringResource(R.string.open_code_custom_provider_api_key),
-                                    value = apiKey,
-                                    onValueChange = {
-                                        if (apiKey != it) {
-                                            apiKey = it
-                                            invalidateDiscovery()
-                                        }
-                                    },
-                                    supportingText = if (!isNew && initial.has_api_key) {
-                                        val hint = initial.api_key_hint ?: stringResource(R.string.open_code_custom_provider_saved_key)
-                                        stringResource(R.string.open_code_custom_provider_keep_key, hint)
-                                    } else {
-                                        stringResource(R.string.open_code_custom_provider_local_key_hint)
-                                    },
-                                    showDescription = stringResource(R.string.open_code_custom_provider_show_key),
-                                    hideDescription = stringResource(R.string.open_code_custom_provider_hide_key),
-                                    imeAction = ImeAction.Done,
-                                    showDivider = false
-                                )
-                            }
-                        }
+                        fields(false)
                     }
                     item(key = "models-header") {
                         SettingsContentCard {
@@ -312,8 +428,7 @@ internal fun CustomProviderDialog(backend: OpenCodeSessionFacade, initial: OpenC
                                     enabled = newModel.trim().isNotBlank(),
                                     minHeight = 40.dp,
                                     onClick = {
-                                        val id = newModel.trim()
-                                        if (id.isNotBlank() && !models.containsKey(id)) models[id] = OpenCodeCustomModel(id)
+                                        addModels(openCodeCustomModelIds(newModel))
                                         newModel = ""
                                     }
                                 )

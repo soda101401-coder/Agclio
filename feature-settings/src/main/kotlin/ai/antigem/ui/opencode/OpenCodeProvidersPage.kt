@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.opencode.OpenCodeAuth
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
+import ai.antigem.data.agent.opencode.OpenCodeCustomProvider
 import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.ui.components.AppToastHelper
@@ -160,6 +161,8 @@ private fun ProviderIconTile(providerId: String, providerName: String) {
 @Composable
 fun OpenCodeProvidersPage(
     backend: OpenCodeSessionFacade,
+    addingCustomProvider: Boolean,
+    onToggleCustomProvider: () -> Unit,
     onCustomProviderSaved: () -> Unit = {},
     onConnectedCountChanged: (Int) -> Unit = {},
 ) {
@@ -170,7 +173,9 @@ fun OpenCodeProvidersPage(
     val remote by remember(auth) { auth.observeRemoteMode() }.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentRemoteMode)
     val endpoint by auth.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentBridgeHttpUrl)
     key(backend, runtime.id, remote, endpoint) {
-        OpenCodeProvidersContent(backend, onCustomProviderSaved, onConnectedCountChanged)
+        OpenCodeProvidersContent(
+            backend, addingCustomProvider, onToggleCustomProvider, onCustomProviderSaved, onConnectedCountChanged,
+        )
     }
 }
 
@@ -178,6 +183,8 @@ fun OpenCodeProvidersPage(
 @Composable
 private fun OpenCodeProvidersContent(
     backend: OpenCodeSessionFacade,
+    addingCustomProvider: Boolean,
+    onToggleCustomProvider: () -> Unit,
     onCustomProviderSaved: () -> Unit,
     onConnectedCountChanged: (Int) -> Unit,
 ) {
@@ -192,7 +199,6 @@ private fun OpenCodeProvidersContent(
     var loading by remember { mutableStateOf(false) }
     var signingIn by remember { mutableStateOf<OpenCodeAuth.Integration?>(null) }
     var showAll by remember { mutableStateOf(false) }
-    var showAddCard by remember { mutableStateOf(false) }
 
     suspend fun reload(target: OpenCodeBridgeClient.McpLocation? = null) {
         loading = true
@@ -226,18 +232,18 @@ private fun OpenCodeProvidersContent(
 
     SettingsTopBarActions {
         DsTopBarExpandButton(
-            expanded = showAddCard,
-            onToggle = { showAddCard = !showAddCard },
+            expanded = addingCustomProvider,
+            onToggle = onToggleCustomProvider,
             contentDescription = stringResource(R.string.open_code_custom_provider_add_title)
         )
     }
 
-    OpenCodeCustomProviderExpandCard(
-        expanded = showAddCard,
+    OpenCodeCustomProviderEditor(
         backend = backend,
-        onDismiss = { showAddCard = false },
+        initial = remember { OpenCodeCustomProvider() },
+        expanded = addingCustomProvider,
+        onDismiss = onToggleCustomProvider,
         onSaved = {
-            showAddCard = false
             backend.refreshModels()
             onCustomProviderSaved()
             scope.launch { reload() }

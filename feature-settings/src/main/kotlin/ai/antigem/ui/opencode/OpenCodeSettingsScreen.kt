@@ -200,7 +200,16 @@ fun OpenCodeSettingsScreen(
     var connectedProviderCount by remember(settingsRuntime.id, settingsRemote, settingsEndpoint) { mutableStateOf(0) }
     val hasConnectedAccount = connectedProviders.isNotEmpty() || connectedProviderCount > 0 || customs.isNotEmpty()
     var loading by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<OpenCodeCustomProvider?>(null) }
+    var addingCustomProvider by remember(page, settingsRuntime.id, settingsRemote, settingsEndpoint) {
+        mutableStateOf(false)
+    }
+    var editing by remember(page, settingsRuntime.id, settingsRemote, settingsEndpoint) {
+        mutableStateOf<OpenCodeCustomProvider?>(null)
+    }
+    fun editProvider(provider: OpenCodeCustomProvider) {
+        addingCustomProvider = false
+        editing = provider
+    }
     var pendingDeleteCustom by remember { mutableStateOf<Pair<String, String>?>(null) }
     var webConsoleSession by remember { mutableStateOf<OpenCodeWebConsoleSession?>(null) }
     val bindingRevision by ai.antigem.data.local.RustOpenCodeRuntime.bindingRevision.collectAsStateWithLifecycle()
@@ -370,7 +379,12 @@ fun OpenCodeSettingsScreen(
         if (page == OpenCodeSettingsPage.PROVIDERS) {
             OpenCodeProvidersPage(
                 backend = backend,
-                onCustomProviderSaved = { scope.launch { reload() } },
+                addingCustomProvider = addingCustomProvider,
+                onToggleCustomProvider = { addingCustomProvider = !addingCustomProvider },
+                onCustomProviderSaved = {
+                    addingCustomProvider = false
+                    scope.launch { reload() }
+                },
                 onConnectedCountChanged = { connectedProviderCount = it },
             )
             if (!settingsRemote) {
@@ -384,75 +398,60 @@ fun OpenCodeSettingsScreen(
             }
         }
 
-        // ---- custom endpoints
-        // ---- manual: any OpenAI- / Anthropic-compatible API by its address (on the same page as the providers)
-        if (page == OpenCodeSettingsPage.PROVIDERS) {
+        if (page == OpenCodeSettingsPage.PROVIDERS && customs.isNotEmpty()) {
             var menuCustomId by remember { mutableStateOf<String?>(null) }
-            SettingsSection(
-                title = stringResource(R.string.open_code_settings_screen_manual),
-                action = {
-                    DsButton(
-                        text = stringResource(R.string.open_code_settings_screen_add_manually),
-                        onClick = { editing = OpenCodeCustomProvider() },
-                        kind = DsButtonKind.SECONDARY,
-                        leadingIcon = DsRoundedIcons.Add,
-                        minHeight = 32.dp
-                    )
-                }
-            ) {
-                if (customs.isNotEmpty()) {
-                    DsSettingsGroup(count = customs.size) { idx ->
-                        val p = customs[idx]
-                        val customMark = remember(p.name, p.base_url) { BrandMarks.forProvider(p.name, p.base_url) }
-                        val details = listOfNotNull(
-                            stringResource(R.string.agclio_opencode_setup_compatible, if (p.kind == "anthropic") "Anthropic" else "OpenAI"),
-                            pluralStringResource(R.plurals.agclio_opencode_setup_model_count, p.models.size, p.models.size),
-                            p.api_key_hint?.let { stringResource(R.string.agclio_opencode_setup_key_hint, it) } ?: stringResource(R.string.agclio_opencode_setup_key_set).takeIf { p.has_api_key },
-                        ).joinToString(" · ")
-                        DsSettingsRow(
-                            title = p.name,
-                            subtitle = listOf(details, p.base_url).filter { it.isNotBlank() }.joinToString("\n"),
-                            leading = {
-                                if (customMark != null) {
-                                    BrandLogo(spec = customMark, size = 22.dp, tone = BrandLogoTone.BrandColor)
-                                } else {
-                                    Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                                }
-                            },
-                            onClick = { editing = p },
-                            trailing = {
-                                Box {
-                                    DsIconButton(
-                                        icon = DsRoundedIcons.More,
-                                        label = stringResource(R.string.agclio_opencode_setup_actions, p.name),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        onClick = { menuCustomId = p.id }
+            SettingsSection(title = stringResource(R.string.open_code_settings_screen_manual)) {
+                DsSettingsGroup(count = customs.size) { idx ->
+                    val p = customs[idx]
+                    val customMark = remember(p.name, p.base_url) { BrandMarks.forProvider(p.name, p.base_url) }
+                    val details = listOfNotNull(
+                        stringResource(R.string.agclio_opencode_setup_compatible, if (p.kind == "anthropic") "Anthropic" else "OpenAI"),
+                        pluralStringResource(R.plurals.agclio_opencode_setup_model_count, p.models.size, p.models.size),
+                        p.api_key_hint?.let { stringResource(R.string.agclio_opencode_setup_key_hint, it) } ?: stringResource(R.string.agclio_opencode_setup_key_set).takeIf { p.has_api_key },
+                    ).joinToString(" · ")
+                    DsSettingsRow(
+                        title = p.name,
+                        subtitle = listOf(details, p.base_url).filter { it.isNotBlank() }.joinToString("\n"),
+                        leading = {
+                            if (customMark != null) {
+                                BrandLogo(spec = customMark, size = 22.dp, tone = BrandLogoTone.BrandColor)
+                            } else {
+                                Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                            }
+                        },
+                        onClick = { editProvider(p) },
+                        trailing = {
+                            Box {
+                                DsIconButton(
+                                    icon = DsRoundedIcons.More,
+                                    label = stringResource(R.string.agclio_opencode_setup_actions, p.name),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    onClick = { menuCustomId = p.id }
+                                )
+                                DsAnchoredPopup(
+                                    expanded = menuCustomId == p.id,
+                                    onDismissRequest = { if (menuCustomId == p.id) menuCustomId = null },
+                                    fitContent = true
+                                ) {
+                                    DsActionItem(
+                                        text = { Text(stringResource(R.string.chat_screen_edit)) },
+                                        leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
+                                        onClick = { menuCustomId = null; editProvider(p) }
                                     )
-                                    DsAnchoredPopup(
-                                        expanded = menuCustomId == p.id,
-                                        onDismissRequest = { if (menuCustomId == p.id) menuCustomId = null },
-                                        fitContent = true
-                                    ) {
-                                        DsActionItem(
-                                            text = { Text(stringResource(R.string.chat_screen_edit)) },
-                                            leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
-                                            onClick = { menuCustomId = null; editing = p }
-                                        )
-                                        DsHairlineDivider()
-                                        DsActionItem(
-                                            text = { Text(stringResource(R.string.browser_screen_remove)) },
-                                            leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
-                                            destructive = true,
-                                            onClick = {
-                                                menuCustomId = null
-                                                pendingDeleteCustom = p.id to p.name
-                                            }
-                                        )
-                                    }
+                                    DsHairlineDivider()
+                                    DsActionItem(
+                                        text = { Text(stringResource(R.string.browser_screen_remove)) },
+                                        leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
+                                        destructive = true,
+                                        onClick = {
+                                            menuCustomId = null
+                                            pendingDeleteCustom = p.id to p.name
+                                        }
+                                    )
                                 }
                             }
-                        )
-                    }
+                        }
+                    )
                 }
             }
         }
@@ -485,7 +484,7 @@ fun OpenCodeSettingsScreen(
     }
 
     editing?.let { p ->
-        CustomProviderDialog(
+        OpenCodeCustomProviderEditor(
             backend = backend,
             initial = p,
             onDismiss = { editing = null },
