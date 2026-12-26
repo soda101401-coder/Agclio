@@ -200,6 +200,9 @@ class RuntimeHostService : Service() {
     override fun onCreate() {
         super.onCreate()
         check(isRuntimeProcess(this)) { "Runtime service must run in :runtime" }
+        // The private execution process has separate Kotlin singletons. Its
+        // broker must initialize native capabilities before accepting requests.
+        RustClaudeRuntime.initialize(applicationContext)
         scope.launch {
             val previous = runCatching { journal.previous(generation) }.getOrDefault(emptyList())
             main.post {
