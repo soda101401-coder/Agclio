@@ -23,14 +23,14 @@ enum class AgentControlCategory {
     MODEL, MODE, REASONING, REVIEW, SPEED, PERMISSION, OTHER, MODEL_CONFIG;
 
     companion object {
-        fun fromWire(category: String?): AgentControlCategory = when (category) {
+        fun fromWire(category: String?): AgentControlCategory = when (category?.trim()?.lowercase()) {
             "model" -> MODEL
             "model_config" -> MODEL_CONFIG
-            "mode" -> MODE
-            "thought_level", "reasoning" -> REASONING
+            "mode", "collaboration_mode" -> MODE
+            "thought_level", "reasoning", "thinking" -> REASONING
             "review" -> REVIEW
-            "speed" -> SPEED
-            "permission" -> PERMISSION
+            "speed", "service_tier" -> SPEED
+            "permission", "approval", "sandbox" -> PERMISSION
             else -> OTHER
         }
     }

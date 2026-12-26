@@ -264,8 +264,28 @@ internal fun ComposerModelCardPopover(
                             addAll(projectQuickComposerControlGroups(controlGroups))
                         }
                     }
-                    if (unifiedControls.isNotEmpty()) {
-                        UnifiedControlsList(unifiedControls)
+                    val moreControls = remember(controlGroups) {
+                        projectMoreComposerControlGroups(controlGroups)
+                    }
+                    if (unifiedControls.isNotEmpty() || moreControls.isNotEmpty()) {
+                        if (unifiedControls.isNotEmpty()) {
+                            UnifiedControlsList(unifiedControls)
+                        }
+                        if (moreControls.isNotEmpty()) {
+                            var showMoreControls by remember(moreControls.map { it.id }) { mutableStateOf(false) }
+                            ai.antigem.ui.designsystem.DsDisclosureHeader(
+                                title = stringResource(R.string.acp_composer_more),
+                                expanded = showMoreControls,
+                                onToggle = { showMoreControls = !showMoreControls },
+                                compact = true,
+                                contentColor = composerPanelSecondaryTextColor(),
+                                minHeight = 32.dp,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                            ai.antigem.ui.designsystem.DsExpandableContent(expanded = showMoreControls) {
+                                UnifiedControlsList(moreControls)
+                            }
+                        }
                         DsHairlineDivider(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         )
@@ -382,7 +402,7 @@ internal fun ComposerModelCardPopover(
 @Composable
 private fun unifiedCardTitle(group: ComposerOptionGroup, keepDistinctTitle: Boolean = false): String {
     val title = group.title.trim()
-    if (group.acp || group.type == AgentControlType.READ_ONLY) return title
+    if (group.type == AgentControlType.READ_ONLY) return title
     if (keepDistinctTitle && title.isNotBlank()) return title
     if (title.contains("自定义") || title.contains("待同步") || title.contains("Custom", ignoreCase = true) || title.contains("Syncing", ignoreCase = true)) return title
     return when (group.category) {

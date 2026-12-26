@@ -22,8 +22,28 @@ internal class AcpSessionOption(val control: AgentControl, private val encode: (
 private fun JsonObject.text(key: String): String? =
     (get(key) as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
 
+private fun resolveAcpWireCategory(rawCategory: String?, id: String): String {
+    val semantic = AgentControlCategory.fromWire(rawCategory)
+    if (semantic != AgentControlCategory.OTHER) return rawCategory?.trim()?.lowercase() ?: "other"
+    val key = id.trim().lowercase()
+    return when {
+        key == "model" -> "model"
+        key.contains("permission") || key.contains("approval") || key.contains("sandbox") ||
+            key.contains("auto_execution") || key.contains("execution_policy") -> "permission"
+        key in setOf("effort", "reasoning", "thinking", "thought_level", "reasoning_effort") ||
+            key.contains("reasoning_effort") || key.contains("thinking_level") ||
+            key.contains("thought_level") -> "thought_level"
+        key in setOf("mode", "collaboration_mode", "planning_mode") -> "mode"
+        key in setOf("speed", "service_tier", "fast_mode") -> "speed"
+        else -> rawCategory?.trim()?.takeIf(String::isNotEmpty) ?: "other"
+    }
+}
+
 internal fun SessionSnapshot.acpSessionOptions(): List<AcpSessionOption> = buildList {
+    val seenIds = mutableSetOf<String>()
+    val reasoningChoiceSets = mutableListOf<Set<String>>()
     configOptions.forEach { native ->
+        if (!seenIds.add(native.id)) return@forEach
         val value = native.value as? JsonPrimitive
         val isBoolean = native.controlType.equals("boolean", ignoreCase = true) ||
             (value != null && !value.isString && value.booleanOrNull != null)
@@ -36,14 +56,21 @@ internal fun SessionSnapshot.acpSessionOptions(): List<AcpSessionOption> = build
                 else item
             }
         }
-        val control = native.copy(choices = choices.map { item ->
-            ((item as? JsonObject)?.text("value"))?.let { JsonObject((item as JsonObject) + ("id" to JsonPrimitive(it))) }
-                ?: item
-        }).toAgentControl()
+        val normalizedCategory = resolveAcpWireCategory(native.category, native.id)
+        val control = native.copy(
+            category = normalizedCategory,
+            choices = choices.map { item ->
+                ((item as? JsonObject)?.text("value"))?.let { JsonObject((item as JsonObject) + ("id" to JsonPrimitive(it))) }
+                    ?: item
+            },
+        ).toAgentControl()
         val visible = if (isBoolean) control.copy(
             type = AgentControlType.TOGGLE,
             choices = listOf(AgentControlChoice("false", "Off"), AgentControlChoice("true", "On")),
         ) else control
+        if (visible.semantic == AgentControlCategory.REASONING && visible.choices.isNotEmpty()) {
+            reasoningChoiceSets += visible.choices.map { it.id }.toSet()
+        }
         add(AcpSessionOption(visible) { choice ->
             buildJsonObject {
                 put("configId", native.id)
@@ -70,14 +97,16 @@ internal fun SessionSnapshot.acpSessionOptions(): List<AcpSessionOption> = build
             AgentControlChoice(id, row.text("name") ?: id, row.text("description").orEmpty())
         }
         if (choices.isEmpty()) return
+        if (semantic == AgentControlCategory.MODE) {
+            val modeIds = choices.map { it.id }.toSet()
+            if (reasoningChoiceSets.any { it.size == modeIds.size && it == modeIds }) return
+        }
         val selected = if (field == "modeId") ext.text("currentMode") ?: state.text(current) else state.text(current)
         add(AcpSessionOption(AgentControl(method, label, selected, choices, category)) { id ->
             buildJsonObject { put(field, id) }
         })
     }
-    if (configOptions.isEmpty()) {
-        negotiatedLegacy("modes", "availableModes", "currentModeId", "modeId", "session/set_mode", "mode", "Mode", AgentControlCategory.MODE)
-    }
+    negotiatedLegacy("modes", "availableModes", "currentModeId", "modeId", "session/set_mode", "mode", "Mode", AgentControlCategory.MODE)
     negotiatedLegacy("models", "availableModels", "currentModelId", "modelId", "session/set_model", "model", "Model", AgentControlCategory.MODEL)
 }
 

@@ -63,6 +63,10 @@ class UnifiedComposerControlsProjectionTest {
             listOf("mode", "thinking", "perm", "fast", "persistent", "model"),
             projectQuickComposerControlGroups(groups).map { it.id },
         )
+        assertEquals(
+            listOf("temp", "extra"),
+            projectMoreComposerControlGroups(groups).map { it.id },
+        )
         val temperature = groups.single { it.id == "temp" }
         assertEquals(listOf("a", "b"), temperature.options.map { it.id })
     }

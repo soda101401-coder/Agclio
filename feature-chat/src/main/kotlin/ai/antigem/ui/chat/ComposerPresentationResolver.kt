@@ -195,6 +195,9 @@ internal fun projectQuickComposerControlGroups(groups: List<ComposerOptionGroup>
     groups.filter { !it.advanced && (it.options.isNotEmpty() || it.type == AgentControlType.READ_ONLY) }
         .sortedBy { cardCategoryOrder(it.category) }
 
+internal fun projectMoreComposerControlGroups(groups: List<ComposerOptionGroup>): List<ComposerOptionGroup> =
+    groups.filter { it.advanced && (it.options.isNotEmpty() || it.type == AgentControlType.READ_ONLY) }
+
 internal data class ComposerControlOption(
     val id: String,
     val label: String,
