@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="claude_chat_controls_thinking">"思考"</string>
-    <string name="claude_chat_controls_sign_in_to_claude_code_settings_claude">"登录 Claude Code （设置 → Claude Code → 账户）即可使用 Claude 的模型。"</string>
+    <string name="claude_chat_controls_sign_in_to_claude_code_settings_claude">"登录 Claude Code （设置 → Claude Code → 账号）即可使用 Claude 的模型。"</string>
     <string name="claude_chat_controls_loading_claude_s_models">"正在加载 Claude 的模型…"</string>
     <string name="claude_chat_controls_claude_code_has_not_listed_its_models">"Claude Code 尚未列出其模型。"</string>
     <string name="claude_chat_controls_usage">"用量"</string>
@@ -29,11 +29,11 @@
     <string name="claude_providers_page_settings_json_sends_every_chat_to">"settings.json 将每个聊天发送到 %1$s"</string>
     <string name="claude_providers_page_then_even_chats_on_claude_s_models">"这会让 Claude 模型会话也走该通道。移入提供方后，仅对选定会话生效。"</string>
     <string name="claude_providers_page_moving">"搬家…"</string>
-    <string name="claude_providers_page_move_into_a_provider">"转入提供商"</string>
-    <string name="claude_providers_page_settings_json_sets_provider_chats_override_these">"settings.json 设置 %1$s。提供商聊天会覆盖这些内容，因此他们无法更改提供商的模型或密钥。"</string>
-    <string name="claude_providers_page_add_a_provider">"添加提供商"</string>
+    <string name="claude_providers_page_move_into_a_provider">"转入服务商"</string>
+    <string name="claude_providers_page_settings_json_sets_provider_chats_override_these">"settings.json 已配置 %1$s。服务商会话会覆盖这些字段，避免篡改服务商的模型或密钥。"</string>
+    <string name="claude_providers_page_add_a_provider">"添加服务商"</string>
     <string name="claude_providers_page_custom">"+ 定制"</string>
-    <string name="claude_providers_page_no_custom_providers_yet">"尚无自定义提供商"</string>
+    <string name="claude_providers_page_no_custom_providers_yet">"尚无自定义服务商"</string>
     <string name="claude_providers_page_pick_a_preset_or_add_your_own">"选择预设或填写 Base URL 与 API 密钥新增提供方，测试连接后添加或拉取模型。"</string>
     <string name="claude_providers_page_saved">"已保存 %1$s"</string>
     <string name="claude_providers_page_restart_idle_chats_now">"立即重新启动闲聊"</string>
@@ -47,14 +47,14 @@
     <string name="claude_providers_page_s_timeout">"%1$s 超时"</string>
     <string name="claude_providers_page_no_betas">"没有测试版"</string>
     <string name="claude_providers_page_models">"模型（%1$s）"</string>
-    <string name="claude_providers_page_none_yet_open_edit_to_add_model">"尚无：打开“编辑”以添加模型 ID 或获取提供商的列表。"</string>
+    <string name="claude_providers_page_none_yet_open_edit_to_add_model">"暂无模型：点“编辑”手动添加模型 ID，或拉取服务商列表。"</string>
     <string name="claude_providers_page_show_fewer">"显示更少"</string>
     <string name="claude_providers_page_show_all">"显示全部 %1$s"</string>
     <string name="claude_providers_page_test_connection">"测试连接"</string>
     <string name="claude_providers_page_connected_ms">"已连接· %1$s 毫秒"</string>
-    <string name="claude_providers_page_answered">"%1$s 回答 %2$s"</string>
+    <string name="claude_providers_page_answered">"%1$s 返回 %2$s"</string>
     <string name="claude_providers_page_connection_failed">"连接失败"</string>
-    <string name="claude_providers_page_add_provider">"添加提供商"</string>
+    <string name="claude_providers_page_add_provider">"添加服务商"</string>
     <string name="claude_providers_page_edit">"编辑 %1$s"</string>
     <string name="claude_providers_page_saving">"正在保存…"</string>
     <string name="claude_providers_page_save">"保存"</string>
@@ -64,7 +64,7 @@
     <string name="claude_providers_page_how_the_key_is_sent">"密钥如何发送"</string>
     <string name="claude_providers_page_models_url_optional">"模型 URL（可选）"</string>
     <string name="claude_providers_page_only_free_models_that_can_call_tools">"仅限支持工具调用的免费模型"</string>
-    <string name="claude_providers_page_fetch_the_provider_s_list">"获取提供商列表"</string>
+    <string name="claude_providers_page_fetch_the_provider_s_list">"获取服务商列表"</string>
     <string name="claude_providers_page_show_the_raw_response">"显示原始响应"</string>
     <string name="claude_providers_page_field_mapping_pagination">"字段映射和分页…"</string>
     <string name="claude_providers_page_field_mapping_pagination_customised">"字段映射和分页（定制）…"</string>
@@ -76,11 +76,11 @@
     <string name="claude_providers_page_edit_model">"编辑模型"</string>
     <string name="claude_providers_page_remove_model">"删除模型"</string>
     <string name="claude_providers_page_add_model">"添加模型"</string>
-    <string name="claude_providers_page_sonnet_opus_and_subagent_requests_are_always">"Sonnet、Opus 和子智能体请求始终映射到聊天自身的模型，因此提供商永远不会收到 Claude 模型名称。"</string>
+    <string name="claude_providers_page_sonnet_opus_and_subagent_requests_are_always">"Sonnet、Opus 和子智能体请求始终映射到聊天自身的模型，因此服务商永远不会收到 Claude 模型名称。"</string>
     <string name="claude_providers_page_send_a_thinking_budget">"发送思考预算"</string>
-    <string name="claude_providers_page_off_thinking_in_the_chat_never_sends">"关闭：聊天中的思考永远不会发送 Token 预算（最安全；许多提供商拒绝它）。开启：会发送该预算。"</string>
-    <string name="claude_providers_page_thinking_budget_tokens">"思考预算（令牌数）"</string>
-    <string name="claude_providers_page_this_is_the_provider_s_default_any">"这是提供商的默认设置。任何模型都可以覆盖它：在上面的列表中点击它。"</string>
+    <string name="claude_providers_page_off_thinking_in_the_chat_never_sends">"关闭：不发送思考预算（最稳妥，多数服务商不支持）；开启：发送思考预算。"</string>
+    <string name="claude_providers_page_thinking_budget_tokens">"思考预算（Token）"</string>
+    <string name="claude_providers_page_this_is_the_provider_s_default_any">"这是服务商默认配置，点击上方列表中的任意模型可单独覆盖。"</string>
     <string name="claude_providers_page_defaults_for_models_without_their_own_size">"默认上下文窗口"</string>
     <string name="claude_providers_page_default_context_window">"默认上下文窗口"</string>
     <string name="claude_providers_page_e_g_128k_blank_unknown">"例如128k（空白=未知）"</string>
@@ -92,28 +92,28 @@
     <string name="claude_providers_page_default_3">"默认值：3"</string>
     <string name="claude_providers_page_rate_limits_rejected_keys_and_network_errors">"随着等待时间的增加，速率限制、拒绝密钥和网络错误都会被重试。0 = 立即失败。"</string>
     <string name="claude_providers_page_disable_experimental_betas">"禁用实验性测试版"</string>
-    <string name="claude_providers_page_turn_on_if_the_provider_answers_400">"如果提供商回答有关未知字段或 Beta 标头的 400，则打开。"</string>
+    <string name="claude_providers_page_turn_on_if_the_provider_answers_400">"服务商因未知字段或 Beta 请求头返回 400 时开启。"</string>
     <string name="claude_providers_page_headers_one_per_line">"标题（每行一个）"</string>
     <string name="claude_providers_page_x_title_agclio_http_referer_https_example">"X-Title: Agclio\nHTTP-Referer: https://example.com"</string>
     <string name="claude_providers_page_environment_name_value_one_per_line">"环境（NAME=值，每行一个）"</string>
     <string name="claude_providers_page_these_win_over_everything_above_so_they">"优先于上述规则，用于兼容提供方差异。"</string>
     <string name="claude_providers_page_changes_apply_the_next_time_a_chat">"更改将在下次聊天进程启动时应用（切换其模型或重新打开聊天）。"</string>
     <string name="claude_providers_page_display_name_optional">"显示名称（可选）"</string>
-    <string name="claude_providers_page_context_window_tokens">"上下文窗口（令牌）"</string>
+    <string name="claude_providers_page_context_window_tokens">"上下文窗口（Token）"</string>
     <string name="claude_providers_page_default_2">"默认：%1$s"</string>
-    <string name="claude_providers_page_used_by_the_context_chip_and_for">"由 Context 芯片使用并用于自动压缩。空白 = 提供商的默认值。"</string>
-    <string name="claude_providers_page_max_output_tokens_optional">"最大输出（令牌，可选）"</string>
+    <string name="claude_providers_page_used_by_the_context_chip_and_for">"用于上下文标签显示和自动压缩；留空则沿用服务商默认值。"</string>
+    <string name="claude_providers_page_max_output_tokens_optional">"最大输出（Token，可选）"</string>
     <string name="claude_providers_page_e_g_8k">"例如8k"</string>
-    <string name="claude_providers_page_the_provider_s_model_list_says_this">"提供商的模型列表显示该模型支持推理。"</string>
-    <string name="claude_providers_page_inherits_the_provider">"继承自提供商：%1$s。"</string>
-    <string name="claude_providers_page_thinking_in_the_chat_never_sends_a">"聊天中的思考永远不会向此模型发送令牌预算。"</string>
+    <string name="claude_providers_page_the_provider_s_model_list_says_this">"服务商的模型列表显示该模型支持推理。"</string>
+    <string name="claude_providers_page_inherits_the_provider">"继承自服务商：%1$s。"</string>
+    <string name="claude_providers_page_thinking_in_the_chat_never_sends_a">"聊天开启思考时，不会向此模型发送思考预算。"</string>
     <string name="claude_providers_page_at_least_1024_sent_when_thinking_is">"至少 1024。当聊天中 Thinking 开启时发送。"</string>
     <string name="claude_providers_page_models_2">"%1$s：%2$s 个模型"</string>
     <string name="claude_providers_page_select_all">"选择全部"</string>
     <string name="claude_providers_page_none">"无"</string>
     <string name="claude_providers_page_update_sizes">"更新窗口大小"</string>
     <string name="claude_providers_page_add">"添加 %1$s"</string>
-    <string name="claude_providers_page_choose_from_the_provider_s_models">"从提供商的模型中选择"</string>
+    <string name="claude_providers_page_choose_from_the_provider_s_models">"从服务商的模型中选择"</string>
     <string name="claude_providers_page_same_as_the_chat_s_model">"与聊天模型相同"</string>
     <string name="claude_providers_page_raw_response">"原始响应"</string>
     <string name="claude_providers_page_http_listed_kept">"HTTP %1$s · %2$s 列出 · %3$s 保留"</string>
@@ -121,7 +121,7 @@
     <string name="claude_providers_page_the_body_below_is_the_first_page">"下面的正文只是第一页。"</string>
     <string name="claude_providers_page_choose">"选择"</string>
     <string name="claude_providers_page_field_mapping_pagination_2">"字段映射和分页"</string>
-    <string name="claude_providers_page_fetch_once_to_get_suggestions_from_the">"获取一次即可从提供商的答案中获取建议，或手动键入路径。将字段留空以检测它。"</string>
+    <string name="claude_providers_page_fetch_once_to_get_suggestions_from_the">"拉取一次即可从服务商响应中自动识别建议路径，也可手动输入；留空则自动检测。"</string>
     <string name="claude_providers_page_suggestions_come_from_the_last_answer_leave">"提示项来自最近一次响应，留空可自动检测。字段路径使用英文点号分隔，例如 top_provider.context_length。"</string>
     <string name="claude_providers_page_where_the_models_are">"模型在哪里"</string>
     <string name="claude_providers_page_fields_of_one_model">"一个模型的字段"</string>
@@ -130,11 +130,11 @@
     <string name="claude_providers_page_pagination">"分页"</string>
     <string name="claude_providers_page_only_the_first_page_is_read">"仅读取第一页。"</string>
     <string name="claude_providers_page_while_the_flag_is_true_the_next">"当该标志为 true 时，下一个请求将发送游标（默认值：has_more / last_id → after_id）。"</string>
-    <string name="claude_providers_page_the_next_request_sends_the_token_from">"下一个请求发送答案中的令牌（默认：next_page_token / nextPageToken → page_token / pageToken）。"</string>
+    <string name="claude_providers_page_the_next_request_sends_the_token_from">"下一次请求自动携带响应中的翻页 Token（默认：next_page_token / nextPageToken → page_token / pageToken）。"</string>
     <string name="claude_providers_page_the_next_request_goes_to_the_url">"下一页请求会访问响应中返回的 URL（默认字段名：next）。"</string>
     <string name="claude_providers_page_query_parameter_to_send_it_in">"发送查询参数"</string>
     <string name="claude_providers_page_page_size_optional">"每页条数"</string>
-    <string name="claude_providers_page_provider_s_default">"提供商的默认值"</string>
+    <string name="claude_providers_page_provider_s_default">"服务商的默认值"</string>
     <string name="claude_providers_page_parameter_name_for_the_page_size">"页面大小的参数名称"</string>
     <string name="claude_providers_page_at_most_100_pages_20_000_models">"最多拉取 100 页 / 20,000 个模型；若某页无新增则提前停止。"</string>
     <string name="claude_providers_page_apply_fetch">"申请并获取"</string>
@@ -168,7 +168,7 @@
     <string name="claude_settings_screen_claude_will_no_longer_be_able_to">此操作仅移除当前作用域的配置。</string>
     <string name="claude_mcp_removed_from_scope">已从此作用域移除「%1$s」，其他作用域仍有同名服务。</string>
     <string name="claude_mcp_remove_unconfirmed">尚未确认「%1$s」已移除。请刷新后再试。</string>
-    <string name="claude_settings_screen_stdio">"工作室"</string>
+    <string name="claude_settings_screen_stdio">"Stdio"</string>
     <string name="claude_settings_screen_add_mcp_server">"添加 MCP 服务器"</string>
     <string name="claude_mcp_add_unconfirmed">Claude 已接受添加「%1$s」的请求，但尚未在此作用域确认。请刷新后再试。</string>
     <string name="claude_settings_screen_transport">"传输方式"</string>
@@ -203,7 +203,7 @@
     <string name="claude_settings_screen_removing">"正在删除…"</string>
     <string name="claude_settings_screen_enabling">"启用…"</string>
     <string name="claude_settings_screen_disabling">"禁用…"</string>
-    <string name="claude_settings_screen_working">"工作…"</string>
+    <string name="claude_settings_screen_working">"处理中…"</string>
     <string name="claude_settings_screen_instructions_claude_md">"使用说明（CLAUDE.md）"</string>
     <string name="claude_settings_screen_all_projects">"所有项目"</string>
     <string name="claude_memory_settings_default_workspace">默认工作区</string>

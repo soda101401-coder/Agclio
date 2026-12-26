@@ -4,7 +4,7 @@
     <string name="agent_settings_sign_in_plan_usage_install_and_update_claude_code">"登录、套餐用量、安装与更新 Claude Code"</string>
     <string name="agent_settings_chat_defaults">"聊天默认设置"</string>
     <string name="agent_settings_model_effort_thinking_permission_mode_output_style">"模型、推理强度、思考、权限模式和输出风格"</string>
-    <string name="agent_settings_custom_providers">"自定义提供商"</string>
+    <string name="agent_settings_custom_providers">"自定义服务商"</string>
     <string name="agent_settings_openrouter_kimi_and_other_anthropic_compatible_apis">"OpenRouter、Kimi 及其他兼容 Anthropic 的 API"</string>
     <string name="agent_settings_permission_rules">"权限规则"</string>
     <string name="agent_settings_native_instructions">"原生指令"</string>

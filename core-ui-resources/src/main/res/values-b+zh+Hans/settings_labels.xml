@@ -45,8 +45,8 @@
     <string name="settings_section_claude_title">"Claude Code"</string>
     <string name="settings_section_claude_subtitle">Claude Code 专属账号、模型、权限、MCP、插件与原生记忆</string>
     <string name="settings_section_opencode_title">"OpenCode"</string>
-    <string name="settings_section_opencode_subtitle">OpenCode 专属服务、模型提供商、MCP、技能与审批</string>
-    <string name="settings_section_opencode_page_subtitle">"服务器、提供商、端点、MCP 与审批"</string>
+    <string name="settings_section_opencode_subtitle">OpenCode 专属服务、模型服务商、MCP、技能与审批</string>
+    <string name="settings_section_opencode_page_subtitle">"服务器、服务商、端点、MCP 与审批"</string>
     <string name="settings_section_codex_title">"Codex"</string>
     <string name="settings_section_codex_subtitle">Codex 专属账号、额度、权限、MCP、原生记忆与 CLI</string>
     <string name="settings_section_dsh_title">"DeepSeek Harness"</string>
@@ -106,7 +106,7 @@
     <string name="settings_checkpoint_per_chat">每个会话最多保留</string>
     <string name="settings_checkpoint_storage">项目存储上限</string>
     <string name="settings_checkpoint_manage">管理已保存的检查点</string>
-    <string name="settings_github_account_info">账户信息</string>
+    <string name="settings_github_account_info">账号信息</string>
     <string name="settings_github_development">开发环境</string>
     <string name="settings_github_git_auth">Git 身份验证</string>
     <string name="settings_github_enabled">已开启</string>
@@ -122,7 +122,7 @@
     <string name="settings_group_environment">开发工具</string>
     <string name="settings_group_tools">"设备与自动化"</string>
     <string name="settings_group_system">"存储与系统"</string>
-    <string name="settings_group_account_service">"账户与服务"</string>
+    <string name="settings_group_account_service">"账号与服务"</string>
     <string name="settings_group_execution">"执行与权限"</string>
     <string name="settings_group_extensions">"扩展与记忆"</string>
     <string name="settings_group_cloud">"云端与连接"</string>

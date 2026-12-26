@@ -153,7 +153,7 @@
     <string name="git_hub_screen_git_protocol">"Git 协议"</string>
     <string name="git_hub_screen_runs_on">"运行于"</string>
     <string name="git_hub_screen_server">"服务器"</string>
-    <string name="git_hub_screen_open_profile">"打开个人资料"</string>
+    <string name="git_hub_screen_open_profile">"打开主页"</string>
     <string name="git_hub_screen_sign_out_of_github">"退出 GitHub 吗？"</string>
     <string name="git_hub_screen_without_this_git_asks_for_a_password">"如果没有这个，git 在私有仓库和推送时会要求输入密码（并且会失败）。"</string>
     <string name="git_hub_screen_set_up_git">"设置 Git"</string>

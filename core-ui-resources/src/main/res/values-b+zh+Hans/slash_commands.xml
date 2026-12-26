@@ -17,7 +17,7 @@
     <string name="slash_permissions_label">权限管理</string>
     <string name="slash_permissions_description">查看或设置 Agent 执行权限</string>
     <string name="slash_usage_label">用量额度</string>
-    <string name="slash_usage_description">查看账户用量及额度</string>
+    <string name="slash_usage_description">查看账号用量及额度</string>
     <string name="slash_cost_label">费用统计</string>
     <string name="slash_cost_description">查看本会话用量与费用</string>
     <string name="slash_context_label">上下文用量</string>
@@ -52,10 +52,10 @@
     <string name="slash_codex_stop_description">停止当前会话的后台终端任务</string>
     <string name="slash_config_label">配置管理</string>
     <string name="slash_config_description">查看和管理 Agent 设置</string>
-    <string name="slash_login_label">账户登录</string>
-    <string name="slash_login_description">打开账户登录入口</string>
+    <string name="slash_login_label">账号登录</string>
+    <string name="slash_login_description">打开账号登录入口</string>
     <string name="slash_logout_label">退出登录</string>
-    <string name="slash_logout_description">退出当前账户</string>
+    <string name="slash_logout_description">退出当前账号</string>
     <string name="slash_init_label">初始化项目</string>
     <string name="slash_init_description">创建项目 Agent 指令</string>
     <string name="slash_undo_label">撤销</string>

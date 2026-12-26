@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="checkpoint_restore_sheet_try_again">"再试一次"</string>
-    <string name="checkpoint_restore_sheet_what_goes_back">"将被还原的内容"</string>
+    <string name="checkpoint_restore_sheet_what_goes_back">"待还原内容"</string>
     <string name="checkpoint_restore_sheet_restore_chat_files">"恢复聊天和文件"</string>
     <string name="checkpoint_restore_sheet_restore_files">"恢复文件"</string>
     <string name="checkpoint_restore_sheet_restore_chat">"恢复聊天"</string>
@@ -19,7 +19,7 @@
     <string name="checkpoint_restore_sheet_undo_files">"撤销文件"</string>
     <string name="checkpoint_restore_sheet_undo_restore">"撤销恢复"</string>
     <string name="checkpoint_restore_sheet_undo_brings_the_files_back_the_chat">"撤销将文件恢复；聊天部分无法撤销。"</string>
-    <string name="project_checkpoints_screen_checkpoints_work_in_git_projects_only_a">"检查点仅在 git 项目中工作（已完成 git init 的文件夹）。项目内的嵌套仓库也会被保存。"</string>
+    <string name="project_checkpoints_screen_checkpoints_work_in_git_projects_only_a">"检查点仅适用于 Git 仓库（已执行 git init 的目录），嵌套子仓库也会一并保存。"</string>
     <string name="project_checkpoints_screen_projects_heading">"项目"</string>
     <string name="project_checkpoints_screen_no_project_checkpoints">"暂无项目检查点"</string>
     <string name="project_checkpoints_screen_settings_unconfirmed">"检查点设置尚未确认。"</string>
@@ -33,7 +33,7 @@
     <string name="project_checkpoints_screen_clean_old">"清理旧记录"</string>
     <string name="project_checkpoints_screen_clean_old_checkpoints">"清理旧检查点"</string>
     <string name="project_checkpoints_screen_delete_the_checkpoints_of_older_than">"删除 %1$s 中早于以下内容的检查点："</string>
-    <string name="project_checkpoints_screen_newer_checkpoints_stay_and_keep_working">"较新的检查点保留并继续工作。"</string>
+    <string name="project_checkpoints_screen_newer_checkpoints_stay_and_keep_working">"较新的检查点会保留且可继续使用。"</string>
     <string name="project_checkpoints_screen_checkpoints">"%1$s 检查点· %2$s"</string>
     <string name="project_checkpoints_screen_no_checkpoints_left">"没有剩下检查点了。"</string>
     <string name="project_checkpoints_screen_before_a_restore">"恢复之前"</string>

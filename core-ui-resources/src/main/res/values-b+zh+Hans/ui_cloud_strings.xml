@@ -11,7 +11,7 @@
     <string name="agy_cloud_ui_private">"私有"</string>
     <string name="agy_cloud_ui_new_chat_here">"在此新建聊天"</string>
     <string name="agy_cloud_ui_project_name">"项目名称"</string>
-    <string name="agy_cloud_ui_connect_opens_antigravity_s_page_for_it">"连接会以你的 Antigravity Google 账户身份，在浏览器中打开 Antigravity 的页面。在那里完成连接后回到这里。"</string>
+    <string name="agy_cloud_ui_connect_opens_antigravity_s_page_for_it">"连接会以你的 Antigravity Google 账号身份，在浏览器中打开 Antigravity 的页面。在那里完成连接后回到这里。"</string>
     <string name="agy_cloud_ui_disconnect">"断开连接"</string>
     <string name="agy_cloud_ui_connect">"连接"</string>
     <string name="agy_cloud_ui_cloud">"云"</string>
@@ -24,7 +24,7 @@
     <string name="cloud_preview_pick_the_port_your_server_listens_on">"选择你的服务器侦听的端口（要求智能体在 0.0.0.0 上启动它）。"</string>
     <string name="cloud_preview_suggested_ports">候选端口</string>
     <string name="cloud_preview_port">"端口"</string>
-    <string name="cloud_preview_in_the_browser_it_opens_as_http">"在浏览器中，它在此手机上打开为 http://127.0.0.1:…。实时重新加载不起作用：重新加载以查看更改。"</string>
+    <string name="cloud_preview_in_the_browser_it_opens_as_http">"在手机浏览器中通过 http://127.0.0.1:… 打开。不支持热更新，修改后请手动刷新页面。"</string>
     <string name="cloud_preview_open_in_app">"在应用程序中打开"</string>
     <string name="cloud_preview_open_in_browser">"在浏览器中打开"</string>
     <string name="cloud_preview_preview">"预览"</string>

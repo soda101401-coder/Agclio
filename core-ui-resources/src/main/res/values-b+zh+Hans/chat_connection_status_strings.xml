@@ -21,7 +21,7 @@
     <string name="agclio_chat_connection_runtime_initialize_progress">正在下载并初始化内置 Linux 运行环境（%1$d%%）…</string>
     <string name="agclio_chat_connection_runtime_required">本地使用 %1$s 需要先安装内置 Linux 运行环境，或切换到远程服务器。</string>
     <string name="agclio_chat_connection_unknown_runtime">未知环境</string>
-    <string name="agclio_chat_connection_claude_login_in_runtime">请在此会话所属运行环境的 Claude 账户设置中登录：%1$s</string>
+    <string name="agclio_chat_connection_claude_login_in_runtime">请在此会话所属运行环境的 Claude 账号设置中登录：%1$s</string>
     <string name="agclio_chat_connection_agy_login_failed">AGY 登录失败，请重试</string>
     <string name="agclio_chat_connection_acp_docs">查看 ACP 官方目录与说明</string>
     <string name="agclio_chat_connection_install_codex_acp">下载 / 安装 Codex ACP 适配器</string>
