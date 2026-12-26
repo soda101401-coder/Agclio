@@ -250,7 +250,7 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
                     summary = "${runStatusLabel(run.status)} · ${runDetailsSubtitle(run)}",
                     onDismiss = { selectedRunId = null },
                     dismissLabel = stringResource(R.string.ds_bottom_notice_not_now),
-                    logPreview = run.exitCode?.let { listOf("exit=$it") }.orEmpty(),
+                    logPreview = runFailureNoticePreview(run),
                     detailsLabel = stringResource(R.string.ds_bottom_notice_details),
                     onDetails = {
                         showSelectedRunDetails = true
@@ -597,9 +597,23 @@ private fun LocalAutomationRunDetail(run: LocalAutomationRun, onDismiss: () -> U
 private fun runDetailsSubtitle(run: LocalAutomationRun): String =
     "${run.engine.displayName} · ${formatShortTime(run.startedAtMs)} · ${(run.durationMs / 1000L).coerceAtLeast(1L)}s"
 
+@Composable
+private fun runFailureNoticePreview(run: LocalAutomationRun): List<String> {
+    if (run.engine == AutomationEngine.INSPECTION && run.summary.isNotBlank()) {
+        val reason = inspectionSummary(run, includeScopedDetails = false).trim()
+        if (reason.isNotEmpty()) {
+            val preview = if (reason.length <= 180) reason
+                else reason.take(179).dropLastWhile { it.isHighSurrogate() } + "…"
+            return listOf(preview)
+        }
+    }
+    return run.exitCode.takeIf { it >= 0 }?.let { listOf("exit=$it") }.orEmpty()
+}
+
 /** History is app-wide. Only expose relative paths to the original local scope. */
 @Composable
-private fun inspectionSummary(run: LocalAutomationRun): String {
+private fun inspectionSummary(run: LocalAutomationRun, includeScopedDetails: Boolean = true): String {
+    if (!includeScopedDetails) return run.summary.lineSequence().first()
     if ('\n' !in run.summary) return run.summary.ifBlank { runStatusLabel(run.status) }
     val context = LocalContext.current.applicationContext
     val tasks by LocalAutomationScheduler.tasks.collectAsStateWithLifecycle()

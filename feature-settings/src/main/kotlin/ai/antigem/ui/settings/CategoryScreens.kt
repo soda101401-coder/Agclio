@@ -9,9 +9,9 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSelectionSheet
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.ChatCompletionMonitor
@@ -92,6 +92,16 @@ internal fun ChatSettingsScreen(
     val pillWindow by ModelGroupPrefs.pillWindow(QuotaAgent.AGY).collectAsStateWithLifecycle()
     val completedToolFoldMinimum by authPrefs.completedToolFoldMinimum.collectAsStateWithLifecycle(initialValue = 0)
     val groupChatsByWorkspace by authPrefs.groupChatsByWorkspace.collectAsStateWithLifecycle(initialValue = false)
+    var showToolFoldPicker by remember { mutableStateOf(false) }
+    val toolFoldTitle = stringResource(R.string.agclio_ui_fold_tool_steps)
+    val toolFoldOptions = (listOf(0) + (2..10)).map {
+        DsSegmentOption(
+            it,
+            if (it == 0) stringResource(R.string.agclio_ui_off)
+            else stringResource(R.string.agclio_ui_fold_from_steps, it)
+        )
+    }
+    val selectedToolFoldOption = toolFoldOptions.firstOrNull { it.value == completedToolFoldMinimum }
 
     val quotaWindowOptions = listOf(
         DsSegmentOption(QuotaPillWindow.FIVE_HOUR, stringResource(R.string.agclio_chat_quota_5h)),
@@ -146,17 +156,11 @@ internal fun ChatSettingsScreen(
                                 })
                             }
                         )
-                        else -> DsAnchoredChoiceRow(
-                            title = stringResource(R.string.agclio_ui_fold_tool_steps),
-                            options = (listOf(0) + (2..10)).map {
-                                DsSegmentOption(
-                                    it,
-                                    if (it == 0) stringResource(R.string.agclio_ui_off)
-                                    else stringResource(R.string.agclio_ui_fold_from_steps, it)
-                                )
-                            },
-                            selected = completedToolFoldMinimum,
-                            onSelect = { min -> settingsWriteScope.launch { authPrefs.saveCompletedToolFoldMinimum(min) } }
+                        else -> DsSettingsRow(
+                            title = toolFoldTitle,
+                            trailingText = selectedToolFoldOption?.label,
+                            showChevron = true,
+                            onClick = { showToolFoldPicker = true },
                         )
                     }
                 }
@@ -208,6 +212,22 @@ internal fun ChatSettingsScreen(
         SettingsSection(title = stringResource(R.string.settings_section_notifications_title)) {
             NotificationsSettingsGroup(cardBg)
         }
+    }
+    if (showToolFoldPicker) {
+        DsSelectionSheet(
+            title = toolFoldTitle,
+            items = toolFoldOptions,
+            selectedItem = selectedToolFoldOption,
+            itemLabel = { it.label },
+            itemKey = { it.value },
+            onSelect = { option ->
+                settingsWriteScope.launch { authPrefs.saveCompletedToolFoldMinimum(option.value) }
+            },
+            onDismiss = { showToolFoldPicker = false },
+            searchPlaceholder = stringResource(R.string.agclio_settings_picker_search),
+            clearSearchDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+            emptyTitle = stringResource(R.string.agclio_settings_picker_empty),
+        )
     }
 }
 
