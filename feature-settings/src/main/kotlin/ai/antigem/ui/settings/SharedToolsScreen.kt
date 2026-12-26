@@ -263,7 +263,9 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                     val downloadedBytes = state?.downloadedBytes
                     val totalBytes = state?.totalBytes
                     val extracting = state?.extracting == true
-                    val downloadFraction = if (extracting) null else componentTransferFraction(downloadedBytes, totalBytes)
+                    val batchFraction = componentBatchFraction(
+                        state?.part ?: 0, state?.parts ?: 0, componentTransferFraction(downloadedBytes, totalBytes)
+                    )
                     val envTool = currentEnvDevTools[tool]
                     val readyInEnv = envTool?.installed == true && envTool.compatible
                     val needsEnvImport = !tool.sdkData && tool != SharedTool.ANDROID_BUILD_TOOLS &&
@@ -293,10 +295,6 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                         else -> resources.getString(R.string.agclio_shared_tool_ui_installed)
                     }
                     val status = when {
-                        busy && extracting -> resources.getString(R.string.agclio_shared_tool_ui_extracting)
-                        busy && downloadFraction != null -> "${(downloadFraction * 100).toInt()}%"
-                        busy && downloadedBytes != null -> stringResource(R.string.shared_tools_downloaded,
-                            Formatter.formatFileSize(context, downloadedBytes))
                         busy -> stringResource(R.string.shared_tools_working)
                         activeInstalled && isChecking -> resources.getString(R.string.agclio_shared_tool_ui_checking_version, baseVersionLabel)
                         activeInstalled && checkResult?.isFailure == true -> resources.getString(R.string.agclio_shared_tool_ui_failed_version, baseVersionLabel)
@@ -550,18 +548,30 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                         }
                         if (busy) {
                             val barModifier = Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.sm)
-                            ComponentTransferProgress(
-                                label = status,
-                                modifier = barModifier,
-                                downloaded = downloadedBytes,
-                                total = totalBytes,
-                                processingLabel = if (extracting)
-                                    state?.message?.takeIf { it.isNotBlank() } ?: stringResource(R.string.component_transfer_unpacking)
-                                else null
-                            )
+                            val processing = if (extracting)
+                                state?.message?.takeIf { it.isNotBlank() } ?: stringResource(R.string.component_transfer_unpacking)
+                            else null
+                            if (batchFraction != null && state != null) {
+                                val stage = processing ?: downloadedBytes?.let {
+                                    stringResource(R.string.shared_tools_downloaded, Formatter.formatFileSize(context, it))
+                                } ?: status
+                                ComponentTransferProgress(
+                                    label = stringResource(R.string.shared_tools_file_stage, state.part, state.parts, stage),
+                                    modifier = barModifier,
+                                    progress = batchFraction,
+                                )
+                            } else {
+                                ComponentTransferProgress(
+                                    label = status,
+                                    modifier = barModifier,
+                                    downloaded = downloadedBytes,
+                                    total = totalBytes,
+                                    processingLabel = processing,
+                                )
+                            }
                         }
 
-                        if (!installFailed && !(busy && extracting) && !state?.message.isNullOrBlank()) {
+                        if (!installFailed && !busy && !state?.message.isNullOrBlank()) {
                             Text(
                                 text = state?.message.orEmpty(),
                                 modifier = Modifier.padding(top = AgclioDesign.spacing.xs),

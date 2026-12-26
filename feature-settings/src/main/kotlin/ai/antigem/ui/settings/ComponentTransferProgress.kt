@@ -8,6 +8,12 @@ import androidx.compose.ui.Modifier
 internal fun componentTransferFraction(downloaded: Long?, total: Long?): Float? =
     dsTransferFraction(downloaded, total)
 
+/** Equal file weights. An unknown length contributes only after advancing to the next file. */
+internal fun componentBatchFraction(part: Int, parts: Int, current: Float?): Float? {
+    if (parts <= 1 || part !in 1..parts) return null
+    return (part - 1 + (current ?: 0f)) / parts
+}
+
 /** Renders transfer data, never treating package-manager output or another stage as a percentage. */
 @Composable
 internal fun ComponentTransferProgress(

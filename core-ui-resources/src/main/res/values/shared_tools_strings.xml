@@ -10,6 +10,7 @@
     <string name="shared_tools_android">Android development</string>
     <string name="shared_tools_android_note">Build tools, platform files and Java tools are separate downloads. The NDK provides Clang and target libraries.</string>
     <string name="shared_tools_downloaded">Downloaded %1$s</string>
+    <string name="shared_tools_file_stage">File %1$d/%2$d · %3$s</string>
     <string name="shared_tools_working">Working</string>
     <string name="shared_tools_loading">Reading</string>
     <string name="shared_tools_sdk_license">Android SDK license</string>

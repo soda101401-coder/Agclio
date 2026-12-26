@@ -10,6 +10,7 @@
     <string name="shared_tools_android">Android 开发</string>
     <string name="shared_tools_android_note">构建工具、平台文件和 Java 工具分开下载。NDK 提供 Clang 和目标库。</string>
     <string name="shared_tools_downloaded">已下载 %1$s</string>
+    <string name="shared_tools_file_stage">文件 %1$d/%2$d · %3$s</string>
     <string name="shared_tools_working">处理中</string>
     <string name="shared_tools_loading">读取中</string>
     <string name="shared_tools_sdk_license">Android SDK 许可</string>

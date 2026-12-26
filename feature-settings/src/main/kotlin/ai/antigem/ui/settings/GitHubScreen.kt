@@ -312,7 +312,9 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
                             stringResource(R.string.github_prereq_local_subtitle)
                         state.prerequisiteIssue == PrerequisiteIssue.REMOTE_SSH_DISCONNECTED ->
                             stringResource(R.string.github_prereq_remote_subtitle)
-                        state.installing -> state.installLog.lastOrNull().orEmpty()
+                        state.installing -> stringResource(
+                            if (state.installProcessing) R.string.component_transfer_gh_processing else R.string.component_transfer_gh
+                        )
                         state.ghInstalled == false -> stringResource(
                             if (GitHubManager.remote) R.string.git_hub_screen_status_install_server
                             else R.string.git_hub_screen_status_install_below

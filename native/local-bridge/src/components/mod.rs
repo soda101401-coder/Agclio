@@ -1,3 +1,4 @@
+mod download;
 pub mod extract;
 mod http;
 mod import;
@@ -8,6 +9,7 @@ pub mod store;
 pub mod workspace;
 
 pub(crate) use http::ComponentsState;
+use download::download_and_extract;
 
 use crate::components::{
     extract::{same_cli_payload, validate_cli_elf, write_tool_binary},
@@ -16,25 +18,23 @@ use crate::components::{
         extract_rust, extract_sdk, extract_standard_tool, github_source, google_sdk_release,
         latest_tool, ndk_releases, online_tool_versions, resolve_tool_version, rust_releases,
         sdk_package_spec, validate_ndk, versioned_tool, ToolRelease, ANDROID_BUILD_COMMANDS,
-        MAX_NDK_ARCHIVE, MAX_TOOL_ARCHIVE, RUST_HOST,
+        RUST_HOST,
     },
     store::{
-        entrypoint_for, is_cli_tool, is_sdk_package, is_valid_segment, is_valid_sha1,
-        is_valid_sha256, is_valid_sha512, require_component, require_executable, Key, Store,
+        entrypoint_for, is_cli_tool, is_sdk_package, is_valid_segment,
+        require_component, require_executable, Key, Store,
         TOOL_TARGET,
     },
-    workspace::{archive_digest, ToolWorkspace},
+    workspace::ToolWorkspace,
 };
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use sha1::Sha1;
-use sha2::{Digest, Sha256, Sha512};
+use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, File, OpenOptions},
-    io::{self, BufRead, BufWriter, Read, Write},
+    fs::{self, File},
+    io::{self, BufRead, Read, Write},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    time::{Duration, Instant},
 };
 
 pub const ALL_SHARED_TOOLS: &[&str] = &[
@@ -68,172 +68,6 @@ pub fn known_tool(name: &str) -> bool {
         || matches!(name, "node" | "go" | "rust" | "android-build-tools")
         || github_source(name).is_some()
         || is_sdk_package(name)
-}
-
-enum HasherKind {
-    Sha256(Sha256),
-    Sha1(Sha1),
-    Sha512(Sha512),
-}
-
-impl HasherKind {
-    fn from_spec(spec: &str) -> Result<(Self, &str), String> {
-        let expected = archive_digest(spec);
-        if let Some(s) = spec.strip_prefix("sha1:") {
-            if is_valid_sha1(s) {
-                return Ok((Self::Sha1(Sha1::new()), expected));
-            }
-        } else if let Some(s) = spec.strip_prefix("sha512:") {
-            if is_valid_sha512(s) {
-                return Ok((Self::Sha512(Sha512::new()), expected));
-            }
-        } else if is_valid_sha256(spec) {
-            return Ok((Self::Sha256(Sha256::new()), expected));
-        }
-        Err("invalid publisher checksum".to_owned())
-    }
-
-    fn update(&mut self, data: &[u8]) {
-        match self {
-            Self::Sha256(h) => h.update(data),
-            Self::Sha1(h) => h.update(data),
-            Self::Sha512(h) => h.update(data),
-        }
-    }
-
-    fn finalize_hex(self) -> String {
-        match self {
-            Self::Sha256(h) => hex::encode(h.finalize()),
-            Self::Sha1(h) => hex::encode(h.finalize()),
-            Self::Sha512(h) => hex::encode(h.finalize()),
-        }
-    }
-}
-
-fn verify_cached_archive(path: &Path, sha_spec: &str, limit: u64) -> Result<bool, String> {
-    let (mut hasher, expected) = HasherKind::from_spec(sha_spec)?;
-    let mut file = File::open(path).map_err(|e| e.to_string())?;
-    let mut buf = [0u8; 65536];
-    let mut total: u64 = 0;
-    loop {
-        let n = file.read(&mut buf).map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
-        }
-        total = total.saturating_add(n as u64);
-        if total > limit {
-            return Ok(false);
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hasher.finalize_hex() == expected)
-}
-
-async fn download_and_extract<F, L>(
-    client: &Client,
-    work: &ToolWorkspace,
-    rel: &ToolRelease,
-    log: &mut L,
-    extract: F,
-) -> Result<(), String>
-where
-    F: FnOnce(&Path) -> Result<(), String>,
-    L: FnMut(&str),
-{
-    let (_, expected) = HasherKind::from_spec(&rel.sha)?;
-    let limit = if rel.prefix == "ndk-arm64" || rel.prefix == "ndk-official" {
-        MAX_NDK_ARCHIVE
-    } else if is_cli_tool(&work.name) {
-        1 << 30
-    } else {
-        MAX_TOOL_ARCHIVE
-    };
-
-    let cache = work.dir.join(format!("archive-{expected}"));
-    match fs::symlink_metadata(&cache) {
-        Ok(meta) => {
-            if !meta.file_type().is_file() {
-                return Err("invalid cached archive".to_owned());
-            }
-            if verify_cached_archive(&cache, &rel.sha, limit)? {
-                log("Reusing verified download; extracting");
-                return extract(&cache);
-            }
-            fs::remove_file(&cache).map_err(|e| e.to_string())?;
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.to_string()),
-    }
-
-    let partial = work.dir.join(format!(
-        ".partial-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
-    let download_result = async {
-        let file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&partial)
-            .map_err(|e| e.to_string())?;
-        let _ = fs::set_permissions(&partial, fs::Permissions::from_mode(0o600));
-        let mut file = BufWriter::with_capacity(64 * 1024, file);
-        log(&format!("Downloading {}", rel.url));
-
-        let mut resp = client
-            .get(&rel.url)
-            .send()
-            .await
-            .map_err(|e| format!("download failed: {e}"))?;
-        if !resp.status().is_success() {
-            return Err(format!("HTTP {}: {}", resp.status().as_u16(), rel.url));
-        }
-        let total_bytes = resp.content_length().filter(|&n| n > 0);
-        let (mut hasher, expected) = HasherKind::from_spec(&rel.sha)?;
-        let mut downloaded: u64 = 0;
-        let mut last_report = Instant::now() - Duration::from_secs(2);
-        let format_progress = |done: u64| match total_bytes {
-            Some(total) => format!("AGCLIO_DOWNLOAD_BYTES {done} {total}"),
-            None => format!("AGCLIO_DOWNLOAD_BYTES {done}"),
-        };
-
-        while let Some(chunk) = resp
-            .chunk()
-            .await
-            .map_err(|e| format!("download stream error: {e}"))?
-        {
-            downloaded = downloaded.saturating_add(chunk.len() as u64);
-            if downloaded > limit {
-                return Err("download exceeds limit".to_owned());
-            }
-            file.write_all(&chunk).map_err(|e| e.to_string())?;
-            hasher.update(&chunk);
-            if last_report.elapsed() >= Duration::from_millis(250) {
-                log(&format_progress(downloaded));
-                last_report = Instant::now();
-            }
-        }
-        file.flush().map_err(|e| e.to_string())?;
-        drop(file);
-
-        if hasher.finalize_hex() != expected {
-            return Err("publisher archive checksum mismatch".to_owned());
-        }
-        fs::rename(&partial, &cache).map_err(|e| e.to_string())?;
-        log(&format_progress(downloaded));
-        log("Verified; extracting");
-        Ok(())
-    }
-    .await;
-
-    if let Err(err) = download_result {
-        let _ = fs::remove_file(&partial);
-        return Err(err);
-    }
-    extract(&cache)
 }
 
 pub async fn install_tool_version<L>(
@@ -490,7 +324,10 @@ where
 
     let stage = work.create_stage_dir().map_err(|e| e.to_string())?;
     let stage_result = async {
-        for rel in &releases {
+        for (index, rel) in releases.iter().enumerate() {
+            if releases.len() > 1 {
+                log(&format!("AGCLIO_DOWNLOAD_PART {} {}", index + 1, releases.len()));
+            }
             download_and_extract(&client, &work, rel, &mut log, |archive| {
                 let res = if is_cli_tool(name) {
                     extract_cli(name, rel, archive, &stage, &key.target)
@@ -844,129 +681,5 @@ pub async fn tool_main(args: &[String]) -> i32 {
     }
 }
 
-// ============================================================================
-// HTTP API for Components, Version Repository, and CLI Install/Update Jobs
-// ============================================================================
-
 #[cfg(test)]
-mod cli_worker_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn offline_deployment_preserves_external_script_without_repository_release() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = Store::new(temp.path().join("components"));
-        let home = temp.path().join("home");
-        fs::create_dir(&home).unwrap();
-        let executable = home.join("opencode");
-        fs::write(&executable, b"#!/bin/sh\nexit 0\n").unwrap();
-        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
-        let request = |existing| DeployCli {
-            home: home.clone(), preparation_lock: None, termux: None, existing,
-            action: DeployAction::Import, job:None,
-            query: store::CliReleaseQuery {
-                abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false, version: None,
-            },
-        };
-        let existing = import::ExistingCli { path: executable.clone(), executable: "/root/opencode".into(), version: None };
-        let result = deploy_cli(&store, "opencode", request(Some(existing)), |_| {}).await.unwrap();
-        assert!(matches!(result, Deployment::Existing { existing: true, version: None, .. }));
-        assert!(matches!(deploy_cli(&store, "opencode", request(None), |_| {}).await.unwrap(),
-            Deployment::Missing { missing: true }));
-        assert_eq!(fs::read(&executable).unwrap(), b"#!/bin/sh\nexit 0\n");
-        assert!(!home.join(".local/bin/opencode").exists());
-    }
-
-    #[tokio::test]
-    async fn deployment_selects_and_imports_without_downloading_or_changing_repository_selection() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = Store::new(temp.path().join("components"));
-        let home = temp.path().join("home");
-        fs::create_dir(&home).unwrap();
-        let directory = store.root.join("opencode/linux-arm64/1.2.3");
-        fs::create_dir_all(&directory).unwrap();
-        let mut elf = [0u8; 64];
-        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
-        elf[16..18].copy_from_slice(&3u16.to_le_bytes());
-        elf[18..20].copy_from_slice(&183u16.to_le_bytes());
-        elf[54..56].copy_from_slice(&56u16.to_le_bytes());
-        fs::write(directory.join("opencode"), elf).unwrap();
-        fs::set_permissions(directory.join("opencode"), fs::Permissions::from_mode(0o700)).unwrap();
-        fs::write(directory.join(".agclio-source-sha256"), format!("{}\n", "a".repeat(64))).unwrap();
-        let request = |version: &str| DeployCli {
-            home: home.clone(),
-            preparation_lock: Some(temp.path().join("preparation.lock")), termux: None, existing: None,
-            action: DeployAction::Select, job:None,
-            query: store::CliReleaseQuery {
-                abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false,
-                version: Some(version.into()),
-            },
-        };
-        assert!(matches!(deploy_cli(&store, "opencode", request("missing"), |_| {}).await.unwrap(),
-            Deployment::Missing { .. }));
-        let Deployment::Imported(selected) = deploy_cli(&store, "opencode", request("1.2.3"), |_| {}).await.unwrap()
-            else { panic!("expected native import") };
-        assert_eq!(selected.version, "1.2.3");
-        assert_eq!(home.join(selected.payload), home.join(".local/bin/opencode").canonicalize().unwrap());
-        assert!(store.active("opencode", TOOL_TARGET).is_err());
-    }
-
-    #[test]
-    fn inventory_only_reads_requested_components() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = Store::new(temp.path());
-        let payload = inventory_payload(&store, ["opencode"]);
-        let components = payload["components"].as_array().unwrap();
-        assert_eq!(components.len(), 1);
-        assert_eq!(components[0]["tool"], "opencode");
-        let cli = inventory_payload(&store, ALL_CLI_TOOLS.iter().copied());
-        assert_eq!(cli["components"].as_array().unwrap().len(), ALL_CLI_TOOLS.len());
-        assert!(cli["components"].as_array().unwrap().iter().all(|item|
-            item["tool"].as_str().is_some_and(is_cli_tool)));
-    }
-
-    #[tokio::test]
-    async fn cli_worker_reuses_release_published_while_waiting() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = Store::for_arm64_musl(temp.path());
-        let key = Key {
-            name: "opencode".into(),
-            target: store.target_for("opencode").into(),
-            version: "1.2.3".into(),
-        };
-        let work = ToolWorkspace::open(&store, "opencode").unwrap();
-        let stage = work.create_stage_dir().unwrap();
-        let mut elf = [0u8; 64];
-        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
-        elf[16..18].copy_from_slice(&3u16.to_le_bytes());
-        elf[18..20].copy_from_slice(&183u16.to_le_bytes());
-        elf[54..56].copy_from_slice(&56u16.to_le_bytes());
-        let bin = stage.join("opencode");
-        fs::write(&bin, elf).unwrap();
-        fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
-        fs::write(stage.join(".agclio-source-sha256"), format!("{}\n", "a".repeat(64))).unwrap();
-
-        // Simulate another environment's worker publishing while it owns the lock.
-        let publisher_store = store.clone();
-        let publisher_key = key.clone();
-        let publisher = std::thread::spawn(move || {
-            publisher_store.publish(&publisher_key, &stage).unwrap();
-            drop(work);
-        });
-        let mut log = Vec::new();
-        let query = store::CliReleaseQuery {
-            abi: "arm64-v8a".into(), libc: "musl".into(), allow_glibc_loader: false,
-            version: None,
-        };
-        let work = ToolWorkspace::open_wait(&store, "opencode").unwrap();
-        let release = prepare_cli_release(&store, "opencode", &work, query, true, |line| log.push(line.to_owned()))
-            .await.unwrap();
-        publisher.join().unwrap();
-
-        assert_eq!(release.version, key.version);
-        assert_eq!(release.directory.join(release.entry), store.active("opencode", &key.target).unwrap());
-        assert_eq!(log, vec!["Reusing opencode 1.2.3".to_owned()]);
-        assert!(store.active("opencode", &key.target).is_ok());
-        assert!(store.active("opencode", TOOL_TARGET).is_err());
-    }
-}
+mod cli_worker_tests;

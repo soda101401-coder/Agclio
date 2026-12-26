@@ -244,7 +244,10 @@ internal fun SharedTools.installNativeImpl(context: Context, tool: SharedTool, c
     if (!NativeToolPackages.supports(runtime, tool)) return
     startJob(tool, exclusiveGroup = "native-packages:${runtime.id}") {
         val result = NativeToolPackages.install(app, runtime, tool, cachedOnly) { line ->
-            update(tool, SharedToolState(running = true, message = line.takeLast(512)))
+            ComponentTasks.downloadProgress(line)?.let { progress ->
+                update(tool, SharedToolState(running = true, downloadedBytes = progress.downloadedBytes,
+                    totalBytes = progress.totalBytes))
+            }
         }
         if (runtime is RuntimeEnvironment.IndependentLinux) {
             SharedTools.activateEnvironmentTool(app,runtime.distro,tool,"@native")
@@ -416,9 +419,7 @@ internal fun SharedTools.removeImpl(context: Context, tool: SharedTool) {
             }
         }
         if (NativeToolPackages.isInstalledInRuntime(app, runtime, tool)) {
-            NativeToolPackages.uninstall(app, runtime, tool) { line ->
-                update(tool, SharedToolState(running = true, message = line.takeLast(512)))
-            }
+            NativeToolPackages.uninstall(app, runtime, tool) {}
         }
         if (complete) SharedToolState(message = "已卸载并删除 ${tool.title}")
         else SharedToolState(failed = true, message = app.getString(ai.antigem.core.platform.R.string.shared_tool_remove_incomplete, tool.title))

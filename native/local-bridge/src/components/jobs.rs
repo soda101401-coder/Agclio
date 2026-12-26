@@ -24,6 +24,10 @@ struct ComponentJob {
     exit_code: Option<i32>,
     downloaded_bytes: Option<u64>,
     total_bytes: Option<u64>,
+    #[serde(default)]
+    part: usize,
+    #[serde(default)]
+    parts: usize,
     version: Option<String>,
     requested_version: Option<String>,
     extracting: bool,
@@ -42,13 +46,24 @@ impl ComponentJob {
     }
 
     fn output(&mut self, line: &str) {
+        if let Some(data) = line.strip_prefix("AGCLIO_DOWNLOAD_PART ") {
+            let mut counts = data.split_whitespace().map(str::parse::<usize>);
+            if let (Some(Ok(part)), Some(Ok(parts))) = (counts.next(), counts.next()) {
+                if (1..=parts).contains(&part) {
+                    self.part = part;
+                    self.parts = parts;
+                    self.downloaded_bytes = None;
+                    self.total_bytes = None;
+                    self.extracting = false;
+                    return;
+                }
+            }
+        }
         if let Some(data) = line.strip_prefix("AGCLIO_DOWNLOAD_BYTES ") {
             let mut parts = data.split_whitespace();
             if let Some(bytes) = parts.next().and_then(|value| value.parse().ok()) {
                 self.downloaded_bytes = Some(bytes);
-                if let Some(total) = parts.next().and_then(|value| value.parse().ok()).filter(|&total| total > 0) {
-                    self.total_bytes = Some(total);
-                }
+                self.total_bytes = parts.next().and_then(|value| value.parse().ok()).filter(|&total| total > 0);
                 self.extracting = false;
                 return;
             }
@@ -107,7 +122,7 @@ pub(super) fn restore(store: &Store) -> HashMap<String, JobEntry> {
 fn deployment_path(store:&Store,runtime:&str,tool:&str)->PathBuf{use sha2::{Sha256,Digest};let key=hex::encode(Sha256::digest(runtime.as_bytes()));store.root.join("install-jobs-v1").join(format!("env-{key}-{tool}.json"))}
 fn valid_scope(runtime:&str,tool:&str,id:&str)->bool{super::is_cli_tool(tool)&&runtime.len()<=128&&(runtime.starts_with("app:linux:")||runtime=="app:termux")&&id.len()<=128&&!id.is_empty()&&id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-')}
 impl DeploymentReceipt{
- pub(super) fn start(store:&Store,tool:&str,scope:&DeploymentScope,home:PathBuf,action:&str,version:Option<String>)->io::Result<Self>{if !valid_scope(&scope.runtime_id,tool,&scope.operation_id){return Err(io::Error::other("Invalid environment job scope"));}let job=ComponentJob{id:scope.operation_id.clone(),tool:tool.into(),action:action.into(),running:true,exit_code:None,downloaded_bytes:None,total_bytes:None,version:None,requested_version:version,extracting:false,log:String::new()};let r=Self{job,runtime_id:scope.runtime_id.clone(),home,imported:None,execution_verified:false,verification_pending:scope.verify_execution,activation_pending:false};r.save(store)?;Ok(r)}
+ pub(super) fn start(store:&Store,tool:&str,scope:&DeploymentScope,home:PathBuf,action:&str,version:Option<String>)->io::Result<Self>{if !valid_scope(&scope.runtime_id,tool,&scope.operation_id){return Err(io::Error::other("Invalid environment job scope"));}let job=ComponentJob{id:scope.operation_id.clone(),tool:tool.into(),action:action.into(),running:true,exit_code:None,downloaded_bytes:None,total_bytes:None,part:0,parts:0,version:None,requested_version:version,extracting:false,log:String::new()};let r=Self{job,runtime_id:scope.runtime_id.clone(),home,imported:None,execution_verified:false,verification_pending:scope.verify_execution,activation_pending:false};r.save(store)?;Ok(r)}
  fn save(&self,store:&Store)->io::Result<()>{write_json_atomic(&deployment_path(store,&self.runtime_id,&self.job.tool),self)}
  pub(super) fn output(&mut self,line:&str){if let Some(v)=line.strip_prefix("AGCLIO_CLI_VERSION "){self.job.version=Some(v.to_owned());}self.job.output(line);}
  pub(super) fn finish(&mut self,store:&Store,result:Result<serde_json::Value,&str>)->io::Result<()>{
@@ -192,7 +207,7 @@ pub(super) async fn install(
             id: format!("{}-{}", std::process::id(), SystemTime::now()
                 .duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()),
             tool: req.tool.clone(), action: action.to_owned(),
-            running: true, exit_code: None, downloaded_bytes: None, total_bytes: None,
+            running: true, exit_code: None, downloaded_bytes: None, total_bytes: None, part: 0, parts: 0,
             version: req.version.clone(), requested_version: req.version, extracting: false, log: String::new(),
         };
         if let Err(error) = persist(&state.store, &job) {
@@ -316,7 +331,7 @@ mod tests {
         let state = ComponentsState::new(temp.path().to_path_buf(), true);
         let initial = ComponentJob {
             id: "original".into(), tool: "codex".into(), action: "install".into(),
-            running: true, exit_code: None, downloaded_bytes: None, total_bytes: None,
+            running: true, exit_code: None, downloaded_bytes: None, total_bytes: None, part: 0, parts: 0,
             version: None, requested_version: None, extracting: false, log: String::new(),
         };
         let entry = JobEntry::new(initial.clone());
@@ -350,9 +365,25 @@ mod tests {
     fn fake_job(tool: &str, id: &str) -> ComponentJob {
         ComponentJob {
             id: id.to_owned(), tool: tool.to_owned(), action: "install".to_owned(), running: true,
-            exit_code: None, downloaded_bytes: None, total_bytes: None, version: None,
+            exit_code: None, downloaded_bytes: None, total_bytes: None, part: 0, parts: 0, version: None,
             requested_version: Some("1.2.3".to_owned()), extracting: false, log: String::new(),
         }
+    }
+
+    #[test]
+    fn file_progress_resets_between_archives_and_stays_out_of_logs() {
+        let mut job = fake_job("android-build-tools", "progress");
+        job.output("AGCLIO_DOWNLOAD_PART 1 4");
+        job.output("AGCLIO_DOWNLOAD_BYTES 100 100");
+        job.output("Verified; extracting");
+        assert!(job.extracting);
+        job.output("AGCLIO_DOWNLOAD_PART 2 4");
+        assert_eq!((job.part, job.parts), (2, 4));
+        assert_eq!((job.downloaded_bytes, job.total_bytes), (None, None));
+        assert!(!job.extracting);
+        job.output("AGCLIO_DOWNLOAD_BYTES 12");
+        assert_eq!((job.downloaded_bytes, job.total_bytes), (Some(12), None));
+        assert_eq!(job.log, "Verified; extracting");
     }
 
     #[tokio::test]

@@ -48,6 +48,7 @@ Rust CLI 核心不扩展为 Android 系统服务；APP 控制系统进程与设�
 - Agent 数据按 profile 管理，与 Linux rootfs、执行器及 CLI 安装解耦；受管独立 Linux 通过既有共享数据目录（如 `/opt/agclio/agent-data`）访问。缓存与持久数据分开，清理缓存不触碰账号、历史或附件。
 - 独立 Linux、Termux、远端等不静默跨环境切换。文件 URI、设备路径、挂载及权限由宿主提供实际映射；原生协议层不猜测 Android 私有路径。
 - 共享项目、文件、记忆与组件下载各有独立所有者，客户端使用已有接口，同类功能不维护多份状态。
+- 组件仓库由 Rust 在任务快照中发布当前文件序号 `part`、文件总数 `parts` 和当前文件的 `downloadedBytes`、`totalBytes`。切换文件清空上一文件的计数，旧回执缺少序号时沿用单文件显示。Android 在安装与恢复时读取同一快照，日志仅供诊断。
 
 ## 6. UI 管理
 

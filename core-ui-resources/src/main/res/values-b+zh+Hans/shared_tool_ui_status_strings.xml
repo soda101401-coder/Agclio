@@ -8,7 +8,6 @@
     <string name="agclio_shared_tool_ui_sdk_import">离线导入 Android SDK</string>
     <string name="agclio_shared_tool_ui_sdk_import_detail">导入已下载的 SDK 和 NDK 文件。</string>
     <string name="agclio_shared_tool_ui_installed">已安装</string>
-    <string name="agclio_shared_tool_ui_extracting">解压中</string>
     <string name="agclio_shared_tool_ui_mount_paused">已暂停挂载</string>
     <string name="agclio_shared_tool_ui_read_failed">读取失败</string>
     <string name="agclio_shared_tool_ui_import_current">导入当前环境</string>

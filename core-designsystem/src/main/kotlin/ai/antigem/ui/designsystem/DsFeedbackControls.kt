@@ -415,7 +415,7 @@ fun DsProgress(
 
 /** Returns finite fraction in 0f..1f only when real transfer byte totals exist. */
 fun dsTransferFraction(downloaded: Long?, total: Long?): Float? {
-    if (downloaded == null || total == null || downloaded <= 0L || total < downloaded) return null
+    if (downloaded == null || total == null || downloaded < 0L || total <= 0L || total < downloaded) return null
     return (downloaded.toDouble() / total.toDouble()).toFloat()
 }
 

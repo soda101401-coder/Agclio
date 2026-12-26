@@ -131,6 +131,8 @@ private fun JSONObject.forAndroid(): SharedToolState {
     val failed = !running && exit != 0
     return SharedToolState(
         running = running,
+        part = if (running) optInt("part") else 0,
+        parts = if (running) optInt("parts") else 0,
         message = if (failed) {
             optString("log").takeLast(512).ifBlank { "Component installation failed (exit $exit)" }
         } else "",

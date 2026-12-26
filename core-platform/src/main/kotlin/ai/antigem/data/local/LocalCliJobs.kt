@@ -177,7 +177,7 @@ object LocalCliJobs {
         _states.value = jobs + (key to when {
             dl != null -> job.copy(
                 downloadedBytes = dl.downloadedBytes,
-                totalBytes = dl.totalBytes ?: job.totalBytes,
+                totalBytes = dl.totalBytes,
                 extracting = false
             )
             text.contains("extracting", ignoreCase = true) -> job.copy(

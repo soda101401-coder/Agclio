@@ -8,7 +8,6 @@
     <string name="agclio_shared_tool_ui_sdk_import">Import Android SDK offline</string>
     <string name="agclio_shared_tool_ui_sdk_import_detail">Import downloaded SDK and NDK files.</string>
     <string name="agclio_shared_tool_ui_installed">Installed</string>
-    <string name="agclio_shared_tool_ui_extracting">Extracting</string>
     <string name="agclio_shared_tool_ui_mount_paused">Mount paused</string>
     <string name="agclio_shared_tool_ui_read_failed">Read failed</string>
     <string name="agclio_shared_tool_ui_import_current">Import here</string>
