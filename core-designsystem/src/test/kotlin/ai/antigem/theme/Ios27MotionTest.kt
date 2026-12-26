@@ -185,6 +185,7 @@ class Ios27MotionTest {
         val carry = DsPopupCarryState()
         val controller = DsPopupSlideController()
         var haptics = 0
+        var dismissals = 0
         var clicked = 0
         val row = DsPopupSlideItem(
             id = "opt1",
@@ -193,22 +194,38 @@ class Ios27MotionTest {
             onClick = { clicked++ },
         )
         controller.register(row)
-        carry.attach(controller) { haptics++ }
+        carry.attach(controller, onInvalidRelease = { dismissals++ }, mapTouch = null) { haptics++ }
 
-        // Tap release without sliding leaves popup open and commits nothing.
+        // Stationary long-press release leaves the popup open and commits nothing.
+        carry.begin()
+        carry.openedFromLongPress()
         assertTrue(controller.updateHover(row, sliding = true))
-        carry.onCarryRelease(commitHovered = false)
+        carry.end(sliding = false, cancelled = false)
         assertEquals(0, clicked)
         assertNull(controller.hoveredId)
+        assertEquals(0, dismissals)
 
         // Slide release commits the hovered item once.
+        carry.begin()
+        carry.openedFromLongPress()
         assertTrue(controller.updateHover(row, sliding = true))
-        carry.onCarryRelease(commitHovered = true)
+        carry.end(sliding = true, cancelled = false)
         assertEquals(1, clicked)
 
-        carry.detach(controller)
-        carry.onCarryRelease(commitHovered = true)
+        assertEquals(0, dismissals)
+
+        // A real cancelled carry dismisses without selecting.
+        carry.begin()
+        carry.openedFromLongPress()
+        assertTrue(controller.updateHover(row, sliding = true))
+        carry.end(sliding = true, cancelled = true)
         assertEquals(1, clicked)
+        assertEquals(1, dismissals)
+
+        carry.detach(controller)
+        carry.end(sliding = true, cancelled = false)
+        assertEquals(1, clicked)
+        assertEquals(1, dismissals)
     }
 
     @Test

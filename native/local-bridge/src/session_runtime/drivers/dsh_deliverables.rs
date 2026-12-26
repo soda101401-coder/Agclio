@@ -36,7 +36,7 @@ pub(super) fn project(
     }
     let Some(seq) = event["seq"].as_u64().or(envelope_seq) else { return true; };
     let Some(items) = event["data"]["files"].as_array() else { return true; };
-    let Some(cwd) = store.inspect_snapshot(key, |snapshot| snapshot.cwd.clone()) else { return true; };
+    let Some(cwd) = store.inspect_snapshot(key, |snapshot| snapshot.canonical_meta.cwd.clone()) else { return true; };
     let mut seen = std::collections::BTreeSet::new();
     let files: Vec<_> = items.iter().take(32).filter_map(|file| {
         let path = exact_path(file["path"].as_str()?, cwd.as_deref())?;
@@ -57,7 +57,7 @@ pub(super) fn project(
             updated_at_ms: now_ms(), blocks: Vec::new(), content_rev: 0,
         },
     }, |snapshot| snapshot.is_some_and(|s| s.native_ext["dshOwner"] == owner
-        && s.cwd == cwd && !s.messages.iter().any(|row| row.id == message_id)));
+        && s.canonical_meta.cwd == cwd && !s.messages.iter().any(|row| row.id == message_id)));
     true
 }
 
@@ -87,7 +87,7 @@ mod tests {
             base_url: "https://example.com".into(), authority: "remote".into(), generation: "1".into(),
         };
         let mut snapshot = SessionSnapshot::empty(key.clone());
-        snapshot.cwd = Some("/workspace".into());
+        snapshot.canonical_meta.cwd = Some("/workspace".into());
         snapshot.native_ext = json!({"dshOwner": owner});
         store.replace_snapshot(snapshot);
         let event = json!({"seq":9,"type":"deliverables/presented","data":{"files":[
