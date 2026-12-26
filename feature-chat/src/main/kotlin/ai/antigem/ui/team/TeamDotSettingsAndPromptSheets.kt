@@ -4,17 +4,14 @@ import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.MarkdownContent
-import ai.antigem.ui.designsystem.DsAction
-import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsOptionRow
+import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -27,6 +24,9 @@ import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.DsTopBarIconButton
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSheetHeightCap
 import ai.antigem.ui.designsystem.dsTextFieldColors
@@ -45,12 +45,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -522,41 +525,67 @@ internal fun TeamDotBuiltInPromptSheet(
     val isDefault = draft == DEFAULT_DOT_BUILTIN_TEMPLATE
     val dirty = draft != original
 
-    DsBottomSheet(
-        onDismiss = onDismiss,
-        skipPartiallyExpanded = true,
-    ) {
-        DsSheetHeader(
-            title = stringResource(R.string.team_dot_builtin_prompt_title),
-            subtitle = stringResource(R.string.team_dot_builtin_prompt_sheet_subtitle),
-            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
-        )
-        DsSheetScrollColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .dsSheetHeightCap(0.84f),
-            contentPadding = PaddingValues(
-                horizontal = AgclioDesign.spacing.screenHorizontal,
-                vertical = AgclioDesign.spacing.sm,
-            ),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+    DsFullScreenDialog(onDismissRequest = onDismiss) {
+        DsPageFrame(
+            modifier = Modifier.imePadding(),
+            overlayHeader = true,
+            header = {
+                Column {
+                    DsTopBar(
+                        title = stringResource(R.string.team_dot_builtin_prompt_title),
+                        navigationIcon = DsRoundedIcons.Close,
+                        navigationDescription = stringResource(R.string.accounts_ui_close),
+                        onNavigateBack = onDismiss,
+                    ) {
+                        DsTopBarIconButton(
+                            icon = DsRoundedIcons.Refresh,
+                            contentDescription = stringResource(R.string.team_dot_builtin_prompt_reset),
+                            enabled = !isDefault,
+                            onClick = { draft = DEFAULT_DOT_BUILTIN_TEMPLATE },
+                        )
+                        DsTopBarIconButton(
+                            icon = DsRoundedIcons.Check,
+                            contentDescription = stringResource(R.string.team_dot_builtin_prompt_save),
+                            enabled = dirty,
+                            onClick = {
+                                onSave(draft)
+                                onDismiss()
+                            },
+                        )
+                    }
+                    DsAdaptiveSlidingSelector(
+                        options = listOf(
+                            DsSegmentOption(true, stringResource(R.string.team_dot_builtin_prompt_preview)),
+                            DsSegmentOption(false, stringResource(R.string.team_dot_builtin_prompt_edit)),
+                        ),
+                        selected = previewMode,
+                        onSelect = { previewMode = it },
+                        modifier = Modifier.fillMaxWidth().padding(
+                            horizontal = AgclioDesign.spacing.screenHorizontal,
+                            vertical = AgclioDesign.spacing.xs,
+                        ),
+                    )
+                }
+            },
         ) {
-            DsAdaptiveSlidingSelector(
-                options = listOf(
-                    DsSegmentOption(true, stringResource(R.string.team_dot_builtin_prompt_preview)),
-                    DsSegmentOption(false, stringResource(R.string.team_dot_builtin_prompt_edit)),
-                ),
-                selected = previewMode,
-                onSelect = { previewMode = it },
-            )
+            val headerHeight = LocalPageHeaderHeight.current
             DsSegmentedContent(
                 selected = previewMode,
                 indexOf = { if (it) 0 else 1 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxSize(),
                 label = "team_dot_builtin_prompt_mode",
             ) { isPreview ->
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            horizontal = AgclioDesign.spacing.screenHorizontal,
+                        )
+                        .padding(
+                            top = headerHeight + AgclioDesign.spacing.sm,
+                            bottom = AgclioDesign.spacing.lg,
+                        ),
                     verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                 ) {
                     if (isPreview) {
@@ -569,20 +598,9 @@ internal fun TeamDotBuiltInPromptSheet(
                                 title = stringResource(R.string.team_dot_builtin_prompt_empty),
                             )
                         } else {
-                            DsGroupedCard(
-                                contentPadding = PaddingValues(AgclioDesign.spacing.md),
-                            ) {
-                                SelectionContainer {
-                                    MarkdownContent(content = rendered)
-                                }
-                            }
+                            SelectionContainer { MarkdownContent(content = rendered) }
                         }
                     } else {
-                        Text(
-                            text = stringResource(R.string.team_dot_builtin_prompt_token_hint),
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                         DsTextField(
                             value = draft,
                             onValueChange = { draft = it.take(4_000) },
@@ -593,30 +611,11 @@ internal fun TeamDotBuiltInPromptSheet(
                             modifier = Modifier.fillMaxWidth(),
                             colors = dsTextFieldColors(dsGroupedCardColor()),
                         )
+                        DsSectionFooter(text = stringResource(R.string.team_dot_builtin_prompt_token_hint))
                     }
+                    DsSectionFooter(text = stringResource(R.string.team_dot_builtin_prompt_sheet_subtitle))
                 }
             }
-            DsActionGroup(
-                actions = listOf(
-                    DsAction(
-                        label = stringResource(R.string.team_dot_builtin_prompt_reset),
-                        onClick = { draft = DEFAULT_DOT_BUILTIN_TEMPLATE },
-                        kind = DsButtonKind.SECONDARY,
-                        enabled = !isDefault,
-                        leadingIcon = DsRoundedIcons.Refresh,
-                    ),
-                    DsAction(
-                        label = stringResource(R.string.team_dot_builtin_prompt_save),
-                        onClick = {
-                            onSave(draft)
-                            onDismiss()
-                        },
-                        kind = DsButtonKind.PRIMARY,
-                        enabled = dirty,
-                    ),
-                ),
-            )
-            Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
         }
     }
 }
