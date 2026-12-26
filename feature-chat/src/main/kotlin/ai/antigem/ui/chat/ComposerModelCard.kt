@@ -285,8 +285,11 @@ internal fun ComposerModelCardPopover(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val isPlaceholderModel = currentModel.id.isBlank() || isInternalPlaceholderModelId(currentModel.id)
                         ModelBrandLogo(
-                            modelId = currentModel.id, displayName = currentModel.displayName, family = currentModel.family,
+                            modelId = if (isPlaceholderModel) "" else currentModel.id,
+                            displayName = if (isPlaceholderModel) "" else currentModel.displayName,
+                            family = if (isPlaceholderModel) null else currentModel.family,
                             size = ai.antigem.ui.components.BrandLogoSizes.Menu, tone = BrandLogoTone.BrandColor
                         )
                         val modelTitle = currentModel.displayName.ifBlank { currentModel.id }

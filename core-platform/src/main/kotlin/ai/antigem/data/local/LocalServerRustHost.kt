@@ -833,8 +833,15 @@ internal suspend fun LocalServerManager.serveSessionHostRequests(context: Contex
                 } catch(timeout:kotlinx.coroutines.TimeoutCancellationException){
                     if(!receiptAttempted && originalHostAlive())runCatching{session.completeSessionHostRequest(id,false,null,"Platform host request timed out")}
                 } catch(cancelled:CancellationException){throw cancelled}
-                catch(_:Exception){
-                    if(!receiptAttempted && originalHostAlive())runCatching{session.completeSessionHostRequest(id,false,null,"Platform host could not prepare the requested capability")}
+                catch(failure:Exception){
+                    android.util.Log.w(
+                        "LocalServerRustHost",
+                        "Session host capability failed (id=$id, kind=${request.optString("kind")}, provider=${request.optString("provider")}): ${failure.message}",
+                        failure,
+                    )
+                    val detail = failure.message?.trim()?.takeIf { it.isNotEmpty() }?.take(300)
+                        ?: "Platform host could not prepare the requested capability"
+                    if(!receiptAttempted && originalHostAlive())runCatching{session.completeSessionHostRequest(id,false,null,detail)}
                 } finally { if(!receiptAttempted)releaseKnown() }
             } catch(cancelled:CancellationException){throw cancelled} catch(_:Exception){
                 // Malformed response: drop this private envelope, never run or retry it.

@@ -238,11 +238,14 @@ class DshNativeChat(
         check(profile()==boundProfile&&direct==remoteRoute?.identity()?.first&&(direct!=null||runtime()==selected)){"DSH account owner changed"}
         val route=RustPublicServices.sharedBridgeScope();val hostGeneration=LocalServerManager.rustHostConnection().generation
         val bridge=AgclioV2ServicesClient.forPinnedSharedBridge();val headers=header(instance)
-        val runtimeId=selected.takeIf{direct==null};val boundBase=DshLocalRuntime.status.value.baseUrl
-        fun ownerCurrent()=profile()==boundProfile&&direct==remoteRoute?.identity()?.first&&route==RustPublicServices.sharedBridgeScope()&&hostGeneration==LocalServerManager.rustHostConnection().generation&&
-            (if(direct==null)runtime()==selected&&DshLocalRuntime.status.value.let{it.isRunning&&it.runtimeId==selected&&it.baseUrl==boundBase} else remoteRoute?.instance()==instance)
-        val snapshot=bridge.providerAuthAction(ProviderId.DSH,"account_snapshot",profile=boundProfile,runtimeId=runtimeId,extraHeaders=headers,mayDispatch=::ownerCurrent).getOrThrow() as JsonObject
-        val generation=checkNotNull(snapshot.str("generation"));check(ownerCurrent()){"DSH account owner changed"}
+        val runtimeId=selected.takeIf{direct==null}
+        fun scopeCurrent()=profile()==boundProfile&&direct==remoteRoute?.identity()?.first&&route==RustPublicServices.sharedBridgeScope()&&hostGeneration==LocalServerManager.rustHostConnection().generation&&
+            (if(direct==null)runtime()==selected else remoteRoute?.instance()==instance)
+        val snapshot=bridge.providerAuthAction(ProviderId.DSH,"account_snapshot",profile=boundProfile,runtimeId=runtimeId,extraHeaders=headers,mayDispatch=::scopeCurrent).getOrThrow() as JsonObject
+        val generation=checkNotNull(snapshot.str("generation"))
+        val boundBase=DshLocalRuntime.status.value.baseUrl
+        fun ownerCurrent()=scopeCurrent()&&(direct!=null||DshLocalRuntime.status.value.let{it.isRunning&&it.runtimeId==selected&&it.baseUrl==boundBase})
+        check(ownerCurrent()){"DSH account owner changed"}
         val invalidated=java.util.concurrent.atomic.AtomicBoolean(false)
         return object:DshAccountAccess {
             override val identity=listOf(boundProfile,runtimeId.orEmpty(),instance.orEmpty(),generation,hostGeneration.toString()).joinToString("|")

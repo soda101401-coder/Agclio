@@ -424,7 +424,11 @@ fun ConfigOption.toAgentControl(): AgentControl {
         }}else mappedChoices.firstOrNull{nativeComposerChoiceValue(it.id)==value}?.id ?: selected,
         choices = mappedChoices,
         category = category.takeIf { it.isNotBlank() },
-        type = if (isBooleanControl) AgentControlType.TOGGLE else AgentControlType.SELECT,
+        type = if (isBooleanControl && !id.equals("planningMode", ignoreCase = true)) {
+            AgentControlType.TOGGLE
+        } else {
+            AgentControlType.SELECT
+        },
         description = description.orEmpty(),
     )
 }
