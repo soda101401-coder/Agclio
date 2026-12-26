@@ -160,7 +160,7 @@ class AgyMcpManager(
         loadMcpJob = backendScope.launch { loadMcpServersNow() }
     }
 
-    private suspend fun loadMcpServersNow(): Boolean {
+    private suspend fun loadMcpServersNow(): List<McpServerState>? {
         _isMcpLoading.value = true
         _mcpErrorMessage.value = null
         _mcpReadOrigin.value = null
@@ -177,9 +177,8 @@ class AgyMcpManager(
                 Log.w(TAG, "loadMcpServers liveResult failed: $err")
                 fetchError = "无法连接 Antigravity 守护进程（$hubUrl）：$err"
             }
-            val liveList = liveResult.getOrDefault(emptyList())
-                .filter { isSafeMcpName(it.name) }
-                .toMutableList()
+            val nativeRows = liveResult.getOrNull()?.filter { isSafeMcpName(it.name) }
+            val liveList = nativeRows.orEmpty().toMutableList()
 
             // 2. Read persistent config from mcp_config.json to ensure any unstarted / disabled servers are also represented
             val configRaw = try {
@@ -277,14 +276,14 @@ class AgyMcpManager(
             _mcpServers.value = sorted
             _adminDisabledServers.value = sorted.filter { it.disabledByAdmin }.map { it.name }.toSet()
             _mcpReadOrigin.value = origin
-            return liveResult.isSuccess
+            return nativeRows
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
             _mcpServers.value = emptyList()
             _adminDisabledServers.value = emptySet()
             _mcpErrorMessage.value = e.message
-            return false
+            return null
         } finally {
             _isMcpLoading.value = false
         }
@@ -298,7 +297,7 @@ class AgyMcpManager(
             _mcpStatusMessage.value = null
             try {
                 val origin = readOrigin()
-                val res = agyHubClient.refreshMcpServers(origin.hub)
+                val res = agyHubClient.refreshMcpServers(origin.hub, targetServer) { readOrigin() == origin }
                 if (readOrigin() != origin) return@launch
                 if (res.isFailure) {
                     val err = res.exceptionOrNull()?.message ?: "刷新失败"
@@ -306,23 +305,24 @@ class AgyMcpManager(
                     return@launch
                 }
                 loadMcpJob?.cancel()
-                if (!loadMcpServersNow()) return@launch
+                val live = loadMcpServersNow() ?: return@launch
                 if (targetServer != null) {
-                    val s = _mcpServers.value.find { it.name.equals(targetServer, ignoreCase = true) }
-                    if (s != null && s.disabledByAdmin) {
-                        _mcpStatusMessage.value = "'$targetServer': disabled by admin"
-                    } else if (s != null && !s.error.isNullOrBlank()) {
-                        _mcpErrorMessage.value = "'$targetServer': ${s.error}"
-                    } else if (s != null && s.tools.isNotEmpty()) {
-                        _mcpStatusMessage.value = "Refreshed '$targetServer': ${s.tools.size} tool(s) available"
-                    } else {
-                        _mcpStatusMessage.value = "Refreshed '$targetServer'"
+                    val state = live.singleOrNull { it.name.equals(targetServer, ignoreCase = true) }
+                    when {
+                        state == null -> _mcpErrorMessage.value = "已收到原生刷新回执，但未读取到“$targetServer”的运行状态。"
+                        state.disabledByAdmin -> _mcpStatusMessage.value = "'$targetServer': disabled by admin"
+                        !state.error.isNullOrBlank() -> _mcpErrorMessage.value = "'$targetServer': ${state.error}"
+                        state.tools.isNotEmpty() ->
+                            _mcpStatusMessage.value = "Refreshed '$targetServer': ${state.tools.size} tool(s) available"
+                        else -> _mcpStatusMessage.value = "Refreshed '$targetServer'"
                     }
                 } else {
                     val count = _mcpServers.value.size
-                    val toolsCount = _mcpServers.value.sumOf { it.tools.size }
+                    val toolsCount = live.sumOf { it.tools.size }
                     _mcpStatusMessage.value = "已刷新：配置了 $count 个服务器，发现 $toolsCount 个工具"
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 _mcpErrorMessage.value = e.message
             } finally {
@@ -344,28 +344,37 @@ class AgyMcpManager(
         val origin = readOrigin()
         backendScope.launch {
             if (readOrigin() != origin) return@launch
-            val response = agyHubClient.toggleMcpServer(serverName, enabled, origin.hub)
-            if (readOrigin() != origin) return@launch
-            val persistenceError = if (response.isSuccess) {
+            val current = { readOrigin() == origin }
+            val persistenceError = try {
+                // Freeze the original owner and disk version before any native mutation.
+                val raw = checkNotNull(ai.antigem.data.daemon.IdeApiClient.getMcpConfig(current))
+                val config = JSONObject(raw)
+                val target = config.optJSONObject("mcpServers")?.optJSONObject(serverName)
+                agyHubClient.toggleMcpServer(serverName, enabled, origin.hub, current).getOrThrow()
                 try {
-                    val raw = ai.antigem.data.daemon.IdeApiClient.getMcpConfig()
-                        ?: error("无法读取原生 MCP 配置。")
-                    val config = JSONObject(raw)
-                    val target = config.optJSONObject("mcpServers")?.optJSONObject(serverName)
-                    if (readOrigin() != origin) return@launch
                     if (target != null && target.optBoolean("disabled", false) == enabled) {
-                        target.put("disabled", !enabled)
-                        check(ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(config.toString(2), expectedContent = raw)) {
-                            "无法保存 MCP 启停配置。"
+                        val observed = checkNotNull(ai.antigem.data.daemon.IdeApiClient.getMcpConfig(current))
+                        val persistedTarget = JSONObject(observed).optJSONObject("mcpServers")?.optJSONObject(serverName)
+                        // Some native versions persist Toggle themselves. Do not rewrite
+                        // any already-confirmed state or overwrite a concurrent editor.
+                        if (persistedTarget == null || persistedTarget.optBoolean("disabled", false) == enabled) {
+                            target.put("disabled", !enabled)
+                            ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(
+                                config.toString(2), expectedContent = raw, stillCurrent = current,
+                            )
                         }
                     }
                     null
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    "原生启停已返回，但持久配置未确认：${failure.message}"
+                    "原生启停已确认，但持久配置未确认：${failure.message}"
                 }
-            } else response.exceptionOrNull()?.message ?: "MCP 启停失败。"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                failure.message ?: "MCP 启停未确认，请刷新核对。"
+            }
             if (readOrigin() != origin) return@launch
             loadMcpJob?.cancel()
             loadMcpServersNow()
@@ -426,9 +435,9 @@ class AgyMcpManager(
                 serversObj.put(spec.serverName, serverObj)
 
                 check(readOrigin() == origin) { "Hub 已切换，请刷新。" }
-                check(ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2), expectedContent = rawConfig)) { "无法将配置保存到 mcp_config.json" }
+                check(ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2), expectedContent = rawConfig, stillCurrent = { readOrigin() == origin })) { "无法将配置保存到 mcp_config.json" }
                 if (readOrigin() != origin) return@launch
-                val refresh = agyHubClient.refreshMcpServers(origin.hub)
+                val refresh = agyHubClient.refreshMcpServers(origin.hub) { readOrigin() == origin }
                 if (readOrigin() != origin) return@launch
                 loadMcpServers()
                 if (refresh.isSuccess) _mcpStatusMessage.value = "已保存“${spec.serverName}”。"
@@ -459,9 +468,9 @@ class AgyMcpManager(
                 check(serversObj != null && serversObj.has(serverName)) { "该服务不在用户 MCP 配置中，请在所属插件或工作区管理。" }
                 serversObj.remove(serverName)
                 check(readOrigin() == origin) { "Hub 已切换，请刷新。" }
-                check(ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2), expectedContent = rawConfig)) { "无法删除原生 MCP 配置。" }
+                check(ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2), expectedContent = rawConfig, stillCurrent = { readOrigin() == origin })) { "无法删除原生 MCP 配置。" }
                 if (readOrigin() != origin) return@launch
-                val refresh = agyHubClient.refreshMcpServers(origin.hub)
+                val refresh = agyHubClient.refreshMcpServers(origin.hub) { readOrigin() == origin }
                 if (readOrigin() != origin) return@launch
                 loadMcpServers()
                 if (refresh.isSuccess) _mcpStatusMessage.value = "已删除“$serverName”的配置。"

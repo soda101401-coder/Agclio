@@ -165,16 +165,19 @@ class AgyHubClient {
         mcpService.getMcpServerStates(hubUrl)
 
     suspend fun refreshMcpServers(
-        hubUrl: String = AuthPreferences.currentHubUrl
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        serverName: String? = null,
+        stillCurrent: () -> Boolean = { true },
     ): Result<Unit> =
-        mcpService.refreshMcpServers(hubUrl)
+        mcpService.refreshMcpServers(hubUrl, serverName, stillCurrent)
 
     suspend fun toggleMcpServer(
         serverName: String,
         enabled: Boolean,
-        hubUrl: String = AuthPreferences.currentHubUrl
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        stillCurrent: () -> Boolean = { true },
     ): Result<Unit> =
-        mcpService.toggleMcpServer(serverName, enabled, hubUrl)
+        mcpService.toggleMcpServer(serverName, enabled, hubUrl, stillCurrent)
 
     // ==================== PLUGINS & SKILLS & MARKETPLACE ====================
 

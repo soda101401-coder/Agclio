@@ -5,29 +5,25 @@ import ai.antigem.domain.model.McpServerSpec
 import ai.antigem.domain.model.McpServerState
 import ai.antigem.domain.model.McpToolInfo
 import exa.language_server_pb.GetMcpServerStatesRequest
-import exa.language_server_pb.RefreshMcpServersRequest
-import exa.language_server_pb.ToggleMcpServerRequest
 import exa.language_server_pb.SubscribeToMcpServerStatesRequest
 import exa.language_server_pb.CompleteMcpOAuthRequest
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.remote.AgyAccounts
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import kotlinx.serialization.json.put
 
 /**
- * Dedicated RPC service for Model Context Protocol (MCP) server states, refreshing, and toggling.
- * Uses typed Square Wire AgyLanguageService gRPC client.
+ * Native MCP settings use Rust unary actions. Streaming state and the Android
+ * challenge/browser authorization stay on their existing native transport.
  */
 class AgyMcpService {
     companion object {
         val instance by lazy { AgyMcpService() }
     }
 
-    suspend fun getMcpServerStates(hubUrl: String = AuthPreferences.currentHubUrl): Result<List<McpServerState>> = withAgyHubAccount(hubUrl) { client ->
-        val res = client.GetMcpServerStates().execute(GetMcpServerStatesRequest())
-        mapStates(res.states)
-    }
+    suspend fun getMcpServerStates(hubUrl: String = AuthPreferences.currentHubUrl): Result<List<McpServerState>> =
+        agyMcpAction(hubUrl, "GetMcpServerStates").mapCatching(::decodeAgyMcpStates)
 
     private fun mapStates(states: List<exa.language_server_pb.McpServerState>): List<McpServerState> =
         states.mapNotNull { state ->
@@ -64,7 +60,7 @@ class AgyMcpService {
                     tools = toolsList,
                     instructions = state.instructions.takeIf { it.isNotBlank() },
                     isEnabled = !disabled,
-                    oauthAvailable = safeAuthUrl(state.auth_url) != null,
+                    oauthAvailable = safeMcpAuthUrl(state.auth_url) != null,
                     hasAuthToken = state.has_auth_token,
                     needsPluginSignIn = state.needs_plugin_sign_in,
                     toolErrors = state.tool_errors,
@@ -77,12 +73,6 @@ class AgyMcpService {
     fun subscribe(hubUrl: String = AuthPreferences.currentHubUrl): Flow<Snapshot> =
         boundAgyHubStream(hubUrl, SubscribeToMcpServerStatesRequest()) { it.SubscribeToMcpServerStates() }
             .map { Snapshot(mapStates(it.states), it.is_loading) }
-
-    private fun safeAuthUrl(value: String): String? {
-        if (value.length !in 1..8192) return null
-        val uri = value.toHttpUrlOrNull() ?: return null
-        return value.takeIf { uri.isHttps && uri.username.isEmpty() && uri.password.isEmpty() }
-    }
 
     // The code belongs to a specific native authorization challenge and
     // current account. No generated toString containing URL/CSRF information.
@@ -108,7 +98,7 @@ class AgyMcpService {
             val native = client.GetMcpServerStates().execute(GetMcpServerStatesRequest()).states
                 .singleOrNull { it.spec?.server_name == serverName }
                 ?: error("无法确认 MCP 服务器")
-            val url = safeAuthUrl(native.auth_url) ?: error("原生服务没有提供安全授权地址")
+            val url = safeMcpAuthUrl(native.auth_url) ?: error("原生服务没有提供安全授权地址")
             check(!native.needs_plugin_sign_in) { "此插件需通过原生插件登录入口认证" }
             check(origin(hubUrl) == before)
             OAuthAttempt(serverName, url, { runCatching { origin(hubUrl) == before }.getOrDefault(false) }, hubUrl)
@@ -123,7 +113,7 @@ class AgyMcpService {
             val state = client.GetMcpServerStates().execute(GetMcpServerStatesRequest()).states
                 .singleOrNull { it.spec?.server_name == attempt.serverName }
                 ?: error("MCP 服务器已变化")
-            check(safeAuthUrl(state.auth_url) == attempt.authUrl && !state.needs_plugin_sign_in &&
+            check(safeMcpAuthUrl(state.auth_url) == attempt.authUrl && !state.needs_plugin_sign_in &&
                 attempt.stillCurrent()) { "原生授权请求已变化，请重新授权" }
             client.CompleteMcpOAuth().execute(CompleteMcpOAuthRequest(
                 server_name = attempt.serverName, authorization_code = trimmed))
@@ -131,17 +121,21 @@ class AgyMcpService {
             Unit
         }
 
-    suspend fun refreshMcpServers(hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> = withAgyHubAccount(hubUrl) { client ->
-        client.RefreshMcpServers().execute(RefreshMcpServersRequest())
-        Unit
-    }
+    suspend fun refreshMcpServers(
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        serverName: String? = null,
+        stillCurrent: () -> Boolean = { true },
+    ): Result<Unit> = agyMcpAction(hubUrl, "RefreshMcpServers", stillCurrent) {
+        serverName?.let { put("serverName", it) }
+    }.map { Unit }
 
-    suspend fun toggleMcpServer(serverName: String, enabled: Boolean, hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> = withAgyHubAccount(hubUrl) { client ->
-        val req = ToggleMcpServerRequest(
-            server_name = serverName,
-            enabled = enabled
-        )
-        client.ToggleMcpServer().execute(req)
-        Unit
-    }
+    suspend fun toggleMcpServer(
+        serverName: String,
+        enabled: Boolean,
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        stillCurrent: () -> Boolean = { true },
+    ): Result<Unit> = agyMcpAction(hubUrl, "ToggleMcpServer", stillCurrent) {
+        put("serverName", serverName)
+        put("enabled", enabled)
+    }.map { Unit }
 }

@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[path = "agy_mcp_actions.rs"]
+mod mcp_actions;
+
 impl AgyDriver {
     async fn read_receipt(
         &self, target: &AgyHubTarget, method: &str, body: &Value, timeout: Duration,
@@ -188,49 +191,10 @@ impl AgyDriver {
                     self.confirm_read_owner(ctx, &target).await?;
                     if catalog { project_mcp_templates(result) } else { project_remote_control(result) }
                 }
-                "GetMcpServerStates" | "get_mcp_server_states" => {
-                    let target = self.resolve_catalog_target(ctx,key,&params).await?;
-                    self.rpc(
-                        &target,
-                        "GetMcpServerStates",
-                        &json!({}),
-                        DEFAULT_RPC_TIMEOUT,
-                    )
-                    .await
-                }
-                "ToggleMcpServer" | "toggle_mcp_server" => {
-                    let target = self.resolve_catalog_target(ctx,key,&params).await?;
-                    let name = params["serverName"]
-                        .as_str()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .ok_or_else(|| {
-                            DriverError::bad_request("ToggleMcpServer requires serverName")
-                        })?;
-                    let enabled = params["enabled"].as_bool().ok_or_else(|| {
-                        DriverError::bad_request("ToggleMcpServer requires enabled")
-                    })?;
-                    let body = json!({ "serverName": name, "enabled": enabled });
-                    self.rpc(&target, "ToggleMcpServer", &body, DEFAULT_RPC_TIMEOUT)
-                        .await
-                }
-                "RefreshMcpServers" | "refresh_mcp_servers" => {
-                    let target = self.resolve_catalog_target(ctx,key,&params).await?;
-                    let mut req = Map::new();
-                    if let Some(shallow) = params["shallow"].as_bool() {
-                        req.insert("shallow".to_owned(), json!(shallow));
-                    }
-                    if let Some(name) = params["serverName"].as_str().filter(|s| !s.is_empty()) {
-                        req.insert("serverName".to_owned(), json!(name));
-                    }
-                    self.rpc(
-                        &target,
-                        "RefreshMcpServers",
-                        &Value::Object(req),
-                        DEFAULT_RPC_TIMEOUT,
-                    )
-                    .await
-                }
+                "GetMcpServerStates" | "get_mcp_server_states" |
+                "ToggleMcpServer" | "toggle_mcp_server" |
+                "RefreshMcpServers" | "refresh_mcp_servers" =>
+                    mcp_actions::execute(self, ctx, key, action, params).await,
                 "CompleteMcpOAuth" | "complete_mcp_oauth" => {
                     let target = self.resolve_catalog_target(ctx,key,&params).await?;
                     let name = params["serverName"]

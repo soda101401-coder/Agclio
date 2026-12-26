@@ -73,6 +73,7 @@ fun computeSha256(content: String): String {
 
 object IdeApiClient {
     private const val TAG = "IdeApiClient"
+    private class McpConfigGuard(val isCurrent: () -> Boolean)
     private val baseUrl: String get() = AuthPreferences.currentBridgeHttpUrl
 
     private var cachedClientBase: OkHttpClient? = null
@@ -93,6 +94,12 @@ object IdeApiClient {
                             .tag(ai.antigem.data.local.RustPublicServices.IdeRequest::class.java,
                                 ai.antigem.data.local.RustPublicServices.IdeRequest).build())
                     })
+                    // The inherited bridge interceptor has already resolved the Rust owner.
+                    addInterceptor { chain ->
+                        val request = chain.request()
+                        request.tag(McpConfigGuard::class.java)?.let { requireMcpOwner(it.isCurrent) }
+                        chain.proceed(request)
+                    }
                 }.build().also {
                     cachedClientBase = base
                     cachedClient = it
@@ -304,16 +311,26 @@ object IdeApiClient {
 
     // The Rust route selects the native AGY volume and returns its receipt.
     // A rejected request must never be retried through the generic file editor.
-    suspend fun getMcpConfig(): String? = mcpConfigRequest().getString("content")
+    suspend fun getMcpConfig(stillCurrent: () -> Boolean = { true }): String? =
+        mcpConfigRequest(stillCurrent = stillCurrent).getString("content")
 
-    suspend fun saveMcpConfig(content: String, expectedContent: String? = null): Boolean {
-        mcpConfigRequest(content, expectedContent)
+    suspend fun saveMcpConfig(
+        content: String, expectedContent: String? = null, stillCurrent: () -> Boolean = { true },
+    ): Boolean {
+        mcpConfigRequest(content, expectedContent, stillCurrent)
         return true
     }
 
-    private suspend fun mcpConfigRequest(content: String? = null, expectedContent: String? = null): JSONObject =
-        withContext(Dispatchers.IO) {
-            val request = Request.Builder().url("$baseUrl/api/mcp/config").apply {
+    private fun requireMcpOwner(stillCurrent: () -> Boolean) {
+        if (!stillCurrent()) throw IOException("MCP 配置所属连接已切换，请刷新。")
+    }
+
+    private suspend fun mcpConfigRequest(
+        content: String? = null, expectedContent: String? = null, stillCurrent: () -> Boolean,
+    ): JSONObject = withContext(Dispatchers.IO) {
+            requireMcpOwner(stillCurrent)
+            val request = Request.Builder().url("$baseUrl/api/mcp/config")
+                .tag(McpConfigGuard::class.java, McpConfigGuard(stillCurrent)).apply {
                 if (content == null) get()
                 else {
                     val payload = JSONObject().put("content", content)
@@ -334,6 +351,7 @@ object IdeApiClient {
                 if (content == null && receipt.opt("content") !is String) {
                     throw IOException("原生 MCP 配置回执缺少内容。")
                 }
+                requireMcpOwner(stillCurrent)
                 receipt
             }
         }

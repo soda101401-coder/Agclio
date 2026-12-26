@@ -81,8 +81,28 @@ suspend fun executeSharedMcpNative(context:Context,runtime:RuntimeEnvironment,pr
                     Projection(observation(name!=null,match,removable,name,before.path,enabled),{patch(listOf("mcpServers",def.nativeName),expected)},{patch(listOf("mcpServers",checkNotNull(name)),null)},{patch(listOf("mcpServers",checkNotNull(name),"disabled"),JsonPrimitive(!enabling))},replace={next->requireScope();check(AcpPreferences.get(context).provider(AgentKind.AGY)?.id=="agy"&&next.id==def.id&&next.name==def.name&&next.remote==def.remote);val key=checkNotNull(name);var text=before.text;for((field,value) in nativeMcpConfig(next,agent))if(expected[field]!=value)text=AgyConfigPatch.change(before.kind,text,listOf("mcpServers",key,field),value);manager.saveHost(before,text,runtime.id)})
                 }else{
                     check(RuntimeEnvironments.current(context).id==runtime.id&&workspace==null&&targetPath==null);check(LocalServerManager.prepareAgyChat(context,runtime.id)==runtime.id)
-                    val encoded=checkNotNull(IdeApiClient.getMcpConfig());val before=Json.parseToJsonElement(encoded.ifBlank{"{}"}).jsonObject;val entries=obj(before["mcpServers"]);val name=named(entries);val match=matched(name?.let{obj(entries?.get(it))})
-                    suspend fun update(enable:Boolean){requireScope();check(AcpPreferences.get(context).provider(AgentKind.AGY)==null&&RuntimeEnvironments.current(context).id==runtime.id);check(IdeApiClient.getMcpConfig()==encoded){"Native AGY configuration changed"};val next=entries.orEmpty().toMutableMap();if(enable)next[def.nativeName]=expected else next.remove(checkNotNull(name));check(IdeApiClient.saveMcpConfig(JsonObject(before+("mcpServers" to JsonObject(next))).toString()));AgyHubClient().refreshMcpServers().getOrThrow()}
+                    val hub=ai.antigem.data.remote.services.AgyHubPinnedOperation.capture(runtime.id)
+                    val scopeCurrent={
+                        stillCurrent()&&!AuthPreferences.isRemoteEndpoint()&&
+                            AgentPersistentStorage.activeProfile(context)==profile&&
+                            RuntimeEnvironments.current(context).id==runtime.id&&
+                            AcpPreferences.get(context).provider(AgentKind.AGY)==null&&
+                            runCatching { hub.verifyWorkspaceScope() }.isSuccess
+                    }
+                    val encoded=checkNotNull(IdeApiClient.getMcpConfig(scopeCurrent))
+                    val before=Json.parseToJsonElement(encoded).jsonObject
+                    val entries=obj(before["mcpServers"]);val name=named(entries);val match=matched(name?.let{obj(entries?.get(it))})
+                    suspend fun update(enable:Boolean){
+                        requireScope()
+                        val next=entries.orEmpty().toMutableMap()
+                        if(enable)next[def.nativeName]=expected else next.remove(checkNotNull(name))
+                        check(IdeApiClient.saveMcpConfig(JsonObject(before+("mcpServers" to JsonObject(next))).toString(),
+                            expectedContent=encoded,stillCurrent=scopeCurrent))
+                        AgyHubClient().refreshMcpServers(stillCurrent=scopeCurrent).getOrElse { failure ->
+                            if(failure is kotlinx.coroutines.CancellationException) throw failure
+                            throw IllegalStateException("Native AGY MCP config was saved, but Hub refresh was not confirmed; reread before retrying",failure)
+                        }
+                    }
                     Projection(observation(name!=null,match,match,name),{update(true)},{update(false)})
                 }
             }

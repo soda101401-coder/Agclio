@@ -154,7 +154,7 @@ class AgyPluginService(
             verify()
             check(IdeApiClient.saveMcpConfig(rootObj.toString(), expectedContent = currentJson)) { "原生 MCP 配置写入未确认，请刷新。" }
             verify()
-            mcpService.refreshMcpServers(hubUrl).getOrElse { failure ->
+            mcpService.refreshMcpServers(hubUrl, stillCurrent = { verify(); true }).getOrElse { failure ->
                 if (failure is kotlinx.coroutines.CancellationException) throw failure
                 throw IllegalStateException("配置已保存，但原生刷新未确认，请刷新后再试。", failure)
             }
@@ -238,12 +238,14 @@ class AgyPluginService(
     ): Result<String> = withContext(Dispatchers.IO) {
         val req = DownloadBuildWithGooglePluginRequest(plugin_id = pluginId)
         withAgyHubAccount(hubUrl) { client ->
+            val origin = AgyHubPinnedOperation.capture()
             val res = client.DownloadBuildWithGooglePlugin().execute(req)
             check(res.success) { res.message.ifBlank { "Download failed" } }
             // The mutation is already confirmed; refresh is a separate native
             // read/refresh concern, never repeat the installation or deletion.
-            client.RefreshMcpServers().execute(exa.language_server_pb.RefreshMcpServersRequest())
-            res.message.ifBlank { "Plugin installed successfully" }
+            val refresh = mcpService.refreshMcpServers(hubUrl, stillCurrent = { origin.verifyWorkspaceScope(); true })
+            if (refresh.isSuccess) res.message.ifBlank { "Plugin installed successfully" }
+            else "插件已安装，但原生 MCP 刷新未确认。请刷新核对，不要重复安装。"
         }
     }
 
@@ -256,12 +258,14 @@ class AgyPluginService(
     ): Result<String> = withContext(Dispatchers.IO) {
         val req = DeletePluginRequest(plugin_id = pluginId)
         withAgyHubAccount(hubUrl) { client ->
+            val origin = AgyHubPinnedOperation.capture()
             val res = client.DeletePlugin().execute(req)
             check(res.success) { res.message.ifBlank { "Delete failed" } }
             // The mutation is already confirmed; refresh is a separate native
             // read/refresh concern, never repeat the installation or deletion.
-            client.RefreshMcpServers().execute(exa.language_server_pb.RefreshMcpServersRequest())
-            res.message.ifBlank { "Plugin deleted successfully" }
+            val refresh = mcpService.refreshMcpServers(hubUrl, stillCurrent = { origin.verifyWorkspaceScope(); true })
+            if (refresh.isSuccess) res.message.ifBlank { "Plugin deleted successfully" }
+            else "插件已删除，但原生 MCP 刷新未确认。请刷新核对，不要重复删除。"
         }
     }
 

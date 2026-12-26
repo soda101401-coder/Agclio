@@ -58,3 +58,12 @@ fun bindRemoteRustBridgeTunnel(owner: Any, port: Int, isCurrent: () -> Boolean) 
     }
     RemoteRustCapabilities.instance.prewarm()
 }
+
+/** The selected persistence profile must belong to the exact local MCP Hub. */
+fun RustPublicServices.currentAgyMcpProfile(runtimeId: String): String? {
+    val context = app ?: return null
+    if (AuthPreferences.isRemoteEndpoint() || RuntimeEnvironments.current(context).id != runtimeId) return null
+    return AgentPersistentStorage.configuredProfile(context)
+}
+
+fun LocalServerManager.AgyHubRpcBinding.agyMcpAccountIdentity(): String? = accountIdentity
