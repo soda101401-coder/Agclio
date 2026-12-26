@@ -9,53 +9,42 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.designsystem.DsAction
-import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsActivityIndicator
-import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsButtonSize
-import ai.antigem.ui.designsystem.DsCircleIconButton
-import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.DsJoinedActionPair
-import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsFullScreenDialog
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsSurfaceRimTier
-import ai.antigem.ui.designsystem.dsElasticPress
-import ai.antigem.ui.designsystem.dsSurfaceInnerRim
-import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsSheetHeightCap
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.DsTopBarIconButton
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsStatusTone
 
 internal fun buildRemoteCommitWebUrl(remoteUrl: String, hash: String): String? {
     val trimmed = remoteUrl.trim().removeSuffix("/").removeSuffix(".git")
@@ -95,14 +84,13 @@ internal fun buildRemoteCommitWebUrl(remoteUrl: String, hash: String): String? {
     }
 }
 
-/** Open the commit detail bottom sheet for an explicit, conversation-owned reference. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** Open a full commit detail for an explicit, conversation-owned reference. */
 @Composable
 internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
-    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    val uriHandler = LocalUriHandler.current
     var resolvedProjectPath by remember(reference) { mutableStateOf(reference.projectPath) }
     var webCommitUrl by remember(reference) { mutableStateOf<String?>(null) }
     var details by remember(reference) { mutableStateOf<GitCommitDetails?>(null) }
@@ -148,461 +136,198 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
         if (details == null) error = context.getString(R.string.ide_git_commit_unavailable_with_sha, reference.hash)
     }
 
-    val displayHash = details?.shortHash?.ifBlank { reference.hash.take(7) } ?: reference.hash
-    val scheme = MaterialTheme.colorScheme
-    val cardColor = scheme.surfaceContainerHigh
+    val commit = details
+    val fullHash = commit?.hash ?: reference.hash
+    val displayHash = commit?.shortHash?.ifBlank { reference.hash.take(7) } ?: reference.hash
 
-    DsBottomSheet(
-        onDismiss = onDismiss,
-        skipPartiallyExpanded = true
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .dsSheetHeightCap(0.82f)
-        ) {
-            // Pinned Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-            ) {
-                val branchBadgeShape = RoundedCornerShape(AgclioDesign.radii.sm)
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(branchBadgeShape)
-                        .background(AppColors.current.primary.copy(alpha = 0.14f))
-                        .dsSurfaceInnerRim(shape = branchBadgeShape, tier = DsSurfaceRimTier.TACTILE),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Branch,
-                        contentDescription = null,
-                        tint = AppColors.current.primary,
-                        modifier = Modifier.size(18.dp)
+    fun openDiff(commitHash: String, filePath: String) {
+        if (openingDiff) return
+        openingDiff = true
+        error = null
+        scope.launch {
+            try {
+                val diff = if (sameConnection()) {
+                    GitApiClient.getCommitFileDiff(resolvedProjectPath, commitHash, filePath)
+                } else null
+                if (diff != null && sameConnection()) {
+                    IdeDaemonManager.setActiveProject(
+                        ProjectItem(
+                            name = resolvedProjectPath.substringAfterLast('/'),
+                            path = resolvedProjectPath,
+                        ),
                     )
+                    val path = if (filePath.startsWith("/")) filePath
+                        else "${resolvedProjectPath.trimEnd('/')}/$filePath"
+                    IdeDaemonManager.openDiffTab(path, diff, false, commitHash, diffReviewWorkspace = resolvedProjectPath)
+                    onDismiss()
+                } else {
+                    error = context.getString(R.string.ide_git_commit_diff_failed)
                 }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.ide_git_commit_title),
-                            modifier = Modifier.align(Alignment.CenterVertically),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = scheme.onSurface,
-                        )
-                        val shaChipShape = RoundedCornerShape(8.dp)
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.CenterVertically)
-                                .dsElasticPress(highlightShape = shaChipShape)
-                                .clip(shaChipShape)
-                                .background(cardColor)
-                                .dsSurfaceInnerRim(shape = shaChipShape, tier = DsSurfaceRimTier.TACTILE)
-                                .clickable { copyHash(displayHash) }
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = displayHash,
-                                modifier = Modifier.weight(1f, fill = false),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = AppColors.current.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Icon(
-                                imageVector = DsRoundedIcons.Copy,
-                                contentDescription = stringResource(R.string.ide_git_copy_sha),
-                                tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        }
-                    }
-                    Text(
-                        text = resolvedProjectPath,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                webCommitUrl?.takeIf { details != null }?.let { url ->
-                    DsCircleIconButton(
-                        icon = DsRoundedIcons.External,
-                        contentDescription = stringResource(R.string.ide_git_open_browser),
-                        onClick = {
-                            runCatching { uriHandler.openUri(url) }
-                                .onFailure { AppToastHelper.showToast(context.getString(R.string.ide_git_open_commit_failed), ChatToastType.ERROR) }
-                        },
-                        size = 36.dp,
-                        iconSize = AgclioDesign.iconSizes.sm,
-                        containerColor = cardColor,
-                        contentColor = scheme.onSurfaceVariant,
-                        shadowElevation = 0.dp,
-                        border = null
-                    )
-                }
+            } finally {
+                openingDiff = false
             }
+        }
+    }
 
-            DsHairlineDivider()
-
-            // Scrollable Body
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-            ) {
-                val bodyState = when {
-                    loading -> 0
-                    details == null -> 1
-                    else -> 2
-                }
-                DsMorphingContent(
-                    targetState = bodyState,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "commit_sheet_body"
-                ) { state ->
-                    when (state) {
-                        0 -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = AgclioDesign.spacing.md),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                        ) {
-                            DsActivityIndicator(modifier = Modifier.size(24.dp))
-                            Text(
-                                text = stringResource(R.string.ide_git_loading_commit),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant
-                            )
-                        }
+    DsFullScreenDialog(onDismissRequest = onDismiss) {
+        DsPageFrame(
+            overlayHeader = true,
+            containerColor = dsGroupedCanvasColor(),
+            header = {
+                DsTopBar(
+                    title = stringResource(R.string.ide_git_commit_title),
+                    navigationIcon = DsRoundedIcons.Back,
+                    navigationDescription = stringResource(R.string.agent_approval_panel_back),
+                    onNavigateBack = onDismiss,
+                ) {
+                    DsTopBarIconButton(
+                        icon = DsRoundedIcons.Copy,
+                        label = stringResource(
+                            if (commit != null) R.string.ide_git_copy_full_sha else R.string.ide_git_copy_sha,
+                        ),
+                        onClick = {
+                            if (commit != null) copyHash(fullHash, context.getString(R.string.ide_git_copied_full_sha))
+                            else copyHash(fullHash)
+                        },
+                    )
+                    webCommitUrl?.let { url ->
+                        val label = if (commit == null && "github.com/" in url.lowercase()) {
+                            R.string.ide_git_open_github
+                        } else R.string.ide_git_open_browser
+                        DsTopBarIconButton(
+                            icon = DsRoundedIcons.External,
+                            label = stringResource(label),
+                            onClick = {
+                                runCatching { uriHandler.openUri(url) }
+                                    .onFailure {
+                                        AppToastHelper.showToast(
+                                            context.getString(R.string.ide_git_open_commit_failed),
+                                            ChatToastType.ERROR,
+                                        )
+                                    }
+                            },
+                        )
                     }
-                        1 -> {
+                    if (!loading && commit == null) {
+                        DsTopBarIconButton(
+                            icon = DsRoundedIcons.Refresh,
+                            label = stringResource(R.string.ide_git_retry_commit),
+                            onClick = { reloadNonce++ },
+                        )
+                    }
+                }
+            },
+        ) {
+            val headerHeight = LocalPageHeaderHeight.current
+            val canCopyShortHash = displayHash != fullHash
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                contentPadding = PaddingValues(
+                    start = AgclioDesign.spacing.screenHorizontal,
+                    end = AgclioDesign.spacing.screenHorizontal,
+                    top = headerHeight + AgclioDesign.spacing.sm,
+                    bottom = AgclioDesign.spacing.xl,
+                ),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
+                item("commit_identity") {
+                    DsSettingsRow(
+                        title = displayHash,
+                        subtitle = resolvedProjectPath,
+                        icon = DsRoundedIcons.Branch,
+                        trailing = if (canCopyShortHash) {
+                            {
+                                DsIconButton(
+                                    icon = DsRoundedIcons.Copy,
+                                    label = stringResource(R.string.ide_git_copy_sha),
+                                    onClick = { copyHash(displayHash) },
+                                )
+                            }
+                        } else null,
+                    )
+                }
+                if (loading) {
+                    item("commit_loading") { DsLoadingRow(stringResource(R.string.ide_git_loading_commit)) }
+                } else if (commit == null) {
+                    item("commit_unavailable") {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = AgclioDesign.spacing.lg),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                            modifier = Modifier.padding(AgclioDesign.spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                         ) {
-                            val errorIconShape = RoundedCornerShape(AgclioDesign.radii.md)
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(errorIconShape)
-                                    .background(AppColors.current.dangerContainer)
-                                    .dsSurfaceInnerRim(shape = errorIconShape, tier = DsSurfaceRimTier.TACTILE),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Error,
-                                    contentDescription = null,
-                                    tint = AppColors.current.danger,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Text(
-                                text = stringResource(R.string.ide_git_commit_unavailable),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = scheme.onSurface,
-                                textAlign = TextAlign.Center
-                            )
-                            val errorShaShape = RoundedCornerShape(8.dp)
-                            Box(
-                                modifier = Modifier
-                                    .clip(errorShaShape)
-                                    .background(AppColors.current.dangerContainer)
-                                    .dsSurfaceInnerRim(shape = errorShaShape, tier = DsSurfaceRimTier.TACTILE)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = reference.hash,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 12.sp,
-                                    color = AppColors.current.danger
-                                )
-                            }
+                            DsSectionHeader(title = stringResource(R.string.ide_git_commit_unavailable))
                             Text(
                                 text = stringResource(R.string.ide_git_commit_unavailable_hint),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
-                            webCommitUrl?.let { url ->
-                                val isGitHub = "github.com/" in url.lowercase()
-                                DsButton(
-                                    text = if (isGitHub) stringResource(R.string.ide_git_open_github) else stringResource(R.string.ide_git_open_browser),
-                                    onClick = {
-                                        runCatching { uriHandler.openUri(url) }
-                                            .onFailure { AppToastHelper.showToast(context.getString(R.string.ide_git_open_commit_failed), ChatToastType.ERROR) }
-                                    },
-                                    kind = DsButtonKind.PRIMARY,
-                                    leadingIcon = DsRoundedIcons.External,
-                                    size = DsButtonSize.COMPACT,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                            if (webCommitUrl != null) {
-                                DsJoinedActionPair(
-                                    first = DsAction(
-                                        label = stringResource(R.string.ide_git_retry_commit),
-                                        onClick = { reloadNonce++ },
-                                        leadingIcon = DsRoundedIcons.Refresh
-                                    ),
-                                    second = DsAction(
-                                        label = stringResource(R.string.ide_git_copy_sha),
-                                        onClick = { copyHash(reference.hash) },
-                                        leadingIcon = DsRoundedIcons.Copy
-                                    )
-                                )
-                            } else {
-                                DsActionPair(
-                                    secondaryLabel = stringResource(R.string.ide_git_copy_sha),
-                                    primaryLabel = stringResource(R.string.ide_git_retry_commit),
-                                    onSecondary = { copyHash(reference.hash) },
-                                    onPrimary = { reloadNonce++ }
-                                )
-                            }
                         }
                     }
-                        else -> {
-                            val commit = details ?: return@DsMorphingContent
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-                            ) {
-                        error?.let { errText ->
-                            DsHintBanner(text = errText, tone = DsStatusTone.DANGER)
-                        }
-
-                        // Commit Summary Card
-                        DsGroupedCard(
-                            containerColor = cardColor,
-                            contentPadding = PaddingValues(AgclioDesign.spacing.md),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                } else {
+                    item("commit_summary") {
+                        Column(
+                            modifier = Modifier.padding(AgclioDesign.spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                         ) {
-                            Text(
-                                text = commit.subject.ifBlank { stringResource(R.string.ide_git_no_commit_message) },
-                                fontSize = 15.sp,
-                                lineHeight = 21.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = scheme.onSurface
+                            DsSectionHeader(
+                                title = commit.subject.ifBlank { stringResource(R.string.ide_git_no_commit_message) },
+                                subtitle = listOf(
+                                    commit.author.ifBlank { stringResource(R.string.ide_git_unknown_author) },
+                                    commit.date,
+                                ).filter(String::isNotBlank).joinToString(" · "),
                             )
                             if (commit.body.isNotBlank()) {
-                                Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(2.dp)
-                                            .fillMaxHeight()
-                                            .padding(vertical = 2.dp)
-                                            .background(scheme.outlineVariant.copy(alpha = 0.7f))
-                                    )
+                                SelectionContainer {
                                     Text(
                                         text = commit.body.trim(),
-                                        fontSize = 12.5.sp,
-                                        lineHeight = 18.sp,
-                                        color = scheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(start = AgclioDesign.spacing.sm)
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
-                            DsHairlineDivider()
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(AppColors.current.primary.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = commit.author.trim().take(2).ifBlank { "?" },
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = AppColors.current.primary,
-                                        maxLines = 1
-                                    )
-                                }
-                                Text(
-                                    text = commit.author.ifBlank { stringResource(R.string.ide_git_unknown_author) },
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = scheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = commit.date,
-                                    fontSize = 11.5.sp,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
+                            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
                         }
-
-                        // Changed Files Section
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = stringResource(R.string.git_source_control_view_changed_files, commit.changedFiles.size.toString()),
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = scheme.onSurfaceVariant
-                            )
-                            if (openingDiff) {
-                                DsActivityIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            }
-                        }
-
-                        if (commit.changedFiles.isEmpty()) {
+                    }
+                    item("commit_file_heading") {
+                        DsSectionHeader(
+                            title = stringResource(R.string.git_source_control_view_changed_files, commit.changedFiles.size.toString()),
+                            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
+                            trailing = if (openingDiff) {
+                                { DsActivityIndicator(modifier = Modifier.width(AgclioDesign.iconSizes.md)) }
+                            } else null,
+                        )
+                    }
+                    if (commit.changedFiles.isEmpty()) {
+                        item("commit_no_files") {
                             Text(
                                 text = stringResource(R.string.git_source_control_view_no_changed_files_in_this_commit),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
                             )
-                        } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                commit.changedFiles.forEach { fileChange ->
-                                    val (badgeBg, badgeFg) = when (fileChange.status) {
-                                        "M" -> Pair(AppColors.current.warningContainer, AppColors.current.warning)
-                                        "A" -> Pair(AppColors.current.successContainer, AppColors.current.success)
-                                        "D" -> Pair(AppColors.current.dangerContainer, AppColors.current.danger)
-                                        else -> Pair(AppColors.current.fill, AppColors.current.textSecondary)
-                                    }
-                                    val fileName = fileChange.path.substringAfterLast('/')
-                                    val parentDir = fileChange.path.substringBeforeLast('/', "")
-                                    val fileRowShape = RoundedCornerShape(AgclioDesign.radii.sm)
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .dsElasticPress(enabled = !openingDiff, highlightShape = fileRowShape)
-                                            .clip(fileRowShape)
-                                            .background(cardColor)
-                                            .dsSurfaceInnerRim(shape = fileRowShape, tier = DsSurfaceRimTier.TACTILE)
-                                            .clickable(enabled = !openingDiff) {
-                                                scope.launch {
-                                                    openingDiff = true
-                                                    error = null
-                                                    val diff = if (sameConnection())
-                                                        GitApiClient.getCommitFileDiff(resolvedProjectPath, commit.hash, fileChange.path) else null
-                                                    openingDiff = false
-                                                    if (diff != null && sameConnection()) {
-                                                        IdeDaemonManager.setActiveProject(
-                                                            ProjectItem(
-                                                                name = resolvedProjectPath.substringAfterLast('/'),
-                                                                path = resolvedProjectPath
-                                                            )
-                                                        )
-                                                        val path = if (fileChange.path.startsWith("/")) fileChange.path
-                                                            else "${resolvedProjectPath.trimEnd('/')}/${fileChange.path}"
-                                                        IdeDaemonManager.openDiffTab(path, diff, false, commit.hash, diffReviewWorkspace = resolvedProjectPath)
-                                                        onDismiss()
-                                                    } else {
-                                                        error = context.getString(R.string.ide_git_commit_diff_failed)
-                                                    }
-                                                }
-                                            }
-                                            .padding(horizontal = AgclioDesign.spacing.md, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(badgeBg),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = fileChange.status,
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = badgeFg
-                                            )
-                                        }
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(1.dp)
-                                        ) {
-                                            Text(
-                                                text = fileName,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = scheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            if (parentDir.isNotEmpty()) {
-                                                Text(
-                                                    text = parentDir,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontSize = 10.5.sp,
-                                                    color = scheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                        Icon(
-                                            imageVector = DsRoundedIcons.Right,
-                                            contentDescription = null,
-                                            tint = scheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                            }
                         }
                     }
-                }
-            }
-
-            // Pinned Footer
-            DsExpandableContent(expanded = details != null) {
-                details?.let { commit ->
-                    DsHairlineDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        DsButton(
-                            text = stringResource(R.string.ide_git_copy_full_sha),
-                            onClick = { copyHash(commit.hash, context.getString(R.string.ide_git_copied_full_sha)) },
-                            kind = DsButtonKind.TEXT,
-                            leadingIcon = DsRoundedIcons.Copy,
-                            size = DsButtonSize.COMPACT
+                    items(commit.changedFiles) { file ->
+                        val color = when (file.status) {
+                            "M" -> AppColors.current.warning
+                            "A" -> AppColors.current.success
+                            "D" -> AppColors.current.danger
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        DsSettingsRow(
+                            title = file.path.substringAfterLast('/'),
+                            subtitle = file.path.substringBeforeLast('/', "").takeIf(String::isNotBlank),
+                            leading = {
+                                Text(
+                                    text = file.status,
+                                    color = color,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.width(AgclioDesign.iconSizes.lg),
+                                )
+                            },
+                            enabled = !openingDiff,
+                            showChevron = true,
+                            onClick = { openDiff(commit.hash, file.path) },
                         )
                     }
                 }

@@ -29,7 +29,7 @@ import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTopBarExpandButton
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -698,11 +698,9 @@ internal fun ServersSubScreen(
                 title = stringResource(R.string.forward_title),
                 onBack = { runtimePage = null },
                 actions = {
-                    DsTopBarExpandButton(
-                        expanded = editingForwardIndex != null,
-                        onToggle = {
-                            editingForwardIndex = if (editingForwardIndex != null) null else -1
-                        },
+                    DsTopBarIconButton(
+                        icon = DsRoundedIcons.Add,
+                        onClick = { editingForwardIndex = -1 },
                         contentDescription = stringResource(R.string.forward_add)
                     )
                 }

@@ -4,11 +4,11 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.local.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.toVisualStatus
-import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsChoiceRow
 import ai.antigem.ui.designsystem.DsConnectionNotice
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsDisclosureHeader
-import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -18,12 +18,15 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsLogPanel
 import ai.antigem.ui.designsystem.DsTextField
-import androidx.compose.foundation.layout.Arrangement
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -66,7 +69,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     var stoppingAll by remember { mutableStateOf<String?>(null) }
     var stoppingSession by remember { mutableStateOf<RuntimeHostSession?>(null) }
     var detailId by remember { mutableStateOf<String?>(null) }
-    var diagnosticsExpanded by rememberSaveable { mutableStateOf(false) }
+    var showDiagnostics by rememberSaveable { mutableStateOf(false) }
     var localExecutions by remember { mutableStateOf<List<RuntimeExecutionStatus>>(emptyList()) }
     val app = context.applicationContext
     val rustHostStatus by LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
@@ -282,66 +285,124 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         DsSettingsGroup(1) {
             DsSettingsRow(
                 title = stringResource(R.string.linux_settings_diagnostics),
-                expanded = diagnosticsExpanded,
-                onClick = { diagnosticsExpanded = !diagnosticsExpanded }
+                showChevron = true,
+                onClick = { showDiagnostics = true }
             )
         }
-        DsExpandableContent(expanded = diagnosticsExpanded) {
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-                if (status != null && connected) {
-                    val foregroundText = stringResource(if (status.foreground) R.string.runtime_host_foreground
-                        else R.string.runtime_host_background)
-                    val wakeText = stringResource(if (status.wakeHeld) R.string.runtime_host_wake_on else R.string.runtime_host_wake_off)
-                    Text(stringResource(R.string.runtime_host_status, status.servicePid, status.activeCount,
-                        foregroundText, wakeText), style = AgclioDesign.typography.rowSubtitle)
-                }
+    }
+    if (hasHostDiagnostics && showDiagnostics) {
+        SettingsSheet(
+            title = stringResource(R.string.linux_settings_diagnostics),
+            onDismiss = { showDiagnostics = false }
+        ) {
+            if (status != null && connected) {
+                val foregroundText = stringResource(if (status.foreground) R.string.runtime_host_foreground
+                    else R.string.runtime_host_background)
+                val wakeText = stringResource(if (status.wakeHeld) R.string.runtime_host_wake_on else R.string.runtime_host_wake_off)
+                Text(stringResource(R.string.runtime_host_status, status.servicePid, status.activeCount,
+                    foregroundText, wakeText), style = AgclioDesign.typography.rowSubtitle)
+            }
+            if (visibleLocal.isNotEmpty()) {
+                DsSectionHeader(stringResource(R.string.runtime_local_executions_title))
                 visibleLocal.forEach { item ->
                     val identity = item.owner.conversationId?.let {
                         stringResource(R.string.runtime_local_conversation_id, it.take(8))
                     }
-                    Text(
-                        listOfNotNull(item.owner.role.name, identity, item.id.toString().take(8)).joinToString(" · "),
-                        style = AgclioDesign.typography.rowSubtitle
+                    DsSettingsRow(
+                        title = item.owner.role.name,
+                        subtitle = listOfNotNull(identity, item.id.toString().take(8)).joinToString(" · ")
                     )
                 }
-                nativeDiagnosticIds.forEach { line ->
-                    Text(line, style = AgclioDesign.typography.rowSubtitle)
-                }
+            }
+            if (nativeDiagnosticIds.isNotEmpty()) {
+                DsSectionHeader(stringResource(R.string.runtime_native_inventory_title))
+                nativeDiagnosticIds.forEach { line -> DsSettingsRow(title = line) }
             }
         }
     }
     target?.let { choice ->
+        var chooseTarget by rememberSaveable { mutableStateOf(false) }
+        val canStart = connected && choice in targets && command.isNotBlank() && command.toByteArray().size <= 8192
         SettingsSheet(
-            title = stringResource(R.string.runtime_host_start),
-            subtitle = stringResource(R.string.runtime_host_command_hint),
-            onDismiss = { target = null },
-            footer = {
-                DsActionPair(
-                    secondaryLabel = stringResource(R.string.linux_dns_cancel),
-                    primaryLabel = stringResource(R.string.runtime_host_start),
-                    primaryEnabled = connected && choice in targets && command.isNotBlank() && command.toByteArray().size <= 8192,
-                    onSecondary = { target = null },
-                    onPrimary = {
-                        target = null
-                        error = null
-                        try {
-                            // startForegroundService is called from this visible user action.
-                            requested = RuntimeHostClient.start(context, command, choice.distro, choice.policy)
-                        } catch (failure: Exception) { error = failure.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.runtime_host_submit_error) }
-                    }
+            title = stringResource(if (chooseTarget) R.string.linux_settings_distribution else R.string.runtime_host_start),
+            subtitle = if (chooseTarget) null else stringResource(R.string.runtime_host_command_hint),
+            dismissible = !chooseTarget,
+            onDismiss = { if (!chooseTarget) target = null },
+            leading = {
+                DsTopBarIconButton(
+                    icon = if (chooseTarget) DsRoundedIcons.Back else DsRoundedIcons.Close,
+                    contentDescription = stringResource(R.string.linux_dns_cancel),
+                    onClick = { if (chooseTarget) chooseTarget = false else target = null }
                 )
+            },
+            headerActions = {
+                if (!chooseTarget) {
+                    DsTopBarIconButton(
+                        icon = DsRoundedIcons.Play,
+                        contentDescription = stringResource(R.string.runtime_host_start),
+                        enabled = canStart,
+                        onClick = {
+                            target = null
+                            error = null
+                            try {
+                                // startForegroundService is called from this visible user action.
+                                requested = RuntimeHostClient.start(context, command, choice.distro, choice.policy)
+                            } catch (failure: Exception) {
+                                error = failure.message?.takeIf { it.isNotBlank() }
+                                    ?: context.getString(R.string.runtime_host_submit_error)
+                            }
+                        }
+                    )
+                }
             }
         ) {
-            DsAnchoredChoiceRow(title = stringResource(R.string.linux_settings_distribution),
-                options = targets.map { DsSegmentOption(it, it.title) },
-                selected = choice, onSelect = { target = it })
-            DsTextField(value = command, onValueChange = { command = it },
-                label = stringResource(R.string.runtime_host_command), singleLine = false, minLines = 2, maxLines = 6,
-                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+            BackHandler(enabled = chooseTarget) { chooseTarget = false }
+            DsMorphingContent(
+                targetState = chooseTarget,
+                modifier = Modifier.fillMaxWidth(),
+                direction = { _, to -> if (to) 1 else -1 },
+                label = "runtime_host_target"
+            ) { choosing ->
+                Column {
+                    if (choosing) {
+                        targets.forEach { item ->
+                            DsChoiceRow(title = item.title, selected = item == choice, onClick = {
+                                target = item
+                                chooseTarget = false
+                            })
+                        }
+                    } else {
+                        if (targets.size in 2..5) {
+                            DsAnchoredChoiceRow(
+                                title = stringResource(R.string.linux_settings_distribution),
+                                options = targets.map { DsSegmentOption(it, it.title) },
+                                selected = choice,
+                                onSelect = { target = it }
+                            )
+                        } else {
+                            DsSettingsRow(
+                                title = stringResource(R.string.linux_settings_distribution),
+                                trailingText = choice.title,
+                                showChevron = targets.size > 5,
+                                onClick = if (targets.size > 5) ({ chooseTarget = true }) else null
+                            )
+                        }
+                        DsTextField(
+                            label = stringResource(R.string.runtime_host_command),
+                            value = command,
+                            onValueChange = { command = it },
+                            singleLine = false,
+                            minLines = 2,
+                            maxLines = 6,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
         }
     }
     detailId?.let { id ->
-        var logsExpanded by rememberSaveable(id) { mutableStateOf(false) }
+        var showLogs by rememberSaveable(id) { mutableStateOf(false) }
         val session = status?.sessions?.firstOrNull { it.requestId == id }
         SettingsSubPage(title = session?.environment ?: id, onBack = { detailId = null }) {
             if (session != null) {
@@ -349,28 +410,16 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                     DsSettingsRow(title = session.executor, subtitle = stringResource(session.phase.runtimeHostStatusRes(connected)),
                         icon = DsRoundedIcons.Terminal)
                 }
-                session.executionId?.let { execId ->
-                    var execIdExpanded by rememberSaveable(id) { mutableStateOf(false) }
-                    DsDisclosureHeader(
-                        title = stringResource(R.string.linux_settings_diagnostics),
-                        expanded = execIdExpanded,
-                        onToggle = { execIdExpanded = !execIdExpanded },
-                        compact = true
-                    )
-                    DsExpandableContent(expanded = execIdExpanded) {
-                        Text(execId, style = AgclioDesign.typography.rowSubtitle)
-                    }
-                }
+                session.executionId?.let { SettingsSectionFooter(it) }
                 session.detail?.let { Hint(it) }
                 if (session.outputTail.isNotEmpty()) {
-                    DsDisclosureHeader(
-                        title = stringResource(R.string.runtime_host_output_tail),
-                        expanded = logsExpanded,
-                        onToggle = { logsExpanded = !logsExpanded },
-                        compact = true
-                    )
-                    DsExpandableContent(expanded = logsExpanded) {
-                        LogBox(session.outputTail.lines())
+                    DsSettingsGroup(1) {
+                        DsSettingsRow(
+                            title = stringResource(R.string.runtime_host_output_tail),
+                            icon = DsRoundedIcons.Terminal,
+                            showChevron = true,
+                            onClick = { showLogs = true }
+                        )
                     }
                 }
                 if (connected && !busy && session.phase.active && session.packageAction == null &&
@@ -381,6 +430,16 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                     }
                 }
             } else Hint(stringResource(R.string.runtime_host_unknown))
+        }
+        if (showLogs && session != null && session.outputTail.isNotEmpty()) {
+            SettingsSheet(
+                title = stringResource(R.string.runtime_host_output_tail),
+                onDismiss = { showLogs = false }
+            ) {
+                DsLogPanel(lines = session.outputTail.lines(), containerColor = Color.Transparent) { line ->
+                    Text(text = line, style = AgclioDesign.typography.codeBlock)
+                }
+            }
         }
     }
     stoppingSession?.let { session ->
