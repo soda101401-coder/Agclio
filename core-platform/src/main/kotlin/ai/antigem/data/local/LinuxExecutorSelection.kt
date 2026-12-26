@@ -48,8 +48,12 @@ data class LinuxExecutorSelection(
 internal object LinuxExecutorSelector {
     // Preferences and filesystem ownership are persisted separately. Treat the
     // retired preference as AUTO, never the retired filesystem owner as unowned.
-    fun savedPreference(value: String): LinuxExecutorPreference =
-        if (value == "PROOT") LinuxExecutorPreference.AUTO else LinuxExecutorPreference.valueOf(value)
+    fun savedPreference(value: String): LinuxExecutorPreference {
+        val normalized = value.trim().uppercase(java.util.Locale.ROOT)
+        if (normalized.isEmpty() || normalized == "PROOT") return LinuxExecutorPreference.AUTO
+        return LinuxExecutorPreference.entries.firstOrNull { it.name == normalized }
+            ?: LinuxExecutorPreference.AUTO
+    }
 
     fun preference(policy: LinuxExecPolicy) = when (policy) {
         LinuxExecPolicy.DEFAULT -> LinuxExecutorPreference.CREST

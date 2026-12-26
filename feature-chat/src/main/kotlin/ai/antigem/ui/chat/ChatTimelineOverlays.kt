@@ -429,8 +429,11 @@ internal fun AgyTimelineConnectionBanners(
         expanded = isForegroundReconnecting || isLocalHostStarting || isLocalHostError
     ) {
         val showError = isLocalHostError && !isForegroundReconnecting && !isLocalHostStarting
+        val localHostErrorDetail = (localHostStatus as? ai.antigem.data.local.LocalServerStatus.Error)
+            ?.message?.trim()?.takeIf { it.isNotEmpty() }
         DsHintBanner(
             text = when {
+                showError && localHostErrorDetail != null -> localHostErrorDetail
                 showError && isAgyChat -> stringResource(R.string.chat_screen_antigravity_disconnected)
                 showError -> stringResource(R.string.main_ui_the_local_server_is_not_running)
                 else -> stringResource(R.string.voice_upgrade_reconnecting)

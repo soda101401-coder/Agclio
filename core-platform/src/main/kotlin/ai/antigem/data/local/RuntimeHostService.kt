@@ -507,9 +507,12 @@ class RuntimeHostService : Service() {
                     } else owner.shutdown()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
+                } catch (failure: Exception) {
+                    android.util.Log.e("RuntimeHostService", "Native Bridge startup failed (request=$id)", failure)
+                    val detail = failure.message?.trim()?.takeIf { it.isNotEmpty() }?.take(512)
+                        ?: "Native Bridge startup or cleanup was not confirmed (${failure.javaClass.simpleName})"
                     withContext(NonCancellable + Dispatchers.Main.immediate) {
-                        if (!destroyed && bridgeOwnerRequest == id) bridgeError = "Native Bridge startup or cleanup was not confirmed"
+                        if (!destroyed && bridgeOwnerRequest == id) bridgeError = detail
                     }
                 } finally {
                     // A service destruction/cancel cannot leave an unclaimed
@@ -543,11 +546,13 @@ class RuntimeHostService : Service() {
                     }
                 }
             }
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            android.util.Log.e("RuntimeHostService", "Native Bridge admission failed (request=$requested)", failure)
             if (relevant && !bridgeActive()) {
                 bridgeOwnerRequest = requested
                 bridgePhase = RuntimeSharedBridgePhase.FAILED
-                bridgeError = "Android did not admit the native Bridge foreground service"
+                bridgeError = failure.message?.trim()?.takeIf { it.isNotEmpty() }?.take(512)
+                    ?: "Android did not admit the native Bridge foreground service (${failure.javaClass.simpleName})"
             }
             publish()
             idleIfNeeded()

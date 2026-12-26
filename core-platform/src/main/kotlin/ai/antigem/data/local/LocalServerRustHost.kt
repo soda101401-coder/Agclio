@@ -69,7 +69,7 @@ internal fun LocalServerManager.initializeRustHostImpl(context: Context) {
     RustClaudeRuntime.initialize(context)
     if (!rustHostAvailable(context)) return
     val app = context.applicationContext
-    scheduleLocalOperation {
+    scheduleLocalOperation(automaticStart = true) {
         try {
             ensureRustHost(app)
         } catch (cancelled: CancellationException) {
@@ -245,7 +245,18 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
         val confirmed = when (observed.phase) {
             RuntimeSharedBridgePhase.RUNNING -> if (observed.baseUrl != null) observed else RuntimeHostClient.awaitSharedBridge(context, observed)
             RuntimeSharedBridgePhase.STARTING -> RuntimeHostClient.awaitSharedBridge(context, observed)
-            RuntimeSharedBridgePhase.STOPPING -> error("Android Bridge is still stopping; wait for its native cleanup receipt")
+            RuntimeSharedBridgePhase.STOPPING -> {
+                val settled = RuntimeHostClient.awaitSharedBridge(context, observed, allowStopping = true)
+                when (settled.phase) {
+                    RuntimeSharedBridgePhase.RUNNING -> if (settled.baseUrl != null) settled else RuntimeHostClient.awaitSharedBridge(context, settled)
+                    RuntimeSharedBridgePhase.STARTING -> RuntimeHostClient.awaitSharedBridge(context, settled)
+                    RuntimeSharedBridgePhase.IDLE, RuntimeSharedBridgePhase.FAILED -> {
+                        val ticket = RuntimeHostClient.startSharedBridgeOwner(context, settled.serviceGeneration)
+                        RuntimeHostClient.awaitSharedBridge(context, settled, ticket)
+                    }
+                    RuntimeSharedBridgePhase.STOPPING -> error("Android Bridge is still stopping; wait for its native cleanup receipt")
+                }
+            }
             RuntimeSharedBridgePhase.IDLE, RuntimeSharedBridgePhase.FAILED -> {
                 val ticket = RuntimeHostClient.startSharedBridgeOwner(context, observed.serviceGeneration)
                 RuntimeHostClient.awaitSharedBridge(context, observed, ticket)
