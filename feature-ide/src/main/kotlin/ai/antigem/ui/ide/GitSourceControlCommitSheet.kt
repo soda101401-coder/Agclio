@@ -182,7 +182,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                 ) {
                     DsTopBarIconButton(
                         icon = DsRoundedIcons.Copy,
-                        label = stringResource(
+                        contentDescription = stringResource(
                             if (commit != null) R.string.ide_git_copy_full_sha else R.string.ide_git_copy_sha,
                         ),
                         onClick = {
@@ -196,7 +196,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                         } else R.string.ide_git_open_browser
                         DsTopBarIconButton(
                             icon = DsRoundedIcons.External,
-                            label = stringResource(label),
+                            contentDescription = stringResource(label),
                             onClick = {
                                 runCatching { uriHandler.openUri(url) }
                                     .onFailure {
@@ -211,7 +211,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                     if (!loading && commit == null) {
                         DsTopBarIconButton(
                             icon = DsRoundedIcons.Refresh,
-                            label = stringResource(R.string.ide_git_retry_commit),
+                            contentDescription = stringResource(R.string.ide_git_retry_commit),
                             onClick = { reloadNonce++ },
                         )
                     }

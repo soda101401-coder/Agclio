@@ -228,7 +228,7 @@ internal fun GitExecutionOutputDialog(
                     } else if (rawOutput.isNotBlank()) {
                         DsTopBarIconButton(
                             icon = DsRoundedIcons.Copy,
-                            label = stringResource(R.string.workspace_guidance_git_output_copy),
+                            contentDescription = stringResource(R.string.workspace_guidance_git_output_copy),
                             onClick = {
                                 clipboard.setText(AnnotatedString(rawOutput))
                                 AppToastHelper.showToast(

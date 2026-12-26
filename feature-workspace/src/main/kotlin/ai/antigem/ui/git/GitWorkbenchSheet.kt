@@ -630,7 +630,7 @@ private fun GitFullDiffDialog(path: String, diff: String, onDismiss: () -> Unit)
                 ) {
                     DsTopBarIconButton(
                         icon = DsRoundedIcons.Copy,
-                        label = stringResource(R.string.file_link_handler_copy_content),
+                        contentDescription = stringResource(R.string.file_link_handler_copy_content),
                         onClick = { clipboard.setText(AnnotatedString(diff)) },
                     )
                 }
