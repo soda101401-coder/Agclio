@@ -588,29 +588,3 @@ internal fun AgentCliPath(
         }
     }
 }
-
-internal data class AgentMcpPresetUi(val name: String, val description: String, val icon: ImageVector,
-    val added: Boolean, val enabled: Boolean, val onClick: () -> Unit)
-
-@Composable
-internal fun AgentMcpPresets(items: List<AgentMcpPresetUi>) {
-    var expanded by remember { mutableStateOf(false) }
-    DsSettingsGroup(1) {
-        DsSettingsRow(
-            title = stringResource(R.string.agclio_agent_mcp_presets),
-            icon = DsRoundedIcons.Extensions,
-            expanded = expanded,
-            onClick = { expanded = !expanded }
-        )
-    }
-    DsExpandableContent(expanded = expanded) {
-        DsSettingsGroup(items.size) { i ->
-            val item = items[i]
-            DsSettingsRow(title = item.name, subtitle = item.description, icon = item.icon,
-                trailing = {
-                    if (item.added) DsSelectionCheck()
-                    else Icon(DsRoundedIcons.Add, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }, enabled = item.enabled, onClick = item.onClick)
-        }
-    }
-}

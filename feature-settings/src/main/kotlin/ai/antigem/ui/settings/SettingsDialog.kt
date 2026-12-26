@@ -203,11 +203,8 @@ fun SettingsDialog(
     isActive: Boolean = true,
     agySettingsUseAcp: Boolean? = null,
     onPredictiveDismiss: (() -> Unit)? = null,
-    codexMcpThreadId: String? = null,
     agyConfigRuntimeId: String? = null,
     agyConfigWorkspace: String? = null,
-    claudeMcpConversation: ai.antigem.domain.model.Conversation? = null,
-    openCodeMcpConversation: ai.antigem.domain.model.Conversation? = null,
     returnToCaller: Boolean = false,
     teamModelCatalog: (ai.antigem.domain.model.AgentKind, String?) -> List<ai.antigem.domain.model.AiModel> = { _, _ -> emptyList() },
 ) {
@@ -710,7 +707,7 @@ fun SettingsDialog(
 
                         SettingsSection.CODEX_PAGE -> if (codex != null && providerReady(ai.antigem.domain.model.AgentKind.CODEX)) {
                             ai.antigem.ui.codex.CodexSettingsScreen(
-                                codex, codexPage, mcpThreadId = codexMcpThreadId,
+                                codex, codexPage,
                                 pluginEntry = codexPluginEntry,
                             )
                         } else {
@@ -721,7 +718,7 @@ fun SettingsDialog(
                         }
 
                         SettingsSection.OPENCODE_PAGE -> if (openCode != null && providerReady(ai.antigem.domain.model.AgentKind.OPENCODE)) {
-                            ai.antigem.ui.opencode.OpenCodeSettingsScreen(openCode, openCodePage, mcpConversation = openCodeMcpConversation)
+                            ai.antigem.ui.opencode.OpenCodeSettingsScreen(openCode, openCodePage)
                         } else {
                             ai.antigem.ui.agents.AgentManagementLink(
                                 onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
@@ -730,7 +727,7 @@ fun SettingsDialog(
                         }
 
                         SettingsSection.CLAUDE_PAGE -> if (claude != null && providerReady(ai.antigem.domain.model.AgentKind.CLAUDE)) {
-                            ai.antigem.ui.claude.ClaudeSettingsScreen(claude, claudePage, mcpConversation = claudeMcpConversation) { navigateBackFrom(section) }
+                            ai.antigem.ui.claude.ClaudeSettingsScreen(claude, claudePage) { navigateBackFrom(section) }
                         } else {
                             ai.antigem.ui.agents.AgentManagementLink(
                                 onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },

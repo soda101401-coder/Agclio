@@ -1,6 +1,5 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.ui.claude.ClaudeSettingsPage
 import ai.antigem.ui.codex.CodexSettingsPage
@@ -25,17 +24,12 @@ class ChatSettingsRequestRestorationTest {
     }
 
     @Test fun directEntryRestoresTheSamePageAndScopedDestinations() {
-        val claude = Conversation(id = "claude-thread", agent = AgentKind.CLAUDE)
-        val openCode = Conversation(id = "open-code-thread", agent = AgentKind.OPENCODE)
-        val threads = mapOf(claude.id to claude, openCode.id to openCode)
         val opened = ChatSettingsRequest(
             section = SettingsSection.APPEARANCE, agyUseAcp = false, agyConfigRuntimeId = "runtime",
-            agyConfigWorkspace = "/workspace", claudePage = ClaudeSettingsPage.MCP,
-            openCodePage = OpenCodeSettingsPage.MCP, codexPage = CodexSettingsPage.MCP, dshPage = DshSettingsPage.MCP,
-            codexMcpThreadId = "codex-thread", claudeMcpConversation = claude,
-            openCodeMcpConversation = openCode, returnToChat = true,
+            agyConfigWorkspace = "/workspace", claudePage = ClaudeSettingsPage.PERMISSIONS,
+            openCodePage = OpenCodeSettingsPage.PROVIDERS, codexPage = CodexSettingsPage.ACCOUNT,
+            dshPage = DshSettingsPage.ACCOUNT, returnToChat = true,
         )
-        assertEquals(opened, roundTrip(opened, threads::get))
-        assertNull(roundTrip(opened, resolve = { null }))
+        assertEquals(opened, roundTrip(opened))
     }
 }

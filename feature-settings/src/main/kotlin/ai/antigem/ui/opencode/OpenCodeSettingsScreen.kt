@@ -74,7 +74,6 @@ enum class OpenCodeSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     SERVER(R.string.codex_settings_screen_server_install, R.string.agent_settings_install_update_and_restart_opencode),
     DEFAULTS(R.string.app_permissions_dialog_permissions, R.string.agent_settings_what_opencode_asks_before_acting_and_the_agent_of_new_chats),
     PROVIDERS(R.string.agent_settings_custom_providers, R.string.agent_settings_sign_in_or_add_an_api_key_or_add_any_openai_or_anthropic_com),
-    MCP(R.string.agent_settings_mcp_servers, R.string.agent_settings_tools_opencode_can_call_presets_and_your_own_servers),
     SKILLS(R.string.settings_section_skills_plugins_title, R.string.agent_settings_add_skills_from_github_update_or_remove_them),
     INSTRUCTIONS(R.string.agent_settings_native_instructions, R.string.agent_settings_native_instructions_subtitle)
 }
@@ -87,12 +86,10 @@ fun OpenCodeSettingsGroup(backend: OpenCodeSessionFacade, cardBg: Color, header:
     val connected by backend.connectedProviders.collectAsStateWithLifecycle()
     val models by backend.availableModels.collectAsStateWithLifecycle()
     var endpoints by remember { mutableStateOf<Int?>(null) }
-    var mcp by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) {
         backend.refreshStatus()
         backend.refreshModels()
         backend.client.customProviders().onSuccess { endpoints = it.size }
-        backend.client.mcpList().onSuccess { mcp = it.size }
     }
     @Composable
     fun row(page: OpenCodeSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
@@ -156,7 +153,6 @@ fun OpenCodeSettingsGroup(backend: OpenCodeSessionFacade, cardBg: Color, header:
             ),
             listOf(
                 row(OpenCodeSettingsPage.DEFAULTS, DsRoundedIcons.Settings),
-                row(OpenCodeSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.agclio_codex_settings_mcp_count, it, it) }),
                 row(OpenCodeSettingsPage.SKILLS, DsRoundedIcons.Skills),
                 row(OpenCodeSettingsPage.INSTRUCTIONS, DsRoundedIcons.File)
             )
@@ -168,8 +164,7 @@ fun OpenCodeSettingsGroup(backend: OpenCodeSessionFacade, cardBg: Color, header:
 @Composable
 fun OpenCodeSettingsScreen(
     backend: OpenCodeSessionFacade,
-    page: OpenCodeSettingsPage = OpenCodeSettingsPage.SERVER,
-    mcpConversation: ai.antigem.domain.model.Conversation? = null
+    page: OpenCodeSettingsPage = OpenCodeSettingsPage.SERVER
 ) {
     if (page == OpenCodeSettingsPage.SKILLS) {
         var skillRevision by remember(backend) { mutableStateOf(0) }
@@ -480,7 +475,6 @@ fun OpenCodeSettingsScreen(
                 workspace = activeProject?.path,
             )
         }
-        if (page == OpenCodeSettingsPage.MCP) OpenCodeMcpPage(backend, mcpConversation, permissionDirectory)
     }
 
     editing?.let { p ->

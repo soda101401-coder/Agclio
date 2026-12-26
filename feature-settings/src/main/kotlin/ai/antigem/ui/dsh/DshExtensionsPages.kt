@@ -28,11 +28,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun DshMcpPage(backend: DshChatBackend) {
-    DshMcpPageContent(backend)
-}
-
-@Composable
 internal fun DshPluginsPage(backend: DshChatBackend) {
     DshPluginsPageContent(backend)
 }

@@ -226,12 +226,8 @@ internal fun chatScreenCommandHandlers(
             ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.BACKGROUND_TERMINALS -> dialogs.showCodexBackgroundTerminals = true
             ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.SETTINGS ->
                 dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.CODEX)
-            ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.MCP -> {
-                dialogs.settingsRequest = ChatSettingsRequest(
-                    codexPage = ai.antigem.ui.codex.CodexSettingsPage.MCP,
-                    codexMcpThreadId = currentConv?.id?.takeIf { mode.isCodex && !it.startsWith("codex-new-") && currentConv?.isCloud != true }
-                )
-            }
+            ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.MCP ->
+                dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.SHARED_MCP)
             ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.NEW_CHAT -> viewModel.startNewChat(AgentKind.CODEX)
         }
     },
@@ -243,12 +239,8 @@ internal fun chatScreenCommandHandlers(
                 dialogs.showSessionStats = true
             }
             ai.antigem.data.agent.claude.ClaudeAppCommand.ModelPicker -> dialogs.showModelSelector = true
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp -> {
-                dialogs.settingsRequest = ChatSettingsRequest(
-                    claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MCP,
-                    claudeMcpConversation = currentConv?.takeIf { mode.isClaude }
-                )
-            }
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp ->
+                dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.SHARED_MCP)
             ai.antigem.data.agent.claude.ClaudeAppCommand.Settings -> statuses.openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.DEFAULTS)
             ai.antigem.data.agent.claude.ClaudeAppCommand.Permissions -> statuses.openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.PERMISSIONS)
             ai.antigem.data.agent.claude.ClaudeAppCommand.Plugins -> statuses.openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.PLUGINS)
@@ -607,16 +599,8 @@ internal fun resolveOpenMcpAction(
     isReadOnlyChat || mode.isPaseo -> null
     mode.isClaude -> { { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp) } }
     mode.isCodex -> { { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.MCP) } }
-    mode.isOpenCode -> { {
-        dialogs.settingsRequest = ChatSettingsRequest(
-            openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.MCP,
-            openCodeMcpConversation = currentConv
-        )
-    } }
-    mode.isDsh -> { {
-        dialogs.settingsRequest = ChatSettingsRequest(
-            dshPage = ai.antigem.ui.dsh.DshSettingsPage.MCP
-        )
+    mode.isOpenCode || mode.isDsh -> { {
+        dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.SHARED_MCP)
     } }
     mode.isAgy || (isAgyAcpChat && !AuthPreferences.currentRemoteMode) -> { {
         commands.openAgyConfig(isAgyAcpChat, ai.antigem.ui.settings.SettingsSection.MCP)

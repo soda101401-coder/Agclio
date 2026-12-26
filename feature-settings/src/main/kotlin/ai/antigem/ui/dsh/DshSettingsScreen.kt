@@ -73,7 +73,6 @@ enum class DshSettingsPage(@StringRes val titleRes: Int) {
     SERVER(R.string.agclio_settings_dsh_page_server),
     MODELS(R.string.agclio_settings_dsh_page_models),
     ENGINE(R.string.agclio_settings_dsh_page_engine),
-    MCP(R.string.agclio_settings_dsh_page_mcp),
     PLUGINS(R.string.agclio_settings_dsh_page_plugins),
     SKILLS(R.string.agclio_settings_dsh_page_skills),
     SCHEDULES(R.string.agclio_settings_dsh_page_schedules),
@@ -92,7 +91,6 @@ fun DshSettingsGroup(
     val accountState by backend.accountState.collectAsStateWithLifecycle()
     val connected by backend.connected.collectAsStateWithLifecycle()
     val models by backend.availableModels.collectAsStateWithLifecycle()
-    val mcpServers by backend.mcpServers.collectAsStateWithLifecycle()
     val runtimeSkills by backend.runtimeSkills.collectAsStateWithLifecycle()
     val schedules by backend.schedules.collectAsStateWithLifecycle()
     val defaultPerm by backend.defaultPermissionPreset.collectAsStateWithLifecycle()
@@ -232,12 +230,6 @@ fun DshSettingsGroup(
                 row(DshSettingsPage.INSTRUCTIONS, DsRoundedIcons.File)
             ),
             listOf(
-                row(
-                    DshSettingsPage.MCP,
-                    DsRoundedIcons.Mcp,
-                    value = if (mcpServers.isNotEmpty()) stringResource(R.string.agclio_settings_dsh_mcp_connected_count, mcpServers.count { it.isConnected }, mcpServers.size) else null,
-                    valueColor = if (mcpServers.any { it.isConnected }) QuotaGreen else null
-                ),
                 row(DshSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
                 row(
                     DshSettingsPage.SKILLS,
@@ -272,7 +264,6 @@ fun DshSettingsScreen(
         DshSettingsPage.SERVER -> DshServerPage(backend)
         DshSettingsPage.MODELS -> DshModelsSettingsPage(backend, onBack)
         DshSettingsPage.ENGINE -> DshEngineSettingsPage(backend, onBack)
-        DshSettingsPage.MCP -> DshMcpPage(backend)
         DshSettingsPage.PLUGINS -> DshPluginsPage(backend)
         DshSettingsPage.SKILLS -> DshSkillsPage(backend)
         DshSettingsPage.SCHEDULES -> DshSchedulePage(backend)

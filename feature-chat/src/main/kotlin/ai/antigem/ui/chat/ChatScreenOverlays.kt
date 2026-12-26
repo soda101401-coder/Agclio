@@ -124,9 +124,6 @@ internal fun ChatSettingsOverlay(
             initialOpenCodePage = active.openCodePage,
             initialCodexPage = active.codexPage,
             initialDshPage = active.dshPage,
-            codexMcpThreadId = active.codexMcpThreadId,
-            claudeMcpConversation = active.claudeMcpConversation,
-            openCodeMcpConversation = active.openCodeMcpConversation,
             onOpenLocalTerminal = onNavigateToTerminal,
             onOpenProject = { project ->
                 viewModel.selectChatWorkspace(project)

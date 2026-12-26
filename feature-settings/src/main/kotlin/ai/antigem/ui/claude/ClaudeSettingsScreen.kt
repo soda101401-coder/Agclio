@@ -31,7 +31,6 @@ enum class ClaudeSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     DEFAULTS(R.string.agent_settings_chat_defaults, R.string.agent_settings_model_effort_thinking_permission_mode_output_style),
     PROVIDERS(R.string.agent_settings_custom_providers, R.string.agent_settings_openrouter_kimi_and_other_anthropic_compatible_apis),
     PERMISSIONS(R.string.agent_settings_permission_rules, R.string.agent_settings_what_claude_may_do_without_asking),
-    MCP(R.string.agent_settings_mcp_servers, R.string.claude_settings_screen_tools_claude_can_call),
     PLUGINS(R.string.android_dev_screen_plugins, R.string.agent_settings_installed_plugins_catalog_and_marketplaces),
     SKILLS(R.string.agent_settings_skills, R.string.agent_settings_add_skills_from_github_update_or_remove_them),
     MEMORY(R.string.agent_settings_memory, R.string.agent_settings_instructions_claude_md_and_the_notes_claude_saved),
@@ -52,7 +51,6 @@ class ClaudeSettingsDeps(
 fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, header: (@Composable () -> Unit)? = null, onOpen: (ClaudeSettingsPage) -> Unit) {
     val status by deps.account.status.collectAsStateWithLifecycle()
     val settings by deps.config.settings.collectAsStateWithLifecycle()
-    val mcp by deps.config.mcpServers.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         if (status == null) deps.account.refreshStatus()
         if (settings == null) deps.config.loadSettings()
@@ -132,7 +130,6 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, header: (@Compo
             listOf(
                 row(ClaudeSettingsPage.DEFAULTS, DsRoundedIcons.Settings),
                 row(ClaudeSettingsPage.PERMISSIONS, DsRoundedIcons.Security, allowCount.takeIf { it > 0 }?.let { "已允许 $it 条" }),
-                row(ClaudeSettingsPage.MCP, DsRoundedIcons.Mcp, mcp.size.takeIf { it > 0 }?.let { "$it 个服务" }),
                 row(ClaudeSettingsPage.SKILLS, DsRoundedIcons.Skills),
                 row(ClaudeSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
                 row(ClaudeSettingsPage.MEMORY, DsRoundedIcons.Memory)
@@ -151,7 +148,6 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, header: (@Compo
 fun ClaudeSettingsScreen(
     deps: ClaudeSettingsDeps,
     page: ClaudeSettingsPage,
-    mcpConversation: ai.antigem.domain.model.Conversation? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -175,7 +171,6 @@ fun ClaudeSettingsScreen(
                 ClaudeSettingsPage.DEFAULTS -> DefaultsPage(deps)
                 ClaudeSettingsPage.PROVIDERS -> ProvidersPage(deps)
                 ClaudeSettingsPage.PERMISSIONS -> PermissionsPage(deps)
-                ClaudeSettingsPage.MCP -> McpPage(deps, mcpConversation)
                 ClaudeSettingsPage.PLUGINS -> Unit
                 ClaudeSettingsPage.SKILLS -> ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.CLAUDE, AppColors.primary)
                 ClaudeSettingsPage.MEMORY -> {

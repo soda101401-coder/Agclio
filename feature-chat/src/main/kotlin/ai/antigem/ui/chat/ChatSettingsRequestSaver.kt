@@ -1,6 +1,5 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.ui.claude.ClaudeSettingsPage
 import ai.antigem.ui.codex.CodexSettingsPage
@@ -25,22 +24,11 @@ internal fun chatSettingsRequestSaver(findConversation: (String) -> Conversation
                 "openCodePage" to request.openCodePage?.name,
                 "codexPage" to request.codexPage?.name,
                 "dshPage" to request.dshPage?.name,
-                "codexThread" to request.codexMcpThreadId,
-                "claudeThread" to request.claudeMcpConversation?.id,
-                "openCodeThread" to request.openCodeMcpConversation?.id,
                 "returnToChat" to request.returnToChat,
             )
         },
         restore = { saved ->
             if (saved["open"] != true) return@mapSaver null
-            val claude = (saved["claudeThread"] as? String)?.let { id ->
-                findConversation(id)?.takeIf { it.agent == AgentKind.CLAUDE && it.acpProvider == null && !it.paseo }
-                    ?: return@mapSaver null
-            }
-            val openCode = (saved["openCodeThread"] as? String)?.let { id ->
-                findConversation(id)?.takeIf { it.agent == AgentKind.OPENCODE && it.acpProvider == null && !it.paseo }
-                    ?: return@mapSaver null
-            }
             ChatSettingsRequest(
                 section = saved.routeEntry<SettingsSection>("section"),
                 agyUseAcp = saved["agyAcp"] as? Boolean,
@@ -50,9 +38,6 @@ internal fun chatSettingsRequestSaver(findConversation: (String) -> Conversation
                 openCodePage = saved.routeEntry<OpenCodeSettingsPage>("openCodePage"),
                 codexPage = saved.routeEntry<CodexSettingsPage>("codexPage"),
                 dshPage = saved.routeEntry<DshSettingsPage>("dshPage"),
-                codexMcpThreadId = saved["codexThread"] as? String,
-                claudeMcpConversation = claude,
-                openCodeMcpConversation = openCode,
                 returnToChat = saved["returnToChat"] == true,
             )
         },

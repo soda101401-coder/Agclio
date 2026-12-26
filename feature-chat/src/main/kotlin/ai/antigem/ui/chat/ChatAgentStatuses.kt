@@ -50,9 +50,6 @@ internal data class ChatSettingsRequest(
     val openCodePage: ai.antigem.ui.opencode.OpenCodeSettingsPage? = null,
     val codexPage: ai.antigem.ui.codex.CodexSettingsPage? = null,
     val dshPage: ai.antigem.ui.dsh.DshSettingsPage? = null,
-    val codexMcpThreadId: String? = null,
-    val claudeMcpConversation: ai.antigem.domain.model.Conversation? = null,
-    val openCodeMcpConversation: ai.antigem.domain.model.Conversation? = null,
     val returnToChat: Boolean = false,
 )
 
