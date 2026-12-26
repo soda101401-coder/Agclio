@@ -543,6 +543,8 @@ internal fun ChatViewModel.selectModelForConversationImpl(conversationId: String
         if (controls.models.none { it.id == modelId }) return
     }
     backendRegistry.selectModel(current, modelId)
+    ai.antigem.data.local.LocalAgentLifecycleSignal.commitModelSelection()
+    viewModelScope.launch { wakeActiveProviderForIntent(reason = "modelSwitch", onlyIfSleeping = true) }
 }
 
 internal fun ChatViewModel.renameConversationImpl(id: String, title: String) {

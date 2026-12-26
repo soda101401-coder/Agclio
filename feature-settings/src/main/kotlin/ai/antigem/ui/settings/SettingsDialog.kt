@@ -383,6 +383,13 @@ fun SettingsDialog(
                     SettingsSection.DSH, SettingsSection.DSH_PAGE, SettingsSection.DSH_ACCOUNT_SERVER -> ai.antigem.domain.model.AgentKind.DSH
                     else -> null
                 }
+                val leaseProvider = brandAgent?.let(ai.antigem.data.local.ProviderFocusLeaseStore::providerWireId)
+                    ?: if (section == SettingsSection.PASEO) "paseo" else null
+                ProviderFocusLeaseEffect(
+                    token = "settings-page",
+                    providerWire = leaseProvider,
+                    agentKind = brandAgent,
+                )
                 val topBarActions = remember { SettingsTopBarActionsState() }
                 CompositionLocalProvider(LocalSettingsTopBarActions provides topBarActions) {
                 val sectionContent: @Composable () -> Unit = {

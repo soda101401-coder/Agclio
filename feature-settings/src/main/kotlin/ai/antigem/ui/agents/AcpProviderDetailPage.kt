@@ -79,6 +79,11 @@ internal fun AcpProviderDetailPage(
     onDelete: (AcpProvider) -> Unit,
 ) {
     val context = LocalContext.current
+    ai.antigem.ui.settings.ProviderFocusLeaseEffect(
+        token = "acp-detail",
+        providerWire = "acp",
+        runtimeId = currentRuntime.id,
+    )
     val navigator = LocalAppNavigator.current
     val uriHandler = LocalUriHandler.current
     val busy = installState?.running == true

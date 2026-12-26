@@ -9,13 +9,16 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /** APP-side startup, not a Rust residency/idle scheduler. The private Android
@@ -59,6 +62,7 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
             selectionRevision = revision
             attempted.clear()
             failedAt.clear()
+            signal.openStartupSelectionWindow()
         }
         if (!stamp.getBoolean("installed") || !current()) return@collect
         // The enabled selection itself authorizes a real launch. No second
@@ -67,15 +71,24 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
         attempted.retainAll(enabled)
         failedAt.keys.retainAll(enabled)
         val now = android.os.SystemClock.elapsedRealtime()
-        for (agent in enabled - attempted) {
+        val focusedAgent = signal.focus.value?.agent?.takeIf { it in enabled }
+        val pending = (enabled - attempted).sortedBy { if (it == focusedAgent) 0 else 1 }
+        var staggerIndex = 0
+        for (agent in pending) {
             if (starting[agent]?.isActive == true) continue
             val lastFailure = failedAt[agent]
             if (lastFailure != null && now - lastFailure < 5_000L) continue
+            val isPrimaryFocus = agent == focusedAgent
+            val staggerSlot = if (isPrimaryFocus) 0 else if (focusedAgent != null) ++staggerIndex else staggerIndex++
             attempted.add(agent)
             var failed = false
             val task = launch(start = CoroutineStart.LAZY) {
                 fun stillRequested() = current() && agent in preferences.enabled.value
                 try {
+                    if (!isPrimaryFocus) {
+                        withTimeoutOrNull(1_500L) { signal.firstFrame.first { it } }
+                        if (staggerSlot > 0) delay(staggerSlot * 350L)
+                    }
                     check(stillRequested())
                     val provider = agent.name.lowercase(java.util.Locale.ROOT)
                     // Claude CLI is per native conversation. Only probe its
@@ -88,7 +101,7 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
                         check(stillRequested() && receipt.result.getString("runtimeId") == runtime.id &&
                             !receipt.result.isNull("generation")) { "Native CLI owner not confirmed" }
                     }
-                    // Observe native auth asynchronously without blocking CLI startup.
+                    // Observe native auth and quota panels asynchronously without blocking startup.
                     if (stillRequested()) {
                         launch {
                             runCatching {
@@ -97,6 +110,14 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
                             }.onFailure { err ->
                                 if (err !is CancellationException) {
                                     Log.w("EnabledLocalCliStartup", "Auth status observation failed for ${agent.name} (${runtime.id})", err)
+                                }
+                            }
+                            if (agent == AgentKind.AGY && stillRequested()) {
+                                runCatching {
+                                    session.call("/api/v2/agy/account?profile=${Uri.encode(profile)}&runtimeId=${Uri.encode(runtime.id)}",
+                                        timeoutSeconds = 20)
+                                }.onFailure { err ->
+                                    if (err is CancellationException) throw err
                                 }
                             }
                         }

@@ -141,7 +141,7 @@ object RuntimeHostClient {
                 connection = it
                 try {
                     check(it.context.bindService(Intent(it.context, RuntimeHostService::class.java),
-                        Context.BIND_AUTO_CREATE, callbacks, it)) { "Runtime service unavailable" }
+                        Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT, callbacks, it)) { "Runtime service unavailable" }
                 } catch (failure: Exception) {
                     disconnected(it, failure.message ?: "Could not bind runtime service")
                 }

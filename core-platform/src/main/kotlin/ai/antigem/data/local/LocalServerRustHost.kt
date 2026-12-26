@@ -321,10 +321,25 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
         }
         managerScope.launch(Dispatchers.IO) {
             session.awaitExit()
-            rustHostLock.withLock {
+            val exitedUnexpectedly = rustHostLock.withLock {
                 if (rustHost === session && session.processExited) {
                     teamHost.value = null
                     publishRustHostStatus(LocalServerStatus.Error("Rust host exited unexpectedly"))
+                    true
+                } else false
+            }
+            if (exitedUnexpectedly && LocalAgentLifecycleSignal.window.value.foreground &&
+                !AuthPreferences.currentRemoteMode && !rustHostPaused && !rustHostRestarting && !appExitInProgress) {
+                val backoffMs = RustHostCrashRecovery.nextBackoffMs()
+                if (backoffMs != null) {
+                    Log.w(TAG, "[ServerManager] Rust host exited in foreground; auto-rebuilding in ${backoffMs}ms")
+                    delay(backoffMs)
+                    if (LocalAgentLifecycleSignal.window.value.foreground && !AuthPreferences.currentRemoteMode &&
+                        !rustHostPaused && !rustHostRestarting && !appExitInProgress && activeJob?.isActive != true) {
+                        startServerImpl(context.applicationContext, automaticStart = true)
+                    }
+                } else {
+                    Log.e(TAG, "[ServerManager] Rust host crash-loop breaker tripped (3 exits within 60s); halting auto-restart")
                 }
             }
         }
@@ -460,16 +475,32 @@ internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
             return@launch
         }
         if (!host.isAlive || host.processExited) {
-            if (rustHost === host && !rustHostPaused && !rustHostRestarting && activeJob?.isActive != true) {
-                publishRustHostStatus(LocalServerStatus.Error("Local Rust host is unavailable; retry explicitly"))
+            if (rustHost === host && !rustHostPaused && !rustHostRestarting && !appExitInProgress && activeJob?.isActive != true) {
+                Log.w(TAG, "[ServerManager] Local Rust host exited while backgrounded; auto-rebuilding on foreground return")
+                startServerImpl(app, automaticStart = true)
             }
             return@launch
         }
-        val probeOk = withContext(Dispatchers.IO) {
+        var probeOk = withContext(Dispatchers.IO) {
             runCatching { host.healthyVersion() != null }.getOrDefault(false)
         }
+        if (!probeOk && isCurrentRustHost(host)) {
+            delay(600L)
+            probeOk = withContext(Dispatchers.IO) {
+                runCatching { host.healthyVersion() != null }.getOrDefault(false)
+            }
+        }
         if (!probeOk) {
-            Log.w(TAG, "[ServerManager] Rust host foreground health probe did not respond; process still alive")
+            Log.w(TAG, "[ServerManager] Rust host foreground health probe failed twice; tearing down and rebuilding host")
+            if (isCurrentRustHost(host) && !rustHostPaused && !rustHostRestarting && !appExitInProgress && activeJob?.isActive != true) {
+                scheduleLocalOperation(automaticStart = true) {
+                    if (isCurrentRustHost(host)) {
+                        shutdownSharedHost(captureRecoveryTargets = true, forRestart = true)
+                        startLocalServices(app, forceRestart = false)
+                    }
+                }
+            }
+            return@launch
         }
         if (!isCurrentRustHost(host)) return@launch
         val currentNet = LocalNetworkSignature.capture(app)
@@ -743,7 +774,7 @@ internal suspend fun LocalServerManager.serveSessionHostRequests(context: Contex
             if(list.isEmpty()) flowOf(false) else combine(list.map{it.isExited}){it.any{exited->!exited}}
         }
         val heartbeat=flow{while(session.isAlive&&rustHost===session){emit(Unit);delay(15_000)}}
-        val events=listOf<Flow<*>>(signal.window,signal.focus,signal.startupWindowUntilMs,signal.uiOperations,
+        val events=listOf<Flow<*>>(signal.window,signal.focus,ProviderFocusLeaseStore.activeLeases,signal.startupWindowUntilMs,signal.uiOperations,
             RuntimeBindingInventory.activeAgentWork,RuntimeBindingInventory.pendingApprovalsActive,LocalCliJobs.busy,ComponentTasks.busy,
             LinuxEnvironmentManager.states,LinuxEnvironmentManager.executorChanges,
             AuthPreferences.getInstance(context).observeEnvironmentType(),AgentPersistentStorage.observeActiveProfile(context),
@@ -754,12 +785,16 @@ internal suspend fun LocalServerManager.serveSessionHostRequests(context: Contex
             val headless=RuntimeSharedBridgeScope.selected.value
             val window=headless?.let { LocalAgentLifecycleSignal.Window(it.foreground,it.backgroundSince,it.pressure) } ?: signal.window.value
             val now=SystemClock.elapsedRealtime()
+            val activeRuntimeId=RuntimeEnvironments.current(context).id
             val focus=signal.focus.value?.takeIf{headless==null&&it.profile==profile&&!it.remote}?.let{f->JSONObject().put("provider",f.agent?.name?.lowercase(java.util.Locale.ROOT)?:JSONObject.NULL).put("runtimeId",f.runtimeId).put("profile",f.profile)}
+            val protectedProviders=if(headless==null) ProviderFocusLeaseStore.protectedProviders(activeRuntimeId) else emptyList()
             val external=platformHostHasActiveWork()
             val body=JSONObject().put("profile",profile).put("foreground",window.foreground).put("pressure",window.pressure)
                 .put("backgroundAgeMs",window.backgroundSince?.let{(now-it).coerceAtLeast(0L)}?:JSONObject.NULL)
                 .put("startupRemainingMs",signal.startupWindowUntilMs.value?.let{(it-now).coerceAtLeast(0L)}?:JSONObject.NULL)
-                .put("focus",focus?:JSONObject.NULL).put("externalWork",external)
+                .put("focus",focus?:JSONObject.NULL)
+                .put("protectedProviders",org.json.JSONArray(protectedProviders))
+                .put("externalWork",external)
             try {
                 val binding = runtimeBinding.observe()
                 if (binding.getString("profile") == profile && isCurrentRustHost(session) &&
@@ -873,4 +908,21 @@ internal suspend fun LocalServerManager.applyProviderSelectionReceipt(context:Co
     if(ai.antigem.domain.model.AgentKind.AGY !in agents)stopAllAgyHubs{!localAgyEnabled(context)}
     if (ai.antigem.domain.model.AgentKind.DSH !in agents) stopDisabledDshForSelection(context, host)
     LocalAgentLifecycleSignal.changed();LocalAgentLifecycleSignal.requestAdmission()
+}
+
+private object RustHostCrashRecovery {
+    private const val WINDOW_MS = 60_000L
+    private val BACKOFFS_MS = longArrayOf(500L, 2_000L, 5_000L)
+    private val recentExits = ArrayDeque<Long>()
+
+    @Synchronized
+    fun nextBackoffMs(nowMs: Long = SystemClock.elapsedRealtime()): Long? {
+        while (recentExits.isNotEmpty() && nowMs - recentExits.first() > WINDOW_MS) {
+            recentExits.removeFirst()
+        }
+        if (recentExits.size >= BACKOFFS_MS.size) return null
+        val delayMs = BACKOFFS_MS[recentExits.size]
+        recentExits.addLast(nowMs)
+        return delayMs
+    }
 }

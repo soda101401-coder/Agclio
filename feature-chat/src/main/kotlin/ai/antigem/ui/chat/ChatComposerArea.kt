@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
@@ -192,6 +193,18 @@ internal fun ChatComposerArea(
     LaunchedEffect(state.activeConversationKey, state.isReadOnlyChat, state.isPaseoChat) {
         quickModelOpen = false
         quickDrag.clear()
+    }
+    LaunchedEffect(state.activeConversationKey, state.currentConv?.agent, state.isReadOnlyChat, state.isPaseoChat) {
+        if (state.isReadOnlyChat || state.isPaseoChat) return@LaunchedEffect
+        snapshotFlow { inputState.text.isNotBlank() }
+            .distinctUntilChanged()
+            .collect { hasText ->
+                if (!hasText) return@collect
+                kotlinx.coroutines.delay(250L)
+                if (inputState.text.isNotBlank()) {
+                    viewModel.wakeActiveProviderForIntent(reason = "typing", onlyIfSleeping = true)
+                }
+            }
     }
     BackHandler(enabled = workspaceExpanded) { workspaceExpanded = false }
 
