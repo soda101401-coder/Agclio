@@ -42,7 +42,7 @@ internal fun mergeLocalDeliveryMessages(
             if (local.deliveryFeedback != MessageDeliveryFeedback.Echoed && staged.add(scopedKey)) pending.add(local)
             continue
         }
-        if (local.deliveryFeedback != MessageDeliveryFeedback.Echoed) onEcho(local.id)
+        if (at >= 0 && local.deliveryFeedback != MessageDeliveryFeedback.Echoed) onEcho(local.id)
         if (at >= 0 && local.renderClientId != null && canonical[at].renderClientId == null) {
             // The canonical row keeps its own action ID and content; only the render key
             // is held steady through pending -> native, even when native uses its own ID.

@@ -754,13 +754,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val pendingIsDraft: Boolean = false,
         val pendingDraftWorkspace: String = "",
         val pendingAuthFence: String = "",
+        val workingDirectory: String? = null,
     ) {
         fun snapshot() = SendOriginSnapshot(conversationId, agent?.name, paseo, hostKey,
             workspaceUri, acpProvider, cloud, terminalBoundary, attachmentIds, cloudProjectId, draftSessionId)
+
+        fun matchesSendOwner(other: SendOrigin) =
+            snapshot().copy(attachmentIds = emptySet()).matchesDestination(other.snapshot().copy(attachmentIds = emptySet())) &&
+                pendingAuthFence == other.pendingAuthFence && pendingDraftWorkspace == other.pendingDraftWorkspace &&
+                workingDirectory == other.workingDirectory
     }
 
     internal val recallSendGate = Mutex()
-    internal val sendEpoch = java.util.concurrent.atomic.AtomicLong(0L)
     internal val pendingAcpUploads = mutableSetOf<String>()
     enum class ChatContextMode { STANDARD, DOT_IM }
 
@@ -782,12 +787,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.agent_management_choose_first))
             return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
         }
+        if (content.isBlank() && origin.attachmentIds.isEmpty()) {
+            return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
+        }
+        if (!reserveAttachments(origin.attachmentIds)) return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
         ai.antigem.data.local.LocalAgentLifecycleSignal.commitModelSelection()
-        val pendingId = if (originalEditorText != null && (originalEditorText.isNotBlank() || origin.attachmentIds.isNotEmpty()) &&
-            !(origin.agent == AgentKind.CODEX && content.trim().equals("/compact", true)) &&
-            !(origin.agent == AgentKind.AGY && (content.trim().startsWith("/btw ", true) || content.trim().startsWith("/side ", true)))) {
-            try { draftStore.stagePending(pendingInputScope(origin, origin.conversationId ?: "new", newChatAgent.value.name), originalEditorText) }
+        val rawInput = originalEditorText ?: content.takeIf { origin.attachmentIds.isNotEmpty() }
+        val pendingId = if (rawInput != null && (rawInput.isNotBlank() || origin.attachmentIds.isNotEmpty()) &&
+            !(origin.attachmentIds.isEmpty() && origin.agent == AgentKind.CODEX && content.trim().equals("/compact", true)) &&
+            !(origin.attachmentIds.isEmpty() && origin.agent == AgentKind.AGY && (content.trim().startsWith("/btw ", true) || content.trim().startsWith("/side ", true)))) {
+            try { draftStore.stagePending(pendingInputScope(origin, origin.conversationId ?: "new", newChatAgent.value.name), rawInput, _attachments.value.filter { it.id in origin.attachmentIds }) }
             catch (_: Exception) {
+                releaseAttachments(origin.attachmentIds)
                 agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_pending_storage))
                 return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
             }
@@ -798,14 +809,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         return sendMessageImpl(
         content = content,
         pendingSubmissionId = pendingId,
+        origin = origin,
         requestOfflineQueue = requestOfflineQueue,
         paseoTurnBehavior = paseoTurnBehavior,
         deliveryMode = deliveryMode,
         onUndelivered = onUndelivered,
-        onOutcome = if (pendingId == null) onOutcome else { result ->
+        onOutcome = if (pendingId == null && origin.attachmentIds.isEmpty() && onOutcome == null) null else { result ->
             if (result == SendMessageResult.REJECTED || result == SendMessageResult.CANCELLED_ORIGIN_CHANGED) {
+                releaseAttachments(origin.attachmentIds)
                 draftStore.releasePending(pendingId)
-                feedback?.rejectLocalDelivery(pendingId)
+                pendingId?.let { feedback?.rejectLocalDelivery(it) }
             }
             onOutcome?.invoke(result)
             Unit
@@ -1310,7 +1323,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val _userEmail = store.userEmail
 
     internal val _attachments = store.attachments
-    val attachments: StateFlow<List<ai.antigem.domain.model.ChatAttachment>> = _attachments.asStateFlow()
+    internal val reservedAttachmentIds = MutableStateFlow<Set<String>>(emptySet())
+    val attachments: StateFlow<List<ai.antigem.domain.model.ChatAttachment>> =
+        combine(_attachments, reservedAttachmentIds) { files, reserved -> files.filterNot { it.id in reserved } }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     internal var attachmentFocusVersion = 0L
     internal var screenshotPickerRequest: ScreenshotPickerRequest? = null
@@ -1398,8 +1414,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     fun draftVersion(conversationId: String, storageKey: String = composerDraftScope(conversationId)): Long = draftStore.versionOf(storageKey)
 
-    fun getDraft(conversationId: String, storageKey: String = composerDraftScope(conversationId)): androidx.compose.ui.text.input.TextFieldValue =
-        draftStore.recoverPending(storageKey, draftStore.get(storageKey))
+    fun getDraft(conversationId: String, storageKey: String = composerDraftScope(conversationId)): androidx.compose.ui.text.input.TextFieldValue {
+        val conv = store.currentConversation.value
+        if ((conv?.id?.ifBlank { "new" } ?: "new") == conversationId && storageKey == composerDraftScope(conversationId)) {
+            if (conv != null) {
+                val backend = backendRegistry.rustBackendFor(conv)
+                draftStore.unconfirmedPending(storageKey).forEach { pending ->
+                    backend?.restoreUnconfirmedLocalDelivery(conv, pending.id, pending.text, pending.attachments)
+                }
+            }
+            restorePendingDraftAttachments(storageKey)
+        }
+        return draftStore.recoverPending(storageKey, draftStore.get(storageKey))
+    }
 
     fun setDraft(conversationId: String, value: androidx.compose.ui.text.input.TextFieldValue, storageKey: String = composerDraftScope(conversationId)) {
         draftStore.save(storageKey, value)

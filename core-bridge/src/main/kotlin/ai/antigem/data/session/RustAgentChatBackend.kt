@@ -854,6 +854,7 @@ class RustAgentChatBackend(
         voiceTxnId:String?=null,
         onVoiceBound:(String)->Unit={},
         submissionTxnId: String? = null,
+        onNativeDispatch: () -> Boolean = { true },
         onNativeBound: (String) -> Unit = {},
         onNativeAccepted: () -> Unit = {},
         onNativeUnsettled: () -> Unit = {},
@@ -957,14 +958,25 @@ class RustAgentChatBackend(
         val nativeAccepted = java.util.concurrent.atomic.AtomicBoolean(false)
         val clientTxnId = voiceTxnId ?: submissionTxnId ?: java.util.UUID.randomUUID().toString()
         val echoId = localDelivery.owner(submissionTxnId, focused)?.message?.renderClientId
-        fun confirmNative() {
+        var stagedResourceTxn: String? = null
+        suspend fun releasePendingCopies() {
+            val txn = stagedResourceTxn ?: return
+            stagedResourceTxn = null
+            attachmentContext?.let { app -> withContext(NonCancellable + Dispatchers.IO) {
+                // Abort only this temporary hold, not the accepted native ownership or physical file.
+                runCatching { ai.antigem.data.files.AttachedFiles.releaseOutboxCopies(app, txn) }
+            } }
+        }
+        suspend fun confirmNative() {
             if (nativeAccepted.compareAndSet(false, true)) {
                 localDelivery.finish(submissionTxnId, MessageDeliveryFeedback.Accepted)
+                releasePendingCopies()
                 onNativeAccepted()
             }
         }
-        fun reportNotSent(message: String) {
+        suspend fun reportNotSent(message: String) {
             localDelivery.finish(submissionTxnId, MessageDeliveryFeedback.NotSent())
+            releasePendingCopies()
             onNotSent(message)
         }
         fun reportUnconfirmed(message: String) {
@@ -1011,6 +1023,37 @@ class RustAgentChatBackend(
             val physicalKeys = attachmentContext?.let { app -> withContext(Dispatchers.IO) {
                 ai.antigem.data.files.AttachedFiles.prepareHostResourceKeys(app, attachments, AuthPreferences.isRemoteEndpoint())
             } }.orEmpty()
+            // The direct send uses the existing temporary resource index, not the offline delivery journal.
+            // An uncertain native receipt retains this exact lease and the scoped editor intent for inspection.
+            if (submissionTxnId != null && attachments.isNotEmpty()) {
+                val app = attachmentContext
+                if (app == null) {
+                    reportNotSent("Pending attachment storage unavailable")
+                    return@launch
+                }
+                val txn = "composer-$submissionTxnId"
+                stagedResourceTxn = txn
+                try {
+                    withContext(Dispatchers.IO) {
+                        ai.antigem.data.files.AttachedFiles.stageCopies(app,
+                            ai.antigem.data.files.AttachedFiles.ResourceOwner("composer:${route.scope}", profile, provider.wire, focused?.id.orEmpty()),
+                            txn, attachments)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    reportNotSent(failure.message ?: "Pending attachments could not be retained")
+                    return@launch
+                }
+            }
+            if (!isCurrentRoute(route) || (conversationId.isNullOrBlank() && !sameFocus()) || (pendingDraft != null && !sameFocus())) {
+                reportNotSent("The active conversation changed before sending")
+                return@launch
+            }
+            if (!onNativeDispatch()) {
+                reportNotSent("Pending input could not be saved")
+                return@launch
+            }
             fun JsonObject.withHostResources(): JsonObject = if (physicalKeys.isEmpty()) this else JsonObject(this +
                 ("hostResourceKeys" to kotlinx.serialization.json.JsonArray(physicalKeys.map { JsonPrimitive(it) })))
             suspend fun releasePhysicalHolds() {
@@ -1625,6 +1668,15 @@ class RustAgentChatBackend(
         if (conversation === currentConversation.value && !conversation.readOnly && conversation.toProviderId() == provider) {
             localDelivery.stage(currentRoute(), conversation, transaction, text, files)
         }
+    }
+
+    fun restoreUnconfirmedLocalDelivery(conversation: Conversation, transaction: String, text: String, files: List<ChatAttachment>) {
+        if (conversation !== currentConversation.value || conversation.readOnly || conversation.isCloud ||
+            conversation.toProviderId() != provider || text.trimStart().startsWith("/")) return
+        if (localDelivery.owner(transaction, conversation) == null) {
+            localDelivery.stage(currentRoute(), conversation, transaction, text, files)
+        }
+        localDelivery.finish(transaction, MessageDeliveryFeedback.Unconfirmed, ifPending = true)
     }
 
     fun rejectLocalDelivery(transaction: String) =

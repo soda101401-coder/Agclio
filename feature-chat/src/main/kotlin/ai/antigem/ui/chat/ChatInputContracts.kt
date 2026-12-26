@@ -1,6 +1,9 @@
 package ai.antigem.ui.chat
 
 import androidx.compose.ui.text.input.TextFieldValue
+import ai.antigem.domain.model.ChatAttachment
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -17,6 +20,8 @@ enum class SendMessageResult {
     QUEUED_FOR_UPLOAD,
     /** Waiting for connection, preparation, or a durable offline handoff. */
     QUEUED_FOR_CONNECTION,
+    /** Native delivery is uncertain; the intent is retained independently, not restored as a new send. */
+    UNCONFIRMED,
     /** Message was rejected before dispatch (e.g. blank payload with no attachments or backend failure). */
     REJECTED,
     /** In-flight attachment upload finished, but conversation/agent/host changed so auto-send was cancelled. */
@@ -62,66 +67,126 @@ internal class ChatDraftStore(
     readPending: () -> Map<String, String> = { emptyMap() },
     private val persistPending: (String, String?) -> Boolean = { _, _ -> true },
 ) {
-    // Only unconfirmed editor input. The Rust timeline remains authoritative.
-    private val pending = readPending().toMutableMap()
+    // One existing persisted intent, with a versioned dispatch state only once a native send is ready.
+    internal data class PendingInput(
+        val id: String,
+        val scope: String,
+        val text: String,
+        val attachments: List<ChatAttachment> = emptyList(),
+        val unconfirmed: Boolean = false,
+    )
+    private fun decode(id: String, raw: String): PendingInput? = runCatching {
+        if (!raw.startsWith("agclio-pending-v2\n")) {
+            PendingInput(id, raw.substringBefore('\n'), raw.substringAfter('\n'))
+        } else {
+            val fields = raw.split('\n', limit = 5)
+            PendingInput(id, fields[1], fields[4], Json.decodeFromString<List<ChatAttachment>>(fields[3]), fields[2] == "unknown")
+        }
+    }.getOrNull()
+
+    private fun encode(row: PendingInput): String =
+        if (!row.unconfirmed && row.attachments.isEmpty()) "${row.scope}\n${row.text}"
+        else "agclio-pending-v2\n${row.scope}\n${if (row.unconfirmed) "unknown" else "unsent"}\n${Json.encodeToString(row.attachments)}\n${row.text}"
+
+    private val pending = readPending().mapNotNull { (id, raw) -> decode(id, raw)?.let { id to it } }.toMap().toMutableMap()
     private val inFlight = mutableSetOf<String>()
     private val presented = mutableSetOf<String>()
+    private val attachmentClaims = mutableSetOf<String>()
 
-    @Synchronized fun stagePending(scope: String, text: String): String {
-        val superseded = pending.keys.filter { it in presented && it !in inFlight && pending[it]?.startsWith("$scope\n") == true }
-        // Re-submitting an unchanged restored editor recovery row is the same
-        // logical intent. Reuse its receipt ID rather than create a duplicate.
-        val existing=superseded.singleOrNull{pending[it]=="$scope\n$text"}
-        if(existing!=null){ inFlight.add(existing); return existing }
+    private fun storePending(row: PendingInput): Boolean {
+        if (!persistPending(row.id, encode(row))) return false
+        pending[row.id] = row
+        return true
+    }
+
+    @Synchronized fun stagePending(scope: String, text: String, attachments: List<ChatAttachment> = emptyList()): String {
+        val metadata = attachments.map { it.copy(base64 = null) }
+        val attachmentIds = metadata.map { it.id }.toSet()
+        val superseded = pending.values.filter { it.id in presented && it.id !in inFlight && it.scope == scope && !it.unconfirmed }
+        val existing = superseded.singleOrNull { it.text == text && it.attachments.map { file -> file.id }.toSet() == attachmentIds }
+        if (existing != null) { inFlight.add(existing.id); return existing.id }
         val id = "${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}"
-        val row = "$scope\n$text"
-        check(persistPending(id, row)) { "Pending input could not be saved" }
-        pending[id] = row
+        check(storePending(PendingInput(id, scope, text, metadata))) { "Pending input could not be saved" }
         inFlight.add(id)
-        // Explicit user submit supersedes recovered inputs only after the new raw input is durable.
-        superseded.forEach { old -> if (persistPending(old, null)) { pending.remove(old); presented.remove(old) } }
+        superseded.forEach { old -> if (persistPending(old.id, null)) { pending.remove(old.id); presented.remove(old.id); attachmentClaims.remove(old.id) } }
         return id
     }
 
     @Synchronized fun bindPending(id: String?, scope: String) {
-        if (id == null) return
         val row = pending[id] ?: return
-        val next = "$scope\n${row.substringAfter('\n')}"
-        if (persistPending(id, next)) pending[id] = next
+        storePending(row.copy(scope = scope))
     }
 
-    @Synchronized fun pendingOriginal(id: String?): String? = id?.let { pending[it]?.substringAfter('\n') }
+    /** Called only after physical attachment staging, before the first native request can dispatch. */
+    @Synchronized fun markDispatching(id: String?, attachments: List<ChatAttachment>): Boolean {
+        if (id == null) return true
+        val row = pending[id] ?: return false
+        return storePending(row.copy(attachments = attachments.map { it.copy(base64 = null) }, unconfirmed = true))
+    }
 
-    @Synchronized fun markPendingPresented(id: String?) { if (id != null && pending.containsKey(id)) presented.add(id) }
-    @Synchronized fun hasRestorablePending(scope: String): Boolean = pending.any { (id, raw) -> id !in inFlight && raw.startsWith("$scope\n") }
+    @Synchronized fun pendingOriginal(id: String?): String? = pending[id]?.text
+    @Synchronized fun isUnconfirmed(id: String?): Boolean = pending[id]?.unconfirmed == true
+    @Synchronized fun unconfirmedPending(scope: String): List<PendingInput> =
+        pending.values.filter { it.scope == scope && it.unconfirmed && it.id !in inFlight }.sortedBy { it.id }
 
-    @Synchronized fun releasePending(id: String?) { if (id != null) inFlight.remove(id) }
+    /** A known-unsent intent recovers real copies once; never turn Unknown into editable chips. */
+    @Synchronized fun claimRestorableAttachments(scope: String): List<PendingInput> =
+        pending.values.filter { it.scope == scope && !it.unconfirmed && it.id !in inFlight &&
+            it.attachments.isNotEmpty() && attachmentClaims.add(it.id) }.sortedBy { it.id }
 
-    @Synchronized fun confirmPending(id: String?) {
+    @Synchronized fun releaseAttachmentClaims(ids: List<String>) { attachmentClaims.removeAll(ids.toSet()) }
+
+    @Synchronized fun markPendingPresented(id: String?) {
+        if (id != null && pending[id]?.unconfirmed == false) {
+            presented.add(id)
+            attachmentClaims.add(id) // live failure recovery already owns the actual chips
+        }
+    }
+
+    @Synchronized fun echoedPending(id: String, scope: String): PendingInput? =
+        pending[id]?.takeIf { it.scope == scope && it.unconfirmed }
+
+    @Synchronized fun confirmEchoed(id: String, scope: String): Boolean {
+        if (echoedPending(id, scope) == null || !persistPending(id, null)) return false
+        pending.remove(id); presented.remove(id); attachmentClaims.remove(id); inFlight.remove(id)
+        return true
+    }
+
+    @Synchronized fun hasRestorablePending(scope: String): Boolean =
+        pending.values.any { it.id !in inFlight && it.scope == scope }
+
+    /** A positively known rejection is recoverable; interruption alone is not evidence of rejection. */
+    @Synchronized fun releasePending(id: String?) {
         if (id == null) return
-        if (!pending.containsKey(id)) return
-        if (persistPending(id, null)) { pending.remove(id); presented.remove(id) }
+        pending[id]?.takeIf { it.unconfirmed }?.let { storePending(it.copy(unconfirmed = false)) }
         inFlight.remove(id)
     }
 
-    /** Commit only the exact editor-intent transfer. A missing record means a
-     * prior process already committed this step. Never clear another scope. */
-    @Synchronized fun transferPendingToOutbox(id:String,scope:String):Boolean {
-        val raw=pending[id] ?: return true
-        if(!raw.startsWith("$scope\n")) return false
-        if(!persistPending(id,null)) return false
-        pending.remove(id); presented.remove(id); inFlight.remove(id)
+    @Synchronized fun unsettlePending(id: String?) { if (id != null) inFlight.remove(id) }
+
+    @Synchronized fun confirmPending(id: String?) {
+        if (id == null || !pending.containsKey(id)) return
+        if (persistPending(id, null)) { pending.remove(id); presented.remove(id); attachmentClaims.remove(id) }
+        inFlight.remove(id)
+    }
+
+    /** Commit only the exact editor-intent transfer. A missing record means a prior process committed it. */
+    @Synchronized fun transferPendingToOutbox(id: String, scope: String): Boolean {
+        val row = pending[id] ?: return true
+        if (row.scope != scope || row.unconfirmed) return false
+        if (!persistPending(id, null)) return false
+        pending.remove(id); presented.remove(id); attachmentClaims.remove(id); inFlight.remove(id)
         return true
     }
-    @Synchronized fun restoredPendingText(id:String,scope:String):String? =
-        pending[id]?.takeIf{ id in presented && it.startsWith("$scope\n") }?.substringAfter('\n')
+
+    @Synchronized fun restoredPendingText(id: String, scope: String): String? =
+        pending[id]?.takeIf { it.id in presented && it.scope == scope && !it.unconfirmed }?.text
 
     @Synchronized fun recoverPending(scope: String, draft: TextFieldValue): TextFieldValue {
-        val prefix = "$scope\n"
-        val candidates = pending.entries.sortedBy { it.key }
-            .filter { it.key !in inFlight && it.value.startsWith(prefix) }
-        presented.addAll(candidates.map { it.key })
-        val text = candidates.map { it.value.removePrefix(prefix) }.filter { it.isNotBlank() }.distinct().joinToString("\n\n")
+        val candidates = pending.values.sortedBy { it.id }
+            .filter { it.id !in inFlight && it.scope == scope && !it.unconfirmed }
+        presented.addAll(candidates.map { it.id })
+        val text = candidates.map { it.text }.filter { it.isNotBlank() }.distinct().joinToString("\n\n")
         if (text.isEmpty() || draft.text == text || draft.text.startsWith(text + "\n\n")) return draft
         val recovered = if (draft.text.isBlank()) text else "$text\n\n${draft.text}"
         return TextFieldValue(recovered, androidx.compose.ui.text.TextRange(recovered.length))

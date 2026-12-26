@@ -48,7 +48,7 @@ internal fun pendingInputScope(origin: SendOrigin, id: String, fallbackAgent: St
 
 /** Resolve against the very same owner-checked catalog rendered in the composer. */
 private fun ChatViewModel.nativeCommandsForOrigin(origin: SendOrigin): List<ai.antigem.data.remote.SlashCommandItem> {
-    if (!origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) return emptyList()
+    if (!origin.matchesSendOwner(currentSendOrigin())) return emptyList()
     return focusedSlashCommandsFor(store.currentConversation.value, newChatAgent.value)
 }
 
@@ -91,7 +91,8 @@ internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
         workspaceUri = conv?.workspaceUri,
         cloud = conv?.isCloud == true,
         terminalBoundary = terminalBoundary,
-        attachmentIds = _attachments.value.map { it.id }.toSet(),
+        attachmentIds = editableAttachments().map { it.id }.toSet(),
+        workingDirectory = conv?.workingDirectory,
         cloudProjectId = conv?.cloudProjectId,
         draftSessionId = conv?.takeIf { it.id.isBlank() }?.sessionId,
         pendingIsDraft = conv == null || conv.id.isBlank() || backendRegistry.rustBackendFor(conv)?.isDraft(conv.id) == true || isPaseoDraftId(conv.id) || isAcpDraftId(conv.id),
@@ -124,12 +125,12 @@ internal fun ChatViewModel.sendMessageImpl(
     dotDisableTools: Boolean = true,
     pendingSubmissionId: String? = null,
     requestOfflineQueue: Boolean = false,
+    origin: SendOrigin = currentSendOrigin(),
 ): SendMessageResult {
     if (nativeTerminalOpen) {
         agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_terminal))
         return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
     }
-    val origin = currentSendOrigin()
     if (voiceTurn != null) {
         // A phone call owns an immediate turn. Reject instead of submitting after the call ends.
         if (_isUploadingAttachment.value || origin.attachmentIds.isNotEmpty()) {
@@ -165,7 +166,7 @@ internal fun ChatViewModel.sendMessageImpl(
             val now = currentSendOrigin()
             if (attachmentFocus() != focus || nativeTerminalOpen ||
                 (runtimeIdentity != null && RuntimeEnvironments.current(app).identity != runtimeIdentity) ||
-                !origin.snapshot().matchesDestination(now.snapshot())) {
+                !origin.matchesSendOwner(now)) {
                 ai.antigem.ui.components.AppToastHelper.showToast(
                     getApplication<Application>().getString(R.string.chat_send_changed),
                     ai.antigem.ui.components.ChatToastType.INFO
@@ -242,7 +243,7 @@ private fun ChatViewModel.submitPreparedMessage(
 }
 
 internal fun ChatViewModel.checkSendOrigin(origin: SendOrigin): SendMessageResult? {
-    if (nativeTerminalOpen || !origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) {
+    if (nativeTerminalOpen || !origin.matchesSendOwner(currentSendOrigin())) {
         return SendMessageResult.CANCELLED_ORIGIN_CHANGED
     }
     if (origin.agent == AgentKind.CODEX && origin.cloud && !origin.paseo && origin.acpProvider == null) {
@@ -288,6 +289,7 @@ internal fun ChatViewModel.sendNow(
         offlineQueueBackend(store.currentConversation.value)!=null
     if(requestOfflineQueue && !queueOffline) return SendMessageResult.REJECTED
     val batchAttachments = _attachments.value.filter { it.id in origin.attachmentIds }
+    if (batchAttachments.map { it.id }.toSet() != origin.attachmentIds) return SendMessageResult.REJECTED
     val stagedThreadContexts = _pendingThreadContexts.value
     val stagedThreadBlock = stagedThreadContexts
         .map { it.hiddenBlock.trim() }
@@ -322,7 +324,7 @@ internal fun ChatViewModel.sendNow(
     val openCodeMemoryScope = memoryScope
         ?.takeIf { ai.antigem.data.memory.AgentMemory.extractMode.value == "opencode" }
         ?.let { ai.antigem.data.memory.MemoryAutoExtractor.captureOpenCodeScope(it) }
-        ?.takeIf { origin.snapshot().matchesDestination(currentSendOrigin().snapshot()) }
+        ?.takeIf { origin.matchesSendOwner(currentSendOrigin()) }
     val rustMemoryExtraction = openCodeMemoryScope?.let {
         ai.antigem.data.memory.MemoryAutoExtractor.rustIntent(it, memoryNamespace, memoryAgent)
     }
@@ -363,11 +365,23 @@ internal fun ChatViewModel.sendNow(
         }
         return true
     }
-    fun nativeUnsettled() { draftStore.releasePending(pendingSubmissionId) }
+    val unknownReported = java.util.concurrent.atomic.AtomicBoolean(false)
+    fun nativeUnsettled() {
+        draftStore.unsettlePending(pendingSubmissionId)
+        if (draftStore.isUnconfirmed(pendingSubmissionId)) {
+            if (unknownReported.compareAndSet(false, true)) {
+                onDeferredOutcome?.invoke(SendMessageResult.UNCONFIRMED)
+                if (currentSendOrigin().hostKey == origin.hostKey) viewModelScope.launch(Dispatchers.Main) {
+                    agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_pending_unknown))
+                }
+            }
+        } else releaseAttachments(origin.attachmentIds)
+    }
     fun recoverDraft(failedId: String, notify: Boolean) {
-        nativeUnsettled()
+        draftStore.releasePending(pendingSubmissionId)
         val recoveryId = boundInputId.get()?.takeIf { it.isNotBlank() } ?: failedId.ifBlank { "new" }
         if (recovered.compareAndSet(false, true)) viewModelScope.launch(Dispatchers.Main) {
+            if (notify) releaseAttachments(origin.attachmentIds)
             val now = currentSendOrigin()
             if (now.hostKey != origin.hostKey || now.pendingAuthFence != origin.pendingAuthFence || now.paseo != origin.paseo || now.acpProvider != origin.acpProvider || (now.agent ?: newChatAgent.value).name != sourceAgent) return@launch
             draftStore.markPendingPresented(pendingSubmissionId)
@@ -392,12 +406,6 @@ internal fun ChatViewModel.sendNow(
     val recoverUnsent: (String) -> Unit = { id ->
         pendingSubmissionId?.let { composerSendFeedbackBackend(origin).rejectLocalDelivery(it) }
         recoverDraft(id, true)
-    }
-    fun recoverUnconfirmed(id: String) {
-        recoverDraft(id, false)
-        if (currentSendOrigin().hostKey == origin.hostKey) viewModelScope.launch(Dispatchers.Main) {
-            agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_pending_unknown))
-        }
     }
     if (origin.agent == AgentKind.CODEX && !origin.paseo && origin.acpProvider == null &&
         batchAttachments.isEmpty() && content.trim().equals("/compact", ignoreCase = true)) {
@@ -443,10 +451,11 @@ internal fun ChatViewModel.sendNow(
         queueDisplayText = draftStore.pendingOriginal(pendingSubmissionId) ?: content,
         onQueued = ::queuedLocally,
         memoryExtraction = rustMemoryExtraction,
+        onNativeDispatch = { draftStore.markDispatching(pendingSubmissionId, batchAttachments) },
         onNativeBound = ::nativeBound,
         onNativeAccepted = ::nativeAccepted,
         onNativeUnsettled = ::nativeUnsettled,
-        onUnconfirmed = { recoverUnconfirmed(origin.conversationId.orEmpty()) },
+        onUnconfirmed = { nativeUnsettled() },
         onNotSent = {
             recoverDraft(recoveryId, true)
             if (deferredRejection) onDeferredOutcome?.invoke(SendMessageResult.REJECTED)
@@ -561,17 +570,15 @@ internal fun ChatViewModel.sendNow(
         if(!queueOffline) markExplicitNativeUse(origin, memoryAgent)
         return submitRustTurn(prompt, nativeName, chatId ?: origin.conversationId.orEmpty(), onAccepted = onAccepted)
     }
-    val attemptEpoch = sendEpoch.incrementAndGet()
     if (!nativeSlash && !queueOffline) consumeStagedThreadContexts()
     val localRecall = !queueOffline && !nativeSlash && !AuthPreferences.isRemoteEndpoint() && !isCurrentChatActivelyRunning.value &&
         content.isNotBlank() && memoryScope != null &&
         (memoryScope.startsWith("shared-local:") || memoryScope.startsWith("session:local:"))
     if (localRecall && memoryScope != null) {
-        viewModelScope.launch(Dispatchers.Default) {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             recallSendGate.withLock {
                 // Recall must never retarget an already composed message or delay native steering.
-                fun sameDestination() = sendEpoch.get() == attemptEpoch &&
-                    !nativeTerminalOpen && origin.snapshot().matchesDestination(currentSendOrigin().snapshot())
+                fun sameDestination() = !nativeTerminalOpen && origin.matchesSendOwner(currentSendOrigin())
                 if (!sameDestination()) {
                     recoverUnsent(chatId.orEmpty())
                     return@withLock
@@ -625,10 +632,9 @@ internal fun ChatViewModel.sendNow(
         ai.antigem.data.memory.AgentMemory.wants(scopedSentChatId, origin.agent)
     if (wantsMemory) {
         val agent = origin.agent!!
-        viewModelScope.launch(Dispatchers.Default) {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             recallSendGate.withLock {
-                fun sameDestination() = sendEpoch.get() == attemptEpoch &&
-                    !nativeTerminalOpen && origin.snapshot().matchesDestination(currentSendOrigin().snapshot())
+                fun sameDestination() = !nativeTerminalOpen && origin.matchesSendOwner(currentSendOrigin())
                 if (!sameDestination()) {
                     recoverUnsent(chatId.orEmpty())
                     return@withLock
@@ -677,7 +683,7 @@ internal fun ChatViewModel.sendNow(
         }
         return SendMessageResult.SUBMITTED
     }
-    val dispatched = runCatching {
+    fun dispatchPreparedNative() = runCatching {
         submitNativeChat(prompt) { acceptedId ->
             armMemory(acceptedId)
             if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
@@ -688,7 +694,17 @@ internal fun ChatViewModel.sendNow(
                 )
         }
     }.getOrDefault(false)
-    if (!dispatched) return SendMessageResult.REJECTED
+    // Ordinary submissions preserve click order behind an already-started recall.
+    // Native commands, explicit steering and the durable offline path keep their own semantics.
+    if (!nativeSlash && !queueOffline && deliveryMode != "steer" && recallSendGate.isLocked) {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            recallSendGate.withLock {
+                if (checkSendOrigin(origin) != null || !dispatchPreparedNative()) recoverUnsent(chatId.orEmpty())
+            }
+        }
+        return SendMessageResult.SUBMITTED
+    }
+    if (!dispatchPreparedNative()) return SendMessageResult.REJECTED
     return if(queueOffline) SendMessageResult.QUEUED_FOR_CONNECTION else SendMessageResult.SUBMITTED
 }
 

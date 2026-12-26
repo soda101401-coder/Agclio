@@ -118,7 +118,10 @@ internal fun ChatViewModel.buildDisplayMessagesFlow(): StateFlow<List<ChatMessag
     return combine(scopedFocus, canonicalMessages, localDeliveryFlow) { selected, canonical, (owner, localDelivery) ->
         if (selected == null || selected !== owner) canonical
         else mergeLocalDeliveryMessages(canonical, localDelivery) {
-            selected.second?.observeLocalDeliveryEcho(it)
+            selected.second?.let { backend ->
+                backend.observeLocalDeliveryEcho(it)
+                settleEchoedComposerIntent(selected.first, backend, it)
+            }
         }
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

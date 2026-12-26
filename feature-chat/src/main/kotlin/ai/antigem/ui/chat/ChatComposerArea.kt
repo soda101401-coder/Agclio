@@ -681,7 +681,7 @@ internal fun ChatComposerArea(
                 onOutcome = outcome@{ result ->
                     if (result == SendMessageResult.QUEUED_FOR_CONNECTION || result == SendMessageResult.QUEUED_FOR_UPLOAD) return@outcome
                     if (queueLocal) offlineSubmissionInFlight = false
-                    if (result == SendMessageResult.SUBMITTED) {
+                    if (result == SendMessageResult.SUBMITTED || result == SendMessageResult.UNCONFIRMED) {
                         if (canOptimisticClear) return@outcome
                         val visible = originFocused()
                         if (visible) callbacks.onUserSentMessage()

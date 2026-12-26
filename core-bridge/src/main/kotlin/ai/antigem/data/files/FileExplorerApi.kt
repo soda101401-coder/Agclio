@@ -372,8 +372,10 @@ object FileExplorerApi {
         }
     }
 
-    suspend fun stat(path: String): Result<ExplorerStat> {
-        val (code, o) = get("/api/fs/stat?path=${enc(path)}")
+    suspend fun stat(path: String): Result<ExplorerStat> = stat(path, null)
+
+    suspend fun stat(path: String, scope: String?): Result<ExplorerStat> {
+        val (code, o) = get("/api/fs/stat?path=${enc(path)}", scope = scope)
         if (code != 200 || o == null || !o.optBoolean("success")) return Result.failure(Exception(o?.err(code) ?: "无法获取详情"))
         return Result.success(
             ExplorerStat(

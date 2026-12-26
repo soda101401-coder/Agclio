@@ -10,6 +10,7 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatAttachment
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -17,6 +18,71 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import android.util.Log
 import java.util.UUID
+
+internal fun ChatViewModel.editableAttachments(): List<ChatAttachment> =
+    _attachments.value.filterNot { it.id in reservedAttachmentIds.value }
+
+internal fun ChatViewModel.reserveAttachments(ids: Set<String>): Boolean {
+    while (true) {
+        val reserved = reservedAttachmentIds.value
+        if (ids.any { it in reserved }) return false
+        if (reservedAttachmentIds.compareAndSet(reserved, reserved + ids)) return true
+    }
+}
+
+internal fun ChatViewModel.releaseAttachments(ids: Set<String>) {
+    reservedAttachmentIds.update { it - ids }
+}
+
+/** Restore only verified copies from a positively unsent, exact-scope pending editor intent. */
+internal fun ChatViewModel.restorePendingDraftAttachments(scope: String) {
+    val origin = currentSendOrigin()
+    val focus = attachmentFocus()
+    val pending = draftStore.claimRestorableAttachments(scope)
+    if (pending.isEmpty()) return
+    val app = getApplication<Application>()
+    val editorScope = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+    fun sameOwner() = attachmentFocus() == focus && origin.matchesSendOwner(currentSendOrigin()) &&
+        scope == composerDraftScope(origin.conversationId?.ifBlank { "new" } ?: "new") &&
+        ai.antigem.data.local.RustPublicServices.editorConnectionScope() == editorScope
+    viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+        var restored = false
+        try {
+            prepareAttachments(focus) {
+                val originals = pending.flatMap { it.attachments }.distinctBy { it.id }
+                val prepared = withContext(Dispatchers.IO) {
+                    originals.mapNotNull { attachment ->
+                        if (!sameOwner()) return@mapNotNull null
+                        try {
+                            val ready = if (attachment.reference) {
+                                val stat = attachment.path.takeIf { it.isNotBlank() }?.let {
+                                    ai.antigem.data.files.FileExplorerApi.stat(it, editorScope).getOrNull()
+                                }
+                                attachment.takeIf { stat?.let { file -> file.readable && !file.isDir } == true }
+                            } else ai.antigem.data.files.AttachedFiles.prepareForSend(app, attachment)
+                            if (ready != null) {
+                                // Reacquire the existing local draft hold before exposing a restored chip.
+                                ai.antigem.data.files.AttachedFiles.prepareHostResourceKeys(app, listOf(ready), remote = false)
+                            }
+                            ready
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) { null }
+                    }
+                }
+                if (sameOwner()) {
+                    _attachments.update { current -> (prepared + current).distinctBy { it.id } }
+                    restored = true
+                    if (prepared.size != originals.size) {
+                        agentUiHooks.onErrorMessage(app.getString(R.string.chat_send_unavailable))
+                    }
+                }
+            }
+        } finally {
+            if (!restored) draftStore.releaseAttachmentClaims(pending.map { it.id })
+        }
+    }
+}
 
 internal fun ChatViewModel.saveCurrentAttachments() {
     val id = store.currentConversation.value?.id?.takeIf { it.isNotBlank() } ?: return
@@ -421,9 +487,11 @@ internal fun ChatViewModel.finishDirectSubmission(origin: ChatViewModel.SendOrig
         }
     }
     uploadFolders.keys.removeAll(sentIds)
+    releaseAttachments(sentIds)
 }
 
 internal fun ChatViewModel.removeAttachmentImpl(attachmentId: String) {
+    if (attachmentId in reservedAttachmentIds.value) return
     val target = _attachments.value.find { it.id == attachmentId }
     _attachments.value = _attachments.value.filter { it.id != attachmentId }
     if (target != null) discardAttachment(target)
@@ -435,6 +503,7 @@ internal fun ChatViewModel.removeAttachmentImpl(attachmentId: String) {
  */
 
 internal fun ChatViewModel.discardAttachment(target: ChatAttachment) {
+    if (target.id in reservedAttachmentIds.value) return
     val job = uploadJobs.remove(target.id)
     job?.cancel()
     if (!target.localUri.isNullOrBlank()) viewModelScope.launch(Dispatchers.IO) {
