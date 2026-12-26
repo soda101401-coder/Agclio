@@ -406,7 +406,14 @@ internal fun rememberChatAgentStatuses(
             agyAcpSigningIn = true
             agyAcpLoginScope.launch {
                 try {
-                    viewModel.signInAgyAcp(currentConv?.id)
+                    val account = viewModel.signInAgyAcp(currentConv?.id)
+                    if (account.state != "authenticated") {
+                        val detail = account.verificationError?.takeIf { it.isNotBlank() }
+                            ?: context.getString(R.string.agclio_chat_connection_agy_login_failed)
+                        AppToastHelper.showToast(detail, ChatToastType.ERROR)
+                    }
+                } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+                    AppToastHelper.showToast(timeout.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.agclio_chat_connection_agy_login_failed), ChatToastType.ERROR)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {

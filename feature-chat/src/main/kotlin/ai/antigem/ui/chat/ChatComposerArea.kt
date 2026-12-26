@@ -255,6 +255,12 @@ internal fun ChatComposerArea(
     // the queue row stays non-dispatchable. Resume only the exact editor intent.
     var outboxRefreshRevision by remember(offlineSessionKey) { mutableStateOf(0) }
     var offlineSubmissionInFlight by remember(offlineSessionKey,latestStorageScope) { mutableStateOf(false) }
+    LaunchedEffect(offlineSubmissionInFlight) {
+        if (!offlineSubmissionInFlight) return@LaunchedEffect
+        kotlinx.coroutines.delay(8_000L)
+        offlineSubmissionInFlight = false
+        offlineBackend?.refreshOfflineOutbox()
+    }
     LaunchedEffect(offlineBackend,offlineSessionKey,offlineRows,outboxRefreshRevision) {
         if(offlineRows.any{it.awaitingEditorTransfer}) offlineSubmissionInFlight=false
         val backend=offlineBackend ?: return@LaunchedEffect

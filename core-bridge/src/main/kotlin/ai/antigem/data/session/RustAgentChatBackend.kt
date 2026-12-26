@@ -891,7 +891,10 @@ class RustAgentChatBackend(
         }
         val currentKey = activeKey?.takeIf { it.profile == profile && it.conversationId == focused?.id }
         if (!queueOffline && conversationId.isNullOrBlank() && currentKey == null &&
-            focused?.id?.let(::isDraft) != true) return false
+            focused?.id?.let(::isDraft) != true) {
+            onNotSent("当前会话尚未就绪，请重新选择或新建对话后再发送。")
+            return false
+        }
         val openCodeDraft = if (focused?.id?.let(::isDraft) == true) openCodeDraftOptions?.invoke() else null
         val claudeDraft = focused?.takeIf {
             provider == ProviderId.CLAUDE && currentKey == null && isDraft(it.id) &&
@@ -928,7 +931,10 @@ class RustAgentChatBackend(
                 onNotSent("Offline queue requires an owned native conversation")
                 return false
             }
-            val intent=submissionTxnId ?: return false
+            val intent=submissionTxnId ?: run {
+                onNotSent("离线发送缺少提交标识，请重试。")
+                return false
+            }
             val composer=buildJsonObject {
                 put("firstTurn",false)
                 if(provider==ProviderId.AGY){
@@ -961,7 +967,10 @@ class RustAgentChatBackend(
         }
         val pendingDraft = focused?.id?.takeIf { isDraft(it) && (conversationId.isNullOrBlank() || conversationId == it) }
         val creationRuntime = if(pendingDraft!=null)selectedRuntimeIntent() else null
-        if (pendingDraft != null && !draftSends.add(pendingDraft)) return false
+        if (pendingDraft != null && !draftSends.add(pendingDraft)) {
+            onNotSent("首条消息正在发送中，请稍候。")
+            return false
+        }
         val nativeAccepted = java.util.concurrent.atomic.AtomicBoolean(false)
         val clientTxnId = voiceTxnId ?: submissionTxnId ?: java.util.UUID.randomUUID().toString()
         val echoId = localDelivery.owner(submissionTxnId, focused)?.message?.renderClientId
@@ -1148,13 +1157,19 @@ class RustAgentChatBackend(
                         focused?.let { FirstPromptHandoff(it.id, created.key.conversationId, id) }
                     }
                 } else null
-                if (!isCurrentRoute(route)) return@launch
+                if (!isCurrentRoute(route)) {
+                    if (!initialTurnDispatched) reportNotSent("连接已切换，消息未发送。")
+                    return@launch
+                }
                 if (!sameFocus()) {
                     if (!initialTurnDispatched) reportNotSent("The active conversation changed before sending")
                     else onAccepted(created.key.conversationId)
                     return@launch
                 }
-                if (created.key.profile != route.profile || created.key.provider != provider) return@launch
+                if (created.key.profile != route.profile || created.key.provider != provider) {
+                    if (!initialTurnDispatched) reportNotSent("会话归属已变化，消息未发送。")
+                    return@launch
+                }
                 if (claudeDraft != null) {
                     if (created.key.conversationId != claudeDraft.id.removePrefix("claude-new-")) {
                         reportNotSent("Claude returned a different native conversation")
@@ -1758,9 +1773,16 @@ class RustAgentChatBackend(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    if (isCurrentFocus(owner) && streamAttempt === attempt) store.conversationError.value = error.message
+                    val activeOwner = isCurrentFocus(owner) && streamAttempt === attempt
+                    if (activeOwner) store.conversationError.value = error.message
                     val nonRetryable = error is SessionCommandFailure && (error.isAuthRequired || error.isUnsupportedProtocolVersion)
-                    if (nonRetryable) return@launch
+                    if (nonRetryable) {
+                        if (activeOwner) {
+                            _isStreaming.value = false
+                            _runState.value = AgentRunSnapshot.IDLE
+                        }
+                        return@launch
+                    }
                     delay(computeFullJitterBackoffMs(reconnectAttempt++))
                     continue
                 }
@@ -1832,6 +1854,8 @@ class RustAgentChatBackend(
                 forceFullSnapshot = disconnect.requiresFullSnapshot || (forceFullSnapshot && next.snapshot.value == null)
                 if (!disconnect.retryable) {
                     disconnect.message?.let { store.conversationError.value = it }
+                    _isStreaming.value = false
+                    _runState.value = AgentRunSnapshot.IDLE
                     return@launch
                 }
                 delay(computeFullJitterBackoffMs(reconnectAttempt++))

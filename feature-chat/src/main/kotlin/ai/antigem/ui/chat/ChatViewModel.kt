@@ -791,7 +791,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (content.isBlank() && origin.attachmentIds.isEmpty()) {
             return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
         }
-        if (!reserveAttachments(origin.attachmentIds)) return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
+        if (!reserveAttachments(origin.attachmentIds)) {
+            agentUiHooks.onErrorMessage("附件正在发送中，请稍候再试。")
+            return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
+        }
         ai.antigem.data.local.LocalAgentLifecycleSignal.commitModelSelection()
         val rawInput = originalEditorText ?: content.takeIf { origin.attachmentIds.isNotEmpty() }
         val pendingId = if (rawInput != null && (rawInput.isNotBlank() || origin.attachmentIds.isNotEmpty()) &&
@@ -1012,9 +1015,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     ) = paseoBackend.answerQuestion(pending, answers)
     internal fun ensureAcpConnected(conversationId: String) = acpBackend.ensureConnected(conversationId)
     internal fun refreshPaseoTeams() = paseoBackend.refresh()
-    internal suspend fun signInAgyAcp(conversationId: String?) {
-        acpBackend.signInAgy()
-        conversationId?.let(acpBackend::ensureConnected)
+    internal suspend fun signInAgyAcp(conversationId: String?): ai.antigem.data.agent.acp.AgyAcpAccount {
+        val account = acpBackend.signInAgy()
+        if (account.state == "authenticated") {
+            conversationId?.let(acpBackend::ensureConnected)
+        }
+        return account
     }
     internal val observedAgyAcpAccount get() = acpBackend.agyAcpAccount
     internal val observedAgyAcpLoginUrl get() = acpBackend.agyLoginUrl

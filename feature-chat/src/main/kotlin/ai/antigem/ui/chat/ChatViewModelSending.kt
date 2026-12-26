@@ -279,9 +279,15 @@ internal fun ChatViewModel.sendNow(
         voiceTurn == null && contextMode == ChatContextMode.STANDARD && !origin.pendingIsDraft &&
         !content.trimStart().startsWith("/") && deliveryMode != "steer" &&
         offlineQueueBackend(store.currentConversation.value)!=null
-    if(requestOfflineQueue && !queueOffline) return SendMessageResult.REJECTED
+    if(requestOfflineQueue && !queueOffline) {
+        agentUiHooks.onErrorMessage("当前会话暂不支持离线排队，请等待连接恢复后重试。")
+        return SendMessageResult.REJECTED
+    }
     val batchAttachments = _attachments.value.filter { it.id in origin.attachmentIds }
-    if (batchAttachments.map { it.id }.toSet() != origin.attachmentIds) return SendMessageResult.REJECTED
+    if (batchAttachments.map { it.id }.toSet() != origin.attachmentIds) {
+        agentUiHooks.onErrorMessage("部分附件已失效或被移除，请重新添加后再发送。")
+        return SendMessageResult.REJECTED
+    }
     val stagedThreadContexts = _pendingThreadContexts.value
     val stagedThreadBlock = stagedThreadContexts
         .map { it.hiddenBlock.trim() }
@@ -448,7 +454,8 @@ internal fun ChatViewModel.sendNow(
         onNativeAccepted = ::nativeAccepted,
         onNativeUnsettled = ::nativeUnsettled,
         onUnconfirmed = { nativeUnsettled() },
-        onNotSent = {
+        onNotSent = { reason ->
+            if (reason.isNotBlank()) agentUiHooks.onErrorMessage(reason)
             recoverDraft(recoveryId, true)
             if (deferredRejection) onDeferredOutcome?.invoke(SendMessageResult.REJECTED)
         },
@@ -470,6 +477,9 @@ internal fun ChatViewModel.sendNow(
                 armMemory(acceptedId)
                 onDeferredOutcome?.invoke(SendMessageResult.SUBMITTED)
             }
+        }.onFailure { err ->
+            if (err is kotlinx.coroutines.CancellationException) throw err
+            agentUiHooks.onErrorMessage(err.message?.takeIf { it.isNotBlank() } ?: "消息发送失败，请重试。")
         }.getOrDefault(false)
         if (!dispatched) return SendMessageResult.REJECTED
         return if (onDeferredOutcome != null) SendMessageResult.QUEUED_FOR_CONNECTION else SendMessageResult.SUBMITTED
@@ -486,6 +496,9 @@ internal fun ChatViewModel.sendNow(
         val prompt = withTurnContext(content, nativeCommand = nativeCommand != null || content.trimStart().startsWith("/"))
         val dispatched = runCatching {
             submitRustTurn(prompt, nativeCommand, onAccepted = ::armMemory)
+        }.onFailure { err ->
+            if (err is kotlinx.coroutines.CancellationException) throw err
+            agentUiHooks.onErrorMessage(err.message?.takeIf { it.isNotBlank() } ?: "消息发送失败，请重试。")
         }.getOrDefault(false)
         if (!dispatched) return SendMessageResult.REJECTED
         if(queueOffline) return SendMessageResult.QUEUED_FOR_CONNECTION
@@ -669,6 +682,9 @@ internal fun ChatViewModel.sendNow(
                             )
                         }
                     }
+                }.onFailure { err ->
+                    if (err is kotlinx.coroutines.CancellationException) throw err
+                    agentUiHooks.onErrorMessage(err.message?.takeIf { it.isNotBlank() } ?: "消息发送失败，请重试。")
                 }.getOrDefault(false)
                 if (!ok) recoverUnsent(chatId.orEmpty())
             }
@@ -685,6 +701,9 @@ internal fun ChatViewModel.sendNow(
                     includeMemoryWrite = allowMemoryWrite,
                 )
         }
+    }.onFailure { err ->
+        if (err is kotlinx.coroutines.CancellationException) throw err
+        agentUiHooks.onErrorMessage(err.message?.takeIf { it.isNotBlank() } ?: "消息发送失败，请重试。")
     }.getOrDefault(false)
     // Ordinary submissions preserve click order behind an already-started recall.
     // Native commands, explicit steering and the durable offline path keep their own semantics.
