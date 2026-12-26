@@ -36,17 +36,19 @@ internal fun ChatViewModel.applyAgentsImpl(agents: Set<AgentKind>) {
     val before = enabledAgents.value
     val firstChoice = !hasChosenAgents.value
     val app = getApplication<Application>()
-    if (!AuthPreferences.isRemoteEndpoint()) {
-        val runtime = RuntimeEnvironments.current(app)
+    val localRuntime = if (AuthPreferences.isRemoteEndpoint()) null else RuntimeEnvironments.current(app)
+    if (localRuntime != null) {
         val additions = agents - if (firstChoice) emptySet() else before
-        if ((!runtime.isInstalled || !runtime.supportsStdio) && additions.any {
+        if ((!localRuntime.isInstalled || !localRuntime.supportsStdio) && additions.any {
                 it != AgentKind.DSH || !ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(app)
             }) {
             agentUiHooks.onErrorMessage(app.getString(R.string.agent_management_install_first))
             return
         }
     }
-    if (!AuthPreferences.isRemoteEndpoint() && (!firstChoice || ai.antigem.data.local.LocalServerManager.rustHostConnection().generation != null)) {
+    // An installed environment's Bridge may be starting before the UI receives its generation.
+    // Send the first choice to that same owner, not a UI-process preference that it cannot observe.
+    if (localRuntime != null && (!firstChoice || localRuntime.isInstalled || ai.antigem.data.local.LocalServerManager.rustHostConnection().generation != null)) {
         if (_isApplyingAgents.value) return
         viewModelScope.launch {
             _isApplyingAgents.value = true
