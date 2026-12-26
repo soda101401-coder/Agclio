@@ -185,7 +185,7 @@ class MainActivity : ComponentActivity() {
             val themeMode = optimisticThemeMode ?: persistedThemeMode
             val useDarkTheme = ai.antigem.theme.resolveAppDarkTheme(themeMode)
             // The startup splash follows the app's own light / dark mode.
-            LaunchedEffect(themeMode) { ThemeManager.syncSystemNightMode(themeMode) }
+            LaunchedEffect(themeMode, useDarkTheme) { ThemeManager.syncSystemNightMode(themeMode) }
 
             val rootView = LocalView.current
             val reducedMotion = rememberReducedMotion()

@@ -41,7 +41,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -112,12 +111,7 @@ class CrashActivity : ComponentActivity() {
                     ai.antigem.data.preferences.AuthPreferences.getInstance(applicationContext).getThemeModeSync()
                 }.getOrDefault("SYSTEM")
             }
-            val systemDark = isSystemInDarkTheme()
-            val dark = when (themeMode) {
-                "DARK" -> true
-                "LIGHT" -> false
-                else -> systemDark
-            }
+            val dark = ai.antigem.theme.resolveAppDarkTheme(themeMode)
             GeminiTheme(darkTheme = dark, groupedSystemBars = true) {
                 DsPageFrame {
                     CrashScreen(

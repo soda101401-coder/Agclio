@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="review_ui_theme_system">Auto (System)</string>
+    <string name="review_ui_theme_system">Auto</string>
     <string name="review_ui_theme_light">Light</string>
     <string name="review_ui_theme_dark">Dark</string>
     <string name="review_ui_mcp_server_name_required">Server name is required</string>

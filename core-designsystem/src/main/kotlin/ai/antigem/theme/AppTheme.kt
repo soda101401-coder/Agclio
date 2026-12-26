@@ -319,12 +319,12 @@ object ThemeTokens {
 
 /** The themes that come with the app: clean monochrome Light & Dark only. */
 object BuiltInThemes {
-    const val LIGHT_DEFAULT = "neutral_light"
-    const val DARK_DEFAULT = "neutral_dark"
     const val NEUTRAL_LIGHT = "neutral_light"
     const val NEUTRAL_DARK = "neutral_dark"
-    private const val BLUE_ACCENT_LIGHT = "blue_accent_light"
-    private const val BLUE_ACCENT_DARK = "blue_accent_dark"
+    const val BLUE_ACCENT_LIGHT = "blue_accent_light"
+    const val BLUE_ACCENT_DARK = "blue_accent_dark"
+    const val LIGHT_DEFAULT = BLUE_ACCENT_LIGHT
+    const val DARK_DEFAULT = BLUE_ACCENT_DARK
 
     private val oneDarkSyntax = listOf(0xFFC678DD, 0xFFE5C07B, 0xFF98C379, 0xFFD19A66, 0xFF7F848E, 0xFF61AFEF, 0xFFE5C07B, 0xFFABB2BF)
     private val syntaxKeys = listOf("syntax_keyword", "syntax_type", "syntax_string", "syntax_number", "syntax_comment", "syntax_function", "syntax_annotation", "syntax_punctuation")
@@ -409,7 +409,7 @@ object BuiltInThemes {
 
     /** Meta Muse cobalt/azure blue accent variant with AA-calibrated light & dark tones. */
     private fun blueAccent(dark: Boolean): AppTheme {
-        val neutral = default(dark)
+        val neutral = if (dark) neutralDark.value else neutralLight.value
         val accent = if (dark) 0xFF0070EC else 0xFF0064D4
         val m = neutral.colors.toMutableMap()
         val overrides = mapOf(
@@ -432,16 +432,18 @@ object BuiltInThemes {
 
     private val neutralLight = lazy { pureNeutral(false) }
     private val neutralDark = lazy { pureNeutral(true) }
+    private val blueAccentLight = lazy { blueAccent(false) }
+    private val blueAccentDark = lazy { blueAccent(true) }
     private val themesById = mapOf(
+        BLUE_ACCENT_LIGHT to blueAccentLight,
+        BLUE_ACCENT_DARK to blueAccentDark,
         NEUTRAL_LIGHT to neutralLight,
-        NEUTRAL_DARK to neutralDark,
-        BLUE_ACCENT_LIGHT to lazy { blueAccent(false) },
-        BLUE_ACCENT_DARK to lazy { blueAccent(true) }
+        NEUTRAL_DARK to neutralDark
     )
 
     val all: List<AppTheme> by lazy { themesById.values.map { it.value } }
 
     internal fun findById(id: String): AppTheme? = themesById[id]?.value
 
-    fun default(dark: Boolean): AppTheme = if (dark) neutralDark.value else neutralLight.value
+    fun default(dark: Boolean): AppTheme = if (dark) blueAccentDark.value else blueAccentLight.value
 }

@@ -13,7 +13,7 @@ enum class GlassMaterialStyle {
 internal fun readGlassMaterialStyle(prefs: SharedPreferences): GlassMaterialStyle {
     return when (prefs.getString("glass_material_style", null)) {
         GlassMaterialStyle.LIQUID_GLASS.name -> GlassMaterialStyle.LIQUID_GLASS
-        GlassMaterialStyle.FROSTED.name -> GlassMaterialStyle.FROSTED
-        else -> GlassMaterialStyle.SOLID
+        GlassMaterialStyle.SOLID.name -> GlassMaterialStyle.SOLID
+        else -> GlassMaterialStyle.FROSTED
     }
 }

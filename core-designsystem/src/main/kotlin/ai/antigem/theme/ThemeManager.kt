@@ -93,7 +93,7 @@ object ThemeManager {
         private set
     var cardTransparency by mutableStateOf(DEFAULT_FROSTED_CARD_TRANSPARENCY)
         private set
-    var glassMaterialStyle by mutableStateOf(GlassMaterialStyle.SOLID)
+    var glassMaterialStyle by mutableStateOf(GlassMaterialStyle.FROSTED)
         private set
     var capsuleSelectorStyle by mutableStateOf(CapsuleSelectorStyle.SOFT_MIST)
         private set
@@ -485,10 +485,11 @@ object ThemeManager {
      */
     fun syncSystemNightMode(mode: String) {
         val ctx = appContext ?: return
-        val want = when (mode) {
-            "DARK" -> android.app.UiModeManager.MODE_NIGHT_YES
-            "LIGHT" -> android.app.UiModeManager.MODE_NIGHT_NO
-            else -> android.app.UiModeManager.MODE_NIGHT_AUTO
+        val want = when {
+            mode.equals("DARK", ignoreCase = true) -> android.app.UiModeManager.MODE_NIGHT_YES
+            mode.equals("LIGHT", ignoreCase = true) -> android.app.UiModeManager.MODE_NIGHT_NO
+            isLocalNightTime() -> android.app.UiModeManager.MODE_NIGHT_YES
+            else -> android.app.UiModeManager.MODE_NIGHT_NO
         }
         if (prefs?.getInt("app_night_mode", -1) == want) return
         runCatching {

@@ -1,15 +1,12 @@
 package ai.antigem.theme
 
 import android.app.Activity
-import android.app.UiModeManager
+import android.content.BroadcastReceiver
 import android.content.Context
-import android.database.ContentObserver
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
+import android.content.Intent
+import android.content.IntentFilter
 import android.view.WindowManager
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -18,7 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -28,7 +25,12 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.util.Calendar
 
 val LocalIsDarkTheme = compositionLocalOf { false }
 
@@ -99,70 +101,62 @@ fun DarkWorkspaceTheme(content: @Composable () -> Unit) {
 @Composable
 fun isAppInDarkTheme(): Boolean = LocalIsDarkTheme.current
 
-/** Only follow and observe Android's night mode when there is no explicit app override. */
-@Composable
-fun resolveAppDarkTheme(mode: String): Boolean = when (mode) {
-    "DARK" -> true
-    "LIGHT" -> false
-    else -> isSystemInDarkThemeRobust()
+/** Local device-clock night schedule used by Auto theme mode: 19:00–07:00 Dark, 07:00–19:00 Light. */
+fun isLocalNightTime(now: Calendar = Calendar.getInstance()): Boolean {
+    val hour = now.get(Calendar.HOUR_OF_DAY)
+    return hour >= 19 || hour < 7
 }
 
+/** Resolves app dark theme: explicit DARK/LIGHT override, or Auto following device local clock. */
 @Composable
-fun isSystemInDarkThemeRobust(): Boolean {
+fun resolveAppDarkTheme(mode: String): Boolean = when {
+    mode.equals("DARK", ignoreCase = true) -> true
+    mode.equals("LIGHT", ignoreCase = true) -> false
+    else -> isLocalNightTimeObserved()
+}
+
+/** Observes device local clock (minute ticks, manual time/timezone changes, and resume) with zero polling. */
+@Composable
+fun isLocalNightTimeObserved(): Boolean {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var night by remember { mutableStateOf(isLocalNightTime()) }
 
-    var secureNightMode by remember(context) {
-        mutableIntStateOf(
-            try {
-                Settings.Secure.getInt(context.contentResolver, "ui_night_mode", -1)
-            } catch (e: Exception) {
-                -1
-            }
-        )
-    }
+    DisposableEffect(context, lifecycleOwner) {
+        val refresh = { night = isLocalNightTime() }
+        refresh()
 
-    DisposableEffect(context) {
-        val uri = Settings.Secure.getUriFor("ui_night_mode")
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                try {
-                    secureNightMode = Settings.Secure.getInt(context.contentResolver, "ui_night_mode", -1)
-                } catch (e: Exception) {
-                    // Ignore
-                }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                refresh()
             }
         }
-        try {
-            context.contentResolver.registerContentObserver(uri, false, observer)
-        } catch (e: Exception) {
-            // Ignore
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }
+        runCatching {
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
+
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+
         onDispose {
-            try {
-                context.contentResolver.unregisterContentObserver(observer)
-            } catch (e: Exception) {
-                // Ignore
-            }
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            runCatching { context.unregisterReceiver(receiver) }
         }
     }
 
-    return when (secureNightMode) {
-        2 -> true
-        1 -> false
-        else -> if (isSystemInDarkTheme()) {
-            true
-        } else {
-            val uiModeManager = remember(context) {
-                context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
-            }
-            uiModeManager?.nightMode == UiModeManager.MODE_NIGHT_YES
-        }
-    }
+    return night
 }
 
 @Composable
 fun GeminiTheme(
-    darkTheme: Boolean = isSystemInDarkThemeRobust(),
+    darkTheme: Boolean = isLocalNightTimeObserved(),
     workspaceSurface: Color? = null,
     groupedSystemBars: Boolean = false,
     content: @Composable () -> Unit
