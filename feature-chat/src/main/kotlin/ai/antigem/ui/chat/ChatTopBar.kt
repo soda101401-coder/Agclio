@@ -196,6 +196,8 @@ internal fun ChatTopBar(
             val workspaceLabel = stringResource(R.string.main_ui_workspace)
             val outsideLabel = stringResource(R.string.main_ui_outside)
             val selectProjectLabel = stringResource(R.string.project_sidebar_select_project)
+            val codexCloudCatalog = rememberCodexCloudCatalog(currentConv?.isCloud == true &&
+                currentConv.agent == ai.antigem.domain.model.AgentKind.CODEX)
             val displayedProjectName = if (isPaseoChat) {
                 when {
                     !paseoDraft -> boundPaseoWorkspace?.displayName
@@ -205,10 +207,10 @@ internal fun ChatTopBar(
                     else -> defaultPaseoWorkspace?.displayName
                         ?: if (usesAppProject) selectProjectLabel else stringResource(R.string.agclio_chat_shell_workspace_unset)
                 }
-            } else remember(currentConv?.workspaceUri, isChatStarted, currentConv?.cloudProjectId, currentConv?.agent, cloudProjects, cloudLabel, workspaceLabel, outsideLabel, selectProjectLabel) {
+            } else remember(currentConv?.workspaceUri, isChatStarted, currentConv?.cloudProjectId, currentConv?.agent, cloudProjects, cloudLabel, workspaceLabel, outsideLabel, selectProjectLabel, codexCloudCatalog) {
                 val convUri = currentConv?.workspaceUri
                 if (currentConv?.isCloud == true && currentConv.agent == ai.antigem.domain.model.AgentKind.CODEX) {
-                    ai.antigem.data.agent.codex.CodexCloudWorkspace.labelFor(context, currentConv.cloudProjectId)
+                    ai.antigem.data.agent.codex.CodexCloudWorkspace.labelFor(context, currentConv.cloudProjectId, codexCloudCatalog)
                 } else if (currentConv?.isCloud == true) {
                     // an Antigravity cloud chat: its cloud project
                     ai.antigem.data.session.RustBridgeControlStore.agyCloudProjectName(currentConv?.cloudProjectId) ?: cloudLabel

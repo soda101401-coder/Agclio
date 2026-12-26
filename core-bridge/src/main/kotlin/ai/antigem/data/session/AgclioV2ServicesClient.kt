@@ -413,8 +413,8 @@ class AgclioV2ServicesClient(
         )
     }
 
-    private suspend fun executeCheckedEnvelope(request: Request): String {
-        val raw = executeRawSuccess(request)
+    private suspend fun executeCheckedEnvelope(request: Request, allowWakeRetry: Boolean = true): String {
+        val raw = executeRawSuccess(request, allowWakeRetry = allowWakeRetry)
         val obj = runCatching { SessionRuntimeJson.parseToJsonElement(raw).jsonObject }.getOrNull()
             ?: throw IOException("Invalid JSON response from bridge")
         if (obj["success"]?.jsonPrimitive?.booleanOrNull != true) {
@@ -801,21 +801,25 @@ class AgclioV2ServicesClient(
     // ── Codex & Claude P1 Extras (/api/v2/codex/..., /api/v2/claude/...) ─────
 
     suspend fun codexCloudWorkspaces(
+        profile: String,
         extraHeaders: Map<String, String> = emptyMap(),
     ): Result<List<CodexCloudWorkspaceV2>> = withContext(Dispatchers.IO) {
         runCatching {
             val req = Request.Builder()
                 .url("${baseUrl()}/api/v2/codex/cloud/workspaces")
-                .applyHeaders(extraHeaders = extraHeaders)
+                .applyHeaders(profile = profile, extraHeaders = extraHeaders)
                 .get()
                 .build()
             val raw = executeCheckedEnvelope(req)
-            SessionRuntimeJson.decodeFromString(CodexCloudWorkspacesV2Response.serializer(), raw).workspaces
+            val receipt = SessionRuntimeJson.decodeFromString(CodexCloudWorkspacesV2Response.serializer(), raw)
+            check(receipt.profile == profile.removePrefix("shared:")) { "Codex Cloud 收藏所属配置已切换" }
+            receipt.workspaces
         }
     }
 
     suspend fun mutateCodexCloudWorkspaces(
         request: CodexCloudWorkspaceMutationV2Request,
+        profile: String,
         extraHeaders: Map<String, String> = emptyMap(),
     ): Result<CodexCloudWorkspacesV2Response> = withContext(Dispatchers.IO) {
         runCatching {
@@ -825,11 +829,13 @@ class AgclioV2ServicesClient(
             )
             val req = Request.Builder()
                 .url("${baseUrl()}/api/v2/codex/cloud/workspaces")
-                .applyHeaders(extraHeaders = extraHeaders)
+                .applyHeaders(profile = profile, extraHeaders = extraHeaders)
                 .post(body.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
-            val raw = executeCheckedEnvelope(req)
-            SessionRuntimeJson.decodeFromString(CodexCloudWorkspacesV2Response.serializer(), raw)
+            val raw = executeCheckedEnvelope(req, allowWakeRetry = false)
+            SessionRuntimeJson.decodeFromString(CodexCloudWorkspacesV2Response.serializer(), raw).also {
+                check(it.profile == profile.removePrefix("shared:")) { "Codex Cloud 收藏所属配置已切换" }
+            }
         }
     }
 

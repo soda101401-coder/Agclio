@@ -605,13 +605,8 @@ internal fun ChatWorkspacePicker(
         activeAgent == ai.antigem.domain.model.AgentKind.CODEX
     val nativeClaude = !isPaseoChat && currentConv?.acpProvider == null &&
         activeAgent == ai.antigem.domain.model.AgentKind.CLAUDE
-    val codexCloudEnvs by ai.antigem.data.agent.codex.CodexCloudWorkspace.savedEnvs.collectAsStateWithLifecycle()
-    LaunchedEffect(nativeCodex) {
-        if (nativeCodex) {
-            ai.antigem.data.agent.codex.CodexCloudWorkspace.load(pickerContext)
-            ai.antigem.data.agent.codex.CodexCloudWorkspace.syncFromRust(pickerContext)
-        }
-    }
+    val codexCloudCatalog = rememberCodexCloudCatalog(nativeCodex && !AuthPreferences.currentRemoteMode)
+    val codexCloudEnvs = codexCloudCatalog.entries
     val codexCloudSelected = nativeCodex && currentConv?.isCloud == true
     val cloudError = if (cloudAvailable && !nativeCodex)
         ai.antigem.data.session.RustBridgeControlStore.agyCloudError.collectAsStateWithLifecycle().value else null
@@ -619,6 +614,7 @@ internal fun ChatWorkspacePicker(
         nativeCodex && !AuthPreferences.currentRemoteMode -> fun androidx.compose.foundation.lazy.LazyListScope.() {
             codexCloudSection(
                 envs = codexCloudEnvs,
+                error = codexCloudCatalog.error,
             )
         }
         nativeClaude -> fun androidx.compose.foundation.lazy.LazyListScope.() {

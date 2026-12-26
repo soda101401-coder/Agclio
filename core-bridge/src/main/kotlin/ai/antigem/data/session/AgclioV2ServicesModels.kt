@@ -456,9 +456,9 @@ data class CodexCloudWorkspaceMutationV2Request(
 
 @Serializable
 data class CodexCloudWorkspacesV2Response(
-    val success: Boolean = false,
-    val profile: String = "default",
-    val workspaces: List<CodexCloudWorkspaceV2> = emptyList(),
+    val success: Boolean,
+    val profile: String,
+    val workspaces: List<CodexCloudWorkspaceV2>,
     val argv: List<String>? = null,
 )
 

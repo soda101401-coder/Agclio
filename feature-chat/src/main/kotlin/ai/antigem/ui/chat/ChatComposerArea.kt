@@ -363,9 +363,10 @@ internal fun ChatComposerArea(
 
     val workspaceLabel = stringResource(R.string.project_sidebar_select_project)
     val cloudLabel = stringResource(R.string.main_ui_cloud)
+    val codexCloudCatalog = rememberCodexCloudCatalog(currentConv?.isCloud == true && currentConv.agent == AgentKind.CODEX)
     val bottomWorkspaceName = when {
         currentConv?.isCloud == true && currentConv.agent == AgentKind.CODEX ->
-            ai.antigem.data.agent.codex.CodexCloudWorkspace.labelFor(context, currentConv.cloudProjectId)
+            ai.antigem.data.agent.codex.CodexCloudWorkspace.labelFor(context, currentConv.cloudProjectId, codexCloudCatalog)
         currentConv?.isCloud == true -> ai.antigem.data.session.RustBridgeControlStore.agyCloudProjectName(currentConv.cloudProjectId) ?: cloudLabel
         else -> currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { File(it).name } ?: workspaceLabel
     }

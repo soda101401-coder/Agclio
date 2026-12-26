@@ -3,10 +3,18 @@ package ai.antigem.ui.chat
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.codex.CodexCloudEnv
 import ai.antigem.data.agent.codex.CodexCloudWorkspace
+import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.preferences.AuthPreferences
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.WorkspacePickerRow
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsTextField
@@ -29,14 +37,32 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
+/** Only a confirmed catalog for the currently selected bridge/profile is visible. */
+@Composable
+internal fun rememberCodexCloudCatalog(active: Boolean): CodexCloudWorkspace.Catalog {
+    val context = LocalContext.current
+    val profile by remember(context) { AgentPersistentStorage.observeActiveProfile(context) }
+        .collectAsStateWithLifecycle(initialValue = null)
+    val owner = CodexCloudWorkspace.owner(context)
+    val catalog by CodexCloudWorkspace.catalog.collectAsStateWithLifecycle()
+    LaunchedEffect(active, profile, owner) {
+        if (active && !AuthPreferences.isRemoteEndpoint()) CodexCloudWorkspace.syncFromRust(context)
+    }
+    return CodexCloudWorkspace.currentCatalog(context, catalog)
+}
+
 /** Preserve the saved environment catalog without presenting it as a send destination. */
-internal fun LazyListScope.codexCloudSection(envs: List<CodexCloudEnv>) {
+internal fun LazyListScope.codexCloudSection(envs: List<CodexCloudEnv>, error: String? = null) {
     item(key = "codex_cloud_header") {
         DsSectionHeader(
             title = stringResource(R.string.codex_cloud_saved_header),
             subtitle = stringResource(R.string.codex_cloud_saved_note),
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
         )
+    }
+    if (error != null) item(key = "codex_cloud_read_error") {
+        DsHintBanner(text = error, tone = DsStatusTone.DANGER,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
     }
     itemsIndexed(envs, key = { _, env -> "codex_cloud_${env.id}" }) { index, env ->
         WorkspacePickerRow(
@@ -61,6 +87,8 @@ private fun CodexCloudAddEnvRow() {
     var envId by remember { mutableStateOf("") }
     var label by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     if (!adding) {
         DsActionItem(
@@ -98,6 +126,9 @@ private fun CodexCloudAddEnvRow() {
             DsActionPair(
                 secondaryLabel = stringResource(android.R.string.cancel),
                 primaryLabel = stringResource(android.R.string.ok),
+                primaryEnabled = !saving,
+                secondaryEnabled = !saving,
+                primaryLoading = saving,
                 onSecondary = {
                     adding = false
                     envId = ""
@@ -105,14 +136,21 @@ private fun CodexCloudAddEnvRow() {
                     error = null
                 },
                 onPrimary = {
-                    val clean = envId.trim()
-                    if (!CodexCloudWorkspace.addEnv(context, clean, label)) {
-                        error = "请输入有效的环境 ID（不能含空格或以 - 开头）"
-                    } else {
-                        adding = false
-                        envId = ""
-                        label = ""
-                        error = null
+                    if (!saving) {
+                        val clean = envId.trim()
+                        val selectedLabel = label
+                        saving = true
+                        scope.launch {
+                            try {
+                                CodexCloudWorkspace.addEnv(context, clean, selectedLabel)
+                                    .onSuccess {
+                                        adding = false
+                                        envId = ""
+                                        label = ""
+                                        error = null
+                                    }.onFailure { error = it.message ?: "Codex Cloud 收藏保存未确认，请刷新后检查" }
+                            } finally { saving = false }
+                        }
                     }
                 }
             )

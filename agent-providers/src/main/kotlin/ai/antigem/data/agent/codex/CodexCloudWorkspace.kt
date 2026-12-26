@@ -1,117 +1,93 @@
 package ai.antigem.data.agent.codex
 
+import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.sharedBridgeScope
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.session.AgclioV2ServicesClient
+import ai.antigem.data.session.CodexCloudWorkspaceMutationV2Request
+import ai.antigem.data.session.CodexCloudWorkspaceV2
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** A saved Codex Cloud environment ID and display label. */
-data class CodexCloudEnv(
-    val id: String,
-    val label: String,
-)
+data class CodexCloudEnv(val id: String, val label: String)
 
-/**
- * Pure-Kotlin Codex Cloud runner backed directly by the locally installed `codex` CLI
- * (`codex exec --cloud [--env <id>] --json` and `codex exec resume <thread_id> --cloud --json`).
- */
+/** Rust owns these product favorites. They are not a native cloud inventory
+ * or a send destination. The old device-global preferences cannot establish
+ * ownership, so they are never imported or used as a fallback. */
 object CodexCloudWorkspace {
-    private const val PREFS_NAME = "codex_cloud_workspace"
-    private const val KEY_ENVS = "saved_envs_json"
+    data class Owner(val scope: String, val bridge: String, val profile: String, val remote: Boolean)
+    data class Catalog(val owner: Owner?, val entries: List<CodexCloudEnv>, val error: String? = null)
 
-    private val _savedEnvs = MutableStateFlow<List<CodexCloudEnv>>(emptyList())
-    val savedEnvs: StateFlow<List<CodexCloudEnv>> = _savedEnvs.asStateFlow()
+    private val lock = Mutex()
+    private val _catalog = MutableStateFlow(Catalog(null, emptyList()))
+    val catalog = _catalog.asStateFlow()
 
-    private val syncScope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
-    )
-    private val v2Client by lazy { ai.antigem.data.session.AgclioV2ServicesClient.forSharedBridge() }
+    fun owner(context: Context): Owner {
+        val remote = AuthPreferences.isRemoteEndpoint()
+        return Owner(RustPublicServices.sharedBridgeScope(), AuthPreferences.currentBridgeHttpUrl.trimEnd('/'),
+            if (remote) "default" else AgentPersistentStorage.activeProfile(context), remote)
+    }
 
-    private fun canSyncWithRust(): Boolean =
-        ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() ||
-            ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Running
+    fun currentCatalog(context: Context, snapshot: Catalog = _catalog.value): Catalog =
+        snapshot.takeIf { it.owner == owner(context) } ?: Catalog(null, emptyList())
 
-    /** Syncs saved Codex Cloud workspaces with Rust `/api/v2/codex/cloud/workspaces`. */
-    suspend fun syncFromRust(context: Context) {
-        if (!canSyncWithRust()) return
-        val remote = v2Client.codexCloudWorkspaces().getOrNull() ?: return
-        if (remote.isNotEmpty()) {
-            val mapped = remote.map { CodexCloudEnv(id = it.id, label = it.label.ifBlank { it.id }) }
-            persist(context, mapped)
-        } else {
-            val local = _savedEnvs.value.ifEmpty { load(context) }
-            if (local.isNotEmpty()) {
-                v2Client.mutateCodexCloudWorkspaces(
-                    ai.antigem.data.session.CodexCloudWorkspaceMutationV2Request(
-                        action = "replace",
-                        workspaces = local.map { ai.antigem.data.session.CodexCloudWorkspaceV2(id = it.id, label = it.label) },
-                    )
-                )
+    private fun requireCurrent(context: Context, target: Owner) {
+        check(owner(context) == target) { "Codex Cloud 收藏所属连接已切换" }
+    }
+
+    private fun map(rows: List<CodexCloudWorkspaceV2>) =
+        rows.map { CodexCloudEnv(it.id, it.label.ifBlank { it.id }) }
+
+    suspend fun syncFromRust(context: Context): Result<Unit> {
+        val target = owner(context)
+        return lock.withLock {
+            runCatching {
+                requireCurrent(context, target)
+                if (_catalog.value.owner != target) _catalog.value = Catalog(target, emptyList())
+                val rows = AgclioV2ServicesClient.forPinnedSharedBridge().codexCloudWorkspaces(target.profile).getOrThrow()
+                requireCurrent(context, target)
+                // An authoritative empty list is a valid result, not a migration signal.
+                _catalog.value = Catalog(target, map(rows))
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                if (owner(context) == target) _catalog.value = currentCatalog(context).copy(owner = target, error = error.message ?: "Codex Cloud 收藏读取失败")
             }
         }
     }
 
-    fun load(context: Context): List<CodexCloudEnv> {
-        val raw = context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_ENVS, null)
-            .orEmpty()
-        val parsed = runCatching {
-            if (raw.isBlank()) emptyList() else {
-                val arr = JSONArray(raw)
-                (0 until arr.length()).mapNotNull { i ->
-                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                    val id = o.optString("id").trim()
-                    if (id.isBlank()) return@mapNotNull null
-                    val label = o.optString("label").trim().ifBlank { id }
-                    CodexCloudEnv(id, label)
-                }
-            }
-        }.getOrDefault(emptyList())
-        _savedEnvs.value = parsed
-        return parsed
-    }
-
-    fun addEnv(context: Context, id: String, label: String): Boolean {
+    suspend fun addEnv(context: Context, id: String, label: String): Result<Unit> {
         val cleanId = id.trim()
-        if (cleanId.isBlank() || cleanId.startsWith("-") || cleanId.any { it.isWhitespace() }) return false
         val cleanLabel = label.trim().ifBlank { cleanId }
-        val current = load(context).filterNot { it.id == cleanId } + CodexCloudEnv(cleanId, cleanLabel)
-        persist(context, current)
-        if (canSyncWithRust()) {
-            syncScope.launch {
-                v2Client.mutateCodexCloudWorkspaces(
-                    ai.antigem.data.session.CodexCloudWorkspaceMutationV2Request(
-                        action = "upsert",
-                        id = cleanId,
-                        label = cleanLabel,
-                    )
-                )
-            }
+        val target = owner(context)
+        return lock.withLock {
+            runCatching {
+                require(cleanId.isNotBlank() && !cleanId.startsWith("-") && cleanId.none(Char::isWhitespace)) {
+                    "请输入有效的环境 ID（不能含空格或以 - 开头）"
+                }
+                requireCurrent(context, target)
+                val receipt = AgclioV2ServicesClient.forPinnedSharedBridge().mutateCodexCloudWorkspaces(
+                    CodexCloudWorkspaceMutationV2Request(action = "upsert", id = cleanId, label = cleanLabel),
+                    target.profile,
+                ).getOrThrow()
+                requireCurrent(context, target)
+                check(receipt.workspaces.any { it.id == cleanId && it.label == cleanLabel }) {
+                    "Codex Cloud 收藏保存未确认，请刷新后检查"
+                }
+                _catalog.value = Catalog(target, map(receipt.workspaces))
+            }.onFailure { if (it is CancellationException) throw it }
         }
-        return true
     }
 
-    private fun persist(context: Context, list: List<CodexCloudEnv>) {
-        val arr = JSONArray()
-        list.forEach { env ->
-            arr.put(JSONObject().put("id", env.id).put("label", env.label))
-        }
-        context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_ENVS, arr.toString())
-            .apply()
-        _savedEnvs.value = list
-    }
-
-    fun labelFor(context: Context, envId: String?): String {
+    fun labelFor(context: Context, envId: String?, snapshot: Catalog = _catalog.value): String {
         val id = envId?.trim().orEmpty()
         if (id.isBlank()) return "Codex 云端"
-        val found = (_savedEnvs.value.ifEmpty { load(context) }).firstOrNull { it.id == id }
-        return found?.label ?: "Codex 云端 · ${id.take(16)}"
+        return currentCatalog(context, snapshot).entries.firstOrNull { it.id == id }?.label
+            ?: "Codex 云端 · ${id.take(16)}"
     }
 }
