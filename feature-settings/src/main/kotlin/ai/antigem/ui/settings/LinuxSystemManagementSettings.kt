@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.MaterialTheme
 import ai.antigem.core.resources.R
@@ -92,6 +93,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
     var selectedPath by remember { mutableStateOf<String?>(null) }
     var selectedPackageJob by remember { mutableStateOf<String?>(null) }
     var confirmation by remember { mutableStateOf<PackageConfirmation?>(null) }
+    var reviewingPackagePreview by remember { mutableStateOf(false) }
     var requested by remember { mutableStateOf<String?>(null) }
     val snapshot by RuntimeHostClient.snapshot.collectAsStateWithLifecycle()
     val connected by RuntimeHostClient.connected.collectAsStateWithLifecycle()
@@ -125,7 +127,10 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             currentQuery = null
             result = preview
             error = resources.getString(R.string.agclio_linux_panel_package_simulation_failed)
-        } else confirmation = prepared
+        } else {
+            reviewingPackagePreview = !preview?.output.isNullOrBlank()
+            confirmation = prepared
+        }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -405,18 +410,44 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
     confirmation?.let { request ->
         val label = actionLabel(request.action)
-        DsConfirmDialog(title = label, message = distro.title + " · " + request.value + "\n" +
-            stringResource(R.string.linux_system_package_confirm),
-            confirmLabel = label, dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            destructive = request.action in setOf(LinuxSystemManagement.Action.REMOVE, LinuxSystemManagement.Action.UPGRADE_SYSTEM),
-            confirmEnabled = !activePackage && !busy && requested == null,
-            onDismiss = { confirmation = null }, onConfirm = {
-                confirmation = null
-                submitting = true
-                perform { requested = LinuxSystemManagement.startPackage(context, distro, policy, request) }
-            }, content = {
-                request.preview?.let { Text(it.output.take(24000), style = AgclioDesign.typography.rowSubtitle) }
-            })
+        val target = listOf(distro.title, request.value).filter { it.isNotBlank() }.joinToString(" · ")
+        val canConfirm = !activePackage && !busy && requested == null
+        val previewText = if (reviewingPackagePreview) request.preview?.output.orEmpty().take(24_000) else ""
+        if (reviewingPackagePreview && previewText.isNotBlank()) {
+            SettingsSubPage(
+                title = stringResource(R.string.linux_system_package_preview),
+                onBack = { confirmation = null },
+                actions = {
+                    DsButton(
+                        text = stringResource(R.string.linux_system_package_continue),
+                        enabled = canConfirm,
+                        onClick = { reviewingPackagePreview = false },
+                    )
+                },
+            ) {
+                DsSectionHeader(title = label, subtitle = target)
+                SelectionContainer {
+                    Text(previewText, style = AgclioDesign.typography.codeBlock)
+                }
+            }
+        } else {
+            DsConfirmDialog(
+                title = label,
+                message = target + "\n" + stringResource(R.string.linux_system_package_confirm),
+                confirmLabel = label,
+                dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                destructive = request.action in setOf(LinuxSystemManagement.Action.REMOVE, LinuxSystemManagement.Action.UPGRADE_SYSTEM),
+                confirmEnabled = canConfirm,
+                onDismiss = { confirmation = null },
+                onConfirm = {
+                    confirmation = null
+                    if (canConfirm) {
+                        submitting = true
+                        perform { requested = LinuxSystemManagement.startPackage(context, distro, policy, request) }
+                    }
+                },
+            )
+        }
     }
 }
 

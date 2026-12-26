@@ -19,6 +19,8 @@
     <string name="linux_system_reading">Reading native state</string>
     <string name="linux_system_list_count">%1$d matching · %2$d total database rows</string>
     <string name="linux_system_filter_more">Showing the first 150 rows; filter by package name to see others.</string>
+    <string name="linux_system_package_preview">APT simulation</string>
+    <string name="linux_system_package_continue">Continue</string>
     <string name="linux_system_package_confirm">Run the native command on this environment? The preview is advisory; APT rechecks locks and dependencies. No automatic rollback or forced removal. If interrupted, inspect native package status before retrying.</string>
     <string name="linux_system_installed">Installed and pending package records</string>
     <string name="linux_system_package_detail">Package details</string>

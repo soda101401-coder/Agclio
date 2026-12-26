@@ -19,6 +19,8 @@
     <string name="linux_system_reading">正在读取原生状态</string>
     <string name="linux_system_list_count">匹配 %1$d 项 · 数据库共 %2$d 项</string>
     <string name="linux_system_filter_more">显示前 150 项，可按软件包名称筛选其他项。</string>
+    <string name="linux_system_package_preview">APT 模拟结果</string>
+    <string name="linux_system_package_continue">继续确认</string>
     <string name="linux_system_package_confirm">在该环境执行原生命令？预览仅供参考，APT 会重新检查锁和依赖。不自动回滚或强制移除。若中断，重试前请检查原生软件包状态。</string>
     <string name="linux_system_installed">已安装及待配置软件包记录</string>
     <string name="linux_system_package_detail">软件包详情</string>
