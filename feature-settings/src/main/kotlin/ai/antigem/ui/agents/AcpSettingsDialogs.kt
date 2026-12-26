@@ -19,6 +19,7 @@ import ai.antigem.theme.DarkWorkspaceTheme
 import ai.antigem.ui.components.AcpAgentIcon
 import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -32,7 +33,6 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsTextFieldColors
-import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -326,18 +326,7 @@ internal fun AcpAccountDialog(
                     else if (configuredEnvKeys.isNotEmpty()) configuredEnvKeys.joinToString(", ")
                     else stringResource(R.string.agclio_acp_providers_login_unreported)
             }
-            SettingsContentCard {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    Text(
-                        text = statusSummary,
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            DsSectionFooter(statusSummary)
             val envSubtitle = when {
                 configuredEnvKeys.isNotEmpty() -> configuredEnvKeys.joinToString(" · ")
                 loginPlan.expectedEnvKeys.isNotEmpty() -> loginPlan.expectedEnvKeys.joinToString(" / ")
@@ -380,7 +369,7 @@ internal fun AcpAccountDialog(
                     )
                 )
             }
-            DsSettingsGroup(rows.size) { i ->
+            DsSettingsGroup(rows.size, dividerStartIndent = 54.dp) { i ->
                 val item = rows[i]
                 DsSettingsRow(
                     title = item.title,

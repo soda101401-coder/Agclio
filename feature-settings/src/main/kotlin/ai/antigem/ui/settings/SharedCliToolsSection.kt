@@ -405,8 +405,8 @@ internal fun CliRepositoryImportSection(
             }
         ) {
             DsSectionHeader(title = stringResource(R.string.cli_import_tools))
-            tools.forEachIndexed { index, tool ->
-                if (index > 0) DsInsetDivider()
+            DsSettingsGroup(tools.size) { index ->
+                val tool = tools[index]
                 val cached = cliInventories[tool.id]?.releases?.firstOrNull()?.version
                 val status = when {
                     cliInventoryResult == null -> stringResource(R.string.cli_import_checking)
@@ -423,22 +423,25 @@ internal fun CliRepositoryImportSection(
                 )
             }
             DsSectionHeader(title = stringResource(R.string.cli_import_destinations))
-            CliImportChoiceRow(
-                title = stringResource(R.string.cli_import_select_all),
-                enabled = envIds.isNotEmpty(),
-                state = allEnvState,
-                onClick = { selectedEnvs = if (allEnvState == ToggleableState.On) emptySet() else envIds }
-            )
-            for (env in environments) {
-                DsInsetDivider()
-                CliImportChoiceRow(
-                    title = env.title,
-                    subtitle = env.libc.name.lowercase(),
-                    state = ToggleableState(env.id in pickedEnvs),
-                    onClick = {
-                        selectedEnvs = if (env.id in pickedEnvs) pickedEnvs - env.id else pickedEnvs + env.id
-                    }
-                )
+            DsSettingsGroup(environments.size + 1) { index ->
+                if (index == 0) {
+                    CliImportChoiceRow(
+                        title = stringResource(R.string.cli_import_select_all),
+                        enabled = envIds.isNotEmpty(),
+                        state = allEnvState,
+                        onClick = { selectedEnvs = if (allEnvState == ToggleableState.On) emptySet() else envIds }
+                    )
+                } else {
+                    val env = environments[index - 1]
+                    CliImportChoiceRow(
+                        title = env.title,
+                        subtitle = env.libc.name.lowercase(),
+                        state = ToggleableState(env.id in pickedEnvs),
+                        onClick = {
+                            selectedEnvs = if (env.id in pickedEnvs) pickedEnvs - env.id else pickedEnvs + env.id
+                        }
+                    )
+                }
             }
             DsSectionFooter(stringResource(R.string.cli_import_summary, pickedTools.size, pickedEnvs.size))
             DsSectionFooter(stringResource(R.string.cli_import_no_account))

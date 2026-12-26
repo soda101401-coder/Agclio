@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ds_sheet_drag_handle_description">Drag handle</string>
+    <string name="ds_bottom_notice_not_now">Not now</string>
+    <string name="ds_bottom_notice_details">View details</string>
 </resources>

@@ -3,6 +3,7 @@ package ai.antigem.ui.settings.marketplace
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -11,19 +12,15 @@ import ai.antigem.ui.designsystem.DsKeyValueItem
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 
 internal data class PlazaItemDetailSpec(
     val title: String,
@@ -72,57 +69,39 @@ internal fun PlazaItemDetailBottomSheet(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true
     ) {
-        DsSheetScrollColumn(
-            contentPadding = PaddingValues(
-                horizontal = AgclioDesign.spacing.lg,
-                vertical = AgclioDesign.spacing.md
-            ),
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.lg)
+                .padding(bottom = AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-            ) {
-                PlazaBrandIcon(
-                    brandHint = spec.brandHint,
-                    fallbackKind = spec.fallbackKind,
-                    logoUrl = spec.logoUrl,
-                    size = AgclioDesign.sizes.touchTarget
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = spec.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+            DsSheetHeader(
+                title = spec.title,
+                subtitle = spec.subtitle.takeIf { it.isNotBlank() },
+                leading = {
+                    PlazaBrandIcon(
+                        brandHint = spec.brandHint,
+                        fallbackKind = spec.fallbackKind,
+                        logoUrl = spec.logoUrl,
+                        size = AgclioDesign.sizes.touchTarget
                     )
-                    if (spec.subtitle.isNotBlank()) {
-                        Text(
-                            text = spec.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                }
+            )
+            DsSheetScrollColumn(
+                modifier = Modifier.weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+            ) {
+                if (spec.description.isNotBlank()) {
+                    Text(
+                        text = spec.description,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (dedupedMetadata.isNotEmpty()) {
+                    DsKeyValueCard(rows = dedupedMetadata)
                 }
             }
-
-            if (spec.description.isNotBlank()) {
-                Text(
-                    text = spec.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (dedupedMetadata.isNotEmpty()) {
-                DsKeyValueCard(rows = dedupedMetadata)
-            }
-
             val actions = buildList {
                 spec.docsUrl?.takeIf { it.isNotBlank() }?.let { url ->
                     add(

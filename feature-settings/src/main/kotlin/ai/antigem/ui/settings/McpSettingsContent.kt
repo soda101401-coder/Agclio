@@ -23,7 +23,7 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsKeyValueItem
-import ai.antigem.ui.designsystem.DsKeyValueRow
+import ai.antigem.ui.designsystem.DsKeyValueCard
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsLoadingState
@@ -428,113 +428,133 @@ private fun McpServerDetailSheet(
             direction = { _, to -> if (to) 1 else -1 },
             label = "mcp_server_detail_route"
         ) { toolsVisible ->
-            DsSheetScrollColumn(
-                contentPadding = PaddingValues(
-                    horizontal = AgclioDesign.spacing.lg,
-                    vertical = AgclioDesign.spacing.md
-                ),
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = SettingsDesign.PageGutter)
+                    .padding(bottom = SettingsDesign.PageGutter),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
-                if (toolsVisible) {
-                    DsSheetHeader(
-                        title = toolsTitle,
-                        leading = {
+                DsSheetHeader(
+                    title = if (toolsVisible) toolsTitle else server.name,
+                    leading = if (toolsVisible) {
+                        {
                             DsTopBarIconButton(
                                 icon = DsRoundedIcons.Back,
                                 contentDescription = stringResource(R.string.agent_approval_panel_back),
                                 onClick = { showDiscoveredTools = false }
                             )
                         }
-                    )
-                    server.tools.forEachIndexed { index, tool ->
-                        if (index > 0) DsInsetDivider()
-                        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
-                            Text(
-                                text = tool.name,
-                                style = AgclioDesign.typography.codeInline,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            if (tool.description.isNotBlank()) {
+                    } else null,
+                    actions = if (toolsVisible) null else ({
+                        DsStatusPill(label = statusLabel, tone = statusTone)
+                    })
+                )
+                DsSheetScrollColumn(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                ) {
+                    if (toolsVisible) {
+                        DsSettingsGroup(server.tools.size) { index ->
+                            val tool = server.tools[index]
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(
+                                    horizontal = AgclioDesign.spacing.lg,
+                                    vertical = AgclioDesign.spacing.sm
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
+                            ) {
                                 Text(
-                                    text = tool.description,
-                                    style = AgclioDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = tool.name,
+                                    style = AgclioDesign.typography.codeInline,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                if (tool.description.isNotBlank()) {
+                                    Text(
+                                        text = tool.description,
+                                        style = AgclioDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        DsRefreshStatusBanner(
+                            visible = isThisRefreshing,
+                            label = stringResource(R.string.settings_dialog_testing)
+                        )
+                        val metaRows = buildList {
+                            add(DsKeyValueItem(stringResource(R.string.ordinary_mcp_transport), transportLabel))
+                            server.serverVersion?.takeIf { it.isNotBlank() }?.let {
+                                add(DsKeyValueItem("Version", "v$it"))
+                            }
+                            if (cmdText.isNotBlank()) {
+                                add(
+                                    DsKeyValueItem(
+                                        label = if (isSse) "URL" else stringResource(R.string.settings_dialog_command),
+                                        value = cmdText,
+                                        monospace = true
+                                    )
+                                )
+                            }
+                            if (server.toolErrors.isNotEmpty()) {
+                                add(
+                                    DsKeyValueItem(
+                                        label = stringResource(R.string.settings_dialog_connection_issue),
+                                        value = stringResource(R.string.ordinary_mcp_tool_errors, server.toolErrors.size)
+                                    )
                                 )
                             }
                         }
-                    }
-                } else {
-                    DsSheetHeader(title = server.name, actions = { DsStatusPill(label = statusLabel, tone = statusTone) })
-                    DsRefreshStatusBanner(
-                        visible = isThisRefreshing,
-                        label = stringResource(R.string.settings_dialog_testing)
-                    )
-                    val metaRows = buildList {
-                        add(DsKeyValueItem(stringResource(R.string.ordinary_mcp_transport), transportLabel))
-                        server.serverVersion?.takeIf { it.isNotBlank() }?.let {
-                            add(DsKeyValueItem("Version", "v$it"))
+
+                        DsKeyValueCard(metaRows)
+                        if (!server.error.isNullOrBlank()) {
+                            DsHintBanner(
+                                text = server.error.orEmpty(),
+                                icon = DsRoundedIcons.Warning,
+                                tone = DsStatusTone.DANGER
+                            )
                         }
-                        if (cmdText.isNotBlank()) {
-                            add(
-                                DsKeyValueItem(
-                                    label = if (isSse) "URL" else stringResource(R.string.settings_dialog_command),
-                                    value = cmdText,
-                                    monospace = true
+                        if (server.hasAuthToken || server.needsPluginSignIn || server.oauthAvailable) {
+                            oauthContent()
+                        }
+                        val showRefreshRecovery = statusTone == DsStatusTone.DANGER ||
+                            statusTone == DsStatusTone.WARNING || !server.error.isNullOrBlank()
+                        val availableActions = buildList {
+                            if (server.tools.isNotEmpty()) add(-1)
+                            if (showRefreshRecovery) add(0)
+                            add(1)
+                            add(2)
+                        }
+                        DsSettingsGroup(availableActions.size, dividerStartIndent = 54.dp) { index ->
+                            when (availableActions[index]) {
+                                -1 -> DsSettingsRow(
+                                    title = toolsTitle,
+                                    icon = DsRoundedIcons.Mcp,
+                                    showChevron = true,
+                                    onClick = { showDiscoveredTools = true }
                                 )
-                            )
-                        }
-                        if (server.toolErrors.isNotEmpty()) {
-                            add(
-                                DsKeyValueItem(
-                                    label = stringResource(R.string.settings_dialog_connection_issue),
-                                    value = stringResource(R.string.ordinary_mcp_tool_errors, server.toolErrors.size)
+                                0 -> DsSettingsRow(
+                                    title = if (isThisRefreshing) stringResource(R.string.settings_dialog_testing) else stringResource(R.string.agent_sheet_ui_refresh),
+                                    icon = DsRoundedIcons.Refresh,
+                                    trailing = if (isThisRefreshing) {
+                                        { DsActivityIndicator(diameter = 16.dp) }
+                                    } else null,
+                                    enabled = !isRefreshing && !isLoading,
+                                    onClick = onRefreshServer
                                 )
-                            )
-                        }
-                    }
-                    metaRows.forEachIndexed { index, row ->
-                        if (index > 0) DsInsetDivider()
-                        DsKeyValueRow(label = row.label, value = row.value, monospaceValue = row.monospace)
-                    }
-                    if (!server.error.isNullOrBlank()) {
-                        DsHintBanner(
-                            text = server.error.orEmpty(),
-                            icon = DsRoundedIcons.Warning,
-                            tone = DsStatusTone.DANGER
-                        )
-                    }
-                    if (server.hasAuthToken || server.needsPluginSignIn || server.oauthAvailable) {
-                        oauthContent()
-                    }
-                    if (server.tools.isNotEmpty()) {
-                        DsSettingsRow(title = toolsTitle, showChevron = true, onClick = { showDiscoveredTools = true })
-                    }
-                    val showRefreshRecovery = statusTone == DsStatusTone.DANGER ||
-                        statusTone == DsStatusTone.WARNING || !server.error.isNullOrBlank()
-                    for (index in (if (showRefreshRecovery) 0 else 1)..2) {
-                        DsInsetDivider()
-                        when (index) {
-                            0 -> DsSettingsRow(
-                                title = if (isThisRefreshing) stringResource(R.string.settings_dialog_testing) else stringResource(R.string.agent_sheet_ui_refresh),
-                                icon = DsRoundedIcons.Refresh,
-                                trailing = if (isThisRefreshing) {
-                                    { DsActivityIndicator(diameter = 16.dp) }
-                                } else null,
-                                enabled = !isRefreshing && !isLoading,
-                                onClick = onRefreshServer
-                            )
-                            1 -> DsSettingsRow(
-                                title = stringResource(R.string.chat_screen_edit),
-                                icon = DsRoundedIcons.Edit,
-                                showChevron = true,
-                                onClick = onEdit
-                            )
-                            else -> DsSettingsRow(
-                                title = stringResource(R.string.browser_screen_remove),
-                                icon = DsRoundedIcons.Delete,
-                                destructive = true,
-                                onClick = onDelete
-                            )
+                                1 -> DsSettingsRow(
+                                    title = stringResource(R.string.chat_screen_edit),
+                                    icon = DsRoundedIcons.Edit,
+                                    showChevron = true,
+                                    onClick = onEdit
+                                )
+                                else -> DsSettingsRow(
+                                    title = stringResource(R.string.browser_screen_remove),
+                                    icon = DsRoundedIcons.Delete,
+                                    destructive = true,
+                                    onClick = onDelete
+                                )
+                            }
                         }
                     }
                 }
@@ -568,7 +588,7 @@ private fun hubMcpOAuthContent(
             )
         }
         if (server.oauthAvailable && !server.needsPluginSignIn && attempt == null) {
-            DsButton(text = stringResource(R.string.agy_mcp_oauth_open_browser), kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
+            DsSettingsRow(title = stringResource(R.string.agy_mcp_oauth_open_browser), icon = DsRoundedIcons.External, showChevron = true, enabled = !busy, onClick = {
                 pageOperation.launch(scope, onStart = { error = null }) {
                     try {
                         val challenge = service.prepareOAuth(server.name).getOrThrow()

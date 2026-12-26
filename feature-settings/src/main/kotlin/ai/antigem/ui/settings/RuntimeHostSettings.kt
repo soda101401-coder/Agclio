@@ -5,6 +5,7 @@ import ai.antigem.data.local.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.toVisualStatus
 import ai.antigem.ui.designsystem.DsChoiceRow
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsConnectionNotice
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsMorphingContent
@@ -299,12 +300,13 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 val foregroundText = stringResource(if (status.foreground) R.string.runtime_host_foreground
                     else R.string.runtime_host_background)
                 val wakeText = stringResource(if (status.wakeHeld) R.string.runtime_host_wake_on else R.string.runtime_host_wake_off)
-                Text(stringResource(R.string.runtime_host_status, status.servicePid, status.activeCount,
-                    foregroundText, wakeText), style = AgclioDesign.typography.rowSubtitle)
+                DsSectionFooter(stringResource(R.string.runtime_host_status, status.servicePid, status.activeCount,
+                    foregroundText, wakeText))
             }
             if (visibleLocal.isNotEmpty()) {
                 DsSectionHeader(stringResource(R.string.runtime_local_executions_title))
-                visibleLocal.forEach { item ->
+                DsSettingsGroup(visibleLocal.size) { index ->
+                    val item = visibleLocal[index]
                     val identity = item.owner.conversationId?.let {
                         stringResource(R.string.runtime_local_conversation_id, it.take(8))
                     }
@@ -316,7 +318,9 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             }
             if (nativeDiagnosticIds.isNotEmpty()) {
                 DsSectionHeader(stringResource(R.string.runtime_native_inventory_title))
-                nativeDiagnosticIds.forEach { line -> DsSettingsRow(title = line) }
+                DsSettingsGroup(nativeDiagnosticIds.size) { index ->
+                    DsSettingsRow(title = nativeDiagnosticIds[index])
+                }
             }
         }
     }

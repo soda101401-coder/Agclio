@@ -26,6 +26,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsBottomNoticeCard
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
@@ -88,6 +89,7 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
     var confirmDelete by remember { mutableStateOf<LocalAutomationTask?>(null) }
     var confirmClearHistory by remember { mutableStateOf(false) }
     var selectedRunId by remember { mutableStateOf<String?>(null) }
+    var showSelectedRunDetails by remember { mutableStateOf(false) }
 
     val missingPermIndices = remember(permStatus) {
         buildList {
@@ -212,7 +214,13 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
                 SettingsContentCard(containerColor = cardBg) {
                     runs.take(20).forEachIndexed { index, run ->
                         if (index > 0) DsHairlineDivider()
-                        LocalAutomationRunRow(run = run, onOpen = { selectedRunId = run.id })
+                        LocalAutomationRunRow(run = run, onOpen = {
+                            showSelectedRunDetails = run.status !in setOf(
+                                AutomationRunStatus.FAILED, AutomationRunStatus.TIMEOUT,
+                                AutomationRunStatus.BLOCKED, AutomationRunStatus.UNKNOWN,
+                            )
+                            selectedRunId = run.id
+                        })
                     }
                 }
             }
@@ -233,7 +241,24 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
     }
 
     selectedRunId?.let { id -> runs.firstOrNull { it.id == id } }?.let { run ->
-        LocalAutomationRunDetail(run = run, onDismiss = { selectedRunId = null })
+        if (showSelectedRunDetails) {
+            LocalAutomationRunDetail(run = run, onDismiss = { selectedRunId = null })
+        } else {
+            androidx.compose.runtime.key(run.id) {
+                DsBottomNoticeCard(
+                    title = run.taskName,
+                    summary = "${runStatusLabel(run.status)} · ${runDetailsSubtitle(run)}",
+                    onDismiss = { selectedRunId = null },
+                    dismissLabel = stringResource(R.string.ds_bottom_notice_not_now),
+                    logPreview = run.exitCode?.let { listOf("exit=$it") }.orEmpty(),
+                    detailsLabel = stringResource(R.string.ds_bottom_notice_details),
+                    onDetails = {
+                        showSelectedRunDetails = true
+                        selectedRunId = run.id
+                    },
+                )
+            }
+        }
     }
 
     val detailTask = detailTaskId?.let { id -> tasks.firstOrNull { it.id == id } }

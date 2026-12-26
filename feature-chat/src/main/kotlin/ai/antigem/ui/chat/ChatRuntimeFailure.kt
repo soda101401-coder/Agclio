@@ -7,20 +7,13 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.ExecutionDiagnosticDetails
 import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsInsetDivider
-import ai.antigem.ui.designsystem.DsMorphingContent
-import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsSectionFooter
-import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsBottomNoticeCard
+import ai.antigem.ui.designsystem.DsBottomNoticeAction
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.layout.*
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -81,6 +74,32 @@ internal fun ChatRuntimeFailure(viewModel: ChatViewModel, conversation: Conversa
                 ),
             )
             if (expanded && visible) {
+                key(failure.id) {
+                    DsBottomNoticeCard(
+                        title = title,
+                        summary = hint,
+                        onDismiss = { expanded = false },
+                        dismissLabel = stringResource(R.string.ds_bottom_notice_not_now),
+                        logPreview = listOf("${failure.stage} / ${failure.source} / ${failure.code}"),
+                        detailsLabel = stringResource(R.string.chat_runtime_technical_details),
+                        onDetails = { showTechDetails = true },
+                        actions = listOf(
+                            DsBottomNoticeAction(
+                                label = stringResource(R.string.chat_runtime_clear),
+                                onClick = { journal.dismiss(session, failure) },
+                            ),
+                            DsBottomNoticeAction(
+                                label = stringResource(R.string.chat_screen_reconnect),
+                                onClick = {
+                                    journal.dismiss(session, failure)
+                                    viewModel.onAppForegrounded()
+                                    viewModel.retryConnections()
+                                },
+                            ),
+                        ),
+                    )
+                }
+            } else if (showTechDetails && visible) {
                 val report = buildString {
                     appendLine(Instant.ofEpochMilli(failure.timestamp))
                     append("${label} / ${failure.stage} / ${failure.source} / ${failure.code}")
@@ -89,71 +108,18 @@ internal fun ChatRuntimeFailure(viewModel: ChatViewModel, conversation: Conversa
                         append("\nlink: session.v4.jsonl.zstd.*.tmp → session.v4.jsonl.zstd")
                     }
                 }
-                DsBottomSheet(
-                    onDismiss = {
-                        showTechDetails = false
-                        expanded = false
-                    },
-                ) {
-                    BackHandler(enabled = showTechDetails) { showTechDetails = false }
+                DsBottomSheet(onDismiss = { showTechDetails = false }) {
                     DsSheetHeader(
-                        title = if (showTechDetails) stringResource(R.string.chat_runtime_technical_details) else title,
+                        title = stringResource(R.string.chat_runtime_technical_details),
                         modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg),
-                        leading = if (showTechDetails) {
-                            {
-                                DsIconButton(
-                                    icon = DsRoundedIcons.Back,
-                                    label = stringResource(R.string.agent_approval_panel_back),
-                                    onClick = { showTechDetails = false },
-                                )
-                            }
-                        } else null,
                     )
-                    DsMorphingContent(
-                        targetState = showTechDetails,
-                        modifier = Modifier.fillMaxWidth(),
-                        direction = { _, technical -> if (technical) 1 else -1 },
-                        label = "chat_runtime_failure_detail",
-                    ) { technical ->
-                        DsSheetScrollColumn(
-                            contentPadding = PaddingValues(
-                                horizontal = AgclioDesign.spacing.lg,
-                                vertical = AgclioDesign.spacing.sm,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                        ) {
-                            if (technical) {
-                                ExecutionDiagnosticDetails(report)
-                            } else {
-                                DsSectionFooter(text = hint)
-                                DsSettingsRow(
-                                    title = stringResource(R.string.chat_runtime_technical_details),
-                                    icon = DsRoundedIcons.Terminal,
-                                    showChevron = true,
-                                    onClick = { showTechDetails = true },
-                                )
-                                DsInsetDivider()
-                                DsSettingsRow(
-                                    title = stringResource(R.string.chat_runtime_clear),
-                                    onClick = {
-                                        expanded = false
-                                        journal.dismiss(session, failure)
-                                    },
-                                )
-                                DsButton(
-                                    text = stringResource(R.string.chat_screen_reconnect),
-                                    onClick = {
-                                        expanded = false
-                                        journal.dismiss(session, failure)
-                                        viewModel.onAppForegrounded()
-                                        viewModel.retryConnections()
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    kind = DsButtonKind.PRIMARY,
-                                )
-                            }
-                        }
-                    }
+                    DsSheetScrollColumn(
+                        contentPadding = PaddingValues(
+                            horizontal = AgclioDesign.spacing.lg,
+                            vertical = AgclioDesign.spacing.sm,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                    ) { ExecutionDiagnosticDetails(report) }
                 }
             }
         }

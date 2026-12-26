@@ -8,7 +8,6 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeToolCompatibility
 import ai.antigem.data.local.RuntimeToolReport
 import ai.antigem.data.local.ToolProbeState
-import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -21,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
@@ -60,8 +60,8 @@ internal fun IndependentLinuxDiagnostics(
             } else emptyList()
             if (policies.isNotEmpty()) {
                 DsSectionHeader(title = stringResource(R.string.linux_tool_probe_title))
-                policies.forEachIndexed { index, policy ->
-                    if (index > 0) DsInsetDivider()
+                DsSettingsGroup(policies.size, dividerStartIndent = 54.dp) { index ->
+                    val policy = policies[index]
                     DsSettingsRow(
                         title = probeBackendLabel(policy),
                         subtitle = stringResource(
@@ -87,11 +87,9 @@ internal fun IndependentLinuxDiagnostics(
                 }
                 result?.let { (policy, inspection) ->
                     DsSectionHeader(title = "${selected.title} · ${probeBackendLabel(policy)}")
-                    DsSectionFooter(
-                        stringResource(if (inspection.complete) R.string.linux_tool_probe_complete else R.string.linux_tool_probe_incomplete)
-                    )
-                    inspection.checks.entries.forEachIndexed { index, (name, state) ->
-                        if (index > 0) DsInsetDivider()
+                    val entries = inspection.checks.entries.toList()
+                    DsSettingsGroup(entries.size) { index ->
+                        val (name, state) = entries[index]
                         val label = stringResource(when (state) {
                             ToolProbeState.PASSED -> R.string.linux_tool_probe_passed
                             ToolProbeState.FAILED -> R.string.linux_tool_probe_failed
@@ -102,6 +100,9 @@ internal fun IndependentLinuxDiagnostics(
                         })
                         DsSettingsRow(title = name, trailingText = label)
                     }
+                    DsSectionFooter(
+                        stringResource(if (inspection.complete) R.string.linux_tool_probe_complete else R.string.linux_tool_probe_incomplete)
+                    )
                 }
             }
         }

@@ -1,6 +1,6 @@
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.DsInsetBlock
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
@@ -16,12 +16,9 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,7 +26,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,14 +33,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.delay
@@ -125,78 +119,65 @@ fun ProjectContextSheet(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true
     ) {
-        DsSheetScrollColumn(
-            contentPadding = PaddingValues(
-                start = AgclioDesign.spacing.lg,
-                end = AgclioDesign.spacing.lg,
-                bottom = AgclioDesign.spacing.lg,
-            ),
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = SettingsDesign.PageGutter)
+                .padding(bottom = SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             DsSheetHeader(title = titleText)
-        DsInsetBlock(
-            modifier = Modifier.heightIn(min = 44.dp).clickable {
-                clipboard.setText(AnnotatedString(cleanWorkspace))
-                pathCopied = true
-            }
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            DsSheetScrollColumn(
+                modifier = Modifier.weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
-                Text(
-                    text = if (pathCopied) copiedLabel else cleanWorkspace,
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                DsSettingsRow(
+                    title = cleanWorkspace,
+                    subtitle = copiedLabel.takeIf { pathCopied },
+                    icon = DsRoundedIcons.FolderOpen,
+                    trailing = {
+                        Icon(
+                            imageVector = if (pathCopied) DsRoundedIcons.Check else DsRoundedIcons.Copy,
+                            contentDescription = copyPathDesc,
+                            modifier = Modifier.size(AgclioDesign.iconSizes.md),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    onClick = {
+                        clipboard.setText(AnnotatedString(cleanWorkspace))
+                        pathCopied = true
+                    }
                 )
-                Icon(
-                    imageVector = if (pathCopied) DsRoundedIcons.Check else DsRoundedIcons.Copy,
-                    contentDescription = copyPathDesc,
-                    modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
-            // 远端环境读的是远端工作区文件，本机编辑不生效，不再提供入口。
-            Text(
-                text = "当前连接远端环境，工作区指令文件在远端，App 暂不支持编辑。",
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-        DsSectionHeader(
-            title = "工作区共享指令",
-            subtitle = "各引擎自己的指令文件请在对应引擎的设置中编辑"
-        )
-        DsSettingsGroup(sharedFiles.size) { index ->
-            val item = sharedFiles[index]
-            val status = statuses[item.kind]
-            DsSettingsRow(
-                title = item.fileName,
-                subtitle = item.agents,
-                icon = DsRoundedIcons.File,
-                trailing = status?.let { st ->
-                    {
-                        DsStatusPill(
-                            label = if (st.exists) {
-                                stringResource(R.string.project_context_configured_lines, st.lineCount)
-                            } else {
-                                notCreatedLabel
+                if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+                    // Workspaces on the remote host cannot be edited by the local app.
+                    DsSectionFooter("当前连接远端环境，工作区指令文件在远端，App 暂不支持编辑。")
+                } else {
+                    DsSectionHeader(title = "工作区共享指令")
+                    DsSettingsGroup(sharedFiles.size, dividerStartIndent = 54.dp) { index ->
+                        val item = sharedFiles[index]
+                        val status = statuses[item.kind]
+                        DsSettingsRow(
+                            title = item.fileName,
+                            subtitle = item.agents,
+                            icon = DsRoundedIcons.File,
+                            trailing = status?.let { st ->
+                                {
+                                    DsStatusPill(
+                                        label = if (st.exists) {
+                                            stringResource(R.string.project_context_configured_lines, st.lineCount)
+                                        } else {
+                                            notCreatedLabel
+                                        },
+                                        tone = if (st.exists) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
+                                    )
+                                }
                             },
-                            tone = if (st.exists) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
+                            showChevron = true,
+                            onClick = { editing = item.fileName to AgyNativeConfigTarget(item.kind, workspace = workspace) }
                         )
                     }
-                },
-                showChevron = true,
-                onClick = { editing = item.fileName to AgyNativeConfigTarget(item.kind, workspace = workspace) }
-            )
-        }
-        }
+                    DsSectionFooter("各引擎自己的指令文件请在对应引擎的设置中编辑")
+                }
+            }
         }
     }
 

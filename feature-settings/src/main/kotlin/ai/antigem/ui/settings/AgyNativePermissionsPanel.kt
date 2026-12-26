@@ -472,8 +472,8 @@ private fun AgyNativeRulesSubPage(
                 }
                 val visible = if (rules.size >= 6) rules.filter { it.contains(query.trim(), ignoreCase = true) } else rules
                 if (visible.isEmpty()) SettingsSectionFooter(stringResource(R.string.agclio_settings_picker_empty))
-                visible.forEachIndexed { index, rule ->
-                    if (index > 0) DsInsetDivider()
+                DsSettingsGroup(visible.size) { index ->
+                    val rule = visible[index]
                     DsSettingsRow(
                         title = rule,
                         trailing = {

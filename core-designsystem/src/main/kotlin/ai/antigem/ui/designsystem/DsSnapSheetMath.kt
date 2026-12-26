@@ -166,6 +166,34 @@ internal object DsSnapSheetMath {
         }
     }
 
+    data class ContentFitPlan(val stops: List<Float>, val promote: Boolean)
+
+    /** Single measured floating stop, with the ordinary detents on real overflow. */
+    fun contentFitPlan(
+        measuredContentPx: Float,
+        availablePx: Float,
+        effectiveWidthPx: Float,
+        floatInsetPx: Float,
+        stackedPeekPx: Float = 0f,
+        imePx: Float = 0f,
+        peakEasePx: Float = 0f,
+        keyboardUnfloatPx: Float = 0f,
+    ): ContentFitPlan {
+        if (measuredContentPx <= 0f || availablePx <= 0f || effectiveWidthPx <= 0f) {
+            return ContentFitPlan(emptyList(), promote = false)
+        }
+        val factor = floatFactor(0f, imePx, keyboardUnfloatPx)
+        val scale = scaleAt(factor, effectiveWidthPx, floatInsetPx)
+        // Invert compensatedHeight: no clipping on a very short floating card.
+        val fit = (measuredContentPx * scale + floatInsetPx * factor).coerceAtLeast(1f)
+        val limit = min(availablePx * DETENT_MEDIUM,
+            (topFor(availablePx, stackedPeekPx, imePx, peakEasePx) - imePx).coerceAtLeast(1f))
+        return if (fit > limit) ContentFitPlan(
+            computeStopsPx(measuredContentPx, availablePx, stackedPeekPx, imePx, peakEasePx),
+            promote = true,
+        ) else ContentFitPlan(listOf(fit), promote = false)
+    }
+
     /**
      * Normalized progress from shortest detent (`0f`, floating card) to tallest detent (`1f`, full-width).
      */

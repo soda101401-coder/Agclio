@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ds_sheet_drag_handle_description">拖动手柄</string>
+    <string name="ds_bottom_notice_not_now">稍后</string>
+    <string name="ds_bottom_notice_details">查看详情</string>
 </resources>

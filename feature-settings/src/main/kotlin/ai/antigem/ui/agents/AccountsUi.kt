@@ -1,6 +1,6 @@
 package ai.antigem.ui.agents
 
-import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
@@ -50,8 +50,8 @@ fun AccountsDialog(
         onDismiss = onDismiss
     ) {
         if (items.isNotEmpty()) {
-            items.forEachIndexed { index, item ->
-                if (index > 0) DsInsetDivider()
+            DsSettingsGroup(items.size, dividerStartIndent = 66.dp) { index ->
+                val item = items[index]
                 AccountOverviewRow(item) {
                     onDismiss()
                     item.onManage()

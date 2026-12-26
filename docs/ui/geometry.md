@@ -22,6 +22,8 @@
 - Snap 半屏留边时使用同一连续轮廓；有设备圆角时，用已有浮起系数平滑回到贴边的物理圆弧。四角半径、停驻档位、动效参数及预测返回裁切不随形状改动。
 - `AppRadii.fit` 按最短边三分之一向下选阶梯；合法的同心内嵌形状用 `AppRadii.concentric` 递减半径。分组相邻行的接缝是方角，不为了圆角额外套卡、加底色或加行间距。
 
+- 底部提示卡是共享 SnapSheet 的内容贴合单停驻形态，不显示拖拽把手、不空撑常规半屏的 9/16/90% 高度；真实内容加物理浮动补偿确定停驻，大字体/内容超过可用短卡空间则原地升级正常半屏。物理圆角、动画与常规半屏不另定义，边界见[通知三级阅读](feedback.md#通知三级阅读已确认)。
+
 ## 分组卡片几何（已确认）
 
 `DsSettingsGroup`、`DsGroupedCard` 与 `DsStatusHeroCard` 统一渲染为单张无描边、零投影整卡（外圆角 `AgclioDesign.radii.cardGroup`，`border = null`，`shadowElevation = 0dp`）。`LazyColumn` 场景下的 `DsGroupedListRow`（`dsGroupedRowShape`）首尾行使用同一个连续外圆角、中间行使用 `0dp` 内圆角与 `0dp` 行间距无缝拼合为整卡，并在非末行底部附加 `DsInsetDivider`。不再使用旧版 2dp 缝隙 + 4dp 内圆角的拆散小卡样式。独立内容块 `DsCard` 保留 `dsStaticCardBorder`（`0.75dp` 细描边）。

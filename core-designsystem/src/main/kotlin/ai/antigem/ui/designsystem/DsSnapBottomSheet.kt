@@ -107,6 +107,9 @@ internal class DsSheetStackController {
 private val DefaultDsSheetStack = DsSheetStackController()
 internal val LocalDsSheetStack = staticCompositionLocalOf { DefaultDsSheetStack }
 
+/** Normal sheets keep their detents; a notice can fit measured content. */
+enum class DsSheetHeightPolicy { STANDARD, CONTENT_FIT }
+
 /**
  * Standard floating-to-edge snap sheet shared by [DsBottomSheet].
  * A content action closes through [content]'s dismiss callback so exit owns unmounting.
@@ -122,10 +125,16 @@ fun DsSnapBottomSheet(
     imePadding: Boolean = true,
     dismissible: Boolean = true,
     animateContentSize: Boolean = false,
+    heightPolicy: DsSheetHeightPolicy = DsSheetHeightPolicy.STANDARD,
+    onCloseStarted: (() -> Unit)? = null,
     content: @Composable ColumnScope.(dismissSheet: () -> Unit) -> Unit,
 ) {
     val currentDismissible by rememberUpdatedState(dismissible)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val currentOnCloseStarted by rememberUpdatedState(onCloseStarted)
+    val wantsContentFit = heightPolicy == DsSheetHeightPolicy.CONTENT_FIT
+    var promotedContentFit by remember { mutableStateOf(false) }
+    var currentCompactMode by remember { mutableStateOf(wantsContentFit) }
     val isDark = isAppInDarkTheme()
     val reducedMotion = AgclioDesign.reducedMotion
     val density = LocalDensity.current
@@ -204,7 +213,10 @@ fun DsSnapBottomSheet(
         onDispose { sheetStack.unregister(stackEntry) }
     }
 
-    LaunchedEffect(Unit) {
+    // Wait for the actual first compact stop rather than flashing the standard half sheet.
+    val readyToPresent = !wantsContentFit || initializedHeight
+    LaunchedEffect(readyToPresent) {
+        if (!readyToPresent || isClosing) return@LaunchedEffect
         presentation.animateTo(
             targetValue = 1f,
             animationSpec = AppMotion.Sheet.presentationSpec(reducedMotion),
@@ -214,6 +226,7 @@ fun DsSnapBottomSheet(
     fun requestAnimatedDismiss(velocityNorm: Float = 0f) {
         if (isClosing || !currentDismissible) return
         isClosing = true
+        currentOnCloseStarted?.invoke()
         scope.launch {
             val launch = DsSnapSheetMath.computeLaunch(
                 distance = 0f - presentation.value,
@@ -339,7 +352,7 @@ fun DsSnapBottomSheet(
                 liveHeight = nextRaw
                 return (presentationConsumed + heightDelta) / scale
             }
-            if (!stretches) {
+            if (!stretches || currentCompactMode) {
                 val consumed = max(maxH - curH, 0f)
                 if (consumed > 0f) liveHeight = maxH
                 return (presentationConsumed + consumed) / scale
@@ -502,7 +515,17 @@ fun DsSnapBottomSheet(
                 currentMediumPx = mediumPx
                 currentTallestPx = tallestPx
 
-                val stopsPx = remember(measuredContentPx, availablePx, stackedPeekPx, imePx, peakEasePx) {
+                val fitPlan = if (wantsContentFit && !promotedContentFit) {
+                    DsSnapSheetMath.contentFitPlan(
+                        measuredContentPx, availablePx, effectiveW, floatInsetPx,
+                        stackedPeekPx, imePx, peakEasePx, keyboardUnfloatPx,
+                    )
+                } else null
+                val compact = fitPlan != null && !fitPlan.promote
+                currentCompactMode = compact
+                // Once promoted, keep reading space instead of oscillating across measurements.
+                if (fitPlan?.promote == true) SideEffect { promotedContentFit = true }
+                val stopsPx = fitPlan?.stops ?: remember(measuredContentPx, availablePx, stackedPeekPx, imePx, peakEasePx) {
                     DsSnapSheetMath.computeStopsPx(
                         measuredContentPx = measuredContentPx,
                         availablePx = availablePx,
@@ -749,7 +772,7 @@ fun DsSnapBottomSheet(
                                             )
                                             .consumeWindowInsets(WindowInsets.navigationBars),
                                     ) {
-                                        if (dismissible) {
+                                        if (dismissible && !compact) {
                                             DsSheetDragHandle(color = dragHandleColor)
                                         }
                                         if (animateContentSize) {
