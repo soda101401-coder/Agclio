@@ -1,7 +1,7 @@
 package ai.antigem.ui.onboarding
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.automation.LocalAutomationScheduler
+import ai.antigem.data.automation.LocalAutomationPermissions
 import ai.antigem.data.local.AppStoragePermissionManager
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.data.local.LinuxEnvironmentManager
@@ -284,7 +284,7 @@ fun OnboardingFlowScreen(
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                 notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else {
-                                LocalAutomationScheduler.openNotificationSettings(context)
+                                LocalAutomationPermissions.openNotificationSettings(context)
                             }
                         },
                         onRequestStorage = {
@@ -299,10 +299,10 @@ fun OnboardingFlowScreen(
                                 )
                             }
                         },
-                        onRequestBattery = { LocalAutomationScheduler.openBatteryOptimizationSettings(context) },
+                        onRequestBattery = { LocalAutomationPermissions.openBatteryOptimizationSettings(context) },
                         onRequestAutoStart = {
                             autoStartVisited = true
-                            LocalAutomationScheduler.openAutoStartSettings(context)
+                            LocalAutomationPermissions.openAutoStartSettings(context)
                         },
                     )
                     else -> OnboardingStep3Models(
