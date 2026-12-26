@@ -61,6 +61,8 @@ internal fun OfflineOutboxCard(
                         if(!row.awaitingEditorTransfer && row.phase in setOf(OutboxPhase.PENDING,OutboxPhase.REJECTED)) {
                             DsButton(stringResource(R.string.outbox_retry),{onRetry(row)},kind=DsButtonKind.TEXT)
                             DsButton(stringResource(R.string.outbox_cancel),{onCancel(row)},kind=DsButtonKind.TEXT)
+                        } else if(!row.awaitingEditorTransfer && row.phase == OutboxPhase.UNKNOWN) {
+                            DsButton(stringResource(R.string.outbox_cancel),{onCancel(row)},kind=DsButtonKind.TEXT)
                         }
                     }
                     val rowError = row.error?.trim()?.takeIf { it.isNotEmpty() }

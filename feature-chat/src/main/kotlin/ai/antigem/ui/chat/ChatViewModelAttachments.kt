@@ -332,48 +332,57 @@ internal fun ChatViewModel.startCopy(uri: android.net.Uri, context: android.cont
     uploadFolders[id] = folder to connection
     _attachmentProgress.update { it + (id to if (fileSize > 0L) 0f else -1f) }
     val job = viewModelScope.launch {
-        var sentTotal = 0L
-        var lastPercent = -1
-        val result = ai.antigem.data.files.FileExplorerApi.uploadScoped(
-            input = { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("无法读取该文件") },
-            length = -1,
-            targetPath = "$folder/$safeName",
-            conflict = if (sharedUpload) "fail" else "rename",
-            scope = connection,
-            marker = null
-        ) { sent ->
-            sentTotal = sent
-            if (fileSize > 0) {
-                val percent = (sent * 100 / fileSize).toInt().coerceIn(0, 100)
-                if (percent != lastPercent) {
-                    lastPercent = percent
-                    _attachmentProgress.update { m -> if (id in m) m + (id to percent / 100f) else m }
-                }
-            }
-        }
-        // Rust returns its host path; the prompt must contain the
-        // selected runtime's path. Reserved uploads use conflict=fail.
-        val path = result.path?.let { if (sharedUpload) "$folder/$safeName" else it }
-        if (result.ok && !path.isNullOrBlank() &&
-            connection == ai.antigem.data.local.RustPublicServices.editorConnectionScope()) {
-            ai.antigem.data.files.AttachedFiles.uploadFolderOf(path)?.let { actual ->
-                uploadFolders.computeIfPresent(id) { _, _ -> actual to connection }
-            }
-            val size = sentTotal
-            updatePreparedAttachment(id) { it.copy(path = path, size = size) }
-        } else if (isActive) {
+        suspend fun cleanupFailedUpload(reason: String?) {
             updatePreparedAttachment(id) { null }
             uploadFolders.remove(id)?.let { (dir, scope) ->
-                ai.antigem.data.files.FileExplorerApi.deleteScoped(listOf(dir), scope)
+                runCatching { ai.antigem.data.files.FileExplorerApi.deleteScoped(listOf(dir), scope) }
             }
             ai.antigem.ui.components.AppToastHelper.showToast(
                 context.getString(
                     R.string.main_ui_could_not_copy_to_the_agent_s,
                     fileName,
-                    result.error ?: context.getString(R.string.main_ui_unknown_error)
+                    reason?.takeIf { it.isNotBlank() } ?: context.getString(R.string.main_ui_unknown_error)
                 ),
                 ai.antigem.ui.components.ChatToastType.ERROR
             )
+        }
+        try {
+            var sentTotal = 0L
+            var lastPercent = -1
+            val result = ai.antigem.data.files.FileExplorerApi.uploadScoped(
+                input = { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("无法读取该文件") },
+                length = -1,
+                targetPath = "$folder/$safeName",
+                conflict = if (sharedUpload) "fail" else "rename",
+                scope = connection,
+                marker = null
+            ) { sent ->
+                sentTotal = sent
+                if (fileSize > 0) {
+                    val percent = (sent * 100 / fileSize).toInt().coerceIn(0, 100)
+                    if (percent != lastPercent) {
+                        lastPercent = percent
+                        _attachmentProgress.update { m -> if (id in m) m + (id to percent / 100f) else m }
+                    }
+                }
+            }
+            // Rust returns its host path; the prompt must contain the
+            // selected runtime's path. Reserved uploads use conflict=fail.
+            val path = result.path?.let { if (sharedUpload) "$folder/$safeName" else it }
+            if (result.ok && !path.isNullOrBlank() &&
+                connection == ai.antigem.data.local.RustPublicServices.editorConnectionScope()) {
+                ai.antigem.data.files.AttachedFiles.uploadFolderOf(path)?.let { actual ->
+                    uploadFolders.computeIfPresent(id) { _, _ -> actual to connection }
+                }
+                val size = sentTotal
+                updatePreparedAttachment(id) { it.copy(path = path, size = size) }
+            } else if (isActive) {
+                cleanupFailedUpload(result.error)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (isActive) cleanupFailedUpload(failure.message)
         }
     }
     uploadJobs[id] = job

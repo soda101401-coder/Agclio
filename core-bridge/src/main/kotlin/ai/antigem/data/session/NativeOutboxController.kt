@@ -48,11 +48,13 @@ internal class NativeOutboxController(
     private val _storageError = MutableStateFlow<String?>(null)
     val storageError: StateFlow<String?> = _storageError.asStateFlow()
     private val retryAt=mutableMapOf<String,Pair<Int,Long>>() // gate-owned, only known-undispatched retry
+    private var retryJob: Job? = null
     private fun scheduleRetry(row:QueuedNativeTurn,owner:NativeOutboxBinding) {
         val failures=((retryAt[row.intentId]?.first ?: 0)+1).coerceAtMost(7)
         val wait=(500L shl failures).coerceAtMost(60_000L)
         retryAt[row.intentId]=failures to (System.currentTimeMillis()+wait)
-        scope.launch { delay(wait); if(owner.isCurrent()) runDrain(false) }
+        retryJob?.cancel()
+        retryJob = scope.launch { delay(wait); if(owner.isCurrent()) runDrain(false) }
     }
     private val journal by lazy {
         TurnOutbox.open(File(context.noBackupFilesDir,"native-turn-outbox/v1"))
@@ -80,7 +82,13 @@ internal class NativeOutboxController(
         catch(cancelled:CancellationException){throw cancelled}
         catch(_:Exception){if(owner?.isCurrent()==true)_storageError.value="Offline queue storage or delivery could not be confirmed"}
     }
-    fun clearView() { publish(emptyList()); _storageError.value=null }
+    fun clearView() {
+        retryJob?.cancel()
+        retryJob = null
+        retryAt.clear()
+        publish(emptyList())
+        _storageError.value = null
+    }
 
     suspend fun enqueue(
         owner: NativeOutboxBinding, id: String, text: String, attachments: List<ChatAttachment>,
@@ -119,11 +127,7 @@ internal class NativeOutboxController(
     /** Explicit enqueue/Retry is permission to wake; reconnect is passive. */
     fun startDelivery(admission:NativeOutboxBinding?=null) {
         scope.launch {
-            if(admission!=null && admission.isCurrent() &&
-                LocalServerManager.rustHostStatus.value !is LocalServerStatus.Running) {
-                try{wake?.invoke()}catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){return@launch}
-            }
-            runDrain(true)
+            runDrain(wake = admission != null && admission.isCurrent())
         }
     }
 
@@ -152,7 +156,17 @@ internal class NativeOutboxController(
             refresh()
             if(LocalServerManager.rustHostStatus.value !is LocalServerStatus.Running) {
                 if(!allowWake || wake==null || !current() || _rows.value.none { it.phase==OutboxPhase.PENDING }) return@withContext
-                try { wake.invoke() } catch(cancelled:CancellationException){throw cancelled} catch(_:Exception){return@withContext}
+                try {
+                    wake.invoke()
+                } catch(cancelled:CancellationException) {
+                    throw cancelled
+                } catch(failure:Exception) {
+                    if(current()) {
+                        _storageError.value = failure.message?.takeIf { it.isNotBlank() } ?: "无法唤醒本地宿主，稍后将重试。"
+                        journal.next(owner.key, owner.routeDigest)?.let { scheduleRetry(it, owner) }
+                    }
+                    return@withContext
+                }
             }
             if(!ai.antigem.data.local.RustPublicServices.hasActiveCapability("turn-receipt-query-v1")) {
                 if(current()) _storageError.value="Current Rust host does not support offline delivery receipts"
@@ -191,7 +205,11 @@ internal class NativeOutboxController(
                                     // Only explicitly certified pre-dispatch transport
                                     // failure is retryable without further user input.
                                     outcome=if(commandFailure.cause is java.io.IOException || commandFailure.isRuntimeSleeping) OutboxPhase.PENDING else OutboxPhase.REJECTED
-                                    error=if(outcome==OutboxPhase.PENDING) "Connection unavailable; delivery pending" else "Native delivery was rejected"
+                                    error=if(outcome==OutboxPhase.PENDING) {
+                                        commandFailure.message.takeIf { it.isNotBlank() } ?: "Connection unavailable; delivery pending"
+                                    } else {
+                                        commandFailure.message.takeIf { it.isNotBlank() } ?: "Native delivery was rejected"
+                                    }
                                 }
                             }
                         } finally {
@@ -249,16 +267,19 @@ internal class NativeOutboxController(
         }.also { if(it) startDelivery(localBinding()) }
     }
     suspend fun cancel(id:String):Boolean=withContext(Dispatchers.IO) {
-        gate.withLock {
+        val removed = gate.withLock {
             val owner=localBinding() ?: return@withLock false
             val row=journal.find(id,owner.key,owner.routeDigest) ?: return@withLock false
-            if(!owner.isCurrent() || row.awaitingEditorTransfer || row.phase !in setOf(OutboxPhase.PENDING,OutboxPhase.REJECTED))return@withLock false
+            if(!owner.isCurrent() || row.awaitingEditorTransfer || row.phase !in setOf(OutboxPhase.PENDING,OutboxPhase.REJECTED,OutboxPhase.UNKNOWN))return@withLock false
             if(!journal.remove(row)) return@withLock false
+            retryAt.remove(row.intentId)
             // Delete the intent before releasing its file lease. Interruption
             // can retain a file, never leave a sendable intent with no file.
             row.resourceTxn?.let{runCatching{AttachedFiles.releaseOutboxCopies(context,it)}}
             publish(journal.list(owner.key,owner.routeDigest))
             true
         }
+        if (removed && _rows.value.any { it.phase == OutboxPhase.PENDING }) refreshAndDrain()
+        removed
     }
 }

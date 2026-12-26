@@ -170,6 +170,15 @@ internal fun ChatViewModel.sendMessageImpl(
                 onOutcome?.invoke(SendMessageResult.CANCELLED_ORIGIN_CHANGED)
                 return@launch
             }
+            if (origin.attachmentIds.isNotEmpty()) {
+                val ready = _attachments.value.filter { it.id in origin.attachmentIds }
+                val allReady = ready.size == origin.attachmentIds.size && ready.all { !it.reference || it.path.isNotBlank() }
+                if (!allReady) {
+                    agentUiHooks.onErrorMessage("部分附件上传失败，消息未发送，请检查附件后重试。")
+                    onOutcome?.invoke(SendMessageResult.REJECTED)
+                    return@launch
+                }
+            }
             submitPreparedMessage(
                 content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
                 contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue,
