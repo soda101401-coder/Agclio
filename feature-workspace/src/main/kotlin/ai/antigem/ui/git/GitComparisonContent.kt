@@ -9,6 +9,7 @@ import ai.antigem.data.session.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -28,23 +29,68 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-/** One disclosure inside the existing worktree tab. All persisted results are Rust projections. */
+/** Page draft retained with the owning workbench, never treated as a Rust receipt. */
+internal class ComparisonDraft {
+    val comparisonId = mutableStateOf("")
+    val task = mutableStateOf("")
+    val command = mutableStateOf("")
+    val parallel = mutableStateOf(false)
+    val dispatchUncertain = mutableStateMapOf<Int, Boolean>()
+    val verificationPending = mutableStateMapOf<Int, String>()
+    private val bindingDrafts = mutableMapOf<Pair<String, String>, ComparisonBindDraft>()
+
+    internal fun binding(comparisonId: String, path: String): ComparisonBindDraft =
+        bindingDrafts.getOrPut(comparisonId to path, ::ComparisonBindDraft)
+
+    internal fun resetBindingDrafts() = bindingDrafts.clear()
+}
+
+internal class ComparisonBindDraft {
+    val provider = mutableStateOf<ProviderId?>(null)
+    val models = mutableStateMapOf<ProviderId, String>()
+    val acpProvider = mutableStateOf<String?>(null)
+    val attempted = mutableStateMapOf<ProviderId, Boolean>()
+}
+
+/** Dedicated workbench task page. All persisted results are Rust projections. */
 @Composable
 internal fun GitComparisonContent(
     repo: GitRepoSnapshot,
     runtime: RuntimeEnvironment,
     isTargetCurrent: () -> Boolean,
     onOpenSession: ((SessionKey, String, String?) -> Boolean)?,
+    draft: ComparisonDraft,
 ) {
     if (!RustPublicServices.hasSharedBridgeCapability("workspace-comparisons-v1") || onOpenSession == null) return
-    var expanded by remember(repo.repositoryId) { mutableStateOf(false) }
-    DsDisclosureHeader(
-        title = stringResource(R.string.comparison_title), expanded = expanded,
-        onToggle = { expanded = !expanded }, compact = true,
+    var pageOpen by remember(repo.repositoryId, runtime.id) { mutableStateOf(false) }
+    val title = stringResource(R.string.comparison_title)
+    DsSettingsRow(
+        title = title,
+        icon = DsRoundedIcons.Branch,
+        showChevron = true,
+        onClick = { pageOpen = true },
     )
-    DsExpandableContent(expanded = expanded) {
-        if (expanded) key(repo.repositoryId, runtime.id) {
-            ComparisonPanel(repo, runtime, isTargetCurrent, onOpenSession)
+    if (pageOpen) {
+        val closePage = { pageOpen = false }
+        DsFullScreenDialog(onDismissRequest = closePage) {
+            DsPageFrame(
+                overlayHeader = true,
+                containerColor = dsGroupedCanvasColor(),
+                header = {
+                    DsTopBar(
+                        title = title,
+                        navigationIcon = DsRoundedIcons.Back,
+                        navigationDescription = stringResource(R.string.agent_approval_panel_back),
+                        onNavigateBack = closePage,
+                    )
+                },
+            ) {
+                DsSettingsSubPage {
+                    key(repo.repositoryId, runtime.id, draft) {
+                        ComparisonPanel(repo, runtime, isTargetCurrent, onOpenSession, draft)
+                    }
+                }
+            }
         }
     }
 }
@@ -55,6 +101,7 @@ private fun ComparisonPanel(
     runtime: RuntimeEnvironment,
     isTargetCurrent: () -> Boolean,
     onOpenSession: (SessionKey, String, String?) -> Boolean,
+    draft: ComparisonDraft,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -63,17 +110,17 @@ private fun ComparisonPanel(
     var capabilities by remember { mutableStateOf<ComparisonCapabilities?>(null) }
     var providers by remember { mutableStateOf<List<ProviderId>>(emptyList()) }
     var record by remember { mutableStateOf<WorkspaceComparison?>(null) }
-    var comparisonId by remember { mutableStateOf("") }
-    var task by remember { mutableStateOf("") }
-    var command by remember { mutableStateOf("") }
-    var parallel by remember { mutableStateOf(false) }
+    var comparisonId by draft.comparisonId
+    var task by draft.task
+    var command by draft.command
+    var parallel by draft.parallel
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmSlot by remember { mutableStateOf<Int?>(null) }
     var confirmation by remember { mutableStateOf(false) }
     val dispatching = remember { mutableStateMapOf<Int, Boolean>() }
-    val dispatchUncertain = remember { mutableStateMapOf<Int, Boolean>() }
-    val verificationPending = remember { mutableStateMapOf<Int, String>() }
+    val dispatchUncertain = draft.dispatchUncertain
+    val verificationPending = draft.verificationPending
     var refreshSerial by remember { mutableLongStateOf(0L) }
     val prefs = remember(context) { context.getSharedPreferences("workspace_comparison_navigation", 0) }
     fun pointer(c: WorkspaceComparisonsClient) = "${c.profile}:${c.runtimeId.orEmpty()}:${repo.repositoryId}"
@@ -153,7 +200,12 @@ private fun ComparisonPanel(
     val baseHead = repo.worktrees.firstOrNull { it.isCurrent }?.head ?: repo.nativeHead
     if (current == null) {
         // Navigation ID is not authority. A restored or entered ID always goes through GET.
-        DsTextField(comparisonId, { comparisonId = it }, label = stringResource(R.string.comparison_id), enabled = !busy)
+        DsFormFieldRow(
+            label = stringResource(R.string.comparison_id),
+            value = comparisonId,
+            onValueChange = { comparisonId = it },
+            enabled = !busy,
+        )
         DsActionPair(
             secondaryLabel = stringResource(R.string.comparison_new),
             primaryLabel = stringResource(R.string.comparison_refresh),
@@ -250,7 +302,8 @@ private fun ComparisonPanel(
                 ComparisonCaption(alt.branch)
                 ComparisonCaption(path)
                 if (key == null) {
-                    ComparisonBindControls(c, path, providers, busy, onBind = { native ->
+                    val binding = remember(draft, current.id, path) { draft.binding(current.id, path) }
+                    ComparisonBindControls(c, path, providers, busy, binding, onBind = { native ->
                         action { accept(it, it.bind(current.id, slot, native)) }
                     })
                 } else {
@@ -344,7 +397,16 @@ private fun ComparisonPanel(
     }
     ComparisonCaption(stringResource(R.string.comparison_verification_limit))
     if (current.selected != null) DsButton(text = stringResource(R.string.comparison_new), kind = DsButtonKind.SECONDARY,
-        enabled = !busy, onClick = { record = null; comparisonId = ""; task = ""; command = ""; dispatchUncertain.clear(); verificationPending.clear(); prefs.edit().remove(pointer(c)).apply() })
+        enabled = !busy, onClick = {
+            record = null
+            comparisonId = ""
+            task = ""
+            command = ""
+            dispatchUncertain.clear()
+            verificationPending.clear()
+            draft.resetBindingDrafts()
+            prefs.edit().remove(pointer(c)).apply()
+        })
 }
 
 @Composable
@@ -353,16 +415,16 @@ private fun ComparisonBindControls(
     path: String,
     providers: List<ProviderId>,
     busy: Boolean,
+    draft: ComparisonBindDraft,
     onBind: (SessionKey) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var provider by remember(path) { mutableStateOf<ProviderId?>(null) }
+    var provider by draft.provider
     var models by remember(provider) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    var model by remember(provider) { mutableStateOf<String?>(null) }
     var acpProviders by remember(provider) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    var acpProvider by remember(provider) { mutableStateOf<String?>(null) }
+    var acpProvider by draft.acpProvider
     var fresh by remember(provider) { mutableStateOf<List<SessionSummary>>(emptyList()) }
-    var attempted by remember(provider, path) { mutableStateOf(false) }
+    val attempted = provider?.let { draft.attempted[it] } == true
     var localLoading by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     val disabled = busy || localLoading
@@ -390,18 +452,31 @@ private fun ComparisonBindControls(
         catch (failure: Exception) { localError = failure.message }
     }
     if (provider == ProviderId.ACP) ComparisonChoice(stringResource(R.string.comparison_acp), acpProviders, acpProvider, !disabled) { acpProvider = it }
-    if (provider != null && models.isNotEmpty()) {
-        val defaultLabel = stringResource(R.string.comparison_default_model)
-        ComparisonChoice(stringResource(R.string.comparison_model), listOf("" to defaultLabel) + models,
-            model ?: "", !disabled) { model = it.takeIf(String::isNotBlank) }
+    provider?.let { selected ->
+        if (models.isNotEmpty()) {
+            val defaultLabel = stringResource(R.string.comparison_default_model)
+            ComparisonChoice(
+                stringResource(R.string.comparison_model),
+                listOf("" to defaultLabel) + models,
+                draft.models[selected].orEmpty(),
+                !disabled,
+            ) { model ->
+                if (model.isBlank()) draft.models.remove(selected) else draft.models[selected] = model
+            }
+        }
     }
     localError?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
     if (attempted) ComparisonCaption(stringResource(R.string.comparison_create_uncertain))
     provider?.let { selected ->
         DsButton(text = stringResource(R.string.comparison_create_bind), enabled = !disabled && !attempted &&
             (selected != ProviderId.ACP || acpProvider != null), onClick = {
-                attempted = true
-                run { val native = client.create(selected, path, model, acpProvider); onBind(native.key) }
+                draft.attempted[selected] = true
+                run {
+                    val model = draft.models[selected]?.takeIf { saved -> models.any { it.first == saved } }
+                    val agent = acpProvider.takeIf { selected == ProviderId.ACP }
+                    val native = client.create(selected, path, model, agent)
+                    onBind(native.key)
+                }
             })
         DsButton(text = stringResource(R.string.comparison_find_sessions), kind = DsButtonKind.SECONDARY,
             enabled = !disabled, onClick = { run { fresh = client.freshCandidates(selected, path) } })
@@ -419,12 +494,44 @@ private fun ComparisonBindControls(
 private fun ComparisonChoice(
     title: String, choices: List<Pair<String, String>>, selected: String?, enabled: Boolean, onSelect: (String) -> Unit,
 ) {
-    var open by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth()) {
-        DsButton(text = choices.firstOrNull { it.first == selected }?.second ?: title,
-            kind = DsButtonKind.SECONDARY, enabled = enabled && choices.isNotEmpty(), onClick = { open = true })
-        DsAnchoredChoiceMenu(expanded = open, options = choices.map { DsChoiceMenuOption(it.first, it.second) }, selectedId = selected,
-            onSelect = { open = false; onSelect(it) }, onDismissRequest = { open = false })
+    var open by remember(title) { mutableStateOf(false) }
+    val current = choices.firstOrNull { it.first == selected }
+    when (choices.size) {
+        0 -> DsSettingsRow(title = title, enabled = false)
+        1 -> DsSettingsRow(
+            title = title,
+            trailingText = choices.single().second,
+            enabled = enabled && current == null,
+            onClick = { onSelect(choices.single().first) },
+        )
+        in 2..5 -> DsOptionRow(
+            title = title,
+            options = choices.map { (id, label) -> DsSegmentOption(id, label) },
+            selected = selected.orEmpty(),
+            enabled = enabled,
+            onSelect = onSelect,
+        )
+        else -> {
+            DsSettingsRow(
+                title = title,
+                trailingText = current?.second,
+                enabled = enabled,
+                showChevron = true,
+                onClick = { open = true },
+            )
+            if (open) DsSelectionSheet(
+                title = title,
+                items = choices,
+                selectedItem = current,
+                itemLabel = { it.second },
+                itemKey = { it.first },
+                searchPlaceholder = stringResource(R.string.agclio_settings_picker_search),
+                clearSearchDescription = stringResource(R.string.terminal_find_clear),
+                emptyTitle = stringResource(R.string.agclio_settings_picker_empty),
+                onSelect = { option -> if (enabled) onSelect(option.first) },
+                onDismiss = { open = false },
+            )
+        }
     }
 }
 
@@ -442,13 +549,42 @@ private fun ComparisonVerificationResult(v: ComparisonVerification) {
         ComparisonCaption(stringResource(R.string.comparison_check_result, result.label, result.exitCode?.toString() ?: "—", result.elapsedMs?.toString() ?: "—"))
         if (result.head.isNotBlank()) ComparisonCaption(result.head)
         result.error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
-        var showOutput by remember(v.requestId, result.label) { mutableStateOf(false) }
         if (result.output.isNotBlank()) {
-            DsDisclosureHeader(title = stringResource(R.string.comparison_output), expanded = showOutput,
-                onToggle = { showOutput = !showOutput }, compact = true)
-            DsExpandableContent(expanded = showOutput) {
-                Text(result.output, style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace))
-                if (result.outputTruncated) ComparisonCaption(stringResource(R.string.comparison_truncated))
+            var showOutput by remember(v.requestId, result.label) { mutableStateOf(false) }
+            val outputTitle = stringResource(R.string.comparison_output)
+            DsSettingsRow(
+                title = outputTitle,
+                trailingText = result.label,
+                showChevron = true,
+                onClick = { showOutput = true },
+            )
+            if (showOutput) {
+                val closeOutput = { showOutput = false }
+                DsFullScreenDialog(onDismissRequest = closeOutput) {
+                    DsPageFrame(
+                        overlayHeader = true,
+                        containerColor = dsGroupedCanvasColor(),
+                        header = {
+                            DsTopBar(
+                                title = outputTitle,
+                                navigationIcon = DsRoundedIcons.Back,
+                                navigationDescription = stringResource(R.string.agent_approval_panel_back),
+                                onNavigateBack = closeOutput,
+                            )
+                        },
+                    ) {
+                        DsSettingsSubPage {
+                            DsSectionHeader(title = result.label)
+                            if (result.outputTruncated) ComparisonCaption(stringResource(R.string.comparison_truncated))
+                            SelectionContainer {
+                                Text(
+                                    result.output,
+                                    style = AgclioDesign.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

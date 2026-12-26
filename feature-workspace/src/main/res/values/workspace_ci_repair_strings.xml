@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workspace_ci_choose_failed_check">Choose a failed check</string>
+    <string name="workspace_ci_discard_rejected_confirmation">Discard this rejected repair draft?</string>
+</resources>

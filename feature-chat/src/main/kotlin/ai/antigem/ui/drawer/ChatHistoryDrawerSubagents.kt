@@ -1,11 +1,15 @@
 package ai.antigem.ui.drawer
 
+import androidx.activity.compose.BackHandler
+
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
@@ -31,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,50 +104,61 @@ internal fun HistorySubagentSheet(
     LaunchedEffect(resolved) {
         if (resolved != lineage) lineage = resolved
     }
+    val scrollState = rememberSaveableStateHolder()
+    val onBackOneLevel: () -> Unit = { lineage = resolved.dropLast(1) }
     DsBottomSheet(onDismiss = onDismiss) {
+        BackHandler(enabled = resolved.size > 1, onBack = onBackOneLevel)
         DsSheetHeader(
             title = stringResource(R.string.chat_history_drawer_subagents_count, children.size),
             subtitle = currentParent?.title,
             modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg),
             leading = if (resolved.size > 1) {
                 {
-                    Box(
-                        modifier = Modifier
-                            .size(AgclioDesign.sizes.touchTarget)
-                            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                            .clickable(role = Role.Button) { lineage = resolved.dropLast(1) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(DsRoundedIcons.Back, stringResource(R.string.chat_history_drawer_back_to_chats))
-                    }
+                    DsIconButton(
+                        icon = DsRoundedIcons.Back,
+                        label = stringResource(R.string.chat_history_drawer_back_to_chats),
+                        onClick = onBackOneLevel,
+                    )
                 }
             } else null,
         )
-        DsSheetScrollColumn(
-            modifier = Modifier.dsSheetHeightCap(0.72f),
-            contentPadding = PaddingValues(
-                start = AgclioDesign.spacing.md, end = AgclioDesign.spacing.md,
-                bottom = AgclioDesign.spacing.lg,
-            ),
-        ) {
-            children.forEach { child ->
-                val readOnlyChild = child.id.isBlank()
-                val descendants = if (child.id in resolved || readOnlyChild) emptyList()
-                    else byParent[child.id].orEmpty()
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    val rowModifier = Modifier.weight(1f)
-                        .heightIn(min = AgclioDesign.sizes.touchTarget)
-                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                    HistorySubagentSummary(
-                        child,
-                        runStates[child],
-                        isHubOnline,
-                        if (readOnlyChild) rowModifier else rowModifier.clickable(role = Role.Button) {
-                            onOpenConversation(child)
-                        },
-                    )
-                    if (descendants.isNotEmpty()) {
-                        HistorySubagentCountButton(descendants.size) { lineage = resolved + child.id }
+        DsMorphingContent(
+            targetState = resolved,
+            modifier = Modifier.fillMaxWidth(),
+            direction = { from, to -> to.size.compareTo(from.size) },
+            contentKey = { it.last() },
+            label = "history_subagent_lineage",
+        ) { shown ->
+            scrollState.SaveableStateProvider(shown.last()) {
+                DsSheetScrollColumn(
+                    modifier = Modifier.dsSheetHeightCap(0.72f),
+                    contentPadding = PaddingValues(
+                        start = AgclioDesign.spacing.md, end = AgclioDesign.spacing.md,
+                        bottom = AgclioDesign.spacing.lg,
+                    ),
+                ) {
+                    byParent[shown.last()].orEmpty().forEach { child ->
+                        val readOnlyChild = child.id.isBlank()
+                        val descendants = if (child.id in shown || readOnlyChild) emptyList()
+                            else byParent[child.id].orEmpty()
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            val rowModifier = Modifier.weight(1f)
+                                .heightIn(min = AgclioDesign.sizes.touchTarget)
+                                .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                            HistorySubagentSummary(
+                                child,
+                                runStates[child],
+                                isHubOnline,
+                                if (readOnlyChild) rowModifier else rowModifier.clickable(role = Role.Button) {
+                                    if (shown == resolved) onOpenConversation(child)
+                                },
+                            )
+                            if (descendants.isNotEmpty()) {
+                                HistorySubagentCountButton(descendants.size) {
+                                    if (shown == resolved) lineage = shown + child.id
+                                }
+                            }
+                        }
                     }
                 }
             }

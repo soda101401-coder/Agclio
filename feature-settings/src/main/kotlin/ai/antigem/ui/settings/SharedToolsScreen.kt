@@ -1,14 +1,9 @@
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsDisclosureHeader
-import ai.antigem.ui.designsystem.DsExpandableContent
 
 import ai.antigem.ui.designsystem.DsLoadingRow
 
-import ai.antigem.ui.designsystem.DsStatusTone
 
-import ai.antigem.ui.designsystem.DsHintBanner
 
 import ai.antigem.theme.AgclioDesign
 
@@ -18,7 +13,6 @@ import ai.antigem.data.local.SharedAndroidSdk
 import ai.antigem.data.local.SharedTool
 import ai.antigem.data.local.SharedToolInventory
 import ai.antigem.data.local.SharedTools
-import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonSize
@@ -143,50 +137,28 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                 SharedTools.install(context, tool, acceptedSdkLicense = true)
             },
             onDismiss = { licenseTool = null },
-        ) {
-            DsButton(
-                text = stringResource(R.string.shared_tools_sdk_terms),
-                kind = DsButtonKind.TEXT,
-                leadingIcon = DsRoundedIcons.External,
-                onClick = { uriHandler.openUri("https://developer.android.com/studio#terms-and-conditions") },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        )
     }
     DsSettingsSubPage {
         if (inventoryResult == null) DsLoadingRow(stringResource(R.string.shared_tools_loading))
         inventoryResult?.exceptionOrNull()?.let { error ->
-            DsGroupedCard(containerColor = cardBg) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(AgclioDesign.spacing.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                ) {
-                    DsHintBanner(
-                        text = stringResource(R.string.shared_tools_inventory_load_failed),
-                        tone = DsStatusTone.DANGER
+            CliIssueSummary(
+                summary = stringResource(R.string.shared_tools_inventory_load_failed),
+                detail = error.message
+            )
+            DsSettingsGroup(2, containerColor = cardBg) { index ->
+                if (index == 0) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.shared_tools_retry),
+                        icon = DsRoundedIcons.Refresh,
+                        onClick = { inventoryRetry++ }
                     )
-                    DsActionPair(
-                        secondaryLabel = stringResource(R.string.shared_tools_retry),
-                        primaryLabel = stringResource(R.string.shared_tools_open_runtime_settings_cta),
-                        onSecondary = { inventoryRetry++ },
-                        onPrimary = onOpenServers,
-                        modifier = Modifier.fillMaxWidth()
+                } else {
+                    DsSettingsRow(
+                        title = stringResource(R.string.shared_tools_open_runtime_settings_cta),
+                        showChevron = true,
+                        onClick = onOpenServers
                     )
-                    val raw = error.message
-                    if (!raw.isNullOrBlank()) {
-                        var invErrExpanded by remember { mutableStateOf(false) }
-                        DsDisclosureHeader(
-                            title = stringResource(R.string.shared_tools_error_details_title),
-                            expanded = invErrExpanded,
-                            onToggle = { invErrExpanded = !invErrExpanded },
-                            compact = true
-                        )
-                        DsExpandableContent(expanded = invErrExpanded) {
-                            Mono(raw)
-                        }
-                    }
                 }
             }
         }
@@ -227,36 +199,41 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                 val missing = sdk?.missing.orEmpty()
                 val canImportSdk = SharedTools.canImportAndroidSdk(context, runtime.id)
                 val importingSdk = states[SharedTool.ANDROID_BUILD_TOOLS]?.running == true
-                DsSettingsGroup(if (canImportSdk) 2 else 1, containerColor = cardBg) { index ->
-                    if (index == 1) {
-                        DsSettingsRow(title = resources.getString(R.string.agclio_shared_tool_ui_sdk_import),
+                DsSettingsGroup(if (canImportSdk) 3 else 2, containerColor = cardBg) { index ->
+                    when {
+                        index == 0 -> DsSettingsRow(
+                            title = stringResource(R.string.shared_tools_sdk_view),
+                            subtitle = when {
+                                sdk == null -> stringResource(R.string.shared_tools_loading)
+                                sdk.error != null -> null
+                                missing.isNotEmpty() -> missing.joinToString(" · ") { it.title }
+                                else -> null
+                            },
+                            trailingText = when {
+                                sdk == null || sdk.error != null -> null
+                                sdk.assembled -> stringResource(R.string.shared_tools_sdk_assembled)
+                                else -> stringResource(R.string.shared_tools_sdk_pending)
+                            }
+                        )
+                        canImportSdk && index == 1 -> DsSettingsRow(
+                            title = resources.getString(R.string.agclio_shared_tool_ui_sdk_import),
                             subtitle = resources.getString(R.string.agclio_shared_tool_ui_sdk_import_detail),
                             enabled = !importingSdk && sdk != null && missing.isEmpty(),
-                            onClick = { SharedTools.importAndroidSdk(context, runtime.id) })
-                    } else DsSettingsRow(title = stringResource(R.string.shared_tools_sdk_view),
-                        subtitle = when {
-                            sdk == null -> stringResource(R.string.shared_tools_loading)
-                            sdk.error != null -> stringResource(R.string.shared_tools_sdk_status_failed)
-                            missing.isNotEmpty() -> missing.joinToString(" · ") { it.title }
-                            else -> null
-                        },
-                        trailingText = when {
-                            sdk == null -> null
-                            sdk.assembled -> stringResource(R.string.shared_tools_sdk_assembled)
-                            else -> stringResource(R.string.shared_tools_sdk_pending)
-                        })
+                            onClick = { SharedTools.importAndroidSdk(context, runtime.id) }
+                        )
+                        else -> DsSettingsRow(
+                            title = stringResource(R.string.shared_tools_sdk_terms),
+                            icon = DsRoundedIcons.External,
+                            showChevron = true,
+                            onClick = { uriHandler.openUri("https://developer.android.com/studio#terms-and-conditions") }
+                        )
+                    }
                 }
                 sdk?.error?.let { rawSdkError ->
-                    var sdkErrExpanded by remember { mutableStateOf(false) }
-                    DsDisclosureHeader(
-                        title = stringResource(R.string.shared_tools_error_details_title),
-                        expanded = sdkErrExpanded,
-                        onToggle = { sdkErrExpanded = !sdkErrExpanded },
-                        compact = true
+                    CliIssueSummary(
+                        summary = stringResource(R.string.shared_tools_sdk_status_failed),
+                        detail = rawSdkError
                     )
-                    DsExpandableContent(expanded = sdkErrExpanded) {
-                        Mono(rawSdkError)
-                    }
                 }
             }
             DsSettingsGroup(tools.size, containerColor = cardBg) { toolIndex ->
@@ -496,7 +473,17 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                             }
                         }
 
-                        if (!busy) {
+                        val installFailed = state?.failed == true
+                        val checkFailed = !isChecking && checkResult?.isFailure == true
+                        if (!busy && (installFailed || checkFailed)) {
+                            CliIssueSummary(
+                                summary = if (installFailed)
+                                    stringResource(R.string.agclio_shared_tool_ui_install_failed)
+                                else metaLine,
+                                detail = if (installFailed) state?.message
+                                    else checkResult?.exceptionOrNull()?.message
+                            )
+                        } else if (!busy) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -526,30 +513,13 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                             )
                         }
 
-                        val checkError = checkResult?.exceptionOrNull()?.message
-                        if (!busy && !checkError.isNullOrBlank()) {
-                            DsHintBanner(
-                                text = resources.getString(R.string.agclio_shared_tool_ui_update_check_failed, checkError),
-                                tone = DsStatusTone.DANGER,
-                                modifier = Modifier.padding(top = AgclioDesign.spacing.sm)
+                        if (!installFailed && !state?.message.isNullOrBlank()) {
+                            Text(
+                                text = state?.message.orEmpty(),
+                                modifier = Modifier.padding(top = AgclioDesign.spacing.xs),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = AgclioDesign.typography.rowSubtitle,
                             )
-                        }
-
-                        if (!state?.message.isNullOrBlank()) {
-                            if (state?.failed == true) {
-                                DsHintBanner(
-                                    text = state?.message.orEmpty(),
-                                    tone = DsStatusTone.DANGER,
-                                    modifier = Modifier.padding(top = AgclioDesign.spacing.sm)
-                                )
-                            } else {
-                                Text(
-                                    text = state?.message.orEmpty(),
-                                    modifier = Modifier.padding(top = AgclioDesign.spacing.xs),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = AgclioDesign.typography.rowSubtitle
-                                )
-                            }
                         }
                     }
             }

@@ -15,11 +15,11 @@ import ai.antigem.ui.components.MediaDownloadState
 import ai.antigem.ui.components.buildAgclioImageRequest
 import ai.antigem.ui.components.rememberMarkdownMediaSource
 import ai.antigem.ui.designsystem.DsActivityIndicator
-import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsSurfaceRimTier
@@ -81,7 +81,6 @@ private val GENERATED_MEDIA_NAME_REGEX = Regex("^media_\\d+_[0-9a-fA-F]+$", Rege
 @Composable
 fun ArtifactsDrawerContent(
     artifacts: List<ArtifactSnapshot>,
-    onClose: () -> Unit,
     modifier: Modifier = Modifier,
     canInteract: () -> Boolean = { true },
 ) {
@@ -103,33 +102,11 @@ fun ArtifactsDrawerContent(
             .heightIn(max = 580.dp)
             .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp, bottom = AgclioDesign.spacing.md),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                Text(
-                    text = stringResource(R.string.artifacts_drawer_content_artifacts),
-                    style = AgclioDesign.typography.pageTitle,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                DsStatusPill(label = artifacts.size.toString(), numeric = true)
-            }
-
-            DsCircleIconButton(
-                icon = DsRoundedIcons.Close,
-                contentDescription = stringResource(R.string.accounts_ui_close),
-                onClick = onClose,
-                size = 34.dp,
-                iconSize = 17.dp
-            )
-        }
+        DsSheetHeader(
+            title = stringResource(R.string.artifacts_drawer_content_artifacts),
+            modifier = Modifier.padding(bottom = AgclioDesign.spacing.sm),
+            actions = { DsStatusPill(label = artifacts.size.toString(), numeric = true) },
+        )
 
         if (artifacts.isEmpty()) {
             Box(

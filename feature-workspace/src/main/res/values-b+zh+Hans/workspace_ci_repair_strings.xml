@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workspace_ci_choose_failed_check">选择失败的检查</string>
+    <string name="workspace_ci_discard_rejected_confirmation">丢弃这条已被拒绝的修复草稿？</string>
+</resources>

@@ -10,31 +10,29 @@ import ai.antigem.data.local.SharedToolInventory
 import ai.antigem.data.local.SharedTools
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextLogPanel
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import android.text.format.Formatter
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -335,18 +333,30 @@ internal fun CliRepositoryImportSection(
         }
     }
     if (importFeedback.isNotEmpty()) {
+        var showImportDetails by remember(importFeedback) { mutableStateOf(false) }
         val failedCount = importFeedback.count { !it.success }
-        val details = importFeedback.joinToString("\n") {
-            val status = if (it.success) resources.getString(R.string.agclio_shared_tool_ui_success) else resources.getString(R.string.agclio_shared_tool_ui_failure)
-            "[$status] [${it.environmentTitle}] ${it.toolId}: ${it.message}"
+        val title = stringResource(R.string.cli_import_title)
+        val summary = when (failedCount) {
+            0 -> stringResource(R.string.agclio_shared_tool_ui_success)
+            importFeedback.size -> stringResource(R.string.agclio_shared_tool_ui_failure)
+            else -> stringResource(R.string.cli_import_partial_result, failedCount, importFeedback.size)
         }
-        val text = if (failedCount in 1 until importFeedback.size) {
-            stringResource(R.string.cli_import_partial_result, failedCount, importFeedback.size) + "\n" + details
-        } else details
         DsHintBanner(
-            text = text,
+            text = "$title · $summary",
             tone = if (failedCount == 0) DsStatusTone.SUCCESS else DsStatusTone.WARNING,
+            actionLabel = stringResource(R.string.cli_panel_details),
+            onAction = { showImportDetails = true }
         )
+        if (showImportDetails) {
+            val details = importFeedback.joinToString("\n") {
+                val status = if (it.success) resources.getString(R.string.agclio_shared_tool_ui_success)
+                    else resources.getString(R.string.agclio_shared_tool_ui_failure)
+                "[$status] [${it.environmentTitle}] ${it.toolId}: ${it.message}"
+            }
+            SettingsSheet(title = title, onDismiss = { showImportDetails = false }) {
+                DsTextLogPanel(text = details)
+            }
+        }
     }
 
     if (showImportSheet) {
@@ -361,81 +371,23 @@ internal fun CliRepositoryImportSection(
             pickedEnvs.size == envIds.size -> ToggleableState.On
             else -> ToggleableState.Indeterminate
         }
-        DsBottomSheet(onDismiss = { showImportSheet = false }, skipPartiallyExpanded = true) {
-            Column(
-                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.88f)
-                    .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
-            ) {
-                Text(
-                    text = stringResource(R.string.cli_import_title),
-                    modifier = Modifier.padding(bottom = AgclioDesign.spacing.md),
-                    style = AgclioDesign.typography.pageTitle
+        SettingsSheet(
+            title = stringResource(R.string.cli_import_title),
+            onDismiss = { showImportSheet = false },
+            leading = {
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Close,
+                    contentDescription = stringResource(R.string.accounts_ui_cancel),
+                    onClick = { showImportSheet = false }
                 )
-                Column(
-                    modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                        .padding(bottom = AgclioDesign.spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                        DsSectionHeader(stringResource(R.string.cli_import_tools))
-                        DsSettingsGroup(tools.size, containerColor = cardBg) { index ->
-                            val tool = tools[index]
-                            val cached = cliInventories[tool.id]?.releases?.firstOrNull()?.version
-                            val status = when {
-                                cliInventoryResult == null -> stringResource(R.string.cli_import_checking)
-                                cliInventoryResult?.isFailure == true -> stringResource(R.string.cli_import_cache_unknown)
-                                else -> cached ?: stringResource(R.string.cli_import_needs_download)
-                            }
-                            CliImportChoiceRow(
-                                title = tool.title,
-                                subtitle = status,
-                                state = ToggleableState(tool.id in pickedTools),
-                                onClick = {
-                                    selectedTools = if (tool.id in pickedTools) pickedTools - tool.id else pickedTools + tool.id
-                                }
-                            )
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                        DsSectionHeader(stringResource(R.string.cli_import_destinations))
-                        DsSettingsGroup(environments.size + 1, containerColor = cardBg) { index ->
-                            if (index == 0) {
-                                CliImportChoiceRow(
-                                    title = stringResource(R.string.cli_import_select_all),
-                                    enabled = envIds.isNotEmpty(),
-                                    state = allEnvState,
-                                    onClick = { selectedEnvs = if (allEnvState == ToggleableState.On) emptySet() else envIds }
-                                )
-                            } else {
-                                val env = environments[index - 1]
-                                CliImportChoiceRow(
-                                    title = env.title,
-                                    subtitle = env.libc.name.lowercase(),
-                                    state = ToggleableState(env.id in pickedEnvs),
-                                    onClick = {
-                                        selectedEnvs = if (env.id in pickedEnvs) pickedEnvs - env.id else pickedEnvs + env.id
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-                DsHairlineDivider()
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                ) {
-                    DsSectionHeader(
-                        title = stringResource(R.string.cli_import_summary, pickedTools.size, pickedEnvs.size),
-                        subtitle = stringResource(R.string.cli_import_no_account)
-                    )
-                    DsButton(
-                        text = stringResource(R.string.cli_import_start),
-                        modifier = Modifier.fillMaxWidth(),
-                        kind = DsButtonKind.PRIMARY,
-                        enabled = canImport,
-                        onClick = {
-                            if (!canImport || importBusy) return@DsButton
+            },
+            headerActions = {
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Check,
+                    contentDescription = stringResource(R.string.cli_import_start),
+                    enabled = canImport,
+                    onClick = {
+                        if (canImport && !importBusy) {
                             showImportSheet = false
                             importBusy = true
                             importFeedback = emptyList()
@@ -448,9 +400,48 @@ internal fun CliRepositoryImportSection(
                                 }
                             }
                         }
-                    )
-                }
+                    }
+                )
             }
+        ) {
+            DsSectionHeader(title = stringResource(R.string.cli_import_tools))
+            tools.forEachIndexed { index, tool ->
+                if (index > 0) DsInsetDivider()
+                val cached = cliInventories[tool.id]?.releases?.firstOrNull()?.version
+                val status = when {
+                    cliInventoryResult == null -> stringResource(R.string.cli_import_checking)
+                    cliInventoryResult?.isFailure == true -> stringResource(R.string.cli_import_cache_unknown)
+                    else -> cached ?: stringResource(R.string.cli_import_needs_download)
+                }
+                CliImportChoiceRow(
+                    title = tool.title,
+                    subtitle = status,
+                    state = ToggleableState(tool.id in pickedTools),
+                    onClick = {
+                        selectedTools = if (tool.id in pickedTools) pickedTools - tool.id else pickedTools + tool.id
+                    }
+                )
+            }
+            DsSectionHeader(title = stringResource(R.string.cli_import_destinations))
+            CliImportChoiceRow(
+                title = stringResource(R.string.cli_import_select_all),
+                enabled = envIds.isNotEmpty(),
+                state = allEnvState,
+                onClick = { selectedEnvs = if (allEnvState == ToggleableState.On) emptySet() else envIds }
+            )
+            for (env in environments) {
+                DsInsetDivider()
+                CliImportChoiceRow(
+                    title = env.title,
+                    subtitle = env.libc.name.lowercase(),
+                    state = ToggleableState(env.id in pickedEnvs),
+                    onClick = {
+                        selectedEnvs = if (env.id in pickedEnvs) pickedEnvs - env.id else pickedEnvs + env.id
+                    }
+                )
+            }
+            DsSectionFooter(stringResource(R.string.cli_import_summary, pickedTools.size, pickedEnvs.size))
+            DsSectionFooter(stringResource(R.string.cli_import_no_account))
         }
     }
 

@@ -148,6 +148,11 @@ fun GitWorkbenchSheet(
 
     fun runtime() = boundRuntime ?: RuntimeEnvironments.current(context)
 
+    val comparisonRuntime = runtime()
+    val comparisonDraft = remember(
+        workspacePath, comparisonRuntime.id, snapshot?.repositoryId, snapshot?.ownerScope, snapshot?.ownerBinding,
+    ) { ComparisonDraft() }
+
     suspend fun reload() {
         if (!isTargetCurrent()) return
         loading = true
@@ -502,7 +507,7 @@ fun GitWorkbenchSheet(
                                         )
                                     }
                                 }
-                                GitComparisonContent(snap, runtime(), isTargetCurrent, onOpenComparisonSession)
+                                GitComparisonContent(snap, comparisonRuntime, isTargetCurrent, onOpenComparisonSession, comparisonDraft)
                             }
                         }
                     }

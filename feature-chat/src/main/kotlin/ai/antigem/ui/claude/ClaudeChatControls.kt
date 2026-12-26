@@ -24,6 +24,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,9 +38,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material3.Icon
@@ -53,6 +52,9 @@ import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsMetricBar
+import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -259,92 +261,71 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeSessionFacad
     val cost = sessionUsage.takeIf { id != null && it.conversationId == id && it.costCurrency.equals("USD", ignoreCase = true) }
         ?.totalCostUsd
     val selected by backend.selectedModelId.collectAsStateWithLifecycle()
-    // usage and cost are shown for Claude's own models only (a provider's cost from the CLI is a guess)
-    if (ClaudeSessionFacade.providerOf(selected).isNotEmpty()) {
-        DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AgclioDesign.spacing.xl)
-                    .padding(bottom = AgclioDesign.spacing.xl),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-            ) {
-                Text(
-                    text = stringResource(R.string.claude_chat_controls_usage),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = stringResource(R.string.claude_chat_controls_custom_provider_usage_note, backend.modelLabel(selected)),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        return
-    }
+    // Usage and cost are shown only for Claude's own models.
+    val customProvider = ClaudeSessionFacade.providerOf(selected).isNotEmpty()
     var loading by remember { mutableStateOf(true) }
-    LaunchedEffect(id, runtime) {
-        loading = true
-        refresh()
-        delay(1_500)
-        loading = false
+    LaunchedEffect(id, runtime, customProvider) {
+        if (!customProvider) {
+            loading = true
+            refresh()
+            delay(1_500)
+            loading = false
+        }
     }
     val plan = (usage?.subscription_type ?: status?.auth?.subscriptionType)?.let { ai.antigem.ui.agents.claudePlanLabel(it) }
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AgclioDesign.spacing.lg)
-                .padding(bottom = AgclioDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+    DsBottomSheet(onDismiss = onDismiss) {
+        DsSheetHeader(
+            title = stringResource(R.string.claude_chat_controls_usage),
+            subtitle = if (customProvider) null else listOfNotNull(
+                "Claude Code",
+                plan?.let { stringResource(R.string.claude_chat_controls_plan_suffix, it) },
+            ).joinToString(" · "),
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg),
+        )
+        DsSheetScrollColumn(
+            contentPadding = PaddingValues(
+                horizontal = AgclioDesign.spacing.lg,
+                vertical = AgclioDesign.spacing.md,
+            ),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            DsSheetHeader(title = stringResource(R.string.claude_chat_controls_usage))
-            Column(
-                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-            Text(
-                listOfNotNull("Claude Code", plan?.let { stringResource(R.string.claude_chat_controls_plan_suffix, it) }).joinToString(" · "),
-                fontSize = 12.sp,
-                color = AppColors.primary
-            )
-            val allModels = quotaGroups.firstOrNull { it.id == ClaudeQuotaGroups.ALL }
-            when {
-                quotaGroups.isNotEmpty() -> {
-                    allModels?.fiveHour?.let {
-                        UsageBar(stringResource(R.string.claude_chat_controls_current_session_five_hour), 1.0 - it.remaining, formatReset(it.resetIso))
-                    }
-                    allModels?.weekly?.firstOrNull()?.let {
-                        UsageBar(stringResource(R.string.claude_chat_controls_this_week_all_models), 1.0 - it.remaining, formatReset(it.resetIso))
-                    }
-                    quotaGroups.filter { it.id != ClaudeQuotaGroups.ALL }.forEach { group ->
-                        group.weekly.firstOrNull()?.let {
-                            UsageBar(stringResource(R.string.claude_chat_controls_this_week_scoped, group.title), 1.0 - it.remaining, formatReset(it.resetIso))
+            if (customProvider) {
+                DsSectionFooter(
+                    text = stringResource(R.string.claude_chat_controls_custom_provider_usage_note, backend.modelLabel(selected)),
+                )
+            } else {
+                val allModels = quotaGroups.firstOrNull { it.id == ClaudeQuotaGroups.ALL }
+                when {
+                    quotaGroups.isNotEmpty() -> {
+                        allModels?.fiveHour?.let {
+                            UsageBar(stringResource(R.string.claude_chat_controls_current_session_five_hour), 1.0 - it.remaining, formatReset(it.resetIso))
+                        }
+                        allModels?.weekly?.firstOrNull()?.let {
+                            UsageBar(stringResource(R.string.claude_chat_controls_this_week_all_models), 1.0 - it.remaining, formatReset(it.resetIso))
+                        }
+                        quotaGroups.filter { it.id != ClaudeQuotaGroups.ALL }.forEach { group ->
+                            group.weekly.firstOrNull()?.let {
+                                UsageBar(stringResource(R.string.claude_chat_controls_this_week_scoped, group.title), 1.0 - it.remaining, formatReset(it.resetIso))
+                            }
                         }
                     }
+                    loading -> DsLoadingRow(stringResource(R.string.claude_chat_controls_loading_plan_usage))
+                    usage?.rate_limits_available == false ->
+                        DsSectionFooter(text = stringResource(R.string.claude_chat_controls_plan_limits_do_not_apply_to_this))
+                    else -> DsSectionFooter(text = stringResource(R.string.claude_chat_controls_plan_usage_is_not_available_right_now))
                 }
-                loading -> DsLoadingRow(stringResource(R.string.claude_chat_controls_loading_plan_usage))
-                usage != null && !usage!!.rate_limits_available ->
-                    Text(stringResource(R.string.claude_chat_controls_plan_limits_do_not_apply_to_this), fontSize = 13.sp)
-                else -> Text(stringResource(R.string.claude_chat_controls_plan_usage_is_not_available_right_now), fontSize = 13.sp)
-            }
-            DsHairlineDivider()
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(R.string.claude_chat_controls_this_chat), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f))
-                Text(if (cost != null && cost > 0) String.format(java.util.Locale.US, "$%.2f", cost) else "–", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Text(
-                stringResource(R.string.claude_chat_controls_cost_is_what_this_chat_would_cost),
-                fontSize = 11.5.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-            )
+                DsHairlineDivider()
+                DsMetricBar(
+                    label = stringResource(R.string.claude_chat_controls_this_chat),
+                    value = if (cost != null && cost > 0) String.format(java.util.Locale.US, "$%.2f", cost) else "–",
+                    fraction = null,
+                )
+                DsSectionFooter(text = stringResource(R.string.claude_chat_controls_cost_is_what_this_chat_would_cost))
             }
         }
     }
 }
 
-/** In place of the input in a subagent's chat: it can be read, not continued. */
 @Composable
 fun ReadOnlySubagentNote(agentType: String?, modifier: Modifier = Modifier) {
     val typeName = agentType?.takeIf { it.isNotBlank() }

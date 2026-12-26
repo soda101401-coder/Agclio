@@ -72,4 +72,5 @@
     <string name="chat_history_drawer_child_no_session">No separate conversation is available.</string>
     <string name="chat_history_drawer_child_completed">Completed</string>
     <string name="chat_history_drawer_child_waiting_reply">Waiting for a reply</string>
+    <string name="chat_history_drawer_title_required">Enter a chat title</string>
 </resources>

@@ -20,7 +20,7 @@ import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsInputDialog
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -289,25 +289,20 @@ internal fun ChatHistoryItemRow(
         }
 
         if (showRename && claudeActions != null) {
-            var newTitle by remember(conv.id, showRename) { mutableStateOf(conv.title) }
-            DsConfirmDialog(
+            val initialTitle = remember(conv.id) { conv.title }
+            val titleRequired = stringResource(R.string.chat_history_drawer_title_required)
+            DsInputDialog(
                 title = stringResource(R.string.chat_history_drawer_rename_chat),
+                initialValue = initialTitle,
                 confirmLabel = stringResource(R.string.claude_providers_page_save),
                 dismissLabel = stringResource(R.string.accounts_ui_cancel),
-                confirmEnabled = newTitle.isNotBlank(),
-                onConfirm = {
+                validator = { value -> titleRequired.takeIf { value.isBlank() } },
+                onConfirm = { newTitle ->
                     claudeActions.rename(conv.id, newTitle)
                     showRename = false
                 },
-                onDismiss = { showRename = false }
-            ) {
-                DsTextField(
-                    value = newTitle,
-                    onValueChange = { newTitle = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+                onDismiss = { showRename = false },
+            )
         }
 
         // a read-only chat (a Claude Code subagent) has nothing to do but open it

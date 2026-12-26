@@ -455,7 +455,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         ) {
             ArtifactsDrawerContent(
                 artifacts = artifacts,
-                onClose = dismissArtifactsDrawer,
                 canInteract = canInteract,
             )
         }
