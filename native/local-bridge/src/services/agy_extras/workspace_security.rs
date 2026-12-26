@@ -286,9 +286,12 @@ pub(super) async fn post_workspace(
 mod tests {
     use super::*;
     #[test]
-    fn workspace_wire_is_intent_only_and_requires_generation() {
+    fn workspace_wire_is_intent_only_and_accepts_broker_generation() {
         assert!(serde_json::from_value::<WorkspaceCommand>(json!({"action":"patch","projectId":"p","generation":4,"artifactReviewMode":"ARTIFACT_REVIEW_MODE_ALWAYS"})).is_ok());
-        assert!(serde_json::from_value::<WorkspaceCommand>(json!({"action":"patch","projectId":"p"})).is_err());
+        let command = serde_json::from_value::<WorkspaceCommand>(json!({"action":"patch","projectId":"p","artifactReviewMode":"ARTIFACT_REVIEW_MODE_ALWAYS"})).unwrap();
+        assert_eq!(command.generation, None);
+        assert_eq!(command.runtime_id, None);
+        assert!(!PolicyPatch::default().valid());
         assert!(serde_json::from_value::<WorkspaceCommand>(json!({"action":"patch","projectId":"p","generation":4,"permissionGrants":{"allow":["*"]}})).is_err());
         assert!(serde_json::from_value::<WorkspaceCommand>(json!({"action":"disableLocalSandboxOverrides","generation":4})).is_ok());
     }
