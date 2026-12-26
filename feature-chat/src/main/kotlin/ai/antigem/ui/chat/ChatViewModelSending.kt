@@ -339,7 +339,12 @@ internal fun ChatViewModel.sendNow(
     val sourceAgent = (origin.agent ?: newChatAgent.value).name
     val boundInputId = java.util.concurrent.atomic.AtomicReference(origin.conversationId)
     fun nativeBound(id: String) { boundInputId.set(id); draftStore.bindPending(pendingSubmissionId, pendingInputScope(origin.copy(draftSessionId = null, pendingIsDraft = false), id, sourceAgent)) }
-    fun nativeAccepted() { draftStore.confirmPending(pendingSubmissionId) }
+    fun nativeAccepted() {
+        draftStore.confirmPending(pendingSubmissionId)
+        viewModelScope.launch(Dispatchers.Main.immediate) {
+            finishDirectSubmission(origin, boundInputId.get(), sourceAgent)
+        }
+    }
     // Explicit durable queue handoff, not a native acceptance receipt.
     fun queuedLocally(id:String):Boolean {
         if(id!=pendingSubmissionId) return false
@@ -352,9 +357,8 @@ internal fun ChatViewModel.sendNow(
                 now.conversationId==origin.conversationId && now.agent==origin.agent &&
                 now.paseo==origin.paseo && now.acpProvider==origin.acpProvider) {
                 consumeStagedThreadContexts()
-                uploadFolders.keys.removeAll(origin.attachmentIds)
-                finishDirectSubmission(origin.attachmentIds)
             }
+            finishDirectSubmission(origin, origin.conversationId, sourceAgent)
             onDeferredOutcome?.invoke(SendMessageResult.SUBMITTED)
         }
         return true
@@ -447,10 +451,7 @@ internal fun ChatViewModel.sendNow(
             recoverDraft(recoveryId, true)
             if (deferredRejection) onDeferredOutcome?.invoke(SendMessageResult.REJECTED)
         },
-        onAccepted = { acceptedId ->
-            uploadFolders.keys.removeAll(origin.attachmentIds)
-            onAccepted(acceptedId)
-        },
+        onAccepted = onAccepted,
     )
     if (origin.acpProvider != null) {
         val id = origin.conversationId ?: return SendMessageResult.REJECTED
@@ -466,7 +467,6 @@ internal fun ChatViewModel.sendNow(
             submitRustTurn(prompt, nativeCommand, id, deferredRejection = true) { acceptedId ->
                 if (!isCommand && store.currentConversation.value?.id == acceptedId) consumeStagedThreadContexts()
                 armMemory(acceptedId)
-                finishDirectSubmission(origin.attachmentIds)
                 onDeferredOutcome?.invoke(SendMessageResult.SUBMITTED)
             }
         }.getOrDefault(false)
@@ -489,7 +489,7 @@ internal fun ChatViewModel.sendNow(
         if (!dispatched) return SendMessageResult.REJECTED
         if(queueOffline) return SendMessageResult.QUEUED_FOR_CONNECTION
         if (nativeCommand == null && !content.trimStart().startsWith("/")) consumeStagedThreadContexts()
-        return finishDirectSubmission(origin.attachmentIds)
+        return SendMessageResult.SUBMITTED
     }
     val refs = ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments)
     val targetRuntime = origin.localRuntimeId?.let { RuntimeEnvironments.byId(getApplication<Application>(), it) }
@@ -690,13 +690,6 @@ internal fun ChatViewModel.sendNow(
     }.getOrDefault(false)
     if (!dispatched) return SendMessageResult.REJECTED
     return if(queueOffline) SendMessageResult.QUEUED_FOR_CONNECTION else SendMessageResult.SUBMITTED
-}
-
-/** Negotiated backends accept explicit attachments; native backends consume the shared store. */
-
-internal fun ChatViewModel.finishDirectSubmission(sentIds: Set<String>): SendMessageResult {
-    _attachments.update { list -> list.filterNot { it.id in sentIds } }
-    return SendMessageResult.SUBMITTED
 }
 
 private fun ChatViewModel.markExplicitNativeUse(origin: SendOrigin, agent: AgentKind) {

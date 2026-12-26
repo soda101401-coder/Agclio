@@ -194,7 +194,7 @@ fun ChatInputBar(
         derivedStateOf { swipeQuote?.takeIf { it.matches(textFieldState.text) } }
     }
     // attachments still being prepared or copied must be ready first (they go with the message)
-    val attachmentsBusy = isUploadingAttachment || attachmentProgress.isNotEmpty()
+    val attachmentsBusy = isUploadingAttachment || attachments.any { it.id in attachmentProgress }
     val fileLinkHandler = LocalFileLinkHandler.current
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
 

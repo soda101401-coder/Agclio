@@ -399,6 +399,30 @@ internal fun ChatViewModel.editableText(raw: String): String =
     PromptExpansion.collapse(ai.antigem.data.files.AttachedFiles.extract(raw, "edit").first)
 
 
+/** Release only the chips whose native or durable queue receipt has taken ownership. */
+internal fun ChatViewModel.finishDirectSubmission(origin: ChatViewModel.SendOrigin, boundId: String?, sourceAgent: String) {
+    val sentIds = origin.attachmentIds
+    if (sentIds.isEmpty()) return
+    val now = currentSendOrigin()
+    val id = now.conversationId ?: "new"
+    val ownerScope = when (now.conversationId) {
+        origin.conversationId -> pendingInputScope(origin, id, sourceAgent)
+        boundId -> pendingInputScope(origin.copy(draftSessionId = null, pendingIsDraft = false), id, sourceAgent)
+        else -> null
+    }
+    if (ownerScope != null && ownerScope == pendingInputScope(now, id, newChatAgent.value.name)) {
+        _attachments.update { it.filterNot { attachment -> attachment.id in sentIds } }
+    }
+    // A receipt may arrive after navigation. The parked draft uses its original/native ID;
+    // consume only the frozen chip IDs, leaving other drafts and subsequent picks alone.
+    for (ownerId in listOfNotNull(origin.conversationId, boundId).distinct()) {
+        _conversationAttachments.computeIfPresent(ownerId) { _, parked ->
+            parked.filterNot { it.id in sentIds }.takeIf { it.isNotEmpty() }
+        }
+    }
+    uploadFolders.keys.removeAll(sentIds)
+}
+
 internal fun ChatViewModel.removeAttachmentImpl(attachmentId: String) {
     val target = _attachments.value.find { it.id == attachmentId }
     _attachments.value = _attachments.value.filter { it.id != attachmentId }
