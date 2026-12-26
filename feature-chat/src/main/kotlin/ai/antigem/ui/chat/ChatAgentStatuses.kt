@@ -554,7 +554,7 @@ internal fun rememberChatAgentStatuses(
     } else null
     val agyEntry = if (showAgyStatus) {
         if (agyIsAcpRoute) {
-            val missing = agyRustPreflight?.binaryInstalled == false
+            val missing = preflights[ProviderId.AGY]?.binaryInstalled == false
             if (missing) AgentStatusEntry(
                 AgentKind.AGY, stringResource(R.string.upgrade_201_agy_not_installed), AppColors.warning,
                 detail = stringResource(R.string.agclio_setup_install_detail, "Antigravity"),
