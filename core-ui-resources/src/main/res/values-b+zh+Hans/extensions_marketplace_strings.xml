@@ -43,12 +43,12 @@
     <string name="ext_plaza_type_mcp">MCP</string>
     <string name="ext_plaza_type_skill">Skills</string>
     <string name="ext_plaza_type_plugin">插件</string>
-    <string name="ext_plaza_native_plugin_pages">各模型的原生插件管理</string>
-    <string name="ext_plaza_native_plugin_catalog">%1$s 原生插件</string>
+    <string name="ext_plaza_native_plugin_pages">各模型的插件管理</string>
+    <string name="ext_plaza_native_plugin_catalog">%1$s 插件</string>
     <string name="ext_plaza_open_in_codex">在 Codex 中打开</string>
-    <string name="ext_plaza_plugin_hint">Agclio 提供来源推荐。原生插件清单、设置和授权由各模型独立管理。</string>
+    <string name="ext_plaza_plugin_hint">Agclio 提供来源推荐。插件清单、设置和授权由各模型独立管理。</string>
     <string name="ext_plaza_unavailable">插件列表读取失败：%1$s</string>
-    <string name="ext_plaza_unconfirmed">暂未确认安装结果，请到原生插件页核实。</string>
+    <string name="ext_plaza_unconfirmed">暂未确认安装结果，请到插件页核实。</string>
     <string name="ext_plaza_action_failed">操作失败，请检查当前环境。</string>
     <string name="ext_plaza_restart">更改已应用，请重启 DSH 后确认是否加载。</string>
     <string name="ext_plaza_transport">暂不支持该传输</string>
@@ -58,7 +58,7 @@
     <string name="ext_plaza_category_section">场景分类</string>
     <string name="ext_plaza_category_all">全部场景</string>
     <string name="ext_plaza_attr_all">全部属性</string>
-    <string name="ext_plaza_agent_section">适配智能体</string>
+    <string name="ext_plaza_agent_section">适配 Agent</string>
     <string name="ext_plaza_agent_all">来源推荐</string>
     <string name="ext_plaza_skills_filter_official">官方精选</string>
     <string name="ext_plaza_region_cn">国内</string>
@@ -72,7 +72,7 @@
     <string name="ext_plaza_detail_auth">鉴权方式</string>
     <string name="ext_plaza_detail_endpoint">服务地址</string>
     <string name="ext_plaza_detail_repo">仓库 / 包名</string>
-    <string name="ext_plaza_detail_agent">适用智能体</string>
+    <string name="ext_plaza_detail_agent">适用 Agent</string>
     <string name="ext_plaza_frontend">设计网页布局、字体和配色。</string>
     <string name="ext_plaza_verify">完成前核对测试结果和代码改动。</string>
     <string name="ext_plaza_astro">查询 Astro 官方文档，查询内容会发送到远端。</string>

@@ -4,7 +4,7 @@
     <string name="agclio_dsh_mcp_close">关闭</string>
     <string name="agclio_dsh_mcp_loading">正在读取 DSH MCP 服务器…</string>
     <string name="agclio_dsh_mcp_memory_title">Agclio 共享记忆 MCP</string>
-    <string name="agclio_dsh_mcp_memory_description">接入本地共享记忆库（~/.agclio/memory），与其他智能体互通偏好与项目约定。</string>
+    <string name="agclio_dsh_mcp_memory_description">接入本地共享记忆库（~/.agclio/memory），与其他 Agent 互通偏好与项目约定。</string>
     <string name="agclio_dsh_mcp_memory_connecting">接入中…</string>
     <string name="agclio_dsh_mcp_memory_attach">一键接入</string>
     <string name="agclio_dsh_mcp_memory_saved">共享记忆 MCP 配置已保存，连接状态以服务器列表为准。</string>

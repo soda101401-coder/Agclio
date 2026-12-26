@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="memory_manage_enabled">共享记忆</string>
-    <string name="memory_manage_enabled_detail">让选定的智能体在新对话中使用已保存的偏好和规则。</string>
-    <string name="memory_manage_agent_access">智能体权限</string>
+    <string name="memory_manage_enabled_detail">让选定的 Agent 在新对话中使用已保存的偏好和规则。</string>
+    <string name="memory_manage_agent_access">Agent 权限</string>
     <string name="memory_manage_allow_read_write">读写</string>
     <string name="memory_manage_allow_read">只读</string>
     <string name="memory_manage_allow_off">关闭</string>
-    <string name="memory_manage_empty_hint">可添加希望智能体记住的偏好或规则。</string>
+    <string name="memory_manage_empty_hint">可添加希望 Agent 记住的偏好或规则。</string>
     <string name="memory_manage_no_results">没有匹配的记忆</string>
     <string name="memory_manage_always">常驻记忆</string>
     <string name="memory_manage_always_detail">权限允许时，新对话会带入全文。</string>
@@ -17,7 +17,7 @@
     <string name="memory_manage_advanced">高级设置</string>
     <string name="memory_manage_not_configured">未配置</string>
     <string name="memory_manage_extract_mode">记忆提炼</string>
-    <string name="memory_manage_extract_detail">对话结束后，仅有写权限的智能体可保存提炼出的偏好和规则。</string>
+    <string name="memory_manage_extract_detail">对话结束后，仅有写权限的 Agent 可保存提炼出的偏好和规则。</string>
     <string name="memory_manage_extract_off">基础模式</string>
     <string name="memory_manage_extract_opencode">OpenCode 免费模型</string>
     <string name="memory_manage_extract_cloud">云端模型</string>

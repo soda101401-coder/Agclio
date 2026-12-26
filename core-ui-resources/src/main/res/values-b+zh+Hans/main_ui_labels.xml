@@ -19,14 +19,14 @@
     <string name="main_ui_checking_sign_in">"正在检查登录状态…"</string>
     <string name="main_ui_choose_model">"选择模型"</string>
     <string name="main_ui_choose_the_chat_s_project_folder">"选择此聊天的项目文件夹"</string>
-    <string name="main_ui_choose_your_agents">"选择智能体"</string>
+    <string name="main_ui_choose_your_agents">"选择 Agent"</string>
     <string name="main_ui_claude_can_t_read_audio_or_video">"Claude 无法读取音频或视频文件。请移除它们，或点按麦克风使用语音输入。"</string>
     <string name="main_ui_claude_code_not_found">"找不到 Claude Code"</string>
     <string name="main_ui_cloud">"云端"</string>
     <string name="main_ui_commands">"命令"</string>
     <string name="main_ui_conversation_id_copied">"已复制聊天 ID"</string>
     <string name="main_ui_could_not_attach">"无法添加附件 %1$s：%2$s"</string>
-    <string name="main_ui_could_not_copy_to_the_agent_s">"无法将 %1$s 复制到智能体所在的设备：%2$s"</string>
+    <string name="main_ui_could_not_copy_to_the_agent_s">"无法将 %1$s 复制到 Agent 所在的设备：%2$s"</string>
     <string name="main_ui_couldn_t_open_the_browser">"无法打开浏览器：%1$s"</string>
     <string name="main_ui_custom_commands">"自定义命令"</string>
     <string name="main_ui_d">"%1$s 天前"</string>
@@ -81,7 +81,7 @@
     <string name="main_ui_restarting">"正在重启…"</string>
     <string name="main_ui_run_a_command">"要运行命令吗？"</string>
     <string name="main_ui_search_the_web">"要搜索网页吗？"</string>
-    <string name="main_ui_send_the_cloud_agent_a_message_first">"请先给云端智能体发送一条消息。虚拟机会在聊天开始时启动。"</string>
+    <string name="main_ui_send_the_cloud_agent_a_message_first">"请先给云端 Agent 发送一条消息。虚拟机会在聊天开始时启动。"</string>
     <string name="main_ui_sending_to_the_server">"正在发送到服务器…"</string>
     <string name="main_ui_sent_finishing_sign_in">"已发送，正在完成登录…"</string>
     <string name="main_ui_server_is_offline_start_the_server_to">"服务器已离线。请启动服务器后再发送消息。"</string>
@@ -97,7 +97,7 @@
     <string name="main_ui_starting_waiting_for_the_server">"正在启动，等待服务器就绪…"</string>
     <string name="main_ui_starts_with_the_first_message">"发送第一条消息时启动"</string>
     <string name="main_ui_tell_antigravity_what_to_do_instead_optional">"告诉 Antigravity 接下来该怎么做（可选）"</string>
-    <string name="main_ui_tell_the_agent_what_to_do_instead">"告诉智能体接下来该怎么做（可选）"</string>
+    <string name="main_ui_tell_the_agent_what_to_do_instead">"告诉 Agent 接下来该怎么做（可选）"</string>
     <string name="main_ui_the_antigravity_hub_is_starting">"Antigravity hub 正在启动。"</string>
     <string name="main_ui_the_antigravity_hub_is_stopped">"Antigravity hub 已停止。"</string>
     <string name="main_ui_the_ide_bridge_is_version_but_this">"%1$s IDE 桥接服务的版本为 %2$s，当前应用版本为 %3$s。\n\n请更新桥接服务。新版应用的部分功能可能无法在旧版桥接服务上运行。\n\n在服务器安装与当前应用版本对应的 Linux Rust 程序（agclio-local-bridge 和 agclio-runtime-core）。将桥接程序路径设为 %4$s，运行时核心与桥接程序放在同一目录，赋予两者执行权限后点按「重启服务器」。详细步骤请参阅 docs/remote-server.md 的 Updating 一节。"</string>
@@ -105,7 +105,7 @@
     <string name="main_ui_the_ide_bridge_is_version_newer_than">"%1$s IDE 桥接服务版本为 %2$s，高于当前应用版本（%3$s）。请更新应用，使两者版本一致。"</string>
     <string name="main_ui_the_local_server_is_not_running">"本地服务器未运行。"</string>
     <string name="main_ui_the_local_server_is_restarting">"本地服务器正在重启。"</string>
-    <string name="main_ui_the_local_server_stops_and_the_app">"本地服务器将停止，应用将使用新选中的智能体重启。停用的智能体会完全停止。正在生成的回复将中断，停用智能体的聊天将关闭。"</string>
+    <string name="main_ui_the_local_server_stops_and_the_app">"本地服务器将停止，应用将使用新选中的 Agent 重启。停用的 Agent 会完全停止。正在生成的回复将中断，停用 Agent 的聊天将关闭。"</string>
     <string name="main_ui_the_server">"服务器"</string>
     <string name="main_ui_the_server_is_not_running">"服务器未运行。"</string>
     <string name="main_ui_the_server_was_started_with_codex_off">"服务器启动时未启用 Codex。"</string>

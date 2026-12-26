@@ -7,7 +7,7 @@
     <string name="agent_settings_custom_providers">"自定义服务商"</string>
     <string name="agent_settings_openrouter_kimi_and_other_anthropic_compatible_apis">"OpenRouter、Kimi 及其他兼容 Anthropic 的 API"</string>
     <string name="agent_settings_permission_rules">"权限规则"</string>
-    <string name="agent_settings_native_instructions">"原生指令"</string>
+    <string name="agent_settings_native_instructions">"指令"</string>
     <string name="agent_settings_native_instructions_subtitle">"该引擎自己的指令文件，由引擎直接读取"</string>
     <string name="agent_settings_what_claude_may_do_without_asking">"Claude 无需询问即可执行的操作"</string>
     <string name="agent_settings_mcp_servers">"MCP 服务器"</string>
@@ -32,7 +32,7 @@
     <string name="agent_permission_no_sandbox_and_no_questions_codex_can_change_anything_and">"Codex 可修改任意内容及访问网络，无需确认且不受沙箱限制。"</string>
     <string name="agent_permission_codex_s_default_edits_and_runs_commands_inside_the_project">"Codex 的默认模式。可以在项目内编辑和运行命令，访问项目外的内容或网络前会询问。"</string>
     <string name="agent_settings_install_update_and_restart_opencode">"安装与更新 OpenCode"</string>
-    <string name="agent_settings_what_opencode_asks_before_acting_and_the_agent_of_new_chats">"设置 OpenCode 的操作确认规则和新聊天使用的智能体"</string>
+    <string name="agent_settings_what_opencode_asks_before_acting_and_the_agent_of_new_chats">"设置 OpenCode 的操作确认规则和新聊天使用的 Agent"</string>
     <string name="agent_settings_sign_in_or_add_an_api_key_or_add_any_openai_or_anthropic_com">"登录、添加 API 密钥，或手动添加兼容 OpenAI 或 Anthropic 的 API"</string>
     <string name="agent_settings_tools_opencode_can_call_presets_and_your_own_servers">"OpenCode 可以调用的工具，包括预设和自建服务器"</string>
 </resources>

@@ -9,7 +9,7 @@
     <string name="agclio_agy_permissions_rule_action_unsandboxed">沙箱外命令</string>
     <string name="agclio_agy_permissions_rule_example">例如 %1$s</string>
     <string name="agclio_agy_permissions_rule_target_hint">输入匹配目标</string>
-    <string name="agclio_agy_permissions_bypassed">当前已开启「ACP 跳过工具审批」，下方 CLI 原生权限策略仅在关闭跳过审批后生效。</string>
+    <string name="agclio_agy_permissions_bypassed">当前已开启「ACP 跳过工具审批」，下方 CLI 权限策略仅在关闭跳过审批后生效。</string>
     <string name="agclio_agy_permissions_execution_mode">执行模式</string>
     <string name="agclio_agy_permissions_nonstandard">当前为非标准原生值，请在下方高级配置中核对。</string>
     <string name="agclio_agy_permissions_default">默认</string>
@@ -53,7 +53,7 @@
     <string name="agclio_agy_permissions_credits_confirm">启用 AI Credits？</string>
     <string name="agclio_agy_permissions_credits_confirm_detail">明确启用后，套餐额度耗尽时可能消耗付费 Credits。</string>
     <string name="agclio_agy_permissions_enable">启用</string>
-    <string name="agclio_agy_permissions_rules_detail">优先级：拒绝 &gt; 询问 &gt; 允许。规则写入 AGY 原生 settings.json，实际裁决由 CLI 执行。</string>
+    <string name="agclio_agy_permissions_rules_detail">优先级：拒绝 &gt; 询问 &gt; 允许。规则写入 AGY settings.json，实际裁决由 CLI 执行。</string>
     <string name="agclio_agy_permissions_add_rule">添加权限规则</string>
     <string name="agclio_agy_permissions_allow">允许</string>
     <string name="agclio_agy_permissions_deny">拒绝</string>

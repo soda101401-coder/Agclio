@@ -38,7 +38,7 @@
     <string name="adb_connect_screen_pair_manually_instead">"改为手动配对"</string>
     <string name="adb_connect_screen_use_this_on_a_split_screen_or">"在分屏或其他设备上使用此功能：输入配对对话框中显示的端口和代码。"</string>
     <string name="adb_connect_screen_off">"关闭"</string>
-    <string name="agent_history_screen_filter_by_title_project_or_agent">"按标题、项目或智能体过滤"</string>
+    <string name="agent_history_screen_filter_by_title_project_or_agent">"按标题、项目或 Agent 过滤"</string>
     <string name="agent_history_screen_no_saved_chats_yet">"还没有保存的聊天记录。"</string>
     <string name="agent_history_screen_no_saved_chat_matches">"没有保存的聊天记录匹配“%1$s”。"</string>
     <string name="agent_history_screen_remove_all_saved_chats">"删除所有已保存的聊天记录"</string>
@@ -48,10 +48,10 @@
     <string name="agent_history_screen_edited">"已编辑"</string>
     <string name="agent_history_screen_too_large_to_edit_here">"太大，无法在此处编辑。"</string>
     <string name="agent_history_screen_remove_this_saved_chat">"删除此已保存的聊天记录吗？"</string>
-    <string name="agent_history_screen_the_agents_can_no_longer_look_it">"智能体无法再查找，并且该聊天记录不会再次保存。聊天本身会保留。"</string>
+    <string name="agent_history_screen_the_agents_can_no_longer_look_it">"Agent 无法再查找，并且该聊天记录不会再次保存。聊天本身会保留。"</string>
     <string name="agent_memory_screen_mcp_auto_attach">自动接入共享记忆 MCP</string>
     <string name="agent_memory_screen_mcp_remote_unavailable">远程连接不支持自动接入，本机设置仍保留。</string>
-    <string name="agent_memory_screen_mcp_local_description">同步总开关与各智能体读写/只读权限，跨环境自动挂载或停用本机 ACP、原生 CLI 与 DeepSeek Harness 的共享记忆 MCP。</string>
+    <string name="agent_memory_screen_mcp_local_description">同步总开关与各 Agent 读写/只读权限，跨环境自动挂载或停用本机 ACP、原生 CLI 与 DeepSeek Harness 的共享记忆 MCP。</string>
     <string name="agent_memory_screen_access_does_not_attach">同步控制应用自动记忆召回、回复写入与共享记忆 MCP 的读写/只读/关闭权限。</string>
     <string name="agent_memory_screen_extract_off">不调用后台提炼模型。</string>
     <string name="agent_memory_screen_extract_off_local">拥有写入权限的当前模型可以在回复中自主保存长期记忆，不调用后台提炼模型。</string>
@@ -71,7 +71,7 @@
     <string name="agent_memory_screen_edit_memory">"编辑记忆"</string>
     <string name="agent_memory_screen_description">"说明"</string>
     <string name="agent_memory_screen_one_line_what_it_is_about">"一行：它是关于什么的"</string>
-    <string name="agent_memory_screen_what_the_agents_should_remember">"智能体应该记住什么"</string>
+    <string name="agent_memory_screen_what_the_agents_should_remember">"Agent 应该记住什么"</string>
     <string name="agent_memory_screen_mode">"模式"</string>
     <string name="agent_memory_screen_scope">"适用范围"</string>
     <string name="agent_memory_screen_project_folder">"项目文件夹"</string>
@@ -112,7 +112,7 @@
     <string name="custom_slash_commands_screen_description_hint">"简短说明该命令的用途（可选）"</string>
     <string name="custom_slash_commands_screen_optional_plugin_id">"插件 ID（可选）"</string>
     <string name="custom_slash_commands_screen_optional_skill_reference">"Skill 名称或原生路径（可选）"</string>
-    <string name="custom_slash_commands_screen_binding_help">"Codex 使用原生插件 ID 和 Skill 名称或路径；AGY 使用已安装插件名称及当前会话返回的 Skill 名称。绑定 Skill 的提示词从消息开头使用。旧绑定不会自动跨 Agent 转换。"</string>
+    <string name="custom_slash_commands_screen_binding_help">"Codex 使用插件 ID 和 Skill 名称或路径；AGY 使用已安装插件名称及当前会话返回的 Skill 名称。绑定 Skill 的提示词从消息开头使用。旧绑定不会自动跨 Agent 转换。"</string>
     <string name="full_screen_local_tools_installer_installing">"安装中"</string>
     <string name="git_hub_screen_checking_the_server_for_the_github_cli">"正在检查服务器上的 GitHub CLI…"</string>
     <string name="git_hub_screen_checking_the_terminal_for_the_github_cli">"检查终端中的 GitHub CLI…"</string>
@@ -171,7 +171,7 @@
     <string name="global_context_screen_edit_context">"编辑上下文"</string>
     <string name="global_context_screen_title">"标题"</string>
     <string name="global_context_screen_e_g_language">"例如语言"</string>
-    <string name="global_context_screen_what_the_agent_should_know_or_do">"智能体应该知道或做什么"</string>
+    <string name="global_context_screen_what_the_agent_should_know_or_do">"Agent 应该知道或做什么"</string>
     <string name="global_context_screen_when_to_send">"何时发送"</string>
     <string name="global_context_screen_new_messages_will_no_longer_carry_it">"新消息将不再携带它。已经得到它的聊天会保留他们被告知的内容。"</string>
     <string name="manage_space_activity_total_app_footprint">"应用程序总占用空间"</string>
@@ -367,7 +367,7 @@
     <string name="setup_with_ai_dialog_set_up_with_ai">"使用 AI 设置"</string>
     <string name="setup_with_ai_dialog_install_it_for">"安装目标"</string>
     <string name="setup_with_ai_dialog_what_to_install">"安装内容"</string>
-    <string name="setup_with_ai_dialog_copy_this_and_paste_it_into_the">"复制并粘贴到 AI 对话即可代为安装（任意智能体通用，已针对 %1$s 优化）。"</string>
+    <string name="setup_with_ai_dialog_copy_this_and_paste_it_into_the">"复制并粘贴到 AI 对话即可代为安装（任意 Agent 通用，已针对 %1$s 优化）。"</string>
     <string name="setup_with_ai_dialog_copy_prompt">"复制提示"</string>
     <string name="skills_and_plugins_sub_screen_skills">"技能（%1$s）"</string>
     <string name="skills_and_plugins_sub_screen_plugins">"插件（%1$s）"</string>
@@ -469,7 +469,7 @@
     <string name="agclio_chat_memory_always">始终</string>
     <string name="agclio_chat_commands">命令</string>
     <string name="agclio_chat_restore_commands_scope">重置内置命令，保留自定义命令。</string>
-    <string name="agclio_chat_render_prompt">向智能体提供渲染规则</string>
+    <string name="agclio_chat_render_prompt">向 Agent 提供渲染规则</string>
     <string name="agclio_chat_render_scope">前三项仅影响新对话的回复格式，不影响已有消息的显示；化学方程式同时控制本地渲染。</string>
     <string name="agclio_chat_no_prompt">未发送任何内容。</string>
     <string name="agclio_agent_enabled">已启用</string>
@@ -677,7 +677,7 @@
     <string name="ssh_test_failure">SSH 连接失败</string>
     <string name="agent_dsh_native_skills_footer">由所连接的 DSH 引擎提供。</string>
     <string name="agent_dsh_native_skills_empty">暂无可显示的技能</string>
-    <string name="agent_dsh_native_skills_disconnected">连接 DSH 引擎后可查看原生技能</string>
+    <string name="agent_dsh_native_skills_disconnected">连接 DSH 引擎后可查看技能</string>
     <string name="agent_dsh_engine_installing_title">正在安装本地 DSH 引擎</string>
     <string name="agent_dsh_engine_starting_title">正在启动本地 DSH 引擎</string>
     <string name="agent_dsh_engine_disconnected_title">DSH 引擎尚未连接</string>
@@ -706,7 +706,7 @@
     <string name="web_preview_setting_box_model_title">盒模型间距标尺</string>
     <string name="web_preview_setting_box_model_subtitle">点选元素时显示 Margin / Padding 色带与像素尺寸</string>
     <string name="web_preview_setting_diagnostic_badge_title">诊断角标</string>
-    <string name="web_preview_setting_diagnostic_badge_subtitle">显示异常计数，点击打开原生布局/控制台/网络诊断面板</string>
+    <string name="web_preview_setting_diagnostic_badge_subtitle">显示异常计数，点击打开布局/控制台/网络诊断面板</string>
     <string name="web_preview_setting_before_after_title">修改前后长按对比</string>
     <string name="web_preview_setting_before_after_subtitle">AI 操作前自动保存快照，长按对比按钮即可查看修改前画面</string>
     <string name="web_preview_setting_agent_overlay_title">操作高亮与暂停</string>

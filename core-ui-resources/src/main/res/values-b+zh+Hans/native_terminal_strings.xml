@@ -13,9 +13,9 @@
     <string name="agy_native_terminal_close">关闭终端</string>
     <string name="agy_native_terminal_cannot_close">原生终端身份不完整，无法安全关闭。</string>
     <string name="agy_native_terminal_close_title">关闭原生终端</string>
-    <string name="agy_native_terminal_still_listed">终端仍在原生列表中，请刷新确认。</string>
-    <string name="agy_native_terminal_no_longer_listed">已核对原生列表，该终端不再列出。</string>
-    <string name="agy_native_terminal_close_unconfirmed">关闭结果未确认，请核对原生列表。</string>
+    <string name="agy_native_terminal_still_listed">终端仍在列表中，请刷新确认。</string>
+    <string name="agy_native_terminal_no_longer_listed">已核对列表，该终端不再列出。</string>
+    <string name="agy_native_terminal_close_unconfirmed">关闭结果未确认，请核对列表。</string>
     <string name="agy_native_terminal_omitted">另有 %1$d 项归属不明确或超限，未列入管理。</string>
     <string name="agy_native_terminal_close_message">将请求 AGY 关闭「%1$s」，其中运行的任务可能停止。</string>
     <string name="native_terminal_cancel">取消</string>

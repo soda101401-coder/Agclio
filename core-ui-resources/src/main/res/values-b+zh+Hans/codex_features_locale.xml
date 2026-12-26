@@ -97,7 +97,7 @@
     <string name="codex_fx_help_fast_mode">为支持的模型提供快速服务档位。</string>
     <string name="codex_fx_title_ultrafast_mode">极速模式</string>
     <string name="codex_fx_help_ultrafast_mode">为支持的模型提供极速服务档位。</string>
-    <string name="codex_fx_title_multi_agent">多智能体协作</string>
+    <string name="codex_fx_title_multi_agent">多 Agent 协作</string>
     <string name="codex_fx_help_multi_agent">允许 Codex 将任务分配给子 Agent。</string>
     <string name="codex_fx_title_apps">应用连接</string>
     <string name="codex_fx_help_apps">允许 Codex 使用已连接的应用。</string>

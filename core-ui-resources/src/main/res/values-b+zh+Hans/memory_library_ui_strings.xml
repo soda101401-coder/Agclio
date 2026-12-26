@@ -18,13 +18,13 @@
     <string name="agclio_memory_ui_index_preview_failed">无法预览知识索引。</string>
     <string name="agclio_memory_ui_publish_failed">发布失败，请重新预览。</string>
     <string name="agclio_memory_ui_name_hint">短名称</string>
-    <string name="agclio_memory_ui_memory_hint">输入希望智能体长期记住的偏好或项目背景…</string>
+    <string name="agclio_memory_ui_memory_hint">输入希望 Agent 长期记住的偏好或项目背景…</string>
     <string name="agclio_memory_ui_view_distribution">查看知识分配</string>
     <string name="agclio_memory_ui_untitled">无标题</string>
-    <string name="agclio_memory_ui_delete_managed_warning">删除前会核对当前运行环境的 Agclio 原生索引。已分配的记忆必须先撤销；不会修改用户自己的指令文件。</string>
+    <string name="agclio_memory_ui_delete_managed_warning">删除前会核对当前运行环境的 Agclio 索引。已分配的记忆必须先撤销；不会修改用户自己的指令文件。</string>
     <string name="agclio_memory_ui_delete_normal_warning">删除公共记忆，不删除原生来源或已有会话。此操作不能撤销；远程及用户手写引用不在本地索引核验范围内。</string>
     <string name="agclio_memory_ui_global">全局知识</string>
-    <string name="agclio_memory_ui_path_help">原生索引路径说明</string>
+    <string name="agclio_memory_ui_path_help">索引路径说明</string>
     <string name="agclio_memory_ui_global_help">将选中的全局记忆路径写入当前环境的 Agent 全局指令文件，正文按需读取。</string>
     <string name="agclio_memory_ui_project_help">仅更新工作区 AGENTS.md 的 Agclio 管理区块，对所有模型生效。文件名可能随 Git 公开。</string>
     <string name="agclio_memory_ui_status">分配状态</string>
@@ -35,7 +35,7 @@
     <string name="agclio_memory_ui_none">无</string>
     <string name="agclio_memory_ui_remove_all">移除全部已发布引用</string>
     <string name="agclio_memory_ui_publish_confirm">确认发布</string>
-    <string name="agclio_memory_ui_verify_files">正在核对原生索引及记忆文件…</string>
+    <string name="agclio_memory_ui_verify_files">正在核对索引及记忆文件…</string>
     <string name="agclio_memory_ui_update_global_title">更新全局知识索引</string>
     <string name="agclio_memory_ui_update_project_title">更新项目知识索引</string>
     <string name="agclio_memory_ui_publish_warning">以本次选中的引用替换 Agclio 管理区块。原有用户指令和记忆正文不变。空选择将移除已发布的引用；不会自动提交 Git。</string>

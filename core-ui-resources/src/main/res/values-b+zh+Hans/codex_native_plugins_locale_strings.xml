@@ -4,7 +4,7 @@
     <string name="agclio_codex_plugins_curated_loading">正在加载插件目录…</string>
     <string name="agclio_codex_plugins_standard_failed">无法加载 Codex 默认目录：%1$s</string>
     <string name="agclio_codex_plugins_curated_failed">无法加载 OpenAI 精选目录：%1$s</string>
-    <string name="agclio_codex_native_plugins_title">Codex 原生插件市场</string>
+    <string name="agclio_codex_native_plugins_title">Codex 插件市场</string>
     <string name="agclio_codex_plugins_no_response">Codex 没有响应。</string>
     <string name="agclio_codex_plugins_catalog_invalid">Codex 返回的插件目录格式无效。</string>
     <string name="agclio_codex_plugins_catalog_missing">Codex 未返回市场清单。</string>
@@ -17,7 +17,7 @@
     <string name="agclio_codex_plugins_skills">技能：%1$s</string>
     <string name="agclio_codex_plugins_apps">应用：%1$s</string>
     <string name="agclio_codex_plugins_prompts">原生提示词：\n%1$s</string>
-    <string name="agclio_codex_plugins_changes_submitted">已提交 Codex 原生插件设置。</string>
+    <string name="agclio_codex_plugins_changes_submitted">已提交 Codex 插件设置。</string>
     <string name="agclio_codex_plugins_changes_overridden">插件设置已保存，但被其他配置覆盖，未生效。</string>
     <string name="agclio_codex_plugins_changes_unconfirmed">无法确认插件设置是否保存，请刷新插件列表。</string>
     <string name="agclio_codex_plugins_more">更多操作</string>

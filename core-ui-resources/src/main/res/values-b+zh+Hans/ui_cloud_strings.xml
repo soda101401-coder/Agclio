@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="agy_cloud_ui_cloud_agents">"云智能体"</string>
+    <string name="agy_cloud_ui_cloud_agents">"云 Agent"</string>
     <string name="agy_cloud_ui_projects">"项目"</string>
     <string name="agy_cloud_ui_connections">"连接"</string>
     <string name="agy_cloud_ui_new_cloud_project">"新的云项目"</string>
     <string name="agy_cloud_ui_rename_project">"重命名项目"</string>
     <string name="agy_cloud_ui_rename">"重命名"</string>
     <string name="agy_cloud_ui_the_cloud_project_and_its_cloud_chats">"云项目及其云聊天内容已在 Google 云中删除。你的 GitHub 仓库未被触及。"</string>
-    <string name="agy_cloud_ui_no_repos_the_agent_starts_in_an">"无仓库：智能体在空文件夹中启动。"</string>
+    <string name="agy_cloud_ui_no_repos_the_agent_starts_in_an">"无仓库：Agent 在空文件夹中启动。"</string>
     <string name="agy_cloud_ui_private">"私有"</string>
     <string name="agy_cloud_ui_new_chat_here">"在此新建聊天"</string>
     <string name="agy_cloud_ui_project_name">"项目名称"</string>
@@ -17,11 +17,11 @@
     <string name="agy_cloud_ui_cloud">"云"</string>
     <string name="agy_cloud_ui_run_a_command_in_the_cloud_vm">"在云虚拟机中运行命令"</string>
     <string name="agy_cloud_ui_command">"命令"</string>
-    <string name="agy_cloud_ui_the_agent_runs_it_and_the_output">"智能体运行它，输出显示在聊天中。"</string>
+    <string name="agy_cloud_ui_the_agent_runs_it_and_the_output">"Agent 运行它，输出显示在聊天中。"</string>
     <string name="agy_cloud_ui_run">"运行"</string>
     <string name="cloud_preview_preview_the_cloud_vm">"预览云虚拟机"</string>
-    <string name="cloud_preview_ports_from_the_agent_s_commands_are">"来自智能体命令的端口用点标记。"</string>
-    <string name="cloud_preview_pick_the_port_your_server_listens_on">"选择你的服务器侦听的端口（要求智能体在 0.0.0.0 上启动它）。"</string>
+    <string name="cloud_preview_ports_from_the_agent_s_commands_are">"来自 Agent 命令的端口用点标记。"</string>
+    <string name="cloud_preview_pick_the_port_your_server_listens_on">"选择你的服务器侦听的端口（要求 Agent 在 0.0.0.0 上启动它）。"</string>
     <string name="cloud_preview_suggested_ports">候选端口</string>
     <string name="cloud_preview_port">"端口"</string>
     <string name="cloud_preview_in_the_browser_it_opens_as_http">"在手机浏览器中通过 http://127.0.0.1:… 打开。不支持热更新，修改后请手动刷新页面。"</string>

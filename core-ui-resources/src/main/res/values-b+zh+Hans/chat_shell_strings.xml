@@ -8,7 +8,7 @@
     <string name="agclio_chat_shell_native_session_changes">原生会话变更</string>
     <string name="agclio_chat_shell_native_terminal">原生终端</string>
     <string name="agclio_chat_shell_manage_acp">管理 ACP</string>
-    <string name="agclio_chat_shell_acp_agent_count">ACP 智能体（%1$d）</string>
+    <string name="agclio_chat_shell_acp_agent_count">ACP Agent（%1$d）</string>
     <string name="agclio_chat_shell_claude_signed_out">Claude Code 未登录</string>
     <string name="agclio_chat_shell_claude_signing_in">正在完成 Claude 登录…</string>
     <string name="agclio_chat_shell_claude_not_installed">这台设备上没有 Claude Code</string>
@@ -30,7 +30,7 @@
     <string name="agclio_chat_shell_export_sanitized">导出脱敏 JSON</string>
     <string name="agclio_chat_shell_export_raw">备份原始 JSON</string>
     <string name="agclio_chat_shell_move_workspace">移动到当前工作区</string>
-    <string name="agclio_chat_shell_native_export_unavailable">原生导出不可用。</string>
+    <string name="agclio_chat_shell_native_export_unavailable">导出不可用。</string>
     <string name="agclio_chat_shell_native_export_saved">已保存：%1$s</string>
-    <string name="agclio_chat_shell_native_export_failed">原生导出失败：%1$s</string>
+    <string name="agclio_chat_shell_native_export_failed">导出失败：%1$s</string>
 </resources>

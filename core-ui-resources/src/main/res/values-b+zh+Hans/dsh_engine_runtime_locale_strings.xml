@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agclio_dsh_engine_web">联网搜索与网页抓取</string>
-    <string name="agclio_dsh_engine_subagents">子智能体模型与并发</string>
+    <string name="agclio_dsh_engine_subagents">子 Agent 模型与并发</string>
     <string name="agclio_dsh_engine_shell">终端执行器</string>
     <string name="agclio_dsh_engine_loop">工具调用并发</string>
     <string name="agclio_dsh_engine_read_failed">无法读取引擎设置。</string>
@@ -23,9 +23,9 @@
     <string name="agclio_dsh_engine_search_api_failed">无法保存 DeepSeek Search/Fetch 设置。</string>
     <string name="agclio_dsh_engine_web_providers_failed">无法保存网页提供方。</string>
     <string name="agclio_dsh_engine_web_saved">已保存联网设置。</string>
-    <string name="agclio_dsh_engine_sub_limits_failed">无法保存子智能体限制。</string>
-    <string name="agclio_dsh_engine_sub_models_failed">无法保存子智能体模型设置。</string>
-    <string name="agclio_dsh_engine_sub_saved">已保存子智能体设置。</string>
+    <string name="agclio_dsh_engine_sub_limits_failed">无法保存子 Agent 限制。</string>
+    <string name="agclio_dsh_engine_sub_models_failed">无法保存子 Agent 模型设置。</string>
+    <string name="agclio_dsh_engine_sub_saved">已保存子 Agent 设置。</string>
     <string name="agclio_dsh_engine_shell_saved">已保存终端执行器设置。</string>
     <string name="agclio_dsh_engine_shell_failed">无法保存终端执行器设置。</string>
     <string name="agclio_dsh_engine_loop_saved">已保存工具调用并发设置。</string>

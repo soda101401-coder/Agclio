@@ -9,7 +9,7 @@
     <string name="agclio_codex_settings_just_reset">刚刚重置</string>
     <string name="agclio_codex_settings_reset_in">还有 %1$s重置</string>
     <string name="agclio_codex_settings_skills_read_failed">无法读取 Codex 技能。</string>
-    <string name="agclio_codex_settings_native_skills">Codex 原生技能</string>
+    <string name="agclio_codex_settings_native_skills">Codex 技能</string>
     <string name="agclio_codex_settings_skills_none">当前工作区没有发现技能</string>
     <string name="agclio_codex_settings_disable">停用</string>
     <string name="agclio_codex_settings_enable">启用</string>
@@ -17,7 +17,7 @@
     <string name="agclio_codex_settings_skills_write_failed">无法修改技能状态。</string>
     <string name="agclio_codex_settings_memory_read_failed">无法读取 Codex 记忆设置。</string>
     <string name="agclio_codex_settings_memory_controls">记忆开关</string>
-    <string name="agclio_codex_settings_native_memory">Codex 原生记忆</string>
+    <string name="agclio_codex_settings_native_memory">Codex 记忆</string>
     <string name="agclio_codex_settings_enabled">开启</string>
     <string name="agclio_codex_settings_disabled">关闭</string>
     <string name="agclio_codex_settings_cli_default">CLI 默认</string>
@@ -30,14 +30,14 @@
     <string name="agclio_codex_settings_stored_loading">正在读取已存记忆…</string>
     <string name="agclio_codex_settings_copy_shared">复制到公共记忆</string>
     <string name="agclio_codex_settings_memory_empty">暂无已生成的记忆</string>
-    <string name="agclio_codex_settings_change_memory_title">修改 Codex 原生记忆设置？</string>
+    <string name="agclio_codex_settings_change_memory_title">修改 Codex 记忆设置？</string>
     <string name="agclio_codex_settings_generate_on">从新对话生成记忆？已有记忆保留。</string>
     <string name="agclio_codex_settings_generate_off">停止从新对话生成记忆？已有记忆保留。</string>
     <string name="agclio_codex_settings_use_on">使用已有记忆？不会清除任何记忆。</string>
     <string name="agclio_codex_settings_use_off">停止使用已有记忆？已有记忆保留。</string>
     <string name="agclio_codex_settings_confirm">确认</string>
     <string name="agclio_codex_settings_overridden">配置已保存，但实际生效值被覆盖。</string>
-    <string name="agclio_codex_settings_saved_verified">已保存并核对 Codex 原生设置。</string>
+    <string name="agclio_codex_settings_saved_verified">已保存并核对 Codex 设置。</string>
     <string name="agclio_codex_settings_memory_save_failed">无法保存。请重新读取设置后再试。</string>
     <string name="agclio_codex_settings_share_title">提取 Codex 记忆片段</string>
     <string name="agclio_codex_settings_share_warning">原生摘要可能含其他项目的信息。只保存你审核过的片段。公共记忆不按 Codex 账号隔离，也不会自动分配或发送。</string>

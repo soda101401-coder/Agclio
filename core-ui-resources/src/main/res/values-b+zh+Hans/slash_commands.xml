@@ -45,7 +45,7 @@
     <string name="slash_agents_label">Agent 管理</string>
     <string name="slash_agents_description">查看或管理 Agent</string>
     <string name="slash_subagents_label">子 Agent</string>
-    <string name="slash_subagents_description">查看原生子 Agent</string>
+    <string name="slash_subagents_description">查看子 Agent</string>
     <string name="slash_ps_label">后台终端</string>
     <string name="slash_ps_description">查看后台终端任务</string>
     <string name="slash_codex_stop_label">停止后台终端</string>

@@ -15,7 +15,7 @@
     <string name="ordinary_mcp_status_failed">失败</string>
     <string name="ordinary_mcp_tool_count">工具：%1$d</string>
     <string name="ordinary_mcp_tool_errors">加载失败的工具：%1$d</string>
-    <string name="ordinary_mcp_native_templates">原生 MCP 模板</string>
+    <string name="ordinary_mcp_native_templates">MCP 模板</string>
     <string name="ordinary_mcp_guide">MCP 使用指南</string>
     <string name="ordinary_mcp_guide_summary">传输方式、配置与排查</string>
     <string name="ordinary_mcp_transport">传输方式</string>
@@ -30,7 +30,7 @@
     <string name="ordinary_mcp_command_example">例如 npx 或 python3</string>
     <string name="ordinary_mcp_json_configuration">JSON 配置</string>
     <string name="agy_mcp_oauth_confirmed">原生服务报告已授权</string>
-    <string name="agy_mcp_oauth_plugin_signin">该服务器需要原生插件登录，请通过插件管理或官方终端完成。</string>
+    <string name="agy_mcp_oauth_plugin_signin">该服务器需要插件登录，请通过插件管理或官方终端完成。</string>
     <string name="agy_mcp_oauth_open_browser">浏览器授权</string>
     <string name="agy_mcp_oauth_browser_failed">无法打开原生授权，请刷新服务器。</string>
     <string name="agy_mcp_oauth_instructions">在官方授权页面复制授权码，粘贴后提交给当前 AGY 服务。</string>
@@ -43,6 +43,6 @@
     <string name="agy_mcp_scope_workspace">当前工作区</string>
     <string name="agy_mcp_checking_account">正在核对 AGY 账号…</string>
     <string name="agy_mcp_hub_offline">Hub 未连接；已读取的配置及工具仅供历史参考，连接状态未知。</string>
-    <string name="agy_mcp_waiting_for_state">等待原生 MCP 状态。</string>
+    <string name="agy_mcp_waiting_for_state">等待 MCP 状态。</string>
     <string name="agy_mcp_cached_state">%1$s 当前展示上次查询结果，并非实时状态。</string>
 </resources>

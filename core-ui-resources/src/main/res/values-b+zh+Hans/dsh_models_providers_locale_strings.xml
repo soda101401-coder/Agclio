@@ -8,7 +8,7 @@
     <string name="agclio_dsh_models_close">关闭</string>
     <string name="agclio_dsh_models_loading">正在读取提供方和凭证状态…</string>
     <string name="agclio_dsh_models_configured">已配置的提供方</string>
-    <string name="agclio_dsh_models_guide">提供方会出现在聊天模型选择器，也可在引擎设置中分配给子智能体。</string>
+    <string name="agclio_dsh_models_guide">提供方会出现在聊天模型选择器，也可在引擎设置中分配给子 Agent。</string>
     <string name="agclio_dsh_models_none">暂无已配置的提供方</string>
     <string name="agclio_dsh_models_none_detail">可添加内置提供方或兼容 API。</string>
     <string name="agclio_dsh_models_catalog_count">内置提供方（%1$d）</string>

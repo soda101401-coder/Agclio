@@ -18,7 +18,7 @@
     <string name="agclio_settings_dsh_page_plugins">插件与市场</string>
     <string name="agclio_settings_dsh_page_skills">技能</string>
     <string name="agclio_settings_dsh_page_schedules">定时任务</string>
-    <string name="agclio_settings_dsh_page_instructions">原生指令</string>
+    <string name="agclio_settings_dsh_page_instructions">指令</string>
     <string name="agclio_settings_dsh_signed_in">已登录</string>
     <string name="agclio_settings_dsh_signing_in">登录中…</string>
     <string name="agclio_settings_dsh_manual_api_key">手动 API Key</string>

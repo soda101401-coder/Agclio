@@ -52,7 +52,7 @@
     <string name="chat_screen_e_g_it_was_taking_too_long">"例如花费的时间太长，请使用 grep 或找到更快的方法…"</string>
     <string name="chat_screen_send_to_ai_proceed">"发送至 AI 并继续"</string>
     <string name="chat_screen_stop_turn_here">"结束本轮"</string>
-    <string name="run_notification_channel">智能体实时通知</string>
+    <string name="run_notification_channel">Agent 实时通知</string>
     <string name="run_notification_working">处理中</string>
     <string name="run_notification_thinking">思考中</string>
     <string name="run_notification_command">执行命令</string>

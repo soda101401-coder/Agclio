@@ -15,12 +15,12 @@
     <string name="agclio_native_chat_opencode_undo">撤销回退</string>
     <string name="agclio_native_chat_opencode_confirm_warning">确认后将保留本次撤销，后续对话历史会被移除。</string>
     <string name="agclio_native_chat_opencode_undo_warning">将尝试恢复暂存前的文件，可能覆盖回退后的编辑。</string>
-    <string name="agclio_native_chat_opencode_context_loading">正在读取原生上下文…</string>
-    <string name="agclio_native_chat_opencode_native_context">原生上下文</string>
+    <string name="agclio_native_chat_opencode_context_loading">正在读取上下文…</string>
+    <string name="agclio_native_chat_opencode_native_context">上下文</string>
     <string name="agclio_native_chat_opencode_context_unavailable">当前不可读取</string>
     <string name="agclio_native_chat_opencode_context_unread">尚未读取</string>
     <string name="agclio_native_chat_opencode_compact">压缩上下文</string>
-    <string name="agclio_native_chat_opencode_native_compact">压缩原生上下文</string>
+    <string name="agclio_native_chat_opencode_native_compact">压缩上下文</string>
     <string name="agclio_native_chat_opencode_compact_details">由 OpenCode 生成会话摘要，可能消耗模型额度。不会由应用生成替代摘要。</string>
     <string name="agclio_native_chat_compact">压缩</string>
     <string name="agclio_native_chat_opencode_revert_files">%1$d 个文件的回退变更待确认</string>

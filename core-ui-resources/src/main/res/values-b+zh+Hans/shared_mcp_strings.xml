@@ -4,7 +4,7 @@
     <string name="shared_mcp_add">添加服务器</string>
     <string name="shared_mcp_presets">设备工具</string>
     <string name="shared_mcp_loading">正在检查配置…</string>
-    <string name="shared_mcp_failure">操作未能确认，请检查所选运行环境和原生 MCP 配置。</string>
+    <string name="shared_mcp_failure">操作未能确认，请检查所选运行环境和 MCP 配置。</string>
     <string name="shared_mcp_empty">暂无共享 MCP</string>
     <string name="shared_mcp_edit">编辑</string>
     <string name="shared_mcp_remove">移除</string>

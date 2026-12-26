@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_app_skill_title">技能</string>
-    <string name="chat_app_skill_agent_commands">Agent 原生命令</string>
+    <string name="chat_app_skill_agent_commands">Agent 命令</string>
     <string name="chat_app_skill_attach">附加到消息</string>
     <string name="chat_app_skill_back">返回</string>
     <string name="chat_app_skill_loading">正在加载共享技能…</string>

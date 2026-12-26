@@ -55,7 +55,7 @@
     <string name="claude_hooks_event_session_start">会话开始（SessionStart）</string>
     <string name="claude_hooks_event_pre_compact">压缩上下文前（PreCompact）</string>
 
-    <string name="claude_cli_quick_tools_title">原生 CLI 快捷工具</string>
+    <string name="claude_cli_quick_tools_title">CLI 快捷工具</string>
     <string name="claude_cli_quick_tools_footer">将在当前运行环境下新建终端会话并自动执行命令。</string>
     <string name="claude_cli_doctor_title">claude doctor</string>
     <string name="claude_cli_doctor_subtitle">运行环境与配置诊断</string>

@@ -10,8 +10,8 @@
     <string name="claude_chat_controls_plan_usage_is_not_available_right_now">"暂无法获取套餐用量。"</string>
     <string name="claude_chat_controls_this_chat">"这次聊天"</string>
     <string name="claude_chat_controls_cost_is_what_this_chat_would_cost">"成本是指以 API 价格进行此聊天的成本；对于订阅，它计入上述限制。"</string>
-    <string name="claude_chat_controls_read_only_subagent">"子智能体 · 只读。它服务于所属的会话，请到那里继续。"</string>
-    <string name="claude_chat_controls_read_only_subagent_named">"%1$s 子智能体 · 只读。它服务于所属的会话，请到那里继续。"</string>
+    <string name="claude_chat_controls_read_only_subagent">"子 Agent · 只读。它服务于所属的会话，请到那里继续。"</string>
+    <string name="claude_chat_controls_read_only_subagent_named">"%1$s 子 Agent · 只读。它服务于所属的会话，请到那里继续。"</string>
     <string name="claude_chat_controls_running_2">"运行中"</string>
     <string name="claude_login_dialog_sign_in_to_claude_code">"登录 Claude Code"</string>
     <string name="claude_login_dialog_choose_how_you_pay_for_claude_you">选择 Claude 的付费方式。你将在 claude.com 上完成登录。</string>
@@ -76,7 +76,7 @@
     <string name="claude_providers_page_edit_model">"编辑模型"</string>
     <string name="claude_providers_page_remove_model">"删除模型"</string>
     <string name="claude_providers_page_add_model">"添加模型"</string>
-    <string name="claude_providers_page_sonnet_opus_and_subagent_requests_are_always">"Sonnet、Opus 和子智能体请求始终映射到聊天自身的模型，因此服务商永远不会收到 Claude 模型名称。"</string>
+    <string name="claude_providers_page_sonnet_opus_and_subagent_requests_are_always">"Sonnet、Opus 和子 Agent 请求始终映射到聊天自身的模型，因此服务商永远不会收到 Claude 模型名称。"</string>
     <string name="claude_providers_page_send_a_thinking_budget">"发送思考预算"</string>
     <string name="claude_providers_page_off_thinking_in_the_chat_never_sends">"关闭：不发送思考预算（最稳妥，多数服务商不支持）；开启：发送思考预算。"</string>
     <string name="claude_providers_page_thinking_budget_tokens">"思考预算（Token）"</string>
@@ -210,7 +210,7 @@
     <string name="claude_memory_settings_auto_config">自动记忆配置</string>
     <string name="claude_memory_settings_custom_dir">自定义记忆目录：%1$s。目录管理以 CLI 为准。</string>
     <string name="claude_memory_settings_reading_config">正在读取 Claude 配置…</string>
-    <string name="claude_memory_settings_unknown_field_format">原生字段格式未知，请在 CLI 配置中检查。</string>
+    <string name="claude_memory_settings_unknown_field_format">字段格式未知，请在 CLI 配置中检查。</string>
     <string name="claude_memory_settings_auto">自动记忆</string>
     <string name="claude_memory_settings_inherit_default">继承默认</string>
     <string name="claude_memory_settings_enable">启用</string>
@@ -288,7 +288,7 @@
     <string name="claude_chat_controls_this_week_all_models">"本周（全部模型）"</string>
     <string name="claude_system_ripgrep">使用系统 ripgrep</string>
     <string name="claude_system_ripgrep_detail">官方兼容选项（USE_BUILTIN_RIPGREP=0）。请先在 Claude 的运行环境安装 ripgrep，再通过 claude doctor 核验。关闭时移除此覆盖。</string>
-    <string name="claude_system_ripgrep_custom">存在非标准原生配置，请按需编辑原文件。</string>
+    <string name="claude_system_ripgrep_custom">存在非标准配置，请按需编辑原文件。</string>
     <string name="claude_system_ripgrep_unsaved">请先保存或重新加载 JSON 编辑器。</string>
     <string name="claude_settings_screen_sandbox_state_unconfirmed">Claude Code 尚未确认沙箱设置。</string>
     <string name="claude_settings_screen_sandbox_next_run">用于下次启动的本机 Claude Code，不代表当前会话状态。</string>

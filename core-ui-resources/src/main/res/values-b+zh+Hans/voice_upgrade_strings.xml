@@ -12,10 +12,10 @@
     <string name="voice_settings_master_enable_desc">关闭后隐藏聊天页的语音输入、通话与朗读入口，并停止后台预热</string>
     <string name="voice_settings_status_off">已关闭</string>
     <string name="voice_model_guide_title">下载离线语音模型即可使用语音输入</string>
-    <string name="voice_model_guide_body">当前智能体或设备暂无可用的语音识别引擎。前往「语音设置」下载并启动内置本地 SenseVoice 模型后，所有智能体均可离线高精度语音输入。</string>
+    <string name="voice_model_guide_body">当前 Agent 或设备暂无可用的语音识别引擎。前往「语音设置」下载并启动内置本地 SenseVoice 模型后，所有 Agent 均可离线高精度语音输入。</string>
     <string name="voice_model_guide_action">前往下载模型</string>
     <string name="voice_model_guide_dismiss">暂不</string>
-    <string name="voice_call_model_guide_body">当前智能体的语音通话需要语音识别引擎支持。请前往「语音设置」下载内置 SenseVoice 模型，或配置云端语音引擎。</string>
+    <string name="voice_call_model_guide_body">当前 Agent 的语音通话需要语音识别引擎支持。请前往「语音设置」下载内置 SenseVoice 模型，或配置云端语音引擎。</string>
     <string name="voice_ext_section_title">自定义语音 API</string>
     <string name="voice_ext_section_desc">全平台 5 个 Agent 通用。可一键套用预设，或填写任意兼容 OpenAI 协议的语音接口。</string>
     <string name="voice_ext_stt_mode_label">STT 通道</string>
@@ -50,7 +50,7 @@
     <string name="voice_call_thinking_tier_title">通话思考档位</string>
     <string name="voice_call_thinking_tier_off">关闭思考</string>
     <string name="voice_call_thinking_tier_low">轻思考</string>
-    <string name="voice_call_thinking_tier_desc">智能体通话会选择支持的轻量档位，结束时恢复通话前的选择。</string>
+    <string name="voice_call_thinking_tier_desc">Agent 通话会选择支持的轻量档位，结束时恢复通话前的选择。</string>
     <string name="voice_call_team_active_badge">团队后台 · %1$d</string>
     <string name="voice_call_team_finished">后台成员「%1$s」已完成。</string>
     <string name="voice_call_team_failed">后台成员「%1$s」执行出错了。</string>

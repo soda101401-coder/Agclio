@@ -21,11 +21,11 @@
     <string name="agclio_memory_advanced_memory_limit">新对话记忆上限</string>
     <string name="agclio_memory_advanced_memory_mcp_paused">总开关已关闭，所有模型已暂停自动挂载共享记忆 MCP。</string>
     <string name="agclio_memory_advanced_claude_native_title">Claude Code 原生记忆</string>
-    <string name="agclio_memory_advanced_claude_native_detail">查看原生指令、自动记忆及复制到公共项目记忆</string>
-    <string name="agclio_memory_advanced_codex_native_title">Codex 原生记忆</string>
+    <string name="agclio_memory_advanced_claude_native_detail">查看指令、自动记忆及复制到公共项目记忆</string>
+    <string name="agclio_memory_advanced_codex_native_title">Codex 记忆</string>
     <string name="agclio_memory_advanced_codex_native_detail">原生记忆状态与当前会话摘要</string>
     <string name="agclio_memory_advanced_global_distribution">全局知识分发</string>
-    <string name="agclio_memory_advanced_global_distribution_detail">选择记忆，按 Agent 发布原生索引</string>
+    <string name="agclio_memory_advanced_global_distribution_detail">选择记忆，按 Agent 发布索引</string>
     <string name="agclio_memory_advanced_connection_failed">连接失败</string>
     <string name="agclio_memory_advanced_entries_count">%1$d 条</string>
     <string name="agclio_memory_advanced_project_distribution">项目分发：%1$s</string>
