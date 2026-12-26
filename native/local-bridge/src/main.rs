@@ -602,6 +602,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             }
         }
         services.git_work = session_builder.native_work_counter();
+        let host_requests_for_codex = services.host_requests.clone();
         protected = protected.merge(services.routes(managed_profiles, session_builder.store()));
         if let Some((core, binary)) = claude_stdio_arg {
             let (routes, host, cleanup) = claude_stdio::remote_routes_with_handle(
@@ -689,7 +690,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             protected = protected.merge(acp.routes());
             acp_cleanup = Some(acp.clone());
             let (codex_routes, codex_host) = codex_host::routes(core.clone(), shutdown_requested.subscribe())?;
-            if let Some(ref broker) = services.host_requests {
+            if let Some(ref broker) = host_requests_for_codex {
                 codex_host.attach_host_requests(broker.clone());
             }
             let codex_driver = Arc::new(session_runtime::drivers::codex::CodexDriver::new(

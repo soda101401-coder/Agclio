@@ -406,7 +406,6 @@ internal object LinuxCompatibility {
                 }
                 val mode = when {
                     backed -> LinuxExecutorMode.CREST_FILE_BACKED
-                    rewrite -> LinuxExecutorMode.CREST_REWRITE
                     else -> LinuxExecutorMode.CREST_NORMAL
                 }
                 return@computeIfAbsent CrestObservation(mode, emptyMap())

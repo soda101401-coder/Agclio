@@ -294,7 +294,7 @@ internal object LinuxEnvironmentLease {
         val dir = directory(context, distro)
         val lease = useDirectory(dir)
         if (LinuxMaintenanceTransaction.pending(context, distro)) {
-            android.util.Log.w("LinuxEnvironmentLease", "Stale maintenance marker present for ${distro.id}; continuing under active fcntl lease")
+            android.util.Log.w("LinuxEnvironmentLease", "Stale maintenance marker present for ${distro.container}; continuing under active fcntl lease")
         }
         lease
     }
