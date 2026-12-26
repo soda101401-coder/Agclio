@@ -217,6 +217,7 @@
     <string name="team_dot_member_nickname_hint">留空则使用模型名称</string>
     <string name="team_dot_member_role_label">群头衔</string>
     <string name="team_dot_member_role_placeholder">例如：架构师、挑刺</string>
+    <string name="team_dot_member_role_presets_label">称号预设</string>
     <string name="team_dot_role_preset_architect">架构师</string>
     <string name="team_dot_role_preset_critic">挑刺</string>
     <string name="team_dot_role_preset_pm">产品</string>

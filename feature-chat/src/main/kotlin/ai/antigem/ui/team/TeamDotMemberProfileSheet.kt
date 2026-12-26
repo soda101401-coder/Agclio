@@ -3,14 +3,12 @@ package ai.antigem.ui.team
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentBrandLogo
-import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
-import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -21,10 +19,8 @@ import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsTextField
-import androidx.compose.foundation.horizontalScroll
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -78,6 +74,21 @@ internal fun TeamDotMemberProfileSheet(
                     size = 40.dp,
                 )
             },
+            actions = {
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Close,
+                    contentDescription = stringResource(R.string.team_dot_clear_history_cancel),
+                    onClick = onDismiss,
+                )
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Check,
+                    contentDescription = stringResource(R.string.team_dot_action_save),
+                    onClick = {
+                        onSave(displayName, roleTitle, persona, avatarEmoji, activityLevel)
+                        onDismiss()
+                    },
+                )
+            },
         )
         DsSheetScrollColumn(
             contentPadding = PaddingValues(
@@ -107,20 +118,12 @@ internal fun TeamDotMemberProfileSheet(
                     showDivider = false,
                 )
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-            ) {
-                presetRoles.forEach { preset ->
-                    DsPresetChip(
-                        label = preset,
-                        selected = roleTitle.trim() == preset,
-                        onClick = { roleTitle = if (roleTitle.trim() == preset) "" else preset },
-                    )
-                }
-            }
+            DsOptionRow(
+                title = stringResource(R.string.team_dot_member_role_presets_label),
+                options = presetRoles.map { DsSegmentOption(it, it) },
+                selected = roleTitle.trim(),
+                onSelect = { preset -> roleTitle = if (roleTitle.trim() == preset) "" else preset },
+            )
             DsTextField(
                 value = persona,
                 onValueChange = { persona = it.take(TeamDotPreferences.MAX_MEMBER_PERSONA_CHARS) },
@@ -144,15 +147,6 @@ internal fun TeamDotMemberProfileSheet(
                 )
             }
             DsSectionFooter(text = stringResource(R.string.team_dot_member_activity_subtitle))
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.team_dot_clear_history_cancel),
-                primaryLabel = stringResource(R.string.team_dot_action_save),
-                onSecondary = onDismiss,
-                onPrimary = {
-                    onSave(displayName, roleTitle, persona, avatarEmoji, activityLevel)
-                    onDismiss()
-                },
-            )
             if (canRemove) {
                 DsDangerRow(
                     label = stringResource(R.string.team_dot_member_remove_action),

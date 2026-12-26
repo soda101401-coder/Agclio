@@ -2,7 +2,6 @@ package ai.antigem.ui.team
 
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -22,6 +21,7 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -305,6 +305,7 @@ internal fun TeamDotGroupInfoSheet(
 
     val editingMember = editingMemberId?.let { id -> state.groupMembers.firstOrNull { it.memberId == id } }
     if (editingMember != null) {
+        // ui-native: independent member edit keeps the group information underneath.
         TeamDotMemberProfileSheet(
             member = editingMember,
             canRemove = state.groupMembers.size > TeamDotPreferences.MIN_GROUP_MEMBERS,
@@ -335,6 +336,7 @@ internal fun TeamDotGroupInfoSheet(
     }
 
     if (showProfileEditor) {
+        // ui-native: independent group profile edit keeps the group information underneath.
         TeamDotGroupProfileEditorSheet(
             groupName = state.groupName,
             groupAvatarEmoji = state.groupAvatarEmoji,
@@ -346,6 +348,7 @@ internal fun TeamDotGroupInfoSheet(
     }
 
     if (showAnnouncementEditor) {
+        // ui-native: independent announcement edit keeps the group information underneath.
         TeamDotGroupAnnouncementSheet(
             initialText = state.groupAnnouncement,
             onDismiss = { showAnnouncementEditor = false },
@@ -670,6 +673,23 @@ internal fun TeamDotGroupProfileEditorSheet(
         DsSheetHeader(
             title = stringResource(R.string.team_dot_group_profile_row_title),
             subtitle = stringResource(R.string.team_dot_group_profile_editor_subtitle),
+            leading = {
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Close,
+                    contentDescription = stringResource(R.string.team_dot_clear_history_cancel),
+                    onClick = onDismiss,
+                )
+            },
+            actions = {
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Check,
+                    contentDescription = stringResource(R.string.team_dot_action_save),
+                    onClick = {
+                        onSave(name, groupAvatar, ownerName, ownerAvatar)
+                        onDismiss()
+                    },
+                )
+            },
         )
         DsSheetScrollColumn(
             contentPadding = PaddingValues(
@@ -705,15 +725,6 @@ internal fun TeamDotGroupProfileEditorSheet(
                     showDivider = false,
                 )
             }
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.team_dot_clear_history_cancel),
-                primaryLabel = stringResource(R.string.team_dot_action_save),
-                onSecondary = onDismiss,
-                onPrimary = {
-                    onSave(name, groupAvatar, ownerName, ownerAvatar)
-                    onDismiss()
-                },
-            )
         }
     }
 }
@@ -734,6 +745,36 @@ internal fun TeamDotGroupAnnouncementSheet(
         DsSheetHeader(
             title = stringResource(R.string.team_dot_group_announcement_label),
             subtitle = stringResource(R.string.team_dot_group_announcement_editor_subtitle),
+            leading = {
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Close,
+                    contentDescription = stringResource(R.string.team_dot_clear_history_cancel),
+                    onClick = onDismiss,
+                )
+            },
+            actions = {
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Check,
+                    contentDescription = stringResource(R.string.team_dot_action_save),
+                    enabled = !saving,
+                    onClick = {
+                        if (!saving) {
+                            val submitted = text
+                            val shouldNotify = notifyAll
+                            saving = true
+                            scope.launch {
+                                try {
+                                    if (onSave(submitted, shouldNotify) && (draft ?: initialText) == submitted && notifyAll == shouldNotify) {
+                                        onDismiss()
+                                    }
+                                } finally {
+                                    saving = false
+                                }
+                            }
+                        }
+                    },
+                )
+            },
         )
         DsSheetScrollColumn(
             contentPadding = PaddingValues(
@@ -755,7 +796,6 @@ internal fun TeamDotGroupAnnouncementSheet(
             DsSettingsGroup(count = 1) {
                 DsSettingsRow(
                     title = stringResource(R.string.team_dot_group_announcement_notify_all),
-                    subtitle = stringResource(R.string.team_dot_group_announcement_notify_hint),
                     icon = DsRoundedIcons.Notifications,
                     trailing = {
                         DsSwitch(checked = notifyAll, onCheckedChange = { notifyAll = it })
@@ -763,28 +803,7 @@ internal fun TeamDotGroupAnnouncementSheet(
                     onClick = { notifyAll = !notifyAll },
                 )
             }
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.team_dot_clear_history_cancel),
-                primaryLabel = stringResource(R.string.team_dot_action_save),
-                onSecondary = onDismiss,
-                primaryEnabled = !saving,
-                onPrimary = {
-                    if (!saving) {
-                        val submitted = text
-                        val shouldNotify = notifyAll
-                        saving = true
-                        scope.launch {
-                            try {
-                                if (onSave(submitted, shouldNotify) && (draft ?: initialText) == submitted && notifyAll == shouldNotify) {
-                                    onDismiss()
-                                }
-                            } finally {
-                                saving = false
-                            }
-                        }
-                    }
-                },
-            )
+            DsSectionFooter(text = stringResource(R.string.team_dot_group_announcement_notify_hint))
         }
     }
 }

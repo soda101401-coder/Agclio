@@ -217,6 +217,7 @@
     <string name="team_dot_member_nickname_hint">Defaults to model name</string>
     <string name="team_dot_member_role_label">Group Title</string>
     <string name="team_dot_member_role_placeholder">e.g. Architect, Critic</string>
+    <string name="team_dot_member_role_presets_label">Group title presets</string>
     <string name="team_dot_role_preset_architect">Architect</string>
     <string name="team_dot_role_preset_critic">Critic</string>
     <string name="team_dot_role_preset_pm">PM</string>
