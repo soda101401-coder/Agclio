@@ -712,6 +712,65 @@ pub(super) fn native_start_settings(result:&Value)->Value{
     if !selected.contains_key("sandbox"){if let Some(value)=result.get("sandboxPolicy").filter(|v|!v.is_null()){selected.insert("sandbox".into(),value.clone());}}
     Value::Object(selected)
 }
+// Native result is the only source of Goal state. A malformed success receipt
+// is unconfirmed, never an empty goal or grounds to retry a mutation.
+fn goal_unconfirmed(message: impl Into<String>) -> DriverError {
+    let mut error = DriverError::internal(message);
+    error.outcome = Some("unknown");
+    error
+}
+
+fn validate_codex_goal(result: &Value, thread_id: &str, may_be_absent: bool) -> Result<(), DriverError> {
+    let goal = result.get("goal").ok_or_else(|| goal_unconfirmed("Missing native Codex goal receipt"))?;
+    if goal.is_null() && may_be_absent { return Ok(()); }
+    let valid_budget = goal.get("tokenBudget").is_some_and(|v| v.is_null() || v.as_i64().is_some_and(|n| n > 0));
+    if goal["threadId"].as_str() != Some(thread_id)
+        || !goal["objective"].as_str().is_some_and(|s| !s.trim().is_empty())
+        || !goal["status"].as_str().is_some_and(|s| !s.is_empty())
+        || !valid_budget
+        || !goal["tokensUsed"].as_i64().is_some_and(|n| n >= 0)
+        || !goal["timeUsedSeconds"].as_i64().is_some_and(|n| n >= 0)
+    {
+        return Err(goal_unconfirmed("Invalid or mismatched native Codex goal receipt"));
+    }
+    Ok(())
+}
+
+async fn dispatch_native_goal<F, Fut>(
+    method: &str, params: Value, thread_id: &str, mut rpc: F,
+) -> Result<Value, DriverError>
+where
+    F: FnMut(&'static str, Value) -> Fut,
+    Fut: std::future::Future<Output = Result<Value, DriverError>>,
+{
+    let native_method = match method {
+        "thread/goal/get" => "thread/goal/get",
+        "thread/goal/set" => "thread/goal/set",
+        "thread/goal/clear" => "thread/goal/clear",
+        _ => return Err(DriverError::bad_request("Unsupported Codex goal operation")),
+    };
+    let mut reply = rpc(native_method, params).await?;
+    let result = extract_rpc_result(&reply)?;
+    if native_method == "thread/goal/clear" {
+        let cleared = result.get("cleared").and_then(Value::as_bool)
+            .ok_or_else(|| goal_unconfirmed("Invalid native Codex clear receipt"))?;
+        // A clear may have taken effect even if observation fails. Preserve the
+        // native error and mark unknown; do not submit a second clear.
+        let observed = rpc("thread/goal/get", json!({"threadId": thread_id})).await
+            .map_err(|err| goal_unconfirmed(err.message))?;
+        let current = extract_rpc_result(&observed).map_err(|err| goal_unconfirmed(err.message))?;
+        validate_codex_goal(current, thread_id, true)?;
+        if current["goal"] != Value::Null {
+            return Err(goal_unconfirmed("Native Codex goal still exists after clear"));
+        }
+        reply["result"]["cleared"] = json!(cleared);
+        reply["result"]["goal"] = Value::Null;
+    } else {
+        validate_codex_goal(result, thread_id, native_method == "thread/goal/get")?;
+    }
+    Ok(reply)
+}
+
 fn extract_rpc_result(reply: &Value) -> Result<&Value, DriverError> {
     if reply["success"] == true {
         Ok(&reply["result"])

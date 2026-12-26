@@ -19,6 +19,10 @@ import ai.antigem.data.agent.team.TeamSessionNode
 import ai.antigem.data.agent.team.teamWorkspace
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.routeSharedBridge
+import ai.antigem.data.local.sharedBridgeScope
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import android.app.Application
@@ -81,7 +85,25 @@ class CodexLocalTeam internal constructor(private val codex: CodexSessionFacade)
     ): Result<JsonElement> {
         suspend fun startNative(input: JsonObject): Result<JsonElement> {
             validatePermission()?.let { return Result.failure(IllegalStateException(it)) }
-            if(binding==null) return codex.client.rpc("thread/start",input,binding=null)
+            if (binding == null) return runCatching {
+                check(AuthPreferences.isRemoteEndpoint()) { "Codex native owner unavailable" }
+                val scope = RustPublicServices.sharedBridgeScope()
+                val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+                fun current() = AuthPreferences.isRemoteEndpoint() &&
+                    scope == RustPublicServices.sharedBridgeScope() && base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
+                    validatePermission() == null
+                val session = AgclioSessionClient(baseUrlProvider = { base }, requestAuthorizer = { request ->
+                    check(current()) { "Codex native owner changed" }
+                    RustPublicServices.routeSharedBridge(request, scope, AgclioSessionClient.CAPABILITY)
+                })
+                check(current()) { "Codex native owner changed" }
+                val created = session.createSession("default", ProviderId.CODEX, input).getOrThrow()
+                check(current() && created.key.profile == "default" && created.key.provider == ProviderId.CODEX) { "Codex native owner changed" }
+                val ext = created.nativeExt.obj()
+                val thread = checkNotNull(ext.o("thread")) { "Codex thread identity missing" }
+                check(thread.str("id") == created.key.conversationId) { "Codex thread identity changed" }
+                JsonObject(ext.o("nativeStartSettings").orEmpty() + ("thread" to thread))
+            }.onFailure { if (it is CancellationException) throw it }
             if(!RustCodexRuntime.isActiveBinding(codex.application,binding)) return Result.failure(IllegalStateException("Codex native owner changed"))
             return sessionClient(binding).createSession(binding.profile,ProviderId.CODEX,input,route(binding)).mapCatching{nativeResult(it,binding)}
         }

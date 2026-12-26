@@ -5,9 +5,7 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.data.agent.codex.CodexSessionFacade
-import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.session.CodexGoalV2
-import kotlinx.coroutines.launch
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
@@ -279,51 +277,24 @@ internal fun CodexGoalSheet(
     remoteLoaded: Boolean,
     remoteError: String?,
     onGoalAction: (argument: String, objective: Boolean, tokenBudget: Long?, quiet: Boolean) -> Unit,
-    onDispatchGoal: suspend (id: String, argument: String, objective: Boolean, budget: Long?) -> Result<CodexSessionFacade.NativeGoal?>,
     onDismiss: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    var snapshot by remember(conversationId) { mutableStateOf<CodexGoalV2?>(null) }
-    var busy by remember(conversationId) { mutableStateOf(false) }
-    var loaded by remember(conversationId) { mutableStateOf(false) }
-    var error by remember(conversationId) { mutableStateOf<String?>(null) }
     var confirmClear by remember(conversationId) { mutableStateOf(false) }
-
-    val remote = AuthPreferences.isRemoteEndpoint()
     fun CodexSessionFacade.NativeGoal.toView() =
         CodexGoalV2(threadId, objective, status, tokenBudget, tokensUsed, timeUsedSeconds)
 
     fun dispatch(argument: String, forceObjective: Boolean = false, tokenBudget: Long? = null, quiet: Boolean = false) {
-        if (remote) {
-            onGoalAction(argument, forceObjective, tokenBudget, quiet)
-            return
-        }
-        scope.launch {
-            if (busy) return@launch
-            busy = true
-            if (!quiet) error = null
-            try {
-                onDispatchGoal(conversationId, argument, forceObjective, tokenBudget)
-                    .onSuccess { goal ->
-                        snapshot = goal?.toView()
-                        loaded = true
-                        error = null
-                    }.onFailure { err ->
-                        loaded = false
-                        error = err.message ?: "Codex goal request failed"
-                    }
-            } finally { busy = false }
-        }
+        onGoalAction(argument, forceObjective, tokenBudget, quiet)
     }
 
     LaunchedEffect(conversationId) { dispatch("status", quiet = true) }
 
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         CodexGoalCardContent(
-            snapshot = if (remote) remoteGoal?.toView() else snapshot,
-            busy = if (remote) remoteBusy else busy,
-            loaded = if (remote) remoteLoaded else loaded,
-            error = if (remote) remoteError else error,
+            snapshot = remoteGoal?.toView(),
+            busy = remoteBusy,
+            loaded = remoteLoaded,
+            error = remoteError,
             conversationId = conversationId,
             onDismiss = onDismiss,
             onDispatch = { arg, forceObj, budget -> dispatch(arg, forceObj, budget) },

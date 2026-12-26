@@ -833,21 +833,6 @@ class AgclioV2ServicesClient(
         }
     }
 
-    suspend fun dispatchCodexGoal(
-        request: CodexGoalV2Request,
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<CodexGoalV2Response> = withContext(Dispatchers.IO) {
-        runCatching {
-            val body = SessionRuntimeJson.encodeToString(CodexGoalV2Request.serializer(), request)
-            val req = Request.Builder()
-                .url("${baseUrl()}/api/v2/codex/goal")
-                .applyHeaders(extraHeaders = extraHeaders)
-                .post(body.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            val raw = executeCheckedEnvelope(req)
-            SessionRuntimeJson.decodeFromString(CodexGoalV2Response.serializer(), raw)
-        }
-    }
 
     suspend fun claudeQuotaGroups(
         extraHeaders: Map<String, String> = emptyMap(),

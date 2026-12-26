@@ -1215,8 +1215,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val codexGoalError get() = codexBackend.goalError
     internal fun codexGoalAction(argument: String, objective: Boolean = false, tokenBudget: Long? = null, quiet: Boolean = false) =
         codexBackend.goalAction(argument, objective, tokenBudget, quiet)
-    internal suspend fun dispatchCodexGoal(id: String, argument: String, objective: Boolean, budget: Long?) =
-        codexBackend.dispatchGoal(id, argument, objective, budget)
     internal suspend fun codexNativeBackgroundTerminals(threadId: String) =
         codexBackend.nativeBackgroundTerminals(threadId)
     internal suspend fun terminateCodexNativeBackgroundTerminal(

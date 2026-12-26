@@ -1,6 +1,5 @@
 //! Codex & Claude P1 peripheral endpoints:
 //! - `GET/POST /api/v2/codex/cloud/workspaces`
-//! - `POST     /api/v2/codex/goal`
 //! - `GET      /api/v2/claude/quota-groups`
 
 use super::storage::{reply_err, resolve_profile, write_json_atomic, ProfileLocks};
@@ -8,14 +7,14 @@ use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::get,
     Json, Router,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
 };
@@ -61,7 +60,6 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf) -> Rou
             "/api/v2/codex/cloud/workspaces",
             get(list_codex_cloud_workspaces).post(mutate_codex_cloud_workspaces),
         )
-        .route("/api/v2/codex/goal", post(dispatch_codex_goal))
         .route("/api/v2/claude/quota-groups", get(get_claude_quota_groups))
         .with_state(state)
 }
@@ -118,8 +116,6 @@ fn format_iso_utc(epoch_seconds: i64) -> String {
 struct ExtrasStore {
     #[serde(default)]
     workspaces: Vec<CodexCloudWorkspaceDto>,
-    #[serde(default)]
-    goals: BTreeMap<String, CodexGoalDto>,
 }
 
 // -----------------------------------------------------------------------------
@@ -365,280 +361,6 @@ async fn mutate_codex_cloud_workspaces(
             "profile": profile,
             "workspaces": store.workspaces,
             "argv": preview_argv,
-        })),
-    )
-        .into_response()
-}
-
-// -----------------------------------------------------------------------------
-// 2. Codex /goal (/api/v2/codex/goal)
-// -----------------------------------------------------------------------------
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct CodexGoalDto {
-    pub thread_id: String,
-    pub objective: String,
-    pub status: String,
-    #[serde(default)]
-    pub token_budget: Option<i64>,
-    #[serde(default)]
-    pub tokens_used: i64,
-    #[serde(default)]
-    pub time_used_seconds: i64,
-    #[serde(default)]
-    pub updated_at_ms: i64,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CodexGoalRequest {
-    pub thread_id: String,
-    #[serde(default)]
-    pub argument: String,
-    #[serde(default)]
-    pub force_objective: bool,
-    #[serde(default)]
-    pub token_budget: Option<i64>,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum ParsedGoalCommand {
-    Status,
-    Pause,
-    Resume,
-    Clear,
-    Budget(i64),
-    SetObjective {
-        objective: String,
-        token_budget: Option<i64>,
-    },
-}
-
-fn parse_goal_command(
-    argument: &str,
-    force_objective: bool,
-    initial_budget: Option<i64>,
-) -> io::Result<ParsedGoalCommand> {
-    let arg = argument.trim();
-    if let Some(b) = initial_budget {
-        if b <= 0 {
-            return Err(invalid_input("tokenBudget must be a positive integer"));
-        }
-    }
-    if !force_objective {
-        if arg.is_empty() || arg.eq_ignore_ascii_case("status") {
-            return Ok(ParsedGoalCommand::Status);
-        }
-        if arg.eq_ignore_ascii_case("pause") {
-            return Ok(ParsedGoalCommand::Pause);
-        }
-        if arg.eq_ignore_ascii_case("resume") {
-            return Ok(ParsedGoalCommand::Resume);
-        }
-        if arg.eq_ignore_ascii_case("clear") {
-            return Ok(ParsedGoalCommand::Clear);
-        }
-        let op = arg.split_once(' ').map(|(h, _)| h).unwrap_or(arg);
-        if op.eq_ignore_ascii_case("budget") {
-            let rest = arg.split_once(' ').map(|(_, t)| t.trim()).unwrap_or("");
-            let budget = rest
-                .parse::<i64>()
-                .ok()
-                .filter(|&v| v > 0)
-                .ok_or_else(|| invalid_input("usage: /goal budget <positive integer tokens>"))?;
-            return Ok(ParsedGoalCommand::Budget(budget));
-        }
-    }
-    if arg.is_empty() {
-        return Err(invalid_input("goal objective cannot be empty"));
-    }
-    Ok(ParsedGoalCommand::SetObjective {
-        objective: arg.to_owned(),
-        token_budget: initial_budget,
-    })
-}
-
-async fn dispatch_codex_goal(
-    State(state): State<ExtrasState>,
-    headers: HeaderMap,
-    Json(req): Json<CodexGoalRequest>,
-) -> Response {
-    let profile = match resolve_profile(&headers) {
-        Ok(p) => p,
-        Err(err) => return reply_err(err),
-    };
-    let thread_id = req.thread_id.trim().to_owned();
-    if thread_id.is_empty() {
-        return reply_err(invalid_input("missing threadId"));
-    }
-    let command = match parse_goal_command(&req.argument, req.force_objective, req.token_budget) {
-        Ok(c) => c,
-        Err(err) => return reply_err(err),
-    };
-    let lock = state.locks.for_profile(&profile);
-    let _guard = lock.write().await;
-    let path = state.store_path(&profile);
-    let mut store = match read_store(&path) {
-        Ok(s) => s,
-        Err(err) => return reply_err(err),
-    };
-    let ts = now_ms();
-
-    let (action, rpc_method, rpc_params, goal, summary) = match command {
-        ParsedGoalCommand::Status => {
-            let existing = store.goals.get(&thread_id).cloned();
-            let text = match &existing {
-                Some(g) => format!(
-                    "{} · {}/{} Token · {}s · {}",
-                    g.status,
-                    g.tokens_used,
-                    g.token_budget
-                        .map_or_else(|| "unlimited".to_owned(), |b| b.to_string()),
-                    g.time_used_seconds,
-                    g.objective
-                ),
-                None => "No active goal for this thread".to_owned(),
-            };
-            (
-                "status",
-                "thread/goal/get",
-                json!({ "threadId": thread_id }),
-                existing,
-                text,
-            )
-        }
-        ParsedGoalCommand::Clear => {
-            store.goals.remove(&thread_id);
-            (
-                "clear",
-                "thread/goal/clear",
-                json!({ "threadId": thread_id, "origin": "user" }),
-                None,
-                "Goal cleared".to_owned(),
-            )
-        }
-        ParsedGoalCommand::Pause => {
-            let updated = store
-                .goals
-                .entry(thread_id.clone())
-                .or_insert_with(|| CodexGoalDto {
-                    thread_id: thread_id.clone(),
-                    objective: String::new(),
-                    status: "paused".to_owned(),
-                    token_budget: None,
-                    tokens_used: 0,
-                    time_used_seconds: 0,
-                    updated_at_ms: ts,
-                });
-            updated.status = "paused".to_owned();
-            updated.updated_at_ms = ts;
-            let g = updated.clone();
-            (
-                "pause",
-                "thread/goal/set",
-                json!({ "threadId": thread_id, "origin": "user", "status": "paused" }),
-                Some(g),
-                "Goal paused".to_owned(),
-            )
-        }
-        ParsedGoalCommand::Resume => {
-            let updated = store
-                .goals
-                .entry(thread_id.clone())
-                .or_insert_with(|| CodexGoalDto {
-                    thread_id: thread_id.clone(),
-                    objective: String::new(),
-                    status: "active".to_owned(),
-                    token_budget: None,
-                    tokens_used: 0,
-                    time_used_seconds: 0,
-                    updated_at_ms: ts,
-                });
-            updated.status = "active".to_owned();
-            updated.updated_at_ms = ts;
-            let g = updated.clone();
-            (
-                "resume",
-                "thread/goal/set",
-                json!({ "threadId": thread_id, "origin": "user", "status": "active" }),
-                Some(g),
-                "Goal resumed".to_owned(),
-            )
-        }
-        ParsedGoalCommand::Budget(budget) => {
-            let updated = store
-                .goals
-                .entry(thread_id.clone())
-                .or_insert_with(|| CodexGoalDto {
-                    thread_id: thread_id.clone(),
-                    objective: String::new(),
-                    status: "active".to_owned(),
-                    token_budget: Some(budget),
-                    tokens_used: 0,
-                    time_used_seconds: 0,
-                    updated_at_ms: ts,
-                });
-            updated.token_budget = Some(budget);
-            updated.updated_at_ms = ts;
-            let g = updated.clone();
-            (
-                "budget",
-                "thread/goal/set",
-                json!({ "threadId": thread_id, "origin": "user", "tokenBudget": budget }),
-                Some(g),
-                format!("Goal budget set to {budget} tokens"),
-            )
-        }
-        ParsedGoalCommand::SetObjective {
-            objective,
-            token_budget,
-        } => {
-            let g = CodexGoalDto {
-                thread_id: thread_id.clone(),
-                objective: objective.clone(),
-                status: "active".to_owned(),
-                token_budget,
-                tokens_used: 0,
-                time_used_seconds: 0,
-                updated_at_ms: ts,
-            };
-            let mut params = json!({
-                "threadId": thread_id,
-                "origin": "user",
-                "objective": objective,
-                "status": "active",
-            });
-            if let Some(budget) = token_budget {
-                params["tokenBudget"] = json!(budget);
-            }
-            store.goals.insert(thread_id.clone(), g.clone());
-            (
-                "set",
-                "thread/goal/set",
-                params,
-                Some(g),
-                format!("Goal set: {objective}"),
-            )
-        }
-    };
-
-    if action != "status" {
-        if let Err(err) = write_json_atomic(&path, &store) {
-            return reply_err(err);
-        }
-    }
-
-    (
-        StatusCode::OK,
-        Json(json!({
-            "success": true,
-            "profile": profile,
-            "action": action,
-            "rpcMethod": rpc_method,
-            "rpcParams": rpc_params,
-            "goal": goal,
-            "summary": summary,
         })),
     )
         .into_response()
@@ -992,13 +714,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_codex_goal_and_builds_cloud_argv() {
-        assert_eq!(
-            parse_goal_command("budget 50000", false, None).unwrap(),
-            ParsedGoalCommand::Budget(50_000)
-        );
-        assert!(parse_goal_command("budget -1", false, None).is_err());
-
+    fn builds_cloud_argv() {
         let argv = build_cloud_exec_argv("fix bug", Some("env-1"), Some("gpt-5.4"), Some("th-1"));
         assert_eq!(
             argv,

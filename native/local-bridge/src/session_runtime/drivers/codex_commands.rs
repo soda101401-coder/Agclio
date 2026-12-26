@@ -989,6 +989,10 @@ impl ProviderDriver for CodexDriver {
                 }
                 ctx.clone()
             };
+            if matches!(method, "thread/goal/get" | "thread/goal/set" | "thread/goal/clear") {
+                return dispatch_native_goal(method, rpc_params, &key.conversation_id,
+                    |native_method, native_params| self.rpc(&scoped, native_method, native_params, timeout)).await;
+            }
             let reply = self.rpc(&scoped, method, rpc_params, timeout).await?;
             extract_rpc_result(&reply)?;
             if matches!(method,"thread/queue/start"|"thread/queue/delete"|"thread/queue/add"){

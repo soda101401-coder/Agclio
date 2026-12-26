@@ -474,25 +474,6 @@ data class CodexGoalV2(
 )
 
 @Serializable
-data class CodexGoalV2Request(
-    val threadId: String,
-    val argument: String = "",
-    val forceObjective: Boolean = false,
-    val tokenBudget: Long? = null,
-)
-
-@Serializable
-data class CodexGoalV2Response(
-    val success: Boolean = false,
-    val profile: String = "default",
-    val action: String = "",
-    val rpcMethod: String = "",
-    val rpcParams: JsonElement = JsonNull,
-    val goal: CodexGoalV2? = null,
-    val summary: String = "",
-)
-
-@Serializable
 data class ClaudeQuotaWindowV2(
     val label: String,
     val remaining: Float,

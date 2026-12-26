@@ -439,7 +439,6 @@ internal fun ChatNativeOverlaysHost(
                 remoteLoaded = remoteLoaded,
                 remoteError = remoteError,
                 onGoalAction = viewModel::codexGoalAction,
-                onDispatchGoal = viewModel::dispatchCodexGoal,
                 onDismiss = onDismissCodexGoal,
             )
         }

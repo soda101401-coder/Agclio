@@ -321,6 +321,13 @@ class RustAgentChatBackend(
     internal var draftId: String? = null
     private val draftSends = ConcurrentHashMap.newKeySet<String>()
 
+    /** Native controls that explicitly create a draft share First Send's
+     * creation claim; an ordinary read never acquires this claim. */
+    fun claimDraftNativeCreation(id: String): Boolean =
+        currentConversation.value?.id == id && isDraft(id) && draftSends.add(id)
+
+    fun releaseDraftNativeCreation(id: String) { draftSends.remove(id) }
+
     /** A staged choice is a request for the next turn, never evidence that a CLI applied it. */
     data class DraftControlOwner internal constructor(
         val host: SessionRunHost,

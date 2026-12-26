@@ -13,6 +13,9 @@ async fn exercises_codex_lifecycle_attachments_config_and_native_actions() {
         rec.lock().unwrap().push((method.to_owned(), params));
         match method {
             "thread/fork" => json!({ "success": true, "result": { "thread": { "id": "thr-forked" } } }),
+            "thread/goal/get" => json!({"success":true,"result":{"goal":null}}),
+            "thread/goal/set" => json!({"success":true,"result":{"goal":{"threadId":"thr-1","objective":"Ship","status":"active","tokenBudget":null,"tokensUsed":0,"timeUsedSeconds":0}}}),
+            "thread/goal/clear" => json!({"success":true,"result":{"cleared":true}}),
             "thread/settings/update" => json!({
                 "success": true,
                 "result": {
@@ -355,4 +358,61 @@ async fn product_defaults_are_durable_and_profile_isolated(){
  let value=driver.native_action(&ctx,&key,"chat/defaults/importAndroidLegacy",json!({"model":"m1","effort":"high","permissionMode":"full"})).await.unwrap();assert_eq!(value["model"],"m1");assert!(value.get("permissionMode").is_none());
  let driver=CodexDriver::new(CodexSource::Mock(handler,None),SessionStore::with_home_dir(dir.path().to_owned()));let reread=driver.native_action(&ctx,&key,"chat/defaults/read",json!({})).await.unwrap();assert_eq!(reread["effort"],"high");
  let other=DriverContext{profile:"other".into(),..ctx};let other_key=SessionKey::validated("other",ProviderId::Codex,"provider-defaults").unwrap();let empty=driver.native_action(&other,&other_key,"chat/defaults/read",json!({})).await.unwrap();assert!(empty["model"].is_null());
+}
+
+#[tokio::test]
+async fn goal_dispatch_only_accepts_native_receipts_and_never_repeats_mutations() {
+    let calls = Arc::new(Mutex::new(Vec::<(String,Value)>::new()));
+    let replies = Arc::new(Mutex::new(std::collections::VecDeque::<Value>::new()));
+    let rec = calls.clone();
+    let wire = replies.clone();
+    let driver = CodexDriver::new(CodexSource::Mock(Arc::new(move |method,params| {
+        rec.lock().unwrap().push((method.to_owned(),params));
+        wire.lock().unwrap().pop_front().expect("unexpected RPC or duplicate mutation")
+    }),None),SessionStore::new());
+    let ctx = DriverContext { profile:"default".into(), ..Default::default() };
+    let key=SessionKey::validated("default",ProviderId::Codex,"real-thread").unwrap();
+    for (argument,method,params,result) in [
+        ("status","thread/goal/get",json!({"threadId":"real-thread"}),json!({"goal":null})),
+        ("Ship","thread/goal/set",json!({"threadId":"real-thread","origin":"user","objective":"Ship","status":"active"}),json!({"goal":{"threadId":"real-thread","objective":"Ship","status":"active","tokenBudget":null,"tokensUsed":5,"timeUsedSeconds":2}})),
+        ("pause","thread/goal/set",json!({"threadId":"real-thread","origin":"user","status":"paused"}),json!({"goal":{"threadId":"real-thread","objective":"Ship","status":"paused","tokenBudget":null,"tokensUsed":5,"timeUsedSeconds":2}})),
+        ("resume","thread/goal/set",json!({"threadId":"real-thread","origin":"user","status":"active"}),json!({"goal":{"threadId":"real-thread","objective":"Ship","status":"active","tokenBudget":null,"tokensUsed":5,"timeUsedSeconds":2}})),
+        ("budget 50","thread/goal/set",json!({"threadId":"real-thread","origin":"user","tokenBudget":50}),json!({"goal":{"threadId":"real-thread","objective":"Ship","status":"active","tokenBudget":50,"tokensUsed":5,"timeUsedSeconds":2}})),
+    ] {
+        replies.lock().unwrap().push_back(json!({"success":true,"result":result}));
+        let reply=driver.native_action(&ctx,&key,"thread/goal/dispatch",json!({"argument":argument})).await.unwrap();
+        assert_eq!(reply["result"],result);
+        assert_eq!(calls.lock().unwrap().pop().unwrap(),(method.to_owned(),params));
+    }
+    replies.lock().unwrap().extend([
+        json!({"success":true,"result":{"cleared":true}}),
+        json!({"success":true,"result":{"goal":null}}),
+    ]);
+    let reply=driver.native_action(&ctx,&key,"thread/goal/dispatch",json!({"argument":"clear"})).await.unwrap();
+    assert_eq!(reply["result"],json!({"cleared":true,"goal":null}));
+    assert_eq!(std::mem::take(&mut *calls.lock().unwrap()),vec![
+        ("thread/goal/clear".into(),json!({"threadId":"real-thread","origin":"user"})),
+        ("thread/goal/get".into(),json!({"threadId":"real-thread"})),
+    ]);
+
+    for response in [
+        json!({"success":true,"result":{}}),
+        json!({"success":true,"result":{"goal":null}}),
+        json!({"success":true,"result":{"goal":{"threadId":"other-thread","objective":"Ship","status":"active","tokenBudget":null,"tokensUsed":0,"timeUsedSeconds":0}}}),
+        json!({"success":false,"error":"native timeout","outcome":"unknown"}),
+    ] {
+        replies.lock().unwrap().push_back(response);
+        let err=driver.native_action(&ctx,&key,"thread/goal/dispatch",json!({"argument":"pause"})).await.unwrap_err();
+        assert_eq!(err.outcome,Some("unknown"));
+        assert_eq!(std::mem::take(&mut *calls.lock().unwrap()).len(),1);
+    }
+    replies.lock().unwrap().extend([
+        json!({"success":true,"result":{"cleared":false}}),
+        json!({"success":false,"error":"native observation failed","outcome":"notDispatched"}),
+    ]);
+    let err=driver.native_action(&ctx,&key,"thread/goal/dispatch",json!({"argument":"clear"})).await.unwrap_err();
+    assert_eq!(err.message,"native observation failed");
+    assert_eq!(err.outcome,Some("unknown"));
+    assert_eq!(std::mem::take(&mut *calls.lock().unwrap()).len(),2);
+    assert!(replies.lock().unwrap().is_empty());
 }

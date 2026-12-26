@@ -200,7 +200,6 @@ class CodexSessionFacade(
         get() = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !rustBackend.isDraft(it.id) }?.id
     internal val wantedId: String?
         get() = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id
-    internal val created = java.util.Collections.synchronizedSet(HashSet<String>())
     internal var loopJob: Job? = null
     internal var limitsJob: Job? = null
     internal var lastNativeLoginNotice:Triple<String,Long,String>?=null
@@ -326,16 +325,13 @@ class CodexSessionFacade(
     enum class AppCommand { MODEL_PICKER, SETTINGS, MCP, NEW_CHAT, GOAL, BACKGROUND_TERMINALS, SUBAGENTS }
     fun appCommand(text: String): AppCommand? = appCommandImpl(text)
 
-    suspend fun dispatchGoal(id: String, argument: String, objective: Boolean, budget: Long?) =
-        dispatchBoundGoal(id, argument, objective, budget)
-
     data class NativeGoal(
         val threadId: String, val objective: String, val status: String,
         val tokenBudget: Long?, val tokensUsed: Long, val timeUsedSeconds: Long,
     )
     internal val _goal = MutableStateFlow<NativeGoal?>(null)
     val goal: StateFlow<NativeGoal?> = _goal.asStateFlow()
-    internal val goalRevision = java.util.concurrent.atomic.AtomicLong()
+    internal var goalProjectionOwner: Triple<String, String, String>? = null
     internal val _goalLoaded = MutableStateFlow(false)
     val goalLoaded: StateFlow<Boolean> = _goalLoaded.asStateFlow()
     internal val _goalBusy = MutableStateFlow(false)
