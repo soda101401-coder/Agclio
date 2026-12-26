@@ -133,7 +133,7 @@ internal fun popupFluidOpen(
     val working = PopupFluidPose(platter, round, drop, blend * (1f - smooth(.78f, 1f, t)),
         t, (1f - t / .25f).coerceIn(0f, 1f), blur)
     // A rapid reopen starts at the actual in-flight pose, not at the source button again.
-    return interrupted?.interpolate(working, smooth(0f, .11f, seconds)) ?: working
+    return interrupted?.interpolate(working, popupFluidInterruptProgress(seconds)) ?: working
 }
 
 internal fun popupFluidReturn(
@@ -214,3 +214,45 @@ private fun springProgress(seconds: Float, stiffness: Float, damping: Float): Fl
     val t = w * seconds
     return 1f - exp(-damping * omega * seconds) * (cos(t) + damping * omega / w * sin(t))
 }
+
+/** The rendered values, not just the mathematical plate pose, survive an interrupted transition. */
+internal data class PopupFluidHandoff(
+    val drop: Rect,
+    val sourceAlpha: Float,
+    val shellAlpha: Float,
+    val shadowStrength: Float,
+) {
+    fun translate(delta: Offset) = copy(drop = drop.translate(delta))
+}
+
+// Reuse the existing interrupt blend rather than introducing another animation clock.
+internal fun popupFluidInterruptProgress(seconds: Float): Float = smooth(0f, .11f, seconds)
+
+internal fun popupFluidResolveHandoff(
+    nominal: PopupFluidHandoff,
+    previous: PopupFluidHandoff?,
+    opening: Boolean,
+    attachedDrop: Boolean,
+    seconds: Float,
+): PopupFluidHandoff {
+    if (previous == null) return nominal
+    val phase = popupFluidInterruptProgress(seconds)
+    return nominal.copy(
+        // Adjacent anchors follow their own existing recoil trajectory. Resume that
+        // trajectory from the last painted rect, not the resting button at t=0.
+        drop = if (attachedDrop) mixRect(previous.drop, nominal.drop, phase) else nominal.drop,
+        // The plate pose already carries the interrupted sourceAlpha for overlap.
+        // Preserve the real source alpha when an adjacent anchor changed geometry.
+        sourceAlpha = if (attachedDrop) mix(previous.sourceAlpha, nominal.sourceAlpha, phase) else nominal.sourceAlpha,
+        shellAlpha = if (opening) mix(previous.shellAlpha, nominal.shellAlpha, phase)
+            else previous.shellAlpha * nominal.shellAlpha,
+        shadowStrength = mix(previous.shadowStrength, nominal.shadowStrength, phase),
+    )
+}
+
+/** Complete captures own their natural exterior shadow; a shared capsule slot owns only its mask. */
+internal fun popupFluidSourceLayerBounds(
+    drop: Rect,
+    wholeSource: Boolean,
+    feather: Float,
+): Rect = if (wholeSource) drop.inflate(feather.coerceAtLeast(0f)) else drop

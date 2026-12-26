@@ -21,6 +21,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -148,11 +149,20 @@ internal data class PopupFluidHitMap(val from: Rect, val to: Rect, val screen: O
     }
 }
 
-internal data class PopupFluidSample(val pose: PopupFluidPose, val origin: IntOffset) {
+internal data class PopupFluidSample(
+    val pose: PopupFluidPose,
+    val origin: IntOffset,
+    val handoff: PopupFluidHandoff? = null,
+) {
+    private fun offsetTo(target: IntOffset) =
+        Offset((origin.x - target.x).toFloat(), (origin.y - target.y).toFloat())
+
     fun at(target: IntOffset): PopupFluidPose {
-        val delta = Offset((origin.x - target.x).toFloat(), (origin.y - target.y).toFloat())
+        val delta = offsetTo(target)
         return pose.copy(platter = pose.platter.translate(delta), drop = pose.drop.translate(delta))
     }
+
+    fun handoffAt(target: IntOffset): PopupFluidHandoff? = handoff?.translate(offsetTo(target))
 }
 
 internal fun popupFluidPlacement(
@@ -189,7 +199,7 @@ internal fun DsFluidPopupWindowBody(
     sameWindow: Boolean = false,
     slide: DsPopupSlideMenu? = null,
     content: @Composable () -> Unit,
-) {
+) = key(trigger) {
     val density = LocalDensity.current
     val densityValue = density.density
     val radiusPx = with(density) { radius.toPx() }
@@ -269,20 +279,21 @@ internal fun DsFluidPopupWindowBody(
             radiusPx = radiusPx,
             density = densityValue,
         )
-        // Only invalidate the offscreen body snapshot when entering motion from rest; rapid mid-flight
-        // interrupts reuse the already-clean body-only layer so card chrome never double-paints.
-        if (!wasMoving) {
+        // Reuse the last actually displayed body, including interruption from settled open.
+        // Fresh opening needs a body capture, but close must not snapshot disabled rows.
+        if (!wasMoving && !settledOpen) {
             capturedBodySize[0] = null
         }
         val isMidFlightInterrupt = wasMoving && lastDrawn[0] != null
-        val closedBeforeVisibleOpen = !expanded && !settledOpen && from.pose.bodyAlpha <= 0.01f
+        // bodyAlpha alone says nothing about the visible glass/shadow/source.
+        // Skip only when no frame of the new shell was actually painted.
+        val closedBeforeVisibleOpen = !expanded && !settledOpen && lastDrawn[0] == null
         trigger.remapTouches = true
         Snapshot.withMutableSnapshot {
             seconds = 0f
             opening = expanded
             interrupted = isMidFlightInterrupt
             initial = from
-            lastDrawn[0] = from
             settledOpen = false
             moving = true
             trigger.represented = true
@@ -368,7 +379,7 @@ internal fun DsFluidPopupWindowBody(
             // Parent keeps the untransformed pointer frame; this one layer moves the
             // glass, rim, shadow, rows and row hit positions as a single surface.
             (if (slide != null && placement != null) Modifier.dsPopupOvershootStretch(
-                slide.controller, expanded, RoundedCornerShape(radius), fluidBounds = placement.body,
+                slide.controller, expanded || trigger.represented, RoundedCornerShape(radius), fluidBounds = placement.body,
             ) else Modifier).drawWithContent {
                 if (!activeVisible) return@drawWithContent
                 val p = placement ?: return@drawWithContent
@@ -387,31 +398,38 @@ internal fun DsFluidPopupWindowBody(
                     lastDrawn[0] = PopupFluidSample(
                         popupFluidOpen(p.control, p.body, radiusPx, densityValue, POPUP_FLUID_OPEN_MS / 1000f),
                         p.origin,
+                        PopupFluidHandoff(p.control, if (trigger.takenOver) 0f else 1f, 1f, 1f),
                     )
                 } else {
-                    val from = initial?.at(p.origin) ?: return@drawWithContent
+                    val sample = initial ?: return@drawWithContent
+                    val previous = sample.handoffAt(p.origin).takeIf { interrupted }
+                    val from = sample.at(p.origin).let { start ->
+                        if (previous == null) start else start.copy(drop = previous.drop, sourceAlpha = previous.sourceAlpha)
+                    }
                     val overlaps = popupFluidOverlapsAnchor(p.control, p.body)
                     val duration = (if (opening) POPUP_FLUID_OPEN_MS else POPUP_FLUID_CLOSE_MS) / 1000f
                     pose = if (opening) popupFluidOpen(p.control, p.body, radiusPx, densityValue, seconds, from.takeIf { interrupted })
                         else popupFluidReturn(p.control, from, densityValue, seconds)
                     val paintDetachedTrigger = !overlaps && !trigger.takenOver
-                    renderDrop = if (overlaps || paintDetachedTrigger) pose.drop
-                        else popupFluidAttachedDrop(p.control, p.body, opening, seconds, duration, densityValue)
-                    dropAlpha = if (overlaps) pose.sourceAlpha else 1f
-                    fluidAlpha = popupFluidShellAlpha(
+                    val attachedDrop = !overlaps && !paintDetachedTrigger
+                    val frame = popupFluidResolveHandoff(
+                        nominal = PopupFluidHandoff(
+                            drop = if (attachedDrop) popupFluidAttachedDrop(p.control, p.body, opening, seconds, duration, densityValue)
+                                else pose.drop,
+                            sourceAlpha = if (overlaps) pose.sourceAlpha else 1f,
+                            shellAlpha = popupFluidShellAlpha(opening, interrupted, seconds, duration),
+                            shadowStrength = popupFluidShadowScale(opening, seconds, duration, pose.platter.width, p.body.width),
+                        ),
+                        previous = previous,
                         opening = opening,
-                        interrupted = interrupted,
+                        attachedDrop = attachedDrop,
                         seconds = seconds,
-                        duration = duration,
                     )
-                    shadowStrength = popupFluidShadowScale(
-                        opening = opening,
-                        seconds = seconds,
-                        duration = duration,
-                        platterWidth = pose.platter.width,
-                        bodyWidth = p.body.width,
-                    )
-                    lastDrawn[0] = PopupFluidSample(pose, p.origin)
+                    renderDrop = frame.drop
+                    dropAlpha = frame.sourceAlpha
+                    fluidAlpha = frame.shellAlpha
+                    shadowStrength = frame.shadowStrength
+                    lastDrawn[0] = PopupFluidSample(pose, p.origin, frame)
                     trigger.hitMap = popupScreen?.takeIf { pose.bodyAlpha > .015f }?.let {
                         PopupFluidHitMap(pose.platter, p.body, it)
                     }
@@ -487,11 +505,15 @@ internal fun DsFluidPopupWindowBody(
                     drawRect(brush, bounds.topLeft, bounds.size)
                 }
                 if (!isMovingNow) {
+                    // The settled content itself is the next transition's source.
+                    // Do not recapture dimmed/disabled children on the first close frame.
+                    bodyLayer.record { this@drawWithContent.drawContent() }
+                    capturedBodySize[0] = IntSize(size.width.roundToInt(), size.height.roundToInt())
+                    bodyLayer.alpha = 1f
+                    if (bodyLayer.renderEffect != null) bodyLayer.renderEffect = null
                     maskPath.reset()
                     maskPath.addRoundRect(RoundRect(p.body, CornerRadius(radiusPx)))
-                    clipPath(maskPath) {
-                        this@drawWithContent.drawContent()
-                    }
+                    clipPath(maskPath) { drawLayer(bodyLayer) }
                 } else if (pose.bodyAlpha > .002f) {
                     maskPath.reset()
                     maskPath.addRoundRect(RoundRect(pose.platter, CornerRadius(pose.platterRadius)))
@@ -514,7 +536,7 @@ internal fun DsFluidPopupWindowBody(
                     }
                 }
                 if (isMovingNow && dropAlpha > .002f && trigger.takenOver) {
-                    drawFluidSource(trigger, renderDrop, dropAlpha, sourceMask, sourcePaint)
+                    drawFluidSource(trigger, renderDrop, dropAlpha, feather, sourceMask, sourcePaint)
                 }
             },
         ) {
@@ -553,6 +575,7 @@ private fun DrawScope.drawFluidSource(
     trigger: DsFluidPopupTrigger,
     drop: Rect,
     alpha: Float,
+    feather: Float,
     mask: Path,
     paint: Paint,
 ) {
@@ -562,17 +585,31 @@ private fun DrawScope.drawFluidSource(
     if (layer.size.width <= 0 || layer.size.height <= 0 || part.width <= 0 || part.height <= 0) return
     val sx = (drop.width / part.width).coerceAtLeast(.01f)
     val sy = (drop.height / part.height).coerceAtLeast(.01f)
-    mask.reset()
-    mask.addRoundRect(RoundRect(drop, CornerRadius(min(drop.width, drop.height) * .5f)))
+    val wholeSource = part == bounds
+    fun DrawScope.drawSourceLayer() {
+        withTransform({
+            translate(drop.left - (part.left - bounds.left) * sx, drop.top - (part.top - bounds.top) * sy)
+            scale(sx, sy, Offset.Zero)
+        }) { drawLayer(layer) }
+    }
+    // Whole controls already contain the actual capsule's shape, rim and exterior
+    // shadow. At the last opaque frame draw the same layer as the host without
+    // clipping its halo; only a shared capsule slot must be masked.
+    if (wholeSource && alpha >= 1f) {
+        drawSourceLayer()
+        return
+    }
     paint.alpha = alpha.coerceIn(0f, 1f)
     drawIntoCanvas { canvas ->
-        canvas.saveLayer(drop, paint)
+        val paintBounds = popupFluidSourceLayerBounds(drop, wholeSource, feather * max(sx, sy))
+        canvas.saveLayer(paintBounds, paint)
         try {
-            clipPath(mask) {
-                withTransform({
-                    translate(drop.left - (part.left - bounds.left) * sx, drop.top - (part.top - bounds.top) * sy)
-                    scale(sx, sy, Offset.Zero)
-                }) { drawLayer(layer) }
+            if (wholeSource) {
+                drawSourceLayer()
+            } else {
+                mask.reset()
+                mask.addRoundRect(RoundRect(drop, CornerRadius(min(drop.width, drop.height) * .5f)))
+                clipPath(mask) { drawSourceLayer() }
             }
         } finally {
             canvas.restore()

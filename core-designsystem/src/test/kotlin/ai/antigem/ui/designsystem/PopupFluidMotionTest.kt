@@ -168,4 +168,63 @@ class PopupFluidMotionTest {
         assertEquals(0f, settled.sourceAlpha, 0.001f)
         assertTrue(settled.drop.isEmpty)
     }
+    @Test fun completeAnchorRetainsExteriorShadowAndSharedSlotDoesNotLeak() {
+        val source = Rect(50f, 120f, 180f, 164f)
+        val closeDuration = POPUP_FLUID_CLOSE_MS / 1000f
+        val start = popupFluidOpen(source, workspaceCard, 24f, 1f, .45f)
+        val lastVisible = popupFluidReturn(source, start, 1f, closeDuration * .96f)
+        assertEquals(1f, lastVisible.sourceAlpha, 0f)
+        assertEquals(0f, popupFluidShadowScale(false, closeDuration * .96f, closeDuration,
+            lastVisible.platter.width, workspaceCard.width), 0f)
+        val final = popupFluidReturn(source, start, 1f, closeDuration)
+        assertEquals(source, final.drop)
+        // This area is outside the anchor, and used to be rejected by both saveLayer(drop)
+        // and clipPath(mask), leaving no source shadow until the real anchor returned.
+        val shadowPoint = Offset(source.center.x, source.bottom + 5f)
+        assertTrue(!final.drop.contains(shadowPoint))
+        assertTrue(popupFluidSourceLayerBounds(final.drop, true, 42f).contains(shadowPoint))
+        assertEquals(final.drop, popupFluidSourceLayerBounds(final.drop, false, 42f))
+    }
+
+    @Test fun reopenResumesTheLateCloseVisualEnvelopeAndAttachedSource() {
+        val duration = POPUP_FLUID_CLOSE_MS / 1000f
+        val previous = PopupFluidHandoff(
+            drop = popupFluidAttachedDrop(workspace, workspaceCard, false, .47f, duration, 3f),
+            sourceAlpha = 1f,
+            shellAlpha = popupFluidShellAlpha(false, false, .47f, duration),
+            shadowStrength = popupFluidShadowScale(false, .47f, duration, 140f, workspaceCard.width),
+        )
+        assertTrue(previous.shellAlpha < 1f)
+        assertEquals(0f, previous.shadowStrength, 0f)
+        val nominalReopen = PopupFluidHandoff(workspace, 1f, 1f, .2f)
+        assertEquals(previous, popupFluidResolveHandoff(nominalReopen, previous, true, true, 0f))
+        val early = popupFluidResolveHandoff(nominalReopen, previous, true, true, .02f)
+        assertTrue(early.shellAlpha in previous.shellAlpha..1f)
+        assertTrue(early.shadowStrength in 0f..nominalReopen.shadowStrength)
+        assertEquals(nominalReopen, popupFluidResolveHandoff(nominalReopen, previous, true, true, .11f))
+    }
+
+    @Test fun interruptedOpeningClosesFromItsActualFrameWithoutBrightening() {
+        val previous = PopupFluidHandoff(history, .8f, .26f, .18f)
+        val nominalClose = PopupFluidHandoff(history, .8f, 1f, .24f)
+        assertEquals(previous, popupFluidResolveHandoff(nominalClose, previous, false, false, 0f))
+        val closing = nominalClose.copy(shellAlpha = .55f, shadowStrength = .05f)
+        val result = popupFluidResolveHandoff(closing, previous, false, false, .15f)
+        assertEquals(previous.shellAlpha * closing.shellAlpha, result.shellAlpha, 0.001f)
+        assertEquals(closing.shadowStrength, result.shadowStrength, 0.001f)
+        assertEquals(0f, popupFluidResolveHandoff(closing.copy(shellAlpha=0f,shadowStrength=0f),
+            previous, false, false, .5f).shellAlpha, 0f)
+    }
+
+    @Test fun lastPaintedSourceFollowsMovingWindowWithoutResettingOpacity() {
+        val pose = popupFluidClosed(workspace)
+        val handoff = PopupFluidHandoff(workspace.translate(Offset(4f, -9f)), 1f, .13f, 0f)
+        val sample = PopupFluidSample(pose, IntOffset(120, 300), handoff)
+        val rebased = sample.handoffAt(IntOffset(125, 275))!!
+        assertEquals(handoff.drop.translate(Offset(-5f, 25f)), rebased.drop)
+        assertEquals(handoff.sourceAlpha, rebased.sourceAlpha, 0f)
+        assertEquals(handoff.shellAlpha, rebased.shellAlpha, 0f)
+        assertEquals(handoff.shadowStrength, rebased.shadowStrength, 0f)
+    }
+
 }
