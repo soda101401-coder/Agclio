@@ -20,6 +20,7 @@ import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsInlineHint
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -276,7 +277,7 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                 state.adbInstalled == null -> DsLoadingRow(stringResource(R.string.adb_connect_screen_checking_the_terminal_for_adb))
                 installed && !state.installing -> Mono(state.adbVersion ?: "adb")
                 state.adbBroken != null && !state.installing -> {
-                    DsHintBanner(text = stringResource(R.string.adb_connect_screen_adb_is_installed_but_can_t_start), tone = DsStatusTone.DANGER)
+                    DsInlineHint(text = stringResource(R.string.adb_connect_screen_adb_is_installed_but_can_t_start), tone = DsStatusTone.DANGER)
                     Hint(stringResource(R.string.adb_connect_screen_usually_a_library_it_needs_such_as))
                     Hint(stringResource(R.string.adb_connect_open_servers_hint))
                     DsActionPair(

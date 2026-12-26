@@ -409,7 +409,7 @@
     <string name="agclio_ui_fold_from_steps">%1$d 步起</string>
     <string name="agclio_ui_custom">自定义</string>
     <string name="agclio_ui_restricted_settings">Android 13+：若开关不可用，请在应用信息中允许受限设置。</string>
-    <string name="agclio_ui_accessibility_risk">连接自动化 MCP 的智能体可读取屏幕内容（含消息、密码）、点击、输入、打开或卸载应用。请仅向信任的智能体授权。</string>
+    <string name="agclio_ui_accessibility_risk">开启后，所有已启用的本机模型都能读取屏幕上的消息、验证码和密码，并能点击、输入、安装或卸载应用。</string>
     <string name="agclio_ui_accessibility_enabled">无障碍已启用</string>
     <string name="agclio_ui_accessibility_not_running">服务未运行</string>
     <string name="agclio_ui_accessibility_not_granted">未授权</string>

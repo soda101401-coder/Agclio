@@ -9,6 +9,7 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsInlineHint
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
@@ -140,17 +141,18 @@ fun AndroidAutomationScreen(
                 )
             }
         } else {
-            DsHintBanner(
-                text = stringResource(R.string.agclio_ui_accessibility_risk),
-                icon = DsRoundedIcons.Warning,
-                tone = DsStatusTone.DANGER,
-            )
             SettingsSection(
                 title = stringResource(R.string.android_automation_screen_accessibility_service),
                 footer = shizuku.label,
             ) {
                 DsGroupedCard(containerColor = cardBg) {
                     Column(Modifier.fillMaxWidth()) {
+                        DsInlineHint(
+                            text = stringResource(R.string.agclio_ui_accessibility_risk),
+                            tone = DsStatusTone.DANGER,
+                            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                        )
+                        DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                         AgentSettingAction(
                             title = stringResource(R.string.android_automation_screen_open_accessibility), icon = DsRoundedIcons.Settings,
                             onClick = { pendingEnableAction = { AndroidAutomation.openAccessibilitySettings(context) } }

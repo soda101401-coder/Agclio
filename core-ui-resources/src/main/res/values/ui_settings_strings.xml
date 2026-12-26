@@ -409,7 +409,7 @@
     <string name="agclio_ui_fold_from_steps">From %1$d steps</string>
     <string name="agclio_ui_custom">Custom</string>
     <string name="agclio_ui_restricted_settings">Android 13+: if the switch is unavailable, allow restricted settings in app info.</string>
-    <string name="agclio_ui_accessibility_risk">Connected automation agents can read screen content (including messages and passwords), tap, type, open or uninstall apps. Only grant access to agents you trust.</string>
+    <string name="agclio_ui_accessibility_risk">Enabling this service lets all enabled local models read your screen, including messages, codes and passwords, tap, type, and install or uninstall apps.</string>
     <string name="agclio_ui_accessibility_enabled">Accessibility enabled</string>
     <string name="agclio_ui_accessibility_not_running">Service not running</string>
     <string name="agclio_ui_accessibility_not_granted">Not granted</string>

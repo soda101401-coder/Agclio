@@ -388,6 +388,32 @@ fun DsEmptyState(
     }
 }
 
+/** Non-interactive guidance inside an existing group. Keep the full message visible. */
+@Composable
+fun DsInlineHint(
+    text: String,
+    tone: DsStatusTone,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+    ) {
+        Icon(
+            imageVector = dsFeedbackIcon(tone),
+            contentDescription = null,
+            tint = dsStatusContentColor(tone),
+            modifier = Modifier.size(AgclioDesign.iconSizes.md),
+        )
+        Text(
+            text = text,
+            style = AgclioDesign.typography.rowSubtitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
 /** Inline feedback uses a neutral card; semantic color is confined to the leading icon. Long logs fold by default. */
 @Composable
 fun DsHintBanner(
