@@ -15,7 +15,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.session.AgclioSessionClient
 import ai.antigem.data.session.AgclioV2ServicesClient
 import ai.antigem.data.session.nativeAuthMessages
-import ai.antigem.data.local.DshLocalRuntime
+import ai.antigem.data.session.BridgeApiException
 import ai.antigem.protocol.dsh.DshRemoteException
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
@@ -228,13 +228,12 @@ class DshNativeChat(
 
     internal suspend fun accountAccess(allowWake:Boolean):DshAccountAccess? {
         val boundProfile=profile();val selected=runtime();val direct=remoteRoute?.identity()?.first
-        if(!allowWake){
-            if(direct!=null){if(remoteRoute?.instance()==null)return null}
-            else if(!DshLocalRuntime.status.value.isRunning||DshLocalRuntime.status.value.runtimeId!=selected)return null
-        }
+        val localBridge = !AuthPreferences.isRemoteEndpoint()
+        if (!allowWake && localBridge && LocalServerManager.rustHostConnection().generation == null) return null
         val initialRoute=RustPublicServices.sharedBridgeScope()
         val instance = when {
-            direct != null -> checkNotNull(remoteRoute).ensure(retireLegacyConnection = false)
+            direct != null && allowWake -> checkNotNull(remoteRoute).ensure(retireLegacyConnection = false)
+            direct != null -> remoteRoute?.instance() ?: return null
             allowWake -> warm(selected, true)
             else -> selected
         }
@@ -248,21 +247,29 @@ class DshNativeChat(
         val snapshot = bridge.providerAuthAction(
             ProviderId.DSH, "account_snapshot", profile = boundProfile, runtimeId = runtimeId,
             extraHeaders = headers, mayDispatch = ::scopeCurrent, allowHostWake = allowWake,
-        ).getOrThrow() as JsonObject
-        val generation=checkNotNull(snapshot.str("generation"))
-        val boundBase=DshLocalRuntime.status.value.baseUrl
-        fun ownerCurrent()=scopeCurrent()&&(direct!=null||DshLocalRuntime.status.value.let{it.isRunning&&it.runtimeId==selected&&it.baseUrl==boundBase})
-        check(ownerCurrent()){"DSH account owner changed"}
-        val invalidated=java.util.concurrent.atomic.AtomicBoolean(false)
-        return object:DshAccountAccess {
-            override val identity=listOf(boundProfile,runtimeId.orEmpty(),instance.orEmpty(),generation,hostGeneration.toString()).joinToString("|")
-            override fun current()= !invalidated.get()&&ownerCurrent()
-            private suspend fun native(action:String,params:JsonObject=JsonObject(emptyMap())):JsonElement {
-                check(current()){"DSH account owner changed"}
-                return bridge.providerAuthAction(ProviderId.DSH,action,JsonObject(params+("generation" to JsonPrimitive(generation))),boundProfile,runtimeId,headers,{current()}).onFailure{ if((it as? ai.antigem.data.session.BridgeApiException)?.httpStatus==409)invalidated.set(true) }.getOrThrow()
+        ).getOrElse { failure ->
+            if (!allowWake && (failure as? BridgeApiException)?.httpStatus == 503) return null
+            throw failure
+        } as JsonObject
+        val generation = checkNotNull(snapshot.str("generation")?.takeIf(String::isNotBlank))
+        check(scopeCurrent()) { "DSH account owner changed" }
+        val invalidated = java.util.concurrent.atomic.AtomicBoolean(false)
+        return object : DshAccountAccess {
+            override val identity = listOf(boundProfile, runtimeId.orEmpty(), instance.orEmpty(), generation, hostGeneration.toString()).joinToString("|")
+            // This lease comes from Rust's scoped account receipt. A UI-side
+            // process/port cache is not evidence for or against this owner.
+            override fun current() = !invalidated.get() && scopeCurrent()
+            private suspend fun native(action: String, params: JsonObject = JsonObject(emptyMap())): JsonElement {
+                check(current()) { "DSH account owner changed" }
+                return bridge.providerAuthAction(
+                    ProviderId.DSH, action, JsonObject(params + ("generation" to JsonPrimitive(generation))),
+                    boundProfile, runtimeId, headers, mayDispatch = { current() }, allowHostWake = false,
+                ).onFailure { failure ->
+                    if ((failure as? BridgeApiException)?.httpStatus in setOf(409, 503)) invalidated.set(true)
+                }.getOrThrow()
             }
             override suspend fun getAccountState()=DshProtocol.decodeAccountView(native("account_state"))
-            override fun watchAccount()=nativeAuthMessages(ProviderId.DSH,"account-watch",boundProfile,runtimeId,extraHeaders=headers,mayDispatch=::ownerCurrent).map{frame->
+            override fun watchAccount()=nativeAuthMessages(ProviderId.DSH,"account-watch",boundProfile,runtimeId,extraHeaders=headers,mayDispatch={current()}).map{frame->
                 if(frame.str("generation")!=generation) invalidated.set(true)
                 check(current()){"DSH account owner changed"}
                 if(frame.str("type")=="error")throw DshRemoteException(frame.str("code").orEmpty(),frame.str("message").orEmpty())
