@@ -140,7 +140,7 @@ internal fun DotPersonaPage(
 
         DsSectionHeader(title = stringResource(R.string.team_dot_context_memory_section))
         val memoryRowCount = if (state.dotBuiltInEnabled) 3 else 2
-        DsSettingsGroup(count = memoryRowCount) { index ->
+        DsSettingsGroup(count = memoryRowCount, dividerStartIndent = 54.dp) { index ->
             when (index) {
                 0 -> DsSettingsRow(
                     title = stringResource(R.string.team_dot_memory_title),

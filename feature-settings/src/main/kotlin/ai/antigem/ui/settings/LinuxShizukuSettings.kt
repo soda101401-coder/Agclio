@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun LinuxShizukuSettings(cardBg: Color) {
@@ -50,7 +51,7 @@ internal fun LinuxShizukuSettings(cardBg: Color) {
             ShizukuAutomation.Status.READY -> R.string.linux_shell_starting
         }
     }
-    DsSettingsGroup(if (enabled && (authorize || needsManager)) 2 else 1, containerColor = cardBg) { index ->
+    DsSettingsGroup(if (enabled && (authorize || needsManager)) 2 else 1, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
         if (index == 0) {
             DsSettingsRow(
                 title = stringResource(R.string.linux_shell_title),

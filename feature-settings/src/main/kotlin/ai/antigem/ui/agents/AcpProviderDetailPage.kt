@@ -193,7 +193,7 @@ internal fun AcpProviderDetailPage(
                 )
             }
         }
-        DsSettingsGroup(connectionRows.size) { idx ->
+        DsSettingsGroup(connectionRows.size, dividerStartIndent = 54.dp) { idx ->
             val row = connectionRows[idx]
             DsSettingsRow(
                 title = row.title,
@@ -233,7 +233,7 @@ internal fun AcpProviderDetailPage(
                     },
                 ),
             )
-            DsSettingsGroup(nativeToolRows.size) { idx ->
+            DsSettingsGroup(nativeToolRows.size, dividerStartIndent = 54.dp) { idx ->
                 val row = nativeToolRows[idx]
                 DsSettingsRow(
                     title = row.title,
@@ -277,7 +277,7 @@ internal fun AcpProviderDetailPage(
                 )
             }
         }
-        DsSettingsGroup(configRows.size) { idx ->
+        DsSettingsGroup(configRows.size, dividerStartIndent = 54.dp) { idx ->
             val row = configRows[idx]
             DsSettingsRow(
                 title = row.title,

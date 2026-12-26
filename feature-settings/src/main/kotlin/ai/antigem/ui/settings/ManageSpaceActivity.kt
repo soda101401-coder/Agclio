@@ -64,6 +64,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ai.antigem.ui.designsystem.DsDangerRow
+import androidx.compose.ui.unit.dp
 
 class ManageSpaceActivity : ComponentActivity() {
 
@@ -324,7 +325,7 @@ internal fun ManageSpaceScreen(
             // Layer 1: Full App Storage Breakdown
             // ================================================================
             DsSectionHeader(stringResource(R.string.storage_manage_overview))
-            DsSettingsGroup(6) { index ->
+            DsSettingsGroup(6, dividerStartIndent = 54.dp) { index ->
                 when (index) {
                     0 -> DsSettingsRow(
                         title = stringResource(R.string.manage_space_activity_total_app_footprint),
@@ -405,7 +406,7 @@ internal fun ManageSpaceScreen(
                     loading = isCleaning,
                 )
             }
-            DsSettingsGroup(4) { index ->
+            DsSettingsGroup(4, dividerStartIndent = 54.dp) { index ->
                 val sc = report.safeCache
                 when (index) {
                     0 -> DsSettingsRow(
@@ -464,7 +465,7 @@ internal fun ManageSpaceScreen(
                     kind = DsEmptyStateKind.INLINE
                 )
             } else {
-                DsSettingsGroup(redundantTools.size) { index ->
+                DsSettingsGroup(redundantTools.size, dividerStartIndent = 54.dp) { index ->
                     val item = redundantTools[index]
                     DsSettingsRow(
                         title = item.title,
@@ -487,7 +488,7 @@ internal fun ManageSpaceScreen(
                 add("prune30")
                 add("prune90")
             }
-            DsSettingsGroup(historyGovernanceRows.size) { index ->
+            DsSettingsGroup(historyGovernanceRows.size, dividerStartIndent = 54.dp) { index ->
                 when (historyGovernanceRows[index]) {
                     "orphans" -> DsSettingsRow(
                         title = stringResource(R.string.manage_space_activity_orphan_files),
@@ -532,7 +533,7 @@ internal fun ManageSpaceScreen(
             }
 
             if (nonEmptyAgentHistories.isNotEmpty()) {
-                DsSettingsGroup(nonEmptyAgentHistories.size) { index ->
+                DsSettingsGroup(nonEmptyAgentHistories.size, dividerStartIndent = 54.dp) { index ->
                     val entry = nonEmptyAgentHistories[index]
                     DsSettingsRow(
                         title = stringResource(R.string.storage_manage_agent_history_row, historyLabel(entry.target)),

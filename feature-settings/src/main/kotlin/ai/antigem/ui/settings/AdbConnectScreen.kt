@@ -244,7 +244,7 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                             title = stringResource(R.string.adb_connect_ui_no_devices),
                             kind = DsEmptyStateKind.INLINE
                         )
-                    } else DsSettingsGroup(inventory.devices.size, containerColor = cardBg) { index ->
+                    } else DsSettingsGroup(inventory.devices.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                         val device = inventory.devices[index]
                         DsSettingsRow(title = device.serial, icon = DsRoundedIcons.Device, trailing = {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {

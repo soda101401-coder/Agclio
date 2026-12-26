@@ -34,6 +34,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.unit.dp
 
 private enum class SystemSection(val label: Int) {
     OVERVIEW(R.string.linux_system_overview), PACKAGES(R.string.linux_system_packages),
@@ -47,7 +48,7 @@ internal fun LinuxSystemManagementSettings(cardBg: Color, distro: LinuxTerminalR
     policy: LinuxExecPolicy?, enabled: Boolean, onOpenTerminal: () -> Unit,
     onOpenFiles: () -> Unit, onOpenNetwork: () -> Unit) {
     var section by remember(distro) { mutableStateOf<SystemSection?>(null) }
-    DsSettingsGroup(SystemSection.entries.size + 1, containerColor = cardBg) { index ->
+    DsSettingsGroup(SystemSection.entries.size + 1, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
         if (index == SystemSection.entries.size) {
             DsSettingsRow(title = stringResource(R.string.linux_dns_title), icon = DsRoundedIcons.Ethernet,
                 enabled = enabled, onClick = onOpenNetwork)
@@ -223,7 +224,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             val jobs = packageJobs.sortedByDescending { it.startedAt }.take(8)
             if (jobs.isNotEmpty()) {
                 DsSectionHeader(stringResource(R.string.linux_settings_package_history))
-                DsSettingsGroup(jobs.size, containerColor = cardBg) { index ->
+                DsSettingsGroup(jobs.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                     val task = jobs[index]
                     val isExpanded = selectedPackageJob == task.requestId
                     Column(Modifier.fillMaxWidth()) {
@@ -313,7 +314,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
         }
         SystemSection.PATHS -> {
             val paths = LinuxSystemManagement.systemPaths(distro)
-            if (paths.isNotEmpty()) DsSettingsGroup(paths.size, containerColor = cardBg) { index ->
+            if (paths.isNotEmpty()) DsSettingsGroup(paths.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                 val path = paths[index]
                 Box {
                     DsSettingsRow(
@@ -369,14 +370,14 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
     }
     if (packageQueries.isNotEmpty()) {
         DsSectionHeader(stringResource(R.string.linux_guide_package_queries))
-        DsSettingsGroup(packageQueries.size, containerColor = cardBg) { index ->
+        DsSettingsGroup(packageQueries.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
             val item = packageQueries[index]
             DsSettingsRow(title = item.first, icon = DsRoundedIcons.Search, enabled = item.second, onClick = item.third)
         }
     }
     if (actions.isNotEmpty()) {
         if (section == SystemSection.PACKAGES) DsSectionHeader(stringResource(R.string.linux_guide_package_actions))
-        DsSettingsGroup(actions.size, containerColor = cardBg) { index ->
+        DsSettingsGroup(actions.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
             val item = actions[index]
             val destructive = section == SystemSection.PACKAGES && item.first == stringResource(R.string.linux_system_remove)
             DsSettingsRow(title = item.first,
@@ -396,7 +397,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             val visible = entries.filter { term.isBlank() || it.name.contains(term, ignoreCase = true) }
             Text(stringResource(R.string.linux_system_list_count, visible.size, entries.size), style = AgclioDesign.typography.rowSubtitle)
             val shown = visible.take(150)
-            if (shown.isNotEmpty()) DsSettingsGroup(shown.size, containerColor = cardBg) { i ->
+            if (shown.isNotEmpty()) DsSettingsGroup(shown.size, containerColor = cardBg, dividerStartIndent = 54.dp) { i ->
                 val pkg = shown[i]
                 DsSettingsRow(title = pkg.name, subtitle = pkg.version + " · " + pkg.status +
                     (pkg.installedKiB?.let { " · " + it + " KiB" } ?: "") + if (pkg.protected) " · protected" else "",

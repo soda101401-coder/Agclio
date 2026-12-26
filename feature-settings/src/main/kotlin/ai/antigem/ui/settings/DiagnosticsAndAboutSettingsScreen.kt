@@ -80,7 +80,7 @@ internal fun AboutSubScreen(
         }
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(title = stringResource(R.string.settings_dialog_software_updates))
-            DsSettingsGroup(2, containerColor = cardBg) { index ->
+            DsSettingsGroup(2, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                 when (index) {
                     0 -> DsSettingsRow(
                         title = stringResource(R.string.settings_dialog_check_for_updates),
@@ -124,7 +124,7 @@ internal fun AboutSubScreen(
         }
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(title = stringResource(R.string.agclio_about_project))
-            DsSettingsGroup(4, containerColor = cardBg) { index ->
+            DsSettingsGroup(4, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                 when (index) {
                     0 -> DsSettingsRow(buildTitle, icon = DsRoundedIcons.About, onClick = { showBuild = true })
                     1 -> DsSettingsRow(stringResource(R.string.settings_dialog_github_repository),
@@ -163,7 +163,7 @@ internal fun AboutSubScreen(
     }
     if (showLicense) {
         SettingsSubPage(title = licenseTitle, onBack = { showLicense = false }) {
-            DsSettingsGroup(3, containerColor = cardBg) { index ->
+            DsSettingsGroup(3, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                 when (index) {
                     0 -> DsSettingsRow("GNU GPL v3", subtitle = "GNU General Public License, version 3", icon = DsRoundedIcons.File, showChevron = true,
                         onClick = { openUrl("https://www.gnu.org/licenses/gpl-3.0.html") })

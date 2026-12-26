@@ -268,7 +268,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 }
             }
         }
-        DsSettingsGroup(accountRows.size) { index ->
+        DsSettingsGroup(accountRows.size, dividerStartIndent = 54.dp) { index ->
             val row = accountRows[index]
             DsSettingsRow(
                 title = row.title,
@@ -404,7 +404,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 )
             }
         }
-        DsSettingsGroup(cliRows.size) { index ->
+        DsSettingsGroup(cliRows.size, dividerStartIndent = 54.dp) { index ->
             val row = cliRows[index]
             Column(Modifier.fillMaxWidth()) {
                 DsSettingsRow(

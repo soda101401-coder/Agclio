@@ -410,7 +410,7 @@ fun OnboardingFlowScreen(
                 },
             )
             DsSheetScrollColumn {
-                DsGroupedCard(contentPadding = PaddingValues(6.dp)) {
+                DsGroupedCard(modifier = Modifier.selectableGroup(), contentPadding = PaddingValues(10.dp)) {
                     options.forEach { option ->
                         DsChoiceRow(
                             title = linuxImageSourceLabel(option),

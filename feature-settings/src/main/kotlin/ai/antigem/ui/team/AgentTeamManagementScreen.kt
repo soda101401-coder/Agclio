@@ -137,7 +137,7 @@ internal fun AgentTeamManagementScreen(
                     onAction = { editorTarget = RoleEditorTarget.Create },
                 )
             } else {
-                DsSettingsGroup(count = roles.size) { index ->
+                DsSettingsGroup(count = roles.size, dividerStartIndent = 54.dp) { index ->
                     val record = roles[index]
                     val acpId = record.config.acpProviderId?.trim()?.takeIf { it.isNotEmpty() }
                     val providerLabel = acpProviders.firstOrNull { it.id == acpId }?.name?.ifBlank { acpId }

@@ -48,6 +48,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.unit.dp
 
 /**
  * Dedicated top-level Root entry: one page, one primary button.
@@ -245,7 +246,7 @@ internal fun RootAccessSettingsScreen(
 
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(stringResource(R.string.linux_root_mode_capabilities_title))
-            DsSettingsGroup(3, containerColor = cardBg) { index ->
+            DsSettingsGroup(3, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                 when (index) {
                     0 -> {
                         val linuxValue = when {

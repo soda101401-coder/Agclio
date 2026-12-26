@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.selection.selectableGroup
 
 
 private enum class AutomationEditorPage { FORM, ENGINE, TARGET }
@@ -284,8 +285,10 @@ private fun <T> AutomationEditorChoices(
         if (visible.isEmpty()) {
             DsSectionFooter(stringResource(R.string.agclio_settings_picker_empty))
         }
-        visible.forEach { item ->
-            DsChoiceRow(title = label(item), selected = item == selected, onClick = { onSelect(item) })
+        Column(modifier = Modifier.selectableGroup()) {
+            visible.forEach { item ->
+                DsChoiceRow(title = label(item), selected = item == selected, onClick = { onSelect(item) })
+            }
         }
     }
 }

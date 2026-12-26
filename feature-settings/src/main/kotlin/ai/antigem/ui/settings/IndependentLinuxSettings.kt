@@ -68,6 +68,8 @@ import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSegmentedContent
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.selection.selectableGroup
 
 private enum class SwitchConfirmation { CONVERT, STOP, RECOVER }
 
@@ -103,7 +105,7 @@ internal fun IndependentLinuxSettings(
     if (installed.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(installedLabel)
-            DsSettingsGroup(installed.size, containerColor = cardBg) { index ->
+            DsSettingsGroup(installed.size, modifier = Modifier.selectableGroup(), containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                 val distro = installed[index]
                 val execLabel = linuxExecutorShortLabel(LinuxEnvironmentManager.executorPreference(context, distro))
                 val baseLabel = when {
@@ -132,7 +134,7 @@ internal fun IndependentLinuxSettings(
     if (available.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(stringResource(R.string.linux_catalog_available))
-            DsSettingsGroup(available.size, containerColor = cardBg) { index ->
+            DsSettingsGroup(available.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                 val distro = available[index]
                 val state = states[distro]
                 val busy = state?.phase?.busy == true
@@ -654,7 +656,7 @@ private fun IndependentLinuxDetail(
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 DsSectionHeader(stringResource(R.string.linux_settings_repair_reset))
                 if (maintenance.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Settings, title = statusLabel, kind = DsEmptyStateKind.INLINE)
-                else DsSettingsGroup(maintenance.size, containerColor = cardBg) { index ->
+                else DsSettingsGroup(maintenance.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                     val (label, operation) = maintenance[index]
                     DsSettingsRow(title = label,
                         icon = if (operation == LinuxMaintenanceOperation.DELETE) DsRoundedIcons.Delete else DsRoundedIcons.Refresh,

@@ -147,7 +147,7 @@ internal fun SharedMcpContent(
             }
         }
     }
-    DsSettingsGroup(2) { index ->
+    DsSettingsGroup(2, dividerStartIndent = 54.dp) { index ->
         when (index) {
             0 -> DsSettingsRow(
                 title = stringResource(R.string.shared_mcp_add),
@@ -219,7 +219,7 @@ internal fun SharedMcpContent(
     }
     if (list.isNotEmpty()) {
         // Slim MCP rows: <= 2 lines (name + 1-line transport/assignment summary) + 1 right control (chevron).
-        DsSettingsGroup(list.size) { index ->
+        DsSettingsGroup(list.size, dividerStartIndent = 54.dp) { index ->
             val def = list[index]
             val transport = if (def.remote) "HTTP" else stringResource(R.string.claude_settings_screen_stdio)
             val assignedLabels = buildList {

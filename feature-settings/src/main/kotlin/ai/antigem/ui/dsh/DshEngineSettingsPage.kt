@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontFamily
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import androidx.compose.ui.unit.dp
 
 private const val NS_WEB = "web"
 private const val NS_WEB_DEEPSEEK_API = "web-deepseek-api"
@@ -180,7 +181,7 @@ fun DshEngineSettingsPage(
         val loopNs = namespaces[NS_AGENT_LOOP]
 
         SettingsSection(title = stringResource(R.string.agclio_dsh_engine_runtime)) {
-            DsSettingsGroup(2) { idx ->
+            DsSettingsGroup(2, dividerStartIndent = 54.dp) { idx ->
                 when (idx) {
                     0 -> DsSettingsRow(
                         title = stringResource(R.string.agclio_dsh_engine_web),

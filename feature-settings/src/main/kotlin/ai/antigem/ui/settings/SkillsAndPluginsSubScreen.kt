@@ -159,7 +159,7 @@ fun SkillsAndPluginsSubScreen(
             ) { activeTab ->
                 when (activeTab) {
                     0 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-                        if (localImportsAvailable) DsSettingsGroup(2) { index ->
+                        if (localImportsAvailable) DsSettingsGroup(2, dividerStartIndent = 54.dp) { index ->
                             if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_agent_github_skills),
                                 icon = DsRoundedIcons.Add, showChevron = true, onClick = { showSkillsFromGitHub = true })
                             else DsSettingsRow(title = "本地技能", icon = DsRoundedIcons.Folder,

@@ -172,7 +172,7 @@ fun AgentsSettingsPage(
         val showPaseo = paseo != null && (runtimeReady || paseoRemote)
         if (builtInRows.isNotEmpty() || showPaseo) {
         DsSectionHeader(stringResource(R.string.settings_group_agents))
-        DsSettingsGroup(count = builtInRows.size + if (showPaseo) 1 else 0, containerColor = cardBg) { index ->
+        DsSettingsGroup(count = builtInRows.size + if (showPaseo) 1 else 0, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
             if (index < builtInRows.size) {
                 val (kind, section, title) = builtInRows[index]
                 val actual = kind in visibleEnabled

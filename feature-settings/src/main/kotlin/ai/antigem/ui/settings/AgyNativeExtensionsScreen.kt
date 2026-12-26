@@ -19,6 +19,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.selection.selectableGroup
 
 @Composable
 internal fun AgyNativeExtensionsScreen(initialTab: Int = 0) {
@@ -218,7 +219,7 @@ private fun AgyNativeCustomizationsScreen() {
                         direction = { _, to -> if (to) 1 else -1 },
                         label = "agy_native_extension_kind"
                     ) { choosing ->
-                        Column {
+                        Column(modifier = if (choosing) Modifier.selectableGroup() else Modifier) {
                             if (choosing) {
                                 namedKinds.forEach { kind ->
                                     DsChoiceRow(title = kind.extensionTitle(), selected = addingKind == kind, onClick = {

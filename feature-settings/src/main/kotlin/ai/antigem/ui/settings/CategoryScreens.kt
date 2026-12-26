@@ -308,7 +308,7 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
     }
 
     val rowCount = if (isXiaomi) 4 else 3
-    DsSettingsGroup(rowCount, containerColor = cardBg) { index ->
+    DsSettingsGroup(rowCount, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
         when {
             index == 0 -> {
                 DsSettingsRow(

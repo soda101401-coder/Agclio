@@ -436,7 +436,7 @@ internal fun AgentTeamRoleEditorScreen(
         ) {
             DsSectionHeader(title = stringResource(R.string.agent_team_editor_provider_builtin_section))
             val builtInEngines = AgentKind.entries
-            DsSettingsGroup(count = builtInEngines.size) { index ->
+            DsSettingsGroup(count = builtInEngines.size, dividerStartIndent = 54.dp) { index ->
                 val kind = builtInEngines[index]
                 val selected = acpProviderId == null && agentKind == kind
                 DsSettingsRow(
@@ -463,7 +463,7 @@ internal fun AgentTeamRoleEditorScreen(
 
             if (customAcpProviders.isNotEmpty()) {
                 DsSectionHeader(title = stringResource(R.string.agent_team_editor_provider_custom_acp_section))
-                DsSettingsGroup(count = customAcpProviders.size) { index ->
+                DsSettingsGroup(count = customAcpProviders.size, dividerStartIndent = 54.dp) { index ->
                     val provider = customAcpProviders[index]
                     val selected = acpProviderId == provider.id
                     val commandSubtitle = provider.command.joinToString(" ").takeIf { it.isNotBlank() }

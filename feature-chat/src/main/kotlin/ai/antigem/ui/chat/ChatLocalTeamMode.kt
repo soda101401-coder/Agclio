@@ -145,6 +145,7 @@ internal fun ChatLocalTeamStatus(
         count = treeRows.size + recovered.size + controlInterrupted.size,
         modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)
             .heightIn(max = 192.dp).verticalScroll(rememberScrollState()),
+        dividerStartIndent = 54.dp,
     ) { index ->
         if (index >= treeRows.size + recovered.size) {
             val rec = controlInterrupted[index - treeRows.size - recovered.size]

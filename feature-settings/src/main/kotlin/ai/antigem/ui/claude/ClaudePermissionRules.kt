@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.unit.dp
 
 private enum class PermissionRuleGroup(val key: String, val titleRes: Int, val decisionRes: Int) {
     ALLOW("allow", R.string.agclio_claude_rule_allow_list, R.string.settings_dialog_allow),
@@ -67,7 +68,7 @@ internal fun ClaudePermissionRules(config: ClaudeConfigManager) {
             onClick = { adding = true },
         )
     }
-    DsSettingsGroup(PermissionRuleGroup.entries.size) { index ->
+    DsSettingsGroup(PermissionRuleGroup.entries.size, dividerStartIndent = 54.dp) { index ->
         val group = PermissionRuleGroup.entries[index]
         DsSettingsRow(
             title = stringResource(group.titleRes),

@@ -158,7 +158,7 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller, onOpenAgents: () -> Unit) {
         val showReconnectRow = !connected || connectionUnavailable
         val serviceRowCount = if (showReconnectRow) 2 else 1
         val consoleUrl = backend.consoleWebUrl()
-        DsSettingsGroup(serviceRowCount) { index ->
+        DsSettingsGroup(serviceRowCount, dividerStartIndent = 54.dp) { index ->
             when (index) {
                 0 -> DsSettingsRow(
                     title = stringResource(R.string.agclio_paseo_ui_open_web),

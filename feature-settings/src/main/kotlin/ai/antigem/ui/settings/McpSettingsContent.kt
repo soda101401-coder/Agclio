@@ -231,7 +231,7 @@ internal fun McpSubScreen(
                 }
             }
 
-            DsSettingsGroup(3, containerColor = cardBg) { index ->
+            DsSettingsGroup(3, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                 when (index) {
                     0 -> DsSettingsRow(title = stringResource(R.string.ordinary_mcp_native_templates), icon = DsRoundedIcons.Store,
                         showChevron = true, onClick = { showNativeTemplates = true })
@@ -265,7 +265,7 @@ internal fun McpSubScreen(
                 )
                 if (showPresets) {
                     FeatureGuideDialog(title = stringResource(R.string.agclio_agent_mcp_presets), onDismiss = { showPresets = false }) {
-                        DsSettingsGroup(presets.size) { index ->
+                        DsSettingsGroup(presets.size, dividerStartIndent = 54.dp) { index ->
                             val p = presets[index]
                             val found = p.spec?.let { existing(it) }
                             DsSettingsRow(title = p.name, icon = p.icon, subtitle = p.subtitle,

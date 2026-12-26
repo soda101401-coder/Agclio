@@ -39,6 +39,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.selection.selectableGroup
 
 private data class BackgroundTarget(val distro: LinuxTerminalRuntime?, val policy: LinuxExecPolicy) {
     val title: String get() = distro?.let { it.title + " · " + when (policy) {
@@ -155,7 +157,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             }
         }
     }
-    DsSettingsGroup(2, containerColor = cardBg) { index ->
+    DsSettingsGroup(2, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
         when (index) {
             0 -> DsSettingsRow(title = stringResource(R.string.runtime_host_stop_all), icon = DsRoundedIcons.Stop, destructive = true,
                 enabled = connected && !busy && status?.sessions?.any { it.phase.active && it.packageAction == null && it.generation == status?.generation } == true, showChevron = false,
@@ -184,7 +186,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     val sessions = status?.sessions.orEmpty()
     if (sessions.isNotEmpty()) {
         DsSectionHeader(stringResource(R.string.linux_settings_background_tasks))
-        DsSettingsGroup(sessions.size, containerColor = cardBg) { index ->
+        DsSettingsGroup(sessions.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
             val session = sessions[index]
             val label = stringResource(session.phase.runtimeHostStatusRes(connected))
             val kind = stringResource(when (session.kind) {
@@ -207,7 +209,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     val visibleLocal = activeLocal + recentLocal
     if (visibleLocal.isEmpty()) Text(stringResource(R.string.runtime_local_executions_empty),
         style = AgclioDesign.typography.rowSubtitle)
-    if (visibleLocal.isNotEmpty()) DsSettingsGroup(visibleLocal.size, containerColor = cardBg) { index ->
+    if (visibleLocal.isNotEmpty()) DsSettingsGroup(visibleLocal.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
         val item = visibleLocal[index]
         val phase = stringResource(when (item.phase) {
             RuntimeExecutionPhase.LAUNCHING -> R.string.runtime_host_starting
@@ -249,7 +251,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         style = AgclioDesign.typography.rowSubtitle)
     else if (nativeRows == null) Text(stringResource(R.string.runtime_host_unknown),
         style = AgclioDesign.typography.rowSubtitle)
-    else if (nativeRows.isNotEmpty()) DsSettingsGroup(nativeRows.size, containerColor = cardBg) { index ->
+    else if (nativeRows.isNotEmpty()) DsSettingsGroup(nativeRows.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
         val row = nativeRows[index]
         val name = when (row.agent) {
             RuntimeExecutionAgent.CODEX -> "Codex App Server"
@@ -366,7 +368,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 direction = { _, to -> if (to) 1 else -1 },
                 label = "runtime_host_target"
             ) { choosing ->
-                Column {
+                Column(modifier = if (choosing) Modifier.selectableGroup() else Modifier) {
                     if (choosing) {
                         targets.forEach { item ->
                             DsChoiceRow(title = item.title, selected = item == choice, onClick = {

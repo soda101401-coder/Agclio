@@ -43,6 +43,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsLoadingRow
+import androidx.compose.ui.unit.dp
 
 private data class BackupConfirmation(val operation: String, val distro: LinuxTerminalRuntime,
     val backup: LinuxEnvironmentBackups.Info? = null, val identity: String? = null)
@@ -201,7 +202,7 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
             actions.add(stringResource(R.string.linux_backup_export) to { confirmation = BackupConfirmation("EXPORT", distro, selected) })
         }
     }
-    if (actions.isNotEmpty()) DsSettingsGroup(actions.size, containerColor = cardBg) { index ->
+    if (actions.isNotEmpty()) DsSettingsGroup(actions.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
         val action = actions[index]
         val icon = when (action.first) {
             stringResource(R.string.linux_backup_create) -> DsRoundedIcons.Add

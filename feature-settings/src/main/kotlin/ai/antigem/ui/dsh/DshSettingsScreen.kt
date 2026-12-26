@@ -479,7 +479,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
 
         if (accountState.signedIn) {
             accountState.links?.let { links ->
-                DsSettingsGroup(count = 2) { idx ->
+                DsSettingsGroup(count = 2, dividerStartIndent = 54.dp) { idx ->
                     if (idx == 0) {
                         DsSettingsRow(
                             title = stringResource(R.string.agclio_dsh_native_usage),

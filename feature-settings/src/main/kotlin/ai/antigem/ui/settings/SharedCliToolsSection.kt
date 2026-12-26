@@ -171,7 +171,7 @@ internal fun CliRepositoryImportSection(
         CliIssueSummary(resources.getString(R.string.agclio_shared_tool_ui_cli_read_failed), it.message)
     }
 
-    DsSettingsGroup(SharedTools.cliTools.size, containerColor = cardBg) { index ->
+    DsSettingsGroup(SharedTools.cliTools.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
         val tool = SharedTools.cliTools[index]
         val isDsh = tool.id == "dsh"
         val job = cliJobs[tool.id]
@@ -296,7 +296,7 @@ internal fun CliRepositoryImportSection(
     }
 
     if (environments.size > 1) {
-        DsSettingsGroup(2, containerColor = cardBg) { index ->
+        DsSettingsGroup(2, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
             if (index == 0) {
                 DsSettingsRow(
                     title = stringResource(R.string.cli_import_title),

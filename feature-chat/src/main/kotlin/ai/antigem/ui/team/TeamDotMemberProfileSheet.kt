@@ -260,6 +260,7 @@ internal fun TeamDotAddMemberSheet(
                                     } else {
                                         providerDisplayName(opt.agentKind)
                                     },
+                                    subtitleMaxLines = 1,
                                     leading = { AgentBrandLogo(agent = opt.agentKind, size = 22.dp) },
                                     trailing = {
                                         Text(

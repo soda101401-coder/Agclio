@@ -146,7 +146,7 @@ fun RustAgyCloudSettingsCard(modifier: Modifier = Modifier) {
             }
         }
         if (enabled) {
-            DsSettingsGroup(2) { index ->
+            DsSettingsGroup(2, dividerStartIndent = 54.dp) { index ->
                 if (index == 0) {
                     DsSettingsRow(
                         title = stringResource(R.string.agy_cloud_ui_projects_and_repos),

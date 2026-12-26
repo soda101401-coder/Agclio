@@ -396,7 +396,7 @@ fun OpenCodeSettingsScreen(
         if (page == OpenCodeSettingsPage.PROVIDERS && customs.isNotEmpty()) {
             var menuCustomId by remember { mutableStateOf<String?>(null) }
             SettingsSection(title = stringResource(R.string.open_code_settings_screen_manual)) {
-                DsSettingsGroup(count = customs.size) { idx ->
+                DsSettingsGroup(count = customs.size, dividerStartIndent = 54.dp) { idx ->
                     val p = customs[idx]
                     val customMark = remember(p.name, p.base_url) { BrandMarks.forProvider(p.name, p.base_url) }
                     val details = listOfNotNull(

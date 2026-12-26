@@ -316,7 +316,7 @@ internal fun ProviderEditor(
                 )
             }
             val canFetch = openRouter || modelsUrl.isNotBlank()
-            DsSettingsGroup(if (fetchRaw != null) 3 else 2) { idx ->
+            DsSettingsGroup(if (fetchRaw != null) 3 else 2, dividerStartIndent = 54.dp) { idx ->
                 when (idx) {
                     0 -> DsSettingsRow(
                         title = stringResource(R.string.claude_providers_page_fetch_the_provider_s_list),

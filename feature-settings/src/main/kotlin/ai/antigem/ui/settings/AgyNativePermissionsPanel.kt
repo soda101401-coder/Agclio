@@ -16,6 +16,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.selection.selectableGroup
 
 private val AGY_RULE_ACTIONS = listOf(
     "command" to R.string.agclio_agy_permissions_rule_action_command,
@@ -349,7 +351,7 @@ private fun AgyNativeRulesSubPage(
         }
     ) {
         SettingsSectionFooter(stringResource(R.string.agclio_agy_permissions_rules_detail))
-        DsSettingsGroup(ruleGroups.size) { index ->
+        DsSettingsGroup(ruleGroups.size, dividerStartIndent = 54.dp) { index ->
             val (key, title) = ruleGroups[index]
             val rules = fieldByKey[key].stringList()
             DsSettingsRow(
@@ -409,7 +411,7 @@ private fun AgyNativeRulesSubPage(
                 direction = { _, to -> if (to) 1 else -1 },
                 label = "agy_permission_rule_action"
             ) { choosing ->
-                Column {
+                Column(modifier = if (choosing) Modifier.selectableGroup() else Modifier) {
                     if (choosing) {
                         actionLabels.forEach { (key, label) ->
                             DsChoiceRow(title = label, selected = action == key, onClick = {
@@ -472,7 +474,7 @@ private fun AgyNativeRulesSubPage(
                 }
                 val visible = if (rules.size >= 6) rules.filter { it.contains(query.trim(), ignoreCase = true) } else rules
                 if (visible.isEmpty()) SettingsSectionFooter(stringResource(R.string.agclio_settings_picker_empty))
-                DsSettingsGroup(visible.size) { index ->
+                DsSettingsGroup(visible.size, dividerStartIndent = 54.dp) { index ->
                     val rule = visible[index]
                     DsSettingsRow(
                         title = rule,

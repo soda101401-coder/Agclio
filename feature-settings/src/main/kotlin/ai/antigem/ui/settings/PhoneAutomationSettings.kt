@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun PhoneAutomationSettings(
@@ -66,7 +67,7 @@ internal fun PhoneAutomationSettings(
     if (running || status.state != State.READY) {
         val active = status.state == State.READY
         DsSectionHeader(stringResource(R.string.phone_controls))
-        DsSettingsGroup(if (status.state == State.STOPPED) 1 else 2) { i ->
+        DsSettingsGroup(if (status.state == State.STOPPED) 1 else 2, dividerStartIndent = 54.dp) { i ->
             if (i == 0) {
                 DsSettingsRow(stringResource(when (status.state) {
                     State.READY -> R.string.phone_pause

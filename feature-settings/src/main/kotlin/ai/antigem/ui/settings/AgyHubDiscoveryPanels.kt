@@ -90,7 +90,7 @@ internal fun AgyHubTemplatesDialog(onDismiss: () -> Unit) {
                     }
                     if (shown.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Mcp,
                         title = if (query.isBlank()) "Hub 未返回模板" else "没有匹配的模板", kind = DsEmptyStateKind.INLINE)
-                    if (shown.isNotEmpty()) DsSettingsGroup(shown.size) { index ->
+                    if (shown.isNotEmpty()) DsSettingsGroup(shown.size, dividerStartIndent = 54.dp) { index ->
                         val item = shown[index]
                         Column(Modifier.fillMaxWidth()) {
                             DsSettingsRow(title = item.title, subtitle = item.description.take(160),

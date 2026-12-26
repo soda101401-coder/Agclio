@@ -59,6 +59,7 @@ import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.selection.selectable
 
 /** 悬浮菜单与选择器内的标准选项行（柔和灰选中高亮 + 右侧勾选）。 */
 @Composable
@@ -91,7 +92,7 @@ fun DsChoiceRow(
             .fillMaxWidth()
             .clip(shape)
             .background(bg)
-            .clickable(enabled = enabled, onClick = onClick)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .defaultMinSize(minHeight = AgclioDesign.sizes.touchTarget)
             .padding(horizontal = AgclioDesign.spacing.md, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically

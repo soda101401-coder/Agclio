@@ -257,7 +257,7 @@ private fun OpenCodeProvidersContent(
         integrations.filter { backend.providerSignIn(location, it.id, loginStates)?.active == true }
     }.orEmpty()
     if (pending.isNotEmpty()) {
-        DsSettingsGroup(count = pending.size) { idx ->
+        DsSettingsGroup(count = pending.size, dividerStartIndent = 54.dp) { idx ->
             val integration = pending[idx]
             DsSettingsRow(
                 title = integration.name,
@@ -295,7 +295,7 @@ private fun OpenCodeProvidersContent(
             }
         }
         if (connected.isNotEmpty()) {
-            DsSettingsGroup(count = connected.size) { idx ->
+            DsSettingsGroup(count = connected.size, dividerStartIndent = 54.dp) { idx ->
                 val integ = connected[idx]
                 val providerModels = modelGroupsById[integ.id]
                 val providerOn = integ.id !in hiddenProviders
@@ -449,7 +449,7 @@ private fun OpenCodeProvidersContent(
     val unconnectedQuick = QUICK.filter { (id, _, _) -> byId[id]?.connected == false }
     SettingsSection(title = stringResource(R.string.agy_cloud_ui_connect)) {
         if (unconnectedQuick.isNotEmpty()) {
-            DsSettingsGroup(count = unconnectedQuick.size) { idx ->
+            DsSettingsGroup(count = unconnectedQuick.size, dividerStartIndent = 54.dp) { idx ->
                 val (id, title, hint) = unconnectedQuick[idx]
                 val integ = byId.getValue(id)
                 DsSettingsRow(
@@ -509,7 +509,7 @@ private fun ModelsCard(
 
     if (visibleGroups.isNotEmpty()) {
         SettingsSection(title = stringResource(R.string.open_code_providers_page_models)) {
-            DsSettingsGroup(count = visibleGroups.size) { idx ->
+            DsSettingsGroup(count = visibleGroups.size, dividerStartIndent = 54.dp) { idx ->
                 val (providerId, models) = visibleGroups[idx]
                 val providerOn = providerId !in hiddenProviders
                 val onCount = models.count { it.id !in hiddenModels }

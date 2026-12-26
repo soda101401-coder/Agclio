@@ -341,7 +341,7 @@ internal fun DshServerPage(backend: DshChatBackend) {
             }
         }
 
-        DsSettingsGroup(if (remoteBaseUrl.isNotBlank()) 2 else 1) { index ->
+        DsSettingsGroup(if (remoteBaseUrl.isNotBlank()) 2 else 1, dividerStartIndent = 54.dp) { index ->
             if (index == 0) DsSettingsRow(
                 title = stringResource(R.string.settings_form_dsh_remote),
                 subtitle = stringResource(

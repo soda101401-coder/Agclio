@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun CodexNativeQuickActions(runtime: RuntimeEnvironment, enabled: Boolean) {
@@ -34,7 +35,7 @@ internal fun CodexNativeQuickActions(runtime: RuntimeEnvironment, enabled: Boole
     val target = resolve(project?.path)
     var confirm by remember(runtime.id, target, enabled) { mutableStateOf(false) }
     SettingsSection(title = stringResource(R.string.codex_native_extras_cli_quick_actions)) {
-        DsSettingsGroup(2) { index ->
+        DsSettingsGroup(2, dividerStartIndent = 54.dp) { index ->
             if (index == 0) {
                 DsSettingsRow(
                     title = stringResource(R.string.codex_native_extras_run_review_title),

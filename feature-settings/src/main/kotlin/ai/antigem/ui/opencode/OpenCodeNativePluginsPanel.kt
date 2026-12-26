@@ -163,7 +163,7 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeSessionFacade, canInst
             add(Triple(resources.getString(R.string.agclio_opencode_native_plugin_browse), DsRoundedIcons.External, { uriHandler.openUri("https://github.com/awesome-opencode/awesome-opencode") }))
         }
         if (actionRows.isNotEmpty()) {
-            DsSettingsGroup(actionRows.size) { idx ->
+            DsSettingsGroup(actionRows.size, dividerStartIndent = 54.dp) { idx ->
                 val (label, icon, click) = actionRows[idx]
                 DsSettingsRow(
                     title = label,

@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.dp
 
 /**
  * Android Automation has no on/off switch: it is "on" once the user grants the Accessibility service here,
@@ -112,7 +113,7 @@ fun AndroidAutomationScreen(
             else -> MaterialTheme.colorScheme.onSurfaceVariant to stringResource(R.string.agclio_ui_accessibility_not_granted)
         }
         val screenshots = AndroidAutomation.canTakeScreenshots()
-        DsSettingsGroup(3, containerColor = cardBg) { index ->
+        DsSettingsGroup(3, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
             when (index) {
                 0 -> DsSettingsRow(stringResource(R.string.android_automation_screen_accessibility_service),
                     icon = DsRoundedIcons.Touch,

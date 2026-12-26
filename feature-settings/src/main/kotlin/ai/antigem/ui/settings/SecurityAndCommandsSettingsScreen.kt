@@ -209,7 +209,7 @@ internal fun DataProtectionSubScreen(
                 activationError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             }
         }
-        DsSettingsGroup(2, containerColor = cardBg) { index ->
+        DsSettingsGroup(2, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
             if (index == 0) {
                 DsSettingsRow(
                     stringResource(R.string.settings_dialog_app_info_clear_data_shield),

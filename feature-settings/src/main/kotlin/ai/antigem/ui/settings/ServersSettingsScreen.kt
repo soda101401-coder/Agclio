@@ -400,7 +400,7 @@ internal fun ServersSubScreen(
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(stringResource(R.string.linux_guide_mode_title))
             Column(Modifier.selectableGroup()) {
-                DsSettingsGroup(runtimeModes.size, containerColor = cardBg) { index ->
+                DsSettingsGroup(runtimeModes.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                 val (target, title, subtitle) = runtimeModes[index]
                 val checked = if (target == "local") !remote else target == runtime
                 DsSettingsRow(
@@ -497,7 +497,7 @@ internal fun ServersSubScreen(
 
         if (fullRuntimeOptions) Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(stringResource(if (remote) R.string.runtime_remote_services else R.string.runtime_local_services))
-            DsSettingsGroup(primaryPages.size + if (hasAllFilesRow) 1 else 0, containerColor = cardBg) { index ->
+            DsSettingsGroup(primaryPages.size + if (hasAllFilesRow) 1 else 0, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                 if (index == primaryPages.size && hasAllFilesRow) {
                     DsSettingsRow(
                         title = stringResource(R.string.runtime_all_files_access),
@@ -524,8 +524,8 @@ internal fun ServersSubScreen(
                 ai.antigem.ui.designsystem.DsExpandableContent(expanded = showAdvancedRuntime) {
                     Column(Modifier.fillMaxWidth()) {
                         if (fullRuntimeOptions) {
-                            advancedPages.forEach { page ->
-                                DsHairlineDivider()
+                            advancedPages.forEachIndexed { idx, page ->
+                                if (idx == 0) DsHairlineDivider() else DsInsetDivider()
                                 RuntimePageRow(page)
                             }
                         }

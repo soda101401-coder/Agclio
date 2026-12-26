@@ -35,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ai.antigem.ui.designsystem.DsKeyValueCard
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.unit.dp
 
 private enum class DnsAction { AUTO, ANDROID, TAKEOVER, RESTORE }
 
@@ -192,7 +193,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
                 }
             }
         }
-        DsSettingsGroup(2, containerColor = cardBg) { index ->
+        DsSettingsGroup(2, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
             val title = if (index == 0) stringResource(R.string.linux_dns_takeover)
             else stringResource(R.string.linux_dns_restore)
             DsSettingsRow(
@@ -207,7 +208,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
         }
         if (policies.isNotEmpty()) {
             DsSectionHeader(stringResource(R.string.linux_dns_inspect))
-            DsSettingsGroup(policies.size, containerColor = cardBg) { index ->
+            DsSettingsGroup(policies.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                 val policy = policies[index]
                 val backend = when (policy) {
                     LinuxExecPolicy.BURROW -> "Burrow"

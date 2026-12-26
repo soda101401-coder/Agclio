@@ -206,7 +206,7 @@ internal fun PortForwardsCard(
 
     DsSectionHeader(stringResource(R.string.forward_rules, list.size))
     if (list.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Server, title = stringResource(R.string.forward_empty))
-    else DsSettingsGroup(list.size, containerColor = cardBg) { index ->
+    else DsSettingsGroup(list.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
         val f = list[index]
         val status = forwards[f.localPort]?.takeIf { live && ssh.connected && it.serverPort == f.serverPort }
         val active = status?.opened == true

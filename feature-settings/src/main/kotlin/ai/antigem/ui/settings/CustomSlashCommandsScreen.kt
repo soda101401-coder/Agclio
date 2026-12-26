@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
 import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.dp
 
 @Composable
 fun CustomSlashCommandsScreen() {
@@ -103,7 +104,7 @@ fun CustomSlashCommandsScreen() {
                     }
                 )
             } else if (commands.isNotEmpty()) {
-                DsSettingsGroup(commands.size) { index ->
+                DsSettingsGroup(commands.size, dividerStartIndent = 54.dp) { index ->
                     val command = commands[index]
                     DsSettingsRow(
                         title = "/${command.name}",

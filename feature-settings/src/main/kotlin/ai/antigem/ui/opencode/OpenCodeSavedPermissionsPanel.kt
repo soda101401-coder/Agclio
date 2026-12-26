@@ -112,7 +112,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeSessionFacade, direc
             }
         }
         if (rulesList.isNotEmpty()) {
-            DsSettingsGroup(count = rulesList.size) { index ->
+            DsSettingsGroup(count = rulesList.size, dividerStartIndent = 54.dp) { index ->
                 val rule = rulesList[index]
                 val actionLabel = when (rule.action.trim().lowercase()) {
                     "allow" -> stringResource(R.string.open_code_saved_rules_allow)

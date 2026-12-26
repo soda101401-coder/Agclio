@@ -6,6 +6,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 
 internal data class DevToolEntry(
     val title: String, val icon: ImageVector, val status: String? = null,
@@ -15,7 +16,7 @@ internal data class DevToolEntry(
 
 @Composable
 internal fun DevToolMenu(entries: List<DevToolEntry>, cardBg: Color) {
-    DsSettingsGroup(entries.size, containerColor = cardBg) { index ->
+    DsSettingsGroup(entries.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
         val entry = entries[index]
         DsSettingsRow(title = entry.title, icon = entry.icon, enabled = entry.enabled,
             trailing = entry.status?.let { status ->

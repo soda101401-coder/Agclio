@@ -390,7 +390,7 @@ internal fun ModelListSection(
         title = stringResource(R.string.agclio_dsh_models_models_count, models.size),
         footer = if (models.isEmpty()) stringResource(R.string.agclio_dsh_models_default_catalog) else null
     ) {
-        DsSettingsGroup(2) { idx ->
+        DsSettingsGroup(2, dividerStartIndent = 54.dp) { idx ->
             when (idx) {
                 0 -> DsSettingsRow(
                     title = stringResource(R.string.agclio_dsh_models_fetch),

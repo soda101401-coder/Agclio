@@ -189,7 +189,7 @@ internal fun TeamDotGroupInfoSheet(
                             )
 
                             // 2. Group Profile, Announcement, Pins, Files, Digest
-                            DsSettingsGroup(count = 5) { index ->
+                            DsSettingsGroup(count = 5, dividerStartIndent = 54.dp) { index ->
                                 when (index) {
                                     0 -> DsSettingsRow(
                                         title = stringResource(R.string.team_dot_group_profile_row_title),

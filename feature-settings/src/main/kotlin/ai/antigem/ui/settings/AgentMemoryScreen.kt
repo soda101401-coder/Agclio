@@ -158,7 +158,7 @@ private fun AgentMemoryScopedScreen(
             isDotNamespace -> 2
             else -> 3
         }
-        DsSettingsGroup(headerRowCount) { index ->
+        DsSettingsGroup(headerRowCount, dividerStartIndent = 54.dp) { index ->
             val previewRow: @Composable () -> Unit = {
                 DsSettingsRow(
                     title = stringResource(R.string.agent_memory_screen_preview_title),

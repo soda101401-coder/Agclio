@@ -98,7 +98,7 @@ internal fun ServersProfileMenuSubPage(
         if (list.isEmpty()) {
             DsEmptyState(icon = DsRoundedIcons.Folder, title = stringResource(R.string.runtime_profiles_empty))
         } else {
-            DsSettingsGroup(list.size, containerColor = cardBg) { index ->
+            DsSettingsGroup(list.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                 val o = list[index]
                 val r = o.optBoolean("remote")
                 val type = if (r && o.optBoolean("tunnel")) stringResource(R.string.agclio_server_form_profile_ssh_tunnel) else if (r) stringResource(R.string.agclio_server_form_profile_remote) else stringResource(R.string.agclio_server_form_profile_local)

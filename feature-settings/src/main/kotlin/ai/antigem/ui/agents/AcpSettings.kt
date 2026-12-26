@@ -401,7 +401,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             )
         }
     }
-    DsSettingsGroup(topActions.size) { idx ->
+    DsSettingsGroup(topActions.size, dividerStartIndent = 54.dp) { idx ->
         val action = topActions[idx]
         Column(Modifier.fillMaxWidth()) {
             DsSettingsRow(

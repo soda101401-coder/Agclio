@@ -119,7 +119,7 @@ internal fun BackupsSettingsScreen(
         }
 
         SettingsSection(footer = stringResource(R.string.agclio_ui_backup_agy_summary)) {
-            DsSettingsGroup(2, containerColor = cardBg) { index ->
+            DsSettingsGroup(2, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
                 val backup = index == 0
                 DsSettingsRow(
                     title = stringResource(

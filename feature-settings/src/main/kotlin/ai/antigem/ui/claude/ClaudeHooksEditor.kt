@@ -329,7 +329,7 @@ fun ClaudeStructuredHooksEditor(
                 )
             }
             SettingsSection(title = stringResource(R.string.claude_hooks_templates_title)) {
-                DsSettingsGroup(2) { index ->
+                DsSettingsGroup(2, dividerStartIndent = 54.dp) { index ->
                     when (index) {
                         0 -> DsSettingsRow(
                             title = stringResource(R.string.claude_hooks_template_bash_audit),

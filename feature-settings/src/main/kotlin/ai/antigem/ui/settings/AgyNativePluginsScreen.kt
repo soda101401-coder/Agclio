@@ -285,7 +285,7 @@ internal fun AgyNativePluginsScreen() {
                     }
 
                     item(key = "actions") {
-                        DsSettingsGroup(3) { index ->
+                        DsSettingsGroup(3, dividerStartIndent = 54.dp) { index ->
                             when (index) {
                                 0 -> DsSettingsRow(
                                     title = stringResource(R.string.agclio_agy_plugins_install_github),
