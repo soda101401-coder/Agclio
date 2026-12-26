@@ -24,11 +24,14 @@ use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 const DEFAULT_RPC_TIMEOUT: Duration = Duration::from_secs(30);
 #[path = "acp_prompt.rs"]
 mod prompt;
+#[path = "acp_native_draft.rs"]
+mod native_draft;
 
 #[derive(Clone)]
 pub struct AcpDriver {
     host: Option<acp_host::Host>,
     store: SessionStore,
+    draft_gate: std::sync::Arc<tokio::sync::Mutex<()>>,
     home_dir: Option<PathBuf>,
     native_team:Option<crate::services::mcp_team::TeamMcpState>,
 }
@@ -36,12 +39,12 @@ pub struct AcpDriver {
 impl AcpDriver {
     pub fn new(store: SessionStore) -> Self {
         let home_dir = store.sync().map(|s| s.home_dir().clone());
-        Self { host: None, store, home_dir, native_team:None }
+        Self { host: None, store, draft_gate: Default::default(), home_dir, native_team:None }
     }
 
     pub(crate) fn with_host(host: acp_host::Host, store: SessionStore) -> Self {
         let home_dir = store.sync().map(|s| s.home_dir().clone());
-        Self { host: Some(host), store, home_dir, native_team:None }
+        Self { host: Some(host), store, draft_gate: Default::default(), home_dir, native_team:None }
     }
 
     pub(crate) fn with_native_team(mut self,team:Option<crate::services::mcp_team::TeamMcpState>)->Self{self.native_team=team;self}
@@ -369,6 +372,90 @@ fn build_prompt_blocks(input: &Value, attachments: &[SessionAttachment]) -> Resu
     Ok(blocks)
 }
 
+impl AcpDriver {
+    async fn create_session_inner(&self, ctx: &DriverContext, params: Value) -> Result<SessionSnapshot, DriverError> {
+            let host = self.require_host()?;
+            let cwd = params["cwd"].as_str().filter(|s| !s.is_empty()).unwrap_or("/");
+            let requested_cwd = cwd;
+            let draft = native_draft::AcpDraftRequest::parse(ctx, &params, requested_cwd)?;
+            let _draft_guard = if draft.is_some() { Some(self.draft_gate.lock().await) } else { None };
+            if let Some(draft) = draft.as_ref() {
+                if let Some(existing) = self.reuse_native_draft(ctx, draft, &params).await? { return Ok(existing); }
+            }
+            let metadata = params.get("_meta").or_else(|| params.get("metadata")).cloned();
+            let initial_config = Self::parse_initial_config(&params)?;
+            let explicit = params["executionId"].as_str().or(ctx.instance_id.as_deref());
+            let provider_id = params["providerId"].as_str().filter(|id| !id.is_empty());
+            let param_runtime = params["runtimeId"].as_str().filter(|id| !id.is_empty());
+            if param_runtime.zip(ctx.runtime_id.as_deref()).is_some_and(|(a,b)| a != b) {
+                return Err(DriverError::conflict("ACP runtime changed"));
+            }
+            let runtime_id = param_runtime.or(ctx.runtime_id.as_deref());
+            let resolved = match (provider_id, runtime_id, explicit) {
+                (Some(provider), Some(runtime), None) => Some(self.prepare_native_execution(ctx,runtime,provider,cwd,None).await?),
+                _ => None,
+            };
+            let cwd=resolved.as_ref().map(|(_,mapped)|mapped.as_str()).unwrap_or(cwd);
+            let process = explicit.or(resolved.as_ref().map(|(execution,_)|execution.as_str()));
+            if let Some(provider_id) = provider_id {
+                let runtime_id = runtime_id.ok_or_else(|| DriverError::bad_request("ACP create requires its runtimeId"))?;
+                let process = process.ok_or_else(|| DriverError::unavailable("ACP provider has not been initialized"))?;
+                host.verify_native_owner(&ctx.profile, runtime_id, provider_id, cwd, process)
+                    .map_err(Self::map_io_err)?;
+            } else if process.is_none() {
+                return Err(DriverError::bad_request("ACP create requires providerId or an explicit execution"));
+            }
+            let mcp_servers = self.shared_mcp_servers(ctx,&params,provider_id,runtime_id,None,process).await?;
+            let frame = encode_session_setup(1, "session/new", cwd, mcp_servers, None, metadata, &initial_config)
+                .map_err(|e| DriverError::bad_request(e.to_string()))?;
+            let (exec_id, result) = host
+                .rpc_request(
+                    &ctx.profile,
+                    None,
+                    process,
+                    "session/new",
+                    frame["params"].clone(),
+                    DEFAULT_RPC_TIMEOUT,
+                )
+                .await
+                .map_err(Self::map_io_err)?;
+            let session_id = result["sessionId"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| DriverError::internal("ACP session/new returned no sessionId"))?;
+            if !host.register_session_route(&ctx.profile, session_id, &exec_id) {
+                return Err(DriverError::conflict("ACP session id belongs to another execution"));
+            }
+            let key = SessionKey::validated(&ctx.profile, ProviderId::Acp, session_id)
+                .map_err(DriverError::bad_request)?;
+            if let Some(draft) = draft.as_ref() {
+                if key == draft.alias || self.store.snapshot(&key).is_some_and(|s|
+                    s.native_ext["acpDraftLifecycle"].is_object() || s.native_ext["acpNativeDraftAlias"].is_object()
+                        || !s.messages.is_empty() || s.native_ext["acpProvider"].is_string()
+                ) {
+                    return Err(DriverError::conflict("ACP native ID is already owned"));
+                }
+            }
+            let mut snapshot = SessionSnapshot::empty(key.clone());
+            snapshot.native_ext = json!({ "cwd": cwd, "executionId": exec_id, "acpProvider": provider_id,
+                "runtimeId": runtime_id, "supportsSteeringExtension": host.native_steering(&ctx.profile, &exec_id) });
+            if let Some(draft) = draft.as_ref() {
+                snapshot.native_ext["acpDraftLifecycle"] = json!({
+                    "draftId":draft.alias.conversation_id, "state":"prepared", "updatedAtMs":now_ms()
+                });
+            }
+            self.store.replace_snapshot(snapshot);
+            self.apply_session_setup_response(&key, &result);
+            if let Some(draft) = draft.as_ref() {
+                self.record_native_draft(draft, &key, &exec_id);
+                if draft.preview { return Ok(self.store.snapshot_or_empty(&key)); }
+            }
+            self.apply_initial_draft_options(ctx, &key, &exec_id, &params).await?;
+            if draft.is_some() { self.set_draft_state(&key, "adopted"); }
+            Ok(self.store.snapshot_or_empty(&key))
+    }
+}
+
 impl ProviderDriver for AcpDriver {
     fn pin_voice_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
         let mut pinned=ctx.clone();let execution=self.store.inspect_snapshot(key,|s|s.native_ext["executionId"].as_str().map(str::to_owned)).flatten().ok_or_else(||DriverError::conflict("ACP voice execution unavailable"))?;
@@ -399,20 +486,68 @@ impl ProviderDriver for AcpDriver {
     fn hydrate_offline_snapshot(&self, snapshot: &mut SessionSnapshot) {
         self.hydrate_panel_from_cache(snapshot);
     }
-    fn auth_action<'a>(&'a self,ctx:&'a DriverContext,action:&'a str,params:Value)->BoxFuture<'a,Result<Value,DriverError>>{Box::pin(async move{
-      let host=self.require_host()?;let runtime=ctx.runtime_id.as_deref().or_else(||params["runtimeId"].as_str()).filter(|s|!s.is_empty()).ok_or_else(||DriverError::bad_request("ACP authentication requires runtimeId"))?;
-      if params["runtimeId"].as_str().is_some_and(|r|r!=runtime){return Err(DriverError::conflict("ACP authentication runtime changed"));}
-      let provider=params["providerId"].as_str().filter(|s|!s.is_empty()).ok_or_else(||DriverError::bad_request("ACP authentication requires providerId"))?;
-      let cwd=params["cwd"].as_str().filter(|s|s.starts_with('/')).ok_or_else(||DriverError::bad_request("ACP authentication requires cwd"))?;
-      let explicit=params["executionId"].as_str().or(ctx.instance_id.as_deref());if params["executionId"].as_str().zip(ctx.instance_id.as_deref()).is_some_and(|(a,b)|a!=b){return Err(DriverError::conflict("ACP authentication execution changed"));}
-      let (execution,cwd)=if let Some(id)=explicit{(id.to_owned(),cwd.to_owned())}else{self.prepare_native_execution(ctx,runtime,provider,cwd,None).await?};
-      host.verify_native_owner(&ctx.profile,runtime,provider,&cwd,&execution).map_err(Self::map_io_err)?;
-      let(method,body,timeout)=match action{"authenticate"=>{let id=params["methodId"].as_str().filter(|s|!s.is_empty()).ok_or_else(||DriverError::bad_request("ACP authenticate requires methodId"))?;("authenticate",json!({"methodId":id}),Duration::from_secs(120))},"logout"=>("logout",json!({}),DEFAULT_RPC_TIMEOUT),_=>return Err(DriverError::not_implemented("Unsupported ACP authentication operation"))};
-      let (actual,result)=host.rpc_request(&ctx.profile,None,Some(&execution),method,body,timeout).await.map_err(Self::map_io_err)?;
-      if actual!=execution{return Err(DriverError::conflict("ACP authentication owner changed"));}
-      if action=="logout"{host.record_acp_auth_status(&ctx.profile,&execution,&json!({"state":"unauthenticated"}),None);}
-      Ok(result)
-    })}
+    fn auth_action<'a>(&'a self, ctx: &'a DriverContext, action: &'a str, params: Value) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let host = self.require_host()?;
+            let runtime = ctx.runtime_id.as_deref().or_else(|| params["runtimeId"].as_str()).filter(|s| !s.is_empty())
+                .ok_or_else(|| DriverError::bad_request("ACP authentication requires runtimeId"))?;
+            if params["runtimeId"].as_str().is_some_and(|r| r != runtime) {
+                return Err(DriverError::conflict("ACP authentication runtime changed"));
+            }
+            let provider = params["providerId"].as_str().filter(|s| !s.is_empty())
+                .ok_or_else(|| DriverError::bad_request("ACP authentication requires providerId"))?;
+            let cwd = params["cwd"].as_str().filter(|s| s.starts_with('/') && !s.chars().any(char::is_control))
+                .ok_or_else(|| DriverError::bad_request("ACP authentication requires cwd"))?;
+            let explicit = params["executionId"].as_str().or(ctx.instance_id.as_deref());
+            if params["executionId"].as_str().zip(ctx.instance_id.as_deref()).is_some_and(|(a, b)| a != b) {
+                return Err(DriverError::conflict("ACP authentication execution changed"));
+            }
+            if !matches!(action, "methods" | "authenticate" | "logout") {
+                return Err(DriverError::not_implemented("Unsupported ACP authentication operation"));
+            }
+            if action == "authenticate" && explicit.is_none() {
+                return Err(DriverError::conflict("ACP sign-in requires its original advertised method receipt"));
+            }
+            let (execution, cwd) = if let Some(id) = explicit { (id.to_owned(), cwd.to_owned()) }
+                else { self.prepare_native_execution(ctx, runtime, provider, cwd, None).await? };
+            let verify = || host.verify_native_owner(&ctx.profile, runtime, provider, &cwd, &execution).map_err(Self::map_io_err);
+            verify()?;
+            let negotiated = host.native_auth_negotiation(&ctx.profile, &execution).map_err(Self::map_io_err)?;
+            let mut accepted = false;
+            if action != "methods" {
+                let (method, body, timeout) = match action {
+                    "authenticate" => {
+                        let method_id = params["methodId"].as_str().filter(|id| negotiated.methods.iter().any(|m| m["id"].as_str() == Some(*id)))
+                            .ok_or_else(|| DriverError::bad_request("ACP agent did not advertise this protocol sign-in method"))?;
+                        ("authenticate", json!({"methodId":method_id}), Duration::from_secs(120))
+                    }
+                    "logout" if negotiated.supports_logout => ("logout", json!({}), DEFAULT_RPC_TIMEOUT),
+                    _ => return Err(DriverError::not_implemented("ACP agent did not advertise logout")),
+                };
+                let (actual, _) = host.rpc_request(&ctx.profile, None, Some(&execution), method, body, timeout)
+                    .await.map_err(Self::map_io_err)?;
+                if actual != execution { return Err(DriverError::conflict("ACP authentication owner changed")); }
+                accepted = true;
+            }
+            // Independently read status only if advertised. Absence of status is
+            // unknown, not an implicit sign-in or sign-out.
+            let status = if negotiated.supports_status {
+                host.rpc_request(&ctx.profile, None, Some(&execution), "auth/status", json!({}), Duration::from_secs(5)).await
+                    .ok().filter(|(actual, _)| actual == &execution).map(|(_, payload)| payload)
+            } else { None };
+            verify()?;
+            if let Some(status) = status.as_ref() {
+                host.record_acp_auth_status(&ctx.profile, &execution, status, None);
+            }
+            let state = status.as_ref().and_then(|p| p["state"].as_str()).filter(|state|
+                matches!(*state, "authenticated" | "unauthenticated" | "not_required" | "unknown"));
+            let account_label = status.as_ref().and_then(|p| p["accounts"].as_array())
+                .and_then(|rows| rows.iter().find(|row| row["active"] == true).or_else(|| rows.first()))
+                .and_then(|row| row["label"].as_str().or_else(|| row["name"].as_str()));
+            Ok(json!({"profile":ctx.profile,"runtimeId":runtime,"providerId":provider,"executionId":execution,
+                "cwd":cwd,"methods":negotiated.methods,"state":state,"accountLabel":account_label,"accepted":accepted}))
+        })
+    }
     fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>>{Box::pin(async move{self.require_host()?.probe_provider_auth(&ctx.profile,ctx.runtime_id.as_deref(),ctx.instance_id.as_deref()).await.map_err(Self::map_io_err)})}
     fn control_catalog<'a>(&'a self,ctx:&'a DriverContext,key:Option<&'a SessionKey>, _cwd: Option<&'a str>)->BoxFuture<'a,Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
         Box::pin(async move {use crate::session_runtime::types::ProviderControlCatalog; let key=key.ok_or_else(||DriverError::bad_request("ACP controls require a negotiated session"))?;let snap=self.store.snapshot(key).ok_or_else(||DriverError::unavailable("ACP session is not loaded"))?;if key.profile!=ctx.profile||key.provider!=ProviderId::Acp||ctx.runtime_id.as_deref().is_some_and(|id|snap.native_ext["runtimeId"].as_str()!=Some(id)){return Err(DriverError::conflict("ACP session owner changed"))}Ok(ProviderControlCatalog{provider:ProviderId::Acp,config_options:snap.config_options,native_ext:Value::Null})})
@@ -499,7 +634,10 @@ impl ProviderDriver for AcpDriver {
                         canonical_meta: Default::default(),
                     });
             }
-            let mut list: Vec<_> = by_id.into_values().collect();
+            // Filter after merging native inventory, transcript metadata and
+            // canonical snapshots: empty native drafts must not escape by a secondary list path.
+            let _draft_guard = self.draft_gate.lock().await;
+            let mut list: Vec<_> = by_id.into_values().filter(|row| !self.hide_acp_draft(&row.key)).collect();
             list.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
             Ok(list)
         })
@@ -511,59 +649,15 @@ impl ProviderDriver for AcpDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            let host = self.require_host()?;
-            let cwd = params["cwd"].as_str().filter(|s| !s.is_empty()).unwrap_or("/");
-            let metadata = params.get("_meta").or_else(|| params.get("metadata")).cloned();
-            let initial_config = Self::parse_initial_config(&params)?;
-            let explicit = params["executionId"].as_str().or(ctx.instance_id.as_deref());
-            let provider_id = params["providerId"].as_str().filter(|id| !id.is_empty());
-            let param_runtime = params["runtimeId"].as_str().filter(|id| !id.is_empty());
-            if param_runtime.zip(ctx.runtime_id.as_deref()).is_some_and(|(a,b)| a != b) {
-                return Err(DriverError::conflict("ACP runtime changed"));
+            if params.get("agclioAcpDraft").is_none() {
+                return self.create_session_inner(ctx, params).await;
             }
-            let runtime_id = param_runtime.or(ctx.runtime_id.as_deref());
-            let resolved = match (provider_id, runtime_id, explicit) {
-                (Some(provider), Some(runtime), None) => Some(self.prepare_native_execution(ctx,runtime,provider,cwd,None).await?),
-                _ => None,
-            };
-            let cwd=resolved.as_ref().map(|(_,mapped)|mapped.as_str()).unwrap_or(cwd);
-            let process = explicit.or(resolved.as_ref().map(|(execution,_)|execution.as_str()));
-            if let Some(provider_id) = provider_id {
-                let runtime_id = runtime_id.ok_or_else(|| DriverError::bad_request("ACP create requires its runtimeId"))?;
-                let process = process.ok_or_else(|| DriverError::unavailable("ACP provider has not been initialized"))?;
-                host.verify_native_owner(&ctx.profile, runtime_id, provider_id, cwd, process)
-                    .map_err(Self::map_io_err)?;
-            } else if process.is_none() {
-                return Err(DriverError::bad_request("ACP create requires providerId or an explicit execution"));
-            }
-            let mcp_servers = self.shared_mcp_servers(ctx,&params,provider_id,runtime_id,None,process).await?;
-            let frame = encode_session_setup(1, "session/new", cwd, mcp_servers, None, metadata, &initial_config)
-                .map_err(|e| DriverError::bad_request(e.to_string()))?;
-            let (exec_id, result) = host
-                .rpc_request(
-                    &ctx.profile,
-                    None,
-                    process,
-                    "session/new",
-                    frame["params"].clone(),
-                    DEFAULT_RPC_TIMEOUT,
-                )
-                .await
-                .map_err(Self::map_io_err)?;
-            let session_id = result["sessionId"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| DriverError::internal("ACP session/new returned no sessionId"))?;
-            host.register_session_route(&ctx.profile, session_id, &exec_id);
-            let key = SessionKey::validated(&ctx.profile, ProviderId::Acp, session_id)
-                .map_err(DriverError::bad_request)?;
-            self.store.replace_snapshot(SessionSnapshot::empty(key.clone()));
-            self.store.apply_delta(
-                &key,
-                SessionDelta::NativeExtPatched { patch: json!({ "cwd": cwd, "executionId": exec_id, "acpProvider": provider_id, "runtimeId": runtime_id, "supportsSteeringExtension": host.native_steering(&ctx.profile, &exec_id) }) },
-            );
-            self.apply_session_setup_response(&key, &result);
-            Ok(self.store.snapshot_or_empty(&key))
+            let driver = self.clone();
+            let ctx = ctx.clone();
+            // UI dismissal or HTTP timeout must not interrupt an already-issued
+            // native session/new before its owner receipt is recorded.
+            tokio::spawn(async move { driver.create_session_inner(&ctx, params).await })
+                .await.map_err(|err| DriverError::internal(err.to_string()))?
         })
     }
 

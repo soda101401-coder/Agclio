@@ -7,10 +7,7 @@ import ai.antigem.data.local.localSharedBridgeScope
 import ai.antigem.data.local.routeSharedBridge
 import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.remote.ModelCatalogBridgeClient
-import ai.antigem.data.remote.ModelCatalogSnapshotDto
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.domain.model.AiModel
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -50,10 +47,10 @@ object RustBridgeControlStore {
     private const val REFOCUS_STALE_MS = 5 * 60_000L
     private const val PERIODIC_REFRESH_MS = 15 * 60_000L
     private const val TYPING_PREWARM_COOLDOWN_MS = 15_000L
-    @Volatile private var lastCatalogRefreshAtMs: Long = 0L
     @Volatile private var startupSweptScope: String = ""
     private val startupSweepMutex = Mutex()
     private val lastTypingPrewarmAtMs = java.util.concurrent.ConcurrentHashMap<Triple<String, String, ProviderId>, Long>()
+    private val selectedPrepareLocks = java.util.concurrent.ConcurrentHashMap<Triple<String, String, ProviderId>, Mutex>()
 
     private val client: AgclioV2ServicesClient by lazy {
         AgclioV2ServicesClient(
@@ -94,12 +91,6 @@ object RustBridgeControlStore {
     private fun publishAuthCatalog(snapshot: ScopedRustAuthCatalog) {
         _scopedAuthCatalog.value = snapshot
     }
-
-    private val _modelCatalogs = MutableStateFlow<Map<ProviderId, ModelCatalogSnapshotDto>>(emptyMap())
-    val modelCatalogs: StateFlow<Map<ProviderId, ModelCatalogSnapshotDto>> = _modelCatalogs.asStateFlow()
-
-    private val _controlCatalogs = MutableStateFlow<Map<ProviderId, ProviderControlCatalogResponse>>(emptyMap())
-    val controlCatalogs: StateFlow<Map<ProviderId, ProviderControlCatalogResponse>> = _controlCatalogs.asStateFlow()
 
     private val _preflight = MutableStateFlow<PreflightResponse?>(null)
     val preflight: StateFlow<PreflightResponse?> = _preflight.asStateFlow()
@@ -161,82 +152,21 @@ object RustBridgeControlStore {
         else "local:${LocalServerManager.rustHostConnection().generation}"
 
     /**
-     * Passive pre-message control-plane warmup backed by Rust At-Rest persistence:
-     * reads persisted auth/quota and model catalogs from Rust local-bridge without booting
-     * heavy CLI sessions, refreshing on startup, refocus after >5 min, or 15 min staleness.
+     * Refresh Rust-owned passive state without starting a CLI. The provider
+     * control catalog stays in Rust and is projected only for the focused panel.
      */
     suspend fun warmControlSnapshots(
         @Suppress("UNUSED_PARAMETER") context: Context,
         profile: String? = null,
-        providers: Set<AgentKind> = emptySet(),
+        @Suppress("UNUSED_PARAMETER") providers: Set<AgentKind> = emptySet(),
         force: Boolean = false,
         refocusAwayMs: Long = 0L,
     ) {
         if (!canQueryBridgeNow()) return
-        val now = System.currentTimeMillis()
-        val missingCatalog = providers.any { kind ->
-            val pid = kind.toProviderId()
-            _modelCatalogs.value[pid]?.models.isNullOrEmpty() ||
-                _controlCatalogs.value[pid]?.catalog?.configOptions.isNullOrEmpty()
-        }
-        val staleForRefocus = refocusAwayMs >= REFOCUS_STALE_MS && (now - _lastUpdatedAtMs.value) >= REFOCUS_STALE_MS
-        val stalePeriodic = (now - lastCatalogRefreshAtMs) >= PERIODIC_REFRESH_MS
-        if (!force && !missingCatalog && !staleForRefocus && !stalePeriodic) return
-
-        refreshAll(force = force || staleForRefocus, profile = profile)
-        val targets = if (providers.isNotEmpty()) providers.map { it.toProviderId() } else listOf(
-            ProviderId.AGY, ProviderId.CLAUDE, ProviderId.CODEX, ProviderId.OPENCODE, ProviderId.DSH
-        )
-        val effectiveProfile = profile?.takeIf { it.isNotBlank() } ?: "default"
-        val scope = ModelCatalogBridgeClient.storageScope()
-        val canReadModels = ModelCatalogBridgeClient.canAttempt(scope)
-        val captured = captureScope()
-        withContext(Dispatchers.IO) {
-            coroutineScope {
-                val modelJobs = if (canReadModels) targets.map { pid ->
-                    pid to async {
-                        ModelCatalogBridgeClient.getCatalog(
-                            provider = pid.wire,
-                            scope = scope,
-                            allowColdStart = false,
-                        )
-                    }
-                } else emptyList()
-                val controlJobs = targets.map { pid ->
-                    pid to async {
-                        sessionClient.providerControls(
-                            profile = effectiveProfile,
-                            provider = pid,
-                            allowWake = false,
-                        )
-                    }
-                }
-                val mergedModels = EnumMap<ProviderId, ModelCatalogSnapshotDto>(ProviderId::class.java)
-                mergedModels.putAll(_modelCatalogs.value)
-                var modelsChanged = false
-                for ((pid, deferred) in modelJobs) {
-                    val snap = deferred.await().getOrNull() ?: continue
-                    if (snap.models.isNotEmpty() && mergedModels[pid] != snap) {
-                        mergedModels[pid] = snap
-                        modelsChanged = true
-                    }
-                }
-                val mergedControls = EnumMap<ProviderId, ProviderControlCatalogResponse>(ProviderId::class.java)
-                mergedControls.putAll(_controlCatalogs.value)
-                var controlsChanged = false
-                for ((pid, deferred) in controlJobs) {
-                    val snap = deferred.await().getOrNull() ?: continue
-                    if (snap.catalog.configOptions.isNotEmpty() && mergedControls[pid] != snap) {
-                        mergedControls[pid] = snap
-                        controlsChanged = true
-                    }
-                }
-                if (isSameScope(captured)) {
-                    if (modelsChanged) _modelCatalogs.value = mergedModels
-                    if (controlsChanged) _controlCatalogs.value = mergedControls
-                    lastCatalogRefreshAtMs = System.currentTimeMillis()
-                }
-            }
+        val ageMs = System.currentTimeMillis() - _lastUpdatedAtMs.value
+        val staleForRefocus = refocusAwayMs >= REFOCUS_STALE_MS && ageMs >= REFOCUS_STALE_MS
+        if (force || staleForRefocus || ageMs >= PERIODIC_REFRESH_MS || currentScopeKey() != lastRefreshScope) {
+            refreshAll(force = force || staleForRefocus, profile = profile)
         }
     }
 
@@ -288,7 +218,6 @@ object RustBridgeControlStore {
                 startupSweptScope = lockedScope
             }
             if (resp.warmedCount > 0) {
-                lastCatalogRefreshAtMs = 0L
                 refreshAll(force = true, profile = profile)
             }
         }
@@ -298,34 +227,39 @@ object RustBridgeControlStore {
      * Speculatively wakes only the currently selected CLI when the user starts typing a
      * non-trivial message, hiding cold-start latency inside typing time without waking peers.
      */
-    suspend fun prewarmForTyping(kind: AgentKind, profile: String, runtimeId: String) {
+    suspend fun prewarmForTyping(kind: AgentKind, profile: String, runtimeId: String, cwd: String? = null) {
         if (!canQueryBridgeNow() || AuthPreferences.isRemoteEndpoint()) return
         val scope = RustPublicServices.localSharedBridgeScope(AgclioSessionClient.CAPABILITY) ?: return
         val connection = currentScopeKey()
         val pid = kind.toProviderId()
-        val key = Triple(scope, runtimeId, pid)
-        val now = System.currentTimeMillis()
-        val prev = lastTypingPrewarmAtMs[key] ?: 0L
-        if (now - prev < TYPING_PREWARM_COOLDOWN_MS) return
-        lastTypingPrewarmAtMs[key] = now
-        val localUrl = AuthPreferences.currentBridgeHttpUrl
-        val routeBound = AgclioV2ServicesClient(baseUrlProvider = { localUrl }, requestAuthorizer = { request ->
-            check(!AuthPreferences.isRemoteEndpoint() && currentScopeKey() == connection &&
+        val key = Triple(scope, "$profile\u0000$runtimeId\u0000${cwd.orEmpty()}", pid)
+        // The visible-chat request and explicit panel request await the same scoped
+        // native prepare. A cache-only GET never enters this method.
+        selectedPrepareLocks.computeIfAbsent(key) { Mutex() }.withLock {
+            val now = System.currentTimeMillis()
+            val prev = lastTypingPrewarmAtMs[key] ?: 0L
+            if (now - prev < TYPING_PREWARM_COOLDOWN_MS) return@withLock
+            lastTypingPrewarmAtMs[key] = now
+            val localUrl = AuthPreferences.currentBridgeHttpUrl
+            val routeBound = AgclioV2ServicesClient(baseUrlProvider = { localUrl }, requestAuthorizer = { request ->
+                check(!AuthPreferences.isRemoteEndpoint() && currentScopeKey() == connection &&
+                    RustPublicServices.localSharedBridgeScope(AgclioSessionClient.CAPABILITY) == scope) {
+                    "Typing prewarm route changed"
+                }
+                RustPublicServices.routeSharedBridge(request, scope, AgclioSessionClient.CAPABILITY)
+            })
+            val resp = routeBound.prewarmProviders(
+                providers = listOf(pid),
+                mode = "typing",
+                profile = profile,
+                runtimeId = runtimeId,
+                cwd = cwd,
+            ).getOrNull() ?: return@withLock
+            currentCoroutineContext().ensureActive()
+            if (resp.warmedCount > 0 && currentScopeKey() == connection &&
                 RustPublicServices.localSharedBridgeScope(AgclioSessionClient.CAPABILITY) == scope) {
-                "Typing prewarm route changed"
+                refreshLifecycle()
             }
-            RustPublicServices.routeSharedBridge(request, scope, AgclioSessionClient.CAPABILITY)
-        })
-        val resp = routeBound.prewarmProviders(
-            providers = listOf(pid),
-            mode = "typing",
-            profile = profile,
-            runtimeId = runtimeId,
-        ).getOrNull() ?: return
-        currentCoroutineContext().ensureActive()
-        if (resp.warmedCount > 0 && currentScopeKey() == connection &&
-            RustPublicServices.localSharedBridgeScope(AgclioSessionClient.CAPABILITY) == scope) {
-            refreshLifecycle()
         }
     }
 
@@ -333,11 +267,9 @@ object RustBridgeControlStore {
         lastRefreshScope = ""
         startupSweptScope = ""
         lastTypingPrewarmAtMs.clear()
+        selectedPrepareLocks.clear()
         publishAuthCatalog(ScopedRustAuthCatalog())
-        _modelCatalogs.value = emptyMap()
-        _controlCatalogs.value = emptyMap()
         _preflight.value = null
-        lastCatalogRefreshAtMs = 0L
         _runtimeSlots.value = emptyMap()
         _dshPricing.value = null
         _agyConfig.value = null
@@ -650,6 +582,15 @@ object RustBridgeControlStore {
     }
 
     fun providerIdFor(kind: AgentKind): ProviderId = kind.toProviderId()
+
+    /** Account identity for response fences only; never use this to infer live session readiness. */
+    internal fun controlAccountBinding(profile: String, provider: ProviderId, runtime: String?): String? {
+        val row = currentAuthRows(_scopedAuthCatalog.value)[provider]?.takeIf {
+            it.profile == profile && it.runtimeId == runtime
+        } ?: return null
+        val nativeAccountId = ((row.nativeExt as? JsonObject)?.get("accountId") as? JsonPrimitive)?.contentOrNull
+        return listOf(row.phase.name, nativeAccountId, row.email, row.accountLabel, row.authMode).joinToString("\u0000") { it.orEmpty() }
+    }
 
     fun authStatusFor(kind: AgentKind): ProviderAuthStatus? = currentAuthRows(_scopedAuthCatalog.value)[kind.toProviderId()]
 

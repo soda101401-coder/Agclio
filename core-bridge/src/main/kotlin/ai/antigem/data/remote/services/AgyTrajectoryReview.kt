@@ -1,55 +1,54 @@
 package ai.antigem.data.remote.services
 
-import ai.antigem.data.local.LocalServerManager
-import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.remote.AgyAccounts
 import ai.antigem.domain.model.FileDiffEntry
 import ai.antigem.domain.model.StructuredBlock
-import exa.language_server_pb.GetTrajectoryFileDiffsRequest
-import exa.language_server_pb.TrajectoryFileDiff
+import kotlinx.serialization.json.*
 
 /** Read-only native trajectory review, never a Git/workspace diff substitute. */
 object AgyTrajectoryReview {
-    data class Snapshot(val block: StructuredBlock.FileDiff, val unavailable: List<String>, val omitted: Int)
+    data class ReviewStep(val isUserInput: Boolean, val prompt: String?, val touchedPaths: List<String>)
+    data class Snapshot(
+        val block: StructuredBlock.FileDiff,
+        val unavailable: List<String>,
+        val omitted: Int,
+        val steps: List<ReviewStep>,
+    )
 
-    suspend fun read(cascadeId: String, hubUrl: String = AuthPreferences.currentHubUrl): Result<Snapshot> {
-        require(cascadeId.isNotBlank())
-        val owner = LocalServerManager.agyHubPreviewStatus.value
-        val account = AgyAccounts.executionGeneration
-        return withAgyHubCascade(hubUrl, cascadeId) { client ->
-            val response = client.GetTrajectoryFileDiffs().execute(
-                GetTrajectoryFileDiffsRequest(conversation_id = cascadeId))
-            val current = LocalServerManager.agyHubPreviewStatus.value
-            check(account == AgyAccounts.executionGeneration &&
-                owner.accountRevision == current.accountRevision && owner.generation == current.generation &&
-                owner.hostGeneration == current.hostGeneration) { "Hub account or instance changed" }
-            val candidates = response.diffs.filterNot { it.is_noop }
-            val ambiguous = candidates.groupingBy { it.uri }.eachCount().filterValues { it > 1 }.keys
-            var remaining = 384 * 1024
-            var omitted = 0
-            val entries = candidates.mapNotNull { file ->
-                if (file.uri.isBlank() || file.uri in ambiguous || remaining <= 0 ||
-                    file.original_content.length.toLong() + file.modified_content.length > minOf(64 * 1024, remaining)) {
-                    omitted++
-                    return@mapNotNull null
-                }
-                val entry = preview(file)
-                if (entry == null) { omitted++; return@mapNotNull null }
+    internal fun fromRust(cascadeId: String, receipt: JsonElement): Snapshot {
+        val payload = receipt.jsonObject
+        var remaining = 384 * 1024
+        var omitted = checkNotNull(payload["omitted"]?.jsonPrimitive?.intOrNull)
+        val entries = checkNotNull(payload["diffs"]?.jsonArray).mapNotNull { record ->
+            val diff = record.jsonObject
+            val entry = preview(diff.getValue("uri").jsonPrimitive.content,
+                diff.getValue("originalContent").jsonPrimitive.content,
+                diff.getValue("modifiedContent").jsonPrimitive.content)
+            if (entry == null || entry.diffPreview.length > remaining) {
+                omitted++
+                null
+            } else {
                 remaining -= entry.diffPreview.length
-                if (remaining < 0) { omitted++; return@mapNotNull null }
                 entry
             }
-            Snapshot(StructuredBlock.FileDiff(id = "hub-review:$cascadeId",
-                entries = entries, summary = "原生会话变更 · ${entries.size} 个文件"),
-                response.unavailable_uris.distinct().take(100), omitted)
         }
+        val steps = if (payload["turnMetadataAvailable"]?.jsonPrimitive?.booleanOrNull == true) {
+            checkNotNull(payload["reviewSteps"]?.jsonArray).map { item ->
+                val step = item.jsonObject
+                ReviewStep(
+                    step["isUserInput"]?.jsonPrimitive?.booleanOrNull == true,
+                    step["prompt"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank),
+                    step["touchedPaths"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty(),
+                )
+            }
+        } else emptyList()
+        return Snapshot(StructuredBlock.FileDiff(id = "hub-review:$cascadeId",
+            entries = entries, summary = "原生会话变更 · ${entries.size} 个文件"),
+            checkNotNull(payload["unavailableUris"]?.jsonArray).map { it.jsonPrimitive.content }, omitted, steps)
     }
 
     // A single replacement hunk with common prefix/suffix removed; it is a
     // bounded before/after preview, not a minimal edit script or a patch to apply.
-    internal fun preview(file: TrajectoryFileDiff): FileDiffEntry? {
-        val old = file.original_content
-        val new = file.modified_content
+    private fun preview(uri: String, old: String, new: String): FileDiffEntry? {
         if (old == new || old.contains('\u0000') || new.contains('\u0000')) return null
         fun lines(value: String) = if (value.isEmpty()) emptyList() else value.removeSuffix("\n").split('\n')
         val a = lines(old)
@@ -79,7 +78,7 @@ object AgyTrajectoryReview {
             }
         }
         return FileDiffEntry(
-            path = file.uri,
+            path = uri,
             changeType = "modify",
             addedLines = after.size,
             removedLines = before.size,

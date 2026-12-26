@@ -29,6 +29,8 @@ import java.io.IOException
 object RustPublicServices {
     object IdeRequest
     data class EditorRequest(val scope: String)
+    /** A passive session read may reuse this owner, never start its replacement. */
+    data class ExistingSessionHost(val generation: String)
     object GitRequest
     data class GitConnection(val scope: String, val runtimeId: String? = null)
     fun gitConnectionScope(runtimeId: String? = null): String {
@@ -369,7 +371,10 @@ object RustPublicServices {
                     throw IOException("会话存储配置已切换，请重试。")
                 }
             }
-            val session = LocalServerManager.activeRustHost() ?: host(context)
+            val expected = request.tag(ExistingSessionHost::class.java)
+            val session = if (expected == null) LocalServerManager.activeRustHost() ?: host(context)
+            else LocalServerManager.activeRustHost()?.takeIf { it.generation == expected.generation }
+                ?: throw IOException("Rust Bridge 已休眠或切换，请重试。")
             val address = session.baseUrl.toHttpUrl()
             val target = request.url.newBuilder()
                 .scheme(address.scheme)

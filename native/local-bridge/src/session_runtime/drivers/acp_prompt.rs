@@ -25,7 +25,17 @@ impl AcpDriver {
         let driver = self.clone();
         let ctx = ctx.clone();
         let key = key.clone();
-        let (written, mut receipt) = oneshot::channel();
+        let published_driver = self.clone();
+        let published_key = key.clone();
+        let (written, wire_receipt) = oneshot::channel();
+        let (published, mut receipt) = oneshot::channel();
+        // Keep the native write proof even when this HTTP caller disconnects.
+        tokio::spawn(async move {
+            if wire_receipt.await.is_ok() {
+                published_driver.note_adopted_draft_written(&published_key);
+                let _ = published.send(());
+            }
+        });
         let turn_id = format!("acp-prompt-{}", NEXT_TURN.fetch_add(1, Ordering::Relaxed));
         let admitted_id=turn_id.clone();
         let mut turn = tokio::spawn(async move {
@@ -60,6 +70,7 @@ impl AcpDriver {
         admitted_id:Option<String>,
     ) -> Result<Value, DriverError> {
         let host = self.require_host()?;
+        self.require_adopted_draft_before_prompt(ctx, key, params["executionId"].as_str())?;
         let blocks = build_prompt_blocks(&input, &attachments)?;
         let dur = timeout_ms
             .map(Duration::from_millis)
@@ -124,6 +135,7 @@ impl AcpDriver {
             .await
         {
             Ok((execution, result)) => {
+                self.note_adopted_draft_written(key);
                 host.publish_turn_state(
                     &self.store,
                     key,

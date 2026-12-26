@@ -2,6 +2,7 @@ package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentChatControls
+import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.session.ProviderId
 import org.junit.Assert.assertNull
 import ai.antigem.data.agent.AgentControlCategory
@@ -60,7 +61,7 @@ class UnifiedComposerControlsProjectionTest {
     @Test
     fun `all seven providers route same conversation id only to selected backend`() {
         val catalogs = ProviderId.entries.associateWith { provider ->
-            AgentChatControls("same", modelId = provider.wire, options = listOf(control(provider.wire, AgentControlCategory.MODE)))
+            AgentChatControls("same", connection = AgentConnection.READY, modelId = provider.wire, options = listOf(control(provider.wire, AgentControlCategory.MODE)))
         }
         ProviderId.entries.forEach { provider ->
             assertEquals(provider.wire, selectUnifiedComposerControls(ComposerControlRoute(provider, "same"), catalogs)?.modelId)
@@ -70,6 +71,15 @@ class UnifiedComposerControlsProjectionTest {
         assertEquals(ComposerControlSource.UNAVAILABLE, composerControlSource(null, true, true, false, true))
         assertEquals(ComposerControlSource.NATIVE_OPTIONS, composerControlSource(null, false, true, false, true))
         assertEquals(ComposerControlSource.ROUTED, composerControlSource(catalogs[ProviderId.OPENCODE], true, true, false, true))
+    }
+
+    @Test
+    fun `wakeable session does not expose old facade options in place of a ready Rust owner`() {
+        val disconnected = AgentChatControls(conversationId = "focused", connection = AgentConnection.DISCONNECTED)
+        assertEquals(
+            ComposerControlSource.UNAVAILABLE,
+            composerControlSource(disconnected, true, true, false, true),
+        )
     }
 
     @Test
@@ -87,6 +97,26 @@ class UnifiedComposerControlsProjectionTest {
         assertEquals(commandOnly, selectUnifiedComposerControls(ComposerControlRoute(ProviderId.CLAUDE, "c1"), mapOf(ProviderId.CLAUDE to commandOnly)))
         assertEquals(queueOnly, selectUnifiedComposerControls(ComposerControlRoute(ProviderId.PASEO, "c2"), mapOf(ProviderId.PASEO to queueOnly)))
         assertNull(selectUnifiedComposerControls(ComposerControlRoute(ProviderId.CODEX, "c3"), mapOf(ProviderId.CODEX to empty)))
+    }
+
+
+    @Test
+    fun `same static groups render checked draft and native values without a different UI`() {
+        val choices = listOf(
+            control("model", AgentControlCategory.MODEL),
+            control("reasoning", AgentControlCategory.REASONING),
+            control("permission", AgentControlCategory.PERMISSION),
+        )
+        val staged = choices.map { it.copy(selectedId = "b") }
+        var tapped: Pair<String, String>? = null
+        val before = projectComposerControlGroups(staged, { it }) { control, choice -> tapped = control.id to choice }
+        val after = projectComposerControlGroups(choices.map { it.copy(selectedId = "b") }, { it }) { _, _ -> }
+        fun visible(groups: List<ComposerOptionGroup>) = groups.map { group ->
+            group.id to group.options.map { Triple(it.id, it.label, it.selected) }
+        }
+        assertEquals(visible(before), visible(after))
+        before.first { it.id == "permission" }.options.single { it.id == "b" }.onSelect()
+        assertEquals("permission" to "b", tapped)
     }
 
 }

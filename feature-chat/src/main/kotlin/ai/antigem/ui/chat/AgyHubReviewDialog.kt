@@ -1,10 +1,10 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.local.LocalServerManager
-import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.services.AgyTrajectoryReview
+import ai.antigem.data.session.RustAgentChatBackend
+import ai.antigem.data.session.observeAgyReviewOwner
+import ai.antigem.data.session.readAgySessionReview
 import ai.antigem.domain.model.FileDiffEntry
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.theme.AgclioDesign
@@ -28,11 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import exa.language_server_pb.CortexStepType
-import exa.language_server_pb.Step
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 
 private enum class AgyDiffViewMode {
     ALL,
@@ -82,37 +78,21 @@ internal data class AgyDiffSearchFilter(
 }
 
 @Composable
-internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
-    val endpoint = AuthPreferences.currentHubUrl
-    val owner by LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
-    var retryNonce by remember(conversationId, endpoint) { mutableIntStateOf(0) }
-    var result by remember(conversationId, endpoint, owner.hostGeneration, owner.generation, owner.accountRevision, retryNonce) {
+internal fun AgyHubReviewDialog(conversationId: String, backend: RustAgentChatBackend, onDismiss: () -> Unit) {
+    val ownerFlow = remember(backend, conversationId) { backend.observeAgyReviewOwner(conversationId) }
+    val owner by ownerFlow.collectAsStateWithLifecycle(initialValue = null)
+    var retryNonce by remember(conversationId) { mutableIntStateOf(0) }
+    var result by remember(conversationId, owner, retryNonce) {
         mutableStateOf<AgyTrajectoryReview.Snapshot?>(null)
     }
-    var trajectorySteps by remember(conversationId, endpoint, owner.hostGeneration, owner.generation, owner.accountRevision, retryNonce) {
-        mutableStateOf<List<Step>>(emptyList())
-    }
-    var failed by remember(conversationId, endpoint, owner.hostGeneration, owner.generation, owner.accountRevision, retryNonce) {
-        mutableStateOf(false)
-    }
+    var failed by remember(conversationId, owner, retryNonce) { mutableStateOf(false) }
     var searchQuery by remember(conversationId) { mutableStateOf("") }
     var viewMode by remember(conversationId) { mutableStateOf(AgyDiffViewMode.ALL) }
 
-    LaunchedEffect(conversationId, endpoint, owner.hostGeneration, owner.generation, owner.accountRevision, retryNonce) {
-        result = null
-        trajectorySteps = emptyList()
-        failed = false
+    LaunchedEffect(conversationId, owner, retryNonce) {
+        val bound = owner ?: return@LaunchedEffect
         try {
-            coroutineScope {
-                val reviewDeferred = async { AgyTrajectoryReview.read(conversationId, endpoint) }
-                val stepsDeferred = async {
-                    runCatching { AgyHubClient().getCascadeTrajectorySteps(conversationId, endpoint).getOrNull() }
-                        .getOrNull()
-                        .orEmpty()
-                }
-                result = reviewDeferred.await().getOrThrow()
-                trajectorySteps = stepsDeferred.await()
-            }
+            result = backend.readAgySessionReview(bound)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -120,7 +100,9 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
         }
     }
 
-    val loading = result == null && !failed
+    val trajectorySteps = result?.steps.orEmpty()
+    val unavailable = failed || owner == null
+    val loading = result == null && !unavailable
     val filter = remember(searchQuery) { parseAgyDiffSearchFilter(searchQuery) }
     val allEntries = result?.block?.entries.orEmpty()
     val allTurnGroups = remember(allEntries, trajectorySteps) {
@@ -226,7 +208,7 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
                             DsLoadingRow(label = stringResource(R.string.agclio_agy_review_loading))
                         }
                     }
-                    if (failed) {
+                    if (unavailable) {
                         item(key = "failed") {
                             DsHintBanner(
                                 text = stringResource(R.string.agclio_agy_review_failed),
@@ -410,7 +392,7 @@ private fun normalizeDiffPath(raw: String): String =
 
 internal fun buildAgyDiffTurnGroups(
     entries: List<FileDiffEntry>,
-    steps: List<Step>,
+    steps: List<AgyTrajectoryReview.ReviewStep>,
 ): List<AgyDiffTurnGroup> {
     if (entries.isEmpty() || steps.isEmpty()) return emptyList()
 
@@ -424,9 +406,8 @@ internal fun buildAgyDiffTurnGroups(
     var activeTurn: TurnAccumulator? = null
 
     for (step in steps) {
-        val isUserInput = step.type == CortexStepType.CORTEX_STEP_TYPE_USER_INPUT || step.user_input != null
-        if (isUserInput) {
-            val prompt = extractTurnPromptPreview(step)
+        if (step.isUserInput) {
+            val prompt = step.prompt
             val next = TurnAccumulator(
                 turnNumber = turns.size + 1,
                 promptPreview = prompt
@@ -435,7 +416,7 @@ internal fun buildAgyDiffTurnGroups(
             activeTurn = next
             continue
         }
-        val paths = extractStepTouchedPaths(step)
+        val paths = step.touchedPaths.map(::normalizeDiffPath).filter(String::isNotBlank)
         if (paths.isNotEmpty()) {
             val bucket = activeTurn ?: TurnAccumulator(turnNumber = 1, promptPreview = null).also {
                 turns.add(it)
@@ -484,38 +465,6 @@ internal fun buildAgyDiffTurnGroups(
         )
     }
     return groups
-}
-
-private fun extractTurnPromptPreview(step: Step): String? {
-    val input = step.user_input ?: return null
-    val raw = input.items.joinToString("") { it.text }.trim()
-        .ifBlank { input.query.trim() }
-        .ifBlank { input.user_response.trim() }
-    if (raw.isBlank()) return null
-    val singleLine = raw.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
-    return if (singleLine.length <= 64) singleLine else singleLine.take(63) + "…"
-}
-
-private fun extractStepTouchedPaths(step: Step): List<String> {
-    val rawPaths = mutableListOf<String>()
-    step.code_action?.action_spec?.let { spec ->
-        listOfNotNull(
-            spec.command?.file_,
-            spec.create_file?.path,
-            spec.delete_file?.path,
-            spec.sed?.path
-        ).forEach { pathItem ->
-            if (pathItem.absolute_uri.isNotBlank()) rawPaths.add(pathItem.absolute_uri)
-            if (pathItem.absolute_path_migrate_me_to_uri.isNotBlank()) rawPaths.add(pathItem.absolute_path_migrate_me_to_uri)
-        }
-    }
-    step.write_to_file?.target_file_uri?.takeIf { it.isNotBlank() }?.let(rawPaths::add)
-    step.file_change?.absolute_path_uri?.takeIf { it.isNotBlank() }?.let(rawPaths::add)
-    step.move?.let { move ->
-        if (move.src_absolute_path_uri.isNotBlank()) rawPaths.add(move.src_absolute_path_uri)
-        if (move.dst_absolute_path_uri.isNotBlank()) rawPaths.add(move.dst_absolute_path_uri)
-    }
-    return rawPaths.map(::normalizeDiffPath).filter { it.isNotBlank() }
 }
 
 private fun pathsReferToSameFile(a: String, b: String): Boolean {

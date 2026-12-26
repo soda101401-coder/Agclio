@@ -2,6 +2,45 @@ use super::*;
 use tokio::sync::watch;
 
 #[tokio::test]
+async fn acp_account_button_uses_only_the_advertised_method_of_the_same_native_owner() {
+    let store = SessionStore::new();
+    let (_tx, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    let mut wire = host.attach_ready_native_fixture("owner", "work", "android:linux", "provider", "/repo");
+    host.seed_test_native_auth_negotiation("work", "owner", json!({"authMethods":[
+        {"id":"native-login","name":"Agent sign-in"},
+        {"id":"terminal-only","name":"Interactive","type":"terminal","args":["--login"]},
+        {"id":"unknown","name":"Unknown","type":"extension"},
+        {"id":"malformed","name":"Malformed","type":true}
+    ]}));
+    let driver = AcpDriver::with_host(host.clone(), store);
+    let ctx = DriverContext { profile:"work".into(), runtime_id:Some("android:linux".into()), ..Default::default() };
+    let login = |id: &str| json!({"providerId":"provider","cwd":"/repo","executionId":"owner","methodId":id});
+    let directory = driver.auth_action(&ctx, "methods", json!({"providerId":"provider","cwd":"/repo"})).await.unwrap();
+    assert_eq!(directory["executionId"], "owner");
+    assert_eq!(directory["methods"].as_array().unwrap().len(), 1);
+    assert_eq!(directory["methods"][0]["id"], "native-login");
+    assert!(directory["state"].is_null());
+    assert!(driver.auth_action(&ctx, "authenticate", login("terminal-only")).await.is_err());
+    assert!(driver.auth_action(&ctx, "authenticate", login("unadvertised")).await.is_err());
+    let other = DriverContext { profile:"personal".into(), ..ctx.clone() };
+    assert!(driver.auth_action(&other, "authenticate", login("native-login")).await.is_err());
+    assert!(wire.try_recv().is_err());
+    let (result, ()) = tokio::join!(driver.auth_action(&ctx, "authenticate", login("native-login")), async {
+        let frame: Value = serde_json::from_str(&wire.recv().await.unwrap()).unwrap();
+        assert_eq!(frame["method"], "authenticate");
+        assert_eq!(frame["params"], json!({"methodId":"native-login"}));
+        assert!(host.inject_stdout_for_test("owner", "work", &json!({
+            "jsonrpc":"2.0","id":frame["id"],"result":{}
+        }).to_string()));
+    });
+    let result = result.unwrap();
+    assert_eq!(result["accepted"], true);
+    assert!(result["state"].is_null(), "the optional status was not negotiated");
+    assert!(wire.try_recv().is_err(), "do not send optional auth/status to this provider");
+}
+
+#[tokio::test]
 async fn acp_driver_jsonrpc_roundtrips_with_real_profile_and_history() {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::with_home_dir(dir.path().to_path_buf());
@@ -933,4 +972,115 @@ async fn deferred_acp_options_keep_last_native_observation_until_applied(){
     assert_eq!(snapshot.config_options[0].value,false);
     assert_eq!(snapshot.native_ext["pendingConfig"]["configOptions"]["thinking"],true);
     driver.hydrate_offline_snapshot(&mut snapshot);assert_eq!(snapshot.config_options[0].value,false);
+}
+
+#[tokio::test]
+async fn native_acp_draft_preview_reuses_one_hidden_session_and_applies_controls_before_first_prompt() {
+    use std::{collections::BTreeMap, sync::{Arc, Mutex}};
+    let store = SessionStore::new();
+    let (_tx, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    host.attach_session_store(store.clone());
+    let mut stdin = host.attach_test_native_channel(
+        "draft-owner", "work", None, crate::session_runtime::provider_capabilities::acp(),
+    );
+    let mut foreign = host.attach_test_native_channel(
+        "foreign-owner", "other", None, crate::session_runtime::provider_capabilities::acp(),
+    );
+    let driver = AcpDriver::with_host(host.clone(), store);
+    let context = DriverContext { profile:"work".into(), runtime_id:Some("test-runtime".into()), ..Default::default() };
+    let feed: Arc<Mutex<Vec<(String, String)>>> = Default::default();
+    let observed = feed.clone();
+    let responder_host = host.clone();
+    let responder = tokio::spawn(async move {
+        let mut sessions = BTreeMap::new();
+        let mut next = 0;
+        while let Some(line) = stdin.recv().await {
+            let frame: Value = serde_json::from_str(&line).unwrap();
+            let method = frame["method"].as_str().unwrap();
+            let id = frame["params"]["sessionId"].as_str().unwrap_or("");
+            observed.lock().unwrap().push((method.to_owned(), id.to_owned()));
+            let result = match method {
+                "session/new" => {
+                    next += 1;
+                    let new = format!("native-draft-{next}");
+                    sessions.insert(new.clone(), true);
+                    json!({"sessionId":new, "configOptions":[{"id":"reasoning","category":"thought_level",
+                        "name":"Thinking","type":"boolean","currentValue":true}]})
+                }
+                "session/list" => json!({"sessions":sessions.keys().map(|id| json!({"sessionId":id,
+                    "title":id,"cwd":"/repo"})).collect::<Vec<_>>() }),
+                "session/set_config_option" => {
+                    assert_eq!(frame["params"]["configId"], "reasoning");
+                    assert_eq!(frame["params"]["value"], false);
+                    *sessions.get_mut(id).expect("same native draft") = false;
+                    json!({"configOptions":[{"id":"reasoning","category":"thought_level","name":"Thinking",
+                        "type":"boolean","currentValue":false}]})
+                }
+                "session/prompt" => {
+                    assert_eq!(sessions.get(id), Some(&false), "control confirmed before prompt");
+                    json!({"stopReason":"end_turn"})
+                }
+                // Leave the empty row in native history even after close, as
+                // a provider may persist the native session/new metadata.
+                "session/close" => json!({}),
+                _ => panic!("unexpected ACP operation {method}"),
+            };
+            assert!(responder_host.inject_stdout_for_test("draft-owner", "work", &json!({
+                "jsonrpc":"2.0","id":frame["id"],"result":result
+            }).to_string()));
+        }
+    });
+    let first = "acp-new-11111111-1111-1111-1111-111111111111";
+    let second = "acp-new-22222222-2222-2222-2222-222222222222";
+    let params = |id: &str, preview: bool| json!({
+        "cwd":"/repo","providerId":"test-acp","agclioAcpDraft":{"id":id,"preview":preview}
+    });
+    let (a, b) = tokio::join!(
+        driver.create_session(&context, params(first, true)),
+        driver.create_session(&context, params(first, true))
+    );
+    let prepared = a.unwrap();
+    assert_eq!(b.unwrap().key, prepared.key);
+    assert_eq!(prepared.config_options[0].value, true);
+    assert!(driver.list_sessions(&context).await.unwrap().is_empty());
+    assert!(driver.send_turn(&context, &prepared.key, json!("must not send"), vec![], json!({}), Some(5000)).await.is_err());
+
+    let mut wrong_cwd = params(first, false);
+    wrong_cwd["cwd"] = json!("/different");
+    assert!(driver.create_session(&context, wrong_cwd).await.is_err());
+    let mut wrong_runtime = params(first, false);
+    wrong_runtime["runtimeId"] = json!("different");
+    assert!(driver.create_session(&context, wrong_runtime).await.is_err());
+    let foreign_profile = DriverContext { profile:"other".into(), ..context.clone() };
+    assert!(driver.send_turn(&foreign_profile, &prepared.key, json!("must not cross account"), vec![], json!({}), Some(5000)).await.is_err());
+    assert!(foreign.try_recv().is_err());
+
+    let mut adopted_params = params(first, false);
+    adopted_params["agclioAcpInitialControls"] = json!({"reasoning":false});
+    let adopted = driver.create_session(&context, adopted_params).await.unwrap();
+    assert_eq!(prepared.key, adopted.key);
+    assert_eq!(adopted.config_options[0].value, false);
+    assert!(driver.list_sessions(&context).await.unwrap().is_empty());
+    assert!(driver.send_turn(&context, &adopted.key, json!("wrong execution"), vec![], json!({"executionId":"other"}), Some(5000)).await.is_err());
+    let submitted = driver.submit_turn(&context, &adopted.key, json!("first actual input"), vec![], json!({}), Some(5000)).await.unwrap();
+    assert!(submitted["written"] == true || submitted["stopReason"] == "end_turn");
+    assert_eq!(driver.list_sessions(&context).await.unwrap()[0].key, prepared.key);
+    assert!(driver.create_session(&context, params(first, false)).await.is_err());
+
+    let abandoned = driver.create_session(&context, params(second, true)).await.unwrap();
+    let mut discard = params(second, true);
+    discard["agclioAcpDraft"]["discard"] = json!(true);
+    assert_eq!(driver.create_session(&context, discard).await.unwrap().key, abandoned.key);
+    assert!(driver.send_turn(&context, &abandoned.key, json!("no send after discard"), vec![], json!({}), Some(5000)).await.is_err());
+    assert_eq!(driver.list_sessions(&context).await.unwrap().len(), 1);
+    let calls = feed.lock().unwrap().clone();
+    assert_eq!(calls.iter().filter(|(name, _)| name == "session/new").count(), 2);
+    assert_eq!(calls.iter().filter(|(name, _)| name == "session/prompt").count(), 1);
+    assert!(calls.iter().any(|(name, id)| name == "session/close" && id == &abandoned.key.conversation_id));
+    let option = calls.iter().position(|(name, _)| name == "session/set_config_option").unwrap();
+    let prompt = calls.iter().position(|(name, _)| name == "session/prompt").unwrap();
+    assert!(option < prompt);
+    assert_eq!(calls[prompt].1, prepared.key.conversation_id);
+    responder.abort();
 }

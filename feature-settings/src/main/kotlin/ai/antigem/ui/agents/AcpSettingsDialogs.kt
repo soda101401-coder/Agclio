@@ -4,6 +4,10 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpSessionFacade
 import ai.antigem.data.agent.acp.AcpLoginSpec
 import ai.antigem.data.agent.acp.AcpProvider
+import ai.antigem.data.agent.acp.AcpNativeAccountReceipt
+import ai.antigem.data.agent.acp.AcpNativeSignInMethod
+import ai.antigem.data.agent.acp.discoverNativeSignIn
+import ai.antigem.data.agent.acp.signInNative
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeEnvironmentType
@@ -197,6 +201,38 @@ internal fun AcpAccountDialog(
     var busy by remember(provider.id) { mutableStateOf(false) }
     var error by remember(provider.id) { mutableStateOf<String?>(null) }
     var terminal by remember(provider.id) { mutableStateOf<LocalPtySession?>(null) }
+    var nativeAccount by remember(provider.id, runtime.identity) { mutableStateOf<AcpNativeAccountReceipt?>(null) }
+    var nativeLoading by remember(provider.id, runtime.identity) { mutableStateOf(false) }
+
+    val canNative = runtime.isInstalled && runtime.supportsStdio && !AuthPreferences.currentRemoteMode
+    fun nativeSignIn(method: AcpNativeSignInMethod? = null) {
+        if (busy || !canNative) return
+        error = null
+        busy = true
+        nativeLoading = true
+        operation = scope.launch {
+            try {
+                if (method != null) {
+                    val selected = nativeAccount ?: return@launch
+                    nativeAccount = backend.signInNative(selected, method)
+                } else {
+                    val discovered = backend.discoverNativeSignIn(provider)
+                    nativeAccount = discovered
+                    // This is the user's explicit sign-in click, never a screen-open side effect.
+                    if (discovered.state !in setOf("authenticated", "not_required")) {
+                        discovered.methods.singleOrNull()?.let { nativeAccount = backend.signInNative(discovered, it) }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: context.getString(R.string.agclio_acp_dialog_connect_failed, provider.name)
+            } finally {
+                busy = false
+                nativeLoading = false
+            }
+        }
+    }
 
     val canTerminal = runtime.isInstalled && runtime.capabilities.supportsPty && runtime.supportsStdio &&
         !AuthPreferences.currentRemoteMode &&
@@ -265,7 +301,8 @@ internal fun AcpAccountDialog(
         ) {
             DsExpandableContent(expanded = busy) {
                 Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    DsLoadingRow(stringResource(R.string.agclio_acp_dialog_terminal_start))
+                    DsLoadingRow(stringResource(if (nativeLoading) R.string.main_ui_checking_sign_in
+                        else R.string.agclio_acp_dialog_terminal_start))
                     DsButton(
                         text = stringResource(R.string.accounts_ui_cancel),
                         kind = DsButtonKind.SECONDARY,
@@ -280,10 +317,14 @@ internal fun AcpAccountDialog(
             val configuredEnvKeys = remember(provider.id, provider.environment, loginPlan) {
                 AcpLoginSpec.configuredAuthEnvKeys(provider)
             }
-            val statusSummary = if (configuredEnvKeys.isNotEmpty()) {
-                configuredEnvKeys.joinToString(", ")
-            } else {
-                stringResource(R.string.agclio_acp_providers_login_unreported)
+            val native = nativeAccount?.takeIf { it.target.isCurrent() }
+            val statusSummary = when (native?.state) {
+                "authenticated" -> native?.accountLabel ?: stringResource(R.string.agclio_acp_providers_signed_in)
+                "not_required" -> stringResource(R.string.agclio_acp_dialog_native_login_not_required)
+                "unauthenticated" -> stringResource(R.string.agclio_acp_providers_signed_out)
+                else -> if (native?.accepted == true) stringResource(R.string.agclio_acp_dialog_native_login_accepted)
+                    else if (configuredEnvKeys.isNotEmpty()) configuredEnvKeys.joinToString(", ")
+                    else stringResource(R.string.agclio_acp_providers_login_unreported)
             }
             SettingsContentCard {
                 Row(
@@ -303,6 +344,23 @@ internal fun AcpAccountDialog(
                 else -> null
             }
             val rows = buildList {
+                if (!busy && canNative && native?.state !in setOf("authenticated", "not_required")) {
+                    if (native != null && native.methods.size > 1) {
+                        for (method in native.methods) add(AcpRowAction(
+                            title = method.name,
+                            subtitle = method.description,
+                            icon = DsRoundedIcons.Key,
+                            onClick = { nativeSignIn(method) },
+                        ))
+                    } else if (native == null || native.methods.isNotEmpty()) {
+                        add(AcpRowAction(
+                            title = context.getString(R.string.agclio_chat_shell_sign_in),
+                            subtitle = null,
+                            icon = DsRoundedIcons.Key,
+                            onClick = { nativeSignIn() },
+                        ))
+                    }
+                }
                 if (!busy && canTerminal) {
                     add(
                         AcpRowAction(
@@ -343,6 +401,7 @@ internal fun AcpAccountDialog(
         fun closeTerminal() {
             session.close()
             terminal = null
+            nativeAccount = null
             backend.onTerminalLoginFinished()
         }
         DarkWorkspaceTheme {

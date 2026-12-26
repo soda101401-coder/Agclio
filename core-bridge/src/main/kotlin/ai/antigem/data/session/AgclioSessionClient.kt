@@ -128,6 +128,7 @@ class AgclioSessionClient(
         extraHeaders: Map<String, String> = emptyMap(),
         cwd: String? = null,
         allowWake:Boolean=true,
+        cacheOnly: Boolean = false,
     ): Result<ProviderControlCatalogResponse> = withContext(Dispatchers.IO) {
         runCatching {
             val url = (baseUrl() + "/api/v2/providers/controls").toHttpUrl().newBuilder()
@@ -137,7 +138,8 @@ class AgclioSessionClient(
                     conversationId?.let { addQueryParameter("conversationId", it) }
                     runtimeId?.let { addQueryParameter("runtimeId", it) }
                     cwd?.let { addQueryParameter("cwd", it) }
-                    if (!allowWake) addQueryParameter("wake", "false")
+                    if (!allowWake || cacheOnly) addQueryParameter("wake", "false")
+                    if (cacheOnly) addQueryParameter("cacheOnly", "true")
                 }.build()
             val req = Request.Builder().url(url).get().applyHeaders(profile, extraHeaders).build()
             val response = SessionRuntimeJson.decodeFromJsonElement<ProviderControlCatalogResponse>(executeJson(req))

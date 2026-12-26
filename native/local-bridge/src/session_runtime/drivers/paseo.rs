@@ -418,11 +418,22 @@ Ok(ProviderControlCatalog{provider:ProviderId::Paseo,config_options:opts,native_
             snapshot.native_ext["paseoOwner"] = json!(&conn.owner);
             snapshot.run_state.phase = native_phase(agent["status"].as_str());
             let snapshot = self.store.replace_snapshot(snapshot);
-            // The create receipt remains authoritative even if timeline hydration fails.
-            Ok(self
-                .resume_session(ctx, &key, Value::Null)
-                .await
-                .unwrap_or(snapshot))
+            // This native create may already have submitted the initial prompt,
+            // so a missing option acknowledgment is unknown, never safe to replay.
+            let restored = self.resume_session(ctx, &key, Value::Null).await.unwrap_or(snapshot);
+            if let Some(expected) = params["agclioPaseoInitialControls"].as_object() {
+                for (id, value) in expected {
+                    let actual = if id == "provider" {
+                        restored.native_ext.get("provider").or_else(|| agent.get("provider"))
+                    } else {
+                        restored.config_options.iter().find(|option| option.id == *id).map(|option| &option.value)
+                    };
+                    if actual != Some(value) {
+                        return Err(DriverError::internal(format!("Paseo did not confirm the initial {id}; the prompt may already have been accepted")));
+                    }
+                }
+            }
+            Ok(restored)
         })
     }
 

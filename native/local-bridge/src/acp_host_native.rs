@@ -29,7 +29,32 @@ pub(super) struct Owner {
     steering_supported: AtomicBool,
     negotiated_capabilities: std::sync::Mutex<Option<crate::session_runtime::types::ProviderCapabilities>>,
     mcp_transports:AtomicU8,
+    auth_negotiation: std::sync::Mutex<NativeAuthNegotiation>,
     stop: watch::Sender<bool>,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct NativeAuthNegotiation {
+    pub(crate) methods: Vec<Value>,
+    pub(crate) supports_status: bool,
+    pub(crate) supports_logout: bool,
+}
+
+impl NativeAuthNegotiation {
+    fn from_initialize(result: &Value, caps: &crate::protocols::acp::AcpCapabilities) -> Self {
+        let mut methods = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for method in result["authMethods"].as_array().into_iter().flatten().take(64) {
+            // Do not advertise terminal support or reinterpret its args/env as RPC.
+            if !method.is_object() || method.get("type").is_some_and(|kind| kind.as_str() != Some("agent")) { continue; }
+            let Some(id) = method["id"].as_str().filter(|s| !s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control)) else { continue; };
+            if !seen.insert(id) { continue; }
+            let name = method["name"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(id);
+            let desc = method["description"].as_str().map(|s| s.chars().take(400).collect::<String>());
+            methods.push(json!({"id":id,"name":name.chars().take(100).collect::<String>(),"description":desc}));
+        }
+        Self { methods, supports_status: caps.can_auth_status(), supports_logout: caps.can_logout() }
+    }
 }
 
 impl Owner {
@@ -164,7 +189,7 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<BindReceipt> {
             cwd: agent_cwd,
             ready: AtomicBool::new(false),
             steering_supported: AtomicBool::new(false),
-            negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0),
+            negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0), auth_negotiation: Default::default(),
             stop: stop_tx,
         });
         let channel = Arc::new(channel);
@@ -187,6 +212,8 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<BindReceipt> {
     *owner.negotiated_capabilities.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(caps.to_provider_capabilities());
     owner.mcp_transports.store((caps.supports_stdio_mcp() as u8)|((caps.supports_http_mcp() as u8)<<1)|((caps.supports_sse_mcp() as u8)<<2),Ordering::Relaxed);
+    *owner.auth_negotiation.lock().unwrap_or_else(|e| e.into_inner()) =
+        NativeAuthNegotiation::from_initialize(&initialized, &caps);
     owner.ready.store(true, Ordering::Release);
     let auth_methods = initialized.get("authMethods").filter(|v| v.is_array());
     if caps.can_auth_status() {
@@ -298,7 +325,7 @@ impl Host {
             cwd: "/repo".to_owned(),
             ready: AtomicBool::new(true),
             steering_supported: AtomicBool::new(caps.supports_steer),
-            negotiated_capabilities: std::sync::Mutex::new(Some(caps)), mcp_transports:AtomicU8::new(0),
+            negotiated_capabilities: std::sync::Mutex::new(Some(caps)), mcp_transports:AtomicU8::new(0), auth_negotiation: Default::default(),
             stop: stop_tx,
         });
         self.channels
@@ -320,6 +347,23 @@ impl Host {
         let execution = matching.next().ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "ACP provider has not been initialized"))?.execution_id.clone();
         if matching.next().is_some() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP native owner is ambiguous")); }
         Ok(execution)
+    }
+
+    pub(crate) fn native_auth_negotiation(
+        &self, profile: &str, execution_id: &str,
+    ) -> io::Result<NativeAuthNegotiation> {
+        let channel = self.resolve_channel(profile, None, Some(execution_id))?;
+        let owner = channel.native.as_ref().filter(|owner| owner.ready.load(Ordering::Acquire) && !*owner.stop.borrow())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "ACP native authentication is not initialized"))?;
+        let result = owner.auth_negotiation.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        Ok(result)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed_test_native_auth_negotiation(&self, profile: &str, execution: &str, result: Value) {
+        let channel = self.resolve_channel(profile, None, Some(execution)).unwrap();
+        let caps = crate::protocols::acp::AcpCapabilities { initialization: result.as_object().unwrap().clone() };
+        *channel.native.as_ref().unwrap().auth_negotiation.lock().unwrap() = NativeAuthNegotiation::from_initialize(&result, &caps);
     }
 
     pub(crate) fn verify_native_owner(
@@ -455,7 +499,7 @@ impl Host {
         channel.native = Some(Owner {
             runtime_id: runtime_id.to_owned(), provider_id: provider_id.to_owned(),
             cwd: cwd.to_owned(), ready: AtomicBool::new(true), steering_supported: AtomicBool::new(false),
-            negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0), stop,
+            negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0), auth_negotiation: Default::default(), stop,
         });
         self.channels.lock().unwrap().insert(execution.to_owned(), Arc::new(channel));
         super::FixtureStdin(rx)
@@ -500,7 +544,7 @@ mod tests {
             cwd: "/project".into(),
             ready: AtomicBool::new(false),
             steering_supported: AtomicBool::new(false),
-            negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0),
+            negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0), auth_negotiation: Default::default(),
             stop,
         });
         let ch = Arc::new(ch);

@@ -14,6 +14,7 @@ mod external_mcp;
 pub mod screen_view;
 mod design_preview;
 mod queue_projection;
+mod draft_controls;
 pub mod store;
 pub mod stream;
 pub mod sync;
@@ -499,6 +500,7 @@ pub(crate) fn err_response(err: DriverError) -> Response {
 struct ListQuery {
     wake:Option<bool>,
     refresh: Option<bool>,
+    cache_only: Option<bool>,
     profile: Option<String>,
     runtime_id: Option<String>,
     provider: Option<String>,
@@ -559,13 +561,29 @@ async fn install_opencode_plugin(State(runtime):State<SessionRuntime>,headers:He
     }
 }
 
+/// Partition catalog observations by exact native account and workspace without persisting personal fields.
+fn control_catalog_scope(runtime: &SessionRuntime, ctx: &DriverContext, provider: ProviderId, cwd: Option<&str>) -> Option<String> {
+    use std::hash::{Hash, Hasher};
+    let auth = runtime.auth.get_for_runtime(&ctx.profile, provider, ctx.runtime_id.as_deref());
+    let account = auth.as_ref().and_then(|a| {
+        let native_id = a.native_ext["accountId"].as_str().or_else(|| a.native_ext["serverId"].as_str());
+        (native_id.is_some() || a.email.is_some() || a.account_label.is_some())
+            .then(|| (native_id, a.email.as_deref(), a.account_label.as_deref(), a.auth_mode.as_deref()))
+    });
+    if account.is_none() && cwd.is_none() { return None; }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (cwd, account).hash(&mut hasher);
+    Some(format!("{:016x}", hasher.finish()))
+}
+
 async fn get_provider_controls(
     State(runtime): State<SessionRuntime>, headers: HeaderMap, Query(query): Query<ListQuery>,
 ) -> Response {
     let mut ctx = match transport_context(&headers, query.profile, query.runtime_id) {
         Ok(ctx) => ctx, Err(err) => return err_response(err),
     };
-    if query.wake.unwrap_or(true){ctx.host_requests=runtime.host_requests.clone();}
+    let cache_only = query.cache_only == Some(true);
+    if query.wake.unwrap_or(true) && !cache_only { ctx.host_requests = runtime.host_requests.clone(); }
     let Some(provider) = query.provider.as_deref().and_then(ProviderId::parse) else {
         return err_response(DriverError::bad_request("provider is required"));
     };
@@ -579,9 +597,11 @@ async fn get_provider_controls(
         return err_response(DriverError::conflict("Session belongs to another runtime"));
     }
     if query.cwd.as_deref().is_some_and(|cwd| cwd.is_empty() || cwd.chars().any(char::is_control)) { return err_response(DriverError::bad_request("Invalid catalog cwd")); }
-    // Zero-CLI-wake fast path: when wake=false and refresh!=true, serve persisted At-Rest catalog immediately.
-    if query.wake == Some(false) && query.refresh != Some(true) {
-        if let Some(cached) = runtime.at_rest_controls.get(&ctx.profile, provider, ctx.runtime_id.as_deref()) {
+    let scope = control_catalog_scope(&runtime, &ctx, provider, query.cwd.as_deref());
+    // A cache-only caller must never enter a driver, even on a MISS
+    // or when wake=true is also supplied. Preserve older live-read behavior.
+    if cache_only || (query.wake == Some(false) && query.refresh != Some(true)) {
+        if let Some(cached) = runtime.at_rest_controls.get_scoped(&ctx.profile, provider, ctx.runtime_id.as_deref(), scope.as_deref()) {
             let current = key.as_ref().and_then(|key| runtime.store.snapshot(key));
             let mut catalog = cached.catalog.clone();
             if let Some(snapshot) = current.as_ref() {
@@ -606,16 +626,27 @@ async fn get_provider_controls(
             })).into_response();
         }
     }
+    if cache_only {
+        return Json(json!({
+            "success": true,
+            "profile": ctx.profile,
+            "catalog": types::ProviderControlCatalog { provider, config_options: Vec::new(), native_ext: serde_json::Value::Null },
+            "source": "atRestMiss",
+        })).into_response();
+    }
     let inventory = runtime.at_rest_controls.inventory_revision(&ctx.profile, provider, ctx.runtime_id.as_deref());
     let live = driver.control_catalog(&ctx, key.as_ref(), query.cwd.as_deref()).await;
     if inventory.is_err() || runtime.at_rest_controls.inventory_revision(&ctx.profile, provider, ctx.runtime_id.as_deref()) != inventory {
         return err_response(DriverError::conflict("Provider package inventory changed during catalog read"));
     }
+    if control_catalog_scope(&runtime, &ctx, provider, query.cwd.as_deref()) != scope {
+        return err_response(DriverError::conflict("Provider account changed during catalog read"));
+    }
     let current = key.as_ref().and_then(|key| runtime.store.snapshot(key));
     let (mut catalog, source, freshness, mut updated_at_ms, error) = match live {
         Ok(catalog) => (catalog, "native", "fresh", None, None),
         Err(err) => {
-            if let Some(cached) = runtime.at_rest_controls.get(&ctx.profile, provider, ctx.runtime_id.as_deref()) {
+            if let Some(cached) = runtime.at_rest_controls.get_scoped(&ctx.profile, provider, ctx.runtime_id.as_deref(), scope.as_deref()) {
                 (cached.catalog, "atRestCached", "cached", Some(cached.updated_at_ms), Some(err.message))
             } else if let Some(snapshot) = current.as_ref().filter(|s| !s.config_options.is_empty()) {
                 (types::ProviderControlCatalog { provider, config_options: snapshot.config_options.clone(), native_ext: serde_json::Value::Null }, "sessionCached", "cached", None, Some(err.message))
@@ -636,8 +667,11 @@ async fn get_provider_controls(
             if !catalog.config_options.iter().any(|candidate|candidate.id==option.id){catalog.config_options.push(option.clone());}
         }
     }
-    if source == "native" {
-        let Some(persisted) = runtime.at_rest_controls.upsert_observed(&ctx.profile, ctx.runtime_id.as_deref(), catalog.clone(), None, inventory) else {
+    // A session catalog can carry session-specific permissions or models and cannot seed new drafts.
+    if source == "native" && key.is_none() {
+        let Some(persisted) = runtime.at_rest_controls.upsert_observed_scoped(
+            &ctx.profile, ctx.runtime_id.as_deref(), catalog.clone(), None, inventory, scope.as_deref(),
+        ) else {
             return err_response(DriverError::conflict("Provider package inventory changed during catalog read"));
         };
         updated_at_ms = Some(persisted.updated_at_ms);
@@ -759,14 +793,17 @@ async fn post_providers_prewarm(
                 }))
                 .into_response();
             };
+            let scope = control_catalog_scope(&runtime, &base_ctx, provider, req.cwd.as_deref());
             let inventory=runtime.at_rest_controls.inventory_revision(&base_ctx.profile,provider,base_ctx.runtime_id.as_deref());
             match driver.control_catalog(&base_ctx, None, req.cwd.as_deref()).await {
                 Ok(catalog) => {
-                    let captured = catalog.provider == provider && runtime.at_rest_controls.upsert_observed(
+                    let captured = catalog.provider == provider &&
+                        control_catalog_scope(&runtime, &base_ctx, provider, req.cwd.as_deref()) == scope &&
+                        runtime.at_rest_controls.upsert_observed_scoped(
                             &base_ctx.profile,
                             base_ctx.runtime_id.as_deref(),
                             catalog,
-                            None, inventory,
+                            None, inventory, scope.as_deref(),
                         ).is_some();
                     Json(json!({
                         "success": true,
@@ -813,9 +850,10 @@ async fn post_providers_prewarm(
                     }
                 }
 
+                let scope = control_catalog_scope(&runtime, &base_ctx, provider, req.cwd.as_deref());
                 let controls_fresh = runtime
                     .at_rest_controls
-                    .get(&base_ctx.profile, provider, base_ctx.runtime_id.as_deref())
+                    .get_scoped(&base_ctx.profile, provider, base_ctx.runtime_id.as_deref(), scope.as_deref())
                     .is_some_and(|entry| entry.freshness(None) == at_rest_catalog::CatalogFreshness::Fresh);
                 let auth_present = runtime
                     .auth
@@ -844,12 +882,13 @@ async fn post_providers_prewarm(
 
                 let inventory=runtime.at_rest_controls.inventory_revision(&base_ctx.profile,provider,base_ctx.runtime_id.as_deref());
                 match driver.control_catalog(&base_ctx, None, req.cwd.as_deref()).await {
-                    Ok(catalog) if catalog.provider == provider => {
-                        captured_any = runtime.at_rest_controls.upsert_observed(
+                    Ok(catalog) if catalog.provider == provider &&
+                        control_catalog_scope(&runtime, &base_ctx, provider, req.cwd.as_deref()) == scope => {
+                        captured_any = runtime.at_rest_controls.upsert_observed_scoped(
                             &base_ctx.profile,
                             base_ctx.runtime_id.as_deref(),
                             catalog,
-                            None, inventory,
+                            None, inventory, scope.as_deref(),
                         ).is_some();
                     }
                     Ok(_) => {}
@@ -1468,6 +1507,7 @@ async fn dispatch_command(
     let _workspace_admission=if matches!(&command,SessionCommand::Create{..}|SessionCommand::Resume{..}){Some(runtime.workspace_read_guard().await)}else{None};
     match command {
         SessionCommand::Create { provider, mut params } => {
+            if let Err(error) = draft_controls::create(provider, &mut params) { return err_response(error); }
             // Remove the product-only extraction configuration before native RPC.
             let extraction=memory_jobs::take_config(&mut params);
             let voice_txn=match voice_turns::take_tracked(&mut params,runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers))){Ok(v)=>v,Err(e)=>return err_response(e)};
@@ -1596,6 +1636,8 @@ async fn dispatch_command(
                 }
                 Some(f)
             }else{None};
+            // Fingerprint above covers the original frozen intent, not its provider-specific projection.
+            if let Err(error) = draft_controls::turn(provider, &mut params) { return err_response(error); }
             // Application voice receipt binds to the exact existing native send.
             let voice_txn=match voice_turns::take_tracked(&mut params,runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers))){Ok(v)=>v,Err(e)=>return err_response(e)};
             if voice_txn.as_deref().is_some_and(|id|runtime.voice.turns.is_scheduled(&ctx.profile,id))&&!runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers)){return err_response(DriverError::bad_request("Scheduled transaction requires host control"));}

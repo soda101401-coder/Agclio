@@ -146,6 +146,31 @@ pub(crate) async fn unary_rpc(
     body: &Value,
     timeout: Duration,
 ) -> Result<Value, String> {
+    unary_rpc_impl(base_url, framed, csrf, method, body, timeout, false).await
+}
+
+/// Read-only commands need a protobuf response message, even when it encodes
+/// only default values as an empty JSON object. Status 0 alone is not a receipt.
+pub(crate) async fn unary_rpc_with_body(
+    base_url: &str,
+    framed: HeaderName,
+    csrf: &str,
+    method: &str,
+    body: &Value,
+    timeout: Duration,
+) -> Result<Value, String> {
+    unary_rpc_impl(base_url, framed, csrf, method, body, timeout, true).await
+}
+
+async fn unary_rpc_impl(
+    base_url: &str,
+    framed: HeaderName,
+    csrf: &str,
+    method: &str,
+    body: &Value,
+    timeout: Duration,
+    require_body: bool,
+) -> Result<Value, String> {
     let client = client()?;
     let json_bytes =
         serde_json::to_vec(body).map_err(|e| format!("AGY {method} request encode failed: {e}"))?;
@@ -209,6 +234,7 @@ pub(crate) async fn unary_rpc(
     let final_status = trailer_status.or(hdr_status);
     let final_msg = trailer_msg.or(hdr_msg);
     match final_status {
+        Some(0) if require_body => data.ok_or_else(|| format!("AGY {method} missing response message")),
         Some(0) => Ok(data.unwrap_or_else(|| json!({}))),
         Some(code) => Err(match final_msg {
             Some(msg) => format!("AGY {method} gRPC status {code}: {msg}"),

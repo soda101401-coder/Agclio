@@ -2,12 +2,32 @@ package ai.antigem.data.session
 
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
+
+/** Preserve scoped native option IDs and their JSON types until the Rust driver installs them. */
+internal fun JsonObject.withDraftNativeControls(values: Map<String, JsonElement>): JsonObject =
+    if (values.isEmpty()) this else JsonObject(this + ("agclioDraftControls" to JsonObject(values)))
+
+/** ACP preview negotiates real options; the first actual create adopts the same native session. */
+internal fun JsonObject.withAcpDraftReceipt(draftId: String, preview: Boolean): JsonObject =
+    JsonObject(this + ("agclioAcpDraft" to buildJsonObject {
+        put("id", draftId)
+        put("preview", preview)
+    }))
+
+/** Explicitly abandon an unsubmitted preview within the original route, never on panel close. */
+internal fun JsonObject.withAcpDraftRelease(draftId: String): JsonObject =
+    JsonObject(this + ("agclioAcpDraft" to buildJsonObject {
+        put("id", draftId)
+        put("preview", true)
+        put("discard", true)
+    }))
 
 internal fun draftCreateParams(
     provider: ProviderId,

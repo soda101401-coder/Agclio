@@ -335,7 +335,7 @@ internal fun ServersRemoteConnectionPage(
     RuntimeFormCard {
         Text("AGY Hub", style = AgclioDesign.typography.rowTitle)
         StatusLine(liveHub, "Hub", hubAddress != null, hubAddressApplied)
-        AgyRemoteControlStatus(online = liveHub)
+        AgyRemoteControlStatus()
         hubTestStatus?.let {
             if (it.first == null) DsLoadingRow(label = it.second)
             else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.NEUTRAL else DsStatusTone.DANGER)

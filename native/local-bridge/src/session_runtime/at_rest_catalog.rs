@@ -20,7 +20,8 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-const SCHEMA_VERSION: u32 = 1;
+// v1 persisted catalogs could have been populated by another live session.
+const SCHEMA_VERSION: u32 = 2;
 const FRESH_TTL_MS: i64 = 5 * 60 * 1000;
 
 /// Freshness state of a served At-Rest control catalog.
@@ -49,6 +50,9 @@ pub struct PersistedControlEntry {
     pub profile: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime_id: Option<String>,
+    /// Exact workdir and account metadata stamp for launchable control projection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scope: Option<String>,
     pub updated_at_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binary_fingerprint: Option<String>,
@@ -73,7 +77,7 @@ impl PersistedControlEntry {
     }
 }
 
-type ControlKey = (String, ProviderId, Option<String>);
+type ControlKey = (String, ProviderId, Option<String>, Option<String>);
 
 /// Profile-isolated persistent catalog of provider controls & models.
 #[derive(Clone, Default)]
@@ -116,6 +120,7 @@ impl AtRestControlCatalog {
                         entry.profile.clone(),
                         entry.provider,
                         entry.runtime_id.clone(),
+                        entry.scope.clone(),
                     );
                     loaded.insert(key, entry);
                 }
@@ -137,7 +142,13 @@ impl AtRestControlCatalog {
         provider: ProviderId,
         runtime_id: Option<&str>,
     ) -> Option<PersistedControlEntry> {
-        let key = (profile.to_owned(), provider, runtime_id.map(str::to_owned));
+        self.get_scoped(profile, provider, runtime_id, None)
+    }
+
+    pub(super) fn get_scoped(
+        &self, profile: &str, provider: ProviderId, runtime_id: Option<&str>, scope: Option<&str>,
+    ) -> Option<PersistedControlEntry> {
+        let key = (profile.to_owned(), provider, runtime_id.map(str::to_owned), scope.map(str::to_owned));
         let revision = self.inventory_revision(profile, provider, runtime_id).ok()?;
         {
             let guard = self.entries.read().unwrap_or_else(|e| e.into_inner());
@@ -146,11 +157,11 @@ impl AtRestControlCatalog {
             }
         }
         // Lazy disk fallback in case a file was written externally or after startup.
-        let path = self.entry_path(profile, provider, runtime_id)?;
+        let path = self.entry_path(profile, provider, runtime_id, scope)?;
         let bytes = fs::read(path).ok()?;
         let entry = serde_json::from_slice::<PersistedControlEntry>(&bytes).ok()?;
         if entry.schema_version != SCHEMA_VERSION || entry.profile != profile || entry.provider != provider
-            || entry.runtime_id.as_deref() != runtime_id || entry.inventory_revision != revision {
+            || entry.runtime_id.as_deref() != runtime_id || entry.scope.as_deref() != scope || entry.inventory_revision != revision {
             return None;
         }
         let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
@@ -172,12 +183,18 @@ impl AtRestControlCatalog {
 
     pub(super) fn upsert_observed(&self, profile: &str, runtime_id: Option<&str>, catalog: ProviderControlCatalog,
         binary_fingerprint: Option<String>, observed: Revision) -> Option<PersistedControlEntry> {
+        self.upsert_observed_scoped(profile, runtime_id, catalog, binary_fingerprint, observed, None)
+    }
+
+    pub(super) fn upsert_observed_scoped(&self, profile: &str, runtime_id: Option<&str>, catalog: ProviderControlCatalog,
+        binary_fingerprint: Option<String>, observed: Revision, scope: Option<&str>) -> Option<PersistedControlEntry> {
         let revision = observed.ok()?;
         let entry = PersistedControlEntry {
             schema_version: SCHEMA_VERSION,
             provider: catalog.provider,
             profile: profile.to_owned(),
             runtime_id: runtime_id.map(str::to_owned),
+            scope: scope.map(str::to_owned),
             updated_at_ms: now_ms(),
             binary_fingerprint,
             inventory_revision: revision.clone(),
@@ -187,26 +204,34 @@ impl AtRestControlCatalog {
             entry.profile.clone(),
             entry.provider,
             entry.runtime_id.clone(),
+            entry.scope.clone(),
         );
         {
             let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
             if self.inventory_revision(profile, entry.provider, runtime_id) != Ok(revision) { return None; }
             guard.insert(key, entry.clone());
         }
-        if let Some(path) = self.entry_path(profile, entry.provider, runtime_id) {
+        if let Some(path) = self.entry_path(profile, entry.provider, runtime_id, scope) {
             let _ = write_json_atomic(&path, &entry);
         }
         (self.inventory_revision(profile, entry.provider, runtime_id) == Ok(entry.inventory_revision.clone())).then_some(entry)
     }
 
     pub fn invalidate(&self, profile: &str, provider: ProviderId, runtime_id: Option<&str>) {
-        let key = (profile.to_owned(), provider, runtime_id.map(str::to_owned));
-        {
-            let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
-            guard.remove(&key);
-        }
-        if let Some(path) = self.entry_path(profile, provider, runtime_id) {
-            let _ = fs::remove_file(path);
+        let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
+        guard.retain(|(p, id, rt, _), _| p != profile || *id != provider || rt.as_deref() != runtime_id);
+        if let Some(base) = self.entry_path(profile, provider, runtime_id, None) {
+            let _ = fs::remove_file(&base);
+            if let (Some(dir), Some(stem)) = (base.parent(), base.file_stem().and_then(|s| s.to_str())) {
+                if let Ok(files) = fs::read_dir(dir) {
+                    let prefix = format!("{stem}.scope-");
+                    for file in files.flatten() {
+                        if file.file_name().to_str().is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".json")) {
+                            let _ = fs::remove_file(file.path());
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -215,12 +240,14 @@ impl AtRestControlCatalog {
         profile: &str,
         provider: ProviderId,
         runtime_id: Option<&str>,
+        scope: Option<&str>,
     ) -> Option<PathBuf> {
         let home = self.home_dir.as_ref()?;
         if !valid_profile(profile) {
             return None;
         }
-        let filename = scope_filename(provider, runtime_id);
+        let mut filename = scope_filename(provider, runtime_id);
+        if let Some(scope) = scope { filename.push_str(&format!(".scope-{scope}")); }
         Some(
             home.join("agent-data")
                 .join("profiles")

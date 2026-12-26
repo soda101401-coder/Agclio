@@ -1,0 +1,207 @@
+//! The native session/new negotiation is an owned, hidden draft until its
+//! first user prompt reaches that same native execution. The alias is only a
+//! durable lookup receipt, not a second conversation or a second settings store.
+use super::*;
+
+const ALIAS: &str = "acpNativeDraftAlias";
+const DRAFT: &str = "acpDraftLifecycle";
+const RELEASE_TIMEOUT: Duration = Duration::from_secs(3);
+
+pub(super) struct AcpDraftRequest {
+    pub(super) alias: SessionKey,
+    runtime_id: String,
+    provider_id: String,
+    requested_cwd: String,
+    pub(super) preview: bool,
+    discard: bool,
+}
+impl AcpDraftRequest {
+    pub(super) fn parse(ctx: &DriverContext, params: &Value, cwd: &str) -> Result<Option<Self>, DriverError> {
+        let Some(raw) = params.get("agclioAcpDraft") else { return Ok(None); };
+        let id = raw["id"].as_str().filter(|id| {
+            id.strip_prefix("acp-new-").is_some_and(|suffix| {
+                suffix.len() == 36 && suffix.as_bytes().iter().enumerate().all(|(i, c)| {
+                    if [8, 13, 18, 23].contains(&i) { *c == b'-' } else { c.is_ascii_hexdigit() }
+                })
+            })
+        }).ok_or_else(|| DriverError::bad_request("ACP draft requires a valid local draft ID"))?;
+        let alias = SessionKey::validated(&ctx.profile, ProviderId::Acp, id).map_err(DriverError::bad_request)?;
+        let runtime_id = ctx.runtime_id.as_deref().filter(|id| !id.is_empty())
+            .or_else(|| params["runtimeId"].as_str().filter(|id| !id.is_empty()))
+            .ok_or_else(|| DriverError::bad_request("ACP draft requires its selected runtime"))?;
+        if params["runtimeId"].as_str().is_some_and(|runtime| runtime != runtime_id) {
+            return Err(DriverError::conflict("ACP draft runtime changed"));
+        }
+        let provider_id = params["providerId"].as_str().filter(|id| !id.is_empty())
+            .ok_or_else(|| DriverError::bad_request("ACP draft requires its selected provider"))?;
+        if !cwd.starts_with('/') || cwd.chars().any(char::is_control) || ctx.instance_id.is_some() || params.get("executionId").is_some() {
+            return Err(DriverError::bad_request("ACP draft requires its scoped native provider and working directory"));
+        }
+        let preview = raw["preview"].as_bool().ok_or_else(|| DriverError::bad_request("Invalid ACP draft operation"))?;
+        let discard = raw["discard"] == true;
+        if discard && !preview {
+            return Err(DriverError::bad_request("ACP draft discard cannot adopt a conversation"));
+        }
+        if preview && params.get("configOptions").is_some() {
+            return Err(DriverError::bad_request("ACP preview cannot write user options"));
+        }
+        Ok(Some(Self { alias, runtime_id: runtime_id.into(), provider_id: provider_id.into(),
+            requested_cwd: cwd.into(), preview, discard }))
+    }
+}
+
+impl AcpDriver {
+    pub(super) fn record_native_draft(&self, scope: &AcpDraftRequest, key: &SessionKey, execution: &str) {
+        let mut alias = SessionSnapshot::empty(scope.alias.clone());
+        alias.native_ext = json!({ (ALIAS): {
+            "nativeId":key.conversation_id, "runtimeId":scope.runtime_id,
+            "providerId":scope.provider_id, "cwd":scope.requested_cwd, "executionId":execution
+        } });
+        self.store.replace_snapshot(alias);
+    }
+
+    pub(super) fn hide_acp_draft(&self, key: &SessionKey) -> bool {
+        self.store.inspect_snapshot(key, |snapshot| {
+            snapshot.native_ext[ALIAS].is_object()
+                || snapshot.native_ext[DRAFT]["state"].as_str().is_some_and(|state| state != "sent")
+        }) == Some(true)
+    }
+
+    pub(super) fn set_draft_state(&self, key: &SessionKey, state: &str) {
+        let Some(id) = self.store.inspect_snapshot(key, |s| {
+            s.native_ext[DRAFT]["draftId"].as_str().map(str::to_owned)
+        }).flatten() else { return; };
+        self.store.apply_delta(key, SessionDelta::NativeExtPatched {
+            patch: json!({ (DRAFT): {"draftId":id,"state":state,"updatedAtMs":now_ms()} }),
+        });
+    }
+
+    pub(super) fn note_adopted_draft_written(&self, key: &SessionKey) {
+        if self.store.inspect_snapshot(key, |s| s.native_ext[DRAFT]["state"] == "adopted") == Some(true) {
+            self.set_draft_state(key, "sent");
+        }
+    }
+
+    pub(super) fn require_adopted_draft_before_prompt(&self, ctx: &DriverContext, key: &SessionKey, execution_hint: Option<&str>) -> Result<(), DriverError> {
+        let Some(snapshot) = self.store.snapshot(key) else { return Ok(()); };
+        if snapshot.native_ext[ALIAS].is_object() {
+            return Err(DriverError::conflict("ACP draft alias cannot receive a prompt"));
+        }
+        if let Some(state) = snapshot.native_ext[DRAFT]["state"].as_str() {
+            if !matches!(state, "adopted" | "sent") {
+                return Err(DriverError::conflict("ACP draft has not been adopted by its scope"));
+            }
+            if state == "adopted" {
+                let execution = snapshot.native_ext["executionId"].as_str()
+                    .ok_or_else(|| DriverError::conflict("ACP draft execution is missing"))?;
+                let host = self.require_host()?;
+                let native = &snapshot.native_ext;
+                let runtime = native["runtimeId"].as_str().unwrap_or("");
+                if key.profile != ctx.profile
+                    || ctx.runtime_id.as_deref().is_some_and(|id| id != runtime)
+                    || ctx.instance_id.as_deref().or(execution_hint).is_some_and(|id| id != execution)
+                    || execution_hint.is_some_and(|id| id != execution)
+                    || !host.owns_live_session(&ctx.profile, &key.conversation_id, execution)
+                    || host.verify_native_owner(&ctx.profile, runtime, native["acpProvider"].as_str().unwrap_or(""),
+                        native["cwd"].as_str().unwrap_or(""), execution).is_err() {
+                    return Err(DriverError::unavailable("ACP draft execution changed before its first prompt"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) async fn reuse_native_draft(
+        &self, ctx: &DriverContext, draft: &AcpDraftRequest, params: &Value,
+    ) -> Result<Option<SessionSnapshot>, DriverError> {
+        let Some(alias) = self.store.snapshot(&draft.alias) else {
+            if draft.discard { return Err(DriverError::conflict("ACP draft is already absent")); }
+            return Ok(None);
+        };
+        let alias = &alias.native_ext[ALIAS];
+        if alias["runtimeId"] != draft.runtime_id || alias["providerId"] != draft.provider_id
+            || alias["cwd"] != draft.requested_cwd {
+            return Err(DriverError::conflict("ACP draft belongs to a different provider, runtime or workspace"));
+        }
+        let native_id = alias["nativeId"].as_str()
+            .ok_or_else(|| DriverError::conflict("ACP draft native ID is missing"))?;
+        let execution = alias["executionId"].as_str()
+            .ok_or_else(|| DriverError::conflict("ACP draft execution is missing"))?;
+        let key = SessionKey::validated(&ctx.profile, ProviderId::Acp, native_id).map_err(DriverError::bad_request)?;
+        let snapshot = self.store.snapshot(&key).ok_or_else(|| DriverError::conflict("ACP draft native snapshot is missing"))?;
+        if snapshot.native_ext[DRAFT]["draftId"] != draft.alias.conversation_id
+            || snapshot.native_ext["acpProvider"] != draft.provider_id
+            || snapshot.native_ext["runtimeId"] != draft.runtime_id
+            || snapshot.native_ext["executionId"] != execution {
+            return Err(DriverError::conflict("ACP draft owner receipt changed"));
+        }
+        let state = snapshot.native_ext[DRAFT]["state"].as_str().unwrap_or("");
+        let host = self.require_host()?;
+        let live = host.owns_live_session(&ctx.profile, native_id, execution)
+            && host.verify_native_owner(&ctx.profile, &draft.runtime_id, &draft.provider_id,
+                 snapshot.native_ext["cwd"].as_str().unwrap_or(""), execution).is_ok();
+        if draft.discard {
+            if state == "discarded" { return Ok(Some(snapshot)); }
+            if state != "prepared" { return Err(DriverError::conflict("A submitted ACP draft cannot be discarded")); }
+            if live {
+                let _ = host.rpc_request(&ctx.profile, Some(native_id), Some(execution),
+                    "session/close", json!({"sessionId":native_id}), RELEASE_TIMEOUT).await;
+                // The framework only releases an isolated execution if no other real session uses it.
+                host.release_session_route(&ctx.profile, native_id);
+            }
+            self.set_draft_state(&key, "discarded");
+            return Ok(Some(self.store.snapshot_or_empty(&key)));
+        }
+        if !live || state == "discarded" {
+            if !matches!(state, "prepared" | "discarded") {
+                return Err(DriverError::conflict("This ACP draft may already contain work on its original execution"));
+            }
+            // Exiting the idle/reaped preview never loses a user message. Keep its
+            // native row hidden and let this explicit action negotiate a fresh execution.
+            self.set_draft_state(&key, "discarded");
+            return Ok(None);
+        }
+        if draft.preview {
+            if state != "prepared" { return Err(DriverError::conflict("ACP draft was already submitted")); }
+            return Ok(Some(snapshot));
+        }
+        if state == "sent" {
+            return Err(DriverError::conflict("ACP draft has already sent a prompt; reopen the native conversation"));
+        }
+        if !matches!(state, "prepared" | "adopted") {
+            return Err(DriverError::conflict("Unknown ACP draft lifecycle state"));
+        }
+        self.apply_initial_draft_options(ctx, &key, execution, params).await?;
+        self.set_draft_state(&key, "adopted");
+        Ok(Some(self.store.snapshot_or_empty(&key)))
+    }
+
+    pub(super) async fn apply_initial_draft_options(
+        &self, ctx: &DriverContext, key: &SessionKey, exec_id: &str, params: &Value,
+    ) -> Result<(), DriverError> {
+            if let Some(expected) = params["agclioAcpInitialControls"].as_object() {
+                let confirmed = |id: &str, value: &Value| self.store.inspect_snapshot(key, |snapshot| {
+                    snapshot.config_options.iter().any(|option| option.id == id && option.value == *value)
+                }) == Some(true);
+                for (id, value) in expected {
+                    if confirmed(id, value) { continue; }
+                    // Some ACP implementations negotiate options on session/new
+                    // but only enact them through the standard per-session write.
+                    let available = self.store.inspect_snapshot(key, |snapshot| {
+                        snapshot.config_options.iter().any(|option| option.id == *id &&
+                            ((value.is_boolean() && option.control_type.as_deref() == Some("boolean")) ||
+                              option.choices.iter().any(|choice| choice == value
+                                  || choice.get("value") == Some(value) || choice.get("id") == Some(value))))
+                    }) == Some(true);
+                    if !available {
+                        return Err(DriverError::bad_request(format!("ACP did not advertise the requested initial {id}")));
+                    }
+                    self.set_config(ctx, key, json!({"configId":id,"value":value,"executionId":exec_id})).await?;
+                    if !confirmed(id, value) {
+                        return Err(DriverError::conflict(format!("ACP did not confirm the initial {id}")));
+                    }
+                }
+            }
+        Ok(())
+    }
+}

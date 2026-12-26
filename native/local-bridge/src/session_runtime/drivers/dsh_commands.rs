@@ -276,6 +276,11 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
             if let Some(preset) = res["agentPreset"].as_str() {
                 self.store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({ "agentPreset": preset }) });
             }
+            if let Some(expected) = draft["agentPreset"].as_str().filter(|s| !s.is_empty()) {
+                if res["agentPreset"].as_str() != Some(expected) {
+                    self.set_config(ctx, &key, json!({"agentPreset":expected})).await?;
+                }
+            }
             self.ensure_session_follow(&ep, &key).await?;
             if let Some(preset) = draft["permissionPreset"].as_str().filter(|val| !val.is_empty()) {
                 let applied = self.call_rpc(&ep, "permissionPresets/set", json!({
@@ -290,7 +295,13 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                 let expected_provider=selection["provider"].clone();let expected_model=selection["model"].clone();
                 let selected = self.call_rpc(&ep, "session/selectModel", json!({ "request": selection })).await?;
                 validate_selected_model(&selected)?;
-                if selected["selected"]["provider"]!=expected_provider || selected["selected"]["model"]!=expected_model{return Err(DriverError::conflict("DSH returned another selected model"));}
+                if selected["selected"]["provider"]!=expected_provider || selected["selected"]["model"]!=expected_model ||
+                    effort.is_some_and(|effort| selected["selected"]["reasoningEffort"].as_str()!=Some(effort)) {
+                    return Err(DriverError::conflict("DSH did not confirm the draft model or reasoning effort"));
+                }
+            }
+            if let Some(mode) = draft.get("mode") {
+                self.set_config(ctx, &key, json!({"mode":mode})).await?;
             }
             Ok::<(),DriverError>(()) }.await;
             if let Err(error)=setup{let _=self.call_rpc(&ep,"workspace/archiveSession",json!({"request":{"sessionId":key.conversation_id,"stopActivity":true}})).await;return Err(error);}

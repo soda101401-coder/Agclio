@@ -466,14 +466,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             AgentKind.OPENCODE -> openCodeBackend.chatAvailableModels
             AgentKind.DSH -> dshBackend.availableModels
         }
-        val cachedFlow = ai.antigem.data.session.RustBridgeControlStore.modelCatalogs
-            .map { catalogs ->
-                val snap = catalogs[backend.kind.toProviderId()] ?: return@map emptyList()
-                snap.models.map { it.toAiModel(defaultModelId = snap.defaultModelId) }
-            }
-            .distinctUntilChanged()
-        return combine(backend.availableModels, cachedFlow, facadeFlow) { rust, cached, facade ->
-            rust.ifEmpty { cached }.ifEmpty { facade }
+        return combine(backend.availableModels, facadeFlow) { rust, facade ->
+            rust.ifEmpty { facade }
         }
     }
 
@@ -524,15 +518,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     internal fun observeChatControlQuota(conversationId: String?, primaryAgent: AgentKind?): Flow<ai.antigem.data.agent.AgentQuotaStatus?> =
         observeChatControlQuotaImpl(conversationId, primaryAgent)
-    internal fun warmControlSnapshotsForPanel(agent: AgentKind?) {
-        viewModelScope.launch {
-            ai.antigem.data.session.RustBridgeControlStore.warmControlSnapshots(
-                context = getApplication(),
-                profile = rustSessionHub.chatStorageProfile(),
-                providers = agent?.let(::setOf) ?: enabledAgents.value,
-            )
-        }
-    }
     internal suspend fun prepareVisibleNativeAgent(
         agent: AgentKind,
         expectedSession: SessionKey?,
@@ -559,8 +544,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (!ownsSelectedRoute()) return
         // Reuse the Rust single-provider native prepare and its cooldown; the
         // screen does not create sessions, start processes itself or guess readiness.
-        RustBridgeControlStore.prewarmForTyping(kind = agent, profile = profile, runtimeId = expectedRuntimeId)
+        RustBridgeControlStore.prewarmForTyping(
+            kind = agent,
+            profile = profile,
+            runtimeId = expectedRuntimeId,
+            cwd = store.currentConversation.value?.let {
+                it.workingDirectory ?: it.workspaceUri?.removePrefix("file://")
+            }?.takeIf(String::isNotBlank),
+        )
     }
+
+    internal suspend fun prepareVisibleAcpDraft(expectedId: String, expectedRuntimeId: String) {
+        val app = getApplication<Application>()
+        if (AuthPreferences.isRemoteEndpoint()) return
+        val selection = RuntimeEnvironments.current(app)
+        val chat = store.currentConversation.value ?: return
+        if (chat.id != expectedId || chat.acpProvider == null || chat.readOnly || chat.isCloud ||
+            !selection.isInstalled || !selection.supportsStdio || selection.id != expectedRuntimeId) return
+        val backend = backendRegistry.rustBackend(ProviderId.ACP) ?: return
+        val owner = backend.draftControlOwner(expectedId) ?: return
+        if (owner.runtimeId == expectedRuntimeId) backend.previewDraftControls(owner)
+    }
+
     internal fun reconnectChatByUser() {
         val app = getApplication<Application>()
         val active = store.currentConversation.value

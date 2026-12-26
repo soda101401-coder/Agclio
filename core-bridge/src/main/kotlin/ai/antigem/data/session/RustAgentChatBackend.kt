@@ -5,6 +5,7 @@ import ai.antigem.data.agent.AgentChatControlBackend
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.AgentControlWriteState
+import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentControlType
 import ai.antigem.data.agent.AgentControlRequest
 import ai.antigem.data.agent.AgentControlBinding
@@ -46,6 +47,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonArray
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -172,6 +176,7 @@ class RustAgentChatBackend(
         headers: Map<String, String> = emptyMap(),
         cwd: String? = null,
         allowWake:Boolean=true,
+        cacheOnly: Boolean = false,
     ): Result<ProviderControlCatalogResponse> = runCatching {
         val route = currentRoute()
         val id = conversationId?.takeUnless(::isDraft)
@@ -180,11 +185,17 @@ class RustAgentChatBackend(
         val focusBefore = focus
         val authorityBefore=focusBefore?.let{owner->lastSnapshot.value?.takeIf{it.key==key}?.let{catalogAuthority(it,owner)}}
         val attempt = Any()
-        val publish = key != null && activeKey == key
+        val publish = !cacheOnly && key != null && activeKey == key
         if (publish) controlCatalogAttempt = attempt
         val selectedRuntime = if(key==null)runtimeId ?: selectedRuntimeIntent() else key.conversationId.let(::sessionRuntimeId) ?: runtimeId
-        val reply = client.providerControls(route.profile, provider, id, selectedRuntime, routedHeaders, cwd,allowWake).getOrThrow()
+        val runtimeBefore = selectedRuntimeIntent()
+        val accountBefore = RustBridgeControlStore.controlAccountBinding(route.profile, provider, selectedRuntime)
+        val reply = client.providerControls(route.profile, provider, id, selectedRuntime, routedHeaders, cwd,
+            allowWake = allowWake, cacheOnly = cacheOnly).getOrThrow()
         check(isCurrentRoute(route) && (!publish || focusBefore === focus && activeKey == key && controlCatalogAttempt === attempt)) { "Provider control scope changed" }
+        check(accountBefore == RustBridgeControlStore.controlAccountBinding(route.profile, provider, selectedRuntime) &&
+            (key != null || runtimeBefore == selectedRuntimeIntent())) { "Provider control account or runtime changed" }
+        check(reply.profile == route.profile && reply.catalog.provider == provider) { "Catalog scope does not match the request" }
         if(publish){
             val authorityNow=focusBefore?.let{owner->lastSnapshot.value?.takeIf{it.key==key}?.let{catalogAuthority(it,owner)}}
             check(authorityBefore==authorityNow&&reply.snapshotEpoch?.let{epoch->authorityNow?.epoch==epoch}!=false){"Provider catalog model or native owner changed"}
@@ -301,6 +312,194 @@ class RustAgentChatBackend(
     }
     internal var draftId: String? = null
     private val draftSends = ConcurrentHashMap.newKeySet<String>()
+
+    /** A staged choice is a request for the next turn, never evidence that a CLI applied it. */
+    data class DraftControlOwner internal constructor(
+        val host: SessionRunHost,
+        val profile: String,
+        val runtimeId: String?,
+        val conversationId: String,
+        val cwd: String?,
+        val accountBinding: String?,
+        val nativeProvider: String?,
+    )
+    data class DraftControlChoice(
+        val id: String,
+        val wireValue: JsonElement,
+        val modelId: String,
+        val modelControl: Boolean,
+        val modelScoped: Boolean,
+    )
+    data class DraftControlSelection(val owner: DraftControlOwner, val choices: Map<String, DraftControlChoice>)
+
+    private val _draftControlSelection = MutableStateFlow<DraftControlSelection?>(null)
+    val draftControlSelection = _draftControlSelection.asStateFlow()
+    private val acpDraftProbe = Mutex()
+    private data class DraftPanelPromotion(
+        val owner: DraftControlOwner,
+        val nativeKey: SessionKey,
+        val firstTurn: FrozenFirstTurn?,
+    )
+    private data class FrozenFirstTurn(
+        val selection: DraftControlSelection,
+        val model: String,
+        val values: Map<String, JsonElement>,
+        val receipt: FirstNativeDraftReceipt,
+    )
+    @Volatile private var draftPanelPromotion: DraftPanelPromotion? = null
+    private data class AcpPreview(val owner: DraftControlOwner, val observedAtMs: Long, val catalog: ProviderControlCatalog)
+    private var acpPreview: AcpPreview? = null
+
+    /** Read-only seam while the same draft is being bound to its known native owner. */
+    fun isDraftControlPromotion(owner: DraftControlOwner, conversationId: String?): Boolean {
+        val promoted = draftPanelPromotion ?: return false
+        val current = currentConversation.value ?: return false
+        if (promoted.owner != owner || promoted.nativeKey != activeKey ||
+            current.id != conversationId || current.id != promoted.nativeKey.conversationId ||
+            promoted.nativeKey.provider != provider || promoted.nativeKey.profile != profileProvider() ||
+            owner.host.scope != currentRunHost().scope ||
+            owner.host.generation?.let { it != currentRunHost().generation } == true
+        ) return false
+        val runtime = sessionRuntimeId(current.id) ?: selectedRuntimeIntent()
+        return owner.runtimeId == runtime && owner.cwd == draftCwd(current) &&
+            owner.accountBinding == RustBridgeControlStore.controlAccountBinding(owner.profile, provider, runtime) &&
+            owner.nativeProvider == (current.acpProvider ?: current.paseoProvider)
+    }
+
+    fun selectPromotedDraftControl(owner: DraftControlOwner, conversationId: String, optionId: String, choiceId: String) {
+        if (!isDraftControlPromotion(owner, conversationId)) return
+        scope.launch {
+            // The same Rust-owned snapshot and mutation binding take over while
+            // the composer keeps showing the existing selector during the swap.
+            repeat(12) { attempt ->
+                if (!isDraftControlPromotion(owner, conversationId)) return@launch
+                val offered = controls(conversationId)?.options?.singleOrNull { it.id == optionId }
+                val binding = offered?.let { controlBinding(conversationId, it) }
+                if (binding != null && offered != null && offered.choices.any { it.id == choiceId }) {
+                    selectOption(AgentControlRequest(binding, optionId, choiceId, offered.semantic)) { outcome ->
+                        if (outcome is AgentControlWriteState.Rejected && !outcome.reason.isNullOrBlank() &&
+                            activeKey?.conversationId == conversationId) store.conversationError.value = outcome.reason
+                    }
+                    return@launch
+                }
+                if (attempt < 11) delay(80)
+            }
+            if (isDraftControlPromotion(owner, conversationId)) {
+                store.conversationError.value = "The provider did not confirm this control: $optionId."
+            }
+        }
+    }
+
+    private fun releaseAbandonedAcpPreview() {
+        val owner = acpPreview?.owner ?: return
+        val route = currentRoute()
+        val draft = currentConversation.value?.takeIf { it.id == owner.conversationId } ?: return
+        acpPreview = null
+        if (draftControlOwner(draft.id) != owner || draftSends.contains(draft.id)) return
+        scope.launch {
+            // This receipt can only close its exact already-negotiated draft; Rust
+            // ignores an absent/adopted receipt and never launches a replacement.
+            if (!isCurrentRoute(route)) return@launch
+            val params = draftCreateParams(provider, "", null, owner.cwd, owner.nativeProvider, draft, "", emptyList())
+                .withAcpDraftRelease(owner.conversationId)
+            client.createSession(owner.profile, provider, params, sessionCommandHeaders(owner.conversationId, start = false),
+                runtimeId = owner.runtimeId).onFailure { if (it is CancellationException) throw it }
+        }
+    }
+
+    /** ACP options are negotiated by real session/new without dispatching a prompt. */
+    suspend fun previewDraftControls(owner: DraftControlOwner): Result<ProviderControlCatalog> = runCatching {
+        check(draftControlOwner(owner.conversationId) == owner) { "Draft control owner changed" }
+        if (provider == ProviderId.ACP) {
+            acpDraftProbe.withLock {
+                check(draftControlOwner(owner.conversationId) == owner) { "Draft control owner changed" }
+                require(!owner.runtimeId.isNullOrBlank()) { "Select the ACP execution environment first" }
+                require(owner.cwd?.startsWith("/") == true) { "ACP has no absolute workspace binding" }
+                val now = android.os.SystemClock.elapsedRealtime()
+                val already = acpPreview?.takeIf { it.owner == owner && now - it.observedAtMs in 0L..20_000L }
+                if (already != null) return@withLock already.catalog
+                val draft = checkNotNull(currentConversation.value)
+                val nativeProvider = requireNotNull(owner.nativeProvider?.takeIf(String::isNotBlank))
+                prepareChatHost?.invoke()
+                check(owner.matchesFirstSend(draftControlOwner(owner.conversationId))) { "Draft control owner changed" }
+                val params = draftCreateParams(provider, "", null, owner.cwd, nativeProvider, draft, "", emptyList())
+                    .withAcpDraftReceipt(owner.conversationId, preview = true)
+                val created = client.createSession(owner.profile, provider, params, sessionCommandHeaders(owner.conversationId),
+                    runtimeId = owner.runtimeId).getOrThrow()
+                check(owner.matchesFirstSend(draftControlOwner(owner.conversationId)) &&
+                    created.key.profile == owner.profile && created.key.provider == provider) { "Draft control owner changed" }
+                ProviderControlCatalog(provider, created.configOptions).also { catalog ->
+                    val exactOwner = draftControlOwner(owner.conversationId)
+                    if (exactOwner != null) acpPreview = AcpPreview(exactOwner, android.os.SystemClock.elapsedRealtime(), catalog)
+                }
+            }
+        } else {
+            val observation = readProviderControls(owner.conversationId, owner.runtimeId, cwd = owner.cwd,
+                allowWake = true).getOrThrow()
+            check(draftControlOwner(owner.conversationId) == owner) { "Draft control owner changed" }
+            observation.catalog
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    /** Paseo returns native per-agent choices in its directory before it has a session ID. */
+    fun draftCatalogOptions(owner: DraftControlOwner, catalog: ProviderControlCatalog, modelId: String): List<ConfigOption> {
+        if (provider != ProviderId.PASEO) return projectModelBoundDraftControls(catalog, modelId)
+        val specs = (catalog.nativeExt as? JsonObject)?.get("providers") as? JsonArray ?: return emptyList()
+        val selected = specs.filterIsInstance<JsonObject>().singleOrNull {
+            (it["id"] as? JsonPrimitive)?.contentOrNull == owner.nativeProvider &&
+                (it["available"] as? JsonPrimitive)?.booleanOrNull == true
+        } ?: return emptyList()
+        val models = (selected["models"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        val chosen = models.singleOrNull { (it["id"] as? JsonPrimitive)?.contentOrNull == modelId }
+        return buildList {
+            if (models.isNotEmpty()) add(ConfigOption("model", "model", "Model",
+                JsonPrimitive(modelId).takeIf { chosen != null } ?: JsonNull, models))
+            val modes = (selected["modes"] as? JsonArray).orEmpty()
+            if (modes.isNotEmpty()) add(ConfigOption("modeId", "mode", "Mode", selected["defaultModeId"] ?: JsonNull, modes))
+            val thinking = (chosen?.get("thinkingOptions") as? JsonArray).orEmpty()
+            if (thinking.isNotEmpty()) add(ConfigOption("thinkingOptionId", "thought_level", "Thinking",
+                chosen?.get("defaultThinkingOptionId") ?: JsonNull, thinking))
+        }
+    }
+
+    fun draftControlOwner(conversationId: String?): DraftControlOwner? {
+        val conversation = currentConversation.value?.takeIf {
+            it.id == conversationId && it.toProviderId() == provider && isDraft(it.id) && !it.isCloud
+        } ?: return null
+        val profile = profileProvider()
+        val runtime = selectedRuntimeIntent()
+        return DraftControlOwner(currentRunHost(), profile, runtime, conversation.id, draftCwd(conversation),
+            RustBridgeControlStore.controlAccountBinding(profile, provider, runtime),
+            conversation.acpProvider ?: conversation.paseoProvider)
+    }
+
+    fun stageDraftControl(owner: DraftControlOwner, option: ConfigOption, choiceId: String, selectedModel: String): Boolean {
+        if (draftControlOwner(owner.conversationId) != owner) return false
+        val control = option.toAgentControl()
+        if (!control.isChatControl || control.type == AgentControlType.READ_ONLY) return false
+        val native = option.nativeComposerChoiceValue(choiceId) ?: return false
+        val modelControl = control.semantic == AgentControlCategory.MODEL
+        val modelScoped = control.semantic in setOf(AgentControlCategory.REASONING, AgentControlCategory.SPEED, AgentControlCategory.MODEL_CONFIG)
+        val choice = DraftControlChoice(choiceId, native, selectedModel, modelControl, modelScoped)
+        val previous = _draftControlSelection.value?.takeIf { it.owner == owner }?.choices.orEmpty()
+        // Dependent values must never be reused for a different model.
+        val retained = previous.filterValues { !modelControl || !it.modelControl && (!it.modelScoped || it.modelId == choiceId) }
+        _draftControlSelection.value = DraftControlSelection(owner, retained + (option.id to choice))
+        if (modelControl) _selectedModelId.value = choiceId
+        return true
+    }
+
+    private fun draftCwd(conversation: Conversation?): String? =
+        (conversation?.workingDirectory ?: conversation?.workspaceUri?.removePrefix("file://"))?.takeIf(String::isNotBlank)
+            ?: "/".takeIf { provider == ProviderId.ACP }
+
+    private fun DraftControlSelection.forModel(modelId: String): Map<String, JsonElement> = choices
+        .filterValues { if (it.modelControl) it.id == modelId else !it.modelScoped || it.modelId == modelId }
+        .mapValues { it.value.wireValue }
+
+    private fun DraftControlOwner.matchesFirstSend(other: DraftControlOwner?): Boolean =
+        other != null && copy(host = host.copy(generation = host.generation ?: other.host.generation)) == other
+
     private val _claudeDraftOptions = MutableStateFlow<Map<String, String>>(emptyMap())
     val claudeDraftOptions: StateFlow<Map<String, String>> = _claudeDraftOptions.asStateFlow()
 
@@ -524,10 +723,13 @@ class RustAgentChatBackend(
         modelId: String? = null,
         paseoWorkspaceId: String? = null,
     ) {
+        releaseAbandonedAcpPreview()
         detach()
+        draftPanelPromotion = null
         if (provider == ProviderId.DSH || provider == ProviderId.CLAUDE || !modelId.isNullOrBlank()) _selectedModelId.value = modelId.orEmpty()
         val id = "${provider.wire}-new-${UUID.randomUUID()}"
         draftId = id
+        _draftControlSelection.value = null
         store.currentConversation.value = newSessionDraft(id, provider, kind, workspace,
             _selectedModelId.value, acpProvider, paseoProvider, paseoWorkspaceId)
         clearProjection()
@@ -539,6 +741,7 @@ class RustAgentChatBackend(
 
     fun selectDraftWorkspace(id: String, workspace: String): Boolean {
         if (!isDraft(id) || currentConversation.value?.id != id) return false
+        if (currentConversation.value?.workspaceUri != workspace) releaseAbandonedAcpPreview()
         store.currentConversation.updateFocusedConversation(id) {
             val local = it.withDraftWorkspace(workspace)
             if (provider == ProviderId.CODEX && it.isCloud) local.copy(cloudProjectId = null) else local
@@ -547,6 +750,7 @@ class RustAgentChatBackend(
     }
 
     override fun selectConversation(id: String) {
+        if (currentConversation.value?.id != id) releaseAbandonedAcpPreview()
         val route = currentRoute()
         val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
         val owner = selectFocus(key, route)
@@ -701,6 +905,12 @@ class RustAgentChatBackend(
                 (conversationId.isNullOrBlank() || it.id == conversationId)
         }
         val claudeModel = _selectedModelId.value
+        val firstTurnOwner = draftControlOwner(focused?.id)
+        val firstTurnModel = claudeModel.ifBlank { focused?.modelId.orEmpty() }
+        val firstTurnSelection = _draftControlSelection.value?.takeIf {
+            it.owner == firstTurnOwner && (conversationId.isNullOrBlank() || conversationId == firstTurnOwner?.conversationId)
+        }
+        val firstTurnValues = firstTurnSelection?.forModel(firstTurnModel).orEmpty()
         val claudeOptions = if (provider == ProviderId.CLAUDE) {
             val target = if (conversationId.isNullOrBlank() || focused?.id == conversationId) focused
                 else _conversations.value.takeIf { catalogRoute?.let(::isCurrentRoute) == true }
@@ -709,6 +919,11 @@ class RustAgentChatBackend(
                 _claudeDraftOptions.value.takeIf { claudeDraft != null }.orEmpty())
         } else JsonObject(emptyMap())
         if(queueOffline){
+            val first = draftPanelPromotion?.takeIf { it.nativeKey == currentKey }?.firstTurn
+            if (first?.receipt?.requiresOnlineResolution(submissionTxnId) == true) {
+                onNotSent("Resolve the first native turn before queuing an offline message.")
+                return false
+            }
             // Only real native sessions can use automatic deferred dispatch. A
             // draft must first obtain its authoritative native conversation ID.
             val binding=outboxBinding(false)?.takeIf{
@@ -802,17 +1017,19 @@ class RustAgentChatBackend(
                 } }
             }
             val existing = explicitKey ?: currentKey
-            val composer = buildJsonObject {
-                put("firstTurn", existing == null)
-                nativeSlashName?.let { put("nativeName", it) }
-                if (provider == ProviderId.AGY) {
-                    focused?.workspaceUri?.takeIf(String::isNotBlank)?.let { put("workspaceUri", it) }
-                    focused?.cloudProjectId?.takeIf(String::isNotBlank)?.let { put("projectId", it) }
+            fun JsonObject.withComposer(firstTurn: Boolean = existing == null): JsonObject {
+                val composer = buildJsonObject {
+                    put("firstTurn", firstTurn)
+                    nativeSlashName?.let { put("nativeName", it) }
+                    if (provider == ProviderId.AGY) {
+                        focused?.workspaceUri?.takeIf(String::isNotBlank)?.let { put("workspaceUri", it) }
+                        focused?.cloudProjectId?.takeIf(String::isNotBlank)?.let { put("projectId", it) }
+                    }
                 }
+                return JsonObject(this + ("agclioComposer" to composer) +
+                    (memoryExtraction?.takeIf { voiceTxnId == null && nativeSlashName == null }
+                        ?.let { mapOf("agclioMemoryExtraction" to it) }.orEmpty()))
             }
-            fun JsonObject.withComposer(): JsonObject = JsonObject(this + ("agclioComposer" to composer) +
-                (memoryExtraction?.takeIf { voiceTxnId == null && nativeSlashName == null }
-                    ?.let { mapOf("agclioMemoryExtraction" to it) }.orEmpty()))
             if (existing != null && focus?.key == existing) reconnectFocus()?.let(::attachStream)
             val initialTurnDispatched = provider == ProviderId.PASEO && existing == null
             if (provider == ProviderId.ACP && existing != null) {
@@ -830,16 +1047,25 @@ class RustAgentChatBackend(
                 }
             }
             val key = existing ?: run {
-                val resolvedCwd = (focused?.workingDirectory ?: focused?.workspaceUri?.removePrefix("file://"))
-                    ?.takeIf { it.isNotBlank() }
+                val resolvedCwd = draftCwd(focused)
                 val providerId = focused?.acpProvider?.takeIf(String::isNotBlank)
                 if (creationRuntime != selectedRuntimeIntent() || !isCurrentRoute(route) || !sameFocus()) {
                     onNotSent("The active execution environment changed")
                     return@launch
                 }
-                val draftParams = draftCreateParams(provider, if (claudeDraft != null) claudeModel else _selectedModelId.value,
+                if (firstTurnSelection != null && !firstTurnSelection.owner.matchesFirstSend(draftControlOwner(focused?.id))) {
+                    onNotSent("The account or execution environment changed. Review the selected chat controls.")
+                    return@launch
+                }
+                val draftParams = draftCreateParams(provider, firstTurnModel,
                     openCodeDraft, resolvedCwd, providerId, focused, text, sessionAttachments)
-                    .withDshDraft(dshDraftOptions?.invoke(focused?.id))
+                    .withDshDraft(dshDraftOptions?.invoke(focused?.id)).withDraftNativeControls(firstTurnValues)
+                    .let { params ->
+                        if (provider == ProviderId.ACP && focused != null && isDraft(focused.id) &&
+                            !creationRuntime.isNullOrBlank() && resolvedCwd?.startsWith("/") == true)
+                            params.withAcpDraftReceipt(focused.id, preview = false)
+                        else params
+                    }
                 val createParams = if (claudeDraft == null) draftParams else JsonObject(
                     draftParams + ("conversationId" to JsonPrimitive(claudeDraft.id.removePrefix("claude-new-"))),
                 )
@@ -861,7 +1087,11 @@ class RustAgentChatBackend(
                 if (created.key.profile == route.profile && created.key.provider == provider &&
                     (claudeDraft == null || created.key.conversationId == claudeDraft.id.removePrefix("claude-new-"))) {
                     onNativeBound(created.key.conversationId)
-                    if (initialTurnDispatched) { confirmNative(); releasePhysicalHolds() }
+                    // Do not clear editor intent until the existing native acceptance boundary.
+                    if (initialTurnDispatched) {
+                        if (_draftControlSelection.value == firstTurnSelection) _draftControlSelection.value = null
+                        confirmNative(); releasePhysicalHolds()
+                    }
                 }
                 if (!isCurrentRoute(route)) return@launch
                 if (currentConversation.value?.id != focused?.id || focus !== originalFocus) {
@@ -878,10 +1108,16 @@ class RustAgentChatBackend(
                     _claudeDraftOptions.value = emptyMap()
                 }
                 draftId = null
+                acpPreview = null
+                draftPanelPromotion = firstTurnOwner?.let { owner ->
+                    val frozen = firstTurnSelection?.takeIf { firstTurnValues.isNotEmpty() && !initialTurnDispatched }
+                        ?.let { FrozenFirstTurn(it, firstTurnModel, firstTurnValues, FirstNativeDraftReceipt(clientTxnId)) }
+                    DraftPanelPromotion(owner, created.key, frozen)
+                }
                 val owner = selectFocus(created.key, route)
                 if(voiceTxnId!=null)onVoiceBound(created.key.conversationId)
                 store.currentConversation.value = promoteSessionDraft(created, provider, kind, focused,
-                    if (claudeDraft != null) claudeModel else _selectedModelId.value, text, attachments.firstOrNull()?.name)
+                    firstTurnModel, text, attachments.firstOrNull()?.name)
                 attachStream(owner)
                 applySnapshot(created)
                 if (provider == ProviderId.ACP) refreshCapabilities()
@@ -894,19 +1130,58 @@ class RustAgentChatBackend(
             }
 
             if(voiceTxnId!=null)onVoiceBound(key.conversationId)
-            client.sendTurn(
-                key = key,
-                input = JsonPrimitive(text),
-                attachments = sessionAttachments,
-                params = (if (provider == ProviderId.CLAUDE) claudeOptions
-                    else turnConfigParams(provider, _selectedModelId.value, paseoTurnBehavior, deliveryMode)).withHostResources().withComposer()
-                    .let{params->if(voiceTxnId==null)params else JsonObject(params+("agclioVoiceTxn" to JsonPrimitive(voiceTxnId)))},
-                clientTxnId = clientTxnId,
-                deliveryMode = deliveryMode,
-                extraHeaders = if(route.scope.startsWith("dsh-direct:"))headers else headers.filterKeys { !it.equals(AgclioSessionClient.INSTANCE_ID_HEADER, ignoreCase = true) },
-                mayDispatch = { isCurrentRoute(route) && (provider != ProviderId.CODEX || explicitKey != null ||
-                    focus?.let { it.key == key && isCurrentFocus(it) } == true) },
-            ).onSuccess {
+            val promoted = draftPanelPromotion?.takeIf { it.nativeKey == key }
+            val frozen = promoted?.firstTurn
+            fun ownsFrozenControls(): Boolean = promoted != null && isDraftControlPromotion(promoted.owner, key.conversationId)
+            val retry = if (existing != null && frozen != null) {
+                when (frozen.receipt.claim(clientTxnId, ownsFrozenControls())) {
+                    FirstNativeDraftReceipt.Claim.RETRY -> frozen
+                    FirstNativeDraftReceipt.Claim.NEXT_TURN -> null
+                    FirstNativeDraftReceipt.Claim.SCOPE_CHANGED -> {
+                        onNotSent("The draft control scope changed. Review the selected chat controls.")
+                        return@launch
+                    }
+                    FirstNativeDraftReceipt.Claim.IN_FLIGHT -> {
+                        onNotSent("The first native turn is still being submitted.")
+                        return@launch
+                    }
+                    FirstNativeDraftReceipt.Claim.UNCONFIRMED -> {
+                        onUnconfirmed("The first native submission is unconfirmed. Check the conversation before trying again.")
+                        return@launch
+                    }
+                }
+            } else null
+            val attempt = retry ?: frozen.takeIf { existing == null }
+            val sendingFirstTurn = existing == null || retry != null
+            val turnModel = retry?.model ?: if (existing == null) firstTurnModel else _selectedModelId.value
+            val controlsToSend = retry?.values ?: firstTurnValues.takeIf { existing == null }.orEmpty()
+            val result = try {
+                client.sendTurn(
+                    key = key,
+                    input = JsonPrimitive(text),
+                    attachments = sessionAttachments,
+                    params = (if (provider == ProviderId.CLAUDE) claudeOptions
+                        else turnConfigParams(provider, turnModel, paseoTurnBehavior, deliveryMode))
+                        .withDraftNativeControls(controlsToSend).withHostResources().withComposer(sendingFirstTurn)
+                        .let { params -> if (voiceTxnId == null) params else JsonObject(params + ("agclioVoiceTxn" to JsonPrimitive(voiceTxnId))) },
+                    clientTxnId = clientTxnId,
+                    deliveryMode = deliveryMode,
+                    extraHeaders = if(route.scope.startsWith("dsh-direct:"))headers else headers.filterKeys { !it.equals(AgclioSessionClient.INSTANCE_ID_HEADER, ignoreCase = true) },
+                    mayDispatch = { isCurrentRoute(route) && (attempt == null || ownsFrozenControls()) &&
+                        (provider != ProviderId.CODEX || explicitKey != null || focus?.let { it.key == key && isCurrentFocus(it) } == true) },
+                )
+            } catch (failure: Exception) {
+                // Cancellation/transport failure is not evidence of non-dispatch.
+                attempt?.receipt?.settle(clientTxnId, accepted = false, definitivelyUnsent = false)
+                throw failure
+            }
+            val notAccepted = (result.exceptionOrNull() as? SessionCommandFailure)?.notAccepted == true
+            attempt?.receipt?.settle(clientTxnId, accepted = result.isSuccess, definitivelyUnsent = notAccepted)
+            result.onSuccess {
+                val completedSelection = retry?.selection ?: firstTurnSelection.takeIf { existing == null }
+                if (completedSelection != null && _draftControlSelection.value == completedSelection) {
+                    _draftControlSelection.value = null
+                }
                 confirmNative()
                 releasePhysicalHolds()
                 if (isCurrentRoute(route)) onAccepted(key.conversationId)
@@ -915,7 +1190,7 @@ class RustAgentChatBackend(
                 if (!isCurrentRoute(route)) return@onFailure
                 val msg = err.message ?: "Failed to send message"
                 if (focus?.let { it === originalFocus && it.key == key } == true) store.conversationError.value = msg
-                if ((err as? SessionCommandFailure)?.notAccepted == true) onNotSent(msg) else onUnconfirmed(msg)
+                if (notAccepted) onNotSent(msg) else onUnconfirmed(msg)
             }
         }
         sending.invokeOnCompletion {

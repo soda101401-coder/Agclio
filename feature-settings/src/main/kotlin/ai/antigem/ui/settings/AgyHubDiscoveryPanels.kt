@@ -1,7 +1,10 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.AgyAccounts
 import ai.antigem.data.remote.services.AgyHubDiscovery
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.*
@@ -15,33 +18,44 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
+private fun discoveryScope(): AgyHubDiscovery.Scope {
+    val context = LocalContext.current.applicationContext
+    val auth = remember(context) { AuthPreferences.getInstance(context) }
+    val endpoints by remember(auth) { auth.observeBridgeEndpoints() }.collectAsStateWithLifecycle(initialValue = null)
+    val requestHeaders by remember(auth) { auth.observeRemoteRequestHeaders() }.collectAsStateWithLifecycle(initialValue = null)
+    val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
+        .collectAsStateWithLifecycle(initialValue = null)
+    val profile by remember(context) { AgentPersistentStorage.observeActiveProfile(context) }
+        .collectAsStateWithLifecycle(initialValue = null)
+    val host by LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
+    val hubs by LocalServerManager.agyHubStatuses.collectAsStateWithLifecycle()
+    val accounts by AgyAccounts.state.collectAsStateWithLifecycle()
+    return remember(context, endpoints, requestHeaders, runtime, profile, host, hubs, accounts) {
+        AgyHubDiscovery.scope(context)
+    }
+}
+
+@Composable
 internal fun AgyHubTemplatesDialog(onDismiss: () -> Unit) {
-    val endpoint = AuthPreferences.currentHubUrl
-    val owner by LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
-    val account by ai.antigem.data.remote.AgyBridgeService.instance.hubStatus.collectAsStateWithLifecycle()
-    var catalog by remember(endpoint, owner.hostGeneration, owner.generation, owner.accountRevision, account.status) {
-        mutableStateOf<AgyHubDiscovery.Catalog?>(null)
-    }
-    var error by remember(endpoint, owner.hostGeneration, owner.generation, owner.accountRevision, account.status) {
-        mutableStateOf(false)
-    }
+    val context = LocalContext.current.applicationContext
+    val owner = discoveryScope()
+    var catalog by remember(owner) { mutableStateOf<AgyHubDiscovery.Catalog?>(null) }
+    var error by remember(owner) { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
-    var expanded by remember(endpoint, owner.hostGeneration, owner.generation, owner.accountRevision) {
-        mutableStateOf<String?>(null)
-    }
+    var expanded by remember(owner) { mutableStateOf<String?>(null) }
     val browser = LocalUriHandler.current
-    LaunchedEffect(endpoint, owner.hostGeneration, owner.generation, owner.accountRevision, account.status, revision) {
+    LaunchedEffect(owner, revision) {
         catalog = null
         expanded = null
         error = false
-        if (account.status != "online") { error = true; return@LaunchedEffect }
-        try { catalog = AgyHubDiscovery.templates(endpoint).getOrThrow() }
+        try { catalog = AgyHubDiscovery.templates(context, owner) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { error = true }
     }
@@ -54,7 +68,7 @@ internal fun AgyHubTemplatesDialog(onDismiss: () -> Unit) {
                 DsTopBarIconButton(
                     icon = DsRoundedIcons.Refresh,
                     contentDescription = stringResource(R.string.shared_tools_retry),
-                    enabled = !loading && account.status == "online",
+                    enabled = !loading,
                     onClick = { catalog = null; error = false; revision++ }
                 )
             }
@@ -119,19 +133,17 @@ internal fun AgyHubTemplatesDialog(onDismiss: () -> Unit) {
 
 /** Remote Control is distinct from cloud projects, SSH and app connection mode. */
 @Composable
-internal fun AgyRemoteControlStatus(online: Boolean) {
-    val endpoint = AuthPreferences.currentHubUrl
-    val owner by LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
-    var result by remember(endpoint, online, owner.hostGeneration, owner.generation, owner.accountRevision) {
-        mutableStateOf<AgyHubDiscovery.RemoteControl?>(null)
-    }
-    var busy by remember(endpoint, online, owner.hostGeneration, owner.generation, owner.accountRevision) { mutableStateOf(false) }
-    var error by remember(endpoint, online, owner.hostGeneration, owner.generation, owner.accountRevision) { mutableStateOf(false) }
-    LaunchedEffect(endpoint, online, owner.hostGeneration, owner.generation, owner.accountRevision) {
-        result = null; busy = false; error = false
-        if (!online) return@LaunchedEffect
+internal fun AgyRemoteControlStatus() {
+    val context = LocalContext.current.applicationContext
+    val owner = discoveryScope()
+    var result by remember(owner) { mutableStateOf<AgyHubDiscovery.RemoteControl?>(null) }
+    var busy by remember(owner) { mutableStateOf(false) }
+    var error by remember(owner) { mutableStateOf(false) }
+    LaunchedEffect(owner) {
+        // This settings row is passive. It never starts the local shared host.
+        if (owner.runtimeId != null && owner.bridgeGeneration == null) return@LaunchedEffect
         busy = true
-        try { result = AgyHubDiscovery.remoteControl(endpoint).getOrThrow() }
+        try { result = AgyHubDiscovery.remoteControl(context, owner) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { error = true }
         finally { busy = false }

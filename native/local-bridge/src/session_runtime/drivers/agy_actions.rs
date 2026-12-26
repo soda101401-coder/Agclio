@@ -3,6 +3,13 @@
 use super::*;
 
 impl AgyDriver {
+    async fn read_receipt(
+        &self, target: &AgyHubTarget, method: &str, body: &Value, timeout: Duration,
+    ) -> Result<Value, DriverError> {
+        agy_hub_rpc::unary_rpc_with_body(&target.base_url, target.framed_header.clone(),
+            &target.csrf, method, body, timeout).await.map_err(map_rpc_error)
+    }
+
     pub(super) async fn read_slash_definitions(&self, target: &AgyHubTarget, cascade: &str, params: &Value) -> Result<Value, DriverError> {
         let mut request = json!({"cascadeId":cascade,"enablePersonal":params["enablePersonal"].as_bool().unwrap_or(true)});
         if let Some(project) = params["projectId"].as_str().filter(|s| !s.is_empty()) {
@@ -14,6 +21,17 @@ impl AgyDriver {
         }
         self.rpc(target, "GetSlashCommands", &request, DEFAULT_RPC_TIMEOUT).await
     }
+    async fn confirm_read_owner(&self, ctx: &DriverContext, original: &AgyHubTarget) -> Result<(), DriverError> {
+        let (runtime, generation) = original.runtime_binding.as_ref()
+            .ok_or_else(|| DriverError::unavailable("AGY read has no runtime owner"))?;
+        let live = self.resolve_target(ctx, &json!({"runtimeId":runtime,"generation":generation})).await?;
+        if live.runtime_binding != original.runtime_binding || live.base_url != original.base_url ||
+            live.csrf != original.csrf || live.framed_header != original.framed_header {
+            return Err(DriverError::conflict("AGY Hub changed during read"));
+        }
+        Ok(())
+    }
+
     pub(super) fn execute_native_action<'a>(
         &'a self,
         ctx: &'a DriverContext,
@@ -102,19 +120,27 @@ impl AgyDriver {
                     Ok(result)
                 }
                 "GetTrajectoryFileDiffs" | "get_trajectory_file_diffs" => {
+                    if key.profile != ctx.profile {
+                        return Err(DriverError::conflict("AGY session belongs to another profile"));
+                    }
                     let target = self.resolve_session_target(ctx,key,&params,false).await?;
                     let mut req = Map::new();
                     req.insert("conversationId".to_owned(), json!(key.conversation_id));
                     if let Some(uris) = params["fileUris"].as_array().filter(|a| !a.is_empty()) {
                         req.insert("fileUris".to_owned(), Value::Array(uris.clone()));
                     }
-                    self.rpc(
-                        &target,
-                        "GetTrajectoryFileDiffs",
-                        &Value::Object(req),
-                        DEFAULT_RPC_TIMEOUT,
-                    )
-                    .await
+                    let diffs_request = Value::Object(req);
+                    if params["includeTurnMetadata"].as_bool() != Some(true) {
+                        return self.rpc(&target, "GetTrajectoryFileDiffs", &diffs_request, DEFAULT_RPC_TIMEOUT).await;
+                    }
+                    let steps_request = json!({"cascadeId":key.conversation_id,"stepOffset":0});
+                    let (diffs, steps) = tokio::join!(
+                        self.read_receipt(&target, "GetTrajectoryFileDiffs", &diffs_request, DEFAULT_RPC_TIMEOUT),
+                        // Turn grouping is secondary; never hold up a usable file receipt for too long.
+                        self.read_receipt(&target, "GetCascadeTrajectorySteps", &steps_request, Duration::from_secs(8)),
+                    );
+                    self.confirm_read_owner(ctx, &target).await?;
+                    project_review(diffs?, steps.ok())
                 }
                 "SendAllQueuedMessages" | "send_all_queued_messages" => {
                     let target = self.resolve_session_target(ctx,key,&params,false).await?;
@@ -145,6 +171,22 @@ impl AgyDriver {
                     });
                     self.rpc(&target, "DeleteAgentMessage", &body, DEFAULT_RPC_TIMEOUT)
                         .await
+                }
+                "GetMcpServerTemplates" | "GetRemoteControlInfo" => {
+                    if key.conversation_id != "provider-defaults" || key.profile != ctx.profile {
+                        return Err(DriverError::bad_request("AGY discovery requires the selected provider profile"));
+                    }
+                    let catalog = action == "GetMcpServerTemplates";
+                    let target = if ctx.runtime_selection().is_some() {
+                        let scoped = if catalog { self.ready_catalog_context(ctx).await? } else { ctx.clone() };
+                        self.resolve_catalog_target(&scoped, key, &params).await?
+                    } else {
+                        // Desktop/remote single-Hub route. The resolver refuses ambiguity.
+                        self.resolve_target(ctx, &params).await?
+                    };
+                    let result = self.read_receipt(&target, action, &json!({}), DEFAULT_RPC_TIMEOUT).await?;
+                    self.confirm_read_owner(ctx, &target).await?;
+                    if catalog { project_mcp_templates(result) } else { project_remote_control(result) }
                 }
                 "GetMcpServerStates" | "get_mcp_server_states" => {
                     let target = self.resolve_catalog_target(ctx,key,&params).await?;
@@ -291,4 +333,130 @@ impl AgyDriver {
             }
         })
     }
+}
+
+// These projections are read-only. They must not publish raw trajectory data,
+// configured environment secret values, or remote companion identity.
+fn repeated<'a>(object: &'a Value, field: &str) -> Option<&'a [Value]> {
+    match object.as_object()?.get(field) {
+        None => Some(&[]), // protobuf JSON omits empty repeated fields
+        Some(value) => value.as_array().map(Vec::as_slice),
+    }
+}
+
+fn text(value: &Value) -> &str { value.as_str().unwrap_or_default() }
+fn clipped(value: &Value, limit: usize) -> String { text(value).chars().take(limit).collect() }
+
+fn project_review(diffs: Value, steps: Option<Value>) -> Result<Value, DriverError> {
+    use std::collections::{HashMap, HashSet};
+    let items = repeated(&diffs, "diffs").ok_or_else(|| DriverError::unavailable("Invalid AGY diff receipt"))?;
+    let missing = repeated(&diffs, "unavailableUris").ok_or_else(|| DriverError::unavailable("Invalid AGY diff receipt"))?;
+    let mut counts = HashMap::new();
+    for diff in items.iter().filter(|d| d["isNoop"].as_bool() != Some(true)) {
+        *counts.entry(text(&diff["uri"])).or_insert(0u32) += 1;
+    }
+    let mut remaining: usize = 384 * 1024;
+    let mut omitted = 0;
+    let kept: Vec<_> = items.iter().filter(|d| d["isNoop"].as_bool() != Some(true)).filter_map(|d| {
+        let uri = text(&d["uri"]);
+        let before = text(&d["originalContent"]);
+        let after = text(&d["modifiedContent"]);
+        let bytes = before.len().saturating_add(after.len());
+        if uri.trim().is_empty() || uri.len() > 4096 || counts[uri] != 1 || bytes > (64 * 1024).min(remaining)
+            || before == after || before.contains('\0') || after.contains('\0') {
+            omitted += 1;
+            return None;
+        }
+        remaining -= bytes;
+        Some(json!({"uri":uri,"originalContent":before,"modifiedContent":after}))
+    }).collect();
+    let mut seen = HashSet::new();
+    let missing: Vec<_> = missing.iter().filter_map(Value::as_str)
+        .filter(|uri| !uri.is_empty() && uri.len() <= 4096 && seen.insert(*uri)).take(100).collect();
+    let complete_steps = steps.as_ref().and_then(|v| repeated(v, "steps"))
+        .filter(|items| items.len() <= 10_000);
+    let (steps, complete) = complete_steps.map_or((Vec::new(), false), project_review_steps);
+    Ok(json!({"diffs":kept,"unavailableUris":missing,"omitted":omitted,
+        "reviewSteps":steps,"turnMetadataAvailable":complete}))
+}
+
+fn project_review_steps(steps: &[Value]) -> (Vec<Value>, bool) {
+    let mut output = Vec::new();
+    let mut remaining: usize = 192 * 1024;
+    for step in steps {
+        let input = &step["userInput"];
+        let row = if input.is_object() || text(&step["type"]) == "CORTEX_STEP_TYPE_USER_INPUT" {
+            let items = repeated(input, "items").unwrap_or_default();
+            let words: String = items.iter().flat_map(|i| text(&i["text"]).chars()).take(4096).collect();
+            let raw = [words.as_str(), text(&input["query"]), text(&input["userResponse"])]
+                .into_iter().find(|s| !s.trim().is_empty()).unwrap_or_default();
+            let line = raw.lines().find(|s| !s.trim().is_empty()).unwrap_or_default().trim();
+            let prompt = if line.chars().count() <= 64 { line.to_owned() } else {
+                let mut short: String = line.chars().take(63).collect();
+                short.push('…');
+                short
+            };
+            json!({"isUserInput":true,"prompt":prompt})
+        } else {
+            let spec = &step["codeAction"]["actionSpec"];
+            let mut paths = Vec::new();
+            for source in [&spec["command"]["file"], &spec["createFile"]["path"], &spec["deleteFile"]["path"], &spec["sed"]["path"]] {
+                paths.extend([text(&source["absoluteUri"]), text(&source["absolutePathMigrateMeToUri"])]);
+            }
+            paths.extend([text(&step["writeToFile"]["targetFileUri"]), text(&step["fileChange"]["absolutePathUri"]),
+                text(&step["move"]["srcAbsolutePathUri"]), text(&step["move"]["dstAbsolutePathUri"])]);
+            paths.retain(|p| !p.trim().is_empty() && p.len() <= 4096);
+            if paths.is_empty() { continue; }
+            json!({"touchedPaths":paths})
+        };
+        let bytes = row.to_string().len();
+        if bytes > remaining { return (Vec::new(), false); }
+        remaining -= bytes;
+        output.push(row);
+    }
+    (output, true)
+}
+
+fn project_mcp_templates(value: Value) -> Result<Value, DriverError> {
+    use std::collections::HashMap;
+    let items = repeated(&value, "templates").ok_or_else(|| DriverError::unavailable("Invalid AGY MCP catalog receipt"))?;
+    let mut counts = HashMap::new();
+    for item in items { *counts.entry(text(&item["id"])).or_insert(0u32) += 1; }
+    let mut remaining: usize = 512 * 1024;
+    let templates: Vec<_> = items.iter().filter_map(|item| {
+        let id = text(&item["id"]);
+        if id.trim().is_empty() || id.len() > 256 || counts[id] != 1 { return None; }
+        let variants: Vec<_> = item["commands"].as_object().into_iter().flatten().take(16).map(|(platform, command)| {
+            let body = &command["template"];
+            let args: Vec<_> = repeated(body, "args").unwrap_or_default().iter().take(64).map(|a| clipped(a, 512)).collect();
+            let mut keys: Vec<_> = body["env"].as_object().into_iter().flatten()
+                .map(|(key, _)| key).filter(|key| key.len() <= 256).take(64).collect();
+            keys.sort_unstable();
+            let variables: Vec<_> = repeated(command, "variables").unwrap_or_default().iter().take(64).map(|v|
+                json!({"name":clipped(&v["name"],256),"title":clipped(&v["title"],256),"description":clipped(&v["description"],1000)})).collect();
+            json!({"platform":platform.chars().take(100).collect::<String>(), "executable":clipped(&body["command"],512),
+                "arguments":args, "environmentKeys":keys, "variables":variables})
+        }).collect();
+        let link = text(&item["link"]);
+        let documentation = (link.len() <= 2048).then(|| reqwest::Url::parse(link).ok()).flatten()
+            .filter(|u| u.scheme() == "https" && u.username().is_empty() && u.password().is_none()
+                && u.query().is_none() && u.fragment().is_none()).map(|u| u.to_string());
+        let title = clipped(&item["title"],256);
+        let entry = json!({"id":id,"title":if title.trim().is_empty() {id} else {title.as_str()},
+            "description":clipped(&item["description"],4000),"documentation":documentation,"variants":variants});
+        let bytes = entry.to_string().len();
+        if bytes > remaining { return None; }
+        remaining -= bytes;
+        Some(entry)
+    }).take(200).collect();
+    Ok(json!({"omitted":items.len() - templates.len(),"templates":templates}))
+}
+
+fn project_remote_control(raw: Value) -> Result<Value, DriverError> {
+    let response = raw.as_object().ok_or_else(|| DriverError::unavailable("Invalid AGY Remote Control receipt"))?;
+    let enabled = match response.get("enabled") {
+        None => false, // protobuf JSON omits false
+        Some(value) => value.as_bool().ok_or_else(|| DriverError::unavailable("Invalid AGY Remote Control state"))?,
+    };
+    Ok(json!({"enabled":enabled,"hasInstance":!text(&raw["instanceId"]).trim().is_empty()}))
 }

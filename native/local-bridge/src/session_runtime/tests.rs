@@ -1235,7 +1235,29 @@ async fn shell_independent_wire_contract_all_seven_providers() {
         if index>0 {ws.send(Message::Text(json!({"type":"switch","profile":"work","provider":wire,"conversationId":"same-id"}).to_string().into())).await.unwrap();}
         let initial=tokio::time::timeout(Duration::from_secs(5),ws.next()).await.unwrap().unwrap().unwrap(); let initial:Value=serde_json::from_str(initial.to_text().unwrap()).unwrap(); assert_eq!(initial["type"],"snapshot");assert_eq!(initial["snapshot"]["key"]["provider"],wire);
         let path=format!("/api/v2/providers/controls?profile=work&runtimeId=rt-work&provider={wire}&conversationId=same-id&cwd=%2Fwork");
+        // The driver's fixture always returns a nonempty native catalog. An
+        // empty cache-only reply therefore proves that a MISS did not call it.
+        let draft_path = format!("/api/v2/providers/controls?profile=work&runtimeId=rt-work&provider={wire}&cwd=%2Fwork");
+        let passive = format!("{draft_path}&cacheOnly=true&wake=true");
+        let miss:Value=get(&passive).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+        assert_eq!(miss["source"],"atRestMiss");
+        assert_eq!(miss["catalog"]["configOptions"],json!([]));
         let catalog:Value=get(&path).send().await.unwrap().error_for_status().unwrap().json().await.unwrap(); assert_eq!(catalog["source"],"native");assert_eq!(catalog["catalog"]["configOptions"][0]["choices"][1]["value"],"high");
+        let still_miss:Value=get(&passive).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+        assert_eq!(still_miss["source"],"atRestMiss", "a live session cannot seed draft permissions or selected model");
+        get(&draft_path).send().await.unwrap().error_for_status().unwrap();
+        let other_cwd = format!("/api/v2/providers/controls?profile=work&runtimeId=rt-work&provider={wire}&cwd=%2Felsewhere&cacheOnly=true");
+        let other_cwd:Value=get(&other_cwd).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+        assert_eq!(other_cwd["source"], "atRestMiss");
+        let hit:Value=get(&passive).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+        assert_eq!(hit["source"],"atRestCached");
+        assert_eq!(hit["catalog"]["configOptions"][0]["id"],"effort");
+        for (other_profile, other_runtime) in [("personal","rt-work"),("work","rt-personal")] {
+            let other=format!("/api/v2/providers/controls?profile={other_profile}&runtimeId={other_runtime}&provider={wire}&cwd=%2Fwork&cacheOnly=true");
+            let miss:Value=get(&other).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+            assert_eq!(miss["source"],"atRestMiss");
+            assert_eq!(miss["catalog"]["configOptions"],json!([]));
+        }
         let scope="profile=work&runtimeId=rt-work";
         let keyed=|cmd:&str,extra:Value|{let mut body=json!({"command":cmd,"provider":wire,"conversationId":"same-id"});body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());body};
         let cfg=keyed("setConfig",json!({"patch":{"configId":"effort","value":"high"}}));post(scope,cfg).send().await.unwrap().error_for_status().unwrap();

@@ -24,6 +24,9 @@ struct MockHubState {
     completed_trajectory: bool,
     recovery_steps: Option<Vec<Value>>,
     reject_queue_delete: bool,
+    discovery_fixture: bool,
+    discovery_no_data: bool,
+    discovery_empty: bool,
 }
 
 fn grpc_web_ok(payload: &Value) -> Vec<u8> {
@@ -196,7 +199,25 @@ async fn handle_mock_rpc(
         "GetCascadeModelConfigs" => grpc_web_ok(&json!({ "clientModelConfigs": [] })),
         "RetrieveUserQuotaSummary" => grpc_web_ok(&json!({ "response": { "groups": [] } })),
         "GetUserStatus" => grpc_web_ok(&json!({ "userStatus": { "email": "dev@example.com" } })),
+        "GetTrajectoryFileDiffs" if state.discovery_fixture => grpc_web_ok(&json!({
+            "diffs":[
+                {"uri":"file:///work/app.kt","originalContent":"old","modifiedContent":"new"},
+                {"uri":"file:///ambiguous","originalContent":"old","modifiedContent":"a"},
+                {"uri":"file:///ambiguous","originalContent":"old","modifiedContent":"b"}
+            ], "unavailableUris":["file:///missing","file:///missing"]
+        })),
         "GetTrajectoryFileDiffs" => grpc_web_ok(&json!({ "diffs": [] })),
+        "GetMcpServerTemplates" | "GetRemoteControlInfo" if state.discovery_no_data =>
+            b"\x80\0\0\0\x10grpc-status: 0\r\n".to_vec(),
+        "GetMcpServerTemplates" | "GetRemoteControlInfo" if state.discovery_empty => grpc_web_ok(&json!({})),
+        "GetMcpServerTemplates" if state.discovery_fixture => grpc_web_ok(&json!({"templates":[
+            {"id":"local","title":"Local MCP","link":"https://example.test/docs",
+                "commands":{"linux":{"template":{"command":"example","args":["one arg"],"env":{"TOKEN":"fixture-secret"}}}}},
+            {"id":"unsafe-link","link":"https://example.test/path?token=fixture-secret"}
+        ]})),
+        "GetRemoteControlInfo" if state.discovery_fixture => grpc_web_ok(&json!({"enabled":true,
+            "instanceId":"fixture-private-instance","companionOrigin":"https://private.example.test"})),
+        "GetMcpServerTemplates" | "GetRemoteControlInfo" => grpc_web_err(12, "unsupported by fixture"),
         "GetMcpServerStates" => grpc_web_ok(&json!({ "states": [] })),
         "ListTerminals" => grpc_web_ok(&json!({ "terminals": [{ "terminalId": "term-1" }] })),
         "DeleteAgentMessage" if state.reject_queue_delete => grpc_web_err(9, "queue deletion not confirmed"),
@@ -853,4 +874,98 @@ async fn composer_uses_same_agy_catalog_and_structured_native_wire() {
     assert_eq!(sends[0].1["items"][0]["item"]["slashCommand"]["info"]["type"],"SLASH_COMMAND_TYPE_SYSTEM");
     assert_eq!(sends[0].1["items"][1]["text"],"preserve this  ");
     server.abort();
+}
+
+#[tokio::test]
+async fn agy_review_and_discovery_http_preserve_native_owner_and_project_receipts() {
+    use crate::session_runtime::SessionRuntime;
+    let state = MockHubState {
+        discovery_fixture: true,
+        recovery_steps: Some(vec![
+            json!({"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"query":"Review it","media":[{"uri":"private-photo"}]}}),
+            json!({"writeToFile":{"targetFileUri":"file:///work/app.kt","text":"raw-payload"}}),
+        ]),
+        ..Default::default()
+    };
+    let (target, hub) = spawn_mock_hub(state.clone()).await;
+    let builder = SessionRuntime::builder();
+    let store = builder.store();
+    let mut snapshot = SessionSnapshot::empty(SessionKey::validated("work", ProviderId::Agy, "cas-review").unwrap());
+    snapshot.native_ext = json!({"agyHub":{"runtimeId":"app:termux","generation":1}});
+    store.replace_snapshot(snapshot);
+    let gateway = builder.register_driver(Arc::new(AgyDriver::with_resolver(
+        store, Arc::new(StaticResolver { target }),
+    ))).build();
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1",0)).await.unwrap();
+    let url = format!("http://{}/api/v2/sessions/command", listener.local_addr().unwrap());
+    let app = gateway.routes::<()>();
+    let service = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let action = |profile: &'static str, runtime: &'static str, conversation: &'static str,
+        action: &'static str, params: Value| http.post(&url).query(&[("profile",profile),("runtimeId",runtime)])
+        .json(&json!({"command":"action","provider":"agy","conversationId":conversation,"action":action,"params":params})).send();
+    for (profile, runtime, conversation, name, params) in [
+        ("other","app:termux","cas-review","GetTrajectoryFileDiffs",json!({"includeTurnMetadata":true})),
+        ("work","app:linux:wrong","cas-review","GetTrajectoryFileDiffs",json!({"includeTurnMetadata":true})),
+        ("work","app:termux","cas-review","GetTrajectoryFileDiffs",json!({"includeTurnMetadata":true,"generation":2})),
+        ("work","app:termux","cas-no-owner","GetTrajectoryFileDiffs",json!({"includeTurnMetadata":true})),
+        ("work","app:linux:wrong","provider-defaults","GetMcpServerTemplates",json!({})),
+        ("other","app:termux","provider-defaults","GetRemoteControlInfo",json!({})),
+    ] {
+        let response = action(profile,runtime,conversation,name,params).await.unwrap();
+        assert_eq!(response.status(),StatusCode::CONFLICT);
+    }
+    assert!(state.calls.lock().unwrap().is_empty());
+
+    let review: Value = action("work","app:termux","cas-review","GetTrajectoryFileDiffs",
+        json!({"includeTurnMetadata":true,"generation":1})).await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    assert_eq!(review["result"]["turnMetadataAvailable"],true);
+    assert_eq!(review["result"]["reviewSteps"],json!([
+        {"isUserInput":true,"prompt":"Review it"}, {"touchedPaths":["file:///work/app.kt"]}
+    ]));
+    assert_eq!(review["result"]["diffs"].as_array().unwrap().len(),1);
+    assert_eq!(review["result"]["omitted"],2);
+    assert_eq!(review["result"]["unavailableUris"],json!(["file:///missing"]));
+    assert!(!review.to_string().contains("private-photo") && !review.to_string().contains("raw-payload"));
+    let catalog: Value = action("work","app:termux","provider-defaults","GetMcpServerTemplates",json!({}))
+        .await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    assert_eq!(catalog["result"]["templates"][0]["variants"][0]["environmentKeys"],json!(["TOKEN"]));
+    assert_eq!(catalog["result"]["templates"][1]["documentation"],Value::Null);
+    assert!(!catalog.to_string().contains("fixture-secret"));
+    let remote: Value = action("work","app:termux","provider-defaults","GetRemoteControlInfo",json!({}))
+        .await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    assert_eq!(remote["result"],json!({"enabled":true,"hasInstance":true}));
+    let calls = state.calls.lock().unwrap();
+    assert_eq!(calls.len(),4);
+    assert!(calls.iter().any(|(method,request)| method == "GetTrajectoryFileDiffs"
+        && request["conversationId"] == "cas-review"));
+    assert!(calls.iter().any(|(method,request)| method == "GetCascadeTrajectorySteps"
+        && request["cascadeId"] == "cas-review"));
+    assert!(calls.iter().filter(|(method,_)| method == "GetMcpServerTemplates" || method == "GetRemoteControlInfo")
+        .all(|(_,request)| request == &json!({})));
+    hub.abort();
+    service.abort();
+}
+
+#[tokio::test]
+async fn agy_discovery_native_unsupported_is_not_an_empty_success() {
+    let ctx = DriverContext { profile: "work".into(), runtime_id: Some("app:termux".into()), ..Default::default() };
+    let key = SessionKey::validated("work",ProviderId::Agy,"provider-defaults").unwrap();
+    for (fixture, valid_empty) in [
+        (MockHubState::default(), false),
+        (MockHubState { discovery_no_data: true, ..Default::default() }, false),
+        (MockHubState { discovery_empty: true, ..Default::default() }, true),
+    ] {
+        let (target, hub) = spawn_mock_hub(fixture).await;
+        let driver = AgyDriver::with_resolver(SessionStore::new(), Arc::new(StaticResolver { target }));
+        let catalog = driver.native_action(&ctx,&key,"GetMcpServerTemplates",json!({})).await;
+        let remote = driver.native_action(&ctx,&key,"GetRemoteControlInfo",json!({})).await;
+        if valid_empty {
+            assert_eq!(catalog.unwrap(),json!({"templates":[],"omitted":0}));
+            assert_eq!(remote.unwrap(),json!({"enabled":false,"hasInstance":false}));
+        } else {
+            assert!(catalog.is_err() && remote.is_err());
+        }
+        hub.abort();
+    }
 }

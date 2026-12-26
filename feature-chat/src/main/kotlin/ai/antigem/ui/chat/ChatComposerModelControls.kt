@@ -11,14 +11,19 @@ import ai.antigem.data.agent.isPaseoDraftId
 import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentChatControls
+import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.session.ProviderControlCatalog
 import ai.antigem.data.session.ProviderId
-import ai.antigem.data.session.RustBridgeControlStore
 import ai.antigem.data.session.toAgentControl
+import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.session.toProviderId
 import ai.antigem.data.agent.AgentChatOptionsBackend
+import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentQuotaStatus
+import ai.antigem.ui.components.AgentControlText
 import ai.antigem.data.agent.paseo.PaseoStartupPhase
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AiModel
@@ -35,6 +40,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -45,6 +51,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 
@@ -123,13 +131,12 @@ internal fun composerControlSource(
     modelControlsReady: Boolean,
     isAgyAcp: Boolean,
     hasNativeOptions: Boolean,
-    hasCachedRustOptions: Boolean = false,
 ): ComposerControlSource = when {
     !modelControlsReady -> ComposerControlSource.UNAVAILABLE
-    hasBackendControls -> when {
-        activeControls != null -> ComposerControlSource.ROUTED
-        hasNativeOptions && hasCachedRustOptions -> ComposerControlSource.NATIVE_OPTIONS
-        else -> ComposerControlSource.UNAVAILABLE
+    hasBackendControls -> if (activeControls?.connection == AgentConnection.READY) {
+        ComposerControlSource.ROUTED
+    } else {
+        ComposerControlSource.UNAVAILABLE
     }
     isAgyAcp -> ComposerControlSource.AGY_ACP_DRAFT
     hasNativeOptions -> ComposerControlSource.NATIVE_OPTIONS
@@ -162,9 +169,6 @@ internal fun ChatComposerModelControls(
         isPaseoChat -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
         else -> currentConv?.agent ?: draftAgent
     }
-    LaunchedEffect(state.activeConversationKey, primaryAgent) {
-        viewModel.warmControlSnapshotsForPanel(primaryAgent)
-    }
     val chatControlQuotaFlow = remember(viewModel, currentConv?.id, primaryAgent) {
         viewModel.observeChatControlQuota(currentConv?.id, primaryAgent)
     }
@@ -174,12 +178,6 @@ internal fun ChatComposerModelControls(
             !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
             ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(AgentKind.AGY) == "acp")
     val nativeOptionsBackend = viewModel.nativeChatOptionsBackend(currentConv, draftAgent)
-    val cachedControlCatalogs by RustBridgeControlStore.controlCatalogs.collectAsStateWithLifecycle()
-    val cachedRustOptions = remember(primaryAgent, cachedControlCatalogs) {
-        primaryAgent?.toProviderId()?.let { pid ->
-            cachedControlCatalogs[pid]?.catalog?.configOptions?.map { it.toAgentControl() }
-        }.orEmpty()
-    }
     val unifiedControls by viewModel.unifiedComposerControls.collectAsStateWithLifecycle()
     val rustSession = currentConv?.let { conversation ->
         viewModel.backendRegistry.rustBackendFor(conversation)?.let { backend ->
@@ -187,32 +185,30 @@ internal fun ChatComposerModelControls(
                 (conversation.toProviderId() != ProviderId.DSH || viewModel.dshBackend.usesNativeChat())
         }
     } == true
-    val effectiveControls = (if(rustSession) unifiedControls ?: activeControls else activeControls)?.takeIf { it.conversationId == currentConv?.id }
+    val effectiveControls = (if (rustSession) unifiedControls else activeControls)
+        ?.takeIf { it.conversationId == currentConv?.id }
     val routedOwner = hasBackendControls || rustSession
     val modelControlsReady = resolveComposerAvailability(state, effectiveControls, routedOwner).controlsReady
-    val source = composerControlSource(effectiveControls, routedOwner, modelControlsReady, isAgyAcp, nativeOptionsBackend != null, cachedRustOptions.isNotEmpty())
+    val source = composerControlSource(effectiveControls, routedOwner, modelControlsReady, isAgyAcp, nativeOptionsBackend != null)
     val sections = when (source) {
         ComposerControlSource.UNAVAILABLE, ComposerControlSource.AGY_ACP_DRAFT -> ComposerCardSections()
         ComposerControlSource.ROUTED -> {
             val controls = checkNotNull(effectiveControls)
             if (nativeOptionsBackend != null) {
-                val surface = viewModel.routedControlSurface(controls)
-                val routedGroups = surface?.let { liveComposerControlGroups(viewModel, it, controls.options) }.orEmpty()
-                if (routedGroups.isNotEmpty()) {
-                    val quota = nativeComposerSections(viewModel, nativeOptionsBackend, currentConv?.id, currentModel,
-                        selectedModelId, state.showModelQuota, includeControlGroups = false)
-                    quota.copy(controlGroups = routedGroups)
-                } else {
-                    nativeComposerSections(viewModel, nativeOptionsBackend, currentConv?.id, currentModel,
-                        selectedModelId, state.showModelQuota, includeControlGroups = true, cachedRustOptions = cachedRustOptions)
-                }
+                // Native facade may supply quota details, never a second live control surface.
+                val routedGroups = viewModel.routedControlSurface(controls)
+                    ?.let { liveComposerControlGroups(viewModel, it, controls.options) }.orEmpty()
+                nativeComposerSections(viewModel, nativeOptionsBackend, currentConv?.id, currentModel,
+                    selectedModelId, state.showModelQuota, includeControlGroups = false)
+                    .copy(controlGroups = routedGroups)
             } else routedComposerSections(viewModel, state, controls, chatControlQuota)
         }
         ComposerControlSource.NATIVE_OPTIONS -> nativeComposerSections(
             viewModel, checkNotNull(nativeOptionsBackend), currentConv?.id, currentModel, selectedModelId, state.showModelQuota,
-            cachedRustOptions = cachedRustOptions,
         )
     }
+    val draftControls = rememberDraftQuickPanelControls(viewModel, state,
+        currentConv?.toProviderId() ?: primaryAgent?.toProviderId(), sections.controlGroups.isNotEmpty())
 
     // Execution owner is distinct from native Build/Plan and other Agent modes.
     val teamSwitchScope = rememberCoroutineScope()
@@ -283,7 +279,7 @@ internal fun ChatComposerModelControls(
     // animations instead of tearing down and recreating the popup on every slide.
     val foldSteps = ai.antigem.ui.components.LocalChatDisplayMode.current != ai.antigem.domain.model.ChatDisplayMode.DETAILED
     val unifiedControlGroups = buildList {
-        addAll(sections.controlGroups)
+        addAll(if (draftControls != null) draftControls else sections.controlGroups)
         if (isPaseoChat && state.isActivelyRunning) {
             add(
                 ComposerOptionGroup(
@@ -358,7 +354,7 @@ internal fun ChatComposerModelControls(
         listOf(stringResource(R.string.chat_background_start) to it)
     }.orEmpty()
     val acpSettings = resolveAcpSessionSettingsTarget(currentConv, activeControls)
-    key(state.activeConversationKey, source, nativeOptionsBackend) {
+    key(currentConv?.toProviderId() ?: primaryAgent?.toProviderId()) {
         ComposerModelCardPopover(
             currentModel = currentModel,
             composerSpan = composerSpan,
@@ -428,29 +424,110 @@ private fun routedComposerSections(
     return ComposerCardSections(quotaSections = quotaSections, controlGroups = controlGroups)
 }
 
-private fun mergeWithCachedRustControls(
-    live: List<AgentControl>,
-    cached: List<AgentControl>,
-): List<AgentControl> {
-    if (cached.isEmpty()) return live
-    val cachedById = cached.associateBy { it.id }
-    val cachedBySemantic = cached
-        .filter { it.semantic != AgentControlCategory.OTHER }
-        .associateBy { it.semantic }
-    val enriched = live.map { opt ->
-        val fallback = cachedById[opt.id] ?: opt.semantic.takeIf { it != AgentControlCategory.OTHER }?.let { cachedBySemantic[it] }
-        if (opt.choices.isEmpty() && fallback != null && fallback.choices.isNotEmpty()) {
-            opt.copy(choices = fallback.choices)
-        } else opt
+/** One catalog, same composer groups while the native session is being created or asleep. */
+@Composable
+private fun rememberDraftQuickPanelControls(
+    viewModel: ChatViewModel,
+    state: ChatComposerUiState,
+    provider: ProviderId?,
+    hasNativeOptions: Boolean,
+): List<ComposerOptionGroup>? {
+    val panelProvider = provider ?: return null
+    val backend = viewModel.backendRegistry.rustBackend(panelProvider) ?: return null
+    val context = LocalContext.current
+    val conversationId by rememberUpdatedState(state.currentConv?.id)
+    val currentModel by rememberUpdatedState(state.selectedModelId)
+    fun ownerNow() = backend.draftControlOwner(conversationId)
+    val owners = remember(viewModel, context, backend, panelProvider) {
+        combine(
+            viewModel.runtimeSelection,
+            AgentPersistentStorage.observeActiveProfile(context),
+            viewModel.authPreferences.observeRemoteRequestHeaders(),
+            LocalServerManager.rustHostStatus,
+            backend.observeScopedRunChanges(),
+        ) { _, _, _, _, _ -> ownerNow() }.distinctUntilChanged()
     }
-    val presentIds = enriched.map { it.id }.toSet()
-    val presentSemantics = enriched.mapNotNull { it.semantic.takeIf { s -> s != AgentControlCategory.OTHER } }.toSet()
-    val missingFromLive = cached.filter { candidate ->
-        candidate.isChatControl &&
-            candidate.id !in presentIds &&
-            (candidate.semantic == AgentControlCategory.OTHER || candidate.semantic !in presentSemantics)
+    val observedOwner by owners.collectAsStateWithLifecycle(initialValue = null)
+    val owner = ownerNow()
+    // Authentication/account changes are observed separately from runtime startup.
+    val auth = state.rustAuthStatus?.let { listOf(it.profile, it.runtimeId, it.phase, it.accountLabel, it.email, it.authMode) }
+    var catalog by remember(owner, observedOwner, auth) { mutableStateOf<ProviderControlCatalog?>(null) }
+    var painting by remember(backend) {
+        mutableStateOf<Pair<RustAgentChatBackend.DraftControlOwner, ProviderControlCatalog>?>(null)
     }
-    return enriched + missingFromLive
+    var resolving by remember(owner) { mutableStateOf(false) }
+    LaunchedEffect(owner, observedOwner, auth, state.paseoConnected) {
+        owner ?: return@LaunchedEffect
+        if (ownerNow() != owner) return@LaunchedEffect
+        suspend fun passive() = backend.readProviderControls(conversationId = owner.conversationId,
+            runtimeId = owner.runtimeId, cwd = owner.cwd, allowWake = false, cacheOnly = true).getOrNull()
+        var result = passive()
+        if (result?.source != "atRestCached" && ownerNow() == owner &&
+            (panelProvider == ProviderId.ACP || panelProvider == ProviderId.PASEO)) {
+            resolving = true
+            try {
+                if (panelProvider == ProviderId.ACP || state.paseoConnected) {
+                    val negotiated = backend.previewDraftControls(owner).getOrNull()
+                    if (negotiated != null && ownerNow() == owner) catalog = negotiated
+                }
+            } finally {
+                resolving = false
+            }
+        } else if (result?.source != "atRestCached" && ownerNow() == owner && owner.runtimeId != null) {
+            // The user opened the panel. Use the same gated, single-provider
+            // preparation as the visible chat; the passive route never launches.
+            resolving = true
+            try {
+                viewModel.prepareVisibleNativeAgent(backend.kind, viewModel.chatSessionKeyFor(state.currentConv), owner.runtimeId!!)
+                if (ownerNow() == owner) result = passive()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Retain the current catalog; explicit runtime/auth UI owns failures.
+            } finally {
+                resolving = false
+            }
+        }
+        val reply = result ?: return@LaunchedEffect
+        if (ownerNow() == owner && reply.source == "atRestCached" &&
+            reply.profile == owner.profile && reply.catalog.provider == panelProvider
+        ) catalog = reply.catalog
+    }
+    val selection by backend.draftControlSelection.collectAsStateWithLifecycle()
+    SideEffect {
+        if (owner != null && catalog != null) painting = owner to checkNotNull(catalog)
+        else if (hasNativeOptions) painting = null
+    }
+    val handoff = painting?.takeIf { owner == null && !hasNativeOptions &&
+        backend.isDraftControlPromotion(it.first, state.currentConv?.id) }
+    val target = owner ?: handoff?.first ?: return null
+    val currentCatalog = catalog ?: handoff?.second ?: return if (resolving) {
+        listOf(ComposerOptionGroup(AgentControlCategory.OTHER, stringResource(R.string.main_ui_loading_models),
+            emptyList(), advanced = false, id = "rust-controls-loading", type = ai.antigem.data.agent.AgentControlType.READ_ONLY))
+    } else emptyList()
+    val staged = selection?.takeIf { it.owner == target }?.choices.orEmpty()
+    val model = currentModel.ifBlank { backend.selectedModelId.value.ifBlank { state.currentConv?.modelId.orEmpty() } }
+    val native = backend.draftCatalogOptions(target, currentCatalog, model)
+    val options = native.map { option ->
+        val current = option.toAgentControl()
+        val desired = staged[option.id]?.takeIf {
+            if (it.modelControl) it.id == model else !it.modelScoped || it.modelId == model
+        }
+        current.copy(selectedId = desired?.id?.takeIf { id -> current.choices.any { it.id == id } } ?: current.selectedId)
+    }
+    val byId = native.associateBy { it.id }
+    val nativeConversation = state.currentConv?.id
+    val acpKey = target.conversationId.takeIf { panelProvider == ProviderId.ACP }
+    return projectComposerControlGroups(options, {
+        if (panelProvider == ProviderId.ACP) acpControlText(context, it) else AgentControlText.localize(context, it)
+    }, acpSessionKey = acpKey) { control, choice ->
+        if (ownerNow() == target && model == currentModel.ifBlank { backend.selectedModelId.value.ifBlank { state.currentConv?.modelId.orEmpty() } }) {
+            byId[control.id]?.let { backend.stageDraftControl(target, it, choice, model) }
+        } else if (nativeConversation != null && backend.isDraftControlPromotion(target, nativeConversation)) {
+            // Resolve this tap against the real current native control binding, never a stale receipt.
+            backend.selectPromotedDraftControl(target, nativeConversation, control.id, choice)
+        }
+    }
 }
 
 @Composable
@@ -462,7 +539,6 @@ private fun nativeComposerSections(
     selectedModelId: String,
     showQuota: Boolean,
     includeControlGroups: Boolean = true,
-    cachedRustOptions: List<AgentControl> = emptyList(),
 ): ComposerCardSections {
     LaunchedEffect(backend, conversationId, selectedModelId, showQuota) {
         if (!showQuota) return@LaunchedEffect
@@ -485,11 +561,8 @@ private fun nativeComposerSections(
             SideEffect { if (modelIdFlow.value != selectedModelId) modelIdFlow.value = selectedModelId }
             val optionsFlow = remember { modelIdFlow.flatMapLatest { id -> backend.observeChatOptions(id) } }
             val options by optionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-            val unifiedOptions = remember(options, cachedRustOptions) {
-                mergeWithCachedRustControls(options, cachedRustOptions)
-            }
             val surface = viewModel.nativeControlSurface(backend, conversationId, selectedModelId)
-            if (surface != null) liveComposerControlGroups(viewModel, surface, unifiedOptions) else emptyList()
+            if (surface != null) liveComposerControlGroups(viewModel, surface, options) else emptyList()
         } else emptyList()
         ComposerCardSections(quotaWindows = windows, accountBalance = accountBalance, controlGroups = controlGroups)
     }

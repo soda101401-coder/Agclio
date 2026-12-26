@@ -320,8 +320,16 @@ impl ProviderDriver for ClaudeDriver {
                 observed_runtime=reply["runtimeId"].as_str().map(str::to_owned);
                 discovery="preparedHost";
                 if key.is_none(){
-                    if let Some(mode)=reply["default_mode"].as_str().or_else(||reply["info"]["current_permission_mode"].as_str()).filter(|s|!s.is_empty()){
-                        upsert_config_option(&mut options,ConfigOption{id:"permission_mode".into(),category:"permission".into(),label:"Permission Mode".into(),description:None,control_type:None,value:json!(mode),choices:Vec::new()});
+                    // Successful native initialize exposes the same CLI permission-mode
+                    // contract used by a live turn; do not wait for a user prompt.
+                    let mode=reply["info"]["current_permission_mode"].as_str().or_else(||reply["default_mode"].as_str())
+                        .filter(|m|VALID_PERMISSION_MODES.contains(m));
+                    upsert_config_option(&mut options,ConfigOption{id:"permission_mode".into(),category:"permission".into(),label:"Permission Mode".into(),description:None,control_type:Some("select".into()),value:json!(mode),choices:VALID_PERMISSION_MODES.iter().map(|m|json!(m)).collect()});
+                    let default_model=reply["info"]["currentModel"].as_str().or_else(||reply["info"]["current_model"].as_str())
+                        .or_else(||models.iter().find(|model|model["isDefault"]==true).and_then(|m|m["value"].as_str().or_else(||m["id"].as_str())))
+                        .filter(|id|models.iter().any(|m|m["value"].as_str().or_else(||m["id"].as_str())==Some(*id)));
+                    if let Some(id)=default_model {
+                        upsert_config_option(&mut options,ConfigOption{id:"model".into(),category:"model".into(),label:"Model".into(),description:None,control_type:Some("select".into()),value:json!(id),choices:Vec::new()});
                     }
                 }
             }else if models.is_empty() && key.is_none() && ctx.runtime_id.is_none(){
@@ -524,10 +532,11 @@ impl ProviderDriver for ClaudeDriver {
         key: &'a SessionKey,
         input: Value,
         attachments: Vec<SessionAttachment>,
-        params: Value,
+        mut params: Value,
         _timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
+            let initial_controls = params.as_object_mut().and_then(|args| args.remove("agclioClaudeInitialControls"));
             let msg_uuid = params["uuid"]
                 .as_str()
                 .filter(|s| !s.is_empty())
@@ -542,6 +551,19 @@ impl ProviderDriver for ClaudeDriver {
 
             if !ctx.owner_pinned() { self.ready_local_session(ctx,key,&params).await?;self.ensure_remote_prepared(&key.conversation_id, &params).await?; }
             let generation = self.confirm_runtime_owner(ctx, key, !ctx.owner_pinned()).await?;
+            if let Some(controls) = initial_controls {
+                let applied = self.set_config(ctx, key, controls).await.map_err(|mut error| {
+                    // No user message has been written, even if a control acknowledgment failed.
+                    error.outcome = Some("notDispatched");
+                    error
+                })?;
+                if applied["written"] != true || applied["deferred"] == true {
+                    return Err(DriverError::unavailable("Claude has not confirmed the selected first-turn controls"));
+                }
+                if self.confirm_runtime_owner(ctx, key, false).await? != generation {
+                    return Err(DriverError::conflict("Claude runtime changed while confirming first-turn controls"));
+                }
+            }
             let was_running = self
                 .store
                 .snapshot(key)

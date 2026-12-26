@@ -181,6 +181,22 @@ fun ChatScreen(
     }
     val visibleSession = viewModel.chatSessionKeyFor(currentConv)
     val visibleRuntime = statuses.runtimeSelection.id
+    val visibleAcpDraft = currentConv?.takeIf {
+        isVisible && !openRuntimeSettings && dialogs.settingsRequest == null &&
+            !AuthPreferences.isRemoteEndpoint() && !isReadOnlyChat && !it.isCloud &&
+            it.acpProvider != null && statuses.runtimeSelection.isInstalled
+    }?.id
+    LaunchedEffect(viewModel, visibleAcpDraft, visibleRuntime) {
+        val draftId = visibleAcpDraft ?: return@LaunchedEffect
+        delay(300L)
+        try {
+            viewModel.prepareVisibleAcpDraft(draftId, visibleRuntime)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            android.util.Log.d("ChatRuntime", "Selected ACP draft preparation did not complete", failure)
+        }
+    }
     LaunchedEffect(viewModel, visibleNativeAgent, visibleSession, visibleRuntime) {
         val agent = visibleNativeAgent ?: return@LaunchedEffect
         delay(300L)
@@ -303,13 +319,17 @@ fun ChatScreen(
     val usesAppProject = paseoDraft && paseoConfig.mode == PaseoConnectionMode.AUTO
     val defaultPaseoWorkspace = paseoWorkspaces.firstOrNull { it.id == paseoSelection.workspaceId }
     val reviewConversationId = listedConversationId?.takeIf {
+        mode.isAgy && !isReadOnlyChat && currentConv?.isCloud != true &&
+            viewModel.agyBackend.rustBackend.ownsKnownSession(it)
+    }
+    val terminalConversationId = listedConversationId?.takeIf {
         mode.isAgy && !isReadOnlyChat && currentConv?.isCloud != true && systemConnectionState.isHubOnline
     }
-    var nativeReviewOpen by remember(reviewConversationId, agyHubUrl) { mutableStateOf(false) }
-    var nativeTerminalsOpen by remember(reviewConversationId, agyHubUrl) { mutableStateOf(false) }
+    var nativeReviewOpen by remember(reviewConversationId) { mutableStateOf(false) }
+    var nativeTerminalsOpen by remember(terminalConversationId, agyHubUrl) { mutableStateOf(false) }
     val canOpenCodexSessionActions = !isReadOnlyChat && mode.isCodex &&
         currentConv?.sessionId?.isNotBlank() == true && currentConv?.isCloud != true
-    val openAgyBackgroundTerminals: (() -> Unit)? = reviewConversationId?.let { { nativeTerminalsOpen = true } }
+    val openAgyBackgroundTerminals: (() -> Unit)? = terminalConversationId?.let { { nativeTerminalsOpen = true } }
     val openBackgroundTerminals: (() -> Unit)? = if (canOpenCodexSessionActions) {
         { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.BACKGROUND_TERMINALS) }
     } else openAgyBackgroundTerminals
@@ -576,10 +596,10 @@ fun ChatScreen(
             useDeepChromaBackground = true
         ) {
         if (nativeReviewOpen && reviewConversationId != null) {
-            AgyHubReviewDialog(reviewConversationId) { nativeReviewOpen = false }
+            AgyHubReviewDialog(reviewConversationId, viewModel.agyBackend.rustBackend) { nativeReviewOpen = false }
         }
-        if (nativeTerminalsOpen && reviewConversationId != null) {
-            AgyHubTerminalsSheet(reviewConversationId) { nativeTerminalsOpen = false }
+        if (nativeTerminalsOpen && terminalConversationId != null) {
+            AgyHubTerminalsSheet(terminalConversationId) { nativeTerminalsOpen = false }
         }
         Box(modifier = Modifier.fillMaxSize()) {
             ChatHistoryNavigationDrawer(
