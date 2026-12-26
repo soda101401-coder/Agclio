@@ -9,6 +9,7 @@ import ai.antigem.theme.LocalSurfaceLevel
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -186,6 +187,7 @@ internal fun DsFluidPopupWindowBody(
     onClosed: (() -> Unit)? = null,
     onSourceTap: ((IntOffset) -> Boolean)? = null,
     sameWindow: Boolean = false,
+    slide: DsPopupSlideMenu? = null,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -335,7 +337,12 @@ internal fun DsFluidPopupWindowBody(
         Modifier.onGloballyPositioned {
             popupScreen = it.localToScreen(Offset.Zero).takeIf { p -> p.x.isFinite() && p.y.isFinite() }
             popupHeight = it.size.height
-        },
+        }.then(if (slide != null) Modifier.dsPopupSlideTracking(
+            slide.controller, expanded, slide.carryState, slide.scrollState,
+            fluid = trigger, fluidBounds = placement?.body, onInvalidRelease = slide.onDismiss,
+            directInputEnabled = expanded && settledOpen,
+            observeOnly = slide.observeOnly,
+        ) else Modifier),
     ) {
         // Layer 0 (recorder): always records the live frosted backdrop BEFORE Layer 1 composites it,
         // so opening frame 1, mid-flight frames, settled open, and closing never lag or go stale.
@@ -358,7 +365,11 @@ internal fun DsFluidPopupWindowBody(
             }
         }
         Box(
-            Modifier.drawWithContent {
+            // Parent keeps the untransformed pointer frame; this one layer moves the
+            // glass, rim, shadow, rows and row hit positions as a single surface.
+            (if (slide != null && placement != null) Modifier.dsPopupOvershootStretch(
+                slide.controller, expanded, RoundedCornerShape(radius), fluidBounds = placement.body,
+            ) else Modifier).drawWithContent {
                 if (!activeVisible) return@drawWithContent
                 val p = placement ?: return@drawWithContent
                 val isMovingNow = moving

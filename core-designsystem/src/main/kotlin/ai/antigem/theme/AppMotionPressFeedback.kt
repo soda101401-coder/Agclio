@@ -224,6 +224,8 @@ private class PressScaleFeedbackNode(
 /** The popup alone publishes whether its glass is still visually taking part in the handoff. */
 @Stable
 class DsPopupTriggerState internal constructor() {
+    val dragSelection by lazy(LazyThreadSafetyMode.NONE) { ai.antigem.ui.designsystem.DsPopupCarryState() }
+
     private enum class Phase { Idle, Open, Landed }
 
     private var phase by mutableStateOf(Phase.Idle)

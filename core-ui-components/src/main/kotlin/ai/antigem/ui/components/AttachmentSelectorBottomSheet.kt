@@ -1,6 +1,25 @@
 package ai.antigem.ui.components
 
 import ai.antigem.theme.DsPopupTriggerState
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
+import ai.antigem.theme.dsJellyPopupRebound
+import ai.antigem.theme.isPopupTriggerVisuallyOpen
+import ai.antigem.theme.pressScaleFeedback
+import ai.antigem.ui.designsystem.dsPopupAnchorCarry
+import ai.antigem.ui.designsystem.dsReportButtonAnchor
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import android.view.Gravity
@@ -21,10 +40,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -74,6 +94,8 @@ fun AttachmentSelectorBottomSheet(
 ) {
     val menuPadding = AgclioDesign.spacing.sm
     val maxWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - menuPadding * 2).coerceAtLeast(1.dp).coerceAtMost(220.dp)
+    val scroll = rememberScrollState()
+    val carry = trigger?.dragSelection?.takeIf { anchor != null }
     var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
     fun close(action: () -> Unit = {}) {
         if (afterClose == null) afterClose = action
@@ -92,9 +114,10 @@ fun AttachmentSelectorBottomSheet(
             DsFloatingPopover(
                 modifier = Modifier.widthIn(min = minOf(132.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max),
                 contentPadding = PaddingValues(horizontal = AgclioDesign.spacing.xs, vertical = AgclioDesign.spacing.sm),
-                backdrop = true
+                backdrop = true,
+                scrollForSlideSelection = carry != null,
             ) {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                Column(if (carry == null) Modifier.verticalScroll(scroll) else Modifier) {
                     if (showCamera) AttachmentAction(stringResource(R.string.agclio_attachment_menu_camera), DsRoundedIcons.Camera, afterClose == null) { close { onTakePhoto() } }
                     AttachmentAction(stringResource(R.string.agclio_attachment_menu_gallery), DsRoundedIcons.Image, afterClose == null) { close { onPickImage() } }
                     AttachmentAction(stringResource(R.string.agclio_attachment_menu_file), DsRoundedIcons.File, afterClose == null) { close { onPickFile() } }
@@ -173,8 +196,10 @@ fun AttachmentSelectorBottomSheet(
             waitForFirstPlacement = true,
             onDismissRequest = { close() },
             horizontalAlignment = Alignment.Start,
-            focusable = true,
+            focusable = carry?.pointerHeld != true,
             popupTrigger = trigger,
+            carryState = carry,
+            slideScrollState = scroll,
             fluidExpanded = afterClose == null,
             onFluidClosed = {
                 val action = afterClose
@@ -207,4 +232,71 @@ private fun AttachmentAction(title: String, icon: ImageVector, enabled: Boolean,
         enabled = enabled,
         onClick = onClick
     )
+}
+
+/** The composer's + keeps its existing material and rebound; the shared L1 carry owns only drag. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ComposerAttachmentButton(
+    expanded: Boolean,
+    trigger: DsPopupTriggerState?,
+    size: Dp,
+    closedFill: Color,
+    expandedFill: Color,
+    expandedInk: Color,
+    onAnchor: ((IntRect) -> Unit)?,
+    onClick: () -> Unit,
+) {
+    val visuallyOpen = isPopupTriggerVisuallyOpen(expanded, trigger)
+    val plusRotation = AppMotion.topBarExpandRotation(expanded = visuallyOpen)
+    val fill by animateColorAsState(
+        targetValue = if (visuallyOpen) expandedFill else closedFill,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
+        label = "composer_plus_fill",
+    )
+    val tint by animateColorAsState(
+        targetValue = if (visuallyOpen) expandedInk else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
+        label = "composer_plus_tint",
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val carry = trigger?.dragSelection?.takeIf { onAnchor != null }
+    val label = stringResource(R.string.chat_input_bar_add_attachments)
+    Surface(
+        shape = CircleShape,
+        color = fill,
+        modifier = Modifier.size(size)
+            .pressScaleFeedback(interaction)
+            .dsReportButtonAnchor(onAnchor)
+            .dsJellyPopupRebound(expanded = expanded, trigger = trigger),
+    ) {
+        Box(
+            modifier = (if (carry != null) Modifier.dsPopupAnchorCarry(carry) else Modifier)
+                .minimumInteractiveComponentSize()
+                .clip(CircleShape)
+                .combinedClickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = onClick,
+                    onLongClickLabel = label,
+                    onLongClick = if (carry != null) {
+                        {
+                            if (!expanded) {
+                                carry.openedFromLongPress()
+                                onClick()
+                            }
+                        }
+                    } else null,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = DsRoundedIcons.Add,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = plusRotation.value },
+            )
+        }
+    }
 }

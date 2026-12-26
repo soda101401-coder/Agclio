@@ -165,6 +165,8 @@ internal fun ComposerQuickModelPopover(
         anchor = anchor,
         focusable = !drag.pointerHeld && sliderRelease == null,
         popupTrigger = trigger,
+        carryState = trigger.dragSelection,
+        slideScrollState = scroll,
         fluidExpanded = !closing,
         onFluidClosed = deliverQuickClose,
         fluidRadius = AgclioDesign.radii.composer,

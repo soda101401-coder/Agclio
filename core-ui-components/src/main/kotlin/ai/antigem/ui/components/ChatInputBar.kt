@@ -1,7 +1,6 @@
 package ai.antigem.ui.components
 
 import ai.antigem.theme.DsPopupTriggerState
-import ai.antigem.theme.isPopupTriggerVisuallyOpen
 import ai.antigem.ui.designsystem.dsDockCollapseLowerLayer
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
 import ai.antigem.ui.designsystem.dsMaterialCardColor
@@ -21,7 +20,6 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentRunPhase
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -56,7 +54,6 @@ import androidx.compose.foundation.horizontalScroll
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import ai.antigem.ui.designsystem.DsSquircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -639,18 +636,6 @@ fun ChatInputBar(
                     val actionBtnSize = AgclioDesign.sizes.composerActionButton
                     val highContrastBg = dsHighContrastFill()
                     val highContrastFg = dsOnHighContrastFill()
-                    val attachmentVisuallyOpen = isPopupTriggerVisuallyOpen(isAttachmentMenuOpen, attachmentMenuTrigger)
-                    val plusRotation = AppMotion.topBarExpandRotation(expanded = attachmentVisuallyOpen)
-                    val attachBtnFill by animateColorAsState(
-                        targetValue = if (attachmentVisuallyOpen) highContrastBg else composerCapsuleFill,
-                        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
-                        label = "composer_plus_fill"
-                    )
-                    val attachBtnTint by animateColorAsState(
-                        targetValue = if (attachmentVisuallyOpen) highContrastFg else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
-                        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
-                        label = "composer_plus_tint"
-                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -662,32 +647,16 @@ fun ChatInputBar(
                             ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // [+] Attachment Button (+ -> × feedback when popover is open)
-                        if (showAttachmentButton) {
-                            val attachInteraction = remember { MutableInteractionSource() }
-                            Surface(
-                                onClick = onAttachClick,
-                                interactionSource = attachInteraction,
-                                shape = CircleShape,
-                                color = attachBtnFill,
-                                modifier = Modifier
-                                    .size(actionBtnSize)
-                                    .pressScaleFeedback(attachInteraction)
-                                    .dsReportButtonAnchor(onAttachmentAnchorChanged)
-                                    .dsJellyPopupRebound(expanded = isAttachmentMenuOpen, trigger = attachmentMenuTrigger)
-                            ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Add,
-                                    contentDescription = stringResource(R.string.chat_input_bar_add_attachments),
-                                    tint = attachBtnTint,
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .graphicsLayer { rotationZ = plusRotation.value }
-                                )
-                            }
-                            }
-                        }
+                        if (showAttachmentButton) ComposerAttachmentButton(
+                            expanded = isAttachmentMenuOpen,
+                            trigger = attachmentMenuTrigger,
+                            size = actionBtnSize,
+                            closedFill = composerCapsuleFill,
+                            expandedFill = highContrastBg,
+                            expandedInk = highContrastFg,
+                            onAnchor = onAttachmentAnchorChanged,
+                            onClick = onAttachClick,
+                        )
 
                         composerActions?.invoke()
                         if (showModelSelector) {

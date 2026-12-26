@@ -18,6 +18,7 @@ import ai.antigem.ui.components.FullScreenImageDialog
 import ai.antigem.theme.dsJellyPopupRebound
 import ai.antigem.ui.components.AttachmentSelectorBottomSheet
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
+import ai.antigem.ui.designsystem.dsPopupAnchorCarry
 import androidx.compose.ui.unit.IntRect
 import ai.antigem.ui.components.buildAgclioImageRequest
 import ai.antigem.ui.designsystem.DsBottomSheet
@@ -234,11 +235,20 @@ internal fun TeamDotComposerFooter(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
             ) {
+                val attachCarry = attachmentMenuTrigger.dragSelection
                 DsCircleIconButton(
                     icon = DsRoundedIcons.Add,
                     contentDescription = stringResource(R.string.team_dot_attach_cd),
                     onClick = onPickAttachment,
+                    onLongClick = {
+                        if (!isAttachmentMenuOpen) {
+                            attachCarry.openedFromLongPress()
+                            onPickAttachment()
+                        }
+                    },
+                    longClickLabel = stringResource(R.string.team_dot_attach_cd),
                     modifier = Modifier
+                        .dsPopupAnchorCarry(attachCarry)
                         .dsReportButtonAnchor(onAttachmentAnchorChanged)
                         .dsJellyPopupRebound(expanded = isAttachmentMenuOpen, trigger = attachmentMenuTrigger),
                     size = AgclioDesign.sizes.composerActionButton,

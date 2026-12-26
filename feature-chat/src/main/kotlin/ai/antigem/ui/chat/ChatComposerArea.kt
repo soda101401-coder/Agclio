@@ -479,8 +479,14 @@ internal fun ChatComposerArea(
                 quickModelOpen = true
             }
         } else null,
-        onQuickModelDragMove = { pos -> if (quickModelOpen) quickDrag.move(pos) },
+        onQuickModelDragMove = { pos ->
+            if (quickModelOpen) {
+                quickDrag.move(pos)
+                modelMenuTrigger.dragSelection.previewDrag(pos)
+            }
+        },
         onQuickModelDragEnd = { committed ->
+            modelMenuTrigger.dragSelection.clearPreview()
             if (quickModelOpen) {
                 when (val release = quickDrag.release(committed)) {
                     QuickModelRelease.KeepOpen -> Unit

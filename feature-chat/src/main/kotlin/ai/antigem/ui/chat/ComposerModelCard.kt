@@ -157,6 +157,7 @@ internal fun ComposerModelCardPopover(
         focusable = false,
         waitForFirstPlacement = true,
         popupTrigger = trigger,
+        slideScrollState = scroll,
         fluidExpanded = exit == null,
         onFluidClosed = deliverExit,
         fluidRadius = AgclioDesign.radii.composer,

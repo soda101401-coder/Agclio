@@ -97,6 +97,7 @@ internal fun RecentConversationPopup(
     }
     val latestSelect by rememberUpdatedState(onSelect)
     val fluidTrigger = rememberDsFluidPopupTrigger()
+    val slide = rememberDsPopupCarryState()
     val capture = Modifier.dsFluidPopupTrigger(fluidTrigger, enabled = ai.antigem.theme.isJellyPopupMotionEnabled())
     var displayed by remember { mutableStateOf(emptyList<Conversation>()) }
     var expanded by remember { mutableStateOf(false) }
@@ -162,6 +163,7 @@ internal fun RecentConversationPopup(
                         if (expanded && (sliding || (change.position - origin).getDistance() > viewConfiguration.touchSlop)) {
                             sliding = true
                             finger = triggerCoordinates?.takeIf { it.isAttached }?.localToScreen(change.position)
+                            finger?.let(slide::previewDrag)
                             change.consume()
                         }
                         if (!change.pressed) {
@@ -173,6 +175,7 @@ internal fun RecentConversationPopup(
                         }
                     }
                 } finally {
+                    slide.clearPreview()
                     if (sliding) dismiss()
                     pointerHeld = false
                     sliding = false
@@ -193,6 +196,8 @@ internal fun RecentConversationPopup(
             focusable = !pointerHeld,
             scrollContent = false,
             fluidTrigger = fluidTrigger,
+            carryState = slide,
+            slideScrollState = scroll,
         ) {
             Text(
                 stringResource(R.string.agclio_gesture_recent),

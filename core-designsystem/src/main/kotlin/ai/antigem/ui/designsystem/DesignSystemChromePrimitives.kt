@@ -23,6 +23,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
@@ -634,6 +636,7 @@ fun DsFloatingPopover(
     animateSizeChanges: Boolean = false,
     opaque: Boolean = false,
     elasticPress: Boolean = true,
+    scrollForSlideSelection: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
@@ -649,9 +652,15 @@ fun DsFloatingPopover(
     val resolvedShadow = shadowElevation ?: DsMaterialPreset.popoverShadowElevation.resolve(isDark)
     val jellyOwnsShadow = LocalJellyOwnsPopoverShadow.current
     val bodyOnly = LocalFluidPopupBody.current == true
+    val slide = LocalButtonPopupSlideMenu.current
+    val interactive = LocalActionSurfaceInteractive.current
     val enableElastic = !bodyOnly && elasticPress && ThemeManager.popupMotionStyle != PopupMotionStyle.CRISP
     val surfaceModifier = if (bodyOnly) modifier else modifier
-        .dsElasticPress(enabled = enableElastic, highlightShape = shape)
+        .then(if (slide != null) Modifier.dsPopupSlideTracking(
+            slide.controller, interactive, slide.carryState, slide.scrollState, onInvalidRelease = slide.onDismiss,
+            observeOnly = slide.observeOnly,
+        ).dsPopupOvershootStretch(slide.controller, interactive, shape)
+        else Modifier.dsElasticPress(enabled = enableElastic, highlightShape = shape))
         .dsFloatingSurfaceChrome(
             shape = shape,
             isDark = isDark,
@@ -680,11 +689,20 @@ fun DsFloatingPopover(
                 alignment = Alignment.TopStart
             )
         } else Modifier
-        DsSpacedColumn(
-            modifier = sizeModifier.then(LocalJellyPopupBodyMotion.current).padding(contentPadding),
-            verticalSpacing = 2.dp,
-            content = content
-        )
+        val bodyModifier = sizeModifier.then(LocalJellyPopupBodyMotion.current).padding(contentPadding)
+        if (slide != null && scrollForSlideSelection) {
+            Box(bodyModifier.onGloballyPositioned { slide.controller.viewportCoordinates = it }) {
+                CompositionLocalProvider(LocalPopupSlideController provides slide.controller) {
+                    Column(
+                        modifier = (slide.scrollState?.let { Modifier.verticalScroll(it) } ?: Modifier)
+                            .dsPopupSlidePillBackground(slide.controller),
+                        content = content,
+                    )
+                }
+            }
+        } else {
+            DsSpacedColumn(modifier = bodyModifier, verticalSpacing = 2.dp, content = content)
+        }
     }
 }
 
