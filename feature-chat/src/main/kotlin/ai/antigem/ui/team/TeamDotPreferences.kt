@@ -48,18 +48,11 @@ internal data class TeamDotConfig(
 internal class TeamDotPreferences private constructor(appContext: Context) {
     private val dir = File(appContext.filesDir, "team_dot")
     private val file = File(dir, "team_dot_prefs.json")
-    // Only preserve the original migration input; never save a Rust projection here.
-    private val legacyGroupFiles: JSONArray?
-    private val legacyAnnouncement: String?
-    private val legacyAnnouncementUpdatedAtMs: Long
     private val _config: MutableStateFlow<TeamDotConfig>
     val config: StateFlow<TeamDotConfig>
 
     init {
         val storedConfig = runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull()
-        legacyGroupFiles = storedConfig?.optJSONArray("groupFiles")
-        legacyAnnouncement = storedConfig?.takeIf { it.has("groupAnnouncement") }?.optString("groupAnnouncement")
-        legacyAnnouncementUpdatedAtMs = storedConfig?.optLong("groupAnnouncementUpdatedAtMs") ?: 0L
         _config = MutableStateFlow(loadFromDisk(storedConfig))
         config = _config.asStateFlow()
     }
@@ -422,10 +415,6 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 put("groupAvatarEmoji", cfg.groupAvatarEmoji.take(MAX_AVATAR_EMOJI_CHARS))
                 put("ownerNickname", cfg.ownerNickname.take(MAX_OWNER_NICKNAME_CHARS))
                 put("ownerAvatarEmoji", cfg.ownerAvatarEmoji.take(MAX_AVATAR_EMOJI_CHARS))
-                legacyAnnouncement?.let {
-                    put("groupAnnouncement", it)
-                    put("groupAnnouncementUpdatedAtMs", legacyAnnouncementUpdatedAtMs)
-                }
                 val pinnedMsgsArr = JSONArray()
                 cfg.pinnedMessages.take(MAX_PINNED_MESSAGES).forEach { p ->
                     pinnedMsgsArr.put(
@@ -439,7 +428,6 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     )
                 }
                 put("pinnedMessages", pinnedMsgsArr)
-                legacyGroupFiles?.let { put("groupFiles", it) }
                 put("groupRoutingPolicy", cfg.groupRoutingPolicy.name)
                 put("maxRelayRounds", cfg.maxRelayRounds.coerceIn(3, 5))
                 put("autonomousChatPace", cfg.autonomousChatPace.name)

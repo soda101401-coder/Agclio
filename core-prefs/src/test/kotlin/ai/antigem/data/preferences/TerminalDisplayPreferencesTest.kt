@@ -3,8 +3,6 @@ package ai.antigem.data.preferences
 import android.content.SharedPreferences
 import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TerminalDisplayPreferencesTest {
@@ -20,28 +18,6 @@ class TerminalDisplayPreferencesTest {
         assertEquals("BLOCK", reopened.current.value.cursorStyle)
         assertEquals(100_000, reopened.current.value.bufferSize)
         assertEquals("custom", reopened.current.value.theme)
-    }
-
-    @Test fun onlyMissingFieldsAreMigratedAcrossBothLegacyReaders() {
-        val storage = Store("terminal_font_size" to 19, "terminal_buffer_size" to 25_000)
-        val prefs = TerminalDisplayPreferences(storage.prefs)
-        assertTrue(prefs.needsMigration)
-        prefs.migrateLegacy(fontSize = 13, cursorStyle = "UNDERLINE", bufferSize = 5_000, theme = "legacy")
-        assertEquals(TerminalDisplayValues(19, "UNDERLINE", 25_000, "legacy"), prefs.current.value)
-        assertFalse(TerminalDisplayPreferences(storage.prefs).needsMigration)
-        prefs.migrateLegacy(8, "BAR", 9_000, "stale")
-        assertEquals(TerminalDisplayValues(19, "UNDERLINE", 25_000, "legacy"), prefs.current.value)
-    }
-
-    @Test fun lateMigrationAndAnotherSurfaceCannotOverwriteTheFieldJustEdited() {
-        val storage = Store()
-        val prefs = TerminalDisplayPreferences(storage.prefs)
-        prefs.setFontSize(14) // Explicit choice of the default is not a missing value.
-        prefs.setBufferSize(75_000)
-        prefs.migrateLegacy(21, "BAR", 100_000, "legacy")
-        prefs.setCursorStyle("BLOCK")
-        assertEquals(setOf("terminal_cursor_style"), storage.lastWrite)
-        assertEquals(TerminalDisplayValues(14, "BLOCK", 75_000, "legacy"), prefs.current.value)
     }
 
     private class Store(vararg initial: Pair<String, Any>) {

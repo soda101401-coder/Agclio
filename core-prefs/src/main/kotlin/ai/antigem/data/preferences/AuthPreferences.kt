@@ -391,21 +391,7 @@ class AuthPreferences(context: Context) {
         mode
     }
     val terminalDisplay: TerminalDisplayPreferences by lazy {
-        TerminalDisplayPreferences(syncPrefs).also { terminal ->
-            if (terminal.needsMigration) CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    val legacy = context.dataStore.data.first()
-                    terminal.migrateLegacy(
-                        legacy[androidx.datastore.preferences.core.intPreferencesKey(TerminalDisplayPreferences.FONT_SIZE)],
-                        legacy[stringPreferencesKey(TerminalDisplayPreferences.CURSOR_STYLE)],
-                        legacy[androidx.datastore.preferences.core.intPreferencesKey(TerminalDisplayPreferences.BUFFER_SIZE)],
-                        legacy[stringPreferencesKey(TerminalDisplayPreferences.THEME)],
-                    )
-                } catch (failure: IOException) {
-                    android.util.Log.w("AuthPreferences", "Could not load legacy terminal display preferences", failure)
-                }
-            }
-        }
+        TerminalDisplayPreferences(syncPrefs)
     }
 
     val termuxSshHost: Flow<String> = sshSettings.map { it.host }

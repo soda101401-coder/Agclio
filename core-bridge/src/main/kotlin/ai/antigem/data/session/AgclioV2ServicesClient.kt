@@ -271,9 +271,6 @@ class AgclioV2ServicesClient(
         extraHeaders = extraHeaders,
     )
 
-    suspend fun importLegacyAcpProviders(providers: List<AcpProviderConfigDto>): Result<AcpRegistryResponse> =
-        mutateAcpRegistry(AcpRegistryMutationRequest(action = "importAndroidLegacy", providers = providers), emptyMap())
-
     private suspend fun mutateAcpRegistry(
         mutation: AcpRegistryMutationRequest,
         extraHeaders: Map<String, String>,

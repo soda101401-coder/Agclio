@@ -134,25 +134,10 @@ class AcpPreferences private constructor(context: Context) {
                 authorized
             },
         )
-        val legacy = !selection.remote && (prefs.contains("providers") || prefs.contains("custom"))
-        val current = if (legacy) {
-            // Do not silently erase a malformed legacy registry. The native import is atomic/idempotent.
-            val saved = prefs.getString("providers", null)
-            val old = if (saved != null) Json.decodeFromString<List<AcpProvider>>(saved)
-                else listOfNotNull(prefs.getString("custom", null)?.let { Json.decodeFromString<AcpProvider>(it).copy(id = "custom") })
-            client.importLegacyAcpProviders(old.map { it.toDto() }).getOrThrow().also {
-                validate()
-                check(it.success && it.legacyAndroidImported) { "ACP 注册表迁移未确认。" }
-                prefs.edit().remove("providers").remove("custom").commit()
-            }
-        } else client.getAcpRegistry().getOrThrow()
+        val current = client.getAcpRegistry().getOrThrow()
         validate()
         project(selection, current)
         operation(client, current, ::validate)
-    }
-
-    suspend fun ensureLegacyRegistryImported() {
-        if (!AuthPreferences.isRemoteEndpoint() && (prefs.contains("providers") || prefs.contains("custom"))) refreshRegistry()
     }
 
     suspend fun refreshRegistry(discover: Boolean = false, selection: RegistrySelection = captureRegistrySelection()): List<AcpProvider> {

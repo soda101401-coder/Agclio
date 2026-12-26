@@ -27,26 +27,15 @@ class CodexPreferences internal constructor(private val prefs: SharedPreferences
         observedScope = scope
     }
 
-    /** Legacy values are read only for one migration; never treated as live settings. */
-    internal suspend fun refresh(scope: String, supplied: kotlinx.serialization.json.JsonElement?, localImport: Boolean,
+    internal suspend fun refresh(scope: String, supplied: kotlinx.serialization.json.JsonElement?, @Suppress("UNUSED_PARAMETER") localImport: Boolean,
         call: suspend (String, kotlinx.serialization.json.JsonElement) -> Result<kotlinx.serialization.json.JsonElement>, current: () -> Boolean) {
         gate.withLock {
             if (!current()) return@withLock
             if (observedScope != scope) { _model.value = ""; _effort.value = ""; observedScope = scope }
-            val oldModel = if (localImport) prefs.getString(KEY_MODEL, null) else null
-            val oldEffort = if (localImport) prefs.getString(KEY_EFFORT, null) else null
-            val result = if (localImport && (!oldModel.isNullOrBlank() || !oldEffort.isNullOrBlank()))
-                call("chat/defaults/importAndroidLegacy", kotlinx.serialization.json.buildJsonObject {
-                    oldModel?.takeIf(String::isNotBlank)?.let { put("model", it) }
-                    oldEffort?.takeIf(String::isNotBlank)?.let { put("effort", it) }
-                }).getOrThrow()
-            else supplied?.takeUnless { it == kotlinx.serialization.json.JsonNull }
+            val result = supplied?.takeUnless { it == kotlinx.serialization.json.JsonNull }
                 ?: call("chat/defaults/read", kotlinx.serialization.json.JsonObject(emptyMap())).getOrThrow()
             if (!current()) return@withLock
             publish(scope, result)
-            if (localImport) {
-                prefs.edit().remove(KEY_MODEL).remove(KEY_EFFORT).remove(KEY_PERMISSION_MODE).commit()
-            }
         }
     }
 
@@ -60,10 +49,6 @@ class CodexPreferences internal constructor(private val prefs: SharedPreferences
     }
 
     companion object {
-        private const val KEY_MODEL = "model"
-        private const val KEY_EFFORT = "effort"
-        private const val KEY_PERMISSION_MODE = "permission_mode"
-
         /** Reads the project; asks before any change or command that needs more. */
         const val MODE_READ_ONLY = "read-only"
         /** Edits the project; asks before every command that is not a known safe one. */

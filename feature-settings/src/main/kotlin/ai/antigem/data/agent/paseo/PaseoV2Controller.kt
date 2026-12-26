@@ -36,14 +36,11 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.json.JSONObject
 
-/** Native receipt is the only authority; the old app prefs are one-time migration input. */
-suspend fun readNativePaseoConfig(context:Context,client:AgclioV2ServicesClient,stamp:String):PaseoV2Config {
+/** Native receipt is the single authority for Paseo configuration. */
+suspend fun readNativePaseoConfig(@Suppress("UNUSED_PARAMETER") context:Context,client:AgclioV2ServicesClient,stamp:String):PaseoV2Config {
     check(RustPublicServices.sharedBridgeScope()==stamp){"Rust Bridge 已切换"}
-    val prefs=PaseoConnectionPreferences(context)
-    val legacy=prefs.pendingLegacyConfig().takeUnless { AuthPreferences.isRemoteEndpoint() }
-    val result=if(legacy!=null) client.paseoUpdateConfig(PaseoV2ConfigUpdateRequest(enabled=legacy.enabled,mode=legacy.mode.name,endpoint=legacy.endpoint,authMode=legacy.authMode.name,dataDirectory=legacy.dataDirectory,password=legacy.password,localCredential=legacy.localCredential,importAndroidLegacy=true)).getOrThrow() else client.paseoGetConfig().getOrThrow()
+    val result=client.paseoGetConfig().getOrThrow()
     check(RustPublicServices.sharedBridgeScope()==stamp){"Rust Bridge 已切换"}
-    if(legacy!=null)prefs.markLegacyConfigAcknowledged()
     return result
 }
 

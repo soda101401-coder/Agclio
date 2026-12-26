@@ -34,27 +34,10 @@ class TerminalDisplayPreferences internal constructor(private val prefs: SharedP
         state.value = read()
     }
 
-    internal val needsMigration: Boolean get() = !prefs.getBoolean(MIGRATED, false)
-
-    @Synchronized
-    internal fun migrateLegacy(fontSize: Int?, cursorStyle: String?, bufferSize: Int?, theme: String?) {
-        if (!needsMigration) return
-        // A mirror value may be a pinch written just before the old terminal window closed.
-        // Only import DataStore keys absent here, including any key set while the read was in flight.
-        update {
-            if (!prefs.contains(FONT_SIZE) && fontSize != null) putInt(FONT_SIZE, fontSize)
-            if (!prefs.contains(CURSOR_STYLE) && cursorStyle != null) putString(CURSOR_STYLE, cursorStyle)
-            if (!prefs.contains(BUFFER_SIZE) && bufferSize != null) putInt(BUFFER_SIZE, bufferSize)
-            if (!prefs.contains(THEME) && theme != null) putString(THEME, theme)
-            putBoolean(MIGRATED, true)
-        }
-    }
-
     internal companion object {
         const val FONT_SIZE = "terminal_font_size"
         const val CURSOR_STYLE = "terminal_cursor_style"
         const val BUFFER_SIZE = "terminal_buffer_size"
         const val THEME = "terminal_theme"
-        private const val MIGRATED = "terminal_display_migrated"
     }
 }

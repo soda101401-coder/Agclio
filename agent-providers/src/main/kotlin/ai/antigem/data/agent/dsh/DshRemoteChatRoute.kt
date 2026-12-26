@@ -135,19 +135,8 @@ class DshRemoteChatRoute(
             establish(null)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (failure: Exception) {
-            // A launch token must never be replayed or replaced with an unrelated credential.
-            if (input.token != null || !current()) throw IOException("远程 DSH 连接失败，请检查地址和凭据")
-            val old = preferences.loadRemoteCookie(target.base, target.authority, storage)
-                ?.takeIf { it.name == DshProtocol.expectedCookieName(target.authority) }
-                ?: throw IOException("远程 DSH 连接失败，请检查地址和凭据")
-            try {
-                establish(old.header)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                throw IOException("远程 DSH 连接失败，请检查地址和凭据")
-            }
+        } catch (_: Exception) {
+            throw IOException("远程 DSH 连接失败，请检查地址和凭据")
         }
         val body = reply as? JsonObject ?: throw IOException("DSH 连接回执无效")
         val instanceId = (body["instanceId"] as? JsonPrimitive)?.contentOrNull
@@ -183,19 +172,9 @@ class DshRemoteChatRoute(
         ).getOrThrow()
 
         val reply = try {
-            // The Rust vault owns current credentials. A previously saved
-            // authority cookie is only used for first migration of this exact endpoint.
-            try {
-                establish(null)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                if (!current()) throw failure
-                val old = preferences.loadRemoteCookie(target.base, target.authority, storage)
-                    ?.takeIf { it.name == DshProtocol.expectedCookieName(target.authority) }
-                    ?: throw failure
-                establish(old.header)
-            }
+            establish(null)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
             if (current()) _connected.value = false
             throw failure
