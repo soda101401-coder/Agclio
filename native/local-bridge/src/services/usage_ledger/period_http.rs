@@ -1,0 +1,270 @@
+//! Android App-private transport for the native statistics ledger. The general
+//! bridge credential alone is not authority to read or mutate device statistics.
+use super::{
+    period_projection,
+    period_store::{self, PreviousConsent, PrivacyChange},
+};
+use crate::{session_runtime::host_requests::HostRequests, session_runtime::types::now_ms};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::post,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{io, path::PathBuf};
+
+#[derive(Clone)]
+struct UsageAndroidState {
+    no_backup: PathBuf,
+    host: HostRequests,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UsageRequest {
+    profile: String,
+    command: Command,
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "operation",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum Command {
+    Status,
+    Seed {
+        collection_started_at_ms: Option<i64>,
+    },
+    Enable {
+        expected_generation: u64,
+    },
+    Disable {
+        expected_generation: u64,
+    },
+    Clear {
+        expected_generation: u64,
+    },
+    RetryClearCleanup,
+    Period {
+        boundaries_ms: Vec<i64>,
+        selection: Option<period_projection::Selection>,
+    },
+    LegacyHistory {
+        first_day: String,
+        last_day: String,
+        offset: usize,
+    },
+}
+
+pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
+    no_backup: PathBuf,
+    host: HostRequests,
+) -> Router<S> {
+    Router::new()
+        .route("/api/local/usage/statistics", post(handle))
+        .layer(DefaultBodyLimit::max(16 * 1024))
+        .with_state(UsageAndroidState { no_backup, host })
+}
+
+fn error(status: StatusCode, key: &str) -> Response {
+    (status, Json(json!({"success": false, "error": key}))).into_response()
+}
+
+async fn handle(
+    State(state): State<UsageAndroidState>,
+    headers: HeaderMap,
+    Json(req): Json<UsageRequest>,
+) -> Response {
+    if !state.host.has_android_binding() || !state.host.authorized(&headers) {
+        return error(
+            StatusCode::FORBIDDEN,
+            "Android host permission required for usage statistics",
+        );
+    }
+    let Ok(profile) = crate::services::storage::resolve_profile(&headers) else {
+        return error(StatusCode::BAD_REQUEST, "Invalid usage profile");
+    };
+    if req.profile != profile
+        || state
+            .host
+            .current_binding()
+            .is_some_and(|b| b.profile != profile)
+    {
+        return error(
+            StatusCode::CONFLICT,
+            "Android usage profile changed; refresh and retry",
+        );
+    }
+    match tokio::task::spawn_blocking(move || run(state.no_backup, profile, req.command)).await {
+        Ok(Ok(body)) => Json(body).into_response(),
+        Ok(Err(e)) if e.kind() == io::ErrorKind::WouldBlock => error(
+            StatusCode::CONFLICT,
+            "Usage consent changed; refresh and retry",
+        ),
+        Ok(Err(e)) if e.kind() == io::ErrorKind::InvalidInput => {
+            error(StatusCode::BAD_REQUEST, "Invalid usage statistics request")
+        }
+        _ => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Usage statistics are temporarily unavailable",
+        ),
+    }
+}
+
+fn change(path: &std::path::Path, expected: u64, next: PrivacyChange) -> io::Result<Value> {
+    let receipt = period_store::change_privacy(path, expected, next, now_ms())?;
+    Ok(json!({"success":true,"receipt":receipt}))
+}
+
+fn valid_day(day: &str) -> bool {
+    day.len() == 10 && chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").is_ok()
+}
+
+fn run(no_backup: PathBuf, profile: String, command: Command) -> io::Result<Value> {
+    match command {
+        Command::Status => Ok(
+            json!({"success":true,"privacy":period_store::privacy(&no_backup)?,
+            "legacyAvailable":period_store::legacy_history_available(&no_backup)?}),
+        ),
+        Command::Seed {
+            collection_started_at_ms,
+        } => {
+            let privacy = period_store::migrate_consent(
+                &no_backup,
+                PreviousConsent {
+                    collection_started_at_ms,
+                },
+                now_ms(),
+            )?;
+            Ok(json!({"success":true,"privacy":privacy}))
+        }
+        Command::Enable {
+            expected_generation,
+        } => change(&no_backup, expected_generation, PrivacyChange::Enable),
+        Command::Disable {
+            expected_generation,
+        } => change(&no_backup, expected_generation, PrivacyChange::Disable),
+        Command::Clear {
+            expected_generation,
+        } => change(&no_backup, expected_generation, PrivacyChange::Clear),
+        Command::RetryClearCleanup => {
+            period_store::retry_clear_cleanup(&no_backup)?;
+            Ok(json!({"success":true}))
+        }
+        Command::Period {
+            boundaries_ms,
+            selection,
+        } => Ok(json!({"success":true,
+            "summary":period_projection::query_selected(&no_backup, &profile, boundaries_ms, selection)?
+        })),
+        Command::LegacyHistory {
+            first_day,
+            last_day,
+            offset,
+        } => {
+            const LIMIT: usize = 64;
+            if !valid_day(&first_day) || !valid_day(&last_day) || first_day > last_day {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "invalid legacy usage day bounds",
+                ));
+            }
+            let all = period_store::legacy_history(&no_backup)?;
+            let mut buckets = all
+                .into_iter()
+                .filter(|b| b.day() >= first_day.as_str() && b.day() <= last_day.as_str())
+                .skip(offset)
+                .take(LIMIT + 1)
+                .collect::<Vec<_>>();
+            let next_offset = (buckets.len() > LIMIT).then(|| offset.saturating_add(LIMIT));
+            buckets.truncate(LIMIT);
+            Ok(
+                json!({"success":true,"legacy":{"scope":"previous-device","buckets":buckets,"nextOffset":next_offset}}),
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    async fn send(service: Router, token: Option<&str>, body: &str) -> (u16, Value) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let serve = tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let auth = token
+            .map(|t| format!("x-agclio-host-control: {t}\r\n"))
+            .unwrap_or_default();
+        let req = format!(
+            "POST /api/local/usage/statistics HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{auth}\r\n{body}",
+            body.len()
+        );
+        client.write_all(req.as_bytes()).await.unwrap();
+        let mut bytes = Vec::new();
+        client.read_to_end(&mut bytes).await.unwrap();
+        serve.abort();
+        let text = String::from_utf8(bytes).unwrap();
+        let (headers, payload) = text.split_once("\r\n\r\n").unwrap();
+        let status = headers.split_whitespace().nth(1).unwrap().parse().unwrap();
+        (status, serde_json::from_str(payload).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn android_host_control_is_required_and_malformed_requests_fail_closed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let secret = "ab".repeat(32);
+        let state = HostRequests::new_android(secret.clone(), "cd".repeat(16)).unwrap();
+        let service = routes::<()>(tmp.path().to_owned(), state);
+        let request = r#"{"profile":"default","command":{"operation":"status"}}"#;
+        assert_eq!(send(service.clone(), None, request).await.0, 403);
+        assert_eq!(
+            send(
+                service.clone(),
+                Some(&secret),
+                r#"{"profile":"other","command":{"operation":"status"}}"#
+            )
+            .await
+            .0,
+            409
+        );
+        let (status, value) = send(service.clone(), Some(&secret), request).await;
+        assert_eq!(status, 200);
+        assert_eq!(value["privacy"]["consent"]["generation"], 0);
+        let seed =
+            r#"{"profile":"default","command":{"operation":"seed","collectionStartedAtMs":1}}"#;
+        assert_eq!(
+            send(service.clone(), Some(&secret), seed).await.1["privacy"]["consent"]["generation"],
+            1
+        );
+        assert_eq!(
+            send(
+                service.clone(),
+                Some(&secret),
+                r#"{"profile":"default","command":{"operation":"disable","expectedGeneration":0}}"#
+            )
+            .await
+            .0,
+            409
+        );
+        assert_eq!(send(service,Some(&secret),r#"{"profile":"default","command":{"operation":"enable","expectedGeneration":1,"fakePath":"/tmp/statistics"}}"#).await.0,422);
+    }
+
+    #[tokio::test]
+    async fn ordinary_nonandroid_host_control_token_is_not_device_stats_authority() {
+        let tmp = tempfile::tempdir().unwrap();
+        let secret = "ab".repeat(32);
+        let state = HostRequests::new(secret.clone()).unwrap();
+        let service = routes::<()>(tmp.path().to_owned(), state);
+        let body = r#"{"profile":"default","command":{"operation":"status"}}"#;
+        assert_eq!(send(service, Some(&secret), body).await.0, 403);
+    }
+}

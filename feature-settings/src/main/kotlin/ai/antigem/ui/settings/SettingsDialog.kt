@@ -242,6 +242,7 @@ fun SettingsDialog(
     var dshPage by rememberSaveable { mutableStateOf(initialDshPage ?: ai.antigem.ui.dsh.DshSettingsPage.ACCOUNT) }
     var tokenStatsPeriod by rememberSaveable { mutableStateOf(ai.antigem.data.preferences.TokenStatsPeriod.DAY) }
     var tokenStatsOffset by rememberSaveable { mutableStateOf(0) }
+    var tokenStatsPrevious by rememberSaveable { mutableStateOf(false) }
     var tokenStatsDetailGroup by rememberSaveable { mutableStateOf(TokenGroupBy.MODEL) }
     var tokenStatsDetailMetric by rememberSaveable { mutableStateOf(TokenStatsMetric.TOKENS) }
     val entryKey = listOf(entrySection.name, initialClaudePage?.name, initialOpenCodePage?.name, initialCodexPage?.name, initialDshPage?.name)
@@ -805,6 +806,8 @@ fun SettingsDialog(
                             offset = tokenStatsOffset,
                             onPeriodChange = { tokenStatsPeriod = it },
                             onOffsetChange = { tokenStatsOffset = it },
+                            previous = tokenStatsPrevious,
+                            onPreviousChange = { tokenStatsPrevious = it },
                             onOpenFullList = { group, metric ->
                                 tokenStatsDetailGroup = group
                                 tokenStatsDetailMetric = metric
@@ -817,6 +820,7 @@ fun SettingsDialog(
                             offset = tokenStatsOffset,
                             groupBy = tokenStatsDetailGroup,
                             initialMetric = tokenStatsDetailMetric,
+                            previous = tokenStatsPrevious,
                         )
 
                         SettingsSection.ABOUT -> AboutSubScreen(cardBg = cardBg)

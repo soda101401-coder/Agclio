@@ -437,7 +437,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     init {
         ai.antigem.data.preferences.ChatDisplayPrefs.init(application)
-        observeLocalTokenUsage(application, viewModelScope, store.currentConversation, backendRegistry)
         viewModelScope.launch {
             suspend fun refreshStartupMetadata() {
                 val profile = rustSessionHub.chatStorageProfile()

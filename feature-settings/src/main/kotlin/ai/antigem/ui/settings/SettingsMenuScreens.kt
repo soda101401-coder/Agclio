@@ -246,16 +246,21 @@ private fun MainSettingsMenu(
     LaunchedEffect(context) {
         withContext(Dispatchers.IO) {
             ai.antigem.core.voice.VoicePreferences.init(context)
-            ai.antigem.data.preferences.TokenUsageStatsStore.init(context)
             ai.antigem.data.render.RenderBundle.init(context)
         }
     }
-    val tokenLedger by ai.antigem.data.preferences.TokenUsageStatsStore.ledger.collectAsStateWithLifecycle()
-    val todayTokens = remember(tokenLedger.buckets) { ai.antigem.data.preferences.TokenUsageStatsStore.todayTotalTokens(tokenLedger.buckets) }
-    val tokenStatsSummary = if (todayTokens > 0L) {
-        ai.antigem.data.preferences.TokenUsageStatsStore.formatCompactTokensString(todayTokens)
-    } else {
-        resources.getString(R.string.token_stats_summary_empty)
+    val tokenStatsSummary by androidx.compose.runtime.produceState<String?>(null, context) {
+        try {
+            val stats = ai.antigem.data.local.DeviceTokenUsage.openIfRunning(context)
+            if (stats != null) {
+                val window = usageWindow(ai.antigem.data.preferences.TokenStatsPeriod.DAY, 0, java.time.LocalDate.now(), java.time.ZoneId.systemDefault())
+                value = stats.period(window.boundariesMs).total.grossTotal.value?.let {
+                    ai.antigem.data.preferences.TokenUsageStatsStore.formatCompactTokensString(it)
+                }
+            }
+        } catch (failure: kotlinx.coroutines.CancellationException) {
+            throw failure
+        } catch (_: Exception) { value = null }
     }
     val voiceSettings by ai.antigem.core.voice.VoicePreferences.settings.collectAsStateWithLifecycle()
     val voiceSummary = if (!voiceSettings.voiceEnabled) {

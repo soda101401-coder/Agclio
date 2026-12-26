@@ -16,6 +16,10 @@ use crate::{
 };
 #[path = "opencode_recovery.rs"]
 mod recovery;
+#[path = "opencode_usage_capture.rs"]
+mod usage_capture;
+#[path = "opencode_usage_sample.rs"]
+mod usage_sample;
 
 use base64::Engine as _;
 use futures_util::StreamExt;
@@ -304,6 +308,7 @@ impl OpenCodeDriver {
             loop {
                 let mut saw_shutdown = false;
                 let mut connected_ok = false;
+                let usage_opened_at = now_ms();
                 let req = client
                     .get(&url)
                     .basic_auth(&auth.username, Some(&auth.password))
@@ -339,6 +344,7 @@ impl OpenCodeDriver {
                         };
                         tokio::pin!(recovery);
                         let mut recovering = recover;
+                        let mut usage = usage_capture::Capture::open(&proxy,&profile,generation.as_deref(),usage_opened_at);
                         loop {
                             let chunk = tokio::select! {
                                 chunk = stream.next() => chunk,
@@ -364,6 +370,7 @@ impl OpenCodeDriver {
                                 eprintln!("[opencode_driver] SSE line buffer exceeded limit; dropping frame");
                                 buf.clear();
                                 data_buf.clear();
+                                usage_capture::gap(&mut usage);
                                 continue;
                             }
                             // HTTP chunks can split UTF-8; parse only complete SSE lines.
@@ -380,8 +387,10 @@ impl OpenCodeDriver {
                                             if ev["type"].as_str() == Some("location.shutdown") {
                                                 saw_shutdown = true;
                                             }
+                                            let observed_at = now_ms();
                                             project(&ev);
-                                        }
+                                            usage_capture::collect_owned(&mut usage,&proxy,&owners,&store,&ev,observed_at).await;
+                                        } else { usage_capture::gap(&mut usage); }
                                         data_buf.clear();
                                     }
                                 } else if let Some(data) = line.strip_prefix(b"data:") {
@@ -390,6 +399,7 @@ impl OpenCodeDriver {
                                     if data_buf.len().saturating_add(data.len()) > MAX_SSE_BUFFER_BYTES {
                                         eprintln!("[opencode_driver] SSE data frame exceeded limit; dropping frame");
                                         data_buf.clear();
+                                        usage_capture::gap(&mut usage);
                                         continue;
                                     }
                                     if !data_buf.is_empty() {

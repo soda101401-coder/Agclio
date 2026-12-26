@@ -126,6 +126,7 @@ internal fun CacheTickRing(
     ratio: Float,
     activeColor: Color,
     inactiveColor: Color,
+    known: Boolean = true,
 ) {
     val animatedRatio by animateFloatAsState(
         targetValue = ratio.coerceIn(0f, 1f),
@@ -162,7 +163,7 @@ internal fun CacheTickRing(
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = "${(animatedRatio * 100f).roundToInt()}%",
+                text = if (known) "${(animatedRatio * 100f).roundToInt()}%" else "—",
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -206,7 +207,7 @@ internal fun TokenBarChart(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (peak > 0L) TokenUsageStatsStore.formatCompactTokensString(peak) else "0 tok",
+                text = if (peak > 0L) TokenUsageStatsStore.formatCompactTokensString(peak) else if (slice.totals.native != null && slice.totals.reportedTokens() == null) "—" else "0 tok",
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
             )
@@ -358,14 +359,14 @@ internal fun CostBarChart(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = TokenUsageStatsStore.formatCost(peak, displayCurrency, usdToCnyRate) ?: "${displayCurrency.symbol}0.00",
+                text = TokenUsageStatsStore.formatCost(peak, displayCurrency, usdToCnyRate) ?: if (slice.previousDevice) "${displayCurrency.symbol}0.00" else "—",
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
             )
 
             if (selectedSlot != null && selectedSlot in slice.slots.indices) {
                 val slotCost = slice.slots[selectedSlot].costUsd
-                val formattedSlot = TokenUsageStatsStore.formatCost(slotCost, displayCurrency, usdToCnyRate) ?: "${displayCurrency.symbol}0.00"
+                val formattedSlot = TokenUsageStatsStore.formatCost(slotCost, displayCurrency, usdToCnyRate) ?: if (slice.previousDevice) "${displayCurrency.symbol}0.00" else "—"
                 TokenStatsInset(
                     shape = CircleShape,
                     color = insetBg,

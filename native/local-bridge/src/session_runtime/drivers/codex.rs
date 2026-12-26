@@ -155,6 +155,15 @@ impl CodexDriver {
         let profile = codex.profile().to_owned();
         let runtime = match &self.source { CodexSource::Hosted(host) => host.runtime_for_generation(key), _ => None };
         let hosted = matches!(&self.source, CodexSource::Hosted(_));
+        let native_host = match &self.source { CodexSource::Hosted(host) => Some(host.clone()), _ => None };
+        let mut metered_usage = runtime.as_deref().zip(codex.rollout_paths()).and_then(|(runtime, rollout)| {
+            if !crate::services::storage::shared_profile(&profile) { return None; }
+            let android = crate::bootstrap::android()?;
+            let expected = android.files_dir.join("agent-data").join("profiles").join(&profile).join("codex");
+            if rollout.host != expected { return None; }
+            usage_capture::Capture::new(crate::bootstrap::usage_statistics_no_backup()?, &expected,
+                profile.clone(), runtime.to_owned(), key, store.bridge_epoch())
+        });
         let attached = self.attached_generations.clone();
         let queue_refreshing=self.queue_refreshing.clone();let native=codex.clone();
         tokio::spawn(async move {
@@ -162,6 +171,9 @@ impl CodexDriver {
                 match rx.recv().await {
                     Ok(raw) => {
                         if let Ok(frame) = serde_json::from_str::<Value>(raw.as_str()) {
+                            if data["method"] == "account/updated" {
+                                if let Some(capture) = metered_usage.as_mut() { capture.invalidate(); }
+                            }
                             if hosted {
                                 let data = frame.get("data").unwrap_or(&frame["payload"]);
                                 let Some(thread) = data["params"]["threadId"].as_str().or_else(|| data["params"]["thread"]["id"].as_str()) else { continue; };
@@ -173,6 +185,22 @@ impl CodexDriver {
                             }
                             project_owned_codex_frame(&store, &profile, &requests, &frame, runtime.as_deref().map(|id| (id, key))).await;
                             let data=frame.get("data").unwrap_or(&frame["payload"]);
+                            if usage_capture::Capture::relevant(data) {
+                                if let Some(mut capture) = metered_usage.take() {
+                                    let frame = data.clone();
+                                    let observed_at = now_ms();
+                                    let certifier = native_host.clone().zip(runtime.clone());
+                                    metered_usage = tokio::task::spawn_blocking(move || {
+                                        let still_owned = certifier.as_ref().is_some_and(|(host, runtime)|
+                                            host.runtime_for_generation(key).as_deref() == Some(runtime.as_str()));
+                                        if !still_owned { capture.invalidate(); }
+                                        else if capture.accept(&frame, observed_at).is_err() {
+                                            eprintln!("[codex_usage] private native observation was not persisted");
+                                        }
+                                        capture
+                                    }).await.ok();
+                                }
+                            }
                             if data["method"]=="thread/queue/changed" {
                                 if let Some(id)=data["params"]["threadId"].as_str(){if let Ok(session)=SessionKey::validated(&profile,ProviderId::Codex,id){
                                     queue::schedule(native.clone(),store.clone(),session,runtime.clone(),queue_refreshing.clone());
@@ -181,6 +209,7 @@ impl CodexDriver {
                         }
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                        if let Some(capture) = metered_usage.as_mut() { capture.invalidate(); }
                         eprintln!("[codex_driver] event bridge lagged by {skipped} frames (gen={key})");
                         continue;
                     }
@@ -191,6 +220,11 @@ impl CodexDriver {
         });
     }
 }
+
+#[path = "codex_token_receipt.rs"]
+mod token_receipt;
+#[path = "codex_usage_capture.rs"]
+mod usage_capture;
 
 #[path = "codex_commands.rs"]
 mod commands;

@@ -20,6 +20,10 @@ use std::{
 };
 use tokio::sync::watch;
 
+#[path = "opencode_usage_home.rs"]
+mod usage_home;
+pub(crate) use usage_home::UsageHome;
+
 type Instances = Arc<std::sync::Mutex<std::collections::BTreeMap<String, Arc<Endpoint>>>>;
 // Only remember the native authorization response for a browser callback.
 type OAuthKey = (Option<String>, String);
@@ -70,6 +74,8 @@ struct Endpoint {
     generation: Option<String>,
     #[serde(default)]
     profile: Option<String>,
+    #[serde(skip)]
+    usage_home: Option<UsageHome>,
     #[serde(skip)]
     idle: std::sync::Mutex<IdleAdmission>,
 }
@@ -186,7 +192,7 @@ impl OpenCodeProxy {
             port,
             username: None,
             password: password.to_owned(),
-            generation: None, profile: None, idle: Default::default(),
+            generation: None, profile: None, usage_home: None, idle: Default::default(),
         })))
     }
 
@@ -293,17 +299,17 @@ impl OpenCodeProxy {
     }
 
     pub(crate) async fn startup_version(&self, port: u16, password: &str) -> Option<String> {
-        probe_version(&self.client, &Endpoint { port, username: None, password: password.to_owned(), generation: None, profile: None, idle: Default::default() }).await
+        probe_version(&self.client, &Endpoint { port, username: None, password: password.to_owned(), generation: None, profile: None, usage_home: None, idle: Default::default() }).await
     }
 
     pub(crate) fn publish(&self, port: u16, password: &str, generation: &str) -> std::io::Result<()> {
-        self.publish_scoped(port,password,generation,None)
+        self.publish_scoped(port,password,generation,None,None)
     }
-    fn publish_scoped(&self, port:u16,password:&str,generation:&str,profile:Option<&str>)->std::io::Result<()> {
+    fn publish_scoped(&self, port:u16,password:&str,generation:&str,profile:Option<&str>,usage_home:Option<UsageHome>)->std::io::Result<()> {
         let Upstream::Instances(instances) = &self.upstream else {
             return Err(std::io::Error::other("OpenCode managed upstream unavailable"));
         };
-        let endpoint = Arc::new(Endpoint { port, username: None, password: password.to_owned(), generation: Some(generation.to_owned()), profile:profile.map(str::to_owned), idle: Default::default() });
+        let endpoint = Arc::new(Endpoint { port, username: None, password: password.to_owned(), generation: Some(generation.to_owned()), profile:profile.map(str::to_owned), usage_home, idle: Default::default() });
         instances.lock().unwrap().insert(generation.to_owned(), endpoint);
         Ok(())
     }
@@ -313,9 +319,23 @@ impl OpenCodeProxy {
     }
 
     pub(crate) fn publish_for_runtime_scoped(&self,runtime_id:&str,port:u16,password:&str,generation:&str,profile:Option<&str>)->std::io::Result<()> {
-        self.publish_scoped(port,password,generation,profile)?;
+        self.publish_for_runtime_with_usage(runtime_id,port,password,generation,profile,None)
+    }
+
+    pub(crate) fn publish_for_runtime_with_usage(&self,runtime_id:&str,port:u16,password:&str,generation:&str,profile:Option<&str>,home:Option<UsageHome>)->std::io::Result<()> {
+        self.publish_scoped(port,password,generation,profile,home)?;
         self.runtime_generations.lock().unwrap().insert(runtime_id.to_owned(),generation.to_owned());
         Ok(())
+    }
+
+    /// Only Rust's Android-managed process publication can attach a device usage home.
+    pub(crate) fn device_usage_binding(&self,profile:&str,generation:&str)->Option<(String,String)> {
+        if !self.manages_instances() { return None; }
+        let runtime=self.runtime_for_generation(generation)?;
+        let endpoint=self.endpoint(Some(generation))?;
+        if endpoint.profile.as_deref()!=Some(profile) || endpoint.idle.lock().unwrap().closed { return None; }
+        let home=endpoint.usage_home.as_ref()?.current_identity()?;
+        (self.generation_for_runtime(&runtime).as_deref()==Some(generation)).then_some((runtime,home))
     }
 
     pub(crate) fn profile_for_generation(&self,generation:&str)->Option<String>{
@@ -412,7 +432,7 @@ pub(crate) async fn start_owned(core: &Path, binary: &Path, home: &Path, config:
         "env":env,"owned_tree":true}))?;
     if frame.len()>256*1024 { return Err("OpenCode launch environment too large".into()); }
     let username = env.get("OPENCODE_SERVER_USERNAME").or_else(|| env.get("OPENCODE_USERNAME")).cloned();
-    let endpoint = Arc::new(Endpoint {port,username,password,generation:None,profile:None,idle:Default::default()});
+    let endpoint = Arc::new(Endpoint {port,username,password,generation:None,profile:None,usage_home:None,idle:Default::default()});
     let live = Arc::new(AtomicBool::new(false));
     let mut proxy = OpenCodeProxy::with_upstream(Upstream::Owned(endpoint.clone(),live.clone()))?;
     let (mut child, input, mut output, mut errors) = launch_runtime(core,home,&frame,None).await?;
@@ -821,7 +841,7 @@ mod tests {
                     .delete(|| async { Json(json!({"data":true})) }));
         let task = tokio::spawn(async move { axum::serve(listener, native).await.unwrap(); });
         let proxy = OpenCodeProxy::with_upstream(Upstream::Fixed(Arc::new(Endpoint {
-            port, username: None, password: "test".into(), generation: None, profile: None, idle: Default::default(),
+            port, username: None, password: "test".into(), generation: None, profile: None, usage_home: None, idle: Default::default(),
         }))).unwrap();
         let start = |method: &str, account: &str| {
             Request::builder().method("POST")

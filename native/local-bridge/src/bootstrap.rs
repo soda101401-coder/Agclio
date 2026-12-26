@@ -151,6 +151,11 @@ pub(crate) fn host_control_file() -> Option<PathBuf> {
         .or_else(|| env::var_os("AGCLIO_HOST_CONTROL_FILE").map(PathBuf::from))
 }
 
+/// The app-private verified bootstrap is the only source of this statistics location.
+pub(crate) fn usage_statistics_no_backup() -> Option<PathBuf> {
+    android().map(|config| config.no_backup_dir.clone())
+}
+
 pub(crate) fn persistence_lease_root() -> Option<PathBuf> {
     android().map(|c| c.no_backup_dir.join("linux-environment-leases-v1"))
         .or_else(|| env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").map(PathBuf::from))

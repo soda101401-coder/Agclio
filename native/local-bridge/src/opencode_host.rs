@@ -182,6 +182,9 @@ impl Host {
         let wants_team=plan.env.get("AGCLIO_OC_TEAM_STDIN").is_some_and(|v|v=="1")||plan.argv.iter().any(|v|v=="AGCLIO_OC_TEAM_STDIN=1");
         let team=self.team.lock().unwrap().clone();
         let bound_profile=Self::team_profile(&plan.config_directory);
+        let usage_home=crate::bootstrap::android().and_then(|android|
+            crate::opencode_proxy::UsageHome::from_launch(&android.files_dir,bound_profile.as_deref()?,
+                &plan.runtime_id,&plan.config_directory,&plan.argv,&plan.env));
         let scope=if wants_team{match (team,bound_profile.clone()){
             (Some((state,addr)),Some(profile)) if addr.ip().is_loopback()=>{
                 let proxy=self.proxy.clone();let runtime=plan.runtime_id.clone();let expected=generation.clone();
@@ -229,7 +232,7 @@ impl Host {
                 }
             }) => result.map_err(|_| io::Error::other("OpenCode native readiness timed out")),
         };
-        let publication = ready.and_then(|version| self.proxy.publish_for_runtime_scoped(&plan.runtime_id,port,&password,&generation,bound_profile.as_deref())
+        let publication = ready.and_then(|version| self.proxy.publish_for_runtime_with_usage(&plan.runtime_id,port,&password,&generation,bound_profile.as_deref(),usage_home)
             .map(|()| version));
         let version = match publication {
             Ok(publication) => publication,

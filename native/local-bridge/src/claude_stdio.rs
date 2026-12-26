@@ -6,6 +6,8 @@ mod control;
 pub(crate) mod native_history;
 #[path = "claude_feedback.rs"]
 mod feedback;
+#[path = "claude_usage_owner.rs"]
+mod usage_owner;
 #[path = "claude_storage.rs"]
 mod native_storage;
 #[path = "claude_remote.rs"]
@@ -223,6 +225,7 @@ struct Stream {
     exit_code: Option<i32>,
     reason: Option<&'static str>,
     last_activity: std::time::Instant,
+    usage: usage_owner::Meter,
 }
 
 impl Stream {
@@ -230,10 +233,10 @@ impl Stream {
         Self { live:true, next:0, bytes:0, replay:VecDeque::new(),
             pending:BTreeSet::new(), seen_requests:BTreeSet::new(), outbound:BTreeMap::new(), seen_outbound:BTreeSet::new(), feedback:feedback::Feedback::default(), initialized:false, session_id:None, open_prompts:VecDeque::new(),
             seen_prompts:BTreeSet::new(), anonymous:0, saw_lifecycle:false, result_prompt:None, ambiguous_result_prompt:false,
-            exit_code:None, reason:None, last_activity:std::time::Instant::now() }
+            exit_code:None, reason:None, last_activity:std::time::Instant::now(), usage:usage_owner::Meter::default() }
     }
     fn first(&self) -> u64 { self.replay.front().map_or(self.next, |e| e.0) }
-    fn receive(&mut self, mut value: Value, bytes: usize) -> io::Result<()> {
+    fn receive(&mut self, mut value: Value, bytes: usize) -> io::Result<Option<usage_owner::Accepted>> {
         self.last_activity = std::time::Instant::now();
         // Only this trusted native stream may correlate terminal events with a prompt it admitted.
         if let Some(obj)=value.as_object_mut(){obj.remove("_agclioTeamReceipt");}
@@ -248,6 +251,7 @@ impl Stream {
                         self.result_prompt=Some(id.to_owned());
                     },
                     Some("cancelled")=>{
+                        self.usage.fence();
                         receipt=Some(json!({"turnId":id,"status":"CANCELLED"}));
                         if self.result_prompt.as_deref()==Some(id){self.result_prompt=None;self.ambiguous_result_prompt=false;}
                     },
@@ -259,6 +263,7 @@ impl Stream {
             let terminal=if value["is_error"].as_bool()==Some(true)||value["subtype"].as_str().is_some_and(|s|s.starts_with("error")){Some("FAILED")}else if value["is_error"].as_bool()==Some(false)||value["subtype"]=="success"{Some("COMPLETED")}else{None};
             if let (Some(id),Some(status))=(prompt,terminal){let summary=value["result"].as_str().map(|s|s.chars().take(4000).collect::<String>());receipt=Some(json!({"turnId":id,"status":status,"summary":summary}));}
         }
+        let usage=self.usage.result(&value,receipt.as_ref().and_then(|r|r["turnId"].as_str()));
         if let Some(receipt)=receipt{value["_agclioTeamReceipt"]=receipt;}
         let v = Arc::new(value);
         match v["type"].as_str() {
@@ -306,7 +311,7 @@ impl Stream {
         while self.replay.len() > 4096 || (self.bytes > REPLAY_BUDGET && self.replay.len() > 2) {
             if let Some((_, size, _)) = self.replay.pop_front() { self.bytes -= size; }
         }
-        Ok(())
+        Ok(usage)
     }
     fn lifecycle(&mut self, value: &Value) {
         self.saw_lifecycle = true;
@@ -359,6 +364,7 @@ impl Stream {
             }
             _ => return Err(invalid("Unsupported Claude input frame")),
         }
+        self.usage.admit(frame,self.initialized);
         Ok(())
     }
     fn snapshot(&self, generation: u64, reaped: bool) -> Value {
@@ -454,7 +460,15 @@ impl Instance {
         let runtime_id = record.as_ref().and_then(|r| std::fs::read_to_string(r.join("environment-use")).ok())
             .and_then(|lock| FsPath::new(&lock).parent()?.file_name()?.to_str().map(str::to_owned))
             .map(|name| if name == "termux" { "app:termux".to_owned() } else { format!("app:linux:{name}") });
-        let mut instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history,overlay,record.as_deref()).await.map_err(|e|(e,false))?;
+        // Privacy and storage ownership are scoped to this actual launch, never
+        // to the currently selected UI profile or its model.
+        let meter=(||{
+            let android=crate::bootstrap::android()?;
+            usage_owner::Binding::prove(&android.files_dir,crate::bootstrap::usage_statistics_no_backup()?,
+                plan.provider_config.as_ref()?.host_config_path(),plan.env.get("CLAUDE_CONFIG_DIR")?,
+                plan.transcript_dir.as_deref()?,runtime_id.as_deref()?,id)
+        })();
+        let mut instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history,overlay,record.as_deref(),meter).await.map_err(|e|(e,false))?;
         instance.runtime_id = runtime_id;
         if let Some(config)=official_config {
             if let Err(error)=native_storage::set_session_model(&config,id,"") {
@@ -465,7 +479,7 @@ impl Instance {
         Ok(instance)
     }
 
-    async fn spawn(core:&FsPath, cwd:PathBuf, frame:Vec<u8>, session_id:Option<String>, history:Option<Transcript>, overlay:Option<native_storage::ProviderOverlay>, record:Option<&FsPath>) -> io::Result<Self> {
+    async fn spawn(core:&FsPath, cwd:PathBuf, frame:Vec<u8>, session_id:Option<String>, history:Option<Transcript>, overlay:Option<native_storage::ProviderOverlay>, record:Option<&FsPath>, usage:Option<usage_owner::Binding>) -> io::Result<Self> {
         let (mut child,input,mut reader,mut errors)=launch_runtime(core,&cwd,&frame,record).await?;
         let stderr_tail = Arc::new(Mutex::new(Vec::<u8>::new()));
         let drain_tail = stderr_tail.clone();
@@ -484,7 +498,9 @@ impl Instance {
         let (changed, _) = watch::channel(0);
         let mut stream = Stream::new();
         stream.session_id = session_id;
-        let instance = Self { generation:generation(), stream:Arc::new(Mutex::new(stream)),
+        let generation=generation();
+        stream.usage=usage_owner::Meter::new(usage,generation);
+        let instance = Self { generation, stream:Arc::new(Mutex::new(stream)),
             writer:Arc::new(Mutex::new(Some(input))), stop, reaped, changed, history, runtime_id:None };
         let owner = instance.clone();
         tokio::spawn(async move {
@@ -504,8 +520,17 @@ impl Instance {
                     Ok(n) if n <= MAX_FRAME && line.last() == Some(&b'\n') => {
                         match serde_json::from_slice::<Value>(&line) {
                             Ok(v) if v.is_object() => {
-                                if owner.stream.lock().await.receive(v,n).is_err() { break "invalid_control_or_session"; }
+                                let received = { owner.stream.lock().await.receive(v,n) };
+                                let usage = match received {
+                                    Ok(usage)=>usage,
+                                    Err(_)=>break "invalid_control_or_session",
+                                };
                                 owner.notify();
+                                if let Some(usage)=usage{
+                                    // Reap/rebind cannot complete ahead of this original
+                                    // generation's accepted native terminal receipt.
+                                    let _=tokio::task::spawn_blocking(move||usage.persist()).await;
+                                }
                             }
                             _ => break "invalid_stream_json",
                         }
@@ -521,6 +546,7 @@ impl Instance {
                 s.feedback.close();
                 s.outbound.clear();
                 s.open_prompts.clear();
+                s.usage.fence();
                 s.anonymous = 0;
                 s.reason = Some(reason);
             }

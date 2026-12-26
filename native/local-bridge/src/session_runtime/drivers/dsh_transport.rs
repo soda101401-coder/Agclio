@@ -122,6 +122,7 @@ impl DshDriver {
         }
 
         let store = self.store.clone();
+        let hosted = self.host.clone();
         let owner_commit = self.owner_commit.clone();
         let pool_ref = self.mux_pool.clone();
         let direct_endpoints = self.direct_endpoints.clone();
@@ -164,7 +165,7 @@ impl DshDriver {
                                 }
                                 handle_mux_frame(
                                     frame, &events_stream_id, &control_stream_id,
-                                    &owner_key, &store, &client_id_tx, &streams,
+                                    &owner_key, &store, &client_id_tx, &streams, hosted.as_ref(),
                                 );
                             }
                         }

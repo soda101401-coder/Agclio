@@ -61,6 +61,7 @@ impl DshEndpoint {
 struct FollowStream {
     key: SessionKey,
     ready: watch::Sender<bool>,
+    usage: usage_follow::FollowUsage,
 }
 
 struct MuxHandle {
@@ -103,7 +104,7 @@ impl DshDriver {
         if !reply.status().is_success(){return Err(DriverError::unavailable("DSH scoped Team plugin did not admit the operation"));}
         let value:Value=reply.json().await.map_err(|_|DriverError::internal("Invalid scoped Team native receipt"))?;
         self.check_endpoint_live(ep).await?;
-        if value["ok"]!=true || body["action"]!="probe" && (value["sessionId"]!=body["sessionId"]||value["actor"]!=body["actor"]){return Err(DriverError::conflict("DSH scoped Team receipt owner changed"));}
+        if value["ok"]!=true || !matches!(body["action"].as_str(),Some("probe"|"usage-scope")) && (value["sessionId"]!=body["sessionId"]||value["actor"]!=body["actor"]){return Err(DriverError::conflict("DSH scoped Team receipt owner changed"));}
         Ok(value)
     }
 
@@ -288,9 +289,16 @@ impl DshDriver {
 
     async fn ensure_session_follow(&self, ep: &DshEndpoint, key: &SessionKey) -> Result<Arc<MuxHandle>, DriverError> {
         let mux = self.ensure_mux(ep).await?;
+        let needs_home = mux.streams.lock().unwrap_or_else(|e| e.into_inner())
+            .values().find(|follow| follow.key == *key).is_none_or(|follow| follow.usage.home.is_none());
+        // An unavailable or too slow optional meter must not delay native work.
+        let mut home = if needs_home {
+            tokio::time::timeout(Duration::from_millis(200), self.prove_usage_home(ep)).await.ok().flatten()
+        } else { None };
         let (mut ready, created_stream_id) = {
             let mut streams = mux.streams.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(follow) = streams.values().find(|follow| follow.key == *key) {
+            if let Some(follow) = streams.values_mut().find(|follow| follow.key == *key) {
+                if let Some(proof) = home.take() { follow.usage.bind(proof); }
                 (follow.ready.subscribe(), None)
             } else {
                 let stream_id = next_id("follow");
@@ -307,7 +315,9 @@ impl DshDriver {
                     "request": { "sessionId": key.conversation_id }
                 })).map_err(|error| DriverError::internal(error.to_string()))?;
                 let (ready, receiver) = watch::channel(false);
-                streams.insert(stream_id.clone(), FollowStream { key: key.clone(), ready });
+                let mut usage = usage_follow::FollowUsage::default();
+                if let Some(proof) = home.take() { usage.bind(proof); }
+                streams.insert(stream_id.clone(), FollowStream { key: key.clone(), ready, usage });
                 if mux.tx.send(frame).is_err() || mux.tx.send(state_frame).is_err() {
                     streams.remove(&stream_id);
                     return Err(DriverError::unavailable("DSH mux stream channel closed"));
@@ -336,6 +346,7 @@ fn handle_mux_frame(
     store: &SessionStore,
     client_id_tx: &watch::Sender<Option<String>>,
     streams: &Mutex<HashMap<String, FollowStream>>,
+    host: Option<&dsh_host::Host>,
 ) {
     let (profile, owner) = transport;
     let owns = |key: &SessionKey| session_owner(store, key).as_ref() == Some(owner);
@@ -446,6 +457,9 @@ fn handle_mux_frame(
                 .map(|follow| (follow.key.clone(), follow.ready.clone()));
             if let Some((key, ready)) = follow.filter(|(key, _)| owns(key)) {
                 project_follow_frame(store, &key, &value,owner);
+                if let Some(follow) = streams.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&stream_id) {
+                    follow.usage.observe(&value, &key, owner, host);
+                }
                 if value["type"].as_str() == Some("snapshot") {
                     ready.send_replace(true);
                 }
@@ -565,6 +579,11 @@ fn project_dsh_team_terminal(store:&SessionStore,key:&SessionKey,ev:&Value,owner
  let receipt=json!({"turnId":turn_id,"status":status,"summary":summary,"runtimeId":runtime_id,"generation":generation});
  let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"dshTeamTerminal":{"counter":counter,"seq":seq,"kind":kind,"generation":generation},"teamTurnReceipt":receipt})},|current|current.is_some_and(|s|s.native_ext["dshOwner"]==expected&&!(s.native_ext["dshTeamTerminal"]["generation"]==generation.as_str()&&s.native_ext["dshTeamTerminal"]["seq"].as_u64().is_some_and(|old|seq<=old))));
 }
+#[path = "dsh_usage_receipt.rs"]
+mod measured_usage;
+#[path = "dsh_usage_follow.rs"]
+mod usage_follow;
+
 fn project_dsh_durable_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
     let data = ev.get("data").unwrap_or(ev);
     match ev["type"].as_str() {

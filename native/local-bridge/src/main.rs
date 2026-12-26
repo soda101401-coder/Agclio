@@ -594,6 +594,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             services.host_requests = Some(broker.clone());
             session_builder = session_builder.with_host_requests(broker);
             capabilities.push("session-host-requests-v1");
+            if managed_profiles && bootstrap::usage_statistics_no_backup().is_some() {
+                capabilities.push("device-token-usage-v1");
+            }
         }
         services.git_work = session_builder.native_work_counter();
         protected = protected.merge(services.routes(managed_profiles, session_builder.store()));

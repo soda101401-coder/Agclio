@@ -28,10 +28,6 @@ data class TokenUsageBucket(
         get() = inputTokens + cacheReadTokens + cacheWriteTokens
 }
 
-data class TokenUsageLedger(
-    val buckets: List<TokenUsageBucket> = emptyList(),
-)
-
 enum class TokenStatsPeriod { DAY, WEEK, MONTH }
 
 data class TokenBreakdownRow(
@@ -46,9 +42,11 @@ data class TokenBreakdownRow(
     val cacheWriteTokens: Long,
     val requestCount: Int,
     val costUsd: Double,
+    val native: TokenNativeMetric? = null,
 ) {
     val totalTokens: Long
-        get() = inputTokens + outputTokens + reasoningTokens + cacheReadTokens + cacheWriteTokens
+        get() = native?.grossTotalTokens ?: if (native != null) 0 else
+            inputTokens + outputTokens + reasoningTokens + cacheReadTokens + cacheWriteTokens
 
     val allInputTokens: Long
         get() = inputTokens + cacheReadTokens + cacheWriteTokens
@@ -70,6 +68,7 @@ data class TokenSlotSummary(
     val cacheWriteTokens: Long = 0L,
     val requestCount: Int = 0,
     val costUsd: Double = 0.0,
+    val native: TokenNativeMetric? = null,
 ) {
     val allInputTokens: Long
         get() = inputTokens + cacheReadTokens + cacheWriteTokens
@@ -94,4 +93,32 @@ data class TokenPeriodSlice(
     val slots: List<TokenSlotSummary>,
     val modelRows: List<TokenBreakdownRow>,
     val engineRows: List<TokenBreakdownRow>,
+    val slotLocalHours: List<Int>? = null,
+    val previousDevice: Boolean = false,
 )
+
+data class TokenNativeCost(val currency: String, val reportedByNative: Boolean, val amount: Double, val observedReceipts: Long)
+
+data class TokenNativeMetric(
+    val observedReceipts: Long,
+    val grossReportedReceipts: Long,
+    val nativeRequestReportedReceipts: Long,
+    val grossTotalTokens: Long?,
+    val grossInputTokens: Long?,
+    val grossOutputTokens: Long?,
+    val uncachedInputTokens: Long?,
+    val cacheReadTokens: Long?,
+    val cacheWriteTokens: Long?,
+    val reasoningTokens: Long?,
+    val nativeRequestCount: Long?,
+    val nativeCosts: List<TokenNativeCost>,
+) {
+    val billedInputTokens: Long?
+        get() = uncachedInputTokens?.let { input -> cacheWriteTokens?.let { write ->
+            if (Long.MAX_VALUE - input < write) Long.MAX_VALUE else input + write
+        } }
+    val cacheRatio: Float?
+        get() = grossInputTokens?.let { gross -> cacheReadTokens?.takeIf { it <= gross }?.let { read ->
+            if (gross == 0L) 0f else (read.toDouble() / gross).toFloat()
+        } }
+}

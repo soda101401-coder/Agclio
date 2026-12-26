@@ -364,6 +364,7 @@ class RuntimeHostService : Service() {
                     "voiceDevice" -> owner.publishVoiceDevice(profile, body)
                     "scheduleExecute" -> owner.executeScheduledTurn(profile, body)
                     "scheduleCancel" -> owner.cancelScheduledTurn(profile, body.getString("runId"))
+                    "deviceTokenUsage" -> owner.deviceTokenUsage(profile, body)
                     "externalMcp" -> {
                         require(body.getString("profile") == profile && body.getString("runtimeId") == selected.runtimeId &&
                             body.getLong("executorRevision") == selected.executorRevision &&
@@ -430,6 +431,24 @@ class RuntimeHostService : Service() {
                     ai.antigem.data.preferences.AuthPreferences.currentRemoteMode = false
                     ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl = owner.baseUrl
                     ai.antigem.data.preferences.AuthPreferences.currentHubUrl = ai.antigem.data.preferences.AuthPreferences.DEFAULT_HUB_URL
+                    if ("device-token-usage-v1" in owner.capabilities) {
+                        // Seed the real previously chosen privacy setting once, before the
+                        // host accepts foreground or background native work. Do not read or
+                        // send the old checkpoints, and never substitute a default opt-in.
+                        try {
+                            val oldStats = getSharedPreferences("token_usage_stats", MODE_PRIVATE)
+                            val started = oldStats.getLong("collection_start_ms", 0L)
+                                .takeIf { it > 0 && !oldStats.getString("checkpoint_salt", null).isNullOrBlank() }
+                            owner.deviceTokenUsage(selection.profile, org.json.JSONObject()
+                                .put("operation", "seed").put("collectionStartedAtMs", started ?: org.json.JSONObject.NULL))
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // A private-ledger issue must never prevent opening or logging
+                            // into the native CLI. A missing seed defaults to collection off.
+                            android.util.Log.w("RuntimeHostService", "Local token statistics were not initialized")
+                        }
+                    }
                     val providerSelection = owner.call("/api/v2/providers/selection").getJSONObject("selection").getJSONArray("enabled")
                     if (providerSelection.length() > 0) applyProviderSelectionProjection(this@RuntimeHostService, providerSelection)
                     val accepted = withContext(Dispatchers.Main.immediate) {

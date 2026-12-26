@@ -119,7 +119,7 @@ internal fun TokenStatsCostSection(
                 costUsd = activeSummary.costUsd,
                 currency = displayCurrency,
                 usdToCnyRate = usdToCnyRate,
-            ) ?: "${displayCurrency.symbol}0.00"
+            ) ?: if (slice.previousDevice) "${displayCurrency.symbol}0.00" else "—"
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -163,11 +163,9 @@ internal fun TokenStatsCostSection(
                     }
 
                     Text(
-                        text = stringResource(
-                            R.string.token_stats_cost_billed_reqs,
-                            activeSummary.requestCount,
-                            TokenUsageStatsStore.formatCompactTokensString(activeSummary.totalTokens),
-                        ),
+                        text = activeSummary.reportedRequests()?.let { requests ->
+                            stringResource(R.string.token_stats_cost_billed_reqs, requests, formatUsageCount(activeSummary.reportedTokens()))
+                        } ?: stringResource(R.string.token_stats_requests_unreported),
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -207,7 +205,7 @@ internal fun TokenStatsCostSection(
 
             Spacer(Modifier.height(6.dp))
 
-            val avgCostUsd = if (activeSummary.requestCount > 0 && activeSummary.costUsd > 0.0) {
+            val avgCostUsd = if (slice.previousDevice && activeSummary.requestCount > 0 && activeSummary.costUsd > 0.0) {
                 activeSummary.costUsd / activeSummary.requestCount.toDouble()
             } else {
                 0.0

@@ -307,6 +307,15 @@ object RustLocalBridge {
                     headers = hostControlHeaders() + mapOf("X-Agclio-Persistence-Environment" to profile))
             }
 
+        internal suspend fun deviceTokenUsage(profile: String, command: JSONObject): JSONObject =
+            kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
+                if (serviceOwned) serviceOperation("deviceTokenUsage", profile, command, 20)
+                else call("/api/local/usage/statistics",
+                    JSONObject().put("profile", profile).put("command", command),
+                    timeoutSeconds = 14, headers = hostControlHeaders() +
+                        mapOf("X-Agclio-Persistence-Environment" to profile))
+            }
+
         private fun hostControlHeaders() = mapOf("x-agclio-host-control" to checkNotNull(hostControlSecret))
 
         internal fun call(path: String, body: JSONObject? = null, timeoutSeconds: Long? = null,

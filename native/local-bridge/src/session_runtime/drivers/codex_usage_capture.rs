@@ -1,0 +1,343 @@
+//! Private native Codex accounting capture, scoped to one live subscription.
+//! This is not used by session history, ingest, UI projection, or raw transcript replay.
+use super::token_receipt;
+use crate::services::usage_ledger::{
+    period_meter::{Consent, NativeSample, NativeScope, Observation, Outcome, TokenCounters},
+    period_store,
+};
+use serde_json::Value;
+use std::{
+    collections::BTreeMap,
+    fs,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+static FEED_IDS: AtomicU64 = AtomicU64::new(0);
+const MAX_THREADS: usize = 128;
+
+#[derive(Default)]
+struct ActiveThread {
+    active: Option<(String, Consent)>,
+    epoch: u64,
+    ordinal: u64,
+    last_touch_ms: i64,
+    consent_generation: u64,
+    last_absolute: Option<TokenCounters>,
+}
+
+pub(super) struct Capture {
+    no_backup: PathBuf,
+    profile: String,
+    home: String,
+    runtime: String,
+    native_generation: String,
+    bridge_epoch: u64,
+    feed_id: u64,
+    by_thread: BTreeMap<String, ActiveThread>,
+}
+
+impl Capture {
+    pub(super) fn new(
+        no_backup: PathBuf,
+        native_home: &Path,
+        profile: String,
+        runtime: String,
+        native_generation: u64,
+        bridge_epoch: u64,
+    ) -> Option<Self> {
+        if native_home.canonicalize().ok()?.as_path() != native_home {
+            return None;
+        }
+        let mounted = fs::metadata(native_home).ok()?;
+        if !mounted.is_dir() {
+            return None;
+        }
+        let home = format!("{:x}:{:x}", mounted.dev(), mounted.ino());
+        Some(Self {
+            no_backup,
+            profile,
+            home,
+            runtime,
+            native_generation: native_generation.to_string(),
+            bridge_epoch,
+            feed_id: FEED_IDS.fetch_add(1, Ordering::Relaxed),
+            by_thread: BTreeMap::new(),
+        })
+    }
+
+    pub(super) fn invalidate(&mut self) {
+        self.feed_id = FEED_IDS.fetch_add(1, Ordering::Relaxed);
+        self.by_thread.clear();
+    }
+
+    pub(super) fn relevant(data: &Value) -> bool {
+        matches!(
+            data["method"].as_str(),
+            Some("turn/started" | "turn/completed" | "thread/tokenUsage/updated")
+        )
+    }
+
+    /// Owner was checked by the native subscriber, before passing this actual
+    /// frame here. A broadcast lag or an actual account event invalidates it.
+    pub(super) fn accept(&mut self, data: &Value, observed_at_ms: i64) -> std::io::Result<Outcome> {
+        let params = &data["params"];
+        let Some(thread) = id(&params["threadId"]).or_else(|| id(&params["thread"]["id"])) else {
+            return Ok(Outcome::Declined);
+        };
+        if data["method"] == "turn/started" {
+            let Some(turn) = id(&params["turn"]["id"]).or_else(|| id(&params["turnId"])) else {
+                return Ok(Outcome::Declined);
+            };
+            let consent = period_store::privacy(&self.no_backup)?.consent();
+            if consent
+                .collect_since_ms
+                .is_none_or(|since| observed_at_ms < since)
+            {
+                self.by_thread.remove(thread);
+                return Ok(Outcome::Declined);
+            }
+            if !self.by_thread.contains_key(thread) && self.by_thread.len() >= MAX_THREADS {
+                if let Some(key) = self
+                    .by_thread
+                    .iter()
+                    .min_by_key(|(_, state)| state.last_touch_ms)
+                    .map(|(key, _)| key.clone())
+                {
+                    self.by_thread.remove(&key);
+                }
+            }
+            let state = self.by_thread.entry(thread.to_owned()).or_default();
+            if state
+                .active
+                .as_ref()
+                .is_some_and(|(active, old)| active == turn && old.generation == consent.generation)
+            {
+                return Ok(Outcome::Duplicate);
+            }
+            if state.consent_generation != consent.generation {
+                state.consent_generation = consent.generation;
+                state.epoch = FEED_IDS.fetch_add(1, Ordering::Relaxed);
+                state.ordinal = 0;
+                state.last_absolute = None;
+            }
+            state.active = Some((turn.to_owned(), consent));
+            state.last_touch_ms = observed_at_ms;
+            return Ok(Outcome::Baseline);
+        }
+        if data["method"] == "turn/completed" {
+            let turn = id(&params["turn"]["id"]).or_else(|| id(&params["turnId"]));
+            let Some(state) = self.by_thread.get_mut(thread) else {
+                return Ok(Outcome::Declined);
+            };
+            if state
+                .active
+                .as_ref()
+                .is_some_and(|(id, _)| Some(id.as_str()) == turn)
+            {
+                state.active = None;
+                state.last_touch_ms = observed_at_ms;
+            }
+            return Ok(Outcome::Declined);
+        }
+        let Some(frame) = token_receipt::parse(data) else {
+            return Ok(Outcome::Declined);
+        };
+        let Some(state) = self.by_thread.get_mut(frame.thread) else {
+            return Ok(Outcome::Declined);
+        };
+        let Some((turn, consent)) = state.active.as_ref() else {
+            return Ok(Outcome::Declined);
+        };
+        if turn != frame.turn {
+            return Ok(Outcome::Declined);
+        }
+        if state.last_absolute == Some(frame.absolute) {
+            return Ok(Outcome::Duplicate);
+        }
+        let Some(ordinal) = state.ordinal.checked_add(1) else {
+            return Ok(Outcome::Declined);
+        };
+        let lineage = format!(
+            "codex:{}:{}:{}",
+            self.bridge_epoch, self.feed_id, state.epoch
+        );
+        let observation = Observation {
+            scope: NativeScope {
+                profile: self.profile.clone(),
+                provider: "codex".into(),
+                home: self.home.clone(),
+                instance: None,
+                account: None,
+                thread: frame.thread.to_owned(),
+            },
+            consent_generation: consent.generation,
+            source_id: frame.turn.to_owned(),
+            runtime: self.runtime.clone(),
+            runtime_generation: self.native_generation.clone(),
+            occurred_at_ms: None,
+            observed_at_ms,
+            model: None, // This app-server event does not carry the native model.
+            sample: NativeSample::Absolute {
+                lineage,
+                ordinal,
+                total: frame.absolute,
+                baseline_only: false,
+                // A first current native turn with total==last can only have one
+                // measured response; do not use last merely to fill missing deltas.
+                first_live_response: ordinal == 1 && frame.last == Some(frame.absolute),
+            },
+        };
+        let outcome = period_store::record(
+            &self.no_backup,
+            observation,
+            crate::session_runtime::types::now_ms(),
+        );
+        // Loss of a durable write is an observation gap. Never sum its later
+        // absolute difference on the original observed turn/window.
+        if outcome.is_err() || matches!(outcome, Ok(Outcome::Declined)) {
+            state.epoch = FEED_IDS.fetch_add(1, Ordering::Relaxed);
+            state.ordinal = 0;
+            state.active = None;
+            state.last_absolute = None;
+        } else {
+            state.ordinal = ordinal;
+            state.last_absolute = Some(frame.absolute);
+            state.last_touch_ms = observed_at_ms;
+        }
+        outcome
+    }
+}
+
+fn id(value: &Value) -> Option<&str> {
+    value
+        .as_str()
+        .filter(|s| !s.trim().is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session_runtime::types::now_ms;
+    use serde_json::json;
+
+    fn turn(thread: &str, t: &str, state: &str) -> Value {
+        json!({"method":state,"params":{"threadId":thread,"turn":{"id":t}}})
+    }
+    fn usage(thread: &str, t: &str, cumulative: u64, last: u64) -> Value {
+        let value = |input: u64| json!({"inputTokens":input,"outputTokens":10,"cachedInputTokens":5,"reasoningOutputTokens":3,"cacheWriteInputTokens":0,"totalTokens":input+10});
+        json!({"method":"thread/tokenUsage/updated","params":{"threadId":thread,"turnId":t,"tokenUsage":{"modelContextWindow":5000,"total":value(cumulative),"last":value(last)}}})
+    }
+
+    #[test]
+    fn same_native_input_is_collected_without_ui_and_resumed_historical_totals_are_not_added() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().canonicalize().unwrap();
+        let at = now_ms().saturating_sub(10);
+        period_store::migrate_consent(
+            &path,
+            period_store::PreviousConsent {
+                collection_started_at_ms: Some(1),
+            },
+            at,
+        )
+        .unwrap();
+        let mut capture =
+            Capture::new(path.clone(), &path, "default".into(), "linux".into(), 1, 5).unwrap();
+        assert_eq!(
+            capture
+                .accept(&usage("thread", "old", 500, 100), at + 1)
+                .unwrap(),
+            Outcome::Declined
+        );
+        capture
+            .accept(&turn("thread", "current", "turn/started"), at + 2)
+            .unwrap();
+        assert_eq!(
+            capture
+                .accept(&usage("thread", "current", 600, 100), at + 3)
+                .unwrap(),
+            Outcome::Baseline
+        );
+        // Actual thread totals rise by input only in this fixture.
+        assert_eq!(
+            capture
+                .accept(&usage("thread", "current", 700, 100), at + 4)
+                .unwrap(),
+            Outcome::Recorded
+        );
+        assert_eq!(
+            capture
+                .accept(&usage("thread", "current", 700, 100), at + 5)
+                .unwrap(),
+            Outcome::Duplicate
+        );
+        capture
+            .accept(&turn("thread", "current", "turn/completed"), at + 6)
+            .unwrap();
+        assert_eq!(
+            capture
+                .accept(&usage("thread", "current", 900, 100), at + 7)
+                .unwrap(),
+            Outcome::Declined
+        );
+        let mut total = 0;
+        period_store::visit_period(&path, "default", at, at + 100, |_, entry| {
+            total += entry.tokens.gross_total.unwrap_or(0);
+            assert!(entry.model.is_none() && entry.requests.is_none() && entry.money.is_none());
+        })
+        .unwrap();
+        assert_eq!(total, 100);
+    }
+
+    #[test]
+    fn legitimate_first_inference_counts_once_across_rebind_and_consent_revocation_fences_inflight()
+    {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().canonicalize().unwrap();
+        let at = now_ms().saturating_sub(10);
+        let p = period_store::migrate_consent(
+            &path,
+            period_store::PreviousConsent {
+                collection_started_at_ms: Some(1),
+            },
+            at,
+        )
+        .unwrap();
+        let mut capture =
+            Capture::new(path.clone(), &path, "default".into(), "linux".into(), 1, 5).unwrap();
+        capture
+            .accept(&turn("thread", "t", "turn/started"), at + 1)
+            .unwrap();
+        assert_eq!(
+            capture
+                .accept(&usage("thread", "t", 50, 50), at + 2)
+                .unwrap(),
+            Outcome::Recorded
+        );
+        capture.invalidate();
+        capture
+            .accept(&turn("thread", "t", "turn/started"), at + 3)
+            .unwrap();
+        assert_eq!(
+            capture
+                .accept(&usage("thread", "t", 50, 50), at + 4)
+                .unwrap(),
+            Outcome::Duplicate
+        );
+        period_store::change_privacy(
+            &path,
+            p.consent().generation,
+            period_store::PrivacyChange::Disable,
+            at + 5,
+        )
+        .unwrap();
+        assert_eq!(
+            capture
+                .accept(&usage("thread", "t", 100, 50), at + 6)
+                .unwrap(),
+            Outcome::Declined
+        );
+    }
+}

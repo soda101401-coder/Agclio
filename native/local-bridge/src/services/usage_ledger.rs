@@ -9,6 +9,11 @@
 //! - Idempotent `replace` snapshot upsert for migration dual-write
 //! - Emits v1 `UsageSummary` envelopes on `WsHub`
 
+pub(crate) mod period_meter;
+pub(crate) mod period_store;
+pub(crate) mod period_projection;
+pub(crate) mod period_http;
+
 use super::{
     storage::{JsonCache, ProfileLocks, reply_err, resolve_profile, write_json_atomic},
     ws_hub::WsHub,

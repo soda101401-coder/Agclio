@@ -189,6 +189,11 @@ impl PublicServices {
             model_catalog::routes(self.home_dir.clone(), self.ws_hub.clone());
         let usage_ledger_router =
             usage_ledger::routes(self.home_dir.clone(), self.ws_hub.clone());
+        let device_usage_router = match (managed_profiles, crate::bootstrap::usage_statistics_no_backup(), self.host_requests.clone()) {
+            (true, Some(no_backup), Some(host)) if host.has_android_binding() =>
+                usage_ledger::period_http::routes(no_backup, host),
+            _ => Router::new(),
+        };
         let conversation_catalog_router =
             conversation_catalog::routes(self.home_dir.clone(), self.ws_hub.clone());
         let protocol_adapter_router = protocol_adapter::routes();
@@ -209,6 +214,7 @@ impl PublicServices {
             .merge(unified_history_router)
             .merge(model_catalog_router)
             .merge(usage_ledger_router)
+            .merge(device_usage_router)
             .merge(conversation_catalog_router)
             .merge(protocol_adapter_router)
             .merge(trajectory_router)

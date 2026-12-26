@@ -7,7 +7,7 @@ import ai.antigem.data.preferences.ModelPricingSnapshot
 import ai.antigem.data.preferences.TokenBreakdownRow
 import ai.antigem.data.preferences.TokenPeriodSlice
 import ai.antigem.data.preferences.TokenStatsPeriod
-import ai.antigem.data.preferences.TokenUsageBucket
+import ai.antigem.data.local.DeviceTokenUsage
 import ai.antigem.data.preferences.TokenUsageStatsStore
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
@@ -49,7 +49,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalDate
 import kotlin.math.roundToInt
 
 /**
@@ -64,7 +63,6 @@ internal fun TokenBreakdownDetailSheet(
     metric: TokenStatsMetric,
     period: TokenStatsPeriod,
     offset: Int,
-    allBuckets: List<TokenUsageBucket>,
     pricing: ModelPricingSnapshot,
     parentSlice: TokenPeriodSlice,
     displayCurrency: CostDisplayCurrency,
@@ -78,22 +76,13 @@ internal fun TokenBreakdownDetailSheet(
     val dataSuccess = AppColors.success
     val dataAmber = AppColors.warning
 
-    val today = remember { LocalDate.now() }
-    val itemSlice = remember(allBuckets, row.id, groupBy, period, offset, today, pricing) {
-        val filtered = allBuckets.filter { bucket ->
-            when (groupBy) {
-                TokenGroupBy.MODEL -> bucket.modelId.trim().ifBlank { "unknown" } == row.modelId
-                TokenGroupBy.ENGINE -> bucket.engineId.trim().ifBlank { "unknown" } == row.engineId
-            }
-        }
-        TokenUsageStatsStore.aggregatePeriod(
-            buckets = filtered,
-            period = period,
-            offset = offset,
-            today = today,
-            pricing = pricing,
-        )
-    }
+    val filter = DeviceTokenUsage.Selection(
+        provider = if (groupBy == TokenGroupBy.MODEL && parentSlice.previousDevice) "" else row.engineId,
+        modelId = row.modelId.takeIf { groupBy == TokenGroupBy.MODEL },
+        unidentifiedModel = groupBy == TokenGroupBy.MODEL && row.modelId == null,
+    )
+    val panel = rememberUsagePanel(period, offset, parentSlice.previousDevice, pricing, selection = filter)
+    val itemSlice = panel.slice
 
     var selectedSlot by remember(row.id, period, offset) { mutableStateOf<Int?>(null) }
     val activeSlotIndex = selectedSlot?.takeIf { idx ->
@@ -133,6 +122,10 @@ internal fun TokenBreakdownDetailSheet(
                 .padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (panel.loading || panel.failure) {
+                Text(stringResource(if (panel.loading) R.string.token_stats_loading else R.string.token_stats_unavailable))
+                return@Column
+            }
             // 1. Sheet Header: centered title
             Box(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -242,7 +235,7 @@ internal fun TokenBreakdownDetailSheet(
                                 costUsd = activeSummary.costUsd,
                                 currency = displayCurrency,
                                 usdToCnyRate = usdToCnyRate,
-                            ) ?: "${displayCurrency.symbol}0.00"
+                            ) ?: if (itemSlice.previousDevice) "${displayCurrency.symbol}0.00" else "—"
                             val costToggleInteraction = remember { MutableInteractionSource() }
                             Row(
                                 verticalAlignment = Alignment.Bottom,
@@ -282,9 +275,7 @@ internal fun TokenBreakdownDetailSheet(
                                 )
                             }
                         } else {
-                            val (heroNum, heroUnit) = remember(activeSummary.totalTokens) {
-                                TokenUsageStatsStore.formatCompactTokens(activeSummary.totalTokens)
-                            }
+                            val (heroNum, heroUnit) = activeSummary.reportedTokens()?.let(TokenUsageStatsStore::formatCompactTokens) ?: ("—" to "")
                             Row(
                                 verticalAlignment = Alignment.Bottom,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -314,12 +305,12 @@ internal fun TokenBreakdownDetailSheet(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "↓ ${TokenUsageStatsStore.formatCompactTokensString(activeSummary.allInputTokens)}",
+                                text = "↓ ${formatUsageCount(activeSummary.reportedInput())}",
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                text = "↑ ${TokenUsageStatsStore.formatCompactTokensString(activeSummary.outputTokens)}",
+                                text = "↑ ${formatUsageCount(activeSummary.reportedOutput())}",
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -329,7 +320,8 @@ internal fun TokenBreakdownDetailSheet(
                     Spacer(Modifier.width(12.dp))
 
                     CacheTickRing(
-                        ratio = activeSummary.cacheHitRatio,
+                        ratio = activeSummary.reportedCacheRatio() ?: 0f,
+                        known = activeSummary.reportedCacheRatio() != null,
                         activeColor = dataSuccess,
                         inactiveColor = borderColor,
                     )
@@ -373,7 +365,7 @@ internal fun TokenBreakdownDetailSheet(
                     currency = displayCurrency,
                     usdToCnyRate = usdToCnyRate,
                 ) ?: "—"
-                val avgReqUsd = if (activeSummary.requestCount > 0 && activeSummary.costUsd > 0.0) {
+                val avgReqUsd = if (itemSlice.previousDevice && activeSummary.requestCount > 0 && activeSummary.costUsd > 0.0) {
                     activeSummary.costUsd / activeSummary.requestCount.toDouble()
                 } else {
                     0.0
@@ -387,7 +379,7 @@ internal fun TokenBreakdownDetailSheet(
                         modifier = Modifier.weight(1f),
                         dotColor = dataSuccess,
                         label = stringResource(R.string.token_stats_cache_hit_title),
-                        value = TokenUsageStatsStore.formatCompactTokensString(activeSummary.cacheReadTokens),
+                        value = formatUsageCount(activeSummary.reportedCacheRead()),
                         hint = if (activeSummary.cacheReadTokens > 0L) {
                             stringResource(R.string.token_stats_cache_hit_hint, cachePct)
                         } else {
@@ -403,7 +395,8 @@ internal fun TokenBreakdownDetailSheet(
                             dotColor = dataAmber,
                             label = stringResource(R.string.token_stats_cost_avg_title),
                             value = TokenUsageStatsStore.formatCost(avgReqUsd, displayCurrency, usdToCnyRate) ?: "—",
-                            hint = stringResource(R.string.token_stats_requests_only, activeSummary.requestCount),
+                            hint = activeSummary.reportedRequests()?.let { stringResource(R.string.token_stats_requests_only, it) }
+                                ?: stringResource(R.string.token_stats_requests_unreported),
                             containerColor = insetBg,
                             borderColor = borderColor,
                         )
@@ -413,7 +406,8 @@ internal fun TokenBreakdownDetailSheet(
                             dotColor = dataAmber,
                             label = stringResource(R.string.token_stats_detail_cost),
                             value = formattedEstCost,
-                            hint = stringResource(R.string.token_stats_requests_only, activeSummary.requestCount),
+                            hint = activeSummary.reportedRequests()?.let { stringResource(R.string.token_stats_requests_only, it) }
+                                ?: stringResource(R.string.token_stats_requests_unreported),
                             containerColor = insetBg,
                             borderColor = borderColor,
                         )

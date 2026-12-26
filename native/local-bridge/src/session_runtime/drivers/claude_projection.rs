@@ -4,6 +4,9 @@
 //! auth/billing error detection, `command_lifecycle`, `config_options`, `compact_boundary`,
 //! `control_request`/`control_response`/`cancel`, `rate_limit_event`, and final usage/result.
 
+#[path = "claude_usage_sample.rs"]
+pub(crate) mod usage_sample;
+
 use crate::session_runtime::{
     store::SessionStore,
     types::{

@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.local.DeviceTokenUsage
 import ai.antigem.data.preferences.PublicModelPricingCatalog
 import ai.antigem.data.preferences.TokenBreakdownRow
 import ai.antigem.data.preferences.TokenSlotSummary
@@ -35,7 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,7 +51,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 internal enum class TokenGroupBy { MODEL, ENGINE }
@@ -71,22 +73,45 @@ internal fun TokenStatsScreen(
     offset: Int,
     onPeriodChange: (TokenStatsPeriod) -> Unit,
     onOffsetChange: (Int) -> Unit,
+    previous: Boolean,
+    onPreviousChange: (Boolean) -> Unit,
     onOpenFullList: (TokenGroupBy, TokenStatsMetric) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
-    remember(context) {
-        TokenUsageStatsStore.init(context)
-        PublicModelPricingCatalog.init(context)
-    }
-    LaunchedEffect(Unit) {
-        PublicModelPricingCatalog.refreshIfStale()
-    }
-
-    val ledger by TokenUsageStatsStore.ledger.collectAsStateWithLifecycle()
+    remember(context) { PublicModelPricingCatalog.init(context) }
     val pricing by PublicModelPricingCatalog.snapshot.collectAsStateWithLifecycle()
     val fxRate by PublicModelPricingCatalog.fxRate.collectAsStateWithLifecycle()
     val displayCurrency by PublicModelPricingCatalog.displayCurrency.collectAsStateWithLifecycle()
-    val collectionStart by TokenUsageStatsStore.collectionStart.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var reload by remember { mutableStateOf(0L) }
+    var changing by remember { mutableStateOf(false) }
+    var privacyFailed by remember { mutableStateOf(false) }
+    var cleanupPending by remember { mutableStateOf(false) }
+    val panel = rememberUsagePanel(period, offset, previous, pricing, reload)
+    val slice = panel.slice
+    val collectionStart = panel.privacy?.collectingSinceMs
+    fun change(action: DeviceTokenUsage.ConsentAction) {
+        val owner = panel.client ?: return
+        val expected = panel.privacy?.generation ?: return
+        if (changing) return
+        changing = true
+        privacyFailed = false
+        scope.launch {
+            try {
+                val receipt = owner.changePrivacy(action, expected)
+                cleanupPending = receipt.cleanupPending
+                if (action == DeviceTokenUsage.ConsentAction.CLEAR) onPreviousChange(false)
+                reload++
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Exception) {
+                privacyFailed = true
+                reload++
+            } finally {
+                changing = false
+            }
+        }
+    }
     val isDark = isAppInDarkTheme()
     val dataPrimary = if (isDark) DataBlueDark else DataBlueLight
     val dataSuccess = AppColors.success
@@ -99,17 +124,6 @@ internal fun TokenStatsScreen(
     var detailTarget by remember { mutableStateOf<TokenDetailTarget?>(null) }
     var showClearDialog by remember { mutableStateOf(false) }
 
-    val today = remember { LocalDate.now() }
-    val slice = remember(ledger.buckets, period, offset, today, pricing) {
-        TokenUsageStatsStore.aggregatePeriod(
-            buckets = ledger.buckets,
-            period = period,
-            offset = offset,
-            today = today,
-            pricing = pricing,
-        )
-    }
-
     detailTarget?.let { target ->
         TokenBreakdownDetailSheet(
             row = target.row,
@@ -117,7 +131,6 @@ internal fun TokenStatsScreen(
             metric = target.metric,
             period = period,
             offset = offset,
-            allBuckets = ledger.buckets,
             pricing = pricing,
             parentSlice = slice,
             displayCurrency = displayCurrency,
@@ -143,7 +156,7 @@ internal fun TokenStatsScreen(
                 selectedTokenSlot = null
                 selectedCostSlot = null
                 detailTarget = null
-                TokenUsageStatsStore.clearAll()
+                change(DeviceTokenUsage.ConsentAction.CLEAR)
             },
             onDismiss = { showClearDialog = false },
         )
@@ -165,6 +178,18 @@ internal fun TokenStatsScreen(
     )
 
     DsSettingsSubPage {
+        if (panel.loading || panel.failure) {
+            DsSettingsGroup(count = 1, containerColor = cardBg) {
+                DsSettingsRow(title = stringResource(if (panel.loading) R.string.token_stats_loading else R.string.token_stats_unavailable),
+                    subtitle = if (panel.failure) stringResource(R.string.token_stats_retry) else null,
+                    showChevron = panel.failure, onClick = if (panel.failure) ({ reload++ }) else null)
+            }
+            return@DsSettingsSubPage
+        }
+        if (previous) {
+            Text(stringResource(R.string.token_stats_previous_scope),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         // 1. Single clean Day / Week / Month sliding capsule
         DsSlidingSelector(
             options = periodOptions,
@@ -242,9 +267,7 @@ internal fun TokenStatsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val (heroNum, heroUnit) = remember(activeSummary.totalTokens) {
-                    TokenUsageStatsStore.formatCompactTokens(activeSummary.totalTokens)
-                }
+                val (heroNum, heroUnit) = activeSummary.reportedTokens()?.let(TokenUsageStatsStore::formatCompactTokens) ?: ("—" to "")
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -277,17 +300,18 @@ internal fun TokenStatsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "↓ ${TokenUsageStatsStore.formatCompactTokensString(activeSummary.allInputTokens)}",
+                            text = "↓ ${formatUsageCount(activeSummary.reportedInput())}",
                             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = "↑ ${TokenUsageStatsStore.formatCompactTokensString(activeSummary.outputTokens)}",
+                            text = "↑ ${formatUsageCount(activeSummary.reportedOutput())}",
                             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = stringResource(R.string.token_stats_requests_only, activeSummary.requestCount),
+                            text = activeSummary.reportedRequests()?.let { stringResource(R.string.token_stats_requests_only, it) }
+                                ?: stringResource(R.string.token_stats_requests_unreported),
                             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -299,7 +323,8 @@ internal fun TokenStatsScreen(
                 Spacer(Modifier.width(12.dp))
 
                 CacheTickRing(
-                    ratio = activeSummary.cacheHitRatio,
+                    ratio = activeSummary.reportedCacheRatio() ?: 0f,
+                    known = activeSummary.reportedCacheRatio() != null,
                     activeColor = dataSuccess,
                     inactiveColor = borderColor,
                 )
@@ -324,8 +349,15 @@ internal fun TokenStatsScreen(
 
             Spacer(Modifier.height(4.dp))
 
+            activeSummary.native?.let { native ->
+                if (native.grossTotalTokens != null && native.grossReportedReceipts < native.observedReceipts) {
+                    Text(stringResource(R.string.token_stats_partial_measurements),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
             // Two Split Mini-Cards: Cache Hits & Billed Input
-            val cachePct = (activeSummary.cacheHitRatio * 100f).roundToInt()
+            val cachePct = ((activeSummary.reportedCacheRatio() ?: 0f) * 100f).roundToInt()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -334,8 +366,10 @@ internal fun TokenStatsScreen(
                     modifier = Modifier.weight(1f),
                     dotColor = dataSuccess,
                     label = stringResource(R.string.token_stats_cache_hit_title),
-                    value = TokenUsageStatsStore.formatCompactTokensString(activeSummary.cacheReadTokens),
-                    hint = if (activeSummary.cacheReadTokens > 0L) {
+                    value = formatUsageCount(activeSummary.reportedCacheRead()),
+                    hint = if (activeSummary.reportedCacheRead() == null) {
+                        stringResource(R.string.token_stats_value_unreported)
+                    } else if (activeSummary.cacheReadTokens > 0L) {
                         stringResource(R.string.token_stats_cache_hit_hint, cachePct)
                     } else {
                         stringResource(R.string.token_stats_cache_hit_none)
@@ -347,7 +381,7 @@ internal fun TokenStatsScreen(
                     modifier = Modifier.weight(1f),
                     dotColor = dataPrimary,
                     label = stringResource(R.string.token_stats_billed_input_title),
-                    value = TokenUsageStatsStore.formatCompactTokensString(activeSummary.billedInputTokens),
+                    value = formatUsageCount(activeSummary.reportedBilledInput()),
                     hint = stringResource(R.string.token_stats_billed_input_hint),
                     containerColor = insetBg,
                     borderColor = borderColor,
@@ -356,7 +390,7 @@ internal fun TokenStatsScreen(
         }
 
         // 3. Ranked Token Breakdown Cards (Model Top 5 + Engine Top 5)
-        if (slice.modelRows.isEmpty() && slice.engineRows.isEmpty()) {
+        if (slice.modelRows.isEmpty() && (slice.totals.native?.observedReceipts ?: 0L) == 0L && slice.totals.totalTokens == 0L) {
             DsCard(
                 containerColor = cardBg,
                 cornerRadius = AgclioDesign.radii.cardGroup,
@@ -426,21 +460,53 @@ internal fun TokenStatsScreen(
             onOpenFullList = { groupBy -> onOpenFullList(groupBy, TokenStatsMetric.COST) },
         )
 
+        activeSummary.native?.nativeCosts?.filter { it.reportedByNative || it.currency != "USD" }?.takeIf { it.isNotEmpty() }?.let { costs ->
+            DsSettingsGroup(count = costs.size, containerColor = cardBg) { index ->
+                val item = costs[index]
+                DsSettingsRow(title = stringResource(if (item.reportedByNative) R.string.token_stats_cost_reported else R.string.token_stats_cost_section_title),
+                    subtitle = item.currency + " " + java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 8 }.format(item.amount))
+            }
+        }
+        if (privacyFailed || cleanupPending) {
+            DsSettingsGroup(count = 1, containerColor = cardBg) {
+                DsSettingsRow(title = stringResource(if (cleanupPending) R.string.token_stats_cleanup_pending else R.string.token_stats_unavailable),
+                    subtitle = stringResource(R.string.token_stats_retry), showChevron = true, onClick = {
+                        if (cleanupPending) {
+                            val owner = panel.client
+                            if (owner != null) scope.launch {
+                                try {
+                                    owner.retryClearCleanup()
+                                    cleanupPending = false
+                                    reload++
+                                } catch (failure: CancellationException) { throw failure }
+                                catch (_: Exception) { privacyFailed = true }
+                            }
+                        } else { privacyFailed = false; reload++ }
+                    })
+            }
+        }
+
         // 5. Bottom Settings Group: Local Recording + Destructive Clear
-        val hasRecords = ledger.buckets.isNotEmpty()
-        DsSettingsGroup(count = if (hasRecords) 2 else 1, containerColor = cardBg) { index ->
-            when (index) {
-                0 -> DsSettingsRow(
+        val rows = listOfNotNull("record", "previous".takeIf { panel.hasPreviousRecords || previous }, "clear".takeIf { panel.privacy != null })
+        DsSettingsGroup(count = rows.size, containerColor = cardBg) { index ->
+            when (rows[index]) {
+                "record" -> DsSettingsRow(
                     title = stringResource(R.string.token_stats_record_title),
                     subtitle = stringResource(R.string.token_stats_record_summary),
                     trailing = {
                         DsSwitch(
                             checked = collectionStart != null,
-                            onCheckedChange = TokenUsageStatsStore::setCollectionEnabled,
+                            enabled = !changing && panel.privacy != null,
+                            onCheckedChange = { enabled -> change(if (enabled) DeviceTokenUsage.ConsentAction.ENABLE
+                                else DeviceTokenUsage.ConsentAction.DISABLE) },
                         )
                     },
                 )
-                1 -> DsSettingsRow(
+                "previous" -> DsSettingsRow(
+                    title = stringResource(if (previous) R.string.token_stats_current_scope else R.string.token_stats_previous_action),
+                    showChevron = true, onClick = { selectedTokenSlot = null; selectedCostSlot = null; onPreviousChange(!previous) },
+                )
+                else -> DsSettingsRow(
                     title = stringResource(R.string.token_stats_clear_action),
                     subtitle = stringResource(R.string.token_stats_clear_row_subtitle),
                     destructive = true,

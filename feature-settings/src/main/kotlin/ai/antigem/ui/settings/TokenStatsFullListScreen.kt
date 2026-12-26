@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import java.time.LocalDate
 
 private val FullListBlueDark = Color(0xFF6485FF)
 private val FullListBlueLight = Color(0xFF4166E8)
@@ -59,14 +58,13 @@ internal fun TokenStatsFullListScreen(
     offset: Int,
     groupBy: TokenGroupBy,
     initialMetric: TokenStatsMetric,
+    previous: Boolean,
 ) {
     val context = LocalContext.current
     remember(context) {
-        TokenUsageStatsStore.init(context)
         PublicModelPricingCatalog.init(context)
     }
 
-    val ledger by TokenUsageStatsStore.ledger.collectAsStateWithLifecycle()
     val pricing by PublicModelPricingCatalog.snapshot.collectAsStateWithLifecycle()
     val fxRate by PublicModelPricingCatalog.fxRate.collectAsStateWithLifecycle()
     val displayCurrency by PublicModelPricingCatalog.displayCurrency.collectAsStateWithLifecycle()
@@ -80,16 +78,8 @@ internal fun TokenStatsFullListScreen(
     var metric by rememberSaveable(initialMetric) { mutableStateOf(initialMetric) }
     var detailRow by remember { mutableStateOf<ai.antigem.data.preferences.TokenBreakdownRow?>(null) }
 
-    val today = remember { LocalDate.now() }
-    val slice = remember(ledger.buckets, period, offset, today, pricing) {
-        TokenUsageStatsStore.aggregatePeriod(
-            buckets = ledger.buckets,
-            period = period,
-            offset = offset,
-            today = today,
-            pricing = pricing,
-        )
-    }
+    val panel = rememberUsagePanel(period, offset, previous, pricing)
+    val slice = panel.slice
 
     val baseRows = if (groupBy == TokenGroupBy.MODEL) slice.modelRows else slice.engineRows
     val rows = remember(baseRows, metric) {
@@ -107,7 +97,6 @@ internal fun TokenStatsFullListScreen(
             metric = metric,
             period = period,
             offset = offset,
-            allBuckets = ledger.buckets,
             pricing = pricing,
             parentSlice = slice,
             displayCurrency = displayCurrency,
@@ -166,7 +155,7 @@ internal fun TokenStatsFullListScreen(
                 ) {
                     DsEmptyState(
                         icon = DsRoundedIcons.Usage,
-                        title = stringResource(R.string.token_stats_empty_title),
+                        title = stringResource(when { panel.loading -> R.string.token_stats_loading; panel.failure -> R.string.token_stats_unavailable; else -> R.string.token_stats_empty_title }),
                         subtitle = stringResource(R.string.token_stats_empty_subtitle),
                         kind = DsEmptyStateKind.INLINE,
                     )

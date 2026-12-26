@@ -255,7 +255,7 @@ internal fun TokenBreakdownItemRow(
                     val primaryValue = if (metric == TokenStatsMetric.COST) {
                         TokenUsageStatsStore.formatCost(row.costUsd, displayCurrency, usdToCnyRate) ?: "—"
                     } else {
-                        TokenUsageStatsStore.formatCompactTokensString(row.totalTokens)
+                        formatUsageCount(row.reportedTokens())
                     }
                     Text(
                         text = primaryValue,
@@ -400,7 +400,7 @@ internal fun slotLabel(slice: TokenPeriodSlice, index: Int): String {
     val locale = Locale.getDefault()
     val isChinese = locale.language.startsWith("zh", ignoreCase = true)
     return when (slice.period) {
-        TokenStatsPeriod.DAY -> String.format(Locale.US, "%02d:00", index.coerceIn(0, 23))
+        TokenStatsPeriod.DAY -> String.format(Locale.US, "%02d:00", (slice.slotLocalHours?.getOrNull(index) ?: index).coerceIn(0, 23))
         TokenStatsPeriod.WEEK -> slice.startDate.plusDays(index.toLong()).dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
         TokenStatsPeriod.MONTH -> {
             val day = index + 1
