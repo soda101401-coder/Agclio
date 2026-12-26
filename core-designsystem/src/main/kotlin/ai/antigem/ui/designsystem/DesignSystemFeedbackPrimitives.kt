@@ -411,7 +411,7 @@ fun DsHintBanner(
     }
     var detailExpanded by remember(text) { mutableStateOf(false) }
     val disclosureRotation by AppMotion.disclosureRotation(detailExpanded)
-    val shape = DsSquircleShape(AgclioDesign.radii.md)
+    val shape = DsSquircleShape(AgclioDesign.radii.cardGroup)
     Surface(
         modifier = modifier
             .fillMaxWidth()

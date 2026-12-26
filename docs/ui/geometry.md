@@ -26,6 +26,8 @@
 
 ## 分组卡片几何（已确认）
 
+独立行内提示横幅 `DsHintBanner` 与设置分组统一使用 `cardGroup` 连续外圆角，展开前后共用同一轮廓。
+
 `DsSettingsGroup`、`DsGroupedCard` 与 `DsStatusHeroCard` 统一渲染为单张无描边、零投影整卡（外圆角 `AgclioDesign.radii.cardGroup`，`border = null`，`shadowElevation = 0dp`）。`LazyColumn` 场景下的 `DsGroupedListRow`（`dsGroupedRowShape`）首尾行使用同一个连续外圆角、中间行使用 `0dp` 内圆角与 `0dp` 行间距无缝拼合为整卡，并在非末行底部附加 `DsInsetDivider`。不再使用旧版 2dp 缝隙 + 4dp 内圆角的拆散小卡样式。独立内容块 `DsCard` 保留 `dsStaticCardBorder`（`0.75dp` 细描边）。
 
 ## 分割线（已确认）
