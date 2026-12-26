@@ -875,14 +875,21 @@ async fn provider_catalog_requires_runtime_not_a_fake_cascade() {
     let driver=AgyDriver::with_resolver(store.clone(),Arc::new(StaticResolver{target}));
     let key=SessionKey::validated("work",ProviderId::Agy,"catalog").unwrap();
     let ctx=DriverContext{profile:"work".into(),..Default::default()};
-    assert!(driver.native_action(&ctx,&key,"GetAvailableModels",json!({})).await.is_err());
+    for action in ["GetAvailableModels","GetMcpServerStates","ToggleMcpServer","RefreshMcpServers"] {
+        assert!(driver.native_action(&ctx,&key,action,json!({"serverName":"fs","enabled":true})).await.is_err());
+    }
     let scoped=DriverContext{runtime_id:Some("app:termux".into()),..ctx.clone()};
     for action in ["GetAvailableModels","GetCascadeModelConfigs","GetUserStatus","RetrieveUserQuotaSummary","GetMcpServerStates"] { driver.native_action(&scoped,&key,action,json!({})).await.unwrap(); }
     assert!(store.snapshot(&key).is_none());
     assert_eq!(state.calls.lock().unwrap().len(),5);
     assert!(driver.native_action(&scoped,&key,"GetAvailableModels",json!({"runtimeId":"app:linux:debian"})).await.is_err());
     assert!(driver.native_action(&scoped,&key,"DeleteAgentMessage",json!({"messageId":"x"})).await.is_err());
+    assert!(driver.native_action(&scoped,&key,"ToggleMcpServer",json!({"serverName":"fs","enabled":true,"generation":2})).await.is_err());
+    let desktop = SessionKey::validated("work",ProviderId::Agy,"provider-defaults").unwrap();
+    assert!(driver.native_action(&ctx,&desktop,"RefreshMcpServers",json!({"generation":2})).await.is_err());
     assert_eq!(state.calls.lock().unwrap().len(),5);
+    assert!(driver.native_action(&ctx,&desktop,"GetMcpServerStates",json!({"generation":1})).await.is_ok());
+    assert_eq!(state.calls.lock().unwrap().len(),6);
     server.abort();
 }
 

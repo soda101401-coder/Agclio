@@ -5,14 +5,25 @@ pub(super) async fn execute(
     driver: &AgyDriver, ctx: &DriverContext, key: &SessionKey, action: &str, params: Value,
 ) -> Result<Value, DriverError> {
     let (method, body) = request(action, &params)?;
-    let target = if ctx.runtime_selection().is_some() || params["runtimeId"].is_string() {
-        driver.resolve_catalog_target(ctx, key, &params).await?
-    } else if key.conversation_id == "provider-defaults" && key.profile == ctx.profile
-        && params["generation"].is_u64() {
-        // The desktop managed Bridge resolver rejects an ambiguous Hub.
-        driver.resolve_target(ctx, &params).await?
+    let target = if ctx.runtime_selection().is_none() && !params["runtimeId"].is_string()
+        && key.conversation_id == "provider-defaults" && key.profile == ctx.profile
+        && params["generation"].is_u64()
+        && driver.persisted_binding(key).is_none()
+        && !driver.session_configs.lock().unwrap_or_else(|e| e.into_inner())
+            .get(key).is_some_and(|config| config.discovered_hub.is_some())
+    {
+        // A desktop settings caller can pin the sole native Hub without a
+        // cascade. Never bypass an existing session owner, even for this key.
+        let target = driver.resolve_target(ctx, &params).await?;
+        if target.runtime_binding.as_ref().is_none_or(|(_, generation)|
+            Some(*generation) != params["generation"].as_u64()) {
+            return Err(DriverError::conflict("AGY MCP Hub generation changed"));
+        }
+        target
     } else {
-        return Err(DriverError::bad_request("AGY MCP requires the selected native Hub"));
+        // The catalog resolver verifies either the persisted/discovered native
+        // session owner or an explicit runtime; it refuses unowned requests.
+        driver.resolve_catalog_target(ctx, key, &params).await?
     };
     confirm_account(&target, &params).await?;
     driver.confirm_read_owner(ctx, &target).await?;
