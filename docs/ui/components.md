@@ -15,7 +15,7 @@
 
 `DsSlider` 默认使用半透明主题色轨道和滑钮，主题色盘可传入渐变画刷展示数值对应的颜色范围。
 
-- **整卡分组 + 单层面板纪律（严禁卡套卡）**：`DsSettingsGroup`、`DsGroupedCard` 与 `DsGroupedListRow` 统一使用单张无描边整卡（`cardGroup = 22dp` 外圆角、`border = null`），相邻行取消旧版 2dp 拆散缝隙，改用 `DsInsetDivider`（左缩进对齐文字起线）分隔；`LazyColumn` 中的 `DsGroupedListRow` 以 0dp 行间距与 0dp 内圆角无缝拼合成整卡。**严禁在 `DsSettingsGroup`、`DsGroupedCard` 或 `DsBottomSheet` 内部再套一层带底色/圆角的分组卡片**；静态解释文案一律下沉至卡片外下方 `DsSectionFooter` / `SettingsSection(footer = ...)`，不塞在卡片内部占行。含折叠项的纵向列改用 `DsSpacedColumn` + `Modifier.dsCollapsibleGap()` 避免间距跳动。
+- **整卡分组 + 单层面板纪律（严禁卡套卡）**：`DsSettingsGroup`、`DsGroupedCard` 与 `DsGroupedListRow` 统一使用单张无描边整卡（连续外圆角 `AgclioDesign.radii.cardGroup`、`border = null`），相邻行取消旧版 2dp 拆散缝隙，改用 `DsInsetDivider`（左缩进对齐文字起线）分隔；`LazyColumn` 中的 `DsGroupedListRow` 以 0dp 行间距与 0dp 内圆角无缝拼合成整卡。**严禁在 `DsSettingsGroup`、`DsGroupedCard` 或 `DsBottomSheet` 内部再套一层带底色/圆角的分组卡片**；静态解释文案一律下沉至卡片外下方 `DsSectionFooter` / `SettingsSection(footer = ...)`，不塞在卡片内部占行。含折叠项的纵向列改用 `DsSpacedColumn` + `Modifier.dsCollapsibleGap()` 避免间距跳动。
 - **状态摘要与 KPI 卡片**：仅在具备真实运行状态、配额或存储指标的中心页（如 Runtime & Linux、Codex Home、DSH Home、Project Checkpoints）顶部使用 `DsStatusHeroCard` + `DsMetricTileRow` + `DsUsageMeter`，严格绑定真实状态与主题令牌，不在纯配置菜单页堆砌指标卡，也不在设置页顶部放带并排胶囊按钮的操作仪表盘卡（新建、同步等页面动作统一收进顶栏 `DsTopBarIconButton` / `DsTopBarActionCapsule`）。
 - **设置页动作位置固定**：设置行仅显示影响操作的副标题，普通入口不重复画箭头。整页只允许两类可点入口——整行设置项（左图标、右 chevron）与顶栏图标；服务类动作（检查更新、重启、安装、测试连接）做成设置行，状态写进副标题，不再在卡片内堆并排或孤立胶囊按钮。
 - **危险操作走 `DsDangerRow`**：警告图标 + 错误色文字，独立置于页面或卡片末尾，点击进 `DsConfirmDialog` 二次确认；不用整宽红色按钮。

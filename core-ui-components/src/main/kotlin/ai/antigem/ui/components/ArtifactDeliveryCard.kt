@@ -2,6 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.StructuredBlock
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsIconButton
@@ -162,7 +163,7 @@ fun ArtifactDeliveryGroupFrame(
 private fun ArtifactDeliveryFrame(modifier: Modifier, content: @Composable () -> Unit) {
     AttachmentCardFrame(
         modifier = modifier.fillMaxWidth(),
-        cornerRadius = 18.dp,
+        cornerRadius = AgclioDesign.radii.lg,
         elevated = true,
         content = content,
     )
@@ -342,7 +343,7 @@ fun ArtifactDeliveryCard(
     if (grouped) {
         Box(modifier) { row() }
     } else {
-        val cardShape = RoundedCornerShape(18.dp)
+        val cardShape = RoundedCornerShape(AgclioDesign.radii.lg)
         ArtifactDeliveryFrame(
             modifier = modifier.dsElasticPress(enabled = canOpen, highlightShape = cardShape),
             content = row,

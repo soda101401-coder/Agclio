@@ -133,10 +133,10 @@ fun dsGroupedRowShape(
     count: Int,
     outside: Dp,
     inside: Dp = 0.dp
-): RoundedCornerShape {
+): DsSquircleShape {
     val top = if (index == 0) outside else inside
     val bottom = if (index == count - 1) outside else inside
-    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+    return DsSquircleShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
 }
 
 /** Single source of truth for static card elevation across grouped cards and rows. */
@@ -182,7 +182,7 @@ fun DsCard(
 }
 
 /**
- * 柔和分组卡片（22dp 圆角；默认无内部 padding，供 [DsSettingsRow] + [DsInsetDivider] 形成连续表面；
+ * 柔和分组卡片（使用公共分组圆角；默认无内部 padding，供 [DsSettingsRow] + [DsInsetDivider] 形成连续表面；
  * 也可传入 [contentPadding] 与 [verticalArrangement] 承载表单或内容块）。
  */
 @Composable
@@ -267,7 +267,7 @@ fun DsGroupedCard(
 }
 
 /**
- * Settings navigation/control group: a single unified borderless grouped card (22dp outer radius)
+ * Settings navigation/control group: a single unified borderless grouped card (shared group radius)
  * with subtle inset horizontal dividers between adjacent rows.
  */
 @Composable

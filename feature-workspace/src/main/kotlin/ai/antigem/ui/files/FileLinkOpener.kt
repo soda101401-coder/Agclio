@@ -4,7 +4,6 @@ import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.Context
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,6 +26,7 @@ import ai.antigem.data.files.FileProbe
 import ai.antigem.data.files.IdeFileLauncher
 import ai.antigem.data.files.OpenChoice
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsSquircleShape
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.FullscreenVideo
@@ -317,7 +317,7 @@ fun FileLinkOpenerHost(opener: FileLinkOpener) {
 private fun BusyDialog(label: String, progress: Float?, onCancel: () -> Unit) {
     DsTopStatusPopup(
         topOffsetDp = 64.dp,
-        shape = RoundedCornerShape(22.dp),
+        shape = DsSquircleShape(AgclioDesign.radii.popover),
         containerColor = dsGroupedCardColor(),
         border = null,
         tonalElevation = 2.dp,

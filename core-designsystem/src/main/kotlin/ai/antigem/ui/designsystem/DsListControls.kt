@@ -298,7 +298,7 @@ fun DsInsetBlock(
 
 /**
  * Unified borderless grouped row container for LazyColumn lists.
- * Stacks seamlessly into a single whole card (22dp outer corners, 0dp inner corners, inset divider between adjacent items)
+ * Stacks seamlessly into a single whole card (shared continuous outer corners, square internal joins, inset dividers)
  * matching [DsSettingsGroup]. Callers should use 0dp vertical item spacing between adjacent rows.
  */
 @Composable

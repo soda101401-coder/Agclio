@@ -10,7 +10,7 @@
 
 - **`DsPageFrame`**：统一管理固定/叠层顶栏、底栏与唯一 Insets，正文由原渲染器接管。`overlayHeader = true` 时自动挂载 `DsMaterialHost`、`dsTopEdgeMaterial` 顶部渐进模糊、底部柔和遮罩并发布 `LocalPageHeaderHeight`，让滚动内容自然穿透顶栏。仅显示真实支持的分享、下载等动作；代码与文档继承主题，媒体可保留沉浸式深色。
 - **设置首页扁平分组**：按用户任务分组，独立功能使用各自的同行级入口，不用「管理」「更多」「扩展」等总入口代替真实名称。分段器只用于同一任务、同一对象的平级视图（如目录分类），不把独立页塞成标签；低频技术诊断也须遵循 L0–L5 门槛；`Agent 团队` 收口为「常驻角色库」，抽屉侧提供轻量 Dot 纯聊入口。
-- **预测返回容器**：全屏预测返回浮层统一使用 `DsPredictiveBackOverlay`（`DsPredictiveBackPreset`：`BOTTOM_TUCK` / `M3_DETACH_CARD` / `IOS_PARALLAX`），配合 `rememberDevicePageShape` 匹配物理屏幕圆角。
+- **预测返回容器**：全屏预测返回浮层统一使用 `DsPredictiveBackOverlay`（`DsPredictiveBackPreset`：`BOTTOM_TUCK` / `M3_DETACH_CARD` / `IOS_PARALLAX`），配合 `rememberDevicePageShape` 匹配物理屏幕圆角；它是[公共连续轮廓](geometry.md#圆角令牌与轮廓)的设备边界例外。
 - **阅读器顶栏与原位悬浮搜索**：聊天全文选择与 Markdown 阅读器共享 `TextReaderHeader`，集成原位悬浮玻璃搜索（JELLY 档走 `DsJellySearchBarHost`，常规档走 `DsMorphingContent` + `DsSearchField(floating = true)` + `DsTopBarIconButton` + `DsRollingText` `1 / N` 命中计数）与 `DsTopBarSelector`，分别保留选择原文和阅读/进入编辑器的职责及滚动位置。侧栏用既有手势、回弹和切换器。
 - **双层底栏滚动折叠与文件管理**：底部双层悬浮停靠栏统一使用 `DsScrollDockCollapseState`（`rememberDsScrollDockCollapseState` + `dsDockCollapseLowerLayer` / `dsDockCollapseUpperStatus`，用于文件管理与历史侧栏）。文件管理保留专用双层雾蓝文件夹与隐文件区分；非选择态用底部位置胶囊和独立搜索，选择态、文件权限与读屏不能因紧凑样式改变。
 

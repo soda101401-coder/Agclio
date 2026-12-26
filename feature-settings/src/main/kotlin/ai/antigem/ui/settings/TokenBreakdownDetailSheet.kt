@@ -241,7 +241,7 @@ internal fun TokenBreakdownDetailSheet(
                                 verticalAlignment = Alignment.Bottom,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                                     .clickable(
                                         interactionSource = costToggleInteraction,
                                         indication = null,

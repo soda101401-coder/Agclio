@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -170,7 +169,8 @@ fun DsSnapBottomSheet(
 
     val floatInsetPx = with(density) { DsSnapSheetMath.FLOAT_INSET_DP.dp.toPx() }
     val maxCornerPx = with(density) { DsSnapSheetMath.MAX_CORNER_DP.dp.toPx() }
-    val fallbackCornerPx = with(density) { DsSnapSheetMath.FALLBACK_CORNER_DP.dp.toPx() }
+    val fallbackCorner = AgclioDesign.radii.sheet
+    val fallbackCornerPx = with(density) { fallbackCorner.toPx() }
     val keyboardUnfloatPx = with(density) { DsSnapSheetMath.KEYBOARD_UNFLOAT_DP.dp.toPx() }
     val peakEasePx = with(density) { DsSnapSheetMath.PEAK_EASE_DP.dp.toPx() }
     val stackedPeekPx = with(density) { DsSnapSheetMath.STACKED_PEEK_DP.dp.toPx() }
@@ -595,22 +595,19 @@ fun DsSnapBottomSheet(
                                 fallbackCornerPx = currentFallbackCornerPx,
                                 floatFactor = floatFactor,
                             )
-                            val isLtr = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr
-                            val tl = if (isLtr) corners.topStart else corners.topEnd
-                            val tr = if (isLtr) corners.topEnd else corners.topStart
-                            val bl = if (isLtr) corners.bottomStart else corners.bottomEnd
-                            val br = if (isLtr) corners.bottomEnd else corners.bottomStart
-                            return androidx.compose.ui.graphics.Outline.Rounded(
-                                androidx.compose.ui.geometry.RoundRect(
-                                    left = 0f,
-                                    top = 0f,
-                                    right = size.width,
-                                    bottom = size.height,
-                                    topLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(tl),
-                                    topRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(tr),
-                                    bottomRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(br),
-                                    bottomLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(bl),
-                                ),
+                            // The floating card follows the same soft contour as grouped cards.
+                            // As it seats against rounded hardware, the existing float factor
+                            // blends back to the device’s circular outline without changing its radii.
+                            val smoothing = DsSquircleShape.DEFAULT_CORNER_SMOOTHING *
+                                if (dc.any { it > 0f }) floatFactor else 1f
+                            return dsContinuousCornerOutline(
+                                size = size,
+                                layoutDirection = layoutDirection,
+                                topStart = corners.topStart,
+                                topEnd = corners.topEnd,
+                                bottomEnd = corners.bottomEnd,
+                                bottomStart = corners.bottomStart,
+                                cornerSmoothing = smoothing,
                             )
                         }
                     }

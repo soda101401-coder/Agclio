@@ -239,7 +239,7 @@ fun GitWorkbenchSheet(
                                 style = AgclioDesign.typography.monoBadge,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(99.dp))
+                                    .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
                                     .padding(horizontal = 8.dp, vertical = 2.dp),
                             )

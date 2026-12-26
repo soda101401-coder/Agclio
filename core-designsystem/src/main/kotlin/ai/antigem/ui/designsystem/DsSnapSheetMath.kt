@@ -32,7 +32,6 @@ internal object DsSnapSheetMath {
 
     const val FLOAT_INSET_DP = 8f
     const val MAX_CORNER_DP = 38f
-    const val FALLBACK_CORNER_DP = 28f
     const val KEYBOARD_UNFLOAT_DP = 120f
     const val PEAK_EASE_DP = 120f
     const val STACKED_SCALE = 0.9204f
@@ -224,7 +223,7 @@ internal object DsSnapSheetMath {
      * Adaptive concentric corner radii across all display hardware:
      * - Rounded displays (`displayPx > 0`): top stays `min(displayPx, maxCornerPx)`;
      *   bottom stays concentric (`maxCornerPx` when floating -> `min(displayPx, maxCornerPx)` when full-width).
-     * - Square / zero-radius displays (`displayPx == 0`): top uses `fallbackCornerPx` (28dp);
+     * - Square / zero-radius displays (`displayPx == 0`): top uses the public sheet fallback radius;
      *   bottom interpolates smoothly from `fallbackCornerPx` (floating) to `0f` (flush full-width).
      */
     fun adaptiveCornerRadiiPx(

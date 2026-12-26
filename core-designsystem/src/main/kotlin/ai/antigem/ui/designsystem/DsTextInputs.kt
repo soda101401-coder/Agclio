@@ -24,7 +24,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -285,7 +284,7 @@ fun DsTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
-    shape: Shape = RoundedCornerShape(AgclioDesign.radii.md),
+    shape: Shape = DsSquircleShape(AgclioDesign.radii.md),
     colors: TextFieldColors = dsTextFieldColors()
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -396,7 +395,7 @@ fun DsTextField(
                 DsFieldFrame(
                     focused = focused, enabled = true, isError = isError,
                     isEmpty = value.text.isEmpty(), singleLine = true,
-                    shape = RoundedCornerShape(AgclioDesign.radii.md), colors = colors,
+                    shape = DsSquircleShape(AgclioDesign.radii.md), colors = colors,
                     placeholder = null, textStyle = inputStyle,
                     leadingIcon = null, trailingIcon = null, innerTextField = innerTextField
                 )
@@ -445,7 +444,7 @@ fun DsStateTextField(
             DsFieldFrame(
                 focused = focused, enabled = enabled, isError = false,
                 isEmpty = state.text.isEmpty(), singleLine = maxLines == 1,
-                shape = RoundedCornerShape(AgclioDesign.radii.md), colors = colors,
+                shape = DsSquircleShape(AgclioDesign.radii.md), colors = colors,
                 placeholder = placeholder, textStyle = resolvedStyle,
                 leadingIcon = null, trailingIcon = null, innerTextField = innerTextField
             )

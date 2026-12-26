@@ -17,14 +17,14 @@ import kotlin.math.sin
 import kotlin.math.tan
 
 /**
- * Apple / `prism_ui` G2 continuous-curvature superellipse (squircle) [CornerBasedShape].
+ * Agclio’s iOS-style smooth-corner (squircle) [CornerBasedShape].
  *
  * Extends [CornerBasedShape] so Backdrop/Liquid Glass `lens()` SDF shaders and Compose
  * shape utilities recognize it natively alongside [androidx.compose.foundation.shape.RoundedCornerShape].
  *
- * Uses exact G2-continuous corner smoothing geometry (`cornerSmoothing = 0.6f`), eliminating
- * the curvature discontinuity ("pinch") where straight edges meet circular quarter-arcs on
- * larger cards, sheets, popovers, and floating composers.
+ * Uses cubic transitions around circular arcs to ease the change from a straight edge into
+ * the corner. It serves the same visual role as Flutter’s rounded superellipse in `prism_ui`;
+ * it is not a point-for-point port of the Flutter engine.
  *
  * Fast-paths zero-radius rectangles to [Outline.Rectangle] and full pills/capsules
  * (`r >= minSide / 2`) to [Outline.Rounded] so circular buttons and pills remain exact.
@@ -74,40 +74,15 @@ class DsSquircleShape(
         bottomEnd: Float,
         bottomStart: Float,
         layoutDirection: LayoutDirection,
-    ): Outline {
-        if (size.width <= 0f || size.height <= 0f) {
-            return Outline.Rectangle(Rect(0f, 0f, size.width.coerceAtLeast(0f), size.height.coerceAtLeast(0f)))
-        }
-        val rtl = layoutDirection == LayoutDirection.Rtl
-        val tl = (if (rtl) topEnd else topStart).coerceAtLeast(0f)
-        val tr = (if (rtl) topStart else topEnd).coerceAtLeast(0f)
-        val br = (if (rtl) bottomStart else bottomEnd).coerceAtLeast(0f)
-        val bl = (if (rtl) bottomEnd else bottomStart).coerceAtLeast(0f)
-
-        if (tl == 0f && tr == 0f && br == 0f && bl == 0f) {
-            return Outline.Rectangle(Rect(0f, 0f, size.width, size.height))
-        }
-
-        val halfMin = min(size.width, size.height) * 0.5f
-        val smoothing = cornerSmoothing.coerceIn(0f, 1f)
-        if (smoothing <= 0.001f || (tl >= halfMin && tr >= halfMin && br >= halfMin && bl >= halfMin)) {
-            return Outline.Rounded(
-                RoundRect(
-                    left = 0f,
-                    top = 0f,
-                    right = size.width,
-                    bottom = size.height,
-                    topLeftCornerRadius = CornerRadius(tl.coerceAtMost(halfMin)),
-                    topRightCornerRadius = CornerRadius(tr.coerceAtMost(halfMin)),
-                    bottomRightCornerRadius = CornerRadius(br.coerceAtMost(halfMin)),
-                    bottomLeftCornerRadius = CornerRadius(bl.coerceAtMost(halfMin)),
-                ),
-            )
-        }
-
-        val path = buildSquirclePath(size.width, size.height, tl, tr, br, bl, smoothing)
-        return Outline.Generic(path)
-    }
+    ): Outline = dsContinuousCornerOutline(
+        size = size,
+        layoutDirection = layoutDirection,
+        topStart = topStart,
+        topEnd = topEnd,
+        bottomEnd = bottomEnd,
+        bottomStart = bottomStart,
+        cornerSmoothing = cornerSmoothing,
+    )
 
     override fun copy(
         topStart: CornerSize,
@@ -149,6 +124,50 @@ class DsSquircleShape(
     }
 }
 
+/** Shared outline for both token-backed primitives and per-frame, pixel-space sheet corners. */
+internal fun dsContinuousCornerOutline(
+    size: Size,
+    layoutDirection: LayoutDirection,
+    topStart: Float,
+    topEnd: Float,
+    bottomEnd: Float,
+    bottomStart: Float,
+    cornerSmoothing: Float = DsSquircleShape.DEFAULT_CORNER_SMOOTHING,
+): Outline {
+    if (size.width <= 0f || size.height <= 0f) {
+        return Outline.Rectangle(Rect(0f, 0f, size.width.coerceAtLeast(0f), size.height.coerceAtLeast(0f)))
+    }
+    val rtl = layoutDirection == LayoutDirection.Rtl
+    val tl = (if (rtl) topEnd else topStart).coerceAtLeast(0f)
+    val tr = (if (rtl) topStart else topEnd).coerceAtLeast(0f)
+    val br = (if (rtl) bottomStart else bottomEnd).coerceAtLeast(0f)
+    val bl = (if (rtl) bottomEnd else bottomStart).coerceAtLeast(0f)
+
+    if (tl == 0f && tr == 0f && br == 0f && bl == 0f) {
+        return Outline.Rectangle(Rect(0f, 0f, size.width, size.height))
+    }
+
+    val halfMin = min(size.width, size.height) * 0.5f
+    val smoothing = cornerSmoothing.coerceIn(0f, 1f)
+    if (smoothing <= 0.001f || (tl >= halfMin && tr >= halfMin && br >= halfMin && bl >= halfMin)) {
+        return Outline.Rounded(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = size.height,
+                topLeftCornerRadius = CornerRadius(tl.coerceAtMost(halfMin)),
+                topRightCornerRadius = CornerRadius(tr.coerceAtMost(halfMin)),
+                bottomRightCornerRadius = CornerRadius(br.coerceAtMost(halfMin)),
+                bottomLeftCornerRadius = CornerRadius(bl.coerceAtMost(halfMin)),
+            ),
+        )
+    }
+
+    val path = buildSquirclePath(size.width, size.height, tl, tr, br, bl, smoothing)
+    return Outline.Generic(path)
+}
+
 private data class SmoothCornerParams(
     val p: Float,
     val p1: Float,
@@ -161,7 +180,7 @@ private data class SmoothCornerParams(
 )
 
 /**
- * Computes exact G2-continuous smooth-corner geometry for a single corner of radius [radius].
+ * Computes a smooth-corner transition for a single corner of radius [radius].
  *
  * The middle circular arc spans `[theta, 90° - theta]` around the corner's circle center
  * (total sweep `beta = 90° - 2 * theta`). Its endpoints sit at distance `(arcDx, arcDy)` from
@@ -169,7 +188,7 @@ private data class SmoothCornerParams(
  * exact distance `q = r * (1 - tan(theta / 2))` from the corner vertex. Placing the cubic
  * Bezier's second control point at `q` on the straight edge guarantees exact C1 tangency to
  * the arc with zero seam gap, while placing the first control point at `p1` along the same
- * straight edge guarantees G2 zero-curvature entry from the flat edge and strict monotonicity.
+ * straight edge gives zero-curvature entry from the flat edge and strict monotonicity.
  */
 private fun computeSmoothCorner(radius: Float, maxExtent: Float, smoothing: Float): SmoothCornerParams {
     val r = radius.coerceIn(0f, maxExtent)
@@ -207,11 +226,17 @@ private fun buildSquirclePath(
     blRaw: Float,
     smoothing: Float,
 ): Path {
-    val maxExtent = min(w, h) * 0.5f
-    val tl = computeSmoothCorner(tlRaw, maxExtent, smoothing)
-    val tr = computeSmoothCorner(trRaw, maxExtent, smoothing)
-    val br = computeSmoothCorner(brRaw, maxExtent, smoothing)
-    val bl = computeSmoothCorner(blRaw, maxExtent, smoothing)
+    // If an adjoining corner is square, this corner can use the rest of that edge.
+    // First/last grouped rows can then match the same outer contour as a whole
+    // grouped card without rounding or gapping the shared edge between rows.
+    fun extent(horizontalNeighbor: Float, verticalNeighbor: Float): Float = min(
+        if (horizontalNeighbor > 0f) w * 0.5f else w,
+        if (verticalNeighbor > 0f) h * 0.5f else h,
+    )
+    val tl = computeSmoothCorner(tlRaw, extent(trRaw, blRaw), smoothing)
+    val tr = computeSmoothCorner(trRaw, extent(tlRaw, brRaw), smoothing)
+    val br = computeSmoothCorner(brRaw, extent(blRaw, trRaw), smoothing)
+    val bl = computeSmoothCorner(blRaw, extent(brRaw, tlRaw), smoothing)
 
     return Path().apply {
         // Start on top edge after top-left corner

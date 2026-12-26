@@ -26,6 +26,7 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsSquircleShape
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
@@ -56,7 +57,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -146,10 +146,11 @@ private fun ProviderMarkIcon(providerId: String, providerName: String, size: and
 
 @Composable
 private fun ProviderIconTile(providerId: String, providerName: String) {
+    val tileSize = 36.dp
     Box(
         modifier = Modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .size(tileSize)
+            .clip(DsSquircleShape(AgclioDesign.radii.fit(tileSize)))
             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
         contentAlignment = Alignment.Center
     ) {
