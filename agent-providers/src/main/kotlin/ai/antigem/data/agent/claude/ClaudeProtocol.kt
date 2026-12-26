@@ -168,7 +168,8 @@ data class ClaudeAuthStatus(
     val loggedIn: Boolean = false,
     val authMethod: String? = null,
     val email: String? = null,
-    val subscriptionType: String? = null
+    val subscriptionType: String? = null,
+    val orgName: String? = null,
 )
 
 @Serializable
@@ -261,6 +262,8 @@ data class ClaudeUsageInfo(
 data class ClaudeUsageResponse(
     val success: Boolean = false,
     val usage: ClaudeUsageInfo? = null,
+    val quotaAccount: String? = null,
+    val quotaOrganization: String? = null,
     val error: String? = null
 )
 

@@ -388,17 +388,10 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
     if (store.currentConversation.value == null) startNewChat()
     claudeAccount.onAccountChanged = {
         claudeBackend.refreshInfo(force = true)
+        refreshClaudeChatAccount()
         viewModelScope.launch {
             claudeBackend.refreshSessions()
             ai.antigem.data.session.RustBridgeControlStore.refreshAuthStatuses(rustSessionHub.chatStorageProfile())
-        }
-    }
-    claudeAccount.onFreshUsage = { sessionId, runtimeId, usage ->
-        val id = focusedClaudeId(store.currentConversation.value)
-        if (id != null) {
-            val (_, scoped, activeRuntime) = claudeAccountTarget(id)
-            val matches = if (scoped) sessionId == id && activeRuntime == runtimeId else sessionId == null
-            if (matches) claudeBackend.publishQuotaUsage(id, usage, preferAccount = true)
         }
     }
     claudeConfig.onSettingsChanged = {
@@ -508,19 +501,15 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
         }
     }
     viewModelScope.launch {
-        focusedClaudeAccount.collect { target ->
+        val quotaEvents = claudeBackend.rustBackend.nativeExt.map { value ->
+            val ext = value as? kotlinx.serialization.json.JsonObject
+            ext?.get("claudeOwner") to ext?.get("rateLimit")
+        }.distinctUntilChanged()
+        // Live events invalidate the presentation. Only the fresh, scoped CLI receipt
+        // can establish which signed-in account those numbers belong to.
+        combine(focusedClaudeAccount, claudeAccount.quotaScope, quotaEvents) { target, _, _ -> target }.collect { target ->
             if (target == null || !isClaudeEnabled) claudeAccount.clearSessionAccount()
             else refreshClaudeChatAccountForTarget(target)
-        }
-    }
-    viewModelScope.launch {
-        combine(focusedClaudeAccount, claudeAccount.usage, claudeAccount.sessionAccount) { target, defaults, native ->
-            val (id, scoped, runtimeId) = target ?: return@combine null
-            val observed = if (scoped) claudeAccount.observedSessionAccount(native, id, runtimeId)?.usage
-                else claudeAccount.observedDefaultUsage(defaults)
-            observed?.let { id to it }
-        }.distinctUntilChanged().collect { session ->
-            session?.let { (id, usage) -> claudeBackend.publishQuotaUsage(id, usage) }
         }
     }
     // models and slash commands could not load before Claude was reachable and signed in

@@ -490,15 +490,6 @@ data class ClaudeQuotaGroupV2(
 )
 
 @Serializable
-data class ClaudeQuotaGroupsV2Response(
-    val success: Boolean = false,
-    val profile: String = "default",
-    val subscriptionType: String? = null,
-    val rateLimitsAvailable: Boolean = false,
-    val groups: List<ClaudeQuotaGroupV2> = emptyList(),
-)
-
-@Serializable
 data class ClaudeVoiceTokenStatusV2(
     val available: Boolean = false,
     val status: String = "missing_credentials",

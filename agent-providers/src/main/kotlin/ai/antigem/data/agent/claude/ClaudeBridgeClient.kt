@@ -3,6 +3,9 @@ package ai.antigem.data.agent.claude
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import ai.antigem.data.local.RustClaudeRuntime
+import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.sharedBridgeScope
 import kotlinx.coroutines.CancellationException
 import ai.antigem.data.remote.AgyBridgeService
@@ -18,6 +21,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -105,7 +111,9 @@ class ClaudeBridgeClient(
                 check(targetRuntimeId == null) { "Claude 查询目标运行环境已切换。" }
                 return null
             }
-            val raw = RustClaudeRuntime.read(operation, cwd, sessionId, targetRuntimeId) ?: error("Claude 目标运行环境不可用。")
+            val profile = context?.let(AgentPersistentStorage::activeProfile)
+            val raw = RustClaudeRuntime.read(operation, cwd, sessionId, targetRuntimeId, expectedProfile = profile)
+                ?: error("Claude 目标运行环境不可用。")
             Result.success(ClaudeJson.decodeFromString<T>(raw))
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -122,6 +130,19 @@ class ClaudeBridgeClient(
     } else {
         val profile = context?.let(ai.antigem.data.local.AgentPersistentStorage::activeProfile).orEmpty()
         "local:${settingsRuntimeId().orEmpty()}:$profile"
+    }
+
+    fun quotaHostGeneration(): String? =
+        if (AuthPreferences.isRemoteEndpoint()) null else LocalServerManager.rustHostConnection().generation
+
+    fun observeQuotaScope(): Flow<Pair<String, String?>> {
+        val app = context ?: return flowOf(settingsScope() to quotaHostGeneration())
+        val prefs = AuthPreferences.getInstance(app)
+        val endpoint = combine(prefs.observeBridgeEndpoints(), prefs.observeRemoteRequestHeaders(), prefs.observeRemoteMode()) { _, _, _ -> Unit }
+        return combine(endpoint, AgentPersistentStorage.observeActiveProfile(app),
+            RuntimeEnvironments.observeCurrent(app), LocalServerManager.rustHostStatus) { _, _, _, _ ->
+            settingsScope() to quotaHostGeneration()
+        }.distinctUntilChanged()
     }
 
     suspend fun status(sessionId: String? = null, targetRuntimeId: String? = null): Result<ClaudeCliStatus> =
@@ -160,7 +181,9 @@ class ClaudeBridgeClient(
     }
 
     suspend fun usage(refresh: Boolean = false, sessionId: String? = null, targetRuntimeId: String? = null): Result<ClaudeUsageResponse> =
-        rustRead<ClaudeUsageResponse>("usage", sessionId = sessionId, targetRuntimeId = targetRuntimeId) ?: get(if (refresh) "/usage?refresh=1" else "/usage")
+        rustRead<ClaudeUsageResponse>("usage", sessionId = sessionId, targetRuntimeId = targetRuntimeId)
+            ?: if (managedRemote()) get(if (refresh) "/usage?refresh=1" else "/usage")
+            else Result.failure(unmanagedRemoteError())
 
     // ---- login
     private data class LoginOrigin(val scope:String,val runtimeId:String?,val hostGeneration:String?)

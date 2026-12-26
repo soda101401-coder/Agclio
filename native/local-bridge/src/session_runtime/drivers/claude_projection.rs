@@ -516,61 +516,12 @@ fn project_control_response(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: 
     }
 }
 
-// The CLI event pump and a management refresh can arrive on different tasks.
-// Serialize this short read/project/publish step; the SessionStore is still the owner.
-static CLAUDE_QUOTA_PROJECTION: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 fn project_rate_limit(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
-    publish_scoped_quota_groups(store, key, None, Some(ev), false);
-}
-
-/// A cached account observation and the live windows are separate. Never
-/// recalculate scoped model shares from a live event that carries only totals.
-pub(crate) fn publish_quota_groups(store: &SessionStore, key: &SessionKey, usage: Option<&Value>, live: Option<&Value>, prefer_account: bool) -> Vec<Value> {
-    publish_scoped_quota_groups(&ClaudeEventStore { store, owner: None }, key, usage, live, prefer_account)
-}
-
-fn publish_scoped_quota_groups(
-    store: &ClaudeEventStore<'_>,
-    key: &SessionKey,
-    usage: Option<&Value>,
-    live: Option<&Value>,
-    prefer_account: bool,
-) -> Vec<Value> {
-    let _projection = CLAUDE_QUOTA_PROJECTION.lock().unwrap_or_else(|e| e.into_inner());
-    let previous = store.inspect_snapshot(key, |snapshot| {
-        (
-            snapshot.native_ext.get("quotaAccountLimits").cloned(),
-            snapshot.native_ext.get("rateLimit").cloned(),
-        )
-    });
-    let had_session = previous.is_some();
-    let (previous_limits, previous_live) = previous.unwrap_or_default();
-    let mut patch = json!({});
-    let cached = if let Some(account) = usage {
-        let limits = account.get("rate_limits").cloned().unwrap_or(Value::Null);
-        patch["quotaAccountLimits"] = limits.clone();
-        Some(json!({ "rate_limits": limits }))
-    } else {
-        previous_limits.map(|limits| json!({ "rate_limits": limits }))
-    };
-    let rate = if let Some(event) = live {
-        patch["rateLimit"] = event.clone();
-        Some(event)
-    } else if prefer_account && usage.is_some() {
-        patch["rateLimit"] = Value::Null;
-        None
-    } else {
-        previous_live.as_ref()
-    };
-    let groups = compute_quota_groups(cached.as_ref(), rate);
-    if had_session || live.is_some() {
-        patch["quotaGroups"] = json!(groups);
-        patch["quotaSessionId"] = json!(key.conversation_id);
-        patch["quotaProfile"] = json!(key.profile);
-        store.apply_delta(key, SessionDelta::NativeExtPatched { patch });
+    // The generation-bound event is a refresh hint, not an account quota
+    // receipt. It may carry windows from a CLI process using an old login.
+    if !compute_quota_groups(None, Some(ev)).is_empty() {
+        store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({"rateLimit": ev}) });
     }
-    groups
 }
 
 fn project_result(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
@@ -693,45 +644,25 @@ pub(crate) fn upsert_config_option(options: &mut Vec<ConfigOption>, next: Config
 }
 
 /// Computes Claude 5-hour and 7-day plan quota groups (including model-scoped weekly shares),
-/// Live `rate_limit_event` windows override cached account totals unless explicitly refreshed.
+/// Live-event grammar is only used to recognize observations; account receipts come from get_usage.
 pub(crate) fn compute_quota_groups(usage: Option<&Value>, live_rate_limit: Option<&Value>) -> Vec<Value> {
-    let live_windows = live_rate_limit
-        .and_then(|v| {
-            v.get("rate_limit_info")
-                .or_else(|| v.get("rateLimitInfo"))
-                .and_then(|i| i.get("unifiedWindows"))
-                .and_then(Value::as_object)
-        });
+    let live = live_rate_limit.and_then(|v| v.get("rate_limit_info").or_else(|| v.get("rateLimitInfo")));
     let rl = usage.and_then(|u| u.get("rate_limits")).filter(|v| v.is_object());
-
-    let five = live_windows
-        .and_then(|w| w.get("five_hour"))
-        .map(|w| quota_window("5h", w["utilization"].as_f64().unwrap_or(0.0), w["resetsAt"].as_i64().map(iso_utc)))
-        .or_else(|| {
-            rl.and_then(|r| r.get("five_hour"))
-                .filter(|v| v.is_object())
-                .map(|w| {
-                    quota_window(
-                        "5h",
-                        w["utilization"].as_f64().unwrap_or(0.0) / 100.0,
-                        w["resets_at"].as_str().map(str::to_owned),
-                    )
-                })
-        });
-    let week = live_windows
-        .and_then(|w| w.get("seven_day"))
-        .map(|w| quota_window("7d", w["utilization"].as_f64().unwrap_or(0.0), w["resetsAt"].as_i64().map(iso_utc)))
-        .or_else(|| {
-            rl.and_then(|r| r.get("seven_day"))
-                .filter(|v| v.is_object())
-                .map(|w| {
-                    quota_window(
-                        "7d",
-                        w["utilization"].as_f64().unwrap_or(0.0) / 100.0,
-                        w["resets_at"].as_str().map(str::to_owned),
-                    )
-                })
-        });
+    let observed = |field: &str, label| {
+        let live_window = |w: &Value| {
+            let used = observed_quota_ratio(&w["utilization"], 1.0)?;
+            Some(quota_window(label, used, w["resetsAt"].as_i64().map(iso_utc)))
+        };
+        live.and_then(|info| live_window(&info["unifiedWindows"][field]).or_else(|| {
+            (info["rateLimitType"].as_str() == Some(field)).then(|| live_window(info)).flatten()
+        })).or_else(|| {
+            let w = rl?.get(field)?;
+            let used = observed_quota_ratio(&w["utilization"], 100.0)?;
+            Some(quota_window(label, used, w["resets_at"].as_str().map(str::to_owned)))
+        })
+    };
+    let five = observed("five_hour", "5h");
+    let week = observed("seven_day", "7d");
 
     let mut scoped: Vec<(String, f64, Option<String>)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -745,10 +676,10 @@ pub(crate) fn compute_quota_groups(usage: Option<&Value>, live_rate_limit: Optio
         if let Some(limits) = rl["limits"].as_array() {
             for e in limits {
                 if e["kind"].as_str() == Some("weekly_scoped") {
-                    if let Some(name) = e["scope"]["model"]["display_name"].as_str() {
+                    if let (Some(name), Some(used)) = (e["scope"]["model"]["display_name"].as_str(), observed_quota_ratio(&e["percent"], 100.0)) {
                         push_scoped(
                             name,
-                            e["percent"].as_f64().unwrap_or(0.0) / 100.0,
+                            used,
                             e["resets_at"].as_str().map(str::to_owned),
                         );
                     }
@@ -757,20 +688,20 @@ pub(crate) fn compute_quota_groups(usage: Option<&Value>, live_rate_limit: Optio
         }
         if let Some(model_scoped) = rl["model_scoped"].as_array() {
             for s in model_scoped {
-                if let Some(name) = s["display_name"].as_str() {
+                if let (Some(name), Some(used)) = (s["display_name"].as_str(), observed_quota_ratio(&s["utilization"], 100.0)) {
                     push_scoped(
                         name,
-                        s["utilization"].as_f64().unwrap_or(0.0) / 100.0,
+                        used,
                         s["resets_at"].as_str().map(str::to_owned),
                     );
                 }
             }
         }
         for (field, label) in [("seven_day_opus", "Opus"), ("seven_day_sonnet", "Sonnet")] {
-            if let Some(w) = rl.get(field).filter(|v| v.is_object()) {
+            if let Some((w, used)) = rl.get(field).and_then(|w| Some((w, observed_quota_ratio(&w["utilization"], 100.0)?))) {
                 push_scoped(
                     label,
-                    w["utilization"].as_f64().unwrap_or(0.0) / 100.0,
+                    used,
                     w["resets_at"].as_str().map(str::to_owned),
                 );
             }
@@ -808,6 +739,11 @@ pub(crate) fn usage_with_quota_groups(mut usage: Value) -> Option<Value> {
     let groups = compute_quota_groups(Some(&usage), None);
     usage["quotaGroups"] = json!(groups);
     Some(usage)
+}
+
+fn observed_quota_ratio(value: &Value, scale: f64) -> Option<f64> {
+    let observed = value.as_f64()?;
+    (0.0..=scale).contains(&observed).then_some(observed / scale)
 }
 
 fn quota_window(label: &str, used: f64, resets_at: Option<String>) -> Value {

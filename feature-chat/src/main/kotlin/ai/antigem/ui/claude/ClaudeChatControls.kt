@@ -93,18 +93,21 @@ fun ClaudeModelSheet(
     val conversation by backend.currentConversation.collectAsStateWithLifecycle()
     val defaultUsage by account.usage.collectAsStateWithLifecycle()
     val nativeAccount by account.sessionAccount.collectAsStateWithLifecycle()
-    val nativeGroups by backend.liveQuotaGroups.collectAsStateWithLifecycle()
     val providers by backend.providers.collectAsStateWithLifecycle()
     val defaultAccountState by account.state.collectAsStateWithLifecycle()
+    val quotaScope by account.quotaScope.collectAsStateWithLifecycle()
+    val quotaExt by backend.rustBackend.nativeExt.collectAsStateWithLifecycle()
     val id = conversation?.id
     val scoped = id?.let(backend::requiresNativeAccount) == true
     val runtime = id?.let(backend::nativeRuntimeId)
-    val scopedAccount = account.observedSessionAccount(nativeAccount, id, runtime)
+    val owner = remember(id, quotaScope, quotaExt) { id?.let(backend::quotaSessionOwner) }
+    val remote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+    val scopedAccount = account.observedSessionAccount(nativeAccount, id, runtime, owner)
     val usage = if (scoped) scopedAccount?.usage else account.observedDefaultUsage(defaultUsage)
     val accountState = if (scoped) scopedAccount?.state else defaultAccountState
     fun refreshQuota(force: Boolean) {
         if (!scoped) account.refreshUsage(force = force, recheckSignIn = force)
-        else if (id != null && runtime != null) account.refreshSessionAccount(id, runtime, force)
+        else if (id != null && (runtime != null || remote)) account.refreshSessionAccount(id, runtime, force) { backend.quotaSessionOwner(id) }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     remember { ModelGroupPrefs.init(context) }
@@ -112,9 +115,9 @@ fun ClaudeModelSheet(
     val pillWindow by ModelGroupPrefs.pillWindow(QuotaAgent.CLAUDE).collectAsStateWithLifecycle()
     var editingGroups by remember { mutableStateOf(false) }
     // plan limits as groups: "All models" (5h + 7d) and one per model with its own weekly share (Fable)
-    val quotaGroups = nativeGroups ?: remember(usage) { ClaudeQuotaGroups.groupsForUsage(usage) }
+    val quotaGroups = remember(usage) { ClaudeQuotaGroups.groupsForUsage(usage) }
 
-    LaunchedEffect(id, runtime) {
+    LaunchedEffect(id, runtime, owner, quotaScope) {
         // Reuse a recent account observation; a scoped row follows its own native account.
         val stale = !scoped && System.currentTimeMillis() - account.usageUpdatedAt.value > 5 * 60_000L
         refreshQuota(force = stale)
@@ -244,19 +247,22 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeSessionFacad
     val defaultUsage by account.usage.collectAsStateWithLifecycle()
     val defaultStatus by account.status.collectAsStateWithLifecycle()
     val sessionAccount by account.sessionAccount.collectAsStateWithLifecycle()
+    val quotaScope by account.quotaScope.collectAsStateWithLifecycle()
+    val quotaExt by backend.rustBackend.nativeExt.collectAsStateWithLifecycle()
     val id = conversation?.id
     val scoped = id?.let(backend::requiresNativeAccount) == true
     val runtime = id?.let(backend::nativeRuntimeId)
-    val native = account.observedSessionAccount(sessionAccount, id, runtime)
+    val owner = remember(id, quotaScope, quotaExt) { id?.let(backend::quotaSessionOwner) }
+    val remote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+    val native = account.observedSessionAccount(sessionAccount, id, runtime, owner)
     val usage = if (scoped) native?.usage else account.observedDefaultUsage(defaultUsage)
     val status = if (scoped) native?.status else defaultStatus
     val refresh = {
         if (!scoped) account.refreshUsage(force = true)
-        else if (id != null && runtime != null) account.refreshSessionAccount(id, runtime, force = true)
+        else if (id != null && (runtime != null || remote)) account.refreshSessionAccount(id, runtime, force = true) { backend.quotaSessionOwner(id) }
         else account.clearSessionAccount()
     }
-    val nativeGroups by backend.liveQuotaGroups.collectAsStateWithLifecycle()
-    val quotaGroups = nativeGroups ?: remember(usage) { ClaudeQuotaGroups.groupsForUsage(usage) }
+    val quotaGroups = remember(usage) { ClaudeQuotaGroups.groupsForUsage(usage) }
     val sessionUsage by backend.rustBackend.sessionUsage.collectAsStateWithLifecycle()
     val cost = sessionUsage.takeIf { id != null && it.conversationId == id && it.costCurrency.equals("USD", ignoreCase = true) }
         ?.totalCostUsd
@@ -264,7 +270,7 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeSessionFacad
     // Usage and cost are shown only for Claude's own models.
     val customProvider = ClaudeSessionFacade.providerOf(selected).isNotEmpty()
     var loading by remember { mutableStateOf(true) }
-    LaunchedEffect(id, runtime, customProvider) {
+    LaunchedEffect(id, runtime, owner, quotaScope, customProvider) {
         if (!customProvider) {
             loading = true
             refresh()

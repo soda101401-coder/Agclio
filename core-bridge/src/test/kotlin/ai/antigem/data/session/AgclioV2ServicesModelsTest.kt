@@ -167,13 +167,6 @@ class AgclioV2ServicesModelsTest {
         assertTrue(agyCfg.success)
         assertEquals("PLANNING_MODE_ON", agyCfg.config.planningMode)
 
-        val claudeQuota = SessionRuntimeJson.decodeFromString(
-            ClaudeQuotaGroupsV2Response.serializer(),
-            """{"success":true,"profile":"default","rateLimitsAvailable":true,"groups":[{"id":"all","title":"All models","fiveHour":{"label":"5h","remaining":0.8,"usedPercent":20.0}}]}""",
-        )
-        assertEquals(1, claudeQuota.groups.size)
-        assertEquals("all", claudeQuota.groups.single().id)
-
         val claudeVoice = SessionRuntimeJson.decodeFromString(
             ClaudeVoiceTokenV2Response.serializer(),
             """{"success":true,"token":{"available":true,"status":"valid","accessToken":"tok","expiresAtMs":9999999,"needsRefresh":false}}""",

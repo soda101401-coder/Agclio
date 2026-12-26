@@ -31,58 +31,74 @@ class ClaudeAccountManager(
     /** Set when the last check failed: BRIDGE_OFFLINE, BRIDGE_OUTDATED or ERROR. */
     private val _failure = MutableStateFlow<ClaudeStatus?>(null)
     private val _checking = MutableStateFlow(false)
+    private var accountChanging = false
 
     private val _usage = MutableStateFlow<ClaudeUsageInfo?>(null)
     val usage: StateFlow<ClaudeUsageInfo?> = _usage.asStateFlow()
+    val quotaScope = client.observeQuotaScope()
+        .stateIn(scope, SharingStarted.Eagerly, client.settingsScope() to client.quotaHostGeneration())
+    private var usageOwner: Pair<String, String?>? = null
 
-    data class SessionAccount(val sessionId: String, val runtimeId: String, val state: ClaudeStatus,
-        internal val origin: String, val status: ClaudeCliStatus? = null,
-        val usage: ClaudeUsageInfo? = null, val error: String? = null)
+    data class SessionAccount(val sessionId: String, val runtimeId: String?, val state: ClaudeStatus,
+        internal val origin: String, internal val hostGeneration: String?, internal val owner: Any,
+        val status: ClaudeCliStatus? = null, val usage: ClaudeUsageInfo? = null, val error: String? = null)
     private val _sessionAccount = MutableStateFlow<SessionAccount?>(null)
     val sessionAccount = _sessionAccount.asStateFlow()
     private var sessionAccountJob: Job? = null
 
-    fun observedSessionAccount(observation: SessionAccount?, id: String?, runtimeId: String?): SessionAccount? =
-        observation?.takeIf { it.sessionId == id && it.runtimeId == runtimeId && it.origin == client.settingsScope() }
+    fun observedSessionAccount(observation: SessionAccount?, id: String?, runtimeId: String?, owner: Any?): SessionAccount? =
+        observation?.takeIf { it.sessionId == id && it.runtimeId == runtimeId && it.owner == owner &&
+            it.origin == client.settingsScope() && it.hostGeneration == client.quotaHostGeneration() }
 
     fun observedDefaultUsage(observation: ClaudeUsageInfo?): ClaudeUsageInfo? =
-        observation?.takeIf { lastSettingsScope == client.settingsScope() }
+        observation?.takeIf { usageOwner == (client.settingsScope() to client.quotaHostGeneration()) }
 
     fun currentSettingsCliVersion(): String? =
         _status.value?.takeIf { lastSettingsScope == client.settingsScope() }?.version
 
-    fun refreshSessionAccount(sessionId: String, runtimeId: String, force: Boolean = false) {
+    fun refreshSessionAccount(sessionId: String, runtimeId: String?, force: Boolean, currentOwner: () -> Any?) {
+        val owner = currentOwner() ?: return clearSessionAccount()
         val origin = client.settingsScope()
-        val previous = observedSessionAccount(_sessionAccount.value, sessionId, runtimeId)
+        val generation = client.quotaHostGeneration()
+        val previous = observedSessionAccount(_sessionAccount.value, sessionId, runtimeId, owner)
         if (!force && previous != null && sessionAccountJob?.isActive == true) return
+        if (accountChanging) return clearSessionAccount()
         sessionAccountJob?.cancel()
-        _sessionAccount.value = previous ?: SessionAccount(sessionId, runtimeId, ClaudeStatus.CHECKING, origin)
+        _sessionAccount.value = SessionAccount(sessionId, runtimeId, ClaudeStatus.CHECKING, origin, generation, owner)
         sessionAccountJob = scope.launch {
+            fun current() = isActive && !accountChanging && origin == client.settingsScope() &&
+                generation == client.quotaHostGeneration() && owner == currentOwner()
             val status = client.status(sessionId = sessionId, targetRuntimeId = runtimeId)
-            if (!isActive || origin != client.settingsScope()) return@launch
+            if (!current()) return@launch
             val cli = status.getOrNull()
-            val state = when {
-                cli == null -> classify(status.exceptionOrNull() ?: IllegalStateException("Claude status unavailable"))
-                else -> nativeState(cli)
-            }
-            _sessionAccount.value = SessionAccount(sessionId, runtimeId, state, origin, cli,
-                previous?.usage?.takeIf { state == ClaudeStatus.READY && previous.status?.auth == cli?.auth },
-                status.exceptionOrNull()?.message ?: cli?.auth_error)
-            if (state == ClaudeStatus.READY) {
-                val usage = client.usage(force, sessionId, runtimeId).getOrNull()
-                if (isActive && origin == client.settingsScope() &&
-                    observedSessionAccount(_sessionAccount.value, sessionId, runtimeId) != null) {
-                    val observed = usage?.takeIf { it.success }?.usage
-                    _sessionAccount.value = _sessionAccount.value?.copy(usage = observed)
-                    if (force && observed != null) onFreshUsage?.invoke(sessionId, runtimeId, observed)
-                }
-            }
+            val state = if (cli == null) classify(status.exceptionOrNull() ?: IllegalStateException("Claude status unavailable"))
+                else nativeState(cli)
+            _sessionAccount.value = SessionAccount(sessionId, runtimeId, state, origin, generation, owner,
+                status = cli, error = status.exceptionOrNull()?.message ?: cli?.auth_error)
+            if (state != ClaudeStatus.READY) return@launch
+            val receipt = client.usage(force, sessionId, runtimeId).getOrNull()
+            if (current()) _sessionAccount.value = _sessionAccount.value?.copy(usage = confirmedQuotaUsage(cli?.auth, receipt))
         }
     }
 
     fun clearSessionAccount() {
         sessionAccountJob?.cancel()
         _sessionAccount.value = null
+    }
+
+    private fun invalidateDefaultUsage() {
+        ++usageGen
+        usageJob?.cancel()
+        _usage.value = null
+        usageOwner = null
+        _usageUpdatedAt.value = 0L
+        _usageError.value = null
+        _isRefreshingUsage.value = false
+    }
+
+    private fun invalidateAccountQuota() {
+        invalidateDefaultUsage()
+        clearSessionAccount()
     }
 
     private val _login = MutableStateFlow<ClaudeLoginState?>(null)
@@ -135,11 +151,10 @@ class ClaudeAccountManager(
             _status.value = null
             _failure.value = null
             _statusError.value = null
-            _usage.value = null
-            _usageUpdatedAt.value = 0L
-            usageJob?.cancel()
+            invalidateAccountQuota()
         }
         statusJob?.cancel()
+        invalidateDefaultUsage()
         _checking.value = true
         statusJob = scope.launch {
             val result = BridgeStartup.readStatus(read = { client.status(targetRuntimeId = runtime) })
@@ -147,12 +162,15 @@ class ClaudeAccountManager(
             if (result.isSuccess || result.exceptionOrNull() is ClaudeBridgeOutdatedException) BridgeStartup.markReached()
             result
                 .onSuccess {
+                    if (_status.value?.auth != it.auth || nativeState(it) != ClaudeStatus.READY) invalidateAccountQuota()
                     _status.value = it
                     _failure.value = null
                     _statusError.value = it.auth_error?.let { e -> "Could not read the sign-in state: $e" }
-                    if (it.auth?.loggedIn == true) refreshUsage(false) else _usage.value = null
+                    if (nativeState(it) == ClaudeStatus.READY && !accountChanging) refreshUsage(false)
                 }
                 .onFailure {
+                    invalidateAccountQuota()
+                    _status.value = null
                     val failure = classify(it)
                     _failure.value = failure
                     _statusError.value = when (failure) {
@@ -169,6 +187,7 @@ class ClaudeAccountManager(
     fun onBridgeOffline() {
         if (ai.antigem.data.local.RustClaudeRuntime.managesLocal()) return
         statusJob?.cancel()
+        invalidateAccountQuota()
         _checking.value = false
         _failure.value = ClaudeStatus.BRIDGE_OFFLINE
         _statusError.value = "桥接服务未运行。"
@@ -191,9 +210,6 @@ class ClaudeAccountManager(
     /** When plan usage was last loaded (ms). */
     val usageUpdatedAt: StateFlow<Long> = _usageUpdatedAt.asStateFlow()
 
-    /** Called after a forced (not cached) usage fetch succeeded: its numbers are the newest there are. */
-    var onFreshUsage: ((sessionId: String?, runtimeId: String?, usage: ClaudeUsageInfo) -> Unit)? = null
-
     private var usageJob: Job? = null
     private var usageJobForced = false
     private var usageGen = 0
@@ -206,12 +222,16 @@ class ClaudeAccountManager(
     fun refreshUsage(force: Boolean = true, recheckSignIn: Boolean = false) {
         val origin = client.settingsScope()
         val runtime = client.settingsRuntimeId()
-        if (origin != lastSettingsScope) { refreshStatus(); return }
+        if (accountChanging) return
+        if (origin != lastSettingsScope || _status.value == null) { refreshStatus(); return }
+        val auth = _status.value?.takeIf { nativeState(it) == ClaudeStatus.READY }?.auth ?: return
+        val generation = client.quotaHostGeneration()
         if (usageJob?.isActive == true) {
             // a manual refresh must not be swallowed by a cached check already on its way (e.g. the sheet opening)
             if (!force || usageJobForced) return
             usageJob?.cancel()
         }
+        invalidateDefaultUsage()
         _isRefreshingUsage.value = true
         usageJobForced = force
         val gen = ++usageGen
@@ -219,20 +239,27 @@ class ClaudeAccountManager(
             try {
                 client.usage(force, targetRuntimeId = runtime)
                     .onSuccess { resp ->
-                        if (!isActive || origin != client.settingsScope()) return@onSuccess
-                        if (resp.success) {
-                            _usage.value = resp.usage
-                            _usageError.value = null
+                        if (!isActive || gen != usageGen || accountChanging ||
+                            origin != client.settingsScope() || auth != _status.value?.auth ||
+                            (generation != null && generation != client.quotaHostGeneration())) return@onSuccess
+                        val observed = confirmedQuotaUsage(auth, resp)
+                        if (observed != null) {
+                            usageOwner = origin to client.quotaHostGeneration()
+                            _usage.value = observed
                             _usageUpdatedAt.value = System.currentTimeMillis()
-                            if (force) resp.usage?.let { onFreshUsage?.invoke(null, runtime, it) }
-                        } else _usageError.value = resp.error ?: "Claude Code 没有返回用量信息"
+                        } else {
+                            _usageError.value = resp.error ?: "Claude Code 没有返回已确认的用量信息"
+                        }
                     }
-                    .onFailure { if (origin == client.settingsScope() && it !is kotlinx.coroutines.CancellationException) _usageError.value = it.message ?: "无法连接桥接服务" }
+                    .onFailure {
+                        if (gen == usageGen && origin == client.settingsScope() && it !is kotlinx.coroutines.CancellationException)
+                            _usageError.value = it.message ?: "无法连接桥接服务"
+                    }
             } finally {
                 // a newer refresh that replaced this one owns the spinner
                 if (gen == usageGen && origin == client.settingsScope()) {
                     _isRefreshingUsage.value = false
-                    if (recheckSignIn) refreshStatus()
+                    if (recheckSignIn && _usage.value == null) refreshStatus()
                 }
             }
         }
@@ -242,15 +269,19 @@ class ClaudeAccountManager(
     fun startLogin(method: String) {
         if (_isBusy.value) return
         _isBusy.value = true
+        statusJob?.cancel()
+        accountChanging = true
+        invalidateAccountQuota()
         val runtime = client.settingsRuntimeId()
         val origin = client.settingsScope()
         scope.launch {
-            if (origin != client.settingsScope()) { _isBusy.value = false; return@launch }
+            if (origin != client.settingsScope()) { accountChanging = false; _isBusy.value = false; return@launch }
             client.startLogin(method, runtime)
                 .onSuccess { resp ->
                     val st = resp.login
                     if (origin != client.settingsScope()) {
                         if (st != null) scope.launch { client.cancelLogin(st.login_id) }
+                        accountChanging = false
                         _isBusy.value = false
                         return@onSuccess
                     }
@@ -259,11 +290,13 @@ class ClaudeAccountManager(
                         pollLogin(st.login_id, origin)
                     } else {
                         _messages.tryEmit("登录无法启动：${resp.error ?: "unknown error"}")
+                        accountChanging = false
                         _isBusy.value = false
                     }
                 }
                 .onFailure {
                     _messages.tryEmit("登录无法启动：${it.message}")
+                    accountChanging = false
                     _isBusy.value = false
                 }
         }
@@ -284,7 +317,12 @@ class ClaudeAccountManager(
         pollJob?.cancel()
         _login.value = null
         _isBusy.value = false
-        if (id != null) scope.launch { client.cancelLogin(id) }
+        if (id != null) scope.launch {
+            client.cancelLogin(id)
+            accountChanging = false
+            refreshStatus()
+            onAccountChanged()
+        }
     }
 
     fun logout() {
@@ -293,13 +331,16 @@ class ClaudeAccountManager(
         scope.launch {
             if (origin != client.settingsScope()) return@launch
             _isBusy.value = true
+            statusJob?.cancel()
+            accountChanging = true
+            invalidateAccountQuota()
             client.logout(runtime)
                 .onSuccess {
                     if (it.success) _messages.tryEmit("已退出 Claude 登录") else _messages.tryEmit("退出登录失败：${it.error}")
                 }
                 .onFailure { _messages.tryEmit("退出登录失败：${it.message}") }
+            accountChanging = false
             _isBusy.value = false
-            if (origin == client.settingsScope()) _usage.value = null
             refreshStatus()
             onAccountChanged()
         }
@@ -315,6 +356,8 @@ class ClaudeAccountManager(
                     _login.value = null
                     _isBusy.value = false
                     client.cancelLogin(id)
+                    accountChanging = false
+                    refreshStatus()
                     return@launch
                 }
                 val st = client.loginState(id).getOrNull()?.login ?: continue
@@ -329,7 +372,9 @@ class ClaudeAccountManager(
                     "error", "cancelled" -> {
                         _messages.tryEmit("Sign-in failed: ${st.error ?: st.state}")
                         _login.value = null
+                        accountChanging = false
                         _isBusy.value = false
+                        refreshStatus()
                         return@launch
                     }
                 }
@@ -338,9 +383,24 @@ class ClaudeAccountManager(
     }
 
     private fun finishLogin() {
+        accountChanging = false
         _login.value = null
         _isBusy.value = false
         refreshStatus()
         onAccountChanged()
+    }
+}
+
+/** Accept only a Rust/native receipt from the authenticated account that owns the presentation. */
+internal fun confirmedQuotaUsage(auth: ClaudeAuthStatus?, response: ClaudeUsageResponse?): ClaudeUsageInfo? {
+    if (auth?.loggedIn != true || response?.success != true) return null
+    val usage = response.usage ?: return null
+    val groups = usage.quotaGroups ?: return null // An old bridge is not an authoritative quota source.
+    if (groups.isEmpty()) return usage
+    val account = auth.email?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    val organization = auth.orgName?.trim()?.takeIf(String::isNotEmpty)
+    return usage.takeIf {
+        account.equals(response.quotaAccount?.trim(), ignoreCase = true) &&
+            (organization == null || organization == response.quotaOrganization?.trim())
     }
 }

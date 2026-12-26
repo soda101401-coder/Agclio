@@ -248,8 +248,14 @@ impl ProviderDriver for ClaudeDriver {
             status.phase=if logged{AuthPhase::SignedIn}else{AuthPhase::SignedOut};
             status.email=auth["email"].as_str().map(str::to_owned);status.plan=auth["subscriptionType"].as_str().map(str::to_owned);status.auth_mode=auth["authMethod"].as_str().map(str::to_owned);
             if logged{
-                let usage=if let Some(receipt)=receipt.as_ref(){receipt.get("usage").filter(|v|v.is_object()).cloned()}else{control.query_kind(self.resolve_control_plan(&json!({}))?,"usage").await.ok().and_then(|r|r.get("usage").cloned())};
-                if let Some(usage)=usage{
+                let quota_receipt = if managed { receipt } else {
+                    control.query_kind(self.resolve_control_plan(&json!({}))?, "usage").await.ok()
+                };
+                if let Some(usage) = quota_receipt.as_ref().filter(|receipt| {
+                    auth["email"].as_str().zip(receipt["quotaAccount"].as_str()).is_some_and(|(a,b)| a.trim().eq_ignore_ascii_case(b.trim()))
+                        && auth["orgName"].as_str().filter(|name| !name.trim().is_empty())
+                            .is_none_or(|name| receipt["quotaOrganization"].as_str().is_some_and(|org| name.trim() == org.trim()))
+                }).and_then(|receipt| receipt.get("usage")) {
                     let rl=&usage["rate_limits"];
                     let mut push=|id:String,label:String,used:Option<f64>,reset:&Value,mins:i64|{if let Some(used)=used.filter(|n|(0.0..=100.0).contains(n)){
                         status.quotas.push(QuotaWindow{id,label:Some(label),used_percent:Some(used),remaining_percent:Some(100.0-used),window_duration_mins:Some(mins),resets_at_ms:reset.as_str().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).map(|d|d.timestamp_millis())});
@@ -1026,10 +1032,15 @@ impl ProviderDriver for ClaudeDriver {
                     return self.request_claude_host(ctx,scope,"controlCatalog",json!({"operation":operation,"cwd":params["cwd"].as_str()})).await;
                 }
                 if matches!(action,"usage"|"quota"|"quota_groups") {
+                    let generation = if scope.is_some() { self.confirm_runtime_owner(ctx, key, false).await? } else { None };
                     let mut reply=self.request_claude_host(ctx,scope,"authStatus",json!({"operation":"usage"})).await?;
+                    if scope.is_some() && self.confirm_runtime_owner(ctx, key, false).await? != generation {
+                        return Err(DriverError::conflict("Claude native owner changed during quota refresh"));
+                    }
                     if !reply["usage"].is_object(){return Err(DriverError::unavailable("Claude native usage unavailable"));}
-                    let groups=super::super::claude_projection::publish_quota_groups(&self.store,key,reply.get("usage"),None,params["preferAccount"].as_bool()==Some(true));
-                    reply["success"]=json!(true); reply["usage"]["quotaGroups"]=json!(groups);reply["quotaGroups"]=json!(groups);
+                    let groups=reply["usage"]["quotaGroups"].clone();
+                    reply["success"]=json!(true);
+                    reply["quotaGroups"]=groups;
                     return Ok(reply);
                 }
             }
@@ -1098,17 +1109,16 @@ impl ProviderDriver for ClaudeDriver {
                     control.query_kind(plan, "info").await.map_err(map_io_err)
                 }
                 "usage" | "quota" | "quota_groups" => {
-                    let mut resp = if params["usage"].is_object() {
-                        json!({ "success": true, "usage": params["usage"] })
-                    } else {
-                        let plan = self.resolve_control_plan(&params)?;
-                        control.query_kind(plan, "usage").await.map_err(map_io_err)?
-                    };
-                    let groups = super::super::claude_projection::publish_quota_groups(
-                        &self.store, key, resp.get("usage"), None, params["preferAccount"].as_bool() == Some(true),
-                    );
-                    resp["usage"]["quotaGroups"] = json!(groups);
-                    resp["quotaGroups"] = json!(groups);
+                    if params.get("usage").is_some() {
+                        return Err(DriverError::bad_request("Claude quota requires a native usage receipt"));
+                    }
+                    let generation = self.confirm_runtime_owner(ctx, key, false).await?;
+                    let mut resp = control.query_kind(self.resolve_control_plan(&json!({}))?, "usage").await.map_err(map_io_err)?;
+                    if self.confirm_runtime_owner(ctx, key, false).await? != generation {
+                        return Err(DriverError::conflict("Claude native owner changed during quota refresh"));
+                    }
+                    let groups = resp["usage"]["quotaGroups"].clone();
+                    resp["quotaGroups"] = groups;
                     Ok(resp)
                 }
                 "mcp" | "mcp_status" => {

@@ -190,12 +190,12 @@ internal object AndroidCliHost {
                         merge(read(op))
                     }
                     "authStatus" -> when (op) {
-                        "usage" -> result.put("usage", read("usage").opt("usage") ?: JSONObject.NULL)
+                        "usage" -> merge(read("usage"))
                         "status" -> {
                             val status = read("status")
                             result.put("status", status)
                             if (intent.optBoolean("includeUsage") && status.optJSONObject("auth")?.optBoolean("loggedIn") == true) {
-                                try { result.put("usage", read("usage").opt("usage") ?: JSONObject.NULL) }
+                                try { merge(read("usage")) }
                                 catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
                                 catch(_:Exception){ /* Native usage absent; preserve confirmed auth. */ }
                             }

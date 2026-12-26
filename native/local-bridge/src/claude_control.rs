@@ -238,9 +238,16 @@ async fn query(host:ControlHost,plan:Plan,kind:&str)->io::Result<Value> {
             "info"=>Ok(json!({"success":true,"info":init})),
             "usage"=>{
                 let value=managed_request(&proc,host.shutdown.clone(),json!({"subtype":"get_usage"}),CONTROL_TIMEOUT).await?;
-                let value=crate::session_runtime::drivers::claude_projection::usage_with_quota_groups(value)
+                let mut usage=crate::session_runtime::drivers::claude_projection::usage_with_quota_groups(value)
                     .ok_or_else(||invalid("Missing native usage response"))?;
-                Ok(json!({"success":true,"usage":value}))
+                // The account belongs to the exact CLI process that answered get_usage.
+                // Do not accept UI account selection or reuse an owner from another probe.
+                let account = init["account"]["email"].as_str().filter(|id| !id.trim().is_empty());
+                if account.is_none() && usage["quotaGroups"].as_array().is_some_and(|groups| !groups.is_empty()) {
+                    usage["quotaGroups"] = Value::Null;
+                }
+                let org = init["account"]["organization"].as_str().filter(|name| !name.trim().is_empty());
+                Ok(json!({"success":true,"usage":usage,"quotaAccount":account,"quotaOrganization":org}))
             }
             "mcp"=>{
                 let value=managed_request(&proc,host.shutdown.clone(),json!({"subtype":"mcp_status"}),CONTROL_TIMEOUT).await?;

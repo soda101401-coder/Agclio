@@ -834,20 +834,6 @@ class AgclioV2ServicesClient(
     }
 
 
-    suspend fun claudeQuotaGroups(
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<ClaudeQuotaGroupsV2Response> = withContext(Dispatchers.IO) {
-        runCatching {
-            val req = Request.Builder()
-                .url("${baseUrl()}/api/v2/claude/quota-groups")
-                .applyHeaders(extraHeaders = extraHeaders)
-                .get()
-                .build()
-            val raw = executeCheckedEnvelope(req)
-            SessionRuntimeJson.decodeFromString(ClaudeQuotaGroupsV2Response.serializer(), raw)
-        }
-    }
-
     suspend fun claudeVoiceToken(
         extraHeaders: Map<String, String> = emptyMap(),
     ): Result<ClaudeVoiceTokenStatusV2> = withContext(Dispatchers.IO) {

@@ -87,11 +87,11 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
 
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val quotaScope by deps.account.quotaScope.collectAsStateWithLifecycle()
     OnAppResume { deps.account.refreshStatus() }
-    LaunchedEffect(runtime.id, ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+    LaunchedEffect(runtime.id, quotaScope) {
         deps.config.refreshCliJob()
         deps.account.refreshStatus()
-        deps.account.refreshUsage(force = true)
     }
 
     val managed = ai.antigem.data.local.LocalCliJobs.available(context)

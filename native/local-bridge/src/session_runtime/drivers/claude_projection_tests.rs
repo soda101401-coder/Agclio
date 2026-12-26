@@ -234,40 +234,37 @@ fn projects_claude_can_use_tool_preview_and_typed_options() {
 
 #[test]
 fn native_claude_quota_projection_keeps_scoped_shares_and_actual_units() {
-    let store = SessionStore::new();
-    let key = SessionKey::validated("owner", ProviderId::Claude, "quota-focus").unwrap();
-    let foreign = SessionKey::validated("other", ProviderId::Claude, "quota-focus").unwrap();
-    let usage = json!({ "rate_limits": {
-        "five_hour": { "utilization": 0.5 },
-        "seven_day": { "utilization": 40.0 },
-        "limits": [{ "kind":"weekly_scoped", "percent":20.0, "scope":{"model":{"display_name":"Fable"}} }],
-        "model_scoped": [{ "display_name":"FABLE", "utilization":90.0 }]
-    } });
-    let annotated = usage_with_quota_groups(usage.clone()).unwrap();
+    let usage = json!({"rate_limits":{
+        "five_hour":{"utilization":0.5},
+        "seven_day":{"utilization":25.0},
+        "limits":[{"kind":"weekly_scoped","percent":20.0,"scope":{"model":{"display_name":"Opus"}}}]
+    }});
+    let annotated = usage_with_quota_groups(usage).unwrap();
     assert_eq!(annotated["quotaGroups"][0]["fiveHour"]["remaining"], 0.995);
     assert_eq!(annotated["quotaGroups"][1]["weekly"][0]["remaining"], 0.8);
     assert_eq!(annotated["quotaGroups"].as_array().unwrap().len(), 2);
     assert_eq!(usage_with_quota_groups(json!({})).unwrap()["quotaGroups"], json!([]));
     assert!(usage_with_quota_groups(Value::Null).is_none());
+}
 
-    store.replace_snapshot(crate::session_runtime::types::SessionSnapshot::empty(key.clone()));
-    publish_quota_groups(&store, &key, Some(&usage), None, false);
-    let live = json!({"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{
-        "five_hour":{"utilization":0.25,"resetsAt":1700000000}
-    }}});
-    project_claude_stream_event(&store, &key, &live);
-    let snap = store.snapshot(&key).unwrap();
-    let groups = &snap.native_ext["quotaGroups"];
-    assert_eq!(groups[0]["fiveHour"]["remaining"], 0.75);
-    assert_eq!(groups[0]["fiveHour"]["resetIso"], "2023-11-14T22:13:20Z");
-    assert_eq!(groups[1]["weekly"][0]["remaining"], 0.8);
-    assert_eq!(groups[1]["weekly"][1]["label"], "7d all");
+#[test]
+fn claude_quota_event_is_a_generation_bound_refresh_hint_not_an_account_receipt() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("owner", ProviderId::Claude, "quota-focus").unwrap();
+    let foreign = SessionKey::validated("other", ProviderId::Claude, "quota-focus").unwrap();
+    store.apply_delta(&key, SessionDelta::NativeExtPatched {
+        patch: json!({"claudeOwner":{"runtimeId":"linux-debian","generation":4}}),
+    });
+    let event = json!({"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"five_hour","utilization":0.25}});
+    for (profile, runtime, generation) in [
+        (&key, "linux-debian", 3), (&key, "linux-ubuntu", 4), (&foreign, "linux-debian", 4),
+    ] {
+        project_claude_stream_event_owned(&store, profile, &event, Some((runtime,generation)));
+        assert!(store.snapshot(&key).unwrap().native_ext["rateLimit"].is_null());
+    }
     assert!(store.snapshot(&foreign).is_none());
-
-    // An explicit full account refresh overrides the old live window. A later
-    // native event is still authoritative, without dropping scoped shares.
-    let updated = publish_quota_groups(&store, &key, Some(&usage), None, true);
-    assert_eq!(updated[0]["fiveHour"]["remaining"], 0.995);
-    project_claude_stream_event(&store, &key, &live);
-    assert_eq!(store.snapshot(&key).unwrap().native_ext["quotaGroups"][0]["fiveHour"]["remaining"], 0.75);
+    project_claude_stream_event_owned(&store, &key, &event, Some(("linux-debian",4)));
+    let ext = store.snapshot(&key).unwrap().native_ext;
+    assert_eq!(ext["rateLimit"], event);
+    assert!(ext["quotaGroups"].is_null());
 }

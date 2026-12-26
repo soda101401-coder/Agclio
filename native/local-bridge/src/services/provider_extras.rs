@@ -1,6 +1,5 @@
-//! Codex & Claude P1 peripheral endpoints:
+//! Codex peripheral endpoints:
 //! - `GET/POST /api/v2/codex/cloud/workspaces`
-//! - `GET      /api/v2/claude/quota-groups`
 
 use super::storage::{reply_err, resolve_profile, write_json_atomic, ProfileLocks};
 use axum::{
@@ -14,12 +13,10 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
-    collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
 };
 
-const CLAUDE_QUOTA_ALL_ID: &str = "all";
 const MAX_WORKSPACES: usize = 256;
 
 #[derive(Clone)]
@@ -35,19 +32,6 @@ impl ExtrasState {
             .join("provider_extras")
             .join(format!("{profile}.json"))
     }
-
-    fn claude_usage_cache_path(&self, profile: &str) -> PathBuf {
-        let scoped = self
-            .home_dir
-            .join(".agclio")
-            .join("provider_extras")
-            .join(format!("claude_usage.{profile}.json"));
-        if scoped.is_file() {
-            scoped
-        } else {
-            self.home_dir.join(".claude").join("usage.json")
-        }
-    }
 }
 
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf) -> Router<S> {
@@ -60,7 +44,6 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf) -> Rou
             "/api/v2/codex/cloud/workspaces",
             get(list_codex_cloud_workspaces).post(mutate_codex_cloud_workspaces),
         )
-        .route("/api/v2/claude/quota-groups", get(get_claude_quota_groups))
         .with_state(state)
 }
 
@@ -83,29 +66,6 @@ fn read_store(path: &Path) -> io::Result<ExtrasStore> {
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(ExtrasStore::default()),
         Err(err) => Err(err),
     }
-}
-
-fn format_iso_utc(epoch_seconds: i64) -> String {
-    let days = epoch_seconds.div_euclid(86_400);
-    let secs_of_day = epoch_seconds.rem_euclid(86_400);
-    let hour = secs_of_day / 3_600;
-    let minute = (secs_of_day % 3_600) / 60;
-    let second = secs_of_day % 60;
-
-    // Howard Hinnant's civil_from_days algorithm (days since 1970-01-01).
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let mut year = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    if month <= 2 {
-        year += 1;
-    }
-    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
 // -----------------------------------------------------------------------------
@@ -366,352 +326,9 @@ async fn mutate_codex_cloud_workspaces(
         .into_response()
 }
 
-// -----------------------------------------------------------------------------
-// 3. Claude Quota Groups (/api/v2/claude/quota-groups)
-// -----------------------------------------------------------------------------
-
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct ClaudeLimitWindow {
-    #[serde(default)]
-    pub utilization: Option<f64>,
-    #[serde(default)]
-    pub resets_at: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct ClaudeLimitScopeModel {
-    #[serde(default)]
-    pub display_name: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct ClaudeLimitScope {
-    #[serde(default)]
-    pub model: Option<ClaudeLimitScopeModel>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct ClaudeLimitEntry {
-    #[serde(default)]
-    pub kind: String,
-    #[serde(default)]
-    pub percent: f64,
-    #[serde(default)]
-    pub resets_at: Option<String>,
-    #[serde(default)]
-    pub scope: Option<ClaudeLimitScope>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct ClaudeModelScopedLimit {
-    #[serde(default)]
-    pub display_name: Option<String>,
-    #[serde(default)]
-    pub utilization: Option<f64>,
-    #[serde(default)]
-    pub resets_at: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct ClaudeRateLimits {
-    #[serde(default)]
-    pub five_hour: Option<ClaudeLimitWindow>,
-    #[serde(default)]
-    pub seven_day: Option<ClaudeLimitWindow>,
-    #[serde(default)]
-    pub seven_day_opus: Option<ClaudeLimitWindow>,
-    #[serde(default)]
-    pub seven_day_sonnet: Option<ClaudeLimitWindow>,
-    #[serde(default)]
-    pub limits: Vec<ClaudeLimitEntry>,
-    #[serde(default)]
-    pub model_scoped: Vec<ClaudeModelScopedLimit>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct ClaudeUnifiedWindow {
-    #[serde(default)]
-    pub utilization: f64,
-    #[serde(default, alias = "resetsAt")]
-    pub resets_at: Option<i64>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct ClaudeUsageSnapshot {
-    #[serde(default)]
-    pub subscription_type: Option<String>,
-    #[serde(default)]
-    pub rate_limits_available: bool,
-    #[serde(default)]
-    pub rate_limits: Option<ClaudeRateLimits>,
-    #[serde(default, alias = "unifiedWindows")]
-    pub unified_windows: HashMap<String, ClaudeUnifiedWindow>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct ClaudeQuotaWindowDto {
-    pub label: String,
-    pub remaining: f32,
-    pub used_percent: f64,
-    #[serde(default)]
-    pub reset_iso: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct ClaudeQuotaGroupDto {
-    pub id: String,
-    pub title: String,
-    #[serde(default)]
-    pub five_hour: Option<ClaudeQuotaWindowDto>,
-    #[serde(default)]
-    pub weekly: Vec<ClaudeQuotaWindowDto>,
-}
-
-#[derive(Debug, Clone)]
-struct ScopedLimit {
-    name: String,
-    used: f64,
-    resets_at: Option<String>,
-}
-
-fn remaining_fraction(used: f64) -> f32 {
-    (1.0 - used).clamp(0.0, 1.0) as f32
-}
-
-fn normalize_used_ratio(raw: f64) -> f64 {
-    if raw > 1.0 {
-        (raw / 100.0).clamp(0.0, 1.0)
-    } else {
-        raw.clamp(0.0, 1.0)
-    }
-}
-
-fn scoped_limits(rl: &ClaudeRateLimits) -> Vec<ScopedLimit> {
-    let mut ordered = Vec::<ScopedLimit>::new();
-    let mut seen = HashSet::<String>::new();
-    let mut push_unique = |name: &str, used: f64, resets_at: Option<String>| {
-        let trimmed = name.trim();
-        if trimmed.is_empty() {
-            return;
-        }
-        let key = trimmed.to_ascii_lowercase();
-        if seen.insert(key) {
-            ordered.push(ScopedLimit {
-                name: trimmed.to_owned(),
-                used: used.clamp(0.0, 1.0),
-                resets_at,
-            });
-        }
-    };
-
-    for entry in &rl.limits {
-        if entry.kind == "weekly_scoped" {
-            if let Some(name) = entry
-                .scope
-                .as_ref()
-                .and_then(|s| s.model.as_ref())
-                .and_then(|m| m.display_name.as_deref())
-            {
-                push_unique(
-                    name,
-                    (entry.percent / 100.0).clamp(0.0, 1.0),
-                    entry.resets_at.clone(),
-                );
-            }
-        }
-    }
-
-    for entry in &rl.model_scoped {
-        if let (Some(name), Some(util)) = (entry.display_name.as_deref(), entry.utilization) {
-            push_unique(name, normalize_used_ratio(util), entry.resets_at.clone());
-        }
-    }
-
-    if let Some(opus) = &rl.seven_day_opus {
-        if let Some(util) = opus.utilization {
-            push_unique("Opus", normalize_used_ratio(util), opus.resets_at.clone());
-        }
-    }
-    if let Some(sonnet) = &rl.seven_day_sonnet {
-        if let Some(util) = sonnet.utilization {
-            push_unique(
-                "Sonnet",
-                normalize_used_ratio(util),
-                sonnet.resets_at.clone(),
-            );
-        }
-    }
-
-    ordered
-}
-
-pub fn normalize_claude_quota_groups(snapshot: &ClaudeUsageSnapshot) -> Vec<ClaudeQuotaGroupDto> {
-    let rl = snapshot.rate_limits.as_ref();
-
-    let five_hour = snapshot
-        .unified_windows
-        .get("five_hour")
-        .map(|live| {
-            let used = normalize_used_ratio(live.utilization);
-            ClaudeQuotaWindowDto {
-                label: "5h".to_owned(),
-                remaining: remaining_fraction(used),
-                used_percent: used * 100.0,
-                reset_iso: live.resets_at.map(format_iso_utc),
-            }
-        })
-        .or_else(|| {
-            rl.and_then(|r| r.five_hour.as_ref())
-                .and_then(|w| w.utilization.map(|u| (u, w.resets_at.clone())))
-                .map(|(u, reset)| {
-                    let used = normalize_used_ratio(u);
-                    ClaudeQuotaWindowDto {
-                        label: "5h".to_owned(),
-                        remaining: remaining_fraction(used),
-                        used_percent: used * 100.0,
-                        reset_iso: reset,
-                    }
-                })
-        });
-
-    let seven_day_all = snapshot
-        .unified_windows
-        .get("seven_day")
-        .map(|live| {
-            let used = normalize_used_ratio(live.utilization);
-            ClaudeQuotaWindowDto {
-                label: "7d".to_owned(),
-                remaining: remaining_fraction(used),
-                used_percent: used * 100.0,
-                reset_iso: live.resets_at.map(format_iso_utc),
-            }
-        })
-        .or_else(|| {
-            rl.and_then(|r| r.seven_day.as_ref())
-                .and_then(|w| w.utilization.map(|u| (u, w.resets_at.clone())))
-                .map(|(u, reset)| {
-                    let used = normalize_used_ratio(u);
-                    ClaudeQuotaWindowDto {
-                        label: "7d".to_owned(),
-                        remaining: remaining_fraction(used),
-                        used_percent: used * 100.0,
-                        reset_iso: reset,
-                    }
-                })
-        });
-
-    let scoped = rl.map(scoped_limits).unwrap_or_default();
-    if five_hour.is_none() && seven_day_all.is_none() && scoped.is_empty() {
-        return Vec::new();
-    }
-
-    let mut groups = Vec::with_capacity(1 + scoped.len());
-    groups.push(ClaudeQuotaGroupDto {
-        id: CLAUDE_QUOTA_ALL_ID.to_owned(),
-        title: "All models".to_owned(),
-        five_hour: five_hour.clone(),
-        weekly: seven_day_all.clone().into_iter().collect(),
-    });
-
-    for item in scoped {
-        let mut weekly = vec![ClaudeQuotaWindowDto {
-            label: "7d".to_owned(),
-            remaining: remaining_fraction(item.used),
-            used_percent: item.used * 100.0,
-            reset_iso: item.resets_at,
-        }];
-        if let Some(all_win) = &seven_day_all {
-            let mut copy = all_win.clone();
-            copy.label = "7d all".to_owned();
-            weekly.push(copy);
-        }
-        groups.push(ClaudeQuotaGroupDto {
-            id: format!("model:{}", item.name.to_ascii_lowercase()),
-            title: item.name,
-            five_hour: five_hour.clone(),
-            weekly,
-        });
-    }
-
-    groups
-}
-
-async fn get_claude_quota_groups(
-    State(state): State<ExtrasState>,
-    headers: HeaderMap,
-) -> Response {
-    let profile = match resolve_profile(&headers) {
-        Ok(p) => p,
-        Err(err) => return reply_err(err),
-    };
-    let path = state.claude_usage_cache_path(&profile);
-    let snapshot: ClaudeUsageSnapshot = match fs::read(&path) {
-        Ok(bytes) => match serde_json::from_slice(&bytes) {
-            Ok(s) => s,
-            Err(err) => {
-                return reply_err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("corrupt claude usage cache: {err}"),
-                ))
-            }
-        },
-        Err(err) if err.kind() == io::ErrorKind::NotFound => ClaudeUsageSnapshot::default(),
-        Err(err) => return reply_err(err),
-    };
-
-    let groups = normalize_claude_quota_groups(&snapshot);
-    (
-        StatusCode::OK,
-        Json(json!({
-            "success": true,
-            "profile": profile,
-            "subscriptionType": snapshot.subscription_type,
-            "rateLimitsAvailable": snapshot.rate_limits_available || !groups.is_empty(),
-            "groups": groups,
-        })),
-    )
-        .into_response()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn normalizes_claude_quota_groups_with_live_precedence_and_dedup() {
-        let snap: ClaudeUsageSnapshot = serde_json::from_value(json!({
-            "subscription_type": "max",
-            "rate_limits_available": true,
-            "rate_limits": {
-                "five_hour": { "utilization": 80.0, "resets_at": "2026-12-23T00:00:00Z" },
-                "seven_day": { "utilization": 40.0, "resets_at": "2026-12-29T00:00:00Z" },
-                "seven_day_opus": { "utilization": 90.0 },
-                "limits": [
-                    {
-                        "kind": "weekly_scoped",
-                        "percent": 25.0,
-                        "resets_at": "2026-12-29T00:00:00Z",
-                        "scope": { "model": { "display_name": "Opus" } }
-                    }
-                ]
-            },
-            "unifiedWindows": {
-                "five_hour": { "utilization": 0.2, "resetsAt": 1798000000 }
-            }
-        }))
-        .unwrap();
-
-        let groups = normalize_claude_quota_groups(&snap);
-        assert_eq!(groups.len(), 2);
-        assert_eq!(groups[0].id, "all");
-        assert!((groups[0].five_hour.as_ref().unwrap().remaining - 0.8).abs() < 0.001);
-        assert_eq!(groups[1].id, "model:opus");
-        assert_eq!(groups[1].weekly.len(), 2);
-        assert!((groups[1].weekly[0].remaining - 0.75).abs() < 0.001);
-        assert_eq!(groups[1].weekly[1].label, "7d all");
-    }
 
     #[test]
     fn builds_cloud_argv() {

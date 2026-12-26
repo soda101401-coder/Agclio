@@ -491,14 +491,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val focusedClaudeAccount = combine(
         store.currentConversation.map { focusedClaudeId(it) }.distinctUntilChanged(),
         backendRegistry.rustBackend(ProviderId.CLAUDE)?.conversations ?: claudeBackend.conversations,
-        endpointChanges
-    ) { id, _, _ ->
+        endpointChanges,
+        claudeBackend.rustBackend.nativeExt,
+    ) { id, _, _, _ ->
         id?.let { claudeAccountTarget(it) }
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val claudeChatUsage = combine(focusedClaudeAccount, claudeAccount.usage, claudeAccount.sessionAccount) { target, defaults, native ->
-        if (target == null || !target.second) claudeAccount.observedDefaultUsage(defaults)
-        else claudeAccount.observedSessionAccount(native, target.first, target.third)?.usage
+    internal val claudeChatUsage = combine(
+        focusedClaudeAccount, claudeAccount.usage, claudeAccount.sessionAccount, claudeAccount.quotaScope, claudeBackend.rustBackend.nativeExt,
+    ) { target, defaults, native, _, _ ->
+        val (id, scoped, runtime) = target ?: return@combine null
+        if (!scoped) claudeAccount.observedDefaultUsage(defaults)
+        else claudeAccount.observedSessionAccount(native, id, runtime, claudeBackend.quotaSessionOwner(id))?.usage
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun refreshClaudeChatAccount(force: Boolean = false) = refreshClaudeChatAccountImpl(force)
@@ -509,7 +513,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             val v2 = buildUnifiedRustQuotasFlow(backend.kind.toProviderId(), backend.selectedModelId)
             when (backend.kind) {
                 AgentKind.AGY -> combine(v2, agyBackend.quotas) { rust, detailed -> rust.ifEmpty { detailed } }
-                AgentKind.CLAUDE -> combine(v2, claudeQuotas) { rust, detailed -> rust.ifEmpty { detailed } }
+                AgentKind.CLAUDE -> claudeQuotas
                 AgentKind.CODEX -> combine(v2, codexQuotas) { rust, detailed -> rust.ifEmpty { detailed } }
                 AgentKind.OPENCODE, AgentKind.DSH -> v2
             }
