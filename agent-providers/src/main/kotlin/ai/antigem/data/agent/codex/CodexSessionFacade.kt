@@ -517,7 +517,11 @@ class CodexSessionFacade(
 
     // --- Approvals, questions, elicitations & queue via RustAgentChatBackend ---
     private fun answerRequest(key: String, payload: JsonElement) {
-        rustBackend.respondApproval(key, result = payload)
+        val conversationId = currentConversation.value?.id ?: return
+        val pending = rustBackend.pendingApprovals.value.singleOrNull {
+            it.requestId == key && rustBackend.ownsPendingApproval(conversationId, it)
+        } ?: return
+        rustBackend.respondCurrentApproval(conversationId, pending, result = payload)
     }
 
     fun approve(key: String, always: Boolean = false) {

@@ -169,7 +169,9 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
         if (!readyToRun()) return
         val resolved = RunConfigManager.resolveVariables(command, null, folder)
         val workingDir = RunConfigManager.resolveWorkingDir(cwd, null, folder).orEmpty()
-        val run = RunManager.start(context, name, RunConfigManager.commandWithOptions(resolved, args, env), workingDir)
+        val owner = designTarget()?.takeIf(designTargetStillSelected)
+        val run = RunManager.start(context, name, RunConfigManager.commandWithOptions(resolved, args, env), workingDir,
+            designTarget = owner)
         if (folder.isNotBlank()) prefs.remember(folder)
         RunPanel.selectedRunId.value = run.id
         activeTab = RunScreenTab.RUNS
@@ -259,8 +261,8 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
                         selected = selectedRun ?: runs.lastOrNull(),
                         onSelect = { RunPanel.selectedRunId.value = it },
                         onRestart = { id -> if (readyToRun()) RunManager.restart(context, id) },
-                        onOpenPreview = { url ->
-                            WebPreviewBridge.requestOpen(url)
+                        onOpenPreview = { run, url ->
+                            WebPreviewBridge.requestOpen(url, run.previewSource(url))
                             activeTab = RunScreenTab.PREVIEW
                         },
                         onSendToChat = { run ->

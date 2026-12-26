@@ -24,9 +24,9 @@ internal fun createDevPreviewWebView(
     initialUrl: String,
     isDesktop: Boolean,
     onAttach: (PreviewWebView) -> Unit,
-    onPageChanged: (url: String, title: String, loading: Boolean, canBack: Boolean, canForward: Boolean) -> Unit,
+    onPageChanged: (view: PreviewWebView, url: String, title: String, loading: Boolean, canBack: Boolean, canForward: Boolean) -> Unit,
     onPageReady: (PreviewWebView) -> Unit,
-    onLoadError: (String) -> Unit,
+    onLoadError: (PreviewWebView, String) -> Unit,
     onRendererGone: (PreviewWebView) -> Unit,
 ): PreviewWebView = PreviewWebView(context).apply {
     settings.loadWithOverviewMode = true
@@ -34,10 +34,10 @@ internal fun createDevPreviewWebView(
     settings.builtInZoomControls = true
     if (isDesktop) settings.userAgentString = DESKTOP_USER_AGENT
     CookieManager.getInstance().setAcceptCookie(true)
-    onNavigationStarted = { onPageChanged(it, title.orEmpty(), true, canGoBack(), canGoForward()) }
-    onNavigationFinished = { onPageChanged(it, title.orEmpty(), false, canGoBack(), canGoForward()) }
+    onNavigationStarted = { onPageChanged(this, it, title.orEmpty(), true, canGoBack(), canGoForward()) }
+    onNavigationFinished = { onPageChanged(this, it, title.orEmpty(), false, canGoBack(), canGoForward()) }
     onPageVisible = { onPageReady(this) }
-    onLoadFailure = onLoadError
+    onLoadFailure = { onLoadError(this, it) }
     onRendererExit = { onRendererGone(this) }
     onAttach(this)
     openPreviewUrl(initialUrl)

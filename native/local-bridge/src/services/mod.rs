@@ -69,7 +69,7 @@ impl PublicServices {
         (mcp_team::model_routes(state.clone()), mcp_team::app_routes(state.clone()), state)
     }
 
-    pub fn routes<S>(self, managed_profiles: bool) -> Router<S>
+    pub fn routes<S>(self, managed_profiles: bool, session_store: crate::session_runtime::store::SessionStore) -> Router<S>
     where
         S: Clone + Send + Sync + 'static,
     {
@@ -219,7 +219,7 @@ impl PublicServices {
             .merge(agy_extras::routes(self.home_dir.clone()))
             .merge(provider_extras::routes(self.home_dir.clone()))
             .merge(claude_voice_token::routes(self.home_dir.clone(), managed_profiles))
-            .merge(extensions_gateway::routes(self.home_dir.clone()))
+            .merge(extensions_gateway::routes(self.home_dir.clone(), session_store))
             .merge(skills_catalog::routes(self.home_dir))
             .merge(ws_router)
     }

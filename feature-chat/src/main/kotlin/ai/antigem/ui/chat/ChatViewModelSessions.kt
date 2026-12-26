@@ -654,16 +654,6 @@ internal fun ChatViewModel.rejectTerminalToolImpl(toolCall: ai.antigem.domain.mo
 }
 
 
-internal fun ChatViewModel.approveAllPendingToolsImpl(list: List<PendingToolApproval>) {
-    list.forEach { approveAndExecuteTerminalTool(it.toolCall, it.messageId) }
-}
-
-
-internal fun ChatViewModel.rejectAllPendingToolsImpl(list: List<PendingToolApproval>, reason: String? = null) {
-    list.forEach { rejectTerminalTool(it.toolCall, it.messageId, reason) }
-}
-
-
 internal fun ChatViewModel.terminateRunningTerminalToolImpl(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) {
     val conversation = store.currentConversation.value ?: return
     if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.NATIVE) {

@@ -60,7 +60,7 @@ internal fun RunsView(
     selected: RunEntry?,
     onSelect: (String) -> Unit,
     onRestart: (String) -> Unit,
-    onOpenPreview: (String) -> Unit,
+    onOpenPreview: (RunEntry, String) -> Unit,
     onSendToChat: (RunEntry) -> Unit,
     onBackToCommands: () -> Unit
 ) {
@@ -200,7 +200,7 @@ internal fun RunsView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(dsSoftSelectedFill())
-                        .clickable { onOpenPreview(url) }
+                        .clickable { onOpenPreview(selected, url) }
                 ) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(DsRoundedIcons.Globe, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))

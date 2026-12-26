@@ -340,6 +340,17 @@ async fn agy_driver_executes_real_grpc_web_lifecycle_and_streams_updates() {
 
     // 5. respond_approval across interaction types: run_command, ask_question, file_permission,
     //    mcp, elicitation, browser_*, terminate, terminate_and_continue, batch
+    for (index, kind) in [
+        (2, "run_command"), (4, "ask_question"), (5, "file_permission"),
+        (6, "execute_browser_javascript"), (8, "mcp"), (9, "elicitation"),
+    ] {
+        store.apply_delta(&created.key, SessionDelta::ApprovalAdded {
+            approval: ApprovalItem {
+                request_id: format!("step:{index}"), kind: kind.to_owned(), title: kind.to_owned(),
+                preview: None, options: vec![], payload: json!({ "stepIndex": index }),
+            },
+        });
+    }
     driver
         .respond_approval(
             &ctx,
@@ -671,6 +682,47 @@ async fn agy_recovery_fixture(steps: Vec<Value>) -> (MockHubState, SessionStore,
     let key = SessionKey::validated("work", ProviderId::Agy, "cas-1").unwrap();
     driver.resume_session(&ctx, &key, json!({"attachStream":false})).await.unwrap();
     (state, store, driver, ctx, key, server)
+}
+
+#[tokio::test]
+async fn agy_approval_without_transcript_uses_observed_native_request_and_never_replies_twice() {
+    let (state, store, driver, ctx, key, server) = agy_recovery_fixture(agy_recovery_fixture_steps()).await;
+    let request = "step:27";
+    let reply = json!({"allow":true,"scope":"PERMISSION_SCOPE_CONVERSATION"});
+    assert_eq!(
+        driver.respond_approval(&ctx, &key, request, Some(reply.clone()), None).await.unwrap_err().status,
+        StatusCode::CONFLICT,
+    );
+    store.apply_delta(&key, SessionDelta::ApprovalAdded {
+        approval: ApprovalItem {
+            request_id: request.to_owned(), kind: "run_command".to_owned(), title: "fixture approval".to_owned(),
+            preview: None, options: vec![], payload: json!({
+                "stepIndex": 27, "trajectoryId": "original-trajectory", "proposedCommandLine": "fixture-command"
+            }),
+        },
+    });
+    let incomplete_batch = json!({"batch":[
+        {"requestId":request,"allow":true}, {"requestId":"not-owned","allow":false}
+    ]});
+    assert_eq!(
+        driver.respond_approval(&ctx, &key, "batch", Some(incomplete_batch), None).await.unwrap_err().status,
+        StatusCode::CONFLICT,
+    );
+    assert!(!state.calls.lock().unwrap().iter().any(|(method,_)| method == "HandleCascadeUserInteraction"));
+    driver.respond_approval(&ctx, &key, request, Some(reply.clone()), None).await.unwrap();
+    assert!(store.snapshot(&key).unwrap().pending_approvals.is_empty());
+    assert_eq!(
+        driver.respond_approval(&ctx, &key, request, Some(reply), None).await.unwrap_err().status,
+        StatusCode::CONFLICT,
+    );
+    let calls = state.calls.lock().unwrap();
+    let dispatch = calls.iter().filter(|(method, _)| method == "HandleCascadeUserInteraction").collect::<Vec<_>>();
+    assert_eq!(dispatch.len(), 1);
+    assert_eq!(dispatch[0].1["cascadeId"], "cas-1");
+    assert_eq!(dispatch[0].1["interaction"]["stepIndex"], 27);
+    assert_eq!(dispatch[0].1["interaction"]["trajectoryId"], "original-trajectory");
+    assert_eq!(dispatch[0].1["interaction"]["runCommand"]["proposedCommandLine"], "fixture-command");
+    server.abort();
 }
 
 #[tokio::test]

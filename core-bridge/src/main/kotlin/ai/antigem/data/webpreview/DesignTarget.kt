@@ -1,7 +1,54 @@
 package ai.antigem.data.webpreview
 
 import ai.antigem.data.session.SessionKey
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.localSharedBridgeScope
+import ai.antigem.data.session.AgclioSessionClient
+import java.net.URI
 
 /** The exact native conversation and workspace, not whichever chat happens to be visible later. */
 data class DesignTarget(val key:SessionKey,val runtimeId:String,val cwd:String,val bridgeEpoch:Long)
 data class DesignHandoff(val target:DesignTarget,val text:String,val imagePath:String?=null)
+
+/** Local renderer provenance, captured with the actual run, not derived from a typed URL or tab. */
+class WebPreviewBinding private constructor(
+    val target: DesignTarget,
+    private val scope: String,
+    private val generation: String,
+) {
+    fun isCurrent(): Boolean =
+        LocalServerManager.rustHostConnection().generation == generation &&
+            RustPublicServices.localSharedBridgeScope(AgclioSessionClient.CAPABILITY) == scope
+
+    companion object {
+        fun capture(target: DesignTarget): WebPreviewBinding? {
+            val connection = LocalServerManager.rustHostConnection()
+            val generation = connection.generation ?: return null
+            val scope = RustPublicServices.localSharedBridgeScope(AgclioSessionClient.CAPABILITY) ?: return null
+            return WebPreviewBinding(target, scope, generation).takeIf { it.isCurrent() }
+        }
+    }
+}
+
+class WebPreviewSource(
+    val binding: WebPreviewBinding,
+    val runId: String,
+    url: String,
+    private val isRunAlive: () -> Boolean,
+) {
+    private val origin = loopbackOrigin(url)
+
+    fun matchesOrigin(url: String): Boolean = origin != null && origin == loopbackOrigin(url)
+
+    fun permits(url: String): Boolean = matchesOrigin(url) && binding.isCurrent() && isRunAlive()
+
+    private fun loopbackOrigin(raw: String): Triple<String, String, Int>? {
+        val uri = runCatching { URI(raw) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase()?.takeIf { it == "http" || it == "https" } ?: return null
+        val host = uri.host?.lowercase()?.takeIf { it in setOf("localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]") } ?: return null
+        if (uri.rawUserInfo != null) return null
+        val port = if (uri.port == -1) (if (scheme == "https") 443 else 80) else uri.port
+        return Triple(scheme, host, port).takeIf { port in 1..65535 }
+    }
+}

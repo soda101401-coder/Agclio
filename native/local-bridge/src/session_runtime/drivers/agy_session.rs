@@ -421,23 +421,18 @@ impl ProviderDriver for AgyDriver {
         error: Option<Value>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let params_ref = result.as_ref().filter(|v| v.is_object());
-            let fallback_empty = json!({});
-            let target = self
-                .resolve_session_target(ctx, key, params_ref.unwrap_or(&fallback_empty), false)
-                .await?;
-            let pending = self.store.snapshot(key).and_then(|snap| {
-                snap.pending_approvals
-                    .into_iter()
-                    .find(|a| a.request_id == request_id)
-            });
+            let pending = self.store.inspect_snapshot(key, |snapshot| snapshot.pending_approvals.clone())
+                .unwrap_or_default();
             let dispatch = build_approval_dispatch(
                 &key.conversation_id,
                 request_id,
                 result.as_ref(),
                 error.as_ref(),
-                pending.as_ref(),
+                &pending,
             )?;
+            let empty = json!({});
+            let params = result.as_ref().filter(|value| value.is_object()).unwrap_or(&empty);
+            let target = self.resolve_session_target(ctx, key, params, false).await?;
 
             match dispatch {
                 ApprovalDispatch::Single {

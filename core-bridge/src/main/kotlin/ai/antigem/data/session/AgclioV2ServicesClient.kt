@@ -850,9 +850,7 @@ class AgclioV2ServicesClient(
     // ── WebPreview, DSH Pricing & Extensions Marketplace ─────────────────────
 
     suspend fun verifyDesignTarget(target:ai.antigem.data.webpreview.DesignTarget):Unit=withContext(Dispatchers.IO){
-        val body=org.json.JSONObject().put("profile",target.key.profile).put("provider",target.key.provider.wire)
-            .put("conversationId",target.key.conversationId).put("runtimeId",target.runtimeId)
-            .put("cwd",target.cwd).put("bridgeEpoch",target.bridgeEpoch)
+        val body=designTargetJson(target)
         val request=Request.Builder().url("${baseUrl()}/api/v2/design/verify")
             .applyHeaders(extraHeaders=mapOf("x-agclio-persistence-environment" to target.key.profile))
             .post(body.toString().toRequestBody(JSON_MEDIA_TYPE)).build()
@@ -860,21 +858,40 @@ class AgclioV2ServicesClient(
         Unit
     }
 
-    suspend fun upsertWebPreviewSession(
-        request: WebPreviewUpsertV2Request,
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<WebPreviewSessionsV2Response> = withContext(Dispatchers.IO) {
-        runCatching {
-            val body = SessionRuntimeJson.encodeToString(WebPreviewUpsertV2Request.serializer(), request)
-            val req = Request.Builder()
-                .url("${baseUrl()}/api/v2/webpreview/sessions")
-                .applyHeaders(extraHeaders = extraHeaders)
-                .post(body.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            val raw = executeCheckedEnvelope(req)
-            SessionRuntimeJson.decodeFromString(WebPreviewSessionsV2Response.serializer(), raw)
+    suspend fun webPreviewCommand(
+        action: String,
+        target: ai.antigem.data.webpreview.DesignTarget,
+        fields: org.json.JSONObject = org.json.JSONObject(),
+        mayDispatch: () -> Boolean,
+    ): WebPreviewReceipt = withContext(Dispatchers.IO) {
+        val body = fields.put("action", action).put("target", designTargetJson(target))
+        val request = Request.Builder()
+            .url("${baseUrl()}/api/v2/webpreview/sessions")
+            .applyHeaders(profile = target.key.profile)
+            .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        val raw = executeRawSuccess(request, authorizer = { req ->
+            check(mayDispatch()) { "Web preview owner changed" }
+            (requestAuthorizer?.invoke(req) ?: req).also {
+                check(mayDispatch()) { "Web preview owner changed" }
+            }
+        }, allowWakeRetry = false)
+        val reply = org.json.JSONObject(raw)
+        check(reply.optBoolean("success") && reply.getString("profile") == target.key.profile.removePrefix("shared:")) {
+            "Web preview did not receive an owner receipt"
         }
+        WebPreviewReceipt(reply.getString("id"), reply.getLong("revision"), reply.getBoolean("active"))
     }
+
+    data class WebPreviewReceipt(val id: String, val revision: Long, val active: Boolean)
+
+    private fun designTargetJson(target: ai.antigem.data.webpreview.DesignTarget) = org.json.JSONObject()
+        .put("profile", target.key.profile.removePrefix("shared:"))
+        .put("provider", target.key.provider.wire)
+        .put("conversationId", target.key.conversationId)
+        .put("runtimeId", target.runtimeId)
+        .put("cwd", target.cwd)
+        .put("bridgeEpoch", target.bridgeEpoch)
 
     suspend fun dshPricing(
         modelId: String? = null,

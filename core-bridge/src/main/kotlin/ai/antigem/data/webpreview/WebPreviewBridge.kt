@@ -2,7 +2,12 @@ package ai.antigem.data.webpreview
 
 import java.net.URI
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import ai.antigem.data.session.AgclioV2ServicesClient
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -84,6 +89,7 @@ data class ViteErrorOverlayInfo(
 }
 
 data class WebPreviewState(
+    val source: WebPreviewSource? = null,
     val url: String = "",
     val title: String = "",
     val loading: Boolean = false,
@@ -130,37 +136,56 @@ object WebPreviewBridge {
     private val _state = MutableStateFlow(WebPreviewState())
     val state: StateFlow<WebPreviewState> = _state.asStateFlow()
 
-    private val syncScope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
-    )
-    private val v2Client by lazy { ai.antigem.data.session.AgclioV2ServicesClient.forSharedBridge() }
+    // Compose recreates the renderer on navigation/rotation. Finish old cleanup before a new
+    // renderer may claim the same Rust preview. This mutex owns no UI state or preview registry.
+    private val ownerHandoff = Mutex()
 
-    private fun canSyncWithRust(): Boolean =
-        ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() ||
-            ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Running
-
-    private fun syncCurrentSessionToRust(attachedOverride: Boolean? = null) {
-        if (!canSyncWithRust()) return
-        val s = _state.value
-        val url = s.url.trim()
-        if (url.isBlank()) return
-        val port = runCatching { URI(url).port }.getOrNull()?.takeIf { it > 0 }
-        syncScope.launch {
-            v2Client.upsertWebPreviewSession(
-                ai.antigem.data.session.WebPreviewUpsertV2Request(
-                    url = url,
-                    port = port,
-                    title = s.title.takeIf { it.isNotBlank() },
-                    viewport = s.viewport.name.lowercase(),
-                    active = attachedOverride ?: s.attached,
-                    attached = attachedOverride ?: s.attached,
-                    consoleErrors = s.consoleErrors,
-                    networkErrors = s.networkErrors,
-                    hmrStatus = s.hmrStatus.takeIf { it.isNotBlank() },
-                    colorScheme = s.colorScheme,
-                    networkSim = s.networkSim,
+    suspend fun holdOwnership(
+        source: WebPreviewSource,
+        pageUrl: String,
+        mayAttach: () -> Boolean,
+    ) = ownerHandoff.withLock {
+        if (!mayAttach()) return@withLock
+        val client = AgclioV2ServicesClient.forPinnedSharedBridge(nativeHostTimeoutSeconds = 5)
+        val target = source.binding.target
+        var claimed: AgclioV2ServicesClient.WebPreviewReceipt? = null
+        try {
+            val base = client.webPreviewCommand("inspect", target, mayDispatch = mayAttach)
+            val page = _state.value
+            withContext(NonCancellable) {
+                // Retain the real receipt across disposal while the attach request is in flight.
+                // If the receipt is lost, never retry a write blindly; Rust expires that lease.
+                claimed = client.webPreviewCommand(
+                    "attach", target,
+                    JSONObject().put("expectedRevision", base.revision).put("url", pageUrl)
+                        .put("title", page.title).put("viewport", page.viewport.name.lowercase()),
+                    mayDispatch = mayAttach,
+                ).also { check(it.active && it.id == base.id && it.revision > base.revision) }
+            }
+            val receipt = checkNotNull(claimed)
+            while (mayAttach()) {
+                delay(6_000)
+                if (!mayAttach()) break
+                val renewed = client.webPreviewCommand(
+                    "renew", target, JSONObject().put("revision", receipt.revision), mayDispatch = mayAttach,
                 )
-            )
+                check(renewed == receipt)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The WebView remains usable; networking cannot invent an active Rust preview.
+        } finally {
+            val receipt = claimed
+            if (receipt != null && source.binding.isCurrent()) withContext(NonCancellable) {
+                runCatching {
+                    val released = client.webPreviewCommand(
+                        "detach", target, JSONObject().put("revision", receipt.revision),
+                        mayDispatch = source.binding::isCurrent,
+                    )
+                    check(!released.active && released.id == receipt.id && released.revision > receipt.revision)
+                }
+            }
         }
     }
 
@@ -187,7 +212,6 @@ object WebPreviewBridge {
     fun attachHost(host: WebPreviewHost) {
         activeHost = host
         _state.update { it.copy(attached = true) }
-        syncCurrentSessionToRust(attachedOverride = true)
     }
 
     fun detachHost(host: WebPreviewHost) {
@@ -196,7 +220,6 @@ object WebPreviewBridge {
             _state.update {
                 it.copy(attached = false, loading = false, pickerActive = false, agentAction = null)
             }
-            syncCurrentSessionToRust(attachedOverride = false)
         }
     }
 
@@ -241,12 +264,11 @@ object WebPreviewBridge {
         _state.update { it.copy(viteOverlay = null) }
     }
 
-    fun requestOpen(url: String) {
+    fun requestOpen(url: String, source: WebPreviewSource? = null) {
         val normalized = normalizeUrl(url)
         if (normalized.isNotBlank()) {
-            _state.update { it.copy(url = normalized) }
+            _state.update { it.copy(url = normalized, source = source?.takeIf { it.matchesOrigin(normalized) }) }
             _openRequests.tryEmit(normalized)
-            syncCurrentSessionToRust()
         }
     }
 
@@ -392,14 +414,14 @@ object WebPreviewBridge {
     suspend fun navigate(url: String): JSONObject {
         val normalized = normalizeUrl(url)
         if (normalized.isBlank()) return errorJson("Invalid or empty URL")
-        _state.update { it.copy(url = normalized) }
-        _openRequests.tryEmit(normalized)
-        val host = activeHost ?: return JSONObject().apply {
+        val host = activeHost
+        if (host != null) return host.navigate(normalized)
+        requestOpen(normalized)
+        return JSONObject().apply {
             put("ok", true)
             put("url", normalized)
             put("note", "Preview tab is not mounted yet; queued URL for when the user opens Run -> Preview.")
         }
-        return host.navigate(normalized)
     }
 
     suspend fun setViewport(mode: String): JSONObject {

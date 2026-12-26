@@ -48,7 +48,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
-typealias PendingToolApproval = ai.antigem.domain.model.PendingToolApproval
 
 class ChatViewModel(application: Application) : AndroidViewModel(application), ai.antigem.data.agent.AgentRuntimeObservation {
 
@@ -209,22 +208,37 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
 
-    /**
-     * Unified pending interactive requests (approvals, user questions, form/URL elicitations)
-     * across all 7 Rust providers, keyed by focused conversation ID.
-     */
-    val unifiedPendingRequests: StateFlow<Pair<String, List<ai.antigem.data.session.ApprovalItem>>?> = combine(
-        composerControlRoute,
+    /** Scoped Rust requests only; native cards are formatters over these exact objects. */
+    internal val unifiedPendingRequests: StateFlow<ComposerPendingRequests?> = combine(
+        composerRouteEvents,
         combine(ProviderId.entries.map { provider -> backendRegistry.rustBackend(provider)?.pendingRequests ?: flowOf(emptyList()) }) { values ->
             ProviderId.entries.zip(values.toList()).toMap()
         },
-    ){route,pending->
-        val owner=route ?: return@combine null
-        val backend=backendRegistry.rustBackend(owner.provider) ?: return@combine null
-        val items=pending[owner.provider].orEmpty().filter { backend.ownsPendingApproval(owner.conversationId,it) }
-        if(items.isEmpty())null else owner.conversationId to items
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    ) { conversation, pending ->
+        val key = chatSessionKeyFor(conversation) ?: return@combine null
+        val backend = backendRegistry.rustBackend(key.provider) ?: return@combine null
+        val items = pending[key.provider].orEmpty().filter { backend.ownsPendingApproval(key.conversationId, it) }
+        if (items.isEmpty()) null else ComposerPendingRequests(key, items)
+    }.distinctUntilChanged { previous, next ->
+        if (previous == null) next == null else previous.samePublication(next)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    internal fun ownsComposerRequest(conversationId: String?, approval: ai.antigem.data.session.ApprovalItem): Boolean {
+        val current = store.currentConversation.value?.takeIf { it.id == conversationId && !it.readOnly } ?: return false
+        return backendRegistry.rustBackend(current.toProviderId())?.ownsPendingApproval(current.id, approval) == true
+    }
+
+    internal fun answerAgyComposerApproval(
+        conversationId: String,
+        approval: ai.antigem.data.session.ApprovalItem,
+        allow: Boolean,
+        approvalScope: String? = null,
+        reason: String? = null,
+    ): Boolean {
+        if (!ownsComposerRequest(conversationId, approval) ||
+            store.currentConversation.value?.toProviderId() != ProviderId.AGY) return false
+        return agyBackend.answerComposerApproval(conversationId, approval, allow, approvalScope, reason)
+    }
 
     internal fun respondUnifiedChatRequest(
         conversationId: String,
@@ -885,8 +899,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) = refreshQuotasImpl(force, showToastFeedback)
     fun approveAndExecuteTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, scope: String? = null) = approveAndExecuteTerminalToolImpl(toolCall, messageId, scope)
     fun rejectTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, reason: String? = null) = rejectTerminalToolImpl(toolCall, messageId, reason)
-    fun approveAllPendingTools(list: List<PendingToolApproval>) = approveAllPendingToolsImpl(list)
-    fun rejectAllPendingTools(list: List<PendingToolApproval>, reason: String? = null) = rejectAllPendingToolsImpl(list, reason)
     fun terminateRunningTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) = terminateRunningTerminalToolImpl(toolCall, messageId)
     fun proceedAfterTermination(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, userInstructions: String?) = proceedAfterTerminationImpl(toolCall, messageId, userInstructions)
     fun submitUserChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>, summaryDisplay: String) = submitUserChoicesImpl(toolCall, messageId, responses, summaryDisplay)

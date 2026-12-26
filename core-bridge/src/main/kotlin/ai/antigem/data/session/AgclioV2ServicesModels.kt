@@ -538,24 +538,6 @@ data class WebPreviewSessionV2(
 )
 
 @Serializable
-data class WebPreviewUpsertV2Request(
-    val id: String? = null,
-    val url: String,
-    val port: Int? = null,
-    val title: String? = null,
-    val viewport: String? = null,
-    val active: Boolean? = null,
-    val attached: Boolean? = null,
-    val consoleErrors: Int? = null,
-    val networkErrors: Int? = null,
-    val hmrStatus: String? = null,
-    val colorScheme: String? = null,
-    val networkSim: String? = null,
-    val label: String? = null,
-    val runtimeId: String? = null,
-)
-
-@Serializable
 data class WebPreviewSessionsV2Response(
     val success: Boolean = false,
     val profile: String = "default",

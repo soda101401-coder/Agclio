@@ -1,16 +1,17 @@
 //! Verify the exact CLI workspace for a UI-selected design document.
 //! The renderer stays in the workspace's host. This cannot create a new session.
 use super::*;
+use serde::Serialize;
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Target {
-    profile: String,
-    provider: ProviderId,
-    conversation_id: String,
-    runtime_id: String,
-    cwd: String,
-    bridge_epoch: u64,
+pub(crate) struct Target {
+    pub(crate) profile: String,
+    pub(crate) provider: ProviderId,
+    pub(crate) conversation_id: String,
+    pub(crate) runtime_id: String,
+    pub(crate) cwd: String,
+    pub(crate) bridge_epoch: u64,
 }
 
 fn matches(target: &Target, snapshot: &types::SessionSnapshot) -> bool {
@@ -20,23 +21,37 @@ fn matches(target: &Target, snapshot: &types::SessionSnapshot) -> bool {
         && snapshot.canonical_meta.cwd.as_deref() == Some(target.cwd.as_str())
 }
 
+impl Target {
+    pub(crate) fn is_current(&self, store: &store::SessionStore) -> bool {
+        if self.cwd.is_empty() || self.bridge_epoch != store.bridge_epoch() {
+            return false;
+        }
+        let Ok(key) = SessionKey::validated(self.profile.clone(), self.provider, self.conversation_id.clone()) else {
+            return false;
+        };
+        store.inspect_snapshot(&key, |snapshot| matches(self, snapshot)).unwrap_or(false)
+    }
+
+    pub(crate) fn verify(&self, store: &store::SessionStore, headers: &HeaderMap) -> Result<(), DriverError> {
+        transport_context(headers, Some(self.profile.clone()), Some(self.runtime_id.clone()))?;
+        SessionKey::validated(self.profile.clone(), self.provider, self.conversation_id.clone())
+            .map_err(DriverError::bad_request)?;
+        if !self.is_current(store) {
+            return Err(DriverError::conflict("Design workspace changed; reopen preview"));
+        }
+        Ok(())
+    }
+}
+
 pub(super) async fn verify(
     State(runtime): State<SessionRuntime>,
     headers: HeaderMap,
     Json(target): Json<Target>,
 ) -> Response {
-    let result = (|| {
-        let context = transport_context(&headers, Some(target.profile.clone()), Some(target.runtime_id.clone()))?;
-        let key = SessionKey::validated(context.profile, target.provider, target.conversation_id.clone())
-            .map_err(DriverError::bad_request)?;
-        let snapshot = runtime.store.snapshot(&key)
-            .ok_or_else(|| DriverError::conflict("Design session disappeared; reopen preview"))?;
-        if target.cwd.is_empty() || !matches(&target, &snapshot) {
-            return Err(DriverError::conflict("Design workspace changed; reopen preview"));
-        }
-        Ok(json!({"success":true}))
-    })();
-    match result { Ok(value) => Json(value).into_response(), Err(err) => err_response(err) }
+    match target.verify(&runtime.store, &headers) {
+        Ok(()) => Json(json!({"success":true})).into_response(),
+        Err(err) => err_response(err),
+    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.session.blocksComposer
 import ai.antigem.data.agent.isPaseoDraftId
 
 import ai.antigem.core.resources.R
@@ -243,6 +244,7 @@ fun ChatScreen(
             planInComposer = currentConv != null && !isReadOnlyChat, firstPromptHandoff = firstPromptHandoff)
     )
     val scrollState = rememberChatListScrollState(convKey, feedItems, firstPromptHandoff?.draftId ?: convKey)
+    val pendingRustRequests by viewModel.unifiedPendingRequests.collectAsStateWithLifecycle()
     val workingSnapshot = if (isReadOnlyChat) null else chatTailWorkingSnapshot(
         messages = messages,
         run = activeRunState.takeIf { it.conversationId == currentConv?.id }
@@ -250,11 +252,8 @@ fun ChatScreen(
         isActivelyRunning = isActivelyRunning,
         feedItems = feedItems,
         handoff = firstPromptHandoff,
-        pendingNativeInteraction = (mode.isClaude && statuses.claudePending.isNotEmpty()) ||
-            (mode.isOpenCode && statuses.openCodePending.isNotEmpty()) ||
-            (mode.isCodex && statuses.codexPending.isNotEmpty()) ||
-            (mode.isDsh && (statuses.dshPendingApprovals.isNotEmpty() || statuses.dshPendingQuestions.any { it.rawPayload["state"] != kotlinx.serialization.json.JsonPrimitive("continued") })) ||
-            (mode.isPaseo && paseoPermission != null),
+        pendingNativeInteraction = pendingRustRequests?.takeIf { it.key == viewModel.chatSessionKeyFor(currentConv) }
+            ?.items?.any { it.blocksComposer() } == true,
     )
     val currentModel = chatDisplayModel(
         mode, currentConv, paseoSelection, paseoProviders, selectedModelId,
@@ -460,7 +459,6 @@ fun ChatScreen(
         cloudProjects = cloudProjects,
         claudePending = statuses.claudePending,
         openCodePending = statuses.openCodePending,
-        codexPending = statuses.codexPending,
         claudeChatState = statuses.claudeChatState,
         claudeState = statuses.claudeState,
         openCodeState = statuses.openCodeChatState,

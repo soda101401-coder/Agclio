@@ -1263,15 +1263,29 @@ class RustAgentChatBackend(
         error: JsonElement? = null,
         onAccepted: () -> Unit = {},
         onFailure: (String) -> Unit = {},
-    ): Boolean = respondApproval(
-        requestId = approval.requestId,
-        result = result,
-        error = error,
-        expectedConversationId = conversationId,
-        onFailure = onFailure,
-        expectedApproval = approval,
-        onAccepted = onAccepted,
-    )
+    ): Boolean {
+        val owner = focus?.takeIf { it.key.conversationId == conversationId } ?: return false
+        val observed = lastSnapshot.value?.takeIf { it.key == owner.key } ?: return false
+        fun responseScopeCurrent(): Boolean = isCurrentFocus(owner) &&
+            lastSnapshot.value?.sameInteractionScope(observed) == true
+        fun stillCurrent(): Boolean = responseScopeCurrent() && ownsPendingApproval(conversationId, approval)
+        if (!stillCurrent()) return false
+        scope.launch {
+            if (!stillCurrent()) return@launch
+            client.respondApproval(
+                key = owner.key,
+                requestId = approval.requestId,
+                result = result,
+                error = error,
+                extraHeaders = headersForSession(owner.key),
+                mayDispatch = ::stillCurrent,
+            ).onSuccess { if (responseScopeCurrent()) onAccepted() }.onFailure { err ->
+                if (err is CancellationException) throw err
+                if (responseScopeCurrent()) onFailure(err.message ?: "Failed to respond to approval")
+            }
+        }
+        return true
+    }
 
     fun respondUnifiedRequest(
         conversationId: String,
@@ -1288,44 +1302,6 @@ class RustAgentChatBackend(
         onAccepted = onAccepted,
         onFailure = onFailure,
     )
-
-    fun respondApproval(requestId: String, result: JsonElement? = null, error: JsonElement? = null,
-        expectedConversationId: String? = null, onFailure: (String) -> Unit = {},
-    ): Boolean = respondApproval(requestId, result, error, expectedConversationId, onFailure, null)
-
-    private fun respondApproval(
-        requestId: String,
-        result: JsonElement?,
-        error: JsonElement?,
-        expectedConversationId: String?,
-        onFailure: (String) -> Unit,
-        expectedApproval: ApprovalItem?,
-        onAccepted: () -> Unit = {},
-    ): Boolean {
-        val owner = focus ?: return false
-        val epoch = expectedApproval?.let { lastSnapshot.value?.takeIf { it.key == owner.key }?.bridgeEpoch }
-        fun responseScopeCurrent(): Boolean = isCurrentFocus(owner) &&
-            (epoch == null || lastSnapshot.value?.takeIf { it.key == owner.key }?.bridgeEpoch == epoch)
-        fun stillCurrent(): Boolean = responseScopeCurrent() &&
-            (expectedConversationId == null || owner.key.conversationId == expectedConversationId) &&
-            (expectedApproval == null || ownsPendingApproval(owner.key.conversationId, expectedApproval))
-        if (!stillCurrent()) return false
-        scope.launch {
-            if (!stillCurrent()) return@launch
-            client.respondApproval(
-                key = owner.key,
-                requestId = requestId,
-                result = result,
-                error = error,
-                extraHeaders = headersForSession(owner.key),
-                mayDispatch = ::stillCurrent,
-            ).onSuccess { if (responseScopeCurrent()) onAccepted() }.onFailure { err ->
-                if (err is CancellationException) throw err
-                if (responseScopeCurrent()) onFailure(err.message ?: "Failed to respond to approval")
-            }
-        }
-        return true
-    }
 
     fun claudeInteractionOwner(conversationId: String?): Any? =
         focus?.takeIf { provider == ProviderId.CLAUDE && it.key.conversationId == conversationId &&
@@ -1638,37 +1614,10 @@ class RustAgentChatBackend(
         val error = if (choiceId == null) {
             buildJsonObject { put("cancelled", true) }
         } else null
-        val pending = _pendingRequests.value.firstOrNull {
+        val pending = _pendingRequests.value.singleOrNull {
             it.requestId == requestId && ownsPendingApproval(conversationId, it)
-        }
-        if (pending != null) {
-            respondCurrentApproval(
-                conversationId = conversationId,
-                approval = pending,
-                result = result,
-                error = error,
-                onFailure = { store.conversationError.value = it },
-            )
-            return
-        }
-        val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) } ?: return
-        val snapEpoch = lastSnapshot.value?.takeIf { it.key == owner.key }?.bridgeEpoch ?: return
-        val key = owner.key
-        scope.launch {
-            client.respondApproval(
-                key = key,
-                requestId = requestId,
-                result = result,
-                error = error,
-                extraHeaders = headersForSession(key),
-                mayDispatch = { isCurrentFocus(owner) && lastSnapshot.value?.bridgeEpoch == snapEpoch },
-            ).onFailure { err ->
-                if (err is CancellationException) throw err
-                if (isCurrentFocus(owner)) {
-                    store.conversationError.value = err.message ?: "Failed to respond to approval"
-                }
-            }
-        }
+        } ?: return
+        respondCurrentApproval(conversationId, pending, result, error, onFailure = { store.conversationError.value = it })
     }
 
     // --- AgentMessageDeliveryBackend ---
@@ -1823,17 +1772,14 @@ class RustAgentChatBackend(
 
     internal fun applySnapshot(incoming: SessionSnapshot) {
         val previous = lastSnapshot.value
-        val sameApprovalScope = previous?.key == incoming.key && previous.bridgeEpoch == incoming.bridgeEpoch
-        if (sameApprovalScope && previous.revision > incoming.revision) return
+        val sameSessionEpoch = previous?.key == incoming.key && previous.bridgeEpoch == incoming.bridgeEpoch
+        if (sameSessionEpoch && previous.revision > incoming.revision) return
+        val sameApprovalScope = previous?.sameInteractionScope(incoming) == true
         val isFreshScope = previous == null || !sameApprovalScope
 
-        // Equal StateFlow values retain their published DTOs; reply admission tests identity.
-        val published = _pendingApprovals.value
-        val snap = if (sameApprovalScope && published !== incoming.pendingApprovals && published == incoming.pendingApprovals) {
-            incoming.copy(pendingApprovals = published)
-        } else {
-            incoming
-        }
+        // StateFlow retains equal values. Preserve currently published exact DTOs only
+        // for the same native owner; an equal-but-renewed card is a different request.
+        val snap = incoming.withInteractionIdentities(_pendingApprovals.value, sameApprovalScope)
         lastSnapshot.value = snap
         val turnSettledToIdle = previous?.runState?.phase != snap.runState.phase && snap.runState.phase == RunPhase.IDLE
         if(previous?.key!=snap.key || previous.canonicalMeta.runtimeId!=snap.canonicalMeta.runtimeId || previous.bridgeEpoch!=snap.bridgeEpoch || turnSettledToIdle) {

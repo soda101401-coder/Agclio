@@ -6,6 +6,9 @@ import com.termux.terminal.TerminalBuffer
 import ai.antigem.data.ide.shellQuote
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.webpreview.DesignTarget
+import ai.antigem.data.webpreview.WebPreviewBinding
+import ai.antigem.data.webpreview.WebPreviewSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,8 +40,20 @@ data class RunEntry(
     /** "panel" or "ide": the IDE closes its own runs when its runner sheet closes. */
     val origin: String = "panel",
     /** Remote runs: the tmux session on the server the command runs in. */
-    val tmuxName: String? = null
-)
+    val tmuxName: String? = null,
+    val previewBinding: WebPreviewBinding? = null,
+) {
+    fun previewSource(url: String): WebPreviewSource? {
+        val binding = previewBinding ?: return null
+        val initialSession = session
+        return WebPreviewSource(binding, id, url) {
+            RunManager.find(id)?.let { live ->
+                live.session === initialSession && live.status == RunStatus.RUNNING &&
+                    !initialSession.isExited.value
+            } == true
+        }.takeIf { it.matchesOrigin(url) }
+    }
+}
 
 /**
  * Owns every run, independent of any screen: the Run panel, its minimized bubble and the IDE only show these. A run
@@ -87,11 +102,20 @@ object RunManager {
 
     fun find(id: String): RunEntry? = _runs.value.find { it.id == id }
 
-    fun start(context: Context, name: String, command: String, folder: String, origin: String = "panel"): RunEntry {
+    fun start(
+        context: Context, name: String, command: String, folder: String, origin: String = "panel",
+        designTarget: DesignTarget? = null,
+    ): RunEntry {
         appContext = context.applicationContext
         val id = UUID.randomUUID().toString()
+        val binding = designTarget?.let(WebPreviewBinding::capture)
         val (session, tmux) = createSession(context.applicationContext, id, name, command, folder)
-        val entry = RunEntry(id = id, name = name, command = command, folder = folder, session = session, origin = origin, tmuxName = tmux)
+        val owner = binding?.takeIf {
+            tmux == null && session.runtime?.id == it.target.runtimeId &&
+                session.workingDirectory == it.target.cwd && it.isCurrent()
+        }
+        val entry = RunEntry(id = id, name = name, command = command, folder = folder, session = session,
+            origin = origin, tmuxName = tmux, previewBinding = owner)
         _runs.update { it + entry }
         watch(entry)
         return entry
@@ -106,7 +130,11 @@ object RunManager {
         val (session, tmux) = createSession(context.applicationContext, id, old.name, old.command, old.folder)
         val fresh = old.copy(
             session = session, tmuxName = tmux, status = RunStatus.RUNNING, exitCode = null,
-            startedAt = System.currentTimeMillis(), finishedAt = null
+            startedAt = System.currentTimeMillis(), finishedAt = null,
+            previewBinding = old.previewBinding?.takeIf {
+                tmux == null && session.runtime?.id == it.target.runtimeId &&
+                    session.workingDirectory == it.target.cwd && it.isCurrent()
+            },
         )
         _runs.update { list -> list.map { if (it.id == id) fresh else it } }
         watch(fresh)

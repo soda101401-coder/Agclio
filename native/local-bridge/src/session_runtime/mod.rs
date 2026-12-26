@@ -12,7 +12,7 @@ pub(crate) mod provider_capabilities;
 mod provider_selection;
 mod external_mcp;
 pub mod screen_view;
-mod design_preview;
+pub(crate) mod design_preview;
 mod queue_projection;
 mod draft_controls;
 pub mod store;

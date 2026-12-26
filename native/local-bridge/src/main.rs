@@ -596,7 +596,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             capabilities.push("session-host-requests-v1");
         }
         services.git_work = session_builder.native_work_counter();
-        protected = protected.merge(services.routes(managed_profiles));
+        protected = protected.merge(services.routes(managed_profiles, session_builder.store()));
         if let Some((core, binary)) = claude_stdio_arg {
             let (routes, host, cleanup) = claude_stdio::remote_routes_with_handle(
                 PathBuf::from(core), PathBuf::from(binary), home_dir.clone(), projects_dir.clone(), shutdown.clone(),

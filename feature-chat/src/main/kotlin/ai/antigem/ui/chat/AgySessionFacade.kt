@@ -171,6 +171,9 @@ class AgySessionFacade(
                         status = "PENDING_APPROVAL",
                         interactionType = item.kind.takeIf { it.isNotBlank() },
                         actionTitle = item.title.takeIf { it.isNotBlank() },
+                        nativeApprovalScopes = item.options.mapNotNull { option ->
+                            option.id.takeIf { it.startsWith("scope:") }?.removePrefix("scope:")
+                        }.ifEmpty { listOf("PERMISSION_SCOPE_ONCE") },
                     ),
                     messageId = fallbackMsgId,
                 )
@@ -581,6 +584,25 @@ class AgySessionFacade(
         )
     }
 
+    /**
+     * A real Rust request may arrive before its matching transcript message. Reply to the exact
+     * request that rendered the card, including that case; never use a fabricated tool's command.
+     */
+    internal fun answerComposerApproval(
+        conversationId: String,
+        approval: ai.antigem.data.session.ApprovalItem,
+        allow: Boolean,
+        approvalScope: String?,
+        reason: String?,
+    ): Boolean = rustBackend.respondCurrentApproval(
+        conversationId = conversationId,
+        approval = approval,
+        result = agyComposerApprovalReply(
+            allow, approvalScope ?: defaultApprovalScope.value, reason,
+        ),
+        onFailure = ::reportNativeActionFailure,
+    )
+
     fun approveAndExecuteTerminalTool(toolCall: ToolCall, messageId: String, scope: String? = null) {
         val (conversation, tool) = currentNativeTool(toolCall, messageId) ?: return
         val requestedScope = scope ?: defaultApprovalScope.value ?: "PERMISSION_SCOPE_ONCE"
@@ -607,15 +629,10 @@ class AgySessionFacade(
     fun terminateRunningTerminalTool(toolCall: ToolCall, messageId: String) {
         val (conversation, tool) = currentNativeTool(toolCall, messageId) ?: return
         val step = tool.stepIndex ?: return
-        rustBackend.respondApproval(
-            requestId = tool.id,
-            result = buildJsonObject {
-                put("action", "terminate")
-                put("stepIndices", buildJsonArray { add(step) })
-            },
-            expectedConversationId = conversation.id,
-            onFailure = ::reportNativeActionFailure,
-        )
+        // Cancelling a running command is not answering a pending permission.
+        rustBackend.dispatchCurrentAgyAction(conversation.id, "CancelCascadeSteps", buildJsonObject {
+            put("stepIndices", buildJsonArray { add(step) })
+        })
     }
 
     fun proceedAfterTermination(toolCall: ToolCall, messageId: String, userInstructions: String?) {

@@ -151,7 +151,6 @@ internal data class ChatAgentStatuses(
     val codexStatus: ai.antigem.data.agent.codex.CodexStatus?,
     val codexAccount: ai.antigem.data.agent.codex.CodexAccount?,
     val codexModelsFailed: Boolean,
-    val codexPending: List<ai.antigem.data.session.ApprovalItem>,
     val openClaudeChatLogin: () -> Unit,
     val openClaudeSettings: (ai.antigem.ui.claude.ClaudeSettingsPage) -> Unit,
     val localRuntimeEntry: ai.antigem.ui.agents.AgentStatusEntry? = null,
@@ -205,9 +204,6 @@ internal fun rememberChatAgentStatuses(
     val openCodeState by viewModel.openCodeState.collectAsStateWithLifecycle()
     val openCodeStatus by viewModel.openCodeStatus.collectAsStateWithLifecycle()
     val openCodeModelsError = if (mode.isOpenCode) viewModel.openCodeChatModelsError.collectAsStateWithLifecycle().value else null
-    val codexPending = if (mode.isCodex) {
-        viewModel.codexRequestBackend(currentConv)?.pendingApprovals?.collectAsStateWithLifecycle()?.value.orEmpty()
-    } else emptyList()
     val codexState by viewModel.codexState.collectAsStateWithLifecycle()
     val codexStatus by viewModel.codexStatus.collectAsStateWithLifecycle()
     val codexAccount by viewModel.codexAccount.collectAsStateWithLifecycle()
@@ -794,7 +790,6 @@ internal fun rememberChatAgentStatuses(
         codexStatus = codexStatus,
         codexAccount = codexAccount,
         codexModelsFailed = codexModelsError != null,
-        codexPending = codexPending,
         openClaudeChatLogin = openClaudeChatLogin,
         openClaudeSettings = openClaudeSettings,
         localRuntimeEntry = localRuntimeEntry,

@@ -2,6 +2,8 @@
 //! peak/off-peak pricing windows, and plugin/extension marketplace cache &
 //! installed state under `<home_dir>/.agclio/`.
 
+use crate::session_runtime::{design_preview::Target, err_response, store::SessionStore};
+use sha2::{Digest, Sha256};
 use super::storage::{reply_err, resolve_profile, write_json_atomic, ProfileLocks};
 
 #[path = "extensions_marketplace.rs"]
@@ -18,15 +20,18 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     fs, io,
     path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 use url::Url;
 
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 const MAX_WEBPREVIEW_SESSIONS: usize = 32;
+// "Active" means an attached renderer renewed its lease, not that the CLI/dev server is ready.
+const WEBPREVIEW_LEASE: Duration = Duration::from_secs(24);
 const BEIJING_OFFSET_SECS: i32 = 8 * 3600;
 const PRICING_EFFECTIVE_START_MS: i64 = 1_786_896_000_000; // 2026-08-17 00:00:00 UTC+8
 const PRICING_EFFECTIVE_END_MS: i64 = 1_830_268_800_000; // 2028-01-01 00:00:00 UTC+8
@@ -56,10 +61,6 @@ const CHINA_PUBLIC_HOLIDAYS: &[&str] = &[
     "2027-10-05", "2027-10-06", "2027-10-07",
 ];
 
-fn default_true() -> bool {
-    true
-}
-
 fn default_viewport() -> String {
     "mobile".to_owned()
 }
@@ -85,10 +86,17 @@ struct ExtensionsGatewayState {
     home_dir: PathBuf,
     locks: ProfileLocks,
     http: Arc<Client>,
+    session_store: SessionStore,
+    preview_leases: Arc<Mutex<HashMap<String, PreviewLease>>>,
 }
 
 impl ExtensionsGatewayState {
+    #[cfg(test)]
     fn new(home_dir: PathBuf) -> Self {
+        Self::with_session_store(home_dir, SessionStore::new())
+    }
+
+    fn with_session_store(home_dir: PathBuf, session_store: SessionStore) -> Self {
         let http = Client::builder()
             .timeout(Duration::from_secs(12))
             .user_agent("Agclio-LocalBridge/2.0")
@@ -98,6 +106,8 @@ impl ExtensionsGatewayState {
             home_dir,
             locks: ProfileLocks::new(),
             http: Arc::new(http),
+            session_store,
+            preview_leases: Arc::default(),
         }
     }
 
@@ -123,13 +133,20 @@ impl ExtensionsGatewayState {
     }
 }
 
-pub(crate) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf) -> Router<S> {
-    let state = ExtensionsGatewayState::new(home_dir);
+pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
+    home_dir: PathBuf,
+    session_store: SessionStore,
+) -> Router<S> {
+    let state = ExtensionsGatewayState::with_session_store(home_dir, session_store);
+    routes_with_state(state)
+}
+
+fn routes_with_state<S: Clone + Send + Sync + 'static>(state: ExtensionsGatewayState) -> Router<S> {
     Router::new()
         .route(
             "/api/v2/webpreview/sessions",
             get(list_webpreview_sessions)
-                .post(upsert_webpreview_session)
+                .post(webpreview_command)
                 .delete(delete_webpreview_session)
                 .layer(DefaultBodyLimit::max(MAX_BODY_BYTES)),
         )
@@ -157,7 +174,7 @@ pub struct WebPreviewSession {
     pub title: String,
     #[serde(default = "default_viewport")]
     pub viewport: String,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub active: bool,
     #[serde(default)]
     pub attached: bool,
@@ -175,6 +192,10 @@ pub struct WebPreviewSession {
     pub label: Option<String>,
     #[serde(default)]
     pub runtime_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    owner: Option<Target>,
+    #[serde(default)]
+    revision: u64,
     #[serde(default)]
     pub created_at_ms: i64,
     #[serde(default)]
@@ -192,36 +213,20 @@ struct WebPreviewQuery {
     all: bool,
 }
 
+// Reuse the scoped design verifier; a URL or port is never an owner.
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct UpsertWebPreviewRequest {
-    #[serde(default)]
-    id: Option<String>,
-    url: String,
-    #[serde(default)]
-    port: Option<u16>,
-    #[serde(default)]
-    title: Option<String>,
-    #[serde(default)]
-    viewport: Option<String>,
-    #[serde(default)]
-    active: Option<bool>,
-    #[serde(default)]
-    attached: Option<bool>,
-    #[serde(default)]
-    console_errors: Option<u32>,
-    #[serde(default)]
-    network_errors: Option<u32>,
-    #[serde(default)]
-    hmr_status: Option<String>,
-    #[serde(default)]
-    color_scheme: Option<String>,
-    #[serde(default)]
-    network_sim: Option<String>,
-    #[serde(default)]
-    label: Option<String>,
-    #[serde(default)]
-    runtime_id: Option<String>,
+#[serde(tag = "action", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+enum WebPreviewCommand {
+    Inspect { target: Target },
+    Attach { target: Target, expected_revision: u64, url: String, title: String, viewport: String },
+    Renew { target: Target, revision: u64 },
+    Detach { target: Target, revision: u64 },
+}
+
+#[derive(Clone, Copy)]
+struct PreviewLease {
+    revision: u64,
+    expires: Instant,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -229,6 +234,8 @@ struct UpsertWebPreviewRequest {
 struct WebPreviewStore {
     #[serde(default)]
     sessions: Vec<WebPreviewSession>,
+    #[serde(default)]
+    revision: u64,
     #[serde(default)]
     updated_at_ms: i64,
 }
@@ -274,27 +281,41 @@ fn normalize_preview_url(raw: &str, explicit_port: Option<u16>) -> io::Result<(S
             "webpreview sessions only allow loopback hosts (localhost, 127.0.0.1, 0.0.0.0, ::1)",
         ));
     }
+    if !parsed.username().is_empty() || parsed.password().is_some() || parsed.port() == Some(0) {
+        return Err(invalid_input("invalid loopback preview authority"));
+    }
+    parsed.set_query(None);
+    parsed.set_fragment(None);
     let resolved_port = parsed.port().or(explicit_port);
     Ok((parsed.to_string(), resolved_port))
 }
 
-fn derive_session_id(id: Option<&str>, port: Option<u16>, url: &str) -> String {
-    if let Some(explicit) = id.map(str::trim).filter(|s| !s.is_empty()) {
-        return explicit.to_owned();
-    }
-    if let Some(p) = port {
-        return format!("port-{p}");
-    }
-    format!("url-{}", fnv1a_short(url))
+fn scoped_id(target: &Target) -> String {
+    // Digest input is the complete, canonically serialized target, not a truncated port/hash.
+    let scope = serde_json::to_vec(target).expect("target serialization is infallible");
+    format!("preview-{}", hex::encode(Sha256::digest(scope)))
 }
 
-fn fnv1a_short(input: &str) -> String {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for b in input.as_bytes() {
-        hash ^= *b as u64;
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    format!("{:08x}", (hash & 0xffff_ffff) as u32)
+fn stale_preview() -> Response {
+    (StatusCode::CONFLICT, Json(json!({"success":false,"error":"Preview ownership changed or expired"}))).into_response()
+}
+
+fn preview_receipt(id: &str, revision: u64, active: bool, profile: &str) -> Response {
+    Json(json!({"success":true,"id":id,"revision":revision,"active":active,"profile":profile})).into_response()
+}
+
+fn project_preview_sessions(state: &ExtensionsGatewayState, sessions: Vec<WebPreviewSession>) -> Vec<WebPreviewSession> {
+    let leases = state.preview_leases.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    sessions.into_iter().map(|mut item| {
+        // Legacy or restarted records are history only, even if old JSON says "active".
+        item.active = leases.get(&item.id).is_some_and(|lease| {
+            lease.expires > now && lease.revision == item.revision &&
+                item.owner.as_ref().is_some_and(|owner| owner.is_current(&state.session_store))
+        });
+        item.attached = item.active;
+        item
+    }).collect()
 }
 
 async fn list_webpreview_sessions(
@@ -315,11 +336,8 @@ async fn list_webpreview_sessions(
     };
     match loaded {
         Ok(store) => {
-            let sessions: Vec<WebPreviewSession> = if query.active_only {
-                store.sessions.into_iter().filter(|s| s.active).collect()
-            } else {
-                store.sessions
-            };
+            let sessions: Vec<_> = project_preview_sessions(&state, store.sessions)
+                .into_iter().filter(|item| !query.active_only || item.active).collect();
             Json(json!({
                 "success": true,
                 "profile": profile,
@@ -332,110 +350,124 @@ async fn list_webpreview_sessions(
     }
 }
 
-async fn upsert_webpreview_session(
+async fn webpreview_command(
     State(state): State<ExtensionsGatewayState>,
     headers: HeaderMap,
-    Json(req): Json<UpsertWebPreviewRequest>,
+    Json(command): Json<WebPreviewCommand>,
 ) -> Response {
+    let target = match &command {
+        WebPreviewCommand::Inspect { target }
+        | WebPreviewCommand::Attach { target, .. }
+        | WebPreviewCommand::Renew { target, .. }
+        | WebPreviewCommand::Detach { target, .. } => target,
+    };
+    if let Err(err) = target.verify(&state.session_store, &headers) {
+        return err_response(err);
+    }
     let profile = match resolve_profile(&headers) {
-        Ok(p) => p,
-        Err(err) => return reply_err(err),
+        Ok(profile) if profile == target.profile => profile,
+        // A command must carry exactly the canonical profile once; do not use untrusted paths.
+        _ => return reply_err(invalid_input("missing or noncanonical preview profile")),
     };
-    let (normalized_url, resolved_port) = match normalize_preview_url(&req.url, req.port) {
-        Ok(v) => v,
-        Err(err) => return reply_err(err),
-    };
-    let session_id = derive_session_id(req.id.as_deref(), resolved_port, &normalized_url);
-    let now = now_ms();
-
-    let lock = state.locks.for_profile(&profile);
+    let profile = profile.as_str();
+    let id = scoped_id(target);
+    let lock = state.locks.for_profile(profile);
     let _guard = lock.write().await;
-    let path = state.webpreview_path(&profile);
+    if !target.is_current(&state.session_store) {
+        return stale_preview();
+    }
+
+    // Renewal never creates an attachment or touches disk, nor does it extend an expired lease.
+    if let WebPreviewCommand::Renew { revision, .. } = &command {
+        let mut leases = state.preview_leases.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(lease) = leases.get_mut(&id) else { return stale_preview(); };
+        let now = Instant::now();
+        if lease.revision != *revision || lease.expires <= now {
+            return stale_preview();
+        }
+        lease.expires = now + WEBPREVIEW_LEASE;
+        return preview_receipt(&id, *revision, true, profile);
+    }
+
+    let path = state.webpreview_path(profile);
     let read_path = path.clone();
     let mut store = match tokio::task::spawn_blocking(move || read_webpreview_store(&read_path)).await {
         Ok(Ok(s)) => s,
         Ok(Err(err)) => return reply_err(err),
         Err(err) => return reply_err(io::Error::other(err)),
     };
-
-    let session = if let Some(existing) = store.sessions.iter_mut().find(|s| s.id == session_id) {
-        existing.url = normalized_url;
-        existing.port = resolved_port;
-        if let Some(title) = req.title {
-            existing.title = title;
-        }
-        if let Some(viewport) = req.viewport {
-            existing.viewport = viewport;
-        }
-        if let Some(active) = req.active {
-            existing.active = active;
-        }
-        if let Some(attached) = req.attached {
-            existing.attached = attached;
-        }
-        if let Some(ce) = req.console_errors {
-            existing.console_errors = ce;
-        }
-        if let Some(ne) = req.network_errors {
-            existing.network_errors = ne;
-        }
-        if let Some(hmr) = req.hmr_status {
-            existing.hmr_status = hmr;
-        }
-        if let Some(cs) = req.color_scheme {
-            existing.color_scheme = cs;
-        }
-        if let Some(ns) = req.network_sim {
-            existing.network_sim = ns;
-        }
-        if req.label.is_some() {
-            existing.label = req.label;
-        }
-        if req.runtime_id.is_some() {
-            existing.runtime_id = req.runtime_id;
-        }
-        existing.updated_at_ms = now;
-        existing.clone()
-    } else {
-        let created = WebPreviewSession {
-            id: session_id,
-            url: normalized_url,
-            port: resolved_port,
-            title: req.title.unwrap_or_default(),
-            viewport: req.viewport.unwrap_or_else(default_viewport),
-            active: req.active.unwrap_or(true),
-            attached: req.attached.unwrap_or(false),
-            console_errors: req.console_errors.unwrap_or(0),
-            network_errors: req.network_errors.unwrap_or(0),
-            hmr_status: req.hmr_status.unwrap_or_default(),
-            color_scheme: req.color_scheme.unwrap_or_else(default_color_scheme),
-            network_sim: req.network_sim.unwrap_or_else(default_network_sim),
-            label: req.label,
-            runtime_id: req.runtime_id,
-            created_at_ms: now,
-            updated_at_ms: now,
-        };
-        store.sessions.insert(0, created.clone());
-        store.sessions.truncate(MAX_WEBPREVIEW_SESSIONS);
-        created
+    let existing = store.sessions.iter().position(|item| item.id == id && item.owner.as_ref() == Some(target));
+    // An absent row is versioned by the inventory watermark. An old attach cannot recreate a
+    // deleted/evicted record after a delayed response, even when the owner is still current.
+    let expected = existing.map_or(store.revision, |idx| store.sessions[idx].revision);
+    if matches!(&command, WebPreviewCommand::Inspect { .. }) {
+        return preview_receipt(&id, expected, false, profile);
+    }
+    let revision = match store.revision.checked_add(1) {
+        Some(next) => next,
+        None => return stale_preview(),
     };
-
+    let now = now_ms();
+    let mut evicted = Vec::new();
+    let attach = match &command {
+        WebPreviewCommand::Attach { expected_revision, url, title, viewport, .. } => {
+            if *expected_revision != expected {
+                return stale_preview();
+            }
+            let (url, port) = match normalize_preview_url(url, None) {
+                Ok(value) => value,
+                Err(err) => return reply_err(err),
+            };
+            if !matches!(viewport.as_str(), "mobile" | "tablet" | "desktop") {
+                return reply_err(invalid_input("invalid preview viewport"));
+            }
+            let created_at_ms = existing.map_or(now, |idx| store.sessions.remove(idx).created_at_ms);
+            store.sessions.insert(0, WebPreviewSession {
+                id: id.clone(), url, port, title: title.chars().take(256).collect(), viewport: viewport.clone(),
+                active: false, attached: false, console_errors: 0, network_errors: 0, hmr_status: String::new(),
+                color_scheme: default_color_scheme(), network_sim: default_network_sim(), label: None,
+                runtime_id: Some(target.runtime_id.clone()), owner: Some(target.clone()),
+                revision, created_at_ms, updated_at_ms: now,
+            });
+            if store.sessions.len() > MAX_WEBPREVIEW_SESSIONS {
+                evicted.extend(store.sessions.drain(MAX_WEBPREVIEW_SESSIONS..).map(|item| item.id));
+            }
+            true
+        }
+        WebPreviewCommand::Detach { revision: detached, .. } => {
+            let Some(idx) = existing else { return stale_preview(); };
+            if *detached != expected {
+                return stale_preview();
+            }
+            store.sessions[idx].revision = revision;
+            store.sessions[idx].updated_at_ms = now;
+            false
+        }
+        _ => unreachable!(),
+    };
+    store.revision = revision;
     store.updated_at_ms = now;
-    let write_path = path.clone();
-    let store_to_save = store.clone();
-    match tokio::task::spawn_blocking(move || write_json_atomic(&write_path, &store_to_save)).await {
+    match tokio::task::spawn_blocking(move || write_json_atomic(&path, &store)).await {
         Ok(Ok(())) => {}
         Ok(Err(err)) => return reply_err(err),
         Err(err) => return reply_err(io::Error::other(err)),
     }
-    Json(json!({
-        "success": true,
-        "profile": profile,
-        "session": session,
-        "sessions": store.sessions,
-        "updatedAtMs": store.updated_at_ms,
-    }))
-    .into_response()
+    let mut leases = state.preview_leases.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    leases.retain(|_, lease| lease.expires > now);
+    for id in evicted {
+        leases.remove(&id);
+    }
+    if attach {
+        if !target.is_current(&state.session_store) {
+            leases.remove(&id);
+            return stale_preview();
+        }
+        leases.insert(id.clone(), PreviewLease { revision, expires: now + WEBPREVIEW_LEASE });
+    } else {
+        leases.remove(&id);
+    }
+    preview_receipt(&id, revision, attach, profile)
 }
 
 async fn delete_webpreview_session(
@@ -462,6 +494,9 @@ async fn delete_webpreview_session(
         Err(err) => return reply_err(io::Error::other(err)),
     };
 
+    let deleted_ids: Vec<_> = store.sessions.iter()
+        .filter(|s| query.all || target_id == Some(s.id.as_str()))
+        .map(|s| s.id.clone()).collect();
     let before = store.sessions.len();
     if query.all {
         store.sessions.clear();
@@ -469,6 +504,7 @@ async fn delete_webpreview_session(
         store.sessions.retain(|s| s.id != id);
     }
     let removed = before.saturating_sub(store.sessions.len());
+    store.revision = store.revision.saturating_add(1);
     store.updated_at_ms = now_ms();
     let write_path = path.clone();
     let store_to_save = store.clone();
@@ -477,11 +513,17 @@ async fn delete_webpreview_session(
         Ok(Err(err)) => return reply_err(err),
         Err(err) => return reply_err(io::Error::other(err)),
     }
+    {
+        let mut leases = state.preview_leases.lock().unwrap_or_else(|e| e.into_inner());
+        for id in deleted_ids {
+            leases.remove(&id);
+        }
+    }
     Json(json!({
         "success": true,
         "profile": profile,
         "removed": removed,
-        "sessions": store.sessions,
+        "sessions": project_preview_sessions(&state, store.sessions),
         "updatedAtMs": store.updated_at_ms,
     }))
     .into_response()
@@ -757,6 +799,10 @@ async fn get_dsh_pricing(Query(query): Query<DshPricingQuery>) -> Response {
 }
 
 #[cfg(test)]
+#[path = "extensions_webpreview_tests.rs"]
+mod preview_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::tempdir;
@@ -815,9 +861,12 @@ mod tests {
                 network_sim: "normal".to_owned(),
                 label: None,
                 runtime_id: None,
+                owner: None,
+                revision: 0,
                 created_at_ms: 1,
                 updated_at_ms: 1,
             }],
+            revision: 0,
             updated_at_ms: 1,
         };
         write_json_atomic(&path, &store).unwrap();

@@ -115,7 +115,8 @@ object UnifiedChatRequestMapper {
         val kind = item.kind.trim().lowercase()
         val payloadObj = item.payload as? JsonObject
         val presentation = payloadObj?.get("presentation") as? JsonObject
-        val paramsObj = presentation ?: (payloadObj?.get("params") as? JsonObject) ?: payloadObj
+        val nativeAgyQuestion = (payloadObj?.get("requestedInteraction") as? JsonObject)?.get("askQuestion") as? JsonObject
+        val paramsObj = presentation ?: nativeAgyQuestion ?: (payloadObj?.get("params") as? JsonObject) ?: payloadObj
         if(presentation?.str("kind")=="unsupported")return UnifiedChatRequest.Unsupported(item.requestId,item,item.title)
         val attribution = paramsObj?.str("serverName")
             ?: paramsObj?.str("source")

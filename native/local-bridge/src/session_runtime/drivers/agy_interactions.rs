@@ -525,8 +525,9 @@ pub(crate) fn build_approval_dispatch(
     request_id: &str,
     result: Option<&Value>,
     error: Option<&Value>,
-    pending_approval: Option<&ApprovalItem>,
+    pending_approvals: &[ApprovalItem],
 ) -> Result<ApprovalDispatch, DriverError> {
+    let pending_approval = pending_approvals.iter().find(|item| item.request_id == request_id);
     let payload = result.filter(|v| v.is_object());
 
     // Batch approval support (`batch` or `approvals` array)
@@ -537,15 +538,17 @@ pub(crate) fn build_approval_dispatch(
             return Err(DriverError::bad_request("Batch approval list is empty"));
         }
         let mut built = Vec::with_capacity(items.len());
-        for (idx, item) in items.iter().enumerate() {
-            let item_req_id = item["requestId"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("{request_id}:{idx}"));
-            let rpc_body =
-                build_single_interaction_body(cascade_id, &item_req_id, Some(item), error, None)?;
-            built.push((item_req_id, rpc_body));
+        let mut seen = std::collections::HashSet::new();
+        for item in items {
+            let item_req_id = item["requestId"].as_str().filter(|id| !id.is_empty())
+                .ok_or_else(|| DriverError::bad_request("AGY batch approval requires each native request ID"))?;
+            if !seen.insert(item_req_id) {
+                return Err(DriverError::bad_request("AGY batch repeats a native request"));
+            }
+            let observed = pending_approvals.iter().find(|pending| pending.request_id == item_req_id)
+                .ok_or_else(|| DriverError::conflict("AGY request is no longer pending for this session"))?;
+            let rpc_body = build_single_interaction_body(cascade_id, item_req_id, Some(item), error, Some(observed))?;
+            built.push((item_req_id.to_owned(), rpc_body));
         }
         return Ok(ApprovalDispatch::Batch(built));
     }
@@ -606,8 +609,9 @@ pub(crate) fn build_approval_dispatch(
         });
     }
 
-    let rpc_body =
-        build_single_interaction_body(cascade_id, request_id, payload, error, pending_approval)?;
+    let observed = pending_approval
+        .ok_or_else(|| DriverError::conflict("AGY request is no longer pending for this session"))?;
+    let rpc_body = build_single_interaction_body(cascade_id, request_id, payload, error, Some(observed))?;
     Ok(ApprovalDispatch::Single {
         request_id: request_id.to_owned(),
         rpc_body,

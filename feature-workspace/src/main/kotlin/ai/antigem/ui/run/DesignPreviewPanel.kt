@@ -50,11 +50,13 @@ internal fun DesignPreviewPanel(runs:List<RunEntry>,visible:Boolean,target:()->D
         check(RuntimeEnvironments.current(app).id==it.runtimeId){"Selected runtime does not own the conversation"}
         bridge.verifyDesignTarget(it)
     }
-    suspend fun enqueue(text:String,imagePath:String?=null):Boolean{
+    suspend fun enqueue(text:String,imagePath:String?=null,stillRendered:()->Boolean={true}):Boolean{
         if(owner==null||!stillSelected(owner)) {error="Select or reopen the current CLI conversation first";return false}
         return try{
+            check(stillRendered()){"Preview changed; reopen it before sending to chat"}
             bridge.verifyDesignTarget(owner)
-            check(owner!=null&&stillSelected(owner)){"Conversation changed; reopen preview"}
+            check(stillRendered()){"Preview changed; reopen it before sending to chat"}
+            check(stillSelected(owner)){"Conversation changed; reopen preview"}
             check(RunPanel.designHandoff.compareAndSet(null,DesignHandoff(owner,text.take(12000),imagePath))){"A previous selection is still waiting for its conversation"}
             navigate();true
         }catch(c:CancellationException){throw c}catch(e:Exception){error=e.message.orEmpty().take(500);false}
@@ -75,7 +77,7 @@ internal fun DesignPreviewPanel(runs:List<RunEntry>,visible:Boolean,target:()->D
             val run=runs.firstOrNull{it.id==id}?:break
             val output=run.session.terminalSession.emulator?.screen?.getTranscriptText().orEmpty()
             val url=flutterPreviewUrl(output)
-            if(url!=null){flutterUrl=url;WebPreviewBridge.requestOpen(url);break}
+            if(url!=null){flutterUrl=url;WebPreviewBridge.requestOpen(url,run.previewSource(url));break}
             if(run.status!=RunStatus.RUNNING){error="Flutter preview did not emit widget_preview.started";break}
             delay(500)
         }
@@ -84,14 +86,14 @@ internal fun DesignPreviewPanel(runs:List<RunEntry>,visible:Boolean,target:()->D
         DsTopBarSelector(options=listOf("Web","Compose","Flutter").map{DsSegmentOption(it,it)},selected=mode,onSelect={mode=it;error=""})
         if(error.isNotBlank()) Text(error)
         when(mode){
-            "Web"->Box(Modifier.weight(1f)){WebPreviewPanel(runs,visible,::enqueue)}
+            "Web"->Box(Modifier.weight(1f)){WebPreviewPanel(runs,visible,owner,stillSelected){text,path,stillRendered->enqueue(text,path,stillRendered)}}
             "Flutter"->{
                 Text("Flutter Widget Previewer · actual Dart source, Web renderer (not Android device)")
                 DsButton(text=if(flutterRun==null)"Start widget preview" else "Stop widget preview",onClick={
                     if(flutterRun!=null){flutterRun?.let(RunManager::stop);flutterRun=null;flutterUrl=null}
-                    else perform{val o=requireOwner();flutterRun=RunManager.start(app,"Flutter Widget Preview","flutter widget-preview start --web-server --machine",o.cwd,"design-preview").id}
+                    else perform{val o=requireOwner();flutterRun=RunManager.start(app,"Flutter Widget Preview","flutter widget-preview start --web-server --machine",o.cwd,"design-preview",designTarget=o).id}
                 })
-                if(flutterUrl!=null) Box(Modifier.weight(1f)){WebPreviewPanel(runs,visible){text,path->enqueue("Flutter rendered Web surface (DOM only; not a native widget source location)\n"+text,path)}}
+                if(flutterUrl!=null) Box(Modifier.weight(1f)){WebPreviewPanel(runs,visible,owner,stillSelected,requireRunSource=true){text,path,stillRendered->enqueue("Flutter rendered Web surface (DOM only; not a native widget source location)\n"+text,path,stillRendered)}}
             }
             else -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("Compose · actual project @Preview via Android CLI")
