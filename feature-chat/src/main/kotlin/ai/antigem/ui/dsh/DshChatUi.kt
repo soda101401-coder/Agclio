@@ -89,11 +89,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
@@ -291,7 +287,6 @@ internal fun DshActionCardsPanel(
 internal fun DshSessionToolsStrip(
     jobs: List<DshBackgroundJob>,
     teamState: DshAgentTeamState?,
-    onFollowJobOutput: (String) -> kotlinx.coroutines.flow.Flow<ai.antigem.protocol.dsh.DshJobOutputFrame>?,
     onKillJob: suspend (String) -> Unit,
     onSetAgentTeamEnabled: suspend (Boolean) -> Unit,
     modifier: Modifier = Modifier
@@ -335,7 +330,6 @@ internal fun DshSessionToolsStrip(
     if (showJobsDialog) {
         DshJobsDialog(
             jobs = jobs,
-            onFollowJobOutput = onFollowJobOutput,
             onKillJob = onKillJob,
             onDismiss = { showJobsDialog = false }
         )
@@ -400,7 +394,6 @@ private fun DshDockChip(
 @Composable
 private fun DshJobsDialog(
     jobs: List<DshBackgroundJob>,
-    onFollowJobOutput: (String) -> kotlinx.coroutines.flow.Flow<ai.antigem.protocol.dsh.DshJobOutputFrame>?,
     onKillJob: suspend (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -409,8 +402,6 @@ private fun DshJobsDialog(
     var selectedJobId by remember { mutableStateOf<String?>(jobs.firstOrNull { it.isLive }?.id ?: jobs.firstOrNull()?.id) }
     var viewingJobId by remember { mutableStateOf<String?>(null) }
     val jobListState = rememberLazyListState()
-    var outputText by remember(selectedJobId) { mutableStateOf("") }
-    var streamError by remember(selectedJobId) { mutableStateOf<String?>(null) }
     var killingId by remember { mutableStateOf<String?>(null) }
     var confirmKillJob by remember { mutableStateOf<DshBackgroundJob?>(null) }
 
@@ -422,61 +413,6 @@ private fun DshJobsDialog(
         if (viewingJobId != null && jobs.none { it.id == viewingJobId }) showJobList()
         if (selectedJobId == null || jobs.none { it.id == selectedJobId }) {
             selectedJobId = jobs.firstOrNull { it.isLive }?.id ?: jobs.firstOrNull()?.id
-        }
-    }
-
-    LaunchedEffect(selectedJobId) {
-        val jid = selectedJobId ?: return@LaunchedEffect
-        val flow = onFollowJobOutput(jid) ?: return@LaunchedEffect
-        val maxChars = 24_000
-        val truncatedNotice = resources.getString(R.string.agclio_dsh_chat_runtime_output_truncated)
-        val lock = Any()
-        val sb = StringBuilder(maxChars)
-        var dirty = false
-        val flusher = launch(Dispatchers.Default) {
-            while (isActive) {
-                delay(50L)
-                val snapshot = synchronized(lock) {
-                    if (!dirty) null else {
-                        dirty = false
-                        sb.toString()
-                    }
-                }
-                if (snapshot != null) {
-                    withContext(Dispatchers.Main.immediate) {
-                        outputText = snapshot
-                    }
-                }
-            }
-        }
-        try {
-            withContext(Dispatchers.Default) {
-                flow.collect { frame ->
-                    if (!frame.droppedGap && frame.text.isEmpty()) return@collect
-                    synchronized(lock) {
-                        if (frame.droppedGap) sb.append(truncatedNotice)
-                        if (frame.text.isNotEmpty()) sb.append(frame.text)
-                        val overflow = sb.length - maxChars
-                        if (overflow > 0) sb.delete(0, overflow)
-                        dirty = true
-                    }
-                }
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            streamError = e.message
-        } finally {
-            flusher.cancel()
-            val finalSnapshot = synchronized(lock) {
-                if (!dirty) null else {
-                    dirty = false
-                    sb.toString()
-                }
-            }
-            if (finalSnapshot != null) {
-                outputText = finalSnapshot
-            }
         }
     }
 
@@ -603,21 +539,8 @@ private fun DshJobsDialog(
                                 .padding(bottom = AgclioDesign.spacing.md),
                             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                         ) {
-                            val waiting = stringResource(R.string.agclio_dsh_chat_runtime_output_wait)
-                            val visibleText = if (job.id == selectedJobId) {
-                                outputText.ifBlank { job.summary ?: waiting }
-                            } else {
-                                job.summary ?: waiting
-                            }
-                            DsTextLogPanel(text = visibleText)
-                            if (job.id == selectedJobId) {
-                                streamError?.let { error ->
-                                    DsHintBanner(
-                                        text = stringResource(R.string.agclio_dsh_chat_runtime_stream_lost, error),
-                                        tone = DsStatusTone.DANGER,
-                                    )
-                                }
-                            }
+                            job.summary?.takeIf(String::isNotBlank)?.let { DsTextLogPanel(text = it) }
+                            DsHintBanner(text = stringResource(R.string.agclio_dsh_chat_runtime_job_logs_unavailable))
                             if (job.id == viewingJobId && job.isLive) {
                                 DsButton(
                                     text = stringResource(

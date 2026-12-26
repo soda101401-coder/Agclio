@@ -1147,7 +1147,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         dshBackend.approveAndEnableAutoPreset(eventId, sessionId, preset = preset)
     internal fun respondDshApproval(eventId: String, allow: Boolean, reason: String? = null) =
         dshBackend.respondApproval(eventId, allow = allow, reason = reason)
-    internal fun followDshJobOutput(jobId: String) = dshBackend.followJobOutput(jobId)
     internal suspend fun killDshJob(jobId: String) = dshBackend.killJob(jobId)
     internal suspend fun setDshAgentTeamEnabled(enabled: Boolean) = dshBackend.setAgentTeamEnabled(enabled)
     internal fun answerDshQuestion(

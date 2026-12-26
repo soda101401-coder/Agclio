@@ -6,28 +6,14 @@ import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.RustPublicServices
-import ai.antigem.domain.model.AgentRunSnapshot
-import ai.antigem.domain.model.AiModel
-import ai.antigem.domain.model.ChatMessage
-import ai.antigem.domain.model.ContextWindowState
-import ai.antigem.domain.model.Conversation
-import ai.antigem.domain.model.SessionUsageSummary
-import ai.antigem.domain.model.QueuedMessage
 import ai.antigem.protocol.dsh.DshAccountAlert
 import ai.antigem.protocol.dsh.DshAccountNotification
-import ai.antigem.protocol.dsh.DshActionCard
 import ai.antigem.protocol.dsh.DshScheduleDelivery
 import ai.antigem.protocol.dsh.DshScheduleEntry
-import ai.antigem.protocol.dsh.DshSessionReadState
 import ai.antigem.protocol.dsh.DshTrajectorySnapshot
-import ai.antigem.protocol.dsh.DshAgentPreset
-import ai.antigem.protocol.dsh.DshPermissionPreset
-import ai.antigem.protocol.dsh.DshModelCatalog
-import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.protocol.dsh.DshMarketIndexSummary
 import ai.antigem.protocol.dsh.DshMarketPlugin
 import ai.antigem.protocol.dsh.DshMcpProbeResult
-import ai.antigem.protocol.dsh.DshMcpServerView
 import ai.antigem.protocol.dsh.DshPluginBundle
 import ai.antigem.protocol.dsh.DshPluginEntry
 import ai.antigem.protocol.dsh.DshPluginOperationResult
@@ -35,31 +21,23 @@ import ai.antigem.protocol.dsh.DshPluginRegistries
 import ai.antigem.protocol.dsh.DshConfigurableProvider
 import ai.antigem.protocol.dsh.DshCredentialInfo
 import ai.antigem.protocol.dsh.DshDiscoveredModel
-import ai.antigem.protocol.dsh.DshAgentTeamState
 import ai.antigem.protocol.dsh.DshBackgroundJob
 import ai.antigem.protocol.dsh.DshConnectorAccount
-import ai.antigem.protocol.dsh.DshGoalState
-import ai.antigem.protocol.dsh.DshJobOutputFrame
 import ai.antigem.protocol.dsh.DshProviderInfo
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 import ai.antigem.protocol.dsh.DshSkillInfo
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironments
@@ -68,7 +46,6 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.JsonObject
 
 /** A verified origin only. Never export launch tokens, RPC cookies or saved credentials to WebView. */
@@ -82,17 +59,12 @@ class DshWebConsoleSession internal constructor(
     val awaitReplacement: suspend () -> Unit,
 )
 
-/**
- * End-to-end backend orchestrator for DeepSeek Harness (DSH):
- * - Local engine install & lifecycle ([DshLocalRuntime])
- * - Official DeepSeek Account OAuth sign-in (WeChat / Phone / Password, zero external API key via [DshAccountManager])
- * - Sessions, model catalog/selection, streaming chat transcript, approvals & user questions.
- */
+/** Provider settings, account display and Android host lifecycle; never a chat owner. */
 class DshBackendService(
     internal val context: Context,
     internal val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     val preferences: DshPreferences = DshPreferences(context),
-    internal val nativeSettingsOwner: DshNativeChat? = null,
+    internal val nativeSettingsOwner: DshNativeChat,
 ) {
     val accountManager = DshAccountManager(
         scope = scope,
@@ -103,8 +75,7 @@ class DshBackendService(
         onSignedIn = {
             _accountAlert.value = null
             scope.launch {
-                val native=settingsOwner(false)
-                if(native!=null)native.refresh()else{refreshCatalogAndSessions();refreshSlashCommandsAndSkills()}
+                settingsOwner(false)?.refresh()
                 refreshSchedules()
                 refreshAccountNotifications()
             }
@@ -115,59 +86,9 @@ class DshBackendService(
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     internal val connectionTransitions = DshConnectionTransitions()
-    internal val sessionControlMutex = Mutex()
-    internal val userDisconnected = AtomicBoolean(false)
-
-    internal val _connected = MutableStateFlow(false)
-    val connected: StateFlow<Boolean> = _connected.asStateFlow()
-
-    internal val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
-    val conversations: StateFlow<List<Conversation>> = _conversations.asStateFlow()
-
-    internal val _currentConversation = MutableStateFlow<Conversation?>(null)
-    val currentConversation: StateFlow<Conversation?> = _currentConversation.asStateFlow()
-
-    internal val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
-    val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
-
-    internal val _isStreaming = MutableStateFlow(false)
-    val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
-
-    internal val _modelCatalog = MutableStateFlow(DshModelCatalog())
-    val modelCatalog: StateFlow<DshModelCatalog> = _modelCatalog.asStateFlow()
-
-    internal val _availableModels = MutableStateFlow<List<AiModel>>(emptyList())
-    val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
-
-    internal val _sessionControls = MutableStateFlow<DshSessionControlState?>(null)
-    internal val draftModelId: String get() = modelCatalog.value.dshDraftModelId(preferences.selectedModel.value)
-    val selectedModelId: StateFlow<String> = combine(preferences.selectedModel, _currentConversation, _sessionControls, modelCatalog) { preferred, chat, control, catalog ->
-        if (chat == null) catalog.dshDraftModelId(preferred)
-        else control?.displayedModel(chat.id, catalog.defaultSelection)?.compositeId.orEmpty()
-    }.stateIn(scope, SharingStarted.Eagerly, draftModelId)
-
-    val reasoningEffort: StateFlow<String> = combine(preferences.reasoningEffort, _currentConversation, _sessionControls, modelCatalog) { draft, chat, control, catalog ->
-        if (chat == null) draft else control?.displayedModel(chat.id, catalog.defaultSelection)?.reasoningEffort.orEmpty()
-    }.stateIn(scope, SharingStarted.Eagerly, preferences.reasoningEffort.value)
 
     internal val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toasts: SharedFlow<String> = _toasts.asSharedFlow()
-
-    internal val _runState = MutableStateFlow(AgentRunSnapshot.IDLE)
-    val runState: StateFlow<AgentRunSnapshot> = _runState.asStateFlow()
-
-    internal val _contextState = MutableStateFlow(ContextWindowState.EMPTY)
-    val contextState: StateFlow<ContextWindowState> = _contextState.asStateFlow()
-    @Volatile internal var localCompactingSessionId: String? = null
-
-    internal val _sessionUsage = MutableStateFlow(SessionUsageSummary.EMPTY)
-    val sessionUsage: StateFlow<SessionUsageSummary> = _sessionUsage.asStateFlow()
-
-    internal val _pendingInteractions = MutableStateFlow(DshPendingInteractions())
-    val pendingInteractions = _pendingInteractions.asStateFlow()
-
-    internal val _mcpServers = MutableStateFlow<List<DshMcpServerView>>(emptyList())
-    val mcpServers: StateFlow<List<DshMcpServerView>> = _mcpServers.asStateFlow()
 
     internal val _runtimeSkills = MutableStateFlow<List<DshSkillInfo>>(emptyList())
     val runtimeSkills: StateFlow<List<DshSkillInfo>> = _runtimeSkills.asStateFlow()
@@ -179,37 +100,8 @@ class DshBackendService(
     internal val _pluginDownloadActive = MutableStateFlow(false)
     val pluginDownloadActive: StateFlow<Boolean> = _pluginDownloadActive.asStateFlow()
 
-    internal val _slashCommands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
-    val slashCommands: StateFlow<List<SlashCommandItem>> = _slashCommands.asStateFlow()
-
-    internal val _queuedMessages = MutableStateFlow<List<QueuedMessage>>(emptyList())
-    val queuedMessages: StateFlow<List<QueuedMessage>> = _queuedMessages.asStateFlow()
-
-    internal val _permissionPresets = MutableStateFlow<List<DshPermissionPreset>>(emptyList())
-    val permissionPresets: StateFlow<List<DshPermissionPreset>> = _permissionPresets.asStateFlow()
-
-    internal val _activePermissionPreset = MutableStateFlow(preferences.defaultPermissionPreset.value)
-    val activePermissionPreset: StateFlow<String> = _activePermissionPreset.asStateFlow()
-    internal val catalogDefaultPermissionPreset = MutableStateFlow("")
-
-    internal val _agentPresets = MutableStateFlow<List<DshAgentPreset>>(emptyList())
-    val agentPresets: StateFlow<List<DshAgentPreset>> = _agentPresets.asStateFlow()
-
-    internal val _activeAgentPreset = MutableStateFlow("")
-    val activeAgentPreset: StateFlow<String> = _activeAgentPreset.asStateFlow()
-
-    val planModeActive: StateFlow<Boolean> = _sessionControls.map { it?.plan?.active == true }
-        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
-
-    internal val _actionCards = MutableStateFlow<List<DshActionCard>>(emptyList())
-    internal val _goalState = MutableStateFlow<DshGoalState?>(null)
-    val goalState: StateFlow<DshGoalState?> = _goalState.asStateFlow()
-    internal val _agentTeamState = MutableStateFlow<DshAgentTeamState?>(null)
-    val agentTeamState: StateFlow<DshAgentTeamState?> = _agentTeamState.asStateFlow()
     internal val _backgroundJobs = MutableStateFlow<List<DshBackgroundJob>>(emptyList())
     val backgroundJobs: StateFlow<List<DshBackgroundJob>> = _backgroundJobs.asStateFlow()
-    internal var jobsWatchJob: Job? = null
-    val actionCards: StateFlow<List<DshActionCard>> = _actionCards.asStateFlow()
 
     internal val _schedules = MutableStateFlow<List<DshScheduleEntry>>(emptyList())
     val schedules: StateFlow<List<DshScheduleEntry>> = _schedules.asStateFlow()
@@ -224,35 +116,9 @@ class DshBackendService(
     val trajectory: StateFlow<DshTrajectorySnapshot> = _trajectory.asStateFlow()
 
     internal val dismissedNotificationIds = ConcurrentHashMap.newKeySet<String>()
-    internal val sessionReadStates = ConcurrentHashMap<String, DshSessionReadState>()
-
-    @Volatile
-    internal var sessionStatusWatchJob: Job? = null
-
     internal val runtimeFailures = ai.antigem.data.agent.RuntimeFailureJournal()
     internal val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
-
-    @Volatile
-    internal var hostEventsJob: Job? = null
-
-    @Volatile
-    internal var followJob: Job? = null
-
-    @Volatile
-    internal var mcpWatchJob: Job? = null
-
-    internal val agentPresetLock = MutableStateFlow<DshAgentPresetLock?>(null)
-
-    @Volatile internal var draftControlIdentity = Any()
-    @Volatile internal var stagedPermissionPreset: DshDraftAgentPreset? = null
-    @Volatile internal var stagedAgentPreset: DshDraftAgentPreset? = null
-    @Volatile internal var pendingWorkspaceCwd: String? = null
-
-    @Volatile
-    internal var connectedLocalSessionKey: String? = null
-
-    val defaultPermissionPreset: StateFlow<String> get() = preferences.defaultPermissionPreset
 
     // Thin forwarding methods -> extracted same-package implementation files
 
@@ -262,7 +128,6 @@ class DshBackendService(
         hostHeader: String? = null
     ): Result<Unit> =
         connectRemoteImpl(baseUrlOrLaunchUrl, hostHeader)
-    suspend fun onAppForegrounded() = onAppForegroundedImpl()
     suspend fun installLocalEngine(): Result<String> = installLocalEngineImpl()
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -299,7 +164,7 @@ class DshBackendService(
 
     fun webConsoleSession(): DshWebConsoleSession? {
         // Hosted DSH has a Rust daemon receipt; do not manufacture a legacy RPC login.
-        return if (nativeSettingsOwner != null && preferences.remoteBaseUrl.value.isBlank()) localNativeConsole() else null
+        return localNativeConsole()
     }
 
     suspend fun probeLocalEngine(): DshLocalRuntime.Status = probeLocalEngineImpl()
@@ -309,10 +174,6 @@ class DshBackendService(
         connectionTransitions.stop { disconnectImpl(stopLocalEngine = true) }
     }
 
-    // DshBackendSessionMessaging.kt
-    suspend fun refreshCatalogAndSessions(coalesce: Boolean = false) {
-        settingsOwner(false)?.refresh()
-    }
     // DshBackendExtensions.kt
     suspend fun listPluginBundles(): Result<List<DshPluginBundle>> = listPluginBundlesImpl()
     suspend fun listPluginEntries(): Result<List<DshPluginEntry>> = listPluginEntriesImpl()
@@ -356,7 +217,6 @@ class DshBackendService(
     suspend fun describeCredentials(refs: List<String>): Result<Map<String, DshCredentialInfo>> = describeCredentialsImpl(refs)
     suspend fun setCredential(ref: String, value: String): Result<Unit> = setCredentialImpl(ref, value)
     suspend fun unsetCredential(ref: String): Result<Unit> = unsetCredentialImpl(ref)
-    fun followJobOutput(jobId: String, from: Long? = null): Flow<DshJobOutputFrame>? = followJobOutputImpl(jobId, from)
     fun watchConnectorAccounts(): Flow<List<DshConnectorAccount>>? = watchConnectorAccountsImpl()
     suspend fun startConnectorOperation(key: String, operation: String): Result<String> = startConnectorOperationImpl(key, operation)
     suspend fun cancelConnectorOperation(key: String, id: String): Result<Unit> = cancelConnectorOperationImpl(key, id)
@@ -371,7 +231,6 @@ class DshBackendService(
     suspend fun ensureWebPreviewMcpAttached(): Result<Boolean> = ensureWebPreviewMcpAttachedImpl()
     suspend fun probeMcpServer(name: String): Result<DshMcpProbeResult> = probeMcpServerImpl(name)
     suspend fun restartMcpServer(name: String): Result<Unit> = restartMcpServerImpl(name)
-    suspend fun refreshSlashCommandsAndSkills(sessionId: String? = _currentConversation.value?.sessionId) = refreshSlashCommandsAndSkillsImpl(sessionId)
     fun dismissAccountAlert() = dismissAccountAlertImpl()
     fun dismissAccountNotification(id: String) = dismissAccountNotificationImpl(id)
     suspend fun refreshAccountNotifications(): Result<List<DshAccountNotification>> = refreshAccountNotificationsImpl()
@@ -403,18 +262,3 @@ class DshBackendService(
 data class DshMessageEditFork(val conversationId: String, val text: String)
 
 data class DshFileLinkOrigin(val runtimeId: String, val directory: String?)
-
-private fun DshBackendService.localPermissionPresetOverride(presets: List<DshPermissionPreset>): String? =
-    preferences.defaultPermissionPreset.value.trim().takeIf { saved ->
-        saved.isNotEmpty() && (presets.isEmpty() || presets.any { it.id == saved })
-    }
-
-internal fun DshBackendService.resolvePreferredPermissionPreset(
-    presets: List<DshPermissionPreset> = _permissionPresets.value,
-): String {
-    localPermissionPresetOverride(presets)?.let { return it }
-    val catalogDefault = catalogDefaultPermissionPreset.value.trim()
-    if (catalogDefault.isNotEmpty() && (presets.isEmpty() || presets.any { it.id == catalogDefault })) return catalogDefault
-    return presets.firstOrNull { it.id == "workspace-write" }?.id
-        ?: presets.firstOrNull()?.id.orEmpty()
-}

@@ -262,7 +262,6 @@ internal fun ChatComposerLiveStrips(
         ai.antigem.ui.dsh.DshSessionToolsStrip(
             jobs = dshBanner.backgroundJobs,
             teamState = dshBanner.teamState,
-            onFollowJobOutput = viewModel::followDshJobOutput,
             onKillJob = { jobId -> viewModel.killDshJob(jobId) },
             onSetAgentTeamEnabled = { enabled -> viewModel.setDshAgentTeamEnabled(enabled) },
         )

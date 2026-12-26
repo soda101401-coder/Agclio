@@ -651,7 +651,7 @@ class DshNativeChat(
 internal typealias DshSettingsCall = suspend (String, JsonObject) -> JsonElement
 
 internal fun DshBackendService.settingsOwner(localBridgeOnly: Boolean): DshNativeChat? =
-    nativeSettingsOwner?.takeIf {
+    nativeSettingsOwner.takeIf {
         (!localBridgeOnly || !AuthPreferences.isRemoteEndpoint()) &&
             (preferences.remoteBaseUrl.value.isBlank() || it.remoteRoute?.configured() == true)
     }

@@ -8,14 +8,14 @@
     <string name="agclio_dsh_chat_runtime_working">Working…</string>
     <string name="agclio_dsh_chat_runtime_dismiss_rec">Not now</string>
     <string name="agclio_dsh_chat_runtime_team_on">Team collaboration on</string>
-    <string name="agclio_dsh_chat_runtime_jobs_title">Background jobs and live logs</string>
+    <string name="agclio_dsh_chat_runtime_jobs_title">Background jobs</string>
     <string name="agclio_dsh_chat_runtime_jobs_empty">No jobs</string>
     <string name="agclio_dsh_chat_runtime_jobs_none_in_session">No background jobs in this session</string>
     <string name="agclio_dsh_chat_runtime_running">Running</string>
     <string name="agclio_dsh_chat_runtime_stopping">Stopping</string>
     <string name="agclio_dsh_chat_runtime_completed">Completed</string>
     <string name="agclio_dsh_chat_runtime_failed">Failed</string>
-    <string name="agclio_dsh_chat_runtime_output_wait">Waiting for output…</string>
+    <string name="agclio_dsh_chat_runtime_job_logs_unavailable">Live job logs are unavailable for this connection.</string>
     <string name="agclio_dsh_chat_runtime_terminating">Stopping…</string>
     <string name="agclio_dsh_chat_runtime_terminate">Stop job</string>
     <string name="agclio_dsh_chat_runtime_terminate_title">Stop background job?</string>
@@ -38,8 +38,6 @@
     <string name="agclio_dsh_chat_runtime_jobs_count">Background jobs (%1$d)</string>
     <string name="agclio_dsh_chat_runtime_shared_tasks">Shared tasks %1$d/%2$d</string>
     <string name="agclio_dsh_chat_runtime_jobs_total">Jobs: %1$d</string>
-    <string name="agclio_dsh_chat_runtime_stream_lost">Output stream interrupted: %1$s</string>
     <string name="agclio_dsh_chat_runtime_terminate_confirm">Stop %1$s? Its running process will be interrupted immediately.</string>
     <string name="agclio_dsh_chat_runtime_owner">Owner: %1$s</string>
-    <string name="agclio_dsh_chat_runtime_output_truncated">\n… Earlier output was truncated …\n</string>
 </resources>

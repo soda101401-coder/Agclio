@@ -10,7 +10,6 @@ import ai.antigem.protocol.dsh.DshConnectorAccount
 import ai.antigem.protocol.dsh.DshCredentialInfo
 import ai.antigem.protocol.dsh.DshDiscoveredModel
 import ai.antigem.protocol.dsh.DshExtensionsProtocol
-import ai.antigem.protocol.dsh.DshJobOutputFrame
 import ai.antigem.protocol.dsh.DshMarketIndexSummary
 import ai.antigem.protocol.dsh.DshMarketPlugin
 import ai.antigem.protocol.dsh.DshMcpProbeResult
@@ -234,7 +233,6 @@ internal suspend fun DshBackendService.unsetCredentialImpl(ref: String): Result<
         Unit
     }
 
-internal fun DshBackendService.followJobOutputImpl(jobId: String, from: Long? = null): Flow<DshJobOutputFrame>? = null
 
 internal fun DshBackendService.watchConnectorAccountsImpl(): Flow<List<DshConnectorAccount>>? =
     settingsOwner(false)?.connectorAccounts()
@@ -401,10 +399,6 @@ internal suspend fun DshBackendService.restartMcpServerImpl(name: String): Resul
         call("mcp_restart", buildJsonObject { put("name", name) })
         Unit
     } ?: Result.failure(IllegalStateException("DSH 尚未连接"))
-
-internal suspend fun DshBackendService.refreshSlashCommandsAndSkillsImpl(sessionId: String? = _currentConversation.value?.sessionId) {
-    settingsOwner(false)?.refreshCommands()
-}
 
 internal fun DshBackendService.dismissAccountAlertImpl() {
     _accountAlert.value = null

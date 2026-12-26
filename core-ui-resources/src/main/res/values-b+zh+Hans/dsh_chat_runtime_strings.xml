@@ -8,14 +8,14 @@
     <string name="agclio_dsh_chat_runtime_working">处理中…</string>
     <string name="agclio_dsh_chat_runtime_dismiss_rec">暂不需要</string>
     <string name="agclio_dsh_chat_runtime_team_on">团队协作已开</string>
-    <string name="agclio_dsh_chat_runtime_jobs_title">后台任务与实时日志</string>
+    <string name="agclio_dsh_chat_runtime_jobs_title">后台任务</string>
     <string name="agclio_dsh_chat_runtime_jobs_empty">暂无任务</string>
     <string name="agclio_dsh_chat_runtime_jobs_none_in_session">当前会话没有后台任务</string>
     <string name="agclio_dsh_chat_runtime_running">运行中</string>
     <string name="agclio_dsh_chat_runtime_stopping">停止中</string>
     <string name="agclio_dsh_chat_runtime_completed">已完成</string>
     <string name="agclio_dsh_chat_runtime_failed">失败</string>
-    <string name="agclio_dsh_chat_runtime_output_wait">等待输出…</string>
+    <string name="agclio_dsh_chat_runtime_job_logs_unavailable">当前连接不提供实时任务日志。</string>
     <string name="agclio_dsh_chat_runtime_terminating">正在终止…</string>
     <string name="agclio_dsh_chat_runtime_terminate">终止该任务</string>
     <string name="agclio_dsh_chat_runtime_terminate_title">终止后台任务</string>
@@ -38,8 +38,6 @@
     <string name="agclio_dsh_chat_runtime_jobs_count">后台任务（%1$d）</string>
     <string name="agclio_dsh_chat_runtime_shared_tasks">共享任务 %1$d/%2$d</string>
     <string name="agclio_dsh_chat_runtime_jobs_total">共 %1$d 个任务</string>
-    <string name="agclio_dsh_chat_runtime_stream_lost">输出流中断：%1$s</string>
     <string name="agclio_dsh_chat_runtime_terminate_confirm">确定要终止「%1$s」吗？运行中的进程将立即停止。</string>
     <string name="agclio_dsh_chat_runtime_owner">负责人：%1$s</string>
-    <string name="agclio_dsh_chat_runtime_output_truncated">\n……较早的输出已截断……\n</string>
 </resources>
