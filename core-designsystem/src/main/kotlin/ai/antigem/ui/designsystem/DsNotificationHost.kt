@@ -13,6 +13,8 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -52,6 +54,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
@@ -201,19 +204,26 @@ private fun DsNoticeFrame(
     content(frame)
 }
 
+/** One resting position for every window, preserving the existing Activity gap and shadow allowance. */
+internal fun dsWindowNoticePopupTopPx(density: Density, safeTopPx: Int, useStatusBarsInset: Boolean): Int =
+    with(density) {
+        val inset = if (useStatusBarsInset) safeTopPx else 0
+        val shadowCompensationPx = (DS_POPOVER_SHADOW_INSET - 4.dp).roundToPx()
+        val minTopInsetPx = 8.dp.toPx().toInt()
+        (inset + 64.dp.roundToPx() - shadowCompensationPx).coerceAtLeast(minTopInsetPx)
+    }
+
 @Composable
 fun DsWindowNotificationOverlay(
     state: SnackbarHostState,
-    topOffsetDp: Dp = 64.dp,
+    // False only when the platform already fits this window inside the system bars.
     useStatusBarsInset: Boolean = true,
     backdrop: Boolean = true
 ) {
     DsNoticeFrame(state) { frame ->
         val density = LocalDensity.current
-        val statusBarTop = if (useStatusBarsInset) WindowInsets.statusBars.getTop(density) else 0
-        val shadowCompensationPx = with(density) { (DS_POPOVER_SHADOW_INSET - 4.dp).roundToPx() }
-        val minTopInsetPx = with(density) { 8.dp.toPx() }.toInt()
-        val top = (statusBarTop + with(density) { topOffsetDp.roundToPx() } - shadowCompensationPx).coerceAtLeast(minTopInsetPx)
+        val safeTopPx = WindowInsets.statusBars.union(WindowInsets.displayCutout).getTop(density)
+        val top = dsWindowNoticePopupTopPx(density, safeTopPx, useStatusBarsInset)
         // Move the small window, not the card outside its own window's clipping bounds.
         Popup(
             alignment = Alignment.TopCenter,

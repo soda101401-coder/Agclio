@@ -799,8 +799,6 @@ fun DsSnapBottomSheet(
 
                 DsWindowNotificationOverlay(
                     state = sheetSnackbarState,
-                    topOffsetDp = 64.dp,
-                    useStatusBarsInset = true,
                     backdrop = true,
                 )
             }

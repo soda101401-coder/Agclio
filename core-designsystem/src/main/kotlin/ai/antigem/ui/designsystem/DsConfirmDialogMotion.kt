@@ -290,8 +290,6 @@ internal fun DsConfirmDialogImpl(
 
             DsWindowNotificationOverlay(
                 state = dialogSnackbarState,
-                topOffsetDp = 12.dp,
-                useStatusBarsInset = false,
                 backdrop = true,
             )
         }

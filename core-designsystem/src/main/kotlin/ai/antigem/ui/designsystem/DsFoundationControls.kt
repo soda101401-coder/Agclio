@@ -77,8 +77,7 @@ fun DsModalDialog(
                 content()
                 DsWindowNotificationOverlay(
                     state = modalSnackbarState,
-                    topOffsetDp = if (properties.usePlatformDefaultWidth) 12.dp else 64.dp,
-                    useStatusBarsInset = !properties.usePlatformDefaultWidth,
+                    useStatusBarsInset = !properties.decorFitsSystemWindows,
                     backdrop = true
                 )
             }
