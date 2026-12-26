@@ -938,8 +938,6 @@ pub async fn fs_roots(State(state): State<FsState>) -> impl IntoResponse {
 pub struct PathQuery {
     #[serde(default, alias = "dir")]
     pub path: Option<String>,
-    #[serde(default)]
-    pub android_compat: bool,
 }
 
 pub async fn fs_browse(State(state): State<FsState>, Query(q): Query<PathQuery>) -> Response {

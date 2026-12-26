@@ -123,18 +123,15 @@ object RustClaudeRuntime {
             RuntimeEnvironments.independentLinux(context, it)
         })
 
-    // Reuse the existing per-environment durable ownership store. Native history
-    // may also establish identity without claiming process ownership.
+    // Resolve execution ownership; conversation history belongs to the Rust session driver.
     private fun sessionRuntime(context: Context, id: String): RuntimeEnvironment? {
         if (!localEnabled(context)) return null
         val live = bindings[id]?.runtime?.id
         if (live != null) return selected(context, live)
             ?: error("Claude 会话所属运行环境不可用。")
-        val prefOwners = supportedRuntimes(context).filter { runtime ->
-            val prefs = ownerPrefs(context, runtime)
-            prefs.contains(id) || prefs.getBoolean("listed:$id", false)
+        val activePrefOwner = supportedRuntimes(context).firstOrNull { runtime ->
+            selected(context, runtime.id) != null && ownerPrefs(context, runtime).contains(id)
         }
-        val activePrefOwner = prefOwners.firstOrNull { selected(context, it.id) != null }
         if (activePrefOwner != null) {
             return selected(context, activePrefOwner.id)
         }
@@ -414,53 +411,24 @@ object RustClaudeRuntime {
         }
     }
 
-    /** Enumerate the authenticated native catalogs of installed supported runtimes.
-     * Failure must not replace a previously visible conversation list with a partial one. */
-    suspend fun historyList(): String? = withContext(Dispatchers.IO) {
-        val context = app ?: return@withContext null
-        if (AuthPreferences.isRemoteEndpoint()) return@withContext null
-        val runtimes = supportedRuntimes(context).filter { it.isInstalled }
-        check(runtimes.isNotEmpty()) { "Claude 运行环境不可用。" }
-        val rows = linkedMapOf<String, JSONObject>()
-        for (runtime in runtimes) {
-            val catalog = checkNotNull(manageResult("history-list", targetRuntimeId = runtime.id) { it })
-            check(catalog.optBoolean("success", true)) { "Claude 会话目录读取失败。" }
-            val sessions = catalog.getJSONArray("sessions")
-            for (i in 0 until sessions.length()) {
-                val row = sessions.getJSONObject(i)
-                val id = row.getString("id")
-                check(rows.put(id, row) == null) { "Claude 会话在多个环境中存在，无法确认唯一归属。" }
-            }
-        }
-        JSONObject().put("success", true).put("sessions", JSONArray(rows.values.toList())).toString()
-    }
-
     /**
      * Existing management pages use the existing Rust control/storage routes.
      * Null means the local Rust runtime is not selected, never a failed write.
      */
-    suspend fun manage(operation: String, cwd: String? = null, args: JSONObject = JSONObject(), targetRuntimeId: String? = null, expectedProfile: String? = null): String? =
-        manageResult(operation, cwd, args, targetRuntimeId, expectedProfile, JSONObject::toString)
-
-    private suspend fun <T> manageResult(
+    suspend fun manage(
         operation: String,
         cwd: String? = null,
         args: JSONObject = JSONObject(),
         targetRuntimeId: String? = null,
         expectedProfile: String? = null,
-        resultOf: (JSONObject) -> T,
-    ): T? =
+    ): String? =
         withContext(Dispatchers.IO) {
             val context = app ?: return@withContext null
             if (AuthPreferences.isRemoteEndpoint()) return@withContext null
             val profile = AgentPersistentStorage.configuredProfile(context)
             check(expectedProfile == null || expectedProfile == profile) { "Claude storage profile changed; refresh." }
             fun checkProfile() = check(AgentPersistentStorage.configuredProfile(context) == profile) { "Claude storage profile changed; refresh." }
-            val sessionOperation = operation in setOf("offline-history", "rename", "delete", "fork", "rewind", "archive")
-            val origin = if (sessionOperation) sessionRuntime(context, args.getString("id"))
-                ?: error("Claude 会话所属运行环境尚未确认，请刷新会话列表。")
-                else selected(context, targetRuntimeId) ?: error("Claude 运行环境不可用。")
-            check(targetRuntimeId == null || targetRuntimeId == origin.id) { "Claude session runtime changed; refresh." }
+            val origin = selected(context, targetRuntimeId) ?: error("Claude 运行环境不可用。")
             gate.withLock {
                 checkProfile()
                 val runtime = selected(context, origin.id) ?: error("Claude 运行环境不可用。")
@@ -513,16 +481,6 @@ object RustClaudeRuntime {
                         } else if (!old.has(key) || a.toString() != b.toString()) out.put(key, b)
                     }
                     return out
-                }
-                fun historyRequest(catalog: JSONObject, id: String): JSONObject {
-                    val rows = catalog.getJSONArray("sessions")
-                    val row = (0 until rows.length()).map { rows.getJSONObject(it) }.singleOrNull {
-                        it.optString("id") == id
-                    } ?: error("Claude 会话不存在或身份不唯一。")
-                    return JSONObject().put("config_dir", config.absolutePath)
-                        .put("project", row.getString("project"))
-                        .put("session", if (row.optBoolean("subagent")) row.getString("root_session_id") else id)
-                        .apply { if (row.optBoolean("subagent")) put("agent", id) }
                 }
                 val result = when (operation) {
                     "login-start" -> {
@@ -671,66 +629,11 @@ object RustClaudeRuntime {
                             }
                         }
                     }
-                    "history-list" -> host.call("/api/local/claude/history/list", configBody).also { catalog ->
-                        val rows = catalog.getJSONArray("sessions")
-                        val prefs = ownerPrefs(context, runtime)
-                        // Only write changes to the catalog observations. Claimed
-                        // ownership is independent and remains untouched.
-                        val old = prefs.all.filterKeys { it.startsWith("listed:") }
-                        val listed = (0 until rows.length()).mapTo(HashSet()) {
-                            "listed:${rows.getJSONObject(it).getString("id")}"
-                        }
-                        val removed = old.keys - listed
-                        val added = listed.filter { old[it] != true }
-                        if (removed.isNotEmpty() || added.isNotEmpty()) {
-                            val edit = prefs.edit()
-                            removed.forEach { edit.remove(it) }
-                            added.forEach { edit.putBoolean(it, true) }
-                            check(edit.commit())
-                        }
-                    }
-                    "offline-history" -> {
-                        val id = args.getString("id")
-                        if (id.startsWith("agent-")) {
-                            val catalog = host.call("/api/local/claude/history/list", configBody)
-                            host.call("/api/local/claude/history/read", historyRequest(catalog, id))
-                        } else host.call("/api/local/claude/history/session",
-                            JSONObject().put("config_dir", config.absolutePath).put("session", id))
-                    }
-                    "rename", "delete", "fork", "rewind" -> {
-                        val id = args.getString("id")
-                        if (!ownsChat(context, id, runtime)) check(claimLocked(context, runtime, host, id)) { "Claude session ownership unavailable." }
-                        check(marker(context, id, runtime)?.isDirectory == true)
-                        val previous = ownerPrefs(context, runtime).getString(id, null)
-                        check(previous == host.generation || priorCleanupConfirmed(context, runtime, id, previous)) {
-                            "Claude 原 Host 清理未确认，无法修改历史。"
-                        }
-                        val body = JSONObject().put("config_dir", config.absolutePath).put("session", id)
-                        for (key in listOf("title", "before", "new_id")) if (args.has(key)) body.put(key, args.getString(key))
-                        if (operation == "fork") {
-                            val destination = args.getString("new_id")
-                            check(sessionRuntime(context, destination) == null && claimLocked(context, runtime, host, destination)) {
-                                "Claude 分叉目标所有权交接失败。"
-                            }
-                        }
-                        host.call("/api/local/claude/history/mutate/$operation", body, 30).also {
-                            if (operation == "rewind" || operation == "delete") bindings.remove(id)
-                        }
-                    }
-                    "archive" -> {
-                        val id = args.getString("id")
-                        if (!ownsChat(context, id, runtime)) check(claimLocked(context, runtime, host, id)) { "Claude session ownership unavailable." }
-                        val catalog = host.call("/api/local/claude/history/list", configBody)
-                        val body = historyRequest(catalog, args.getString("id"))
-                        require(!body.has("agent"))
-                        host.call("/api/local/claude/history/archive", body.put("archived", args.getBoolean("archived"))
-                            .put("expected_revision", catalog.getString("archiveRevision")))
-                    }
                     else -> error("Unknown Claude management operation")
                 }
                 check(LocalServerManager.isCurrentRustHost(host) && selected(context, runtime.id)?.identity == runtime.identity)
                 checkProfile()
-                resultOf(result)
+                result.toString()
                 } finally { use?.close() }
             }
         }

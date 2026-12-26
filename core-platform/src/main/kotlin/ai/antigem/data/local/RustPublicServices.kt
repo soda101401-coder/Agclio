@@ -557,8 +557,8 @@ object RustPublicServices {
         val target = url.newBuilder()
         val builder = request.newBuilder()
         if (read) {
-            // Existing IDE tree and file reader use the legacy response shape.
-            if (path in setOf("/api/tree", "/api/file/read", "/api/fs/browse")) target.setQueryParameter("android_compat", "true")
+            // Preserve the IDE tree shape and the editor's byte-preserving file response.
+            if (path == "/api/tree" || path == "/api/file/read") target.setQueryParameter("android_compat", "true")
             when (path) {
                 "/api/tree", "/api/fs/browse", "/api/search" -> {
                     val dir = url.queryParameter("dir") ?: url.queryParameter("path") ?: root
