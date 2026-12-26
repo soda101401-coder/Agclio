@@ -169,16 +169,20 @@ object ThemeManager {
         persistAccentPresets(updated, clearActive = wasActive)
     }
 
+    /** Change only built-in sides. A custom theme on the other side stays assigned. */
+    fun selectBuiltInAccent(neutral: Boolean) {
+        for (dark in listOf(false, true)) {
+            if (!themeFor(dark).builtIn) continue
+            select(if (neutral) BuiltInThemes.neutral(dark) else BuiltInThemes.default(dark), switchMode = false)
+        }
+        updateCustomAccentArgb(null)
+        updateColorStyle(ThemeColorStyle.VIVID)
+    }
+
     fun resetAccentColors() {
-        customAccentArgb = null
+        selectBuiltInAccent(neutral = false)
         customAccentPresets = DefaultAccentSeedPresets
-        colorStyle = ThemeColorStyle.VIVID
-        cachedColors = null
-        prefs?.edit()
-            ?.remove("custom_accent_argb")
-            ?.remove("custom_accent_presets")
-            ?.putString("color_style", ThemeColorStyle.VIVID.name)
-            ?.apply()
+        prefs?.edit()?.remove("custom_accent_presets")?.apply()
     }
 
     private fun persistAccentPresets(presets: List<Long>, clearActive: Boolean = false) {

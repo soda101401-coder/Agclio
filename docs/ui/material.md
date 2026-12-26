@@ -13,6 +13,7 @@
   - **校准钴蓝种子（`META_BLUE_ACCENT_SEED = 0xFF0064D4L`）**：取代旧版 iOS 系统蓝（`#007AFF` / `#0A84FF`）。内置「蓝色」主题及 `ThemeColorStyle.VIVID` 下的钴蓝种子直锁 AA 对比度校准值：浅色 `primary = #0064D4` / `primary_container = selected_surface = user_bubble = #E8F1FF` / `on_primary_container = #0B2A52`；深色 `primary = #0070EC` / `primary_container = selected_surface = user_bubble = #0D2847` / `on_primary_container = #D7E6FF`，前景固定纯白 `#FFFFFF`。
   - **双层单强调色结构（告别旧版 3 色相混战）**：全局仅保留 **`primary`** 作为唯一高对比强调色；**`secondary`** 彻底中性化（深色 `#B8B9C2` / 浅色 `#4A4B54` 轻混表面微染，`secondaryContainer` 直接复用中性 `surfaceContainerHigh`），不再做 `+16°` 色相偏移，确保次级操作不与主强调色竞争；**`tertiary`** 取消旧版 `-28°` 异色相偏移，锁 `hueShift = 0°`、`satScale = 0.62f` 作为主色柔和同色相变体。
   - **强调色白字极性锁（`prefersWhiteOnAccent`）**：深冷/高饱和色系（红、粉、紫、靛、蓝：`H ≥ 325° || H ≤ 14° || H ∈ [195°, 325°]`）在深浅双模下强制锁纯白字（`PureWhite`），`ensureReadablePrimary` 仅沿压暗方向微调至 `≥4.5:1`，防止深色模式被漂白成浅色底配黑字；自然高亮色系（橙、黄、绿、灰）则配近黑字（`PureInk`）。
+  - 内置主题色盘首格「经典黑白」复用原中性主题，浅色主操作为纯黑、深色为纯白。默认仍为钴蓝，蓝色色块代表默认配色。切换内置配色不改变日夜模式，不覆盖另一侧自定义主题。
   - 外观中提供可换行的主题色盘、八枚预设色与自定义 HSV 滑杆及 HEX 输入；全局色板由 `ThemeManager` 经 `derivePrismColorScheme` 派生并强制可读对比度，聊天语义色由 `ChatContentColors`（含 `AppleChatPalette`）独立管理。终端和 IDE 专属深色区域（`DarkWorkspaceTheme` / `LocalDarkWorkspaceUi`）独立作用域且将工作区画布色透传至 Activity 底层与系统栏，不覆盖全局设置主题。
 
 ## 统一界面材质与三档光学规范

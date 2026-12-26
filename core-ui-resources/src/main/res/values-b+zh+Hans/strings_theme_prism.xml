@@ -12,6 +12,7 @@
     <string name="prism_section_accent_color">主题色与风格</string>
     <string name="prism_accent_custom_btn">自定义</string>
     <string name="prism_accent_reset">重置</string>
+    <string name="prism_accent_neutral">经典黑白</string>
     <string name="prism_accent_system">默认</string>
     <string name="prism_accent_custom_title">自定义主题色</string>
     <string name="prism_accent_custom_hue">色相</string>

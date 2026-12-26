@@ -7,7 +7,10 @@ package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.BuiltInThemes
 import ai.antigem.theme.DefaultAccentSeedPresets
+import ai.antigem.theme.META_BLUE_ACCENT_SEED
+import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.ThemeColorStyle
 import ai.antigem.theme.ThemeManager
 import ai.antigem.ui.designsystem.DsActionPair
@@ -68,10 +71,13 @@ internal fun AppearanceAccentSection(
     modifier: Modifier = Modifier
 ) {
     val manager = ThemeManager
+    val dark = isAppInDarkTheme()
+    val base = manager.themeFor(dark)
+    val neutral = BuiltInThemes.neutral(dark)
     val selectedSeed = manager.customAccentArgb
     val presets = manager.customAccentPresets
     val colorStyle = manager.colorStyle
-    val canReset = selectedSeed != null ||
+    val canReset = base.id == neutral.id || selectedSeed != null ||
         colorStyle != ThemeColorStyle.VIVID ||
         presets != DefaultAccentSeedPresets
     val hasCustomPresets = presets.any { it !in DefaultAccentSeedPresets }
@@ -101,10 +107,18 @@ internal fun AppearanceAccentSection(
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             AccentPalette(
-                selectedSeed = selectedSeed,
-                defaultColor = defaultColor,
+                selectedSeed = selectedSeed ?: META_BLUE_ACCENT_SEED.takeIf { base.id == BuiltInThemes.default(dark).id },
+                defaultColor = if (base.builtIn) manager.baseSchemeOf(neutral).primary else defaultColor,
+                defaultLabel = stringResource(if (base.builtIn) R.string.prism_accent_neutral else R.string.prism_accent_system),
                 presets = presets,
-                onSelectSeed = { manager.updateCustomAccentArgb(it) },
+                onSelectSeed = { seed ->
+                    when {
+                        base.builtIn && seed == null -> manager.selectBuiltInAccent(neutral = true)
+                        base.builtIn && seed == META_BLUE_ACCENT_SEED && colorStyle == ThemeColorStyle.VIVID ->
+                            manager.selectBuiltInAccent(neutral = false)
+                        else -> manager.updateCustomAccentArgb(seed)
+                    }
+                },
                 onRemovePreset = { manager.removeCustomAccentPreset(it) },
                 onAddCustomClick = { showCustomColorDialog = true }
             )
@@ -146,9 +160,7 @@ internal fun AppearanceAccentSection(
     }
 
     if (showCustomColorDialog) {
-        val fallbackArgb = selectedSeed
-            ?: DefaultAccentSeedPresets.firstOrNull()
-            ?: (MaterialTheme.colorScheme.primary.toArgb().toLong() and 0xFFFFFFFFL)
+        val fallbackArgb = selectedSeed ?: (defaultColor.toArgb().toLong() and 0xFFFFFFFFL)
         CustomAccentColorModal(
             initialArgb = fallbackArgb,
             onDismiss = { showCustomColorDialog = false },
@@ -165,6 +177,7 @@ internal fun AppearanceAccentSection(
 private fun AccentPalette(
     selectedSeed: Long?,
     defaultColor: Color,
+    defaultLabel: String,
     presets: List<Long>,
     onSelectSeed: (Long?) -> Unit,
     onRemovePreset: (Long) -> Unit,
@@ -178,7 +191,7 @@ private fun AccentPalette(
     ) {
         AccentSwatch(
             color = defaultColor,
-            label = stringResource(R.string.prism_accent_system),
+            label = defaultLabel,
             isSelected = selectedSeed == null,
             onClick = { onSelectSeed(null) }
         )

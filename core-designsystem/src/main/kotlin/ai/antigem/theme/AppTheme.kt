@@ -317,7 +317,7 @@ object ThemeTokens {
     }
 }
 
-/** The themes that come with the app: clean monochrome Light & Dark only. */
+/** Paired light and dark themes for neutral and cobalt accents. */
 object BuiltInThemes {
     const val NEUTRAL_LIGHT = "neutral_light"
     const val NEUTRAL_DARK = "neutral_dark"
@@ -409,7 +409,7 @@ object BuiltInThemes {
 
     /** Meta Muse cobalt/azure blue accent variant with AA-calibrated light & dark tones. */
     private fun blueAccent(dark: Boolean): AppTheme {
-        val neutral = if (dark) neutralDark.value else neutralLight.value
+        val neutral = neutral(dark)
         val accent = if (dark) 0xFF0070EC else 0xFF0064D4
         val m = neutral.colors.toMutableMap()
         val overrides = mapOf(
@@ -444,6 +444,8 @@ object BuiltInThemes {
     val all: List<AppTheme> by lazy { themesById.values.map { it.value } }
 
     internal fun findById(id: String): AppTheme? = themesById[id]?.value
+
+    fun neutral(dark: Boolean): AppTheme = if (dark) neutralDark.value else neutralLight.value
 
     fun default(dark: Boolean): AppTheme = if (dark) blueAccentDark.value else blueAccentLight.value
 }
