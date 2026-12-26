@@ -137,7 +137,7 @@ internal fun LocalServerManager.launchAgyHubStart(
                     }
                     // UNREACHABLE with no live RPC binding must recover instead of silently deadlocking.
                     if (instance.status.phase == AgyHubPreviewPhase.UNREACHABLE && instance.rpc == null) {
-                        if (supportsAgyHub(app, runtime) && RuntimeEnvironments.isAgentCliInstalledSync(runtime, ai.antigem.domain.model.AgentKind.AGY)) {
+                        if (supportsAgyHub(app, runtime)) {
                             restartStandaloneHubLocked(app, runtime, restart = true, warmupHost = warmupHost)
                         }
                         return@withLock
@@ -160,7 +160,7 @@ internal fun LocalServerManager.launchAgyHubStart(
                         return@withLock
                     }
                 }
-                if (supportsAgyHub(app, runtime) && RuntimeEnvironments.isAgentCliInstalledSync(runtime, ai.antigem.domain.model.AgentKind.AGY)) {
+                if (supportsAgyHub(app, runtime)) {
                     restartStandaloneHubLocked(app, runtime, restart, warmupHost)
                 }
             }
