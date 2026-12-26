@@ -2,7 +2,6 @@ package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.ChatMessage
-import ai.antigem.domain.model.MessageDeliveryFeedback
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.chatContentColors
@@ -154,8 +153,7 @@ fun UserMessageBubble(
         val restoreFullLabel = stringResource(R.string.message_bubble_restore_to_before_this_message)
         val fullPromptLabel = stringResource(R.string.message_bubble_view_full_prompt)
         val rawPayloadLabel = stringResource(R.string.message_bubble_view_raw_request_payload)
-        val canUndoAndEdit = canEdit &&
-            (message.deliveryFeedback as? MessageDeliveryFeedback.NotSent)?.canRetry != true
+        val canUndoAndEdit = canEdit && message.deliveryFeedback == null
         val payloadToShow = message.rawContent ?: message.rawPayload
         val userActions = if (showUserActions) buildList {
             add(

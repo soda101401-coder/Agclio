@@ -781,7 +781,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
         }
         ai.antigem.data.local.LocalAgentLifecycleSignal.commitModelSelection()
-        val pendingId = if (originalEditorText != null && (originalEditorText.isNotBlank() || requestOfflineQueue && origin.attachmentIds.isNotEmpty()) &&
+        val pendingId = if (originalEditorText != null && (originalEditorText.isNotBlank() || origin.attachmentIds.isNotEmpty()) &&
             !(origin.agent == AgentKind.CODEX && content.trim().equals("/compact", true)) &&
             !(origin.agent == AgentKind.AGY && (content.trim().startsWith("/btw ", true) || content.trim().startsWith("/side ", true)))) {
             try { draftStore.stagePending(pendingInputScope(origin, origin.conversationId ?: "new", newChatAgent.value.name), originalEditorText) }
@@ -790,6 +790,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
             }
         } else null
+        val feedback = stageComposerSendFeedback(origin, pendingId, originalEditorText, content,
+            requestOfflineQueue, contextMode)
         onSubmissionStored?.invoke()
         return sendMessageImpl(
         content = content,
@@ -799,7 +801,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         deliveryMode = deliveryMode,
         onUndelivered = onUndelivered,
         onOutcome = if (pendingId == null) onOutcome else { result ->
-            if (result == SendMessageResult.REJECTED || result == SendMessageResult.CANCELLED_ORIGIN_CHANGED) draftStore.releasePending(pendingId)
+            if (result == SendMessageResult.REJECTED || result == SendMessageResult.CANCELLED_ORIGIN_CHANGED) {
+                draftStore.releasePending(pendingId)
+                feedback?.rejectLocalDelivery(pendingId)
+            }
             onOutcome?.invoke(result)
             Unit
         },

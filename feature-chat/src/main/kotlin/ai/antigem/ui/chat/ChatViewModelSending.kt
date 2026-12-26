@@ -400,7 +400,10 @@ internal fun ChatViewModel.sendNow(
             if (notify) agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_draft))
         }
     }
-    val recoverUnsent: (String) -> Unit = { recoverDraft(it, true) }
+    val recoverUnsent: (String) -> Unit = { id ->
+        pendingSubmissionId?.let { composerSendFeedbackBackend(origin).rejectLocalDelivery(it) }
+        recoverDraft(id, true)
+    }
     fun recoverUnconfirmed(id: String) {
         recoverDraft(id, false)
         if (currentSendOrigin().hostKey == origin.hostKey) viewModelScope.launch(Dispatchers.Main) {

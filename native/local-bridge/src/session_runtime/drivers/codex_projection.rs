@@ -191,7 +191,8 @@ pub(crate) fn parse_codex_text_item(item: &Value, turn_id: Option<&str>) -> Opti
                         .join("\n")
                 })
                 .unwrap_or_default();
-            ("user", text, Value::Null)
+            ("user", text, item["clientId"].as_str().filter(|id| !id.is_empty())
+                .map(|id| json!({"clientMessageId":id})).unwrap_or(Value::Null))
         }
         "agentMessage" => (
             "assistant",

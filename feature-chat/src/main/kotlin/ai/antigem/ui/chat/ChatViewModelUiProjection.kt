@@ -102,22 +102,24 @@ internal fun ChatViewModel.buildCanonicalMessagesFlow(): StateFlow<List<ChatMess
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun ChatViewModel.buildDisplayMessagesFlow(): StateFlow<List<ChatMessage>> {
-    val localDeliveryFlow: Flow<List<ChatMessage>> = store.currentConversation
+    val focus = store.currentConversation
         .map { conv -> conv?.takeUnless { it.readOnly } }
         .distinctUntilChanged { old, new -> old?.id == new?.id && old?.agent == new?.agent && old?.paseo == new?.paseo && old?.acpProvider == new?.acpProvider }
-        .flatMapLatest { conv ->
-            val id = conv?.id
-            val backend = conv?.let(backendRegistry::messageDeliveryBackend)
-            if (backend == null || id == null) flowOf(emptyList())
-            else backend.localDeliveryMessages(id).distinctUntilChanged()
-        }
+    val profiles = ai.antigem.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>())
+    val scopedFocus = combine(focus, endpointChanges, profiles, authPreferences.observeRemoteRequestHeaders()) { conv, _, _, _ ->
+        conv?.let { it to backendRegistry.rustBackendFor(it) }
+    }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), replay = 1)
+    val localDeliveryFlow = scopedFocus.flatMapLatest { selected ->
+        val (conv, backend) = selected ?: return@flatMapLatest flowOf(null to emptyList<ChatMessage>())
+        if (backend == null) flowOf(selected to emptyList())
+        else backend.localDeliveryMessages(conv.id).map { selected to it }
+    }
 
-    return combine(
-        store.currentConversation.map { it?.id }.distinctUntilChanged(),
-        canonicalMessages,
-        localDeliveryFlow,
-    ) { convId, canonical, localDelivery ->
-        mergeLocalDeliveryMessages(canonical, localDelivery.filter { it.conversationId == convId })
+    return combine(scopedFocus, canonicalMessages, localDeliveryFlow) { selected, canonical, (owner, localDelivery) ->
+        if (selected == null || selected !== owner) canonical
+        else mergeLocalDeliveryMessages(canonical, localDelivery) {
+            selected.second?.observeLocalDeliveryEcho(it)
+        }
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 }

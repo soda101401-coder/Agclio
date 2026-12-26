@@ -21,6 +21,8 @@ import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.FirstPromptHandoff
+import ai.antigem.domain.model.MessageDeliveryFeedback
 import ai.antigem.domain.model.SessionUsageSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -947,21 +949,38 @@ class RustAgentChatBackend(
         if (pendingDraft != null && !draftSends.add(pendingDraft)) return false
         val nativeAccepted = java.util.concurrent.atomic.AtomicBoolean(false)
         val clientTxnId = voiceTxnId ?: submissionTxnId ?: java.util.UUID.randomUUID().toString()
-        fun confirmNative() { if (nativeAccepted.compareAndSet(false, true)) onNativeAccepted() }
+        val echoId = localDelivery.owner(submissionTxnId, focused)?.message?.renderClientId
+        fun confirmNative() {
+            if (nativeAccepted.compareAndSet(false, true)) {
+                localDelivery.finish(submissionTxnId, MessageDeliveryFeedback.Accepted)
+                onNativeAccepted()
+            }
+        }
+        fun reportNotSent(message: String) {
+            localDelivery.finish(submissionTxnId, MessageDeliveryFeedback.NotSent())
+            onNotSent(message)
+        }
+        fun reportUnconfirmed(message: String) {
+            localDelivery.finish(submissionTxnId, MessageDeliveryFeedback.Unconfirmed)
+            onUnconfirmed(message)
+        }
         val sending = scope.launch {
             fun sameFocus() = focus === originalFocus && currentConversation.value.let { current ->
                 current?.id == focused?.id && current?.workspaceUri == focused?.workspaceUri &&
                     current?.workingDirectory == focused?.workingDirectory &&
-                    current?.cloudProjectId == focused?.cloudProjectId
+                    current?.cloudProjectId == focused?.cloudProjectId &&
+                    current?.paseoWorkspaceId == focused?.paseoWorkspaceId &&
+                    current?.paseoProvider == focused?.paseoProvider &&
+                    current?.acpProvider == focused?.acpProvider
             }
             if (!isCurrentRoute(route)) {
-                onNotSent("The active storage profile changed")
+                reportNotSent("The active storage profile changed")
                 return@launch
             }
             val headers = try {
                 prepareChatHost?.invoke()
                 if (!isCurrentRoute(route) || (pendingDraft != null && !sameFocus())) {
-                    onNotSent("The active conversation changed before sending")
+                    reportNotSent("The active conversation changed before sending")
                     return@launch
                 }
                 sessionCommandHeaders(conversationId?.takeIf { it.isNotBlank() && claudeDraft == null }
@@ -969,11 +988,11 @@ class RustAgentChatBackend(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                onNotSent(failure.message ?: "Local service could not start")
+                reportNotSent(failure.message ?: "Local service could not start")
                 return@launch
             }
             if (!isCurrentRoute(route) || (conversationId.isNullOrBlank() && !sameFocus()) || (pendingDraft != null && !sameFocus())) {
-                onNotSent("The active conversation changed before sending")
+                reportNotSent("The active conversation changed before sending")
                 return@launch
             }
             val explicitKey = conversationId?.takeIf {
@@ -1013,11 +1032,11 @@ class RustAgentChatBackend(
                 if (owner != null) {
                     resumeAcp(owner, headers).getOrElse { failure ->
                         if (failure is CancellationException) throw failure
-                        if (isCurrentRoute(route)) onNotSent(failure.message ?: "ACP session could not resume")
+                        if (isCurrentRoute(route)) reportNotSent(failure.message ?: "ACP session could not resume")
                         return@launch
                     }
                     if (!isCurrentFocus(owner)) {
-                        onNotSent("The selected ACP session changed")
+                        reportNotSent("The selected ACP session changed")
                         return@launch
                     }
                 }
@@ -1026,11 +1045,11 @@ class RustAgentChatBackend(
                 val resolvedCwd = draftCwd(focused)
                 val providerId = focused?.acpProvider?.takeIf(String::isNotBlank)
                 if (creationRuntime != selectedRuntimeIntent() || !isCurrentRoute(route) || !sameFocus()) {
-                    onNotSent("The active execution environment changed")
+                    reportNotSent("The active execution environment changed")
                     return@launch
                 }
                 if (firstTurnSelection != null && !firstTurnSelection.owner.matchesFirstSend(draftControlOwner(focused?.id))) {
-                    onNotSent("The account or execution environment changed. Review the selected chat controls.")
+                    reportNotSent("The account or execution environment changed. Review the selected chat controls.")
                     return@launch
                 }
                 val draftParams = draftCreateParams(provider, firstTurnModel,
@@ -1055,12 +1074,12 @@ class RustAgentChatBackend(
                     if (err is CancellationException) throw err
                     if (isCurrentRoute(route)) {
                         val message = err.message ?: "Failed to create session"
-                        if (initialTurnDispatched && (err as? SessionCommandFailure)?.notAccepted != true) onUnconfirmed(message)
-                        else onNotSent(message)
+                        if (initialTurnDispatched && (err as? SessionCommandFailure)?.notAccepted != true) reportUnconfirmed(message)
+                        else reportNotSent(message)
                     }
                     return@launch
                 }
-                if (created.key.profile == route.profile && created.key.provider == provider &&
+                val handoff = if (created.key.profile == route.profile && created.key.provider == provider &&
                     (claudeDraft == null || created.key.conversationId == claudeDraft.id.removePrefix("claude-new-"))) {
                     onNativeBound(created.key.conversationId)
                     // Do not clear editor intent until the existing native acceptance boundary.
@@ -1068,17 +1087,20 @@ class RustAgentChatBackend(
                         if (_draftControlSelection.value == firstTurnSelection) _draftControlSelection.value = null
                         confirmNative(); releasePhysicalHolds()
                     }
-                }
+                    localDelivery.bind(submissionTxnId, focused, created.key.conversationId)?.let { id ->
+                        focused?.let { FirstPromptHandoff(it.id, created.key.conversationId, id) }
+                    }
+                } else null
                 if (!isCurrentRoute(route)) return@launch
-                if (currentConversation.value?.id != focused?.id || focus !== originalFocus) {
-                    if (!initialTurnDispatched) onNotSent("The active conversation changed before sending")
+                if (!sameFocus()) {
+                    if (!initialTurnDispatched) reportNotSent("The active conversation changed before sending")
                     else onAccepted(created.key.conversationId)
                     return@launch
                 }
                 if (created.key.profile != route.profile || created.key.provider != provider) return@launch
                 if (claudeDraft != null) {
                     if (created.key.conversationId != claudeDraft.id.removePrefix("claude-new-")) {
-                        onNotSent("Claude returned a different native conversation")
+                        reportNotSent("Claude returned a different native conversation")
                         return@launch
                     }
                     _claudeDraftOptions.value = emptyMap()
@@ -1093,7 +1115,7 @@ class RustAgentChatBackend(
                 val owner = selectFocus(created.key, route)
                 if(voiceTxnId!=null)onVoiceBound(created.key.conversationId)
                 store.currentConversation.value = promoteSessionDraft(created, provider, kind, focused,
-                    firstTurnModel, text, attachments.firstOrNull()?.name)
+                    firstTurnModel, text, attachments.firstOrNull()?.name).copy(firstPromptHandoff = handoff)
                 attachStream(owner)
                 applySnapshot(created)
                 if (provider == ProviderId.ACP) refreshCapabilities()
@@ -1114,15 +1136,15 @@ class RustAgentChatBackend(
                     FirstNativeDraftReceipt.Claim.RETRY -> frozen
                     FirstNativeDraftReceipt.Claim.NEXT_TURN -> null
                     FirstNativeDraftReceipt.Claim.SCOPE_CHANGED -> {
-                        onNotSent("The draft control scope changed. Review the selected chat controls.")
+                        reportNotSent("The draft control scope changed. Review the selected chat controls.")
                         return@launch
                     }
                     FirstNativeDraftReceipt.Claim.IN_FLIGHT -> {
-                        onNotSent("The first native turn is still being submitted.")
+                        reportNotSent("The first native turn is still being submitted.")
                         return@launch
                     }
                     FirstNativeDraftReceipt.Claim.UNCONFIRMED -> {
-                        onUnconfirmed("The first native submission is unconfirmed. Check the conversation before trying again.")
+                        reportUnconfirmed("The first native submission is unconfirmed. Check the conversation before trying again.")
                         return@launch
                     }
                 }
@@ -1138,7 +1160,8 @@ class RustAgentChatBackend(
                     attachments = sessionAttachments,
                     params = (if (provider == ProviderId.CLAUDE) claudeOptions
                         else turnConfigParams(provider, turnModel, paseoTurnBehavior, deliveryMode))
-                        .withDraftNativeControls(controlsToSend).withHostResources().withComposer(sendingFirstTurn)
+                        .withDraftNativeControls(controlsToSend).withNativeDeliveryId(provider, echoId)
+                        .withHostResources().withComposer(sendingFirstTurn)
                         .let { params -> if (voiceTxnId == null) params else JsonObject(params + ("agclioVoiceTxn" to JsonPrimitive(voiceTxnId))) },
                     clientTxnId = clientTxnId,
                     deliveryMode = deliveryMode,
@@ -1166,12 +1189,15 @@ class RustAgentChatBackend(
                 if (!isCurrentRoute(route)) return@onFailure
                 val msg = err.message ?: "Failed to send message"
                 if (focus?.let { it === originalFocus && it.key == key } == true) store.conversationError.value = msg
-                if (notAccepted) onNotSent(msg) else onUnconfirmed(msg)
+                if (notAccepted) reportNotSent(msg) else reportUnconfirmed(msg)
             }
         }
         sending.invokeOnCompletion {
             if (pendingDraft != null) draftSends.remove(pendingDraft)
-            if (!nativeAccepted.get()) onNativeUnsettled()
+            if (!nativeAccepted.get()) {
+                localDelivery.finish(submissionTxnId, MessageDeliveryFeedback.Unconfirmed, ifPending = true)
+                onNativeUnsettled()
+            }
         }
         return true
     }
@@ -1586,14 +1612,27 @@ class RustAgentChatBackend(
 
     // --- AgentMessageDeliveryBackend ---
 
-    override fun localDeliveryMessages(conversationId: String): Flow<List<ChatMessage>> = flowOf(emptyList())
+    private val localDelivery = NativeSendDelivery(::isCurrentRoute)
 
-    override fun retryMessageDelivery(conversationId: String, messageId: String) {
-        val text = store.messages.value.firstOrNull {
-            it.conversationId == conversationId && it.id == messageId
-        }?.content ?: return
-        sendMessageWithAttachments(content = text, attachments = emptyList(), conversationId = conversationId)
+    fun stageLocalDelivery(conversation: Conversation, transaction: String, text: String, files: List<ChatAttachment>) {
+        if (conversation === currentConversation.value && !conversation.readOnly && conversation.toProviderId() == provider) {
+            localDelivery.stage(currentRoute(), conversation, transaction, text, files)
+        }
     }
+
+    fun rejectLocalDelivery(transaction: String) =
+        localDelivery.finish(transaction, MessageDeliveryFeedback.NotSent())
+
+    fun observeLocalDeliveryEcho(transaction: String) =
+        localDelivery.finish(transaction, MessageDeliveryFeedback.Echoed)
+
+    override fun localDeliveryMessages(conversationId: String): Flow<List<ChatMessage>> =
+        combine(localDelivery.rows, currentConversation) { rows, conversation ->
+            localDelivery.messages(rows, conversation, conversationId)
+        }.distinctUntilChanged()
+
+    // No provider advertises a verified exact native retry through this projection.
+    override fun retryMessageDelivery(conversationId: String, messageId: String) = Unit
 
     fun close() {
         detach()

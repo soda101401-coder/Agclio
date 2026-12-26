@@ -36,7 +36,9 @@ impl AcpDriver {
                 let _ = published.send(());
             }
         });
-        let turn_id = format!("acp-prompt-{}", NEXT_TURN.fetch_add(1, Ordering::Relaxed));
+        let turn_id = params["clientTxnId"].as_str().filter(|id| !id.is_empty())
+            .map(|id| format!("acp-prompt-client-{id}"))
+            .unwrap_or_else(|| format!("acp-prompt-{}", NEXT_TURN.fetch_add(1, Ordering::Relaxed)));
         let admitted_id=turn_id.clone();
         let mut turn = tokio::spawn(async move {
             driver

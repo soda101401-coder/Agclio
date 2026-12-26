@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.MessageDeliveryFeedback
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.chatContentColors
+import androidx.compose.material3.MaterialTheme
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
@@ -22,8 +23,14 @@ val LocalMessageSendActions = compositionLocalOf<MessageSendActions?> { null }
 @Composable
 internal fun MessageSendFeedbackRow(feedback: MessageDeliveryFeedback, onRetry: (() -> Unit)?) {
     val palette = chatContentColors()
-    val color = if (feedback is MessageDeliveryFeedback.NotSent) palette.error else palette.warning
+    val color = when (feedback) {
+        is MessageDeliveryFeedback.NotSent -> palette.error
+        MessageDeliveryFeedback.Unconfirmed -> palette.warning
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
     val label = when (feedback) {
+        MessageDeliveryFeedback.Pending -> R.string.chat_message_sending
+        MessageDeliveryFeedback.Accepted, MessageDeliveryFeedback.Echoed -> R.string.chat_message_submitted
         is MessageDeliveryFeedback.NotSent -> R.string.chat_message_not_sent
         MessageDeliveryFeedback.Unconfirmed -> R.string.chat_message_delivery_unconfirmed
     }

@@ -285,7 +285,11 @@ class AgclioSessionClient(
     ): Result<JsonElement> = withContext(Dispatchers.IO) {
         runCatching {
             val body = sendTurnBody(key,input,attachments,params,timeoutMs,clientTxnId,deliveryMode)
-            postCommand(key.profile, body, extraHeaders, mayDispatch = mayDispatch)["result"] ?: JsonNull
+            val command = postCommand(key.profile, body, extraHeaders, mayDispatch = mayDispatch)
+            if ((command["receiptDurable"] as? JsonPrimitive)?.booleanOrNull == false) {
+                throw SessionCommandFailure("Native send receipt could not be saved", outcome = null)
+            }
+            command["result"] ?: JsonNull
         }
     }
 

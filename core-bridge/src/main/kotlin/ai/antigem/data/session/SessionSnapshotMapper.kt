@@ -217,7 +217,10 @@ fun SessionMessage.toChatMessage(
     val mappedBlocks = projectStructuredBlocks(mappedToolCalls)
     val userTags = if (mappedRole == MessageRole.USER) metaObj?.stringList("tags").orEmpty() else emptyList()
     val clientId = if (mappedRole == MessageRole.USER) {
-        metaObj?.str("clientMessageId") ?: userTags.mapNotNull { tag ->
+        metaObj?.str("clientMessageId")
+            ?: metaObj?.get("data")?.objOrNull()?.get("source")?.objOrNull()?.str("rpcId")
+            ?: turnId?.takeIf { it.startsWith("acp-prompt-client-") }?.removePrefix("acp-prompt-client-")
+            ?: userTags.mapNotNull { tag ->
             tag.takeIf { it.startsWith("client_msg:") }?.removePrefix("client_msg:")?.takeIf(String::isNotBlank)
         }.distinct().singleOrNull()
     } else null

@@ -1,0 +1,109 @@
+package ai.antigem.data.session
+
+import ai.antigem.domain.model.ChatAttachment
+import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.MessageDeliveryFeedback
+import ai.antigem.domain.model.MessageRole
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/** One in-memory visual row per local send intent; not a transcript, retry queue or receipt. */
+internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Route) -> Boolean) {
+    internal data class Row(
+        val route: RustAgentChatBackend.Route,
+        val origin: Conversation,
+        val message: ChatMessage,
+        val nativeId: String? = null,
+    ) {
+        fun hasOwner(conv: Conversation) = !conv.readOnly && conv.toProviderId() == origin.toProviderId() &&
+            (conv.id == nativeId || (conv.id == origin.id && conv.workspaceUri == origin.workspaceUri &&
+                conv.workingDirectory == origin.workingDirectory && conv.cloudProjectId == origin.cloudProjectId &&
+                conv.paseoWorkspaceId == origin.paseoWorkspaceId && conv.paseoProvider == origin.paseoProvider &&
+                conv.acpProvider == origin.acpProvider))
+    }
+
+    val rows = MutableStateFlow<Map<String, Row>>(emptyMap())
+
+    fun stage(route: RustAgentChatBackend.Route, conv: Conversation, txn: String, text: String, files: List<ChatAttachment>) {
+        val echoId = nativeDeliveryId(conv.toProviderId(), txn)
+        val message = ChatMessage(
+            id = txn, conversationId = conv.id, role = MessageRole.USER,
+            content = text, createdAt = System.currentTimeMillis(),
+            attachments = files.map { it.copy(base64 = null) },
+            renderClientId = echoId, deliveryFeedback = MessageDeliveryFeedback.Pending,
+        )
+        rows.update { all ->
+            val prior = all[txn]
+            if (prior != null) {
+                if (current(prior.route) && prior.hasOwner(conv) &&
+                    prior.message.deliveryFeedback is MessageDeliveryFeedback.NotSent) {
+                    all + (txn to prior.copy(message = prior.message.copy(deliveryFeedback = MessageDeliveryFeedback.Pending)))
+                } else all
+            } else {
+                // Bound memory only; eviction does not affect persisted editor text or Rust.
+                val bounded = if (all.size < 64) all else all - all.keys.first()
+                bounded + (txn to Row(route, conv, message))
+            }
+        }
+    }
+
+    fun owner(txn: String?, conv: Conversation?): Row? =
+        txn?.let { rows.value[it] }?.takeIf { conv != null && it.hasOwner(conv) && current(it.route) }
+
+    fun bind(txn: String?, conv: Conversation?, id: String): String? {
+        txn ?: return null
+        val row = owner(txn, conv) ?: return null
+        rows.update { all -> all[txn]?.let { all + (txn to it.copy(nativeId = id)) } ?: all }
+        return row.message.renderClientId
+    }
+
+    fun finish(txn: String?, feedback: MessageDeliveryFeedback, ifPending: Boolean = false) {
+        txn ?: return
+        rows.update { all ->
+            val row = all[txn] ?: return@update all
+            val before = row.message.deliveryFeedback
+            if (before == feedback || before == MessageDeliveryFeedback.Echoed ||
+                (before == MessageDeliveryFeedback.Accepted && feedback != MessageDeliveryFeedback.Echoed) ||
+                (ifPending && before != MessageDeliveryFeedback.Pending) ||
+                (before == MessageDeliveryFeedback.Unconfirmed && feedback is MessageDeliveryFeedback.NotSent)
+            ) all else all + (txn to row.copy(message = row.message.copy(deliveryFeedback = feedback)))
+        }
+    }
+
+    fun messages(source: Map<String, Row>, conv: Conversation?, id: String): List<ChatMessage> {
+        if (conv == null || conv.id != id) return emptyList()
+        return source.values.mapNotNull { row ->
+            row.takeIf { current(it.route) && it.hasOwner(conv) }?.let {
+                if (it.message.conversationId == id) it.message else it.message.copy(conversationId = id)
+            }
+        }
+    }
+}
+
+/** The drivers that accept a caller-chosen ID echo this exact value, not prompt text. */
+internal fun nativeDeliveryId(provider: ProviderId, txn: String): String = when (provider) {
+    ProviderId.CLAUDE -> txn.substringAfter('-') // editor transaction suffix is a UUID
+    ProviderId.OPENCODE -> {
+        val time = txn.substringBefore('-').toLong()
+        val hex = ((time * 0x1000) and 0xffffffffffff).toString(16).padStart(12, '0')
+        "msg_$hex${txn.substringAfter('-').replace("-", "").take(14)}"
+    }
+    else -> txn
+}
+
+internal fun JsonObject.withNativeDeliveryId(provider: ProviderId, echoId: String?): JsonObject {
+    if (echoId == null) return this
+    val key = when (provider) {
+        ProviderId.AGY -> "clientMessageId"
+        ProviderId.CLAUDE -> "uuid"
+        ProviderId.CODEX -> "clientUserMessageId"
+        ProviderId.DSH -> "requestId"
+        ProviderId.OPENCODE -> "id"
+        ProviderId.PASEO -> "messageId"
+        ProviderId.ACP -> return this // the existing bridge turn owner binds clientTxnId
+    }
+    return JsonObject(this + (key to JsonPrimitive(echoId)))
+}
