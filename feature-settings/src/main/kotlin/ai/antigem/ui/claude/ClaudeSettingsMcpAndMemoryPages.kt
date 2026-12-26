@@ -33,8 +33,12 @@ import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.settings.AgentCliPath
-import ai.antigem.ui.settings.AgentMcpPresetUi
-import ai.antigem.ui.settings.AgentMcpPresets
+import ai.antigem.ui.settings.AgentMcpExpandCard
+import ai.antigem.ui.settings.LocalAgentMcpPresetsSection
+import ai.antigem.ui.settings.McpDraft
+import ai.antigem.ui.settings.parseMcpFieldLines
+import ai.antigem.ui.settings.rememberLocalAgentMcpPresets
+import ai.antigem.ui.settings.splitMcpCommand
 import ai.antigem.ui.settings.AgyPluginLogo
 import ai.antigem.ui.settings.CatalogLogoResolver
 import ai.antigem.ui.settings.SettingsContentCard
@@ -110,8 +114,8 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
     val ops = if (current) cachedOps else emptyMap()
     val addError = cachedAddError.takeIf { current }
     val mcpError = cachedMcpError.takeIf { current }
-    var showAddCard by remember(target) { mutableStateOf(false) }
-    var addDraft by remember(target) { mutableStateOf<ClaudeMcpAddRequest?>(null) }
+    var addDraft by remember(target) { mutableStateOf<McpDraft?>(null) }
+    val showAddCard = addDraft != null
     var toDelete by remember(target) { mutableStateOf<ai.antigem.data.agent.claude.ClaudeMcpServer?>(null) }
     var diagnosticServer by remember(target) { mutableStateOf<Triple<String, String?, String?>?>(null) }
     val pluginManager = remember(context) { AgyNativePluginManager(context) }
@@ -121,38 +125,75 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
     }
     LaunchedEffect(target) { deps.config.loadMcp(cwd, targetRuntimeId) }
 
+    val transportOptions = remember {
+        listOf(
+            DsSegmentOption("stdio", "Stdio"),
+            DsSegmentOption("http", "HTTP"),
+            DsSegmentOption("sse", "SSE")
+        )
+    }
+    val userScopeLabel = stringResource(R.string.claude_mcp_scope_user)
+    val localScopeLabel = stringResource(R.string.claude_mcp_scope_local)
+    val projectScopeLabel = stringResource(R.string.claude_mcp_scope_project)
+    val scopeOptions = remember(cwd, userScopeLabel, localScopeLabel, projectScopeLabel) {
+        listOf(
+            DsSegmentOption("user", userScopeLabel),
+            DsSegmentOption("local", localScopeLabel),
+            DsSegmentOption("project", projectScopeLabel)
+        ).filter { it.value == "user" || cwd != null }
+    }
+
     SettingsTopBarActions {
         DsTopBarExpandButton(
             expanded = showAddCard,
             onToggle = {
-                if (showAddCard) {
-                    showAddCard = false
-                    addDraft = null
-                } else {
-                    addDraft = ClaudeMcpAddRequest(name = "")
-                    showAddCard = true
-                }
+                addDraft = if (showAddCard) null else McpDraft(remote = false, transport = "stdio")
             },
             contentDescription = stringResource(R.string.claude_settings_screen_add_mcp_server)
         )
     }
 
-    ClaudeAddMcpExpandCard(
+    AgentMcpExpandCard(
         expanded = showAddCard,
-        initial = addDraft ?: ClaudeMcpAddRequest(name = ""),
-        cwd = cwd,
+        initial = addDraft,
+        serverHint = "",
+        cardLabel = "claude_mcp_add_card",
+        transportLabel = "claude_mcp_transport",
         error = addError?.takeIf { it.first == addDraft?.name }?.second,
-        onDismiss = {
-            showAddCard = false
-            addDraft = null
-        },
-        onAdd = { req ->
+        showEnabledToggle = false,
+        transportOptions = transportOptions,
+        scopeOptions = scopeOptions,
+        titleOverride = addDraft?.name?.takeIf { it.isNotBlank() }?.let {
+            stringResource(R.string.claude_providers_page_add, it)
+        } ?: stringResource(R.string.claude_settings_screen_add_mcp_server),
+        primaryAddLabel = stringResource(R.string.browser_screen_add),
+        commandPlaceholder = "npx -y @modelcontextprotocol/server-filesystem /sdcard",
+        onDismiss = { addDraft = null },
+        onSave = { saved, done ->
+            val transport = saved.transport.ifBlank { if (saved.remote) "http" else "stdio" }
+            val parts = if (transport == "stdio") splitMcpCommand(saved.command) else emptyList()
+            val fields = if (transport == "stdio") {
+                parseMcpFieldLines(saved.env, '=')
+            } else {
+                parseMcpFieldLines(saved.headers, ':')
+            } ?: emptyMap()
+            val req = ClaudeMcpAddRequest(
+                name = saved.name.trim(),
+                scope = saved.scope,
+                transport = transport,
+                command = parts.firstOrNull().orEmpty(),
+                args = parts.drop(1),
+                env = if (transport == "stdio") fields else emptyMap(),
+                url = saved.url.trim(),
+                headers = if (transport != "stdio") fields else emptyMap(),
+                cwd = cwd.orEmpty()
+            )
             deps.config.addMcp(
                 req, cwd, targetRuntimeId,
                 unconfirmedMessage = context.getString(R.string.claude_mcp_add_unconfirmed, req.name),
             )
-            showAddCard = false
             addDraft = null
+            done()
         }
     )
 
@@ -168,23 +209,7 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
         )
     }
 
-    // quick presets, like the Antigravity MCP screen
-    val deviceId = remember(context) {
-        runCatching { android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) }.getOrNull().orEmpty()
-    }
-    val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
-    val deviceHeaders = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
-    fun local(name: String, path: String): ClaudeMcpAddRequest {
-        val port = bridge.instance.listeningPort() ?: bridge.instance.boundPort
-        return ClaudeMcpAddRequest(name = name, transport = "http", url = "http://127.0.0.1:$port$path", headers = deviceHeaders)
-    }
-    val presets = listOf(
-        ClaudeMcpPreset(stringResource(R.string.shared_mcp_terminal), stringResource(R.string.codex_mcp_page_terminal_desc), DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
-        ClaudeMcpPreset(stringResource(R.string.shared_mcp_theme), stringResource(R.string.codex_mcp_page_themes_desc), DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
-        ClaudeMcpPreset(stringResource(R.string.shared_mcp_web_preview), stringResource(R.string.codex_mcp_page_web_preview_desc), DsRoundedIcons.Globe, local(bridge.WEB_PREVIEW_MCP_NAME, "/web-preview")),
-        ClaudeMcpPreset("Stitch", stringResource(R.string.codex_mcp_page_stitch_desc), DsRoundedIcons.Palette,
-            ClaudeMcpAddRequest(name = "stitch", transport = "http", url = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to "")))
-    )
+    val presets = rememberLocalAgentMcpPresets()
     // servers being added show up right away with their progress
     ops.filterKeys { name -> servers.none { it.name == name } }.forEach { (name, op) ->
         SettingsContentCard {
@@ -209,8 +234,7 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
                 subtitle = null,
                 actionLabel = stringResource(R.string.claude_settings_screen_add_mcp_server),
                 onAction = {
-                    addDraft = ClaudeMcpAddRequest(name = "")
-                    showAddCard = true
+                    addDraft = McpDraft(remote = false, transport = "stdio")
                 }
             )
         }
@@ -316,18 +340,12 @@ internal fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.m
         }
     }
 
-    AgentMcpPresets(presets.map { p ->
-        val req = p.request
-        val added = req != null && servers.any { it.name == req.name }
-        val busy = req != null && req.name in ops
-        AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, req != null && !added && !busy) {
-            if (req != null) {
-                if (req.url.startsWith("http://127.0.0.1:")) bridge.instance.start(context)
-                addDraft = req
-                showAddCard = true
-            }
-        }
-    })
+    LocalAgentMcpPresetsSection(
+        presets = presets,
+        existingNames = servers.mapTo(mutableSetOf()) { it.name },
+        busyNames = ops.keys,
+        onSelect = { addDraft = it }
+    )
 
     toDelete?.let { srv ->
         DsConfirmDialog(
@@ -436,13 +454,6 @@ private fun ClaudeMcpDiagnostics(
         }
     }
 }
-
-private data class ClaudeMcpPreset(
-    val name: String,
-    val subtitle: String,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
-    val request: ClaudeMcpAddRequest?
-)
 
 // ======================================================================== Memory
 

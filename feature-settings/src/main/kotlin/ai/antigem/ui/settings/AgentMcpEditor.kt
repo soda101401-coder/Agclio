@@ -54,8 +54,79 @@ internal data class McpDraft(
     val command: String = "",
     val env: String = "",
     val isNew: Boolean = true,
-    val disabled: Boolean? = null
+    val disabled: Boolean? = null,
+    val transport: String = "",
+    val scope: String = "user"
 )
+
+internal data class AgentMcpPreset(
+    val name: String,
+    val subtitle: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val draft: McpDraft
+)
+
+@Composable
+internal fun rememberLocalAgentMcpPresets(
+    terminalTitle: String = stringResource(R.string.shared_mcp_terminal),
+    themeTitle: String = stringResource(R.string.shared_mcp_theme),
+): List<AgentMcpPreset> {
+    val context = LocalContext.current
+    val deviceId = remember(context) {
+        runCatching {
+            android.provider.Settings.Secure.getString(
+                context.contentResolver,
+                android.provider.Settings.Secure.ANDROID_ID
+            )
+        }.getOrNull().orEmpty()
+    }
+    val deviceHeaders = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
+    val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
+    fun local(name: String, path: String): McpDraft {
+        val port = bridge.instance.listeningPort() ?: bridge.instance.boundPort
+        return McpDraft(
+            name = name,
+            remote = true,
+            transport = "http",
+            url = "http://127.0.0.1:$port$path",
+            headers = formatMcpFieldLines(deviceHeaders, ": ")
+        )
+    }
+    return listOf(
+        AgentMcpPreset(terminalTitle, stringResource(R.string.codex_mcp_page_terminal_desc), DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
+        AgentMcpPreset(themeTitle, stringResource(R.string.codex_mcp_page_themes_desc), DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
+        AgentMcpPreset(stringResource(R.string.shared_mcp_web_preview), stringResource(R.string.codex_mcp_page_web_preview_desc), DsRoundedIcons.Globe, local(bridge.WEB_PREVIEW_MCP_NAME, "/web-preview")),
+        AgentMcpPreset(
+            "Stitch",
+            stringResource(R.string.codex_mcp_page_stitch_desc),
+            DsRoundedIcons.Palette,
+            McpDraft(name = "stitch", remote = true, transport = "http", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: ")
+        )
+    )
+}
+
+@Composable
+internal fun LocalAgentMcpPresetsSection(
+    presets: List<AgentMcpPreset>,
+    existingNames: Set<String>,
+    busyNames: Set<String> = emptySet(),
+    enabled: Boolean = true,
+    onSelect: (McpDraft) -> Unit,
+) {
+    val context = LocalContext.current
+    val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
+    AgentMcpPresets(presets.map { p ->
+        val name = p.draft.name
+        val added = name.isNotBlank() && name in existingNames
+        val busy = name in busyNames
+        AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, enabled && !added && !busy) {
+            if (enabled && !added && !busy) {
+                if (p.draft.url.startsWith("http://127.0.0.1:")) bridge.instance.start(context)
+                onSelect(p.draft)
+            }
+        }
+    })
+}
 
 private enum class McpInput { REMOTE, LOCAL }
 
@@ -342,6 +413,17 @@ internal fun AgentMcpExpandCard(
     cardLabel: String,
     transportLabel: String,
     showRedactedHints: Boolean = false,
+    error: String? = null,
+    busy: Boolean = false,
+    showEnabledToggle: Boolean = true,
+    allowNameEdit: Boolean = false,
+    transportOptions: List<DsSegmentOption<String>>? = null,
+    scopeOptions: List<DsSegmentOption<String>> = emptyList(),
+    namePattern: Regex = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"),
+    titleOverride: String? = null,
+    primaryAddLabel: String? = null,
+    primaryEditLabel: String? = null,
+    commandPlaceholder: String? = null,
     onDismiss: () -> Unit,
     onSave: (McpDraft, () -> Unit) -> Unit
 ) {
@@ -359,38 +441,68 @@ internal fun AgentMcpExpandCard(
         if (switchedWhileOpen) scrollToTop?.invoke()
     }
 
+    val effectiveBusy = saving || busy
     val displayInitial = if (expanded && initial != null) initial else lastInitial
-    val nameOk = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$").matches(d.name.trim())
+    val nameOk = namePattern.matches(d.name.trim())
     val candidate = if (d.remote) {
         d.takeIf { nameOk && (it.url.trim().startsWith("http://") || it.url.trim().startsWith("https://")) }
     } else {
         d.takeIf { nameOk && !splitMcpCommand(it.command).firstOrNull().isNullOrBlank() }
     }
+    val hasScopeRow = scopeOptions.size > 1
+    val headerRows = buildList {
+        add("transport")
+        if (hasScopeRow) add("scope")
+        add("name")
+        if (showEnabledToggle) add("enabled")
+    }
+    val selectedTransportKey = d.transport.ifBlank { if (d.remote) "http" else "stdio" }
 
     DsTopBarExpandCard(
         expanded = expanded,
-        title = if (displayInitial.isNew) stringResource(R.string.codex_mcp_page_add_an_mcp_server)
+        title = titleOverride ?: if (displayInitial.isNew) stringResource(R.string.codex_mcp_page_add_an_mcp_server)
         else stringResource(R.string.claude_providers_page_edit, displayInitial.name),
         label = cardLabel
     ) {
-        DsSettingsGroup(3) { index ->
-            when (index) {
-                0 -> DsOptionRow(
-                    title = stringResource(R.string.ordinary_mcp_transport),
-                    options = listOf(
-                        DsSegmentOption(true, stringResource(R.string.codex_mcp_page_remote_http)),
-                        DsSegmentOption(false, stringResource(R.string.codex_mcp_page_local_command))
-                    ),
-                    selected = d.remote,
-                    onSelect = { next -> if (!saving) d = d.copy(remote = next) },
-                    enabled = !saving
+        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+
+        DsSettingsGroup(headerRows.size) { index ->
+            when (headerRows[index]) {
+                "transport" -> if (transportOptions != null) {
+                    DsOptionRow(
+                        title = stringResource(R.string.ordinary_mcp_transport),
+                        options = transportOptions,
+                        selected = selectedTransportKey,
+                        onSelect = { next ->
+                            if (!effectiveBusy) d = d.copy(transport = next, remote = next != "stdio")
+                        },
+                        enabled = !effectiveBusy
+                    )
+                } else {
+                    DsOptionRow(
+                        title = stringResource(R.string.ordinary_mcp_transport),
+                        options = listOf(
+                            DsSegmentOption(true, stringResource(R.string.codex_mcp_page_remote_http)),
+                            DsSegmentOption(false, stringResource(R.string.codex_mcp_page_local_command))
+                        ),
+                        selected = d.remote,
+                        onSelect = { next -> if (!effectiveBusy) d = d.copy(remote = next) },
+                        enabled = !effectiveBusy
+                    )
+                }
+                "scope" -> DsOptionRow(
+                    title = stringResource(R.string.claude_mcp_scope),
+                    options = scopeOptions,
+                    selected = d.scope,
+                    onSelect = { next -> if (!effectiveBusy) d = d.copy(scope = next) },
+                    enabled = !effectiveBusy
                 )
-                1 -> DsFormFieldRow(
+                "name" -> DsFormFieldRow(
                     label = stringResource(R.string.browser_screen_name),
                     value = d.name,
                     onValueChange = { d = d.copy(name = it) },
                     placeholder = stringResource(R.string.codex_mcp_page_name_example),
-                    enabled = displayInitial.isNew && !saving,
+                    enabled = (displayInitial.isNew || allowNameEdit) && !effectiveBusy,
                     isError = d.name.isNotBlank() && !nameOk,
                     isValid = d.name.isNotBlank() && nameOk,
                     required = true,
@@ -405,7 +517,7 @@ internal fun AgentMcpExpandCard(
                         trailing = {
                             DsSwitch(
                                 checked = !disabled,
-                                enabled = !saving,
+                                enabled = !effectiveBusy,
                                 onCheckedChange = { d = d.copy(disabled = !it) }
                             )
                         }
@@ -430,7 +542,7 @@ internal fun AgentMcpExpandCard(
                             value = d.url,
                             onValueChange = { d = d.copy(url = it) },
                             placeholder = "https://example.com/mcp",
-                            enabled = !saving,
+                            enabled = !effectiveBusy,
                             isUrl = true,
                             imeAction = ImeAction.Next,
                             required = true,
@@ -439,42 +551,27 @@ internal fun AgentMcpExpandCard(
                     }
                     val redactedHeaderCount = if (showRedactedHints) countRedactedLines(d.headers, ':') else 0
                     DsSettingsGroup(1) {
-                        if (showRedactedHints) {
-                            Column(
-                                modifier = Modifier.padding(AgclioDesign.spacing.cardPadding),
-                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                            ) {
-                                DsTextField(
-                                    value = d.headers,
-                                    onValueChange = { d = d.copy(headers = it) },
-                                    label = stringResource(R.string.codex_mcp_page_headers_one_per_line_name_value),
-                                    singleLine = false,
-                                    minLines = 2,
-                                    enabled = !saving,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    placeholder = "Authorization: Bearer ..."
-                                )
-                                if (redactedHeaderCount > 0) {
-                                    DsHintBanner(
-                                        text = stringResource(
-                                            R.string.open_code_mcp_redacted_headers_hint,
-                                            redactedHeaderCount
-                                        ),
-                                        tone = DsStatusTone.NEUTRAL
-                                    )
-                                }
-                            }
-                        } else {
-                            Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                                DsTextField(
-                                    value = d.headers,
-                                    onValueChange = { d = d.copy(headers = it) },
-                                    label = stringResource(R.string.codex_mcp_page_headers_one_per_line_name_value),
-                                    singleLine = false,
-                                    minLines = 2,
-                                    enabled = !saving,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    placeholder = "Authorization: Bearer ..."
+                        Column(
+                            modifier = Modifier.padding(AgclioDesign.spacing.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                        ) {
+                            DsTextField(
+                                value = d.headers,
+                                onValueChange = { d = d.copy(headers = it) },
+                                label = stringResource(R.string.codex_mcp_page_headers_one_per_line_name_value),
+                                singleLine = false,
+                                minLines = 2,
+                                enabled = !effectiveBusy,
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = "Authorization: Bearer ..."
+                            )
+                            if (redactedHeaderCount > 0) {
+                                DsHintBanner(
+                                    text = stringResource(
+                                        R.string.open_code_mcp_redacted_headers_hint,
+                                        redactedHeaderCount
+                                    ),
+                                    tone = DsStatusTone.NEUTRAL
                                 )
                             }
                         }
@@ -485,8 +582,8 @@ internal fun AgentMcpExpandCard(
                             label = stringResource(R.string.agy_cloud_ui_command),
                             value = d.command,
                             onValueChange = { d = d.copy(command = it) },
-                            placeholder = "npx -y @modelcontextprotocol/server-filesystem ~/projects",
-                            enabled = !saving,
+                            placeholder = commandPlaceholder ?: "npx -y @modelcontextprotocol/server-filesystem ~/projects",
+                            enabled = !effectiveBusy,
                             imeAction = ImeAction.Next,
                             required = true,
                             showDivider = false
@@ -504,7 +601,7 @@ internal fun AgentMcpExpandCard(
                                 label = stringResource(R.string.codex_mcp_page_environment_one_per_line_key_value),
                                 singleLine = false,
                                 minLines = 2,
-                                enabled = !saving,
+                                enabled = !effectiveBusy,
                                 modifier = Modifier.fillMaxWidth(),
                                 placeholder = "API_KEY=your_value"
                             )
@@ -517,11 +614,13 @@ internal fun AgentMcpExpandCard(
                                     tone = DsStatusTone.NEUTRAL
                                 )
                             }
-                            Text(
-                                text = serverHint,
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (serverHint.isNotBlank()) {
+                                Text(
+                                    text = serverHint,
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -529,13 +628,17 @@ internal fun AgentMcpExpandCard(
         }
         DsActionPair(
             secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-            primaryLabel = stringResource(if (displayInitial.isNew) R.string.browser_screen_add else R.string.claude_hooks_dialog_confirm),
-            onSecondary = { if (!saving) onDismiss() },
-            secondaryEnabled = !saving,
-            primaryEnabled = candidate != null && !saving,
-            primaryLoading = saving,
+            primaryLabel = if (displayInitial.isNew) {
+                primaryAddLabel ?: stringResource(R.string.browser_screen_add)
+            } else {
+                primaryEditLabel ?: stringResource(R.string.claude_hooks_dialog_confirm)
+            },
+            onSecondary = { if (!effectiveBusy) onDismiss() },
+            secondaryEnabled = !effectiveBusy,
+            primaryEnabled = candidate != null && !effectiveBusy,
+            primaryLoading = effectiveBusy,
             onPrimary = {
-                if (candidate != null && !saving) {
+                if (candidate != null && !effectiveBusy) {
                     saving = true
                     onSave(candidate) { saving = false }
                 }

@@ -30,8 +30,8 @@ import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBarExpandButton
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.designsystem.LocalDsScrollToTop
-import ai.antigem.ui.settings.AgentMcpPresetUi
-import ai.antigem.ui.settings.AgentMcpPresets
+import ai.antigem.ui.settings.LocalAgentMcpPresetsSection
+import ai.antigem.ui.settings.rememberLocalAgentMcpPresets
 import ai.antigem.ui.settings.AgentMcpExpandCard
 import ai.antigem.ui.settings.McpDraft
 import ai.antigem.ui.settings.SettingsDesign
@@ -66,7 +66,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -85,10 +84,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
-
-private class OpenCodeMcpPreset(val name: String, val subtitle: String, val icon: ImageVector, val draft: McpDraft?)
-
-private fun lines(map: Map<String, String>) = map.entries.joinToString("\n") { "${it.key}: ${it.value}" }
 
 /**
  * Settings → OpenCode → MCP servers: the app's presets (its own MCP servers: browser, terminal, Android, notes,
@@ -203,22 +198,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeSessionFacade, conversation:
         }
     }
 
-    val deviceId = remember(context) {
-        runCatching { android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) }.getOrNull().orEmpty()
-    }
-    val deviceHeaders = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
-    val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
-    fun local(name: String, path: String): McpDraft {
-        val port = bridge.instance.listeningPort() ?: bridge.instance.boundPort
-        return McpDraft(name = name, url = "http://127.0.0.1:$port$path", headers = lines(deviceHeaders))
-    }
-    val presets = listOf(
-        OpenCodeMcpPreset(stringResource(R.string.shared_mcp_terminal), stringResource(R.string.codex_mcp_page_terminal_desc), DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
-        OpenCodeMcpPreset(stringResource(R.string.shared_mcp_theme), stringResource(R.string.codex_mcp_page_themes_desc), DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
-        OpenCodeMcpPreset(stringResource(R.string.shared_mcp_web_preview), stringResource(R.string.codex_mcp_page_web_preview_desc), DsRoundedIcons.Globe, local(bridge.WEB_PREVIEW_MCP_NAME, "/web-preview")),
-        OpenCodeMcpPreset("Stitch", stringResource(R.string.codex_mcp_page_stitch_desc), DsRoundedIcons.Palette,
-            McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: "))
-    )
+    val presets = rememberLocalAgentMcpPresets()
 
     SettingsTopBarActions {
         DsTopBarExpandButton(
@@ -463,17 +443,12 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeSessionFacade, conversation:
         }
     }
 
-    AgentMcpPresets(presets.map { p ->
-        val draftValue = p.draft
-        val name = draftValue?.name.orEmpty()
-        val added = name.isNotBlank() && servers.any { it.name == name }
-        AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, draftValue != null && !added && location != null && !loading) {
-            if (draftValue != null && location != null && !loading) {
-                if (draftValue.url.startsWith("http://127.0.0.1:")) bridge.instance.start(context)
-                draft = draftValue
-            }
-        }
-    })
+    LocalAgentMcpPresetsSection(
+        presets = presets,
+        existingNames = servers.mapTo(mutableSetOf()) { it.name },
+        enabled = location != null && !loading,
+        onSelect = { draft = it }
+    )
 
     pendingRemoveMcp?.let { (name, target) ->
         DsConfirmDialog(

@@ -27,8 +27,10 @@ import ai.antigem.ui.settings.McpDraft
 import ai.antigem.ui.settings.formatMcpCommand
 import ai.antigem.ui.settings.parseMcpFieldLines
 import ai.antigem.ui.settings.splitMcpCommand
-import ai.antigem.ui.settings.AgentMcpPresets
-import ai.antigem.ui.settings.AgentMcpPresetUi
+import ai.antigem.ui.settings.LocalAgentMcpPresetsSection
+import ai.antigem.ui.settings.formatMcpFieldLines
+import ai.antigem.ui.settings.jsonObjectStringMap
+import ai.antigem.ui.settings.rememberLocalAgentMcpPresets
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -59,7 +61,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.input.ImeAction
@@ -71,13 +72,6 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
-
-private class CodexMcpPreset(val name: String, val subtitle: String, val icon: ImageVector, val draft: McpDraft?)
-
-private fun lines(map: Map<String, String>) = map.entries.joinToString("\n") { "${it.key}: ${it.value}" }
-
-private fun stringsOf(o: kotlinx.serialization.json.JsonObject?, key: String): Map<String, String> =
-    o.o(key)?.mapValues { (it.value as? JsonPrimitive)?.content.orEmpty() }.orEmpty()
 
 /**
  * Settings → Codex → MCP servers: the app's presets (its own MCP servers: browser, terminal, Android, notes,
@@ -117,21 +111,9 @@ fun CodexMcpPage(backend: CodexSessionFacade, threadId: String? = null) {
         }
     }
 
-    val deviceId = remember(context) {
-        runCatching { android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) }.getOrNull().orEmpty()
-    }
-    val deviceHeaders = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
-    val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
-    fun local(name: String, path: String): McpDraft {
-        val port = bridge.instance.listeningPort() ?: bridge.instance.boundPort
-        return McpDraft(name = name, url = "http://127.0.0.1:$port$path", headers = lines(deviceHeaders))
-    }
-    val presets = listOf(
-        CodexMcpPreset(stringResource(R.string.settings_section_terminal_title), stringResource(R.string.codex_mcp_page_terminal_desc), DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
-        CodexMcpPreset(stringResource(R.string.settings_section_themes_title), stringResource(R.string.codex_mcp_page_themes_desc), DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
-        CodexMcpPreset(stringResource(R.string.shared_mcp_web_preview), stringResource(R.string.codex_mcp_page_web_preview_desc), DsRoundedIcons.Globe, local(bridge.WEB_PREVIEW_MCP_NAME, "/web-preview")),
-        CodexMcpPreset("Stitch", stringResource(R.string.codex_mcp_page_stitch_desc), DsRoundedIcons.Palette,
-            McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: "))
+    val presets = rememberLocalAgentMcpPresets(
+        terminalTitle = stringResource(R.string.settings_section_terminal_title),
+        themeTitle = stringResource(R.string.settings_section_themes_title)
     )
 
     SettingsTopBarActions {
@@ -231,11 +213,11 @@ fun CodexMcpPage(backend: CodexSessionFacade, threadId: String? = null) {
                                         draft = if (c.str("url") == null) McpDraft(
                                             name = srv.name, remote = false,
                                             command = formatMcpCommand(listOfNotNull(c.str("command")) + c.a("args").orEmpty().map { (it as? JsonPrimitive)?.content.orEmpty() }),
-                                            env = stringsOf(c, "env").entries.joinToString("\n") { "${it.key}=${it.value}" },
+                                            env = formatMcpFieldLines(jsonObjectStringMap(c, "env"), "="),
                                             isNew = false, disabled = c["enabled"] == JsonPrimitive(false)
                                         ) else McpDraft(
                                             name = srv.name, url = c.str("url").orEmpty(),
-                                            headers = stringsOf(c, "http_headers").entries.joinToString("\n") { "${it.key}: ${it.value}" },
+                                            headers = formatMcpFieldLines(jsonObjectStringMap(c, "http_headers"), ": "),
                                             isNew = false, disabled = c["enabled"] == JsonPrimitive(false)
                                         )
                                     }
@@ -276,17 +258,11 @@ fun CodexMcpPage(backend: CodexSessionFacade, threadId: String? = null) {
                 }
             }
         }
-        AgentMcpPresets(presets.map { p ->
-            val draftValue = p.draft
-            val name = draftValue?.name.orEmpty()
-            val added = name.isNotBlank() && servers.any { it.name == name }
-            AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, draftValue != null && !added) {
-                if (draftValue != null) {
-                    if (draftValue.url.startsWith("http://127.0.0.1:")) bridge.instance.start(context)
-                    draft = draftValue
-                }
-            }
-        })
+        LocalAgentMcpPresetsSection(
+            presets = presets,
+            existingNames = servers.mapTo(mutableSetOf()) { it.name },
+            onSelect = { draft = it }
+        )
     }
 
     pendingRemoveName?.let { name ->

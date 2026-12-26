@@ -1,5 +1,9 @@
 package ai.antigem.ui.settings
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
 // Editor syntax groups arguments with quotes; it does not run a shell or interpret backslashes.
 internal fun formatMcpCommand(args: List<String>): String = args.joinToString(" ") { arg ->
     if (arg.isEmpty() || arg.any { it.isWhitespace() || it == '\'' || it == '"' }) {
@@ -33,3 +37,11 @@ internal fun parseMcpFieldLines(text: String, separator: Char): Map<String, Stri
         if (name.isEmpty()) return null
         name to line.substring(split + 1).trim()
     }
+
+internal fun formatMcpFieldLines(map: Map<String, String>, separator: String = ": "): String =
+    map.entries.joinToString("\n") { "${it.key}$separator${it.value}" }
+
+internal fun jsonObjectStringMap(obj: JsonObject?, key: String): Map<String, String> =
+    (obj?.get(key) as? JsonObject)?.entries?.mapNotNull { (k, v) ->
+        (v as? JsonPrimitive)?.contentOrNull?.let { k to it }
+    }?.toMap().orEmpty()
