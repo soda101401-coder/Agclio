@@ -135,7 +135,7 @@ fun InteractiveUiView(
             }
         }
 
-        // Periodic mtime fallback (1.2s) for bind-mounted Linux/PRoot workspaces where inotify may not cross mounts
+        // Periodic mtime fallback (1.2s) for bind-mounted Linux workspaces where inotify may not cross mounts
         LaunchedEffect(watchedFile.absolutePath) {
             var lastSig = withContext(Dispatchers.IO) { computeDirectorySignature(watchedFile) }
             while (true) {

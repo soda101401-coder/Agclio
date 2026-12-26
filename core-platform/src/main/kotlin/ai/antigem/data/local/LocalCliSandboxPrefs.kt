@@ -17,7 +17,7 @@ enum class LocalCliSandboxAgent(val key: String) {
  * Per-agent local Android CLI nested-sandbox preference (default: OFF for every agent).
  *
  * Android already provides app-level UID/SELinux isolation, while Linux nested
- * sandboxes (bubblewrap / user namespaces) commonly fail under PRoot/Termux.
+ * sandboxes (bubblewrap / user namespaces) commonly fail under Android non-root Linux runtimes.
  * Turning an agent's switch on allows that agent to use its native nested sandbox
  * on local runtimes without affecting other agents.
  */

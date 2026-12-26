@@ -36,7 +36,6 @@ enum class ChatWorkspaceLayoutMode {
 object ChatNavStylePrefs {
     private const val PREFS_NAME = "chat_nav_style_prefs"
     private const val KEY_STYLE = "nav_style"
-    private const val KEY_CONTEXT_ON_CAPSULE = "context_on_capsule" // legacy migration only
     private const val KEY_CONTEXT_POSITION = "context_indicator_position"
     private const val KEY_LONG_PRESS = "capsule_long_press"
     private const val KEY_WORKSPACE_LAYOUT = "workspace_layout_mode"
@@ -63,8 +62,7 @@ object ChatNavStylePrefs {
         if (sp.getString(KEY_STYLE, null) != ChatNavStyle.GESTURE_SWIPE_CAPSULE.name) {
             sp.edit().putString(KEY_STYLE, ChatNavStyle.GESTURE_SWIPE_CAPSULE.name).apply()
         }
-        val legacyPosition = if (sp.getBoolean(KEY_CONTEXT_ON_CAPSULE, true)) ContextIndicatorPosition.TOP_CAPSULE else ContextIndicatorPosition.COMPOSER_BOTTOM
-        _contextPosition.value = ContextIndicatorPosition.entries.firstOrNull { it.name == sp.getString(KEY_CONTEXT_POSITION, null) } ?: legacyPosition
+        _contextPosition.value = ContextIndicatorPosition.entries.firstOrNull { it.name == sp.getString(KEY_CONTEXT_POSITION, null) } ?: ContextIndicatorPosition.TOP_CAPSULE
         _longPressAction.value = CapsuleLongPressAction.entries.firstOrNull { it.name == sp.getString(KEY_LONG_PRESS, null) } ?: CapsuleLongPressAction.CONTEXT
         _workspaceLayoutMode.value = ChatWorkspaceLayoutMode.entries.firstOrNull { it.name == sp.getString(KEY_WORKSPACE_LAYOUT, null) } ?: ChatWorkspaceLayoutMode.BOTTOM_CAPSULES_WITH_ISLAND
     }
@@ -72,7 +70,7 @@ object ChatNavStylePrefs {
     fun setContextPosition(context: Context, position: ContextIndicatorPosition) {
         ensureInit(context)
         _contextPosition.value = position
-        prefs?.edit()?.putString(KEY_CONTEXT_POSITION, position.name)?.remove(KEY_CONTEXT_ON_CAPSULE)?.apply()
+        prefs?.edit()?.putString(KEY_CONTEXT_POSITION, position.name)?.apply()
     }
 
     fun setLongPressAction(context: Context, action: CapsuleLongPressAction) {

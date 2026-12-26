@@ -12,7 +12,7 @@ data class RuntimeToolReport(
     val exitCode: Int?,
     val failure: String? = null
 ) {
-    // PRoot/Crest may emulate namespace syscalls. Helper presence never proves isolation.
+    // Crest/Burrow may emulate namespace syscalls. Helper presence never proves isolation.
     val sandboxIsolation: ToolProbeState get() = ToolProbeState.UNKNOWN
 }
 

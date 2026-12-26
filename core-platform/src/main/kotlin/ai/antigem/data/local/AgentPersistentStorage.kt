@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Unified persistent storage root for Agent native data, decoupled from Linux rootfs,
- * executor choice (PRoot/Crest), CLI installs, and temporary caches.
+ * executor choice (Burrow/Crest/Root), CLI installs, and temporary caches.
  *
  * Host layout (Android private filesDir — survives cache clear, distro reinstall, executor switch):
  * - `<filesDir>/agent-data/profiles/<profile>/codex`       -> `CODEX_HOME`
@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Independent Linux guests always mount these at canonical fixed paths (`/opt/agclio/agent-data`
  * and `/opt/agclio/agent-cache`) so absolute paths recorded by upstream CLIs (e.g. Codex SQLite
- * rollout paths) remain valid across distros and PRoot/Crest switches.
+ * rollout paths) remain valid across distros and Burrow/Crest switches.
  */
 object AgentPersistentStorage {
     internal const val TAG = "AgentPersistentStorage"

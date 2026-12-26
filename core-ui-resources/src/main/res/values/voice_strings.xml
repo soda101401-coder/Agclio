@@ -61,9 +61,6 @@
     <string name="voice_pack_requested">Requested without progress tracking. Reopen to check.</string>
     <string name="voice_pack_scheduled">Scheduled by Android, not ready yet</string>
     <string name="voice_pack_ready">Ready for offline recognition</string>
-    <string name="voice_legacy_files">Legacy speech files</string>
-    <string name="voice_legacy_files_hint">These files are not used for speech. Removing them will not affect system language packs.</string>
-    <string name="voice_legacy_delete_failed">Could not delete the file. Try again.</string>
     <string name="voice_settings_model_downloading">Downloading… %1$d%%</string>
     <string name="voice_settings_model_download">Download</string>
     <string name="voice_settings_model_delete">Delete</string>

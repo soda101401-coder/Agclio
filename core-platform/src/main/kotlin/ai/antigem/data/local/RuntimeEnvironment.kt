@@ -89,7 +89,7 @@ sealed class RuntimeEnvironment {
     ): RuntimeExecutionHandle = unsupported()
 
     /** Unified launch-plan entry point consumed by Rust Core and Agents.
-     * Inherits each environment's validated executor, glibc/Crest/PRoot adaptation,
+     * Inherits each environment's validated executor, glibc/Crest/Burrow adaptation,
      * and compatibility parameters without duplicating logic in Agent runtimes. */
     internal open fun buildLaunchPlan(request: RuntimeLaunchRequest): LocalPtyLaunch = unsupported()
 

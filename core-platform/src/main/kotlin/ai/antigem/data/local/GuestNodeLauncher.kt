@@ -9,7 +9,7 @@ import java.nio.file.LinkOption
 /**
  * Shared host-side resolver for launching Node.js-based guest CLIs directly as
  * `[node, entry]` instead of going through `#!/bin/sh` or `#!/usr/bin/env node`
- * wrapper scripts, saving multiple `fork+exec` hops under PRoot, Crest, and Burrow.
+ * wrapper scripts, saving multiple `fork+exec` hops under Crest and Burrow.
  */
 internal object GuestNodeLauncher {
 

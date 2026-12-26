@@ -61,9 +61,6 @@
     <string name="voice_pack_requested">系统不提供下载进度，已请求下载，稍后重新进入查看。</string>
     <string name="voice_pack_scheduled">系统已排队，尚未就绪</string>
     <string name="voice_pack_ready">已就绪，可离线识别</string>
-    <string name="voice_legacy_files">旧版语音文件</string>
-    <string name="voice_legacy_files_hint">这些文件未接入语音引擎，可按需删除，不影响系统语言包。</string>
-    <string name="voice_legacy_delete_failed">删除失败，请重试。</string>
     <string name="voice_settings_model_downloading">正在下载… %1$d%%</string>
     <string name="voice_settings_model_download">下载</string>
     <string name="voice_settings_model_delete">删除</string>

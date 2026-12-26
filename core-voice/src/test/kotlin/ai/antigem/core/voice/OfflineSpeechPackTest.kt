@@ -4,7 +4,6 @@ import android.speech.SpeechRecognizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import java.io.File
 import java.util.Locale
 
 class OfflineSpeechPackTest {
@@ -58,22 +57,5 @@ class OfflineSpeechPackTest {
         ended.ended()
         assertEquals(false, ended.requestStop())
         assertEquals(false, ended.ready())
-    }
-
-    @Test fun legacyArtifactsAreNeverActiveAndOnlyExplicitlySelectedFilesCanBeRemoved() {
-        val root = java.nio.file.Files.createTempDirectory("voice-legacy").toFile()
-        try {
-            val model = File(root, "sensevoice-small-int8.tar.bz2").apply { writeText("not a model") }
-            val unrelated = File(root, "other.bin").apply { writeText("keep") }
-            val manager = LegacySpeechFiles(root)
-            assertEquals("SenseVoice Small", manager.files().single().name)
-            assertEquals(model.length(), manager.files().single().bytes)
-            assertEquals(false, manager.delete("other.bin"))
-            assertEquals(true, manager.delete(manager.files().single().id))
-            assertEquals(emptyList<LegacySpeechFile>(), manager.files())
-            assertEquals("keep", unrelated.readText())
-        } finally {
-            root.deleteRecursively()
-        }
     }
 }

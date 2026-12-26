@@ -168,7 +168,7 @@ internal class RustManagedDaemon(
             return it
         }
         // Fast host-side check for standard global npm/pnpm/system bin locations to avoid
-        // spawning a PRoot subprocess just to run PATH lookup on every prewarm/probe.
+        // spawning a guest subprocess just to run PATH lookup on every prewarm/probe.
         if (runtime is RuntimeEnvironment.IndependentLinux) {
             val candidates = listOf(
                 "${runtime.homePath}/.local/bin/${spec.cliName}",
