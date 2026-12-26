@@ -78,7 +78,7 @@ internal object LinuxImageSources {
         preference: LinuxImageSourcePreference,
     ): Source {
         val directory = when (distro) {
-            LinuxTerminalRuntime.UBUNTU -> "ubuntu/noble"
+            LinuxTerminalRuntime.UBUNTU -> "ubuntu/resolute"
             LinuxTerminalRuntime.DEBIAN -> "debian/trixie"
             LinuxTerminalRuntime.ALPINE -> "alpine/3.23"
             LinuxTerminalRuntime.FEDORA -> "fedora/44"
@@ -96,8 +96,8 @@ internal object LinuxImageSources {
         prefix: String,
         preference: LinuxImageSourcePreference,
     ) = Source(
-        label, base, "${prefix}ubuntu-base/releases/24.04.5/release/",
-        "ubuntu-base-24.04.5-base-arm64.tar.gz", "SHA256SUMS", Format.ROOTFS, preference = preference,
+        label, base, "${prefix}ubuntu-base/releases/26.04.1/release/",
+        "ubuntu-base-26.04.1-base-arm64.tar.gz", "SHA256SUMS", Format.ROOTFS, preference = preference,
     )
 
     private fun officialMinimal(
@@ -220,7 +220,7 @@ internal object LinuxImageSources {
         }.toMap()
         val version = values["VERSION_ID"] ?: return false
         val (id, release) = when (distro) {
-            LinuxTerminalRuntime.UBUNTU -> "ubuntu" to "24.04"
+            LinuxTerminalRuntime.UBUNTU -> "ubuntu" to "26.04"
             LinuxTerminalRuntime.DEBIAN -> "debian" to "13"
             LinuxTerminalRuntime.ALPINE -> "alpine" to "3.23"
             LinuxTerminalRuntime.FEDORA -> "fedora" to "44"

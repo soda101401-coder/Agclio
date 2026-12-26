@@ -209,7 +209,7 @@ class LinuxExecutorSelectionTest {
 
         val cmd = buildRootChrootShellCommand(
             executablePath = "/data/app/libagclio_root_chroot.so",
-            rootPath = "/data/user/0/ai.antigcn/files/linux-runtimes/agclio-ubuntu-24-04/rootfs",
+            rootPath = "/data/user/0/ai.antigcn/files/linux-runtimes/agclio-ubuntu-26-04/rootfs",
             cwd = "/opt/agclio/projects",
             environment = mapOf("HOME" to "/root", "MSG" to "a'b"),
             binds = listOf("/host/projects:/opt/agclio/projects", "/host/node:/opt/agclio/tools/node:ro"),
@@ -217,7 +217,7 @@ class LinuxExecutorSelectionTest {
             argv = listOf("/bin/sh", "-c", "echo 'hi'")
         )
         assertTrue(cmd.startsWith("exec '/data/app/libagclio_root_chroot.so'"))
-        assertTrue(cmd.contains("'--root' '/data/user/0/ai.antigcn/files/linux-runtimes/agclio-ubuntu-24-04/rootfs'"))
+        assertTrue(cmd.contains("'--root' '/data/user/0/ai.antigcn/files/linux-runtimes/agclio-ubuntu-26-04/rootfs'"))
         assertTrue(cmd.contains("'--bind' '/host/node:/opt/agclio/tools/node:ro'"))
         assertTrue(cmd.contains("'--bind-optional' '/data/adb:/mnt/android/data-adb'"))
         assertTrue(cmd.contains("'--bind-optional' '/data:/mnt/android/data:norec'"))

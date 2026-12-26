@@ -14,8 +14,8 @@ enum class LinuxExecutor(val id: String, val title: String) {
  * retained for access to existing user data, never created by a new terminal.
  */
 enum class LinuxTerminalRuntime(val title: String, val container: String, val image: String) {
-    UBUNTU("Ubuntu 24.04 LTS", "agclio-ubuntu-24-04",
-        "ubuntu:24.04@sha256:cd04f18ea6639206fcecf4c148bde909cd08098e1d0569117c2af59242059558"),
+    UBUNTU("Ubuntu 26.04 LTS", "agclio-ubuntu-26-04",
+        "ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"),
     DEBIAN("Debian 13", "agclio-debian-13",
         "debian:13-slim@sha256:65d15c0ac2dd6639a130a05ffaf36b9d60697ef8d07125d79aecaaa9871bc97b"),
     ALPINE("Alpine 3.23", "agclio-alpine-3-23",

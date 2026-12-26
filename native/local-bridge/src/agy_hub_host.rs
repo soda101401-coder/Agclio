@@ -1420,7 +1420,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     let base = directory.parent().ok_or_else(|| io::Error::other("Missing app directory"))?;
     let mut hosts = Vec::new();
     let mut router = Router::new();
-    for scope in [None, Some("agclio-ubuntu-24-04"), Some("agclio-debian-13"),
+    for scope in [None, Some("agclio-ubuntu-26-04"), Some("agclio-debian-13"),
         Some("agclio-fedora-44"), Some("agclio-rocky-10")] {
         let owner = scope.map(|id| base.join(format!("agy-hub-preview-{id}"))).unwrap_or_else(|| directory.clone());
         let host = Host {

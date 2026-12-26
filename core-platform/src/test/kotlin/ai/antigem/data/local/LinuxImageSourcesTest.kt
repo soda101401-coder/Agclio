@@ -45,7 +45,7 @@ class LinuxImageSourcesTest {
             if (distro == LinuxTerminalRuntime.UBUNTU) {
                 val direct = international.first()
                 assertEquals("Canonical", direct.label)
-                assertEquals("https://cdimage.ubuntu.com/ubuntu-base/releases/24.04.5/release/SHA256SUMS",
+                assertEquals("https://cdimage.ubuntu.com/ubuntu-base/releases/26.04.1/release/SHA256SUMS",
                     direct.base + direct.directory + direct.checksum)
                 assertEquals(sources.first().filename, direct.filename)
                 assertFalse(direct.rolling)
@@ -100,7 +100,7 @@ class LinuxImageSourcesTest {
     }
 
     @Test fun releaseMustMatchRequestedDistroAndMajorVersion() {
-        assertTrue(LinuxImageSources.releaseMatches(LinuxTerminalRuntime.UBUNTU, "ID=ubuntu\nVERSION_ID=\"24.04\""))
+        assertTrue(LinuxImageSources.releaseMatches(LinuxTerminalRuntime.UBUNTU, "ID=ubuntu\nVERSION_ID=\"26.04\""))
         assertTrue(LinuxImageSources.releaseMatches(LinuxTerminalRuntime.ROCKY, "ID=\"rocky\"\nVERSION_ID=\"10.3\""))
         assertFalse(LinuxImageSources.releaseMatches(LinuxTerminalRuntime.ALPINE, "ID=alpine\nVERSION_ID=3.25.0"))
         assertFalse(LinuxImageSources.releaseMatches(LinuxTerminalRuntime.DEBIAN, "ID=ubuntu\nVERSION_ID=13"))
