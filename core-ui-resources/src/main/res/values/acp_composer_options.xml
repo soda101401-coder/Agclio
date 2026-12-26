@@ -7,4 +7,7 @@
     <string name="acp_composer_option_model">Model</string>
     <string name="acp_composer_no_extra_options">No additional settings for this session.</string>
     <string name="acp_composer_option_model_config">Model configuration</string>
+    <string name="acp_composer_option_search">Search options</string>
+    <string name="acp_composer_option_clear_search">Clear search</string>
+    <string name="acp_composer_option_no_match">No matching options</string>
 </resources>

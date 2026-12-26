@@ -11,28 +11,25 @@ import ai.antigem.data.agent.canRenderSwitch
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentControlText
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
-import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.ui.designsystem.DsSelectionSheet
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.settings.SettingsSubPage
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 
@@ -231,37 +228,54 @@ private fun AcpSessionSettingsGroup(group: ComposerOptionGroup, enabled: Boolean
                     if (!blocked) option.onSelect()
                 }
             }
-            DsGroupedCard {
-                if (group.options.size in 2..4) {
-                    Column(
-                        modifier = Modifier.padding(
-                            horizontal = AgclioDesign.spacing.lg,
-                            vertical = AgclioDesign.spacing.md
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                    ) {
-                        Text(
-                            text = group.title,
-                            style = AgclioDesign.typography.rowTitle,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        DsAdaptiveSlidingSelector(
-                            options = group.options.map { DsSegmentOption<String?>(value = it.id, label = it.label, enabled = enabled) },
-                            selected = current?.id,
-                            onSelect = { value -> value?.let(selectOption) },
+            val options = group.options
+            val useSelectionSheet = options.size >= 6 || options.any { it.description.isNotBlank() }
+            var pickerOpen by remember { mutableStateOf(false) }
+            LaunchedEffect(enabled, useSelectionSheet) {
+                if (!enabled || !useSelectionSheet) pickerOpen = false
+            }
+            DsSettingsGroup(count = 1) {
+                when {
+                    options.isEmpty() -> DsSettingsRow(title = group.title, enabled = false)
+                    useSelectionSheet -> DsSettingsRow(
+                        title = group.title,
+                        trailingText = current?.label,
+                        showChevron = true,
+                        enabled = enabled,
+                        onClick = { pickerOpen = true },
+                    )
+                    options.size == 1 -> {
+                        val option = options.single()
+                        DsSettingsRow(
+                            title = group.title,
+                            trailingText = option.label,
                             enabled = enabled,
-                            style = DsSlidingSelectorStyle.HighContrast,
-                            modifier = Modifier.fillMaxWidth()
+                            onClick = if (option.selected) null else ({ selectOption(option.id) }),
                         )
                     }
-                } else {
-                    DsAnchoredChoiceRow(
+                    else -> DsOptionRow(
                         title = group.title,
-                        options = group.options.map { DsSegmentOption<String?>(value = it.id, label = it.label, enabled = enabled) },
+                        options = options.map { DsSegmentOption<String?>(it.id, it.label, enabled = enabled) },
                         selected = current?.id,
-                        onSelect = { value -> if (value != null && enabled) selectOption(value) }
+                        onSelect = { id -> id?.let(selectOption) },
+                        enabled = enabled,
                     )
                 }
+            }
+            if (pickerOpen && enabled && useSelectionSheet) {
+                DsSelectionSheet(
+                    title = group.title,
+                    items = options,
+                    selectedItem = current,
+                    itemLabel = { it.label },
+                    itemSubtitle = { it.description.takeIf(String::isNotBlank) },
+                    itemKey = { it.id },
+                    onSelect = { selectOption(it.id) },
+                    onDismiss = { pickerOpen = false },
+                    searchPlaceholder = stringResource(R.string.acp_composer_option_search),
+                    clearSearchDescription = stringResource(R.string.acp_composer_option_clear_search),
+                    emptyTitle = stringResource(R.string.acp_composer_option_no_match),
+                )
             }
         }
         val status = composerControlStatus(group.transition, group.options)

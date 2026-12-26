@@ -319,19 +319,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         )
     }
 
-    val hasMcpSessionSummary = currentConv.hasCodexMcpSessionSummary()
-    var mcpSummaryOpen by androidx.compose.runtime.remember(currentConv?.id, onOpenMcp != null, hasMcpSessionSummary) {
-        androidx.compose.runtime.mutableStateOf(false)
-    }
-    if (mcpSummaryOpen && onOpenMcp != null && hasMcpSessionSummary) {
-        ChatMcpSummaryDialog(
-            conversation = currentConv,
-            onReadStatus = viewModel::readCodexSessionMcpStatus,
-            onDismiss = { mcpSummaryOpen = false },
-            onManage = { mcpSummaryOpen = false; onOpenMcp() },
-        )
-    }
-
     // Attachment Selector Anchored Floating Popover
     if (showAttachmentSelector) {
         AttachmentSelectorBottomSheet(
@@ -342,9 +329,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             showWorkspace = true,
             onDismiss = { onDismissAttachmentSelector() },
             onOpenSkills = onOpenSkills,
-            onOpenMcp = if (onOpenMcp != null) {
-                if (hasMcpSessionSummary) ({ mcpSummaryOpen = true }) else onOpenMcp
-            } else null,
+            onOpenMcp = onOpenMcp,
             onOpenNativeCli = onOpenNativeCli,
             onOpenNativeChildren = onOpenNativeChildren,
             onOpenSessionSettings = onOpenSessionSettings,

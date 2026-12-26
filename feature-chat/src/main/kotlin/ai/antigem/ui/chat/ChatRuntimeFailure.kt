@@ -9,25 +9,25 @@ import ai.antigem.ui.components.ExecutionDiagnosticDetails
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsButtonSize
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 
 /** One live notice; a session-scoped entry stays available after swipe or timeout. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatRuntimeFailure(viewModel: ChatViewModel, conversation: Conversation?, visible: Boolean) {
     val id = conversation?.id ?: return
@@ -89,41 +89,70 @@ internal fun ChatRuntimeFailure(viewModel: ChatViewModel, conversation: Conversa
                         append("\nlink: session.v4.jsonl.zstd.*.tmp → session.v4.jsonl.zstd")
                     }
                 }
-                DsBottomSheet(onDismiss = { expanded = false }) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
-                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-                    ) {
-                        Text(title, style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.semantics { heading() })
-                        Text(hint, style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        DsButton(
-                            text = stringResource(R.string.chat_screen_reconnect),
-                            onClick = {
-                                expanded = false
-                                journal.dismiss(session, failure)
-                                viewModel.onAppForegrounded()
-                                viewModel.retryConnections()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            kind = DsButtonKind.PRIMARY,
-                        )
-                        DsButton(
-                            text = stringResource(R.string.chat_runtime_technical_details),
-                            onClick = { showTechDetails = !showTechDetails },
-                            kind = DsButtonKind.TEXT,
-                            size = DsButtonSize.COMPACT,
-                        )
-                        if (showTechDetails) {
-                            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                DsBottomSheet(
+                    onDismiss = {
+                        showTechDetails = false
+                        expanded = false
+                    },
+                ) {
+                    BackHandler(enabled = showTechDetails) { showTechDetails = false }
+                    DsSheetHeader(
+                        title = if (showTechDetails) stringResource(R.string.chat_runtime_technical_details) else title,
+                        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg),
+                        leading = if (showTechDetails) {
+                            {
+                                DsIconButton(
+                                    icon = DsRoundedIcons.Back,
+                                    label = stringResource(R.string.agent_approval_panel_back),
+                                    onClick = { showTechDetails = false },
+                                )
+                            }
+                        } else null,
+                    )
+                    DsMorphingContent(
+                        targetState = showTechDetails,
+                        modifier = Modifier.fillMaxWidth(),
+                        direction = { _, technical -> if (technical) 1 else -1 },
+                        label = "chat_runtime_failure_detail",
+                    ) { technical ->
+                        DsSheetScrollColumn(
+                            contentPadding = PaddingValues(
+                                horizontal = AgclioDesign.spacing.lg,
+                                vertical = AgclioDesign.spacing.sm,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                        ) {
+                            if (technical) {
                                 ExecutionDiagnosticDetails(report)
+                            } else {
+                                DsSectionFooter(text = hint)
+                                DsSettingsRow(
+                                    title = stringResource(R.string.chat_runtime_technical_details),
+                                    icon = DsRoundedIcons.Terminal,
+                                    showChevron = true,
+                                    onClick = { showTechDetails = true },
+                                )
+                                DsInsetDivider()
+                                DsSettingsRow(
+                                    title = stringResource(R.string.chat_runtime_clear),
+                                    onClick = {
+                                        expanded = false
+                                        journal.dismiss(session, failure)
+                                    },
+                                )
+                                DsButton(
+                                    text = stringResource(R.string.chat_screen_reconnect),
+                                    onClick = {
+                                        expanded = false
+                                        journal.dismiss(session, failure)
+                                        viewModel.onAppForegrounded()
+                                        viewModel.retryConnections()
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    kind = DsButtonKind.PRIMARY,
+                                )
                             }
                         }
-                        DsButton(stringResource(R.string.chat_runtime_clear), {
-                            expanded = false
-                            journal.dismiss(session, failure)
-                        }, modifier = Modifier.fillMaxWidth(), kind = DsButtonKind.SECONDARY)
                     }
                 }
             }
