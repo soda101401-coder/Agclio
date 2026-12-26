@@ -304,6 +304,72 @@ private fun AppearanceSubScreen(
 
         AppearanceMaterialSection(cardBg)
 
+        // Popup & Card Motion
+        DsSectionHeader(stringResource(R.string.agclio_popup_motion_title))
+        DsSettingsGroup(1, containerColor = cardBg) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                var motionPreviewOpen by remember { mutableStateOf(false) }
+                val motionBouncyLabel = stringResource(R.string.agclio_popup_motion_bouncy)
+                val motionJellyLabel = stringResource(R.string.agclio_popup_motion_jelly)
+                val popupMotionOptions = remember(motionBouncyLabel, motionJellyLabel) {
+                    listOf(
+                        DsSegmentOption(PopupMotionStyle.BOUNCY, motionBouncyLabel),
+                        DsSegmentOption(PopupMotionStyle.JELLY, motionJellyLabel)
+                    )
+                }
+                DsOptionRow(
+                    title = stringResource(R.string.agclio_popup_motion_title),
+                    subtitle = when (manager.popupMotionStyle) {
+                        PopupMotionStyle.CRISP, PopupMotionStyle.BOUNCY -> stringResource(R.string.agclio_popup_motion_bouncy_detail)
+                        PopupMotionStyle.JELLY -> stringResource(R.string.agclio_popup_motion_jelly_detail)
+                    },
+                    options = popupMotionOptions,
+                    selected = manager.popupMotionStyle,
+                    onSelect = { manager.updatePopupMotionStyle(it) }
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = AgclioDesign.spacing.lg,
+                            end = AgclioDesign.spacing.lg,
+                            bottom = AgclioDesign.spacing.md
+                        ),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Box {
+                        val trigger = rememberDsPopupTriggerState()
+                        DsButton(
+                            text = stringResource(R.string.agclio_popup_motion_preview_button),
+                            onClick = { motionPreviewOpen = !motionPreviewOpen },
+                            kind = DsButtonKind.SECONDARY,
+                            minHeight = 32.dp,
+                            modifier = Modifier.dsCollapseRebound(expanded = motionPreviewOpen, trigger = trigger)
+                        )
+                        DsAnchoredPopup(
+                            expanded = motionPreviewOpen,
+                            trigger = trigger,
+                            onDismissRequest = { motionPreviewOpen = false },
+                            fitContent = true
+                        ) {
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.agclio_popup_motion_preview_item_1)) },
+                                onClick = { motionPreviewOpen = false }
+                            )
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.agclio_popup_motion_preview_item_2)) },
+                                onClick = { motionPreviewOpen = false }
+                            )
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.agclio_popup_motion_preview_item_3)) },
+                                onClick = { motionPreviewOpen = false }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // 7. General & Chat Display
         DsSectionHeader(stringResource(R.string.agclio_ui_general))
         DsSettingsGroup(2, containerColor = cardBg) { index ->

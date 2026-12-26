@@ -42,6 +42,12 @@ enum class PopupMotionStyle {
     JELLY
 }
 
+/** The restored selector has two choices. Old explicit CRISP values use the normal renderer. */
+internal fun resolvePopupMotionStyle(stored: String?): PopupMotionStyle = when (stored) {
+    PopupMotionStyle.CRISP.name, PopupMotionStyle.BOUNCY.name -> PopupMotionStyle.BOUNCY
+    else -> PopupMotionStyle.JELLY
+}
+
 enum class DarkSurfaceStyle {
     /** Soft neutral dark charcoal elevation. */
     STANDARD,
@@ -91,7 +97,7 @@ object ThemeManager {
         private set
     var capsuleSelectorStyle by mutableStateOf(CapsuleSelectorStyle.SOFT_MIST)
         private set
-    var popupMotionStyle by mutableStateOf(PopupMotionStyle.BOUNCY)
+    var popupMotionStyle by mutableStateOf(PopupMotionStyle.JELLY)
         private set
 
     var darkSurfaceStyle by mutableStateOf(DarkSurfaceStyle.STANDARD)
@@ -203,6 +209,14 @@ object ThemeManager {
         return out.takeIf { it.isNotEmpty() }
     }
 
+    fun updatePopupMotionStyle(style: PopupMotionStyle) {
+        val selected = resolvePopupMotionStyle(style.name)
+        if (popupMotionStyle != selected) {
+            popupMotionStyle = selected
+            prefs?.edit()?.putString("popup_motion_style", selected.name)?.apply()
+        }
+    }
+
     fun updateGlassMaterialStyle(style: GlassMaterialStyle) {
         if (glassMaterialStyle != style) {
             glassMaterialStyle = style
@@ -233,9 +247,9 @@ object ThemeManager {
         capsuleSelectorStyle = runCatching {
             p.getString("capsule_selector_style", null)?.let { CapsuleSelectorStyle.valueOf(it) }
         }.getOrNull() ?: CapsuleSelectorStyle.SOFT_MIST
-        popupMotionStyle = runCatching {
-            p.getString("popup_motion_style", null)?.let { PopupMotionStyle.valueOf(it) }
-        }.getOrNull() ?: PopupMotionStyle.BOUNCY
+        popupMotionStyle = resolvePopupMotionStyle(
+            runCatching { p.getString("popup_motion_style", null) }.getOrNull()
+        )
         val savedDarkSurface = runCatching {
             p.getString("dark_surface_style", null)?.let { DarkSurfaceStyle.valueOf(it) }
         }.getOrNull()

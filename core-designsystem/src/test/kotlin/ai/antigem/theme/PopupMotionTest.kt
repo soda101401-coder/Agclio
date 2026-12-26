@@ -9,10 +9,38 @@ import org.junit.Test
 
 class PopupMotionTest {
     @Test
+    fun freshInstallUsesThePublicJellyRendererByDefault() {
+        assertEquals(PopupMotionStyle.JELLY, ThemeManager.popupMotionStyle)
+        assertTrue(usesJellyPopupMotion(ThemeManager.popupMotionStyle, reduced = false))
+        assertEquals(false, usesJellyPopupMotion(ThemeManager.popupMotionStyle, reduced = true))
+    }
+
+    @Test
     fun onlyExplicitJellyUsesMorphAndSystemReducedMotionOverridesIt() {
         for (style in PopupMotionStyle.entries) {
             assertEquals(style == PopupMotionStyle.JELLY, usesJellyPopupMotion(style, reduced = false))
             assertEquals(false, usesJellyPopupMotion(style, reduced = true))
+        }
+    }
+
+    @Test
+    fun restoredTwoChoicePreferenceKeepsExplicitNormalAndMigratesTheLegacyCrispValue() {
+        assertEquals(PopupMotionStyle.JELLY, resolvePopupMotionStyle(null))
+        assertEquals(PopupMotionStyle.JELLY, resolvePopupMotionStyle("unknown"))
+        assertEquals(PopupMotionStyle.JELLY, resolvePopupMotionStyle("JELLY"))
+        assertEquals(PopupMotionStyle.BOUNCY, resolvePopupMotionStyle("BOUNCY"))
+        assertEquals(PopupMotionStyle.BOUNCY, resolvePopupMotionStyle("CRISP"))
+        val original = ThemeManager.popupMotionStyle
+        try {
+            ThemeManager.updatePopupMotionStyle(PopupMotionStyle.BOUNCY)
+            assertEquals(PopupMotionStyle.BOUNCY, ThemeManager.popupMotionStyle)
+            assertEquals(false, usesJellyPopupMotion(ThemeManager.popupMotionStyle, reduced = false))
+            ThemeManager.updatePopupMotionStyle(PopupMotionStyle.JELLY)
+            assertEquals(PopupMotionStyle.JELLY, ThemeManager.popupMotionStyle)
+            assertTrue(usesJellyPopupMotion(ThemeManager.popupMotionStyle, reduced = false))
+            assertEquals(false, usesJellyPopupMotion(ThemeManager.popupMotionStyle, reduced = true))
+        } finally {
+            ThemeManager.updatePopupMotionStyle(original)
         }
     }
 
