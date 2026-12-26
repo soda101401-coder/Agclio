@@ -37,7 +37,7 @@
     <string name="open_code_providers_page_after_you_sign_in">"登录后"</string>
     <string name="open_code_providers_page_finish_sign_in">"完成登录"</string>
     <string name="open_code_providers_page_other_ways">"其他方式"</string>
-    <string name="open_code_providers_page_saved_by_opencode_on_the_server_it">"保存于服务器，将覆盖 %1$s 现有密钥（每提供方限一个）。"</string>
+    <string name="open_code_providers_page_saved_by_opencode_on_the_server_it">"保存于服务器，将覆盖 %1$s 现有密钥（每服务商限一个）。"</string>
     <string name="open_code_providers_page_saved_by_opencode_on_the_server">"由 OpenCode 保存在服务器上。"</string>
     <string name="open_code_providers_page_use_the_server_s_login">"使用服务器上的登录状态"</string>
     <string name="open_code_providers_page_start_sign_in">"开始登录"</string>

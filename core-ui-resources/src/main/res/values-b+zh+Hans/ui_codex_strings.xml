@@ -13,7 +13,7 @@
     <string name="codex_plugins_page_loading_plugins">"正在加载插件…"</string>
     <string name="codex_plugins_page_no_plugins_installed_find_some_in_discover">尚未安装插件。可到「市场」浏览，或到「来源」添加仓库。</string>
     <string name="codex_plugins_page_a_marketplace_is_a_git_repository_with">市场是带有插件目录的 git 仓库。Codex 会读取自己的目录以及 Claude Code 的目录（.claude-plugin/marketplace.json）。点按某个市场即可查看其插件并在此处安装；“发现”页会列出所有市场的插件。</string>
-    <string name="codex_plugins_page_github_owner_repo_owner_repo_branch_or">"GitHub owner/repo、owner/repo@branch 或 Git 地址"</string>
+    <string name="codex_plugins_page_github_owner_repo_owner_repo_branch_or">"owner/repo(@branch) 或 Git URL"</string>
     <string name="codex_plugins_page_update_catalog">"更新目录"</string>
     <string name="codex_plugins_page_no_plugins_in_this_marketplace_yet_update">"该市场中还没有插件。如果是刚刚添加的，请更新它。"</string>
     <string name="codex_plugins_page_plugins_are_loaded_when_a_chat_starts">"聊天开始时加载插件：安装或删除插件后开始新的聊天。"</string>

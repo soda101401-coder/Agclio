@@ -36,6 +36,10 @@ import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.*
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.text.style.TextOverflow
+import ai.antigem.ui.designsystem.dsOnHighContrastFill
 
 
 /** Render standard MCP/ACP form fields without changing the native response contract. */
@@ -243,7 +247,7 @@ internal fun NativeElicitationFormPanel(
                                     if (useTwoCol) {
                                         entries.chunked(2).forEach { pair ->
                                             Row(
-                                                modifier = Modifier.fillMaxWidth(),
+                                                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                                                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                                             ) {
                                                 pair.forEach { (meta, onPick) ->
@@ -253,7 +257,7 @@ internal fun NativeElicitationFormPanel(
                                                         selected = meta.third,
                                                         multi = multiple,
                                                         enabled = !submitted,
-                                                        modifier = Modifier.weight(1f),
+                                                        modifier = Modifier.weight(1f).fillMaxHeight(),
                                                         onClick = onPick
                                                     )
                                                 }
@@ -380,9 +384,10 @@ private fun ElicitationChoiceRow(
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
         label = "elicitation_chip_fill"
     )
+    val onContrast = dsOnHighContrastFill()
     val titleColor by animateColorAsState(
         targetValue = if (selected) {
-            colors.onPrimary.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled)
+            onContrast.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled)
         } else {
             colors.onSurface.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled)
         },
@@ -391,7 +396,7 @@ private fun ElicitationChoiceRow(
     )
     val subtitleColor by animateColorAsState(
         targetValue = if (selected) {
-            colors.onPrimary.copy(alpha = AgclioDesign.alpha.secondaryText)
+            onContrast.copy(alpha = AgclioDesign.alpha.secondaryText)
         } else {
             colors.onSurfaceVariant
         },
@@ -428,13 +433,17 @@ private fun ElicitationChoiceRow(
                 style = AgclioDesign.typography.rowTitle.copy(
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                 ),
-                color = titleColor
+                color = titleColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             description?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     text = it,
                     style = AgclioDesign.typography.rowSubtitle,
-                    color = subtitleColor
+                    color = subtitleColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

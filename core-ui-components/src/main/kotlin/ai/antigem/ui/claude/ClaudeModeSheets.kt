@@ -38,6 +38,7 @@ import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsChoiceSurface
 import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
+import androidx.compose.ui.text.style.TextOverflow
 
 /** Bottom sheet shell shared by the chat pickers (Claude Code's, and OpenCode's with [agent]). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,13 +80,19 @@ fun PickerOption(
                 Text(
                     text = title,
                     style = AgclioDesign.typography.rowTitle,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = description,
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (description.isNotBlank()) {
+                    Text(
+                        text = description,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             if (selected) {
                 Spacer(Modifier.width(8.dp))

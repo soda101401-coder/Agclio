@@ -89,6 +89,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 
 @Composable
 internal fun ChatVoiceOverlayHost(
@@ -864,7 +866,7 @@ private fun VoicePickerSheet(
             ) {
                 voices.chunked(2).forEach { pair ->
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         pair.forEach { voice ->
@@ -876,6 +878,7 @@ private fun VoicePickerSheet(
                                 border = null,
                                 modifier = Modifier
                                     .weight(1f)
+                                    .fillMaxHeight()
                                     .dsElasticPress(highlightShape = voiceItemShape)
                                     .dsSurfaceInnerRim(shape = voiceItemShape, tier = DsSurfaceRimTier.TACTILE)
                                     .semantics { selected = isSelected }

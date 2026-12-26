@@ -296,7 +296,7 @@ fun DsSettingsGroup(
         shadowElevation = shadow
     ) {
         CompositionLocalProvider(LocalSurfaceLevel provides LocalSurfaceLevel.current.next()) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth().clip(groupShape)) {
                 repeat(count) { index ->
                     Box(Modifier.fillMaxWidth()) { item(index) }
                     if (index < count - 1) {

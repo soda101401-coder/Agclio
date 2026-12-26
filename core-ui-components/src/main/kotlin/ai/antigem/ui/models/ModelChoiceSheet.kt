@@ -278,8 +278,8 @@ fun ModelChoiceRow(
                         onSelect()
                     }
                 )
-                .heightIn(min = 44.dp + if (description.isBlank()) 0.dp else 10.dp)
-                .padding(horizontal = 12.dp, vertical = if (description.isBlank()) 7.dp else 8.dp),
+                .heightIn(min = 52.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

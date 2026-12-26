@@ -83,6 +83,10 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ai.antigem.ui.designsystem.DsSelectionCheck
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 
 /**
  * Settings → Project checkpoints: on / off / per project, how long checkpoints are kept, and every project's
@@ -254,17 +258,27 @@ private fun ProjectCheckpointsScopedScreen(
                     )
                     if (s != null) {
                         val currentPolicy = policies.firstOrNull { it.first == mode } ?: policies.first()
-                        DsSettingsGroup(policies.size) { index ->
+                        DsSettingsGroup(
+                            count = policies.size,
+                            modifier = Modifier.selectableGroup(),
+                            dividerStartIndent = 54.dp
+                        ) { index ->
                             val option = policies[index]
-                            DsChoiceRow(
+                            val isSelected = option == currentPolicy
+                            DsSettingsRow(
                                 title = option.second,
-                                subtitle = option.third,
                                 icon = when (option.first) {
                                     CheckpointSettings.MODE_OFF -> DsRoundedIcons.Power
                                     CheckpointSettings.MODE_SELECTED -> DsRoundedIcons.Plan
                                     else -> DsRoundedIcons.BackupRestore
                                 },
-                                selected = option == currentPolicy,
+                                modifier = Modifier.semantics {
+                                    role = Role.RadioButton
+                                    selected = isSelected
+                                },
+                                trailing = {
+                                    if (isSelected) DsSelectionCheck() else Spacer(Modifier.size(AgclioDesign.iconSizes.md))
+                                },
                                 onClick = {
                                     if (option.first != mode) scope.launch {
                                         ProjectCheckpoints.updateSettings(mode = option.first, storage = storage).onFailure(::toastError)
@@ -272,10 +286,14 @@ private fun ProjectCheckpointsScopedScreen(
                                 }
                             )
                         }
+                        SettingsSectionFooter(
+                            "${currentPolicy.third}\n${stringResource(R.string.project_checkpoints_screen_checkpoints_work_in_git_projects_only_a)}"
+                        )
+                    } else {
+                        SettingsSectionFooter(
+                            stringResource(R.string.project_checkpoints_screen_checkpoints_work_in_git_projects_only_a)
+                        )
                     }
-                    SettingsSectionFooter(
-                        stringResource(R.string.project_checkpoints_screen_checkpoints_work_in_git_projects_only_a)
-                    )
                 }
                 if (settingsLoading && !managing) DsLoadingRow("正在读取检查点设置…")
                 val visibleErrors = listOfNotNull(settingsError, projectsError.takeIf { managing })

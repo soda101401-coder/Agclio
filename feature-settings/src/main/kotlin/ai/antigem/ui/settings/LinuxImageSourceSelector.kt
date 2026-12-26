@@ -39,6 +39,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import ai.antigem.ui.designsystem.DsInsetDivider
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 
 @Composable
 internal fun linuxImageSourceLabel(preference: LinuxImageSourcePreference): String = stringResource(
@@ -89,15 +92,15 @@ internal fun LinuxImageSourceSelectorCard(
                     .fillMaxWidth()
                     .selectableGroup(),
             ) {
-                options.forEach { option ->
+                options.forEachIndexed { idx, option ->
                     val isSelected = option == effectiveSelected
-                    DsHairlineDivider()
+                    DsInsetDivider(startIndent = if (idx == 0) 54.dp else 16.dp)
                     DsSettingsRow(
                         title = linuxImageSourceLabel(option),
-                        modifier = Modifier.semantics { this.selected = isSelected },
-                        subtitle = if (option == LinuxImageSourcePreference.AUTO) {
-                            stringResource(R.string.linux_image_source_auto_subtitle)
-                        } else null,
+                        modifier = Modifier.semantics {
+                            role = Role.RadioButton
+                            this.selected = isSelected
+                        },
                         trailing = {
                             if (isSelected) {
                                 Icon(
@@ -115,7 +118,7 @@ internal fun LinuxImageSourceSelectorCard(
                         },
                     )
                 }
-                DsHairlineDivider()
+                DsInsetDivider(startIndent = 16.dp)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -123,13 +126,17 @@ internal fun LinuxImageSourceSelectorCard(
                             horizontal = AgclioDesign.spacing.lg,
                             vertical = AgclioDesign.spacing.sm,
                         ),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    if (effectiveSelected == LinuxImageSourcePreference.AUTO) {
+                        Hint(stringResource(R.string.linux_image_source_auto_subtitle))
+                    }
                     Hint(stringResource(R.string.linux_image_source_verified_hint))
                 }
             }
         }
         if (onImportLocalArchive != null) {
-            DsHairlineDivider()
+            DsInsetDivider(startIndent = 54.dp)
             DsSettingsRow(
                 title = stringResource(R.string.linux_import_local_archive_title),
                 subtitle = stringResource(R.string.linux_import_local_archive_subtitle),

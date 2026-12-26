@@ -50,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 
 /**
  * Bottom sheet detail card for a single model or engine row.
@@ -372,11 +374,11 @@ internal fun TokenBreakdownDetailSheet(
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     MetricMiniCard(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         dotColor = dataSuccess,
                         label = stringResource(R.string.token_stats_cache_hit_title),
                         value = formatUsageCount(activeSummary.reportedCacheRead()),
@@ -391,7 +393,7 @@ internal fun TokenBreakdownDetailSheet(
 
                     if (metric == TokenStatsMetric.COST) {
                         MetricMiniCard(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
                             dotColor = dataAmber,
                             label = stringResource(R.string.token_stats_cost_avg_title),
                             value = TokenUsageStatsStore.formatCost(avgReqUsd, displayCurrency, usdToCnyRate) ?: "—",
@@ -402,7 +404,7 @@ internal fun TokenBreakdownDetailSheet(
                         )
                     } else {
                         MetricMiniCard(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
                             dotColor = dataAmber,
                             label = stringResource(R.string.token_stats_detail_cost),
                             value = formattedEstCost,

@@ -84,6 +84,9 @@ import ai.antigem.ui.designsystem.DsSpacedColumn
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.text.style.TextOverflow
 
 /** A question an agent is waiting on (Claude's AskUserQuestion, Antigravity's ask-choice step). */
 class PendingQuestion(val agent: AgentKind, val toolCall: ToolCall, val messageId: String)
@@ -438,7 +441,7 @@ internal fun QuestionnaireRequestPanel(
                     if (useTwoColChips) {
                         optionEntries.chunked(2).forEach { pair ->
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                             ) {
                                 pair.forEach { (meta, onOptionClick) ->
@@ -448,7 +451,7 @@ internal fun QuestionnaireRequestPanel(
                                         selected = meta.third,
                                         multi = q.isMultiSelect,
                                         enabled = !submitted,
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
                                         onClick = onOptionClick
                                     )
                                 }
@@ -597,13 +600,17 @@ fun QuestionOptionCard(
                     lineHeight = 20.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                 ),
-                color = titleColor
+                color = titleColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             description?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     text = it,
                     style = AgclioDesign.typography.rowSubtitle,
-                    color = subtitleColor
+                    color = subtitleColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

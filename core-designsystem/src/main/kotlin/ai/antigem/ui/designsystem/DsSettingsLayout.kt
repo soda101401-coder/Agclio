@@ -37,6 +37,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 
 /**
  * Unified scrollable container for secondary settings pages with overlay-header top inset
@@ -105,19 +107,25 @@ fun <T> DsPreviewChoiceGroup(
             val isSelected = choice.value == selected
             DsSettingsRow(
                 title = choice.label,
-                modifier = Modifier.semantics { this.selected = isSelected },
+                modifier = Modifier.semantics {
+                    role = Role.RadioButton
+                    this.selected = isSelected
+                },
                 subtitle = choice.subtitle,
+                subtitleMaxLines = 1,
                 leading = choice.preview,
-                trailing = if (isSelected) {
-                    {
+                trailing = {
+                    if (isSelected) {
                         Icon(
                             imageVector = Icons.Rounded.Check,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
+                    } else {
+                        Spacer(Modifier.size(20.dp))
                     }
-                } else null,
+                },
                 showChevron = false,
                 onClick = { onSelect(choice.value) }
             )

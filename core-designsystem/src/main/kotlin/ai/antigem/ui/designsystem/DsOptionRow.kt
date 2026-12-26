@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.defaultMinSize
 
 /**
  * FlClash-aligned inline single-choice settings row (`ListItem.options` equivalent).
@@ -80,17 +81,22 @@ fun <T> DsOptionRow(
                 )
                 .clickable(enabled = canOpen, role = Role.Button) { expanded = true }
                 .heightIn(min = AgclioDesign.sizes.settingsRowMinHeight)
-                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = valueColor,
-                    modifier = Modifier.size(AgclioDesign.iconSizes.md),
-                )
+                Box(
+                    modifier = Modifier.defaultMinSize(minWidth = 24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = valueColor,
+                        modifier = Modifier.size(AgclioDesign.iconSizes.md),
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(

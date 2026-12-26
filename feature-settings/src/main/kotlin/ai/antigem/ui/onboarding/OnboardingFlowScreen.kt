@@ -109,6 +109,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.selection.selectableGroup
 
 private enum class OnboardingMode { LOCAL, REMOTE }
 
@@ -586,7 +587,11 @@ private fun OnboardingStep1Runtime(
         if (mode == OnboardingMode.LOCAL) {
             DsSectionHeader(stringResource(R.string.onboarding_executor_section))
             Spacer(Modifier.height(6.dp))
-            DsGroupedCard(containerColor = cardBg, contentPadding = PaddingValues(6.dp)) {
+            DsGroupedCard(
+                modifier = Modifier.selectableGroup(),
+                containerColor = cardBg,
+                contentPadding = PaddingValues(10.dp)
+            ) {
                 val execChoices = buildList {
                     if (rootAvailable) {
                         add(Triple(LinuxExecutorPreference.ROOT, "Root", R.string.onboarding_executor_root_desc))
@@ -601,6 +606,7 @@ private fun OnboardingStep1Runtime(
                     DsChoiceRow(
                         title = title,
                         subtitle = stringResource(descRes),
+                        subtitleMaxLines = 1,
                         badge = if (recommended) stringResource(R.string.onboarding_executor_recommended) else null,
                         selected = selectedExecutor == pref,
                         onClick = { onSelectExecutor(pref) },

@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 
 internal enum class TokenGroupBy { MODEL, ENGINE }
 
@@ -359,11 +361,11 @@ internal fun TokenStatsScreen(
             // Two Split Mini-Cards: Cache Hits & Billed Input
             val cachePct = ((activeSummary.reportedCacheRatio() ?: 0f) * 100f).roundToInt()
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 MetricMiniCard(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     dotColor = dataSuccess,
                     label = stringResource(R.string.token_stats_cache_hit_title),
                     value = formatUsageCount(activeSummary.reportedCacheRead()),
@@ -378,7 +380,7 @@ internal fun TokenStatsScreen(
                     borderColor = borderColor,
                 )
                 MetricMiniCard(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     dotColor = dataPrimary,
                     label = stringResource(R.string.token_stats_billed_input_title),
                     value = formatUsageCount(activeSummary.reportedBilledInput()),

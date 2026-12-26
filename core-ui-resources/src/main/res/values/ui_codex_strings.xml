@@ -13,7 +13,7 @@
     <string name="codex_plugins_page_loading_plugins">"Loading plugins…"</string>
     <string name="codex_plugins_page_no_plugins_installed_find_some_in_discover">No plugins installed. Open Marketplace to browse, or Sources to add a repository.</string>
     <string name="codex_plugins_page_a_marketplace_is_a_git_repository_with">"A marketplace is a git repository with a plugin catalog. Codex reads its own catalogs and Claude Code's (.claude-plugin/marketplace.json). Tap one to see its plugins and install them here; Discover lists the plugins of every marketplace."</string>
-    <string name="codex_plugins_page_github_owner_repo_owner_repo_branch_or">"GitHub owner/repo, owner/repo@branch, or a git URL"</string>
+    <string name="codex_plugins_page_github_owner_repo_owner_repo_branch_or">"owner/repo(@branch) or git URL"</string>
     <string name="codex_plugins_page_update_catalog">"Update catalog"</string>
     <string name="codex_plugins_page_no_plugins_in_this_marketplace_yet_update">"No plugins in this marketplace yet. Update it if it was just added."</string>
     <string name="codex_plugins_page_plugins_are_loaded_when_a_chat_starts">"Plugins are loaded when a chat starts: start a new chat after installing or removing one."</string>

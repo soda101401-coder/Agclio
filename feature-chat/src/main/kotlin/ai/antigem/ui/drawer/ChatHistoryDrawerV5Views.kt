@@ -76,6 +76,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 
 /**
  * 1:1 symmetrical V5 drawer top bar:
@@ -347,7 +349,7 @@ internal fun ChatHistoryV5WorkbenchCard(
         ) {
             rows.forEach { rowItems ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     rowItems.forEach { item ->
@@ -355,6 +357,7 @@ internal fun ChatHistoryV5WorkbenchCard(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
+                                .fillMaxHeight()
                                 .pressScaleFeedback(interaction, pressedScale = 0.95f)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(if (item.selected) dsSoftSelectedFill() else tileBg)

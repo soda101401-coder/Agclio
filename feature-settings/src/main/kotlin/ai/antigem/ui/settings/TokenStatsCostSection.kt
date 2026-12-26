@@ -45,6 +45,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 
 /**
  * Standalone vertical Cost section rendered below Token usage inside [TokenStatsScreen].
@@ -218,11 +220,11 @@ internal fun TokenStatsCostSection(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 MetricMiniCard(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     dotColor = dataAmber,
                     label = stringResource(R.string.token_stats_cost_avg_title),
                     value = TokenUsageStatsStore.formatCost(avgCostUsd, displayCurrency, usdToCnyRate) ?: "—",
@@ -231,7 +233,7 @@ internal fun TokenStatsCostSection(
                     borderColor = borderColor,
                 )
                 MetricMiniCard(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     dotColor = dataSuccess,
                     label = stringResource(R.string.token_stats_cost_top_share_title),
                     value = if (topModel != null) "$topSharePct%" else "—",

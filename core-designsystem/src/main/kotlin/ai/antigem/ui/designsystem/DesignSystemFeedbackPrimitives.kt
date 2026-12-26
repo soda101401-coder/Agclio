@@ -57,6 +57,8 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
 
 /** 悬浮菜单与选择器内的标准选项行（柔和灰选中高亮 + 右侧勾选）。 */
 @Composable
@@ -70,7 +72,11 @@ fun DsChoiceRow(
     leading: (@Composable () -> Unit)? = null,
     badge: String? = null,
     enabled: Boolean = true,
-    titleFontWeight: FontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+    titleFontWeight: FontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+    shape: Shape = RoundedCornerShape(AgclioDesign.radii.md),
+    verticalPadding: Dp = AgclioDesign.spacing.sm,
+    titleMaxLines: Int = 1,
+    subtitleMaxLines: Int = 2,
 ) {
     val bg by dsAnimatedSelectionFill(selected)
     val scheme = MaterialTheme.colorScheme
@@ -83,11 +89,11 @@ fun DsChoiceRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(AgclioDesign.radii.md))
+            .clip(shape)
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick)
             .defaultMinSize(minHeight = AgclioDesign.sizes.touchTarget)
-            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
+            .padding(horizontal = AgclioDesign.spacing.md, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (leading != null) {
@@ -106,10 +112,11 @@ fun DsChoiceRow(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = title,
+                    modifier = Modifier.weight(1f, fill = false),
                     style = AgclioDesign.typography.rowTitle,
                     fontWeight = titleFontWeight,
                     color = titleColor,
-                    maxLines = 1,
+                    maxLines = titleMaxLines,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!badge.isNullOrBlank()) {
@@ -132,7 +139,7 @@ fun DsChoiceRow(
                     text = subtitle,
                     style = AgclioDesign.typography.rowSubtitle,
                     color = subtitleColor,
-                    maxLines = 2,
+                    maxLines = subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis
                 )
             }

@@ -98,7 +98,7 @@
     <string name="paseo_picker_provider_unavailable">当前 Paseo 服务无法启动此提供方。</string>
     <string name="paseo_picker_provider_error">Paseo 获取模型失败。</string>
     <string name="paseo_picker_provider_no_models">暂未返回可选模型，请稍后再试。</string>
-    <string name="paseo_picker_profile_provider_unavailable">提供方暂不可用</string>
+    <string name="paseo_picker_profile_provider_unavailable">服务商暂不可用</string>
     <string name="paseo_delegation_profile_missing">所选配置已不可用。请重新选择，或明确选择「不使用配置」。</string>
     <string name="paseo_delegation_create_timeout">Paseo 创建确认超时，可重试同一任务。</string>
     <string name="paseo_delegation_create_failed">Paseo 创建子任务失败。</string>

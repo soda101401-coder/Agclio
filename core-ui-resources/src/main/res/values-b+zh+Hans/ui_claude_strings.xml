@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="claude_chat_controls_thinking">"思考"</string>
-    <string name="claude_chat_controls_sign_in_to_claude_code_settings_claude">"登录 Claude Code （设置 → Claude Code → 账号）即可使用 Claude 的模型。"</string>
+    <string name="claude_chat_controls_sign_in_to_claude_code_settings_claude">"登录 Claude Code（设置 → Claude Code → 账号）即可使用 Claude 的模型。"</string>
     <string name="claude_chat_controls_loading_claude_s_models">"正在加载 Claude 的模型…"</string>
     <string name="claude_chat_controls_claude_code_has_not_listed_its_models">"Claude Code 尚未列出其模型。"</string>
     <string name="claude_chat_controls_usage">"用量"</string>
@@ -27,14 +27,14 @@
     <string name="claude_login_dialog_submit_code">"提交代码"</string>
     <string name="claude_login_dialog_cancel_sign_in">"取消登录"</string>
     <string name="claude_providers_page_settings_json_sends_every_chat_to">"settings.json 将每个聊天发送到 %1$s"</string>
-    <string name="claude_providers_page_then_even_chats_on_claude_s_models">"这会让 Claude 模型会话也走该通道。移入提供方后，仅对选定会话生效。"</string>
+    <string name="claude_providers_page_then_even_chats_on_claude_s_models">"这会让 Claude 模型会话也走该通道。移入服务商后，仅对选定会话生效。"</string>
     <string name="claude_providers_page_moving">"搬家…"</string>
     <string name="claude_providers_page_move_into_a_provider">"转入服务商"</string>
     <string name="claude_providers_page_settings_json_sets_provider_chats_override_these">"settings.json 已配置 %1$s。服务商会话会覆盖这些字段，避免篡改服务商的模型或密钥。"</string>
     <string name="claude_providers_page_add_a_provider">"添加服务商"</string>
     <string name="claude_providers_page_custom">"+ 定制"</string>
     <string name="claude_providers_page_no_custom_providers_yet">"尚无自定义服务商"</string>
-    <string name="claude_providers_page_pick_a_preset_or_add_your_own">"选择预设或填写 Base URL 与 API 密钥新增提供方，测试连接后添加或拉取模型。"</string>
+    <string name="claude_providers_page_pick_a_preset_or_add_your_own">"选择预设或填写 Base URL 与 API 密钥新增服务商，测试连接后添加或拉取模型。"</string>
     <string name="claude_providers_page_saved">"已保存 %1$s"</string>
     <string name="claude_providers_page_restart_idle_chats_now">"立即重新启动闲聊"</string>
     <string name="claude_providers_page_remove">"删除 %1$s 吗？"</string>
@@ -96,7 +96,7 @@
     <string name="claude_providers_page_headers_one_per_line">"标题（每行一个）"</string>
     <string name="claude_providers_page_x_title_agclio_http_referer_https_example">"X-Title: Agclio\nHTTP-Referer: https://example.com"</string>
     <string name="claude_providers_page_environment_name_value_one_per_line">"环境（NAME=值，每行一个）"</string>
-    <string name="claude_providers_page_these_win_over_everything_above_so_they">"优先于上述规则，用于兼容提供方差异。"</string>
+    <string name="claude_providers_page_these_win_over_everything_above_so_they">"优先于上述规则，用于兼容服务商差异。"</string>
     <string name="claude_providers_page_changes_apply_the_next_time_a_chat">"更改将在下次聊天进程启动时应用（切换其模型或重新打开聊天）。"</string>
     <string name="claude_providers_page_display_name_optional">"显示名称（可选）"</string>
     <string name="claude_providers_page_context_window_tokens">"上下文窗口（Token）"</string>
@@ -193,7 +193,7 @@
     <string name="claude_settings_screen_plugin_s">"%1$s 插件"</string>
     <string name="claude_settings_screen_install">"安装"</string>
     <string name="claude_settings_screen_add_a_marketplace">"添加市场"</string>
-    <string name="claude_settings_screen_github_owner_repo_a_git_url_or">"GitHub owner/repo、Git 链接或 marketplace.json 地址"</string>
+    <string name="claude_settings_screen_github_owner_repo_a_git_url_or">"owner/repo、Git URL 或 marketplace.json"</string>
     <string name="claude_settings_screen_hide_plugins">"隐藏插件"</string>
     <string name="claude_settings_screen_show_plugins">"显示插件"</string>
     <string name="claude_settings_screen_refresh_catalog">"刷新目录"</string>

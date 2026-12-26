@@ -25,6 +25,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 
 /**
  * Top status summary card for data-backed settings hubs (Runtime, Codex, DSH, Checkpoints).
@@ -150,14 +153,18 @@ fun DsMetricTileRow(
     ) {
         items.chunked(2).forEach { rowItems ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 rowItems.forEach { item ->
                     DsDashboardMetricTile(
                         item = item,
                         containerColor = containerColor,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                 }
                 if (rowItems.size == 1) {

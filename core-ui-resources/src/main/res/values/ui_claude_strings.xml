@@ -193,7 +193,7 @@
     <string name="claude_settings_screen_plugin_s">"%1$s plugin(s)"</string>
     <string name="claude_settings_screen_install">"Install"</string>
     <string name="claude_settings_screen_add_a_marketplace">"Add a marketplace"</string>
-    <string name="claude_settings_screen_github_owner_repo_a_git_url_or">"GitHub owner/repo, a git URL, or a URL to marketplace.json"</string>
+    <string name="claude_settings_screen_github_owner_repo_a_git_url_or">"owner/repo, git URL, or marketplace.json"</string>
     <string name="claude_settings_screen_hide_plugins">"Hide plugins"</string>
     <string name="claude_settings_screen_show_plugins">"Show plugins"</string>
     <string name="claude_settings_screen_refresh_catalog">"Refresh catalog"</string>

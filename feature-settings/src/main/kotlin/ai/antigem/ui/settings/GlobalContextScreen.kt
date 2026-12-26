@@ -82,11 +82,12 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexSessionFacade? =
     var showDeliveryPreview by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<GlobalContext.Entry?>(null) }
     DsSettingsSubPage {
-        DsSettingsGroup(3) { index ->
+        DsSettingsGroup(3, dividerStartIndent = 54.dp) { index ->
             when (index) {
                 0 -> DsSettingsRow(
                     title = stringResource(R.string.global_context_screen_built_in_context),
                     subtitle = GlobalContext.runtimeDisplayName.takeIf { it.isNotBlank() },
+                    icon = DsRoundedIcons.Context,
                     trailing = { DsSwitch(builtInOn, { GlobalContext.setBuiltInEnabled(it) }) }
                 )
                 2 -> DsSettingsRow(title = stringResource(R.string.agclio_context_ui_injection_title),

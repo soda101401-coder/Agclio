@@ -461,7 +461,7 @@ internal fun DotProviderModelsPage(
             )
             DotFlatSelectableRow(
                 title = stringResource(R.string.team_dot_reasoning_auto),
-                subtitle = stringResource(R.string.team_dot_reasoning_auto_subtitle),
+                subtitle = null,
                 selected = state.isAutoReasoning,
                 showDivider = reasoningOption.choices.isNotEmpty(),
                 dividerStartIndent = AgclioDesign.spacing.screenHorizontal,
@@ -475,6 +475,15 @@ internal fun DotProviderModelsPage(
                     showDivider = idx < reasoningOption.choices.lastIndex,
                     dividerStartIndent = AgclioDesign.spacing.screenHorizontal,
                     onClick = { onSelectReasoningTier(reasoningOption.optionId, choice.id) },
+                )
+            }
+            if (state.isAutoReasoning) {
+                DsSectionFooter(
+                    text = stringResource(R.string.team_dot_reasoning_auto_subtitle),
+                    modifier = Modifier.padding(
+                        horizontal = AgclioDesign.spacing.screenHorizontal,
+                        vertical = AgclioDesign.spacing.xs,
+                    ),
                 )
             }
         }

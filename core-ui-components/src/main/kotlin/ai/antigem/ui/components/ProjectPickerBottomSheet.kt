@@ -113,7 +113,7 @@ fun ProjectPickerDialog(
                 )
                 DsGroupedCard(contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)) {
                     addActions.forEachIndexed { idx, (icon, label, action) ->
-                        if (idx > 0) DsHairlineDivider(Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                        if (idx > 0) DsHairlineDivider(Modifier.padding(start = 48.dp, end = 8.dp, top = 2.dp, bottom = 2.dp))
                         DsActionItem(
                             text = {
                                 Text(
@@ -208,7 +208,7 @@ private fun ProjectPickerSheetBody(
                                     }
                                     if (allowNoWorkspace) {
                                         if (listedProjects.isNotEmpty()) {
-                                            DsHairlineDivider(Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                                            DsHairlineDivider(Modifier.padding(start = 48.dp, end = 8.dp, top = 4.dp, bottom = 4.dp))
                                         }
                                         WorkspacePickerRow(
                                             title = stringResource(R.string.workspace_picker_none),

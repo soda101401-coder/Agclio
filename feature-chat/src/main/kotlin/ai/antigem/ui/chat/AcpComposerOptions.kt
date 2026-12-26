@@ -281,6 +281,6 @@ private fun AcpSessionSettingsGroup(group: ComposerOptionGroup, enabled: Boolean
         val status = composerControlStatus(group.transition, group.options)
         if (status != null) DsSectionFooter(text = status)
         else if (current == null) DsSectionFooter(text = stringResource(R.string.acp_composer_unconfirmed))
-        current?.description?.takeIf { it.isNotBlank() }?.let { DsSectionFooter(text = it) }
+        else current.description.takeIf { it.isNotBlank() }?.let { DsSectionFooter(text = it) }
     }
 }
