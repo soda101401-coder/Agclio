@@ -38,10 +38,10 @@
     <string name="agclio_file_ui_cut">剪切</string>
     <string name="agclio_file_ui_rename">重命名</string>
     <string name="agclio_file_ui_delete">删除</string>
-    <string name="agclio_file_ui_make_project">把它作为当前项目</string>
-    <string name="agclio_file_ui_choose_app">选择编辑器或其他应用</string>
+    <string name="agclio_file_ui_make_project">设为当前项目</string>
+    <string name="agclio_file_ui_choose_app">打开方式…</string>
     <string name="agclio_file_ui_not_text">不是文本文件：可能无法正确显示</string>
-    <string name="agclio_file_ui_extract_here">解压到旁边的同名新文件夹</string>
+    <string name="agclio_file_ui_extract_here">解压到同名文件夹</string>
     <string name="agclio_file_ui_empty_file">空文件，任意扩展名</string>
     <string name="agclio_file_ui_blank_project">空白</string>
     <string name="agclio_file_ui_readable">可读</string>

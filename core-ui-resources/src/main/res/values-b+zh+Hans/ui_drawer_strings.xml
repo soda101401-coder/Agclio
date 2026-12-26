@@ -13,7 +13,7 @@
     <string name="chat_history_drawer_delete_conversation">"删除对话？"</string>
     <string name="chat_history_drawer_are_you_sure_you_want_to_delete">"你确定要删除“%1$s”吗？这将永久删除所有消息和轨迹数据。"</string>
     <string name="chat_history_drawer_no_chats_found_matching">未找到与“%2$s”匹配的聊天记录</string>
-    <string name="chat_history_drawer_no_archived_chats_archive_a_chat_from">"没有存档的聊天记录。从其 ⋮ 菜单中存档聊天，将其保留在此处，远离主列表。"</string>
+    <string name="chat_history_drawer_no_archived_chats_archive_a_chat_from">"暂无归档会话。可在会话 ⋮ 菜单中归档。"</string>
     <string name="chat_history_drawer_no_recent_chats">"没有最近的聊天记录"</string>
     <string name="chat_history_drawer_settings">"设置"</string>
     <string name="chat_history_drawer_cloud_chat">"云聊天"</string>
@@ -31,10 +31,10 @@
     <string name="chat_history_drawer_search_by_title_topic_or_model">"按标题、主题或模型搜索…"</string>
     <string name="chat_history_drawer_match">"%1$s 个匹配"</string>
     <string name="chat_history_drawer_no_conversations_found">"未找到任何对话"</string>
-    <string name="chat_history_drawer_no_chats_match_try_different_keywords_or">"没有匹配“%1$s”的聊天记录。尝试不同的关键字或重置过滤器。"</string>
+    <string name="chat_history_drawer_no_chats_match_try_different_keywords_or">"未找到匹配“%1$s”的会话，请换个关键词或重置筛选。"</string>
     <string name="chat_history_drawer_no_chats_in_this_category">"此类别中没有聊天。"</string>
     <string name="chat_history_drawer_turns">"%1$s 转"</string>
-    <string name="profile_detail_dialog_email">"电子邮件"</string>
+    <string name="profile_detail_dialog_email">"邮箱"</string>
     <string name="chat_history_drawer_team">团队</string>
     <string name="chat_history_drawer_files">文件</string>
     <string name="chat_history_drawer_no_workspace">无工作区</string>

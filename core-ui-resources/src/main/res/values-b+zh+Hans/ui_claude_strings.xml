@@ -6,8 +6,8 @@
     <string name="claude_chat_controls_claude_code_has_not_listed_its_models">"Claude Code 尚未列出其模型。"</string>
     <string name="claude_chat_controls_usage">"用量"</string>
     <string name="claude_chat_controls_loading_plan_usage">"加载计划使用情况…"</string>
-    <string name="claude_chat_controls_plan_limits_do_not_apply_to_this">"计划限制不适用于此帐户（API 计费没有 5 小时或每周限制）。"</string>
-    <string name="claude_chat_controls_plan_usage_is_not_available_right_now">"目前无法使用计划。"</string>
+    <string name="claude_chat_controls_plan_limits_do_not_apply_to_this">"计划限制不适用于此账号（API 计费没有 5 小时或每周限制）。"</string>
+    <string name="claude_chat_controls_plan_usage_is_not_available_right_now">"暂无法获取套餐用量。"</string>
     <string name="claude_chat_controls_this_chat">"这次聊天"</string>
     <string name="claude_chat_controls_cost_is_what_this_chat_would_cost">"成本是指以 API 价格进行此聊天的成本；对于订阅，它计入上述限制。"</string>
     <string name="claude_chat_controls_read_only_subagent">"子智能体 · 只读。它服务于所属的会话，请到那里继续。"</string>
@@ -27,14 +27,14 @@
     <string name="claude_login_dialog_submit_code">"提交代码"</string>
     <string name="claude_login_dialog_cancel_sign_in">"取消登录"</string>
     <string name="claude_providers_page_settings_json_sends_every_chat_to">"settings.json 将每个聊天发送到 %1$s"</string>
-    <string name="claude_providers_page_then_even_chats_on_claude_s_models">"然后甚至关于 Claude 模型的聊天也去那里。将其移至提供商中，以便只有你选择的聊天才使用它。"</string>
+    <string name="claude_providers_page_then_even_chats_on_claude_s_models">"这会让 Claude 模型会话也走该通道。移入提供方后，仅对选定会话生效。"</string>
     <string name="claude_providers_page_moving">"搬家…"</string>
     <string name="claude_providers_page_move_into_a_provider">"转入提供商"</string>
     <string name="claude_providers_page_settings_json_sets_provider_chats_override_these">"settings.json 设置 %1$s。提供商聊天会覆盖这些内容，因此他们无法更改提供商的模型或密钥。"</string>
     <string name="claude_providers_page_add_a_provider">"添加提供商"</string>
     <string name="claude_providers_page_custom">"+ 定制"</string>
     <string name="claude_providers_page_no_custom_providers_yet">"尚无自定义提供商"</string>
-    <string name="claude_providers_page_pick_a_preset_or_add_your_own">"选择一个预设或使用其基本 URL 和 API 密钥添加你自己的预设，测试连接，然后添加或获取其模型。"</string>
+    <string name="claude_providers_page_pick_a_preset_or_add_your_own">"选择预设或填写 Base URL 与 API 密钥新增提供方，测试连接后添加或拉取模型。"</string>
     <string name="claude_providers_page_saved">"已保存 %1$s"</string>
     <string name="claude_providers_page_restart_idle_chats_now">"立即重新启动闲聊"</string>
     <string name="claude_providers_page_remove">"删除 %1$s 吗？"</string>
@@ -63,7 +63,7 @@
     <string name="claude_providers_page_unchanged">"不变（%1$s）"</string>
     <string name="claude_providers_page_how_the_key_is_sent">"密钥如何发送"</string>
     <string name="claude_providers_page_models_url_optional">"模型 URL（可选）"</string>
-    <string name="claude_providers_page_only_free_models_that_can_call_tools">"只有免费模型可以调用工具"</string>
+    <string name="claude_providers_page_only_free_models_that_can_call_tools">"仅限支持工具调用的免费模型"</string>
     <string name="claude_providers_page_fetch_the_provider_s_list">"获取提供商列表"</string>
     <string name="claude_providers_page_show_the_raw_response">"显示原始响应"</string>
     <string name="claude_providers_page_field_mapping_pagination">"字段映射和分页…"</string>
@@ -77,11 +77,11 @@
     <string name="claude_providers_page_remove_model">"删除模型"</string>
     <string name="claude_providers_page_add_model">"添加模型"</string>
     <string name="claude_providers_page_sonnet_opus_and_subagent_requests_are_always">"Sonnet、Opus 和子智能体请求始终映射到聊天自身的模型，因此提供商永远不会收到 Claude 模型名称。"</string>
-    <string name="claude_providers_page_send_a_thinking_budget">"发送一份有想法的预算"</string>
+    <string name="claude_providers_page_send_a_thinking_budget">"发送思考预算"</string>
     <string name="claude_providers_page_off_thinking_in_the_chat_never_sends">"关闭：聊天中的思考永远不会发送 Token 预算（最安全；许多提供商拒绝它）。开启：会发送该预算。"</string>
     <string name="claude_providers_page_thinking_budget_tokens">"思考预算（令牌数）"</string>
     <string name="claude_providers_page_this_is_the_provider_s_default_any">"这是提供商的默认设置。任何模型都可以覆盖它：在上面的列表中点击它。"</string>
-    <string name="claude_providers_page_defaults_for_models_without_their_own_size">"没有自己尺寸的模型的默认值"</string>
+    <string name="claude_providers_page_defaults_for_models_without_their_own_size">"默认上下文窗口"</string>
     <string name="claude_providers_page_default_context_window">"默认上下文窗口"</string>
     <string name="claude_providers_page_e_g_128k_blank_unknown">"例如128k（空白=未知）"</string>
     <string name="claude_providers_page_default_max_output">"默认最大输出"</string>
@@ -96,7 +96,7 @@
     <string name="claude_providers_page_headers_one_per_line">"标题（每行一个）"</string>
     <string name="claude_providers_page_x_title_agclio_http_referer_https_example">"X-Title: Agclio\nHTTP-Referer: https://example.com"</string>
     <string name="claude_providers_page_environment_name_value_one_per_line">"环境（NAME=值，每行一个）"</string>
-    <string name="claude_providers_page_these_win_over_everything_above_so_they">"这些克服了上述所有问题，因此它们可以解决提供商的怪癖。"</string>
+    <string name="claude_providers_page_these_win_over_everything_above_so_they">"优先于上述规则，用于兼容提供方差异。"</string>
     <string name="claude_providers_page_changes_apply_the_next_time_a_chat">"更改将在下次聊天进程启动时应用（切换其模型或重新打开聊天）。"</string>
     <string name="claude_providers_page_display_name_optional">"显示名称（可选）"</string>
     <string name="claude_providers_page_context_window_tokens">"上下文窗口（令牌）"</string>
@@ -111,7 +111,7 @@
     <string name="claude_providers_page_models_2">"%1$s：%2$s 个模型"</string>
     <string name="claude_providers_page_select_all">"选择全部"</string>
     <string name="claude_providers_page_none">"无"</string>
-    <string name="claude_providers_page_update_sizes">"更新尺寸"</string>
+    <string name="claude_providers_page_update_sizes">"更新窗口大小"</string>
     <string name="claude_providers_page_add">"添加 %1$s"</string>
     <string name="claude_providers_page_choose_from_the_provider_s_models">"从提供商的模型中选择"</string>
     <string name="claude_providers_page_same_as_the_chat_s_model">"与聊天模型相同"</string>
@@ -133,22 +133,22 @@
     <string name="claude_providers_page_the_next_request_sends_the_token_from">"下一个请求发送答案中的令牌（默认：next_page_token / nextPageToken → page_token / pageToken）。"</string>
     <string name="claude_providers_page_the_next_request_goes_to_the_url">"下一页请求会访问响应中返回的 URL（默认字段名：next）。"</string>
     <string name="claude_providers_page_query_parameter_to_send_it_in">"发送查询参数"</string>
-    <string name="claude_providers_page_page_size_optional">"页面尺寸（可选）"</string>
+    <string name="claude_providers_page_page_size_optional">"每页条数"</string>
     <string name="claude_providers_page_provider_s_default">"提供商的默认值"</string>
     <string name="claude_providers_page_parameter_name_for_the_page_size">"页面大小的参数名称"</string>
-    <string name="claude_providers_page_at_most_100_pages_20_000_models">"最多读取100页/20000个模型；如果一页没有添加任何新内容，阅读就会提前停止。"</string>
+    <string name="claude_providers_page_at_most_100_pages_20_000_models">"最多拉取 100 页 / 20,000 个模型；若某页无新增则提前停止。"</string>
     <string name="claude_providers_page_apply_fetch">"申请并获取"</string>
     <string name="claude_providers_page_reset">"重置"</string>
     <string name="claude_settings_screen_installed">"已安装"</string>
     <string name="claude_settings_screen_install_claude_code">"安装 Claude Code"</string>
     <string name="claude_settings_screen_account">"账号"</string>
     <string name="claude_settings_screen_signed_in">"已登录"</string>
-    <string name="claude_settings_screen_sign_in_with_your_claude_subscription_or">"使用你的 Claude 订阅或 Anthropic 控制台帐户登录。"</string>
+    <string name="claude_settings_screen_sign_in_with_your_claude_subscription_or">"使用你的 Claude 订阅或 Anthropic 控制台账号登录。"</string>
     <string name="claude_settings_screen_signing_in">"正在登录…"</string>
     <string name="claude_settings_screen_sign_in">"登录"</string>
     <string name="claude_settings_screen_plan_usage">"计划使用"</string>
     <string name="claude_settings_screen_updating">"正在更新…"</string>
-    <string name="claude_settings_screen_plan_limits_are_not_available_for_this">"此帐户没有计划限制（API 计费没有 5 小时/每周限制）。"</string>
+    <string name="claude_settings_screen_plan_limits_are_not_available_for_this">"此账号没有计划限制（API 计费没有 5 小时/每周限制）。"</string>
     <string name="claude_settings_screen_default_permission_mode">"默认权限模式"</string>
     <string name="claude_settings_screen_loading_settings">"正在加载设置…"</string>
     <string name="claude_settings_screen_sandbox_commands">"沙箱命令"</string>
@@ -193,7 +193,7 @@
     <string name="claude_settings_screen_plugin_s">"%1$s 插件"</string>
     <string name="claude_settings_screen_install">"安装"</string>
     <string name="claude_settings_screen_add_a_marketplace">"添加市场"</string>
-    <string name="claude_settings_screen_github_owner_repo_a_git_url_or">"GitHub 所有者/仓库、git URL 或 URL 到 marketplace.json"</string>
+    <string name="claude_settings_screen_github_owner_repo_a_git_url_or">"GitHub owner/repo、Git 链接或 marketplace.json 地址"</string>
     <string name="claude_settings_screen_hide_plugins">"隐藏插件"</string>
     <string name="claude_settings_screen_show_plugins">"显示插件"</string>
     <string name="claude_settings_screen_refresh_catalog">"刷新目录"</string>
@@ -265,7 +265,7 @@
     <string name="claude_ui_kit_mode_plan">计划</string>
     <string name="claude_ui_kit_mode_auto">自动</string>
     <string name="claude_ui_kit_mode_dont_ask">免询</string>
-    <string name="claude_ui_kit_mode_bypass">绕过</string>
+    <string name="claude_ui_kit_mode_bypass">免审</string>
     <string name="claude_ui_kit_mode_desc_manual">"编辑文件和运行命令前先询问"</string>
     <string name="claude_ui_kit_mode_desc_accept_edits">"无需询问直接应用文件编辑"</string>
     <string name="claude_ui_kit_mode_desc_plan">"仅探索并提出计划，不修改文件"</string>
@@ -290,7 +290,7 @@
     <string name="claude_system_ripgrep_detail">官方兼容选项（USE_BUILTIN_RIPGREP=0）。请先在 Claude 的运行环境安装 ripgrep，再通过 claude doctor 核验。关闭时移除此覆盖。</string>
     <string name="claude_system_ripgrep_custom">存在非标准原生配置，请按需编辑原文件。</string>
     <string name="claude_system_ripgrep_unsaved">请先保存或重新加载 JSON 编辑器。</string>
-    <string name="claude_settings_screen_sandbox_state_unconfirmed">Claude Code 尚未确认沙盒设置。</string>
+    <string name="claude_settings_screen_sandbox_state_unconfirmed">Claude Code 尚未确认沙箱设置。</string>
     <string name="claude_settings_screen_sandbox_next_run">用于下次启动的本机 Claude Code，不代表当前会话状态。</string>
     <string name="agclio_claude_plugins_tab_discover">发现</string>
     <string name="agclio_claude_plugins_tab_marketplaces">市场</string>

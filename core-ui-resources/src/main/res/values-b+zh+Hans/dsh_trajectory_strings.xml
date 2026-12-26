@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agclio_dsh_trajectory_trace">执行轨迹</string>
-    <string name="agclio_dsh_trajectory_timing">耗时账本</string>
-    <string name="agclio_dsh_trajectory_screen_title">执行轨迹与耗时账本</string>
+    <string name="agclio_dsh_trajectory_timing">耗时明细</string>
+    <string name="agclio_dsh_trajectory_screen_title">执行轨迹</string>
     <string name="agclio_dsh_trajectory_empty">暂无记录</string>
     <string name="agclio_dsh_trajectory_empty_hint">当前会话暂无运行轨迹记录，发送消息后会自动记录每轮模型调用、工具执行与耗时账本。</string>
     <string name="agclio_dsh_trajectory_search">搜索工具名、文本或错误信息…</string>
@@ -23,7 +23,7 @@
     <string name="agclio_dsh_trajectory_avg_output_speed">平均输出速度</string>
     <string name="agclio_dsh_trajectory_tokens_total">总 Token (入/出)</string>
     <string name="agclio_dsh_trajectory_cache_hit">缓存命中率</string>
-    <string name="agclio_dsh_trajectory_by_turn">按轮次耗时账本</string>
+    <string name="agclio_dsh_trajectory_by_turn">按轮耗时</string>
     <string name="agclio_dsh_trajectory_by_tool">按工具耗时排行</string>
     <string name="agclio_dsh_trajectory_records">%1$d 条记录</string>
     <string name="agclio_dsh_trajectory_filter">筛选</string>

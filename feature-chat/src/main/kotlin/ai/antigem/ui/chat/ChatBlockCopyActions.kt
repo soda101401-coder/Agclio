@@ -90,7 +90,7 @@ internal fun ChatBlockCopyActions(
             ) {
                 BlockAction(stringResource(R.string.copy_text), DsRoundedIcons.Copy) {
                     showMenu = false
-                    copyReadingMarkdownToClipboard(context, markdown, label = "Paragraph")
+                    copyReadingMarkdownToClipboard(context, markdown, label = "段落")
                     AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
                 }
                 BlockAction(stringResource(R.string.message_bubble_select_text), DsRoundedIcons.SelectAll) {

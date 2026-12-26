@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agclio_memory_advanced_opencode_no_key">免填 API Key，直接复用内置 OpenCode CLI 免费模型</string>
-    <string name="agclio_memory_advanced_fallback">限流时自动切换备选模型</string>
+    <string name="agclio_memory_advanced_fallback">限流自动降级</string>
     <string name="agclio_memory_advanced_fallback_detail">首选繁忙或限流时自动尝试 Big Pickle 等备选免费模型</string>
     <string name="agclio_memory_advanced_extract_interval">提炼频率</string>
     <string name="agclio_memory_advanced_every_turn">每轮</string>
@@ -18,7 +18,7 @@
     <string name="agclio_memory_advanced_anthropic_compatible">Anthropic 兼容</string>
     <string name="agclio_memory_advanced_model_name">模型名称</string>
     <string name="agclio_memory_advanced_test_connection">测试连接</string>
-    <string name="agclio_memory_advanced_memory_limit">新对话索引上限（按需记忆条数）</string>
+    <string name="agclio_memory_advanced_memory_limit">新对话记忆上限</string>
     <string name="agclio_memory_advanced_memory_mcp_paused">总开关已关闭，所有模型已暂停自动挂载共享记忆 MCP。</string>
     <string name="agclio_memory_advanced_claude_native_title">Claude Code 原生记忆</string>
     <string name="agclio_memory_advanced_claude_native_detail">查看原生指令、自动记忆及复制到公共项目记忆</string>

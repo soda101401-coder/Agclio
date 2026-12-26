@@ -89,7 +89,7 @@ internal fun DesignPreviewPanel(runs:List<RunEntry>,visible:Boolean,target:()->D
             "Web"->Box(Modifier.weight(1f)){WebPreviewPanel(runs,visible,owner,stillSelected){text,path,stillRendered->enqueue(text,path,stillRendered)}}
             "Flutter"->{
                 Text("Flutter Widget Previewer · actual Dart source, Web renderer (not Android device)")
-                DsButton(text=if(flutterRun==null)"Start widget preview" else "Stop widget preview",onClick={
+                DsButton(text=if(flutterRun==null)"启动预览" else "停止预览",onClick={
                     if(flutterRun!=null){flutterRun?.let(RunManager::stop);flutterRun=null;flutterUrl=null}
                     else perform{val o=requireOwner();flutterRun=RunManager.start(app,"Flutter Widget Preview","flutter widget-preview start --web-server --machine",o.cwd,"design-preview",designTarget=o).id}
                 })
@@ -98,7 +98,7 @@ internal fun DesignPreviewPanel(runs:List<RunEntry>,visible:Boolean,target:()->D
             else -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("Compose · actual project @Preview via Android CLI")
                 DsTextField(module,{module=it},label="Gradle module")
-                DsButton("Discover previews",onClick={perform{
+                DsButton("查找预览",onClick={perform{
                     val o=requireOwner()
                     val receipt=AndroidDesignPreviewHost.discover(app,o.runtimeId,o.cwd,module)
                     requireOwner()
@@ -107,7 +107,7 @@ internal fun DesignPreviewPanel(runs:List<RunEntry>,visible:Boolean,target:()->D
                 }},enabled=!busy)
                 previews.forEach{item->DsButton(item,{fqn=item},kind=DsButtonKind.TEXT)}
                 DsTextField(fqn,{fqn=it},label="Preview FQN")
-                DsButton("Render source",onClick={perform{
+                DsButton("渲染预览",onClick={perform{
                     val o=requireOwner()
                     require(fqn in previews){"Discover an actual preview first"}
                     image=null;tree=null;selected=null
@@ -131,8 +131,8 @@ internal fun DesignPreviewPanel(runs:List<RunEntry>,visible:Boolean,target:()->D
                     if(previewSourceKind(node,fqn)!="preview_package_hash_match")Text("Source is outside the preview package or unavailable")
                 }
                 DsTextField(note,{note=it},label="Requested change",singleLine=false)
-                DsSettingsRow(title="Attach selected region image",trailing={DsSwitch(checked=includeImage,onCheckedChange={includeImage=it})})
-                DsButton("Send selection to chat",onClick={
+                DsSettingsRow(title="附带选区截图",trailing={DsSwitch(checked=includeImage,onCheckedChange={includeImage=it})})
+                DsButton("发送到对话",onClick={
                     val node=selected?:return@DsButton
                     val details=JSONObject()
                     for(k in listOf("name","bounds","sourceLocation","semantics","modifiers")) if(node.has(k))details.put(k,node.opt(k))

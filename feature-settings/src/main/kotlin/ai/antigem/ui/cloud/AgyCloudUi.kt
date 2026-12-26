@@ -474,14 +474,14 @@ private fun CloudProjectEditor(
             providers = list
             provider = list.firstOrNull { it.type == provider?.type } ?: list.firstOrNull()
             resourceReload++
-        }.onFailure { provider = null; available = null; providerError = "无法读取原生资源提供方。" }
+        }.onFailure { provider = null; available = null; providerError = "无法读取资源来源。" }
     }
     LaunchedEffect(origin, provider, resourceReload) {
         available = null; loadError = null
         val selected = provider ?: return@LaunchedEffect
         AgyCloud.resources(origin, selected)
             .onSuccess { available = it }
-            .onFailure { loadError = "此资源来源未获确认。可在官方云端页面连接账户或选择资源后刷新。" }
+            .onFailure { loadError = "资源来源未连接，请在云端页面授权后刷新。" }
     }
 
     val canSave = !saving && (!askName || name.isNotBlank()) && origin.cloudOwner != null && AgyCloud.projectOrigin() == origin
@@ -545,7 +545,7 @@ private fun CloudProjectEditor(
         }
         if (providerError != null || loadError != null) {
             DsHintBanner(text = providerError ?: loadError.orEmpty(), tone = DsStatusTone.WARNING)
-            DsButton(text = "打开官方云端页面", kind = DsButtonKind.SECONDARY, onClick = { uri.openUri(AgyCloud.WEB_URL) })
+            DsButton(text = "打开云端页面", kind = DsButtonKind.SECONDARY, onClick = { uri.openUri(AgyCloud.WEB_URL) })
         } else if (providers == null || provider != null && available == null) {
             DsLoadingRow(label = "读取原生资源…")
         } else if (providers?.isEmpty() == true) {
@@ -613,7 +613,7 @@ private fun ConnectionsTab(modifier: Modifier) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(p.name, style = AgclioDesign.typography.rowTitle)
                         if (p.description.isNotBlank()) Text(p.description, style = AgclioDesign.typography.rowSubtitle, color = subtle())
-                        if (p.connections.isEmpty()) Text("未返回可确认的账户连接", style = AgclioDesign.typography.rowSubtitle, color = subtle())
+                        if (p.connections.isEmpty()) Text("暂无已连接账号", style = AgclioDesign.typography.rowSubtitle, color = subtle())
                         p.connections.forEach { connection ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -621,7 +621,7 @@ private fun ConnectionsTab(modifier: Modifier) {
                                     Text(when {
                                         connection.connected -> "已连接"
                                         connection.expired -> "授权已过期"
-                                        else -> "原生状态："+connection.state
+                                        else -> "状态：" + connection.state
                                     }, style = AgclioDesign.typography.rowSubtitle,
                                         color = if (connection.connected) ai.antigem.theme.AppColors.success else subtle())
                                 }
@@ -631,7 +631,7 @@ private fun ConnectionsTab(modifier: Modifier) {
                                     onClick = { disconnecting = p to connection })
                             }
                         }
-                        DsButton(text = if (p.connected) "管理或添加连接" else stringResource(R.string.agy_cloud_ui_connect),
+                        DsButton(text = if (p.connected) "管理连接" else stringResource(R.string.agy_cloud_ui_connect),
                             kind = DsButtonKind.SECONDARY, enabled = !disconnectBusy, onClick = {
                                 error = null
                                 scope.launch {

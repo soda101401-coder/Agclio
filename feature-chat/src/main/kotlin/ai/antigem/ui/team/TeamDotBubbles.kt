@@ -705,7 +705,7 @@ internal fun TeamDotPullDownHudOverlay(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
                             )
                             DsButton(
-                                text = if (inGroup) "群聊详情与成员管理" else "打开 Dot 控制台",
+                                text = if (inGroup) "群聊详情" else "Dot 控制台",
                                 inputEnabled = inputEnabled,
                                 size = DsButtonSize.COMPACT,
                                 modifier = Modifier.fillMaxWidth(),
@@ -1210,7 +1210,7 @@ internal fun TeamDotReadReceiptSheet(
         skipPartiallyExpanded = true,
     ) {
         DsSheetHeader(
-            title = "消息阅读与发言状态",
+            title = "已读与发言",
             subtitle = "点击未发言或潜水成员右侧按钮可戳一下唤醒补发",
             modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
         )

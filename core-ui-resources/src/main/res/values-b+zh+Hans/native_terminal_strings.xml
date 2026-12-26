@@ -27,7 +27,7 @@
     <string name="codex_background_terminal_stop_confirm">终止</string>
     <string name="codex_background_terminal_not_stopped">进程未被终止，可能已退出。</string>
     <string name="codex_background_terminal_stop_failed">终止失败，请刷新确认。</string>
-    <string name="codex_background_terminal_clean_title">清理当前会话的所有后台终端</string>
+    <string name="codex_background_terminal_clean_title">清理后台终端</string>
     <string name="codex_background_terminal_clean_message">由 Codex 清理此会话的后台进程，包括刚启动的后台任务。</string>
     <string name="codex_background_terminal_clean_confirm">清理</string>
     <string name="codex_background_terminal_clean_failed">清理失败，请刷新确认。</string>

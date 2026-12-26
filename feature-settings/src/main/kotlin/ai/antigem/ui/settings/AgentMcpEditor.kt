@@ -198,7 +198,7 @@ private fun AgentMcpServerFormFields(
         )
         d.disabled?.let { disabled ->
             DsSettingsRow(
-                title = "配置中启用",
+                title = "启用",
                 trailing = {
                     DsSwitch(
                         checked = !disabled,

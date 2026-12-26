@@ -182,7 +182,7 @@ fun ChatTelemetryContent(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isReplyFocus) stringResource(R.string.reply_usage_title) else "上下文与用量统计",
+                    text = if (isReplyFocus) stringResource(R.string.reply_usage_title) else "上下文与用量",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -487,7 +487,7 @@ private fun SessionCumulativeBody(
                     }
                     DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.xs))
                     CleanStatRow("当前模型", conversation?.modelId?.takeIf { it.isNotBlank() }?.let(::shortModelName) ?: "默认")
-                    CleanStatRow("用户轮次 / 助手回复", "$userMessagesCount / $assistantMessagesCount")
+                    CleanStatRow("用户 / 助手", "$userMessagesCount / $assistantMessagesCount")
                     CleanStatRow("工具调用", "$toolsExecutedCount 次")
                 }
             }

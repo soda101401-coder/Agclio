@@ -320,7 +320,7 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
             }
             isXiaomi && index == 1 -> {
                 DsSettingsRow(
-                    title = "小米澎湃自定义灵动岛",
+                    title = "澎湃灵动岛",
                     subtitle = if (xiaomiFocusAuthorized) {
                         "已获得权限，开启后使用澎湃自定义卡片，失败时自动回退原生"
                     } else {
@@ -376,7 +376,7 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
 
     if (showXiaomiFocusHint) {
         ai.antigem.ui.designsystem.DsConfirmDialog(
-            title = "需要系统焦点通知权限",
+            title = "开启焦点通知",
             message = "小米澎湃自定义灵动岛受系统白名单限制，需额外下载并启用对应的焦点通知解锁模块（如 LSPosed 焦点通知模块）授权后才会生效。\n\n当前系统未检测到该权限；即使开启也会自动回退为安卓原生实时通知。",
             confirmLabel = "仍要开启",
             dismissLabel = "取消",

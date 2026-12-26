@@ -92,7 +92,7 @@ private fun CodexCloudAddEnvRow() {
 
     if (!adding) {
         DsActionItem(
-            text = { Text("添加 Codex 云端环境 ID") },
+            text = { Text("添加云端环境") },
             leadingIcon = { Icon(DsRoundedIcons.Add, null) },
             onClick = {
                 adding = true

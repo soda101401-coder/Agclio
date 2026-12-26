@@ -10,9 +10,9 @@
     <string name="review_ui_mode_default_description">Terminal commands require confirmation. Files outside workspace require confirmation.</string>
     <string name="review_ui_mode_full_machine_title">Manual · Full filesystem</string>
     <string name="review_ui_mode_full_machine_description">Terminal commands require confirmation. Full read/write access to all files on device.</string>
-    <string name="review_ui_mode_turbo_title">Turbo Mode</string>
+    <string name="review_ui_mode_turbo_title">Full Auto</string>
     <string name="review_ui_mode_turbo_description">Full auto-run: terminal commands execute immediately and all files can be accessed.</string>
-    <string name="review_ui_mode_custom_title">Custom Granular Mode</string>
+    <string name="review_ui_mode_custom_title">Custom</string>
     <string name="review_ui_mode_custom_description">Configure terminal command execution and external filesystem permissions separately.</string>
     <string name="review_ui_scope_once">Run Once</string>
     <string name="review_ui_scope_chat">This Chat</string>
@@ -25,7 +25,7 @@
     <string name="review_ui_action_mcp_description">MCP server or tool pattern</string>
     <string name="review_ui_action_read_file_description">Filesystem directory or file read path</string>
     <string name="review_ui_action_write_file_description">Filesystem directory or file write path</string>
-    <string name="review_ui_stem_a2ui_title">Data cards &amp; charts</string>
+    <string name="review_ui_stem_a2ui_title">Cards &amp; charts</string>
     <string name="review_ui_stem_interactive_ui_title">Interactive widgets &amp; demos</string>
     <string name="review_ui_stem_chem_title">Chemical equations</string>
     <string name="review_ui_stem_mermaid_title">Flowcharts &amp; diagrams</string>

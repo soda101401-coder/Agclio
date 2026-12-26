@@ -91,14 +91,14 @@ internal fun PermissionRulesSubPage(
     }
 
     SettingsSubPage(
-        title = "自定义权限规则",
+        title = "权限规则",
         onBack = {
             showAddRuleCard = false
             onBack()
         }
     ) {
         DsSectionHeader(
-            title = "自定义权限规则",
+            title = "权限规则",
             trailingAction = {
                 DsTopBarExpandButton(
                     expanded = showAddRuleCard,
@@ -202,7 +202,7 @@ internal fun ProjectOverridesSubPage(
     onSetProjectReview: (AgyHubClient.ProjectItem, review: String) -> Unit,
     onBack: () -> Unit
 ) {
-    SettingsSubPage(title = "项目覆盖与继承", onBack = onBack) {
+    SettingsSubPage(title = "项目规则", onBack = onBack) {
         var menuProjectId by remember { mutableStateOf<String?>(null) }
         if (isProjectsLoading && projectsList.isEmpty()) {
             DsLoadingRow(stringResource(R.string.bridge_ui_checking))
@@ -278,7 +278,7 @@ internal fun ProjectOverridesSubPage(
                     val reviewSubtitle = when (selectedReview) {
                         "ARTIFACT_REVIEW_MODE_UNSPECIFIED" -> "跟随全局成果审阅策略"
                         "ARTIFACT_REVIEW_MODE_ALWAYS" -> "请求人工审阅"
-                        "ARTIFACT_REVIEW_MODE_AUTO" -> "由助手决定是否请求审阅"
+                        "ARTIFACT_REVIEW_MODE_AUTO" -> "按需审阅"
                         else -> "无需人工审阅"
                     }
                     DsOptionRow(

@@ -10,12 +10,12 @@
     <string name="open_code_mcp_page_remove_failed">无法移除 MCP 服务。</string>
     <string name="open_code_mcp_page_native_config">来自你的 OpenCode 配置</string>
     <string name="open_code_mcp_page_config_disabled">配置已停用</string>
-    <string name="open_code_mcp_page_it_runs_on_the_server_in_opencode">"它在 OpenCode 环境中的服务器上运行。"</string>
+    <string name="open_code_mcp_page_it_runs_on_the_server_in_opencode">"在服务器的 OpenCode 环境中运行。"</string>
     <string name="open_code_model_sheet_search_models_or_providers">"搜索模型或提供商"</string>
     <string name="open_code_model_sheet_configure_providers">配置服务商</string>
     <string name="open_code_model_sheet_connect_providers_or_add_an_openai_compatible">连接服务商或添加 OpenAI 兼容 API</string>
     <string name="open_code_providers_page_your_providers">"你的提供商"</string>
-    <string name="open_code_providers_page_nothing_connected_yet_opencode_s_free_models">"尚未连接：OpenCode 的免费模型无需帐户即可使用。"</string>
+    <string name="open_code_providers_page_nothing_connected_yet_opencode_s_free_models">"尚未连接：OpenCode 的免费模型无需账号即可使用。"</string>
     <string name="open_code_providers_page_add_account">"添加账号"</string>
     <string name="open_code_providers_page_use_this">"用这个"</string>
     <string name="open_code_providers_page_all_providers">"所有 %1$s 提供商"</string>
@@ -28,8 +28,8 @@
     <string name="open_code_providers_page_connect_a_provider">"连接提供商"</string>
     <string name="open_code_providers_page_search_providers">"搜索 %1$s 提供商"</string>
     <string name="open_code_providers_page_connected">"已连接"</string>
-    <string name="open_code_providers_page_add_another_account">"添加另一个帐户"</string>
-    <string name="open_code_providers_page_connect_your_account">"连接你的帐户"</string>
+    <string name="open_code_providers_page_add_another_account">"添加另一个账号"</string>
+    <string name="open_code_providers_page_connect_your_account">"连接你的账号"</string>
     <string name="open_code_providers_page_this_provider_has_no_way_to_sign">"该提供商无法从应用程序登录。"</string>
     <string name="open_code_providers_page_enter_this_code_on_the_sign_in">"在登录页面输入此代码："</string>
     <string name="open_code_providers_page_copy_code_open_sign_in_page">"复制代码并打开登录页面"</string>
@@ -37,7 +37,7 @@
     <string name="open_code_providers_page_after_you_sign_in">"登录后"</string>
     <string name="open_code_providers_page_finish_sign_in">"完成登录"</string>
     <string name="open_code_providers_page_other_ways">"其他方式"</string>
-    <string name="open_code_providers_page_saved_by_opencode_on_the_server_it">"由 OpenCode 保存在服务器上。它现在取代了为 %1$s 保存的密钥（每个提供商一个密钥）。"</string>
+    <string name="open_code_providers_page_saved_by_opencode_on_the_server_it">"保存于服务器，将覆盖 %1$s 现有密钥（每提供方限一个）。"</string>
     <string name="open_code_providers_page_saved_by_opencode_on_the_server">"由 OpenCode 保存在服务器上。"</string>
     <string name="open_code_providers_page_use_the_server_s_login">"使用服务器上的登录状态"</string>
     <string name="open_code_providers_page_start_sign_in">"开始登录"</string>

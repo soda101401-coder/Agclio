@@ -239,7 +239,7 @@ fun AndroidAutomationScreen(
         PhoneAutomationSettings(running, shizuku)
 
         FeatureGuideRow(
-            title = "Android 自动化使用指南",
+            title = "使用指南",
             subtitle = "MCP 接入方式、可用工具列表与受限设置排查",
             onClick = { showGuide = true }
         )
@@ -261,7 +261,7 @@ fun AndroidAutomationScreen(
     }
 
     if (showGuide) {
-        FeatureGuideDialog(title = "Android 自动化使用指南", onDismiss = { showGuide = false }) {
+        FeatureGuideDialog(title = "使用指南", onDismiss = { showGuide = false }) {
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 DsSectionHeader("接入智能体")
                 DsGroupedCard {

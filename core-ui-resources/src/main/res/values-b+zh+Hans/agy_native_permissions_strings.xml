@@ -14,7 +14,7 @@
     <string name="agclio_agy_permissions_nonstandard">当前为非标准原生值，请在下方高级配置中核对。</string>
     <string name="agclio_agy_permissions_default">默认</string>
     <string name="agclio_agy_permissions_auto">自动</string>
-    <string name="agclio_agy_permissions_edit_files">改文件</string>
+    <string name="agclio_agy_permissions_edit_files">编辑文件</string>
     <string name="agclio_agy_permissions_plan">规划</string>
     <string name="agclio_agy_permissions_auto_detail">自动执行任务，需要终端沙箱及账号支持。</string>
     <string name="agclio_agy_permissions_edit_detail">自动应用文件修改，终端命令仍按工具策略处理。</string>
@@ -30,15 +30,15 @@
     <string name="agclio_agy_permissions_allow_always_detail">不询问直接执行工具。</string>
     <string name="agclio_agy_permissions_ask_default_detail">执行工具前请求你的审批（CLI 默认）。</string>
     <string name="agclio_agy_permissions_ask_detail">执行工具前请求你的审批。</string>
-    <string name="agclio_agy_permissions_artifact_review">Artifact 审阅</string>
+    <string name="agclio_agy_permissions_artifact_review">产物审阅</string>
     <string name="agclio_agy_permissions_ask_always">始终询问</string>
     <string name="agclio_agy_permissions_review_agent_decides">智能审阅</string>
     <string name="agclio_agy_permissions_review_agent_detail">由助手决定是否请求审阅。</string>
     <string name="agclio_agy_permissions_review_auto_detail">直接创建和修改文档，不询问。</string>
     <string name="agclio_agy_permissions_review_default_detail">保存前暂停并请求你的审阅（CLI 默认）。</string>
     <string name="agclio_agy_permissions_review_ask_detail">保存前暂停并请求你的审阅。</string>
-    <string name="agclio_agy_permissions_sandbox_rules">沙盒与高级规则</string>
-    <string name="agclio_agy_permissions_terminal_sandbox">终端沙箱隔离</string>
+    <string name="agclio_agy_permissions_sandbox_rules">沙箱与高级规则</string>
+    <string name="agclio_agy_permissions_terminal_sandbox">终端沙箱</string>
     <string name="agclio_agy_permissions_nonstandard_short">非标准原生值 · 请在下方高级配置中核对</string>
     <string name="agclio_agy_permissions_sandbox_on">开启后命令在 AGY 沙箱中运行（受设备环境支持限制）</string>
     <string name="agclio_agy_permissions_sandbox_off">默认关闭，命令直接执行</string>

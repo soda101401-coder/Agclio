@@ -149,11 +149,11 @@ internal fun AgyRemoteControlStatus() {
         finally { busy = false }
     }
     DsHairlineDivider()
-    DsSettingsRow(title = "官方 Remote Control", subtitle = when {
+    DsSettingsRow(title = "远程控制", subtitle = when {
         busy -> "正在读取原生状态"
         error -> "未确认 · 此版本可能不支持"
-        result?.enabled == true -> if (result?.hasInstance == true) "已启用 · 原生实例已分配" else "已启用 · 实例未确认"
-        result?.enabled == false -> "原生报告未启用"
+        result?.enabled == true -> if (result?.hasInstance == true) "已启用 · 已就绪" else "已启用 · 实例未确认"
+        result?.enabled == false -> "当前未启用"
         else -> "连接后可查询"
     })
     SettingsSectionFooter("与云端 Agent 不同。此处只读取状态；开启或停止请使用官方终端 /remote-control 或服务管理命令。")

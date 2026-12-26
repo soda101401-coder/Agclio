@@ -9,12 +9,12 @@
     <string name="codex_preset_workspace_help">可在当前项目目录内自动编辑文件并运行命令，超出目录时再询问</string>
     <string name="codex_preset_full_help">关闭沙箱且不再逐次询问，可直接修改任意文件并执行命令，请谨慎使用</string>
     <string name="codex_preset_ask_help">修改文件或执行命令前先向你询问确认</string>
-    <string name="codex_preset_custom">Codex 自定义权限预设</string>
+    <string name="codex_preset_custom">自定义预设</string>
     <string name="codex_preset_risk">高风险前询问</string>
     <string name="codex_preset_request">按需询问</string>
     <string name="codex_preset_failure">失败时询问</string>
     <string name="codex_preset_never">自动放行</string>
-    <string name="codex_preset_readonly">仅读取</string>
+    <string name="codex_preset_readonly">只读</string>
     <string name="codex_preset_limited">仅限工作区</string>
     <string name="codex_preset_unlimited">无限制</string>
     <string name="codex_preset_open">先打开一个 Codex 对话</string>

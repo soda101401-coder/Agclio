@@ -436,7 +436,7 @@ private fun CommandsSubScreen(
                 DsOptionRow(
                     title = stringResource(R.string.settings_dialog_artifact_review_policy),
                     subtitle = when (activeArtifactReview) {
-                        "ARTIFACT_REVIEW_MODE_AUTO" -> "由助手决定是否请求审阅"
+                        "ARTIFACT_REVIEW_MODE_AUTO" -> "按需审阅"
                         "ARTIFACT_REVIEW_MODE_TURBO" -> stringResource(R.string.settings_dialog_edits_and_creates_documents_immediately_without_asking)
                         else -> stringResource(R.string.settings_dialog_suspends_and_requests_your_approval_before_saving)
                     },
@@ -553,7 +553,7 @@ private fun CommandsSubScreen(
 
         // 3. Sandbox & Advanced (collapsed by default to keep main page clean)
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsSectionHeader(title = "沙盒与高级规则")
+            DsSectionHeader(title = "沙箱与规则")
             globalSettingsError?.takeIf { it.isNotBlank() }?.let { err ->
                 DsHintBanner(text = err, tone = DsStatusTone.DANGER)
             }
@@ -576,7 +576,7 @@ private fun CommandsSubScreen(
                     DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
 
                     DsSettingsRow(
-                        title = "自定义权限规则",
+                        title = "权限规则",
                         trailingText = "${allRules.size} 条",
                         onClick = { showRulesPage = true }
                     )
@@ -589,7 +589,7 @@ private fun CommandsSubScreen(
                         else -> "${projectsList.count { it.isInheritingGlobal }}/${projectsList.size} 继承全局"
                     }
                     DsSettingsRow(
-                        title = "项目覆盖与继承",
+                        title = "项目规则",
                         trailingText = projectSummary,
                         onClick = { showProjectsPage = true }
                     )

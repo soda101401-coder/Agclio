@@ -654,7 +654,7 @@ internal fun WebPreviewPanel(
             if (state.pinnedElements.isNotEmpty()) {
                 val latest = state.pinnedElements.last()
                 Column(Modifier.fillMaxWidth()) {
-                    if(state.pinnedElements.size==1)DsSettingsRow(title="Attach selected region image",trailing={DsSwitch(checked=attachRegion,onCheckedChange={attachRegion=it},enabled=!sendingSelection)})
+                    if(state.pinnedElements.size==1)DsSettingsRow(title="附带选区截图",trailing={DsSwitch(checked=attachRegion,onCheckedChange={attachRegion=it},enabled=!sendingSelection)})
                     PinnedElementsBanner(
                         pins = state.pinnedElements,
                         onAnnotate = { showAnnotateSheet = true },

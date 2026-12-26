@@ -55,7 +55,7 @@
     <string name="explorer_dialogs_forget_always_open_with_choices">"重置默认打开方式（%1$s）"</string>
     <string name="explorer_dialogs_not_a_text_file">"不是文本文件"</string>
     <string name="explorer_dialogs_looks_like_the_code_editor_may_show">"“%1$s”看起来像 %2$s。代码编辑器可能会显示乱码文本，从编辑器中保存它可能会损坏文件。"</string>
-    <string name="explorer_dialogs_open_anyway">"无论如何打开"</string>
+    <string name="explorer_dialogs_open_anyway">"仍然打开"</string>
     <string name="explorer_dialogs_other_app">"其他应用程序"</string>
     <string name="file_explorer_copy_paths">"复制路径"</string>
     <string name="file_explorer_turn_off_tabs">"关闭标签页"</string>

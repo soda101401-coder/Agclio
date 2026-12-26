@@ -67,7 +67,7 @@ fun SelectTextSheet(content: String, onDismiss: () -> Unit) {
                         if (markdown) {
                             copyPlainTextToClipboard(context, content, label = "Markdown")
                         } else {
-                            copyReadingMarkdownToClipboard(context, content, label = "Copied Response")
+                            copyReadingMarkdownToClipboard(context, content, label = "已复制回复")
                         }
                         AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_response), ChatToastType.SUCCESS)
                     }

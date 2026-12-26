@@ -26,7 +26,7 @@ internal fun LazyListScope.claudeCloudWebSection(
     item(key = "claude_cloud_web_entry") {
         val uriHandler = LocalUriHandler.current
         WorkspacePickerRow(
-            title = "Claude Code 云端网页版",
+            title = "Claude 云端网页",
             description = "前往 claude.ai/code 使用官方云端会话",
             icon = DsRoundedIcons.Cloud,
             selected = false,

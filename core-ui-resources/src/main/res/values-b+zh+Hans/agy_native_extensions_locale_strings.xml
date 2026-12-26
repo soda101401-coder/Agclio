@@ -37,7 +37,7 @@
     <string name="agclio_agy_extension_value">原生值</string>
     <string name="agclio_agy_extension_enter_value">输入配置值</string>
     <string name="agclio_agy_extension_permission_warning">改动规则可能改变访问权限，请核对目标及作用域。应用不负责权限裁决。</string>
-    <string name="agclio_agy_extension_eager_warning">Eager 加载会给每轮增加工具 Schema。</string>
+    <string name="agclio_agy_extension_eager_warning">预加载会在每轮对话附带工具 Schema。</string>
     <string name="agclio_agy_extension_credits_warning">套餐额度用尽后可能消耗付费 Credits。</string>
     <string name="agclio_agy_extension_shared_skills">共享技能</string>
     <string name="agclio_agy_extension_cli_skills">CLI 技能</string>

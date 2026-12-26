@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- GitHubScreen prerequisite & diagnostic guidance -->
-    <string name="github_prereq_local_title">需要先安装运行环境</string>
+    <string name="github_prereq_local_title">需安装运行环境</string>
     <string name="github_prereq_local_subtitle">安装本地 Linux 运行环境后即可安装并登录 GitHub CLI。</string>
     <string name="github_prereq_local_steps_title">配置 GitHub 访问</string>
     <string name="github_prereq_local_steps_body">1. 先安装本地 Linux 运行环境（或在服务器设置中连接远程服务器）。\n2. 安装 GitHub CLI (gh) 并登录账号。</string>
     <string name="github_prereq_install_linux_cta">安装 Linux 运行环境</string>
-    <string name="github_prereq_open_servers_cta">前往服务器与运行环境</string>
+    <string name="github_prereq_open_servers_cta">服务器与环境</string>
     <string name="github_prereq_open_server_settings_cta">前往服务器设置</string>
     <string name="github_prereq_remote_title">远程服务器未连接</string>
     <string name="github_prereq_remote_subtitle">请先连接 SSH 服务器以使用远程 GitHub CLI。</string>
@@ -18,7 +18,7 @@
 
     <!-- SharedToolsScreen error guidance -->
     <string name="shared_tools_inventory_load_failed">无法加载组件列表，请重试或检查运行环境设置。</string>
-    <string name="shared_tools_open_runtime_settings_cta">前往运行环境设置</string>
+    <string name="shared_tools_open_runtime_settings_cta">运行环境设置</string>
     <string name="shared_tools_sdk_status_failed">无法验证 Android SDK 状态</string>
     <string name="shared_tools_error_details_title">查看错误详情</string>
 
