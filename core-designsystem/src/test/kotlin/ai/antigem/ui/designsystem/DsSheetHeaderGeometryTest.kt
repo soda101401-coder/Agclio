@@ -12,7 +12,8 @@ class DsSheetHeaderGeometryTest {
         // Current Material3 1.5 layout: 22dp above + 4dp bar + 22dp below.
         val oldStrip = 48f
         val headerPadding = AppSpacing().xxs.value
-        assertEquals(32f, sizes.sheetDragHandleWidth.value, 0f)
+        assertEquals(28f, sizes.sheetDragHandleWidth.value, 0f)
+        assertEquals(34f, sizes.sheetDragHandleStripHeight.value + sizes.sheetHeaderMinHeight.value / 2f, 0f)
         assertEquals(4f, sizes.sheetDragHandleHeight.value, 0f)
         assertEquals(6f, sizes.sheetDragHandleTopInset.value, 0f)
         assertEquals(2f, sizes.sheetDragHandleBottomInset.value, 0f)

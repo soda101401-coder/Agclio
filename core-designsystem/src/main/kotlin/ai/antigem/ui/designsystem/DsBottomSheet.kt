@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -153,7 +154,8 @@ fun DsSheetScrollColumn(
 
 /** Compact visual strip only; the whole snap-sheet surface owns the vertical drag and dismissal. */
 @Composable
-internal fun DsSheetDragHandle(color: Color) {
+internal fun DsSheetDragHandle() {
+    val color = if (isAppInDarkTheme()) Color(0xFFB8B8B8) else Color(0xFF484848)
     val sizes = AgclioDesign.sizes
     val description = stringResource(R.string.ds_sheet_drag_handle_description)
     Box(
@@ -181,7 +183,9 @@ fun DsSheetHeader(
     actions: (@Composable RowScope.() -> Unit)? = null
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.xxs),
+        modifier = modifier.fillMaxWidth()
+            .heightIn(min = AgclioDesign.sizes.sheetHeaderMinHeight)
+            .padding(vertical = AgclioDesign.spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {

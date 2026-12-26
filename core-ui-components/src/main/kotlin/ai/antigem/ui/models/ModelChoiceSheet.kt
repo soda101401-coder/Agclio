@@ -212,11 +212,18 @@ fun ModelChoiceGroupLabel(
     windows: List<QuotaWindowUi> = emptyList(),
     footer: (@Composable () -> Unit)? = null
 ) {
+    val hasSummary = windows.isNotEmpty() || footer != null
+    val headerMinHeight = if (first && !hasSummary) AgclioDesign.sizes.sheetHeaderMinHeight else 0.dp
+    val topInset = when {
+        !first -> AgclioDesign.spacing.lg
+        hasSummary -> AgclioDesign.spacing.xxs
+        else -> 0.dp
+    }
     Column(
-        Modifier.fillMaxWidth().padding(top = if (first) 2.dp else AgclioDesign.spacing.lg, bottom = AgclioDesign.spacing.sm),
+        Modifier.fillMaxWidth().padding(top = topInset, bottom = AgclioDesign.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
-        if (windows.isNotEmpty() || footer != null) {
+        if (hasSummary) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -233,7 +240,7 @@ fun ModelChoiceGroupLabel(
             }
         }
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = headerMinHeight).padding(horizontal = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

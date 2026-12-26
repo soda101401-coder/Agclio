@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.contentColorFor
@@ -58,7 +57,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -438,12 +436,6 @@ fun DsSnapBottomSheet(
         }
     }
 
-    val dragHandleColor = lerp(
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.44f),
-        MaterialTheme.colorScheme.primary,
-        if (isDark) 0.42f else 0.30f,
-    )
-
     Dialog(
         onDismissRequest = { if (currentDismissible) requestAnimatedDismiss() },
         properties = DialogProperties(
@@ -773,7 +765,7 @@ fun DsSnapBottomSheet(
                                             .consumeWindowInsets(WindowInsets.navigationBars),
                                     ) {
                                         if (dismissible && !compact) {
-                                            DsSheetDragHandle(color = dragHandleColor)
+                                            DsSheetDragHandle()
                                         }
                                         if (animateContentSize) {
                                             Column(
