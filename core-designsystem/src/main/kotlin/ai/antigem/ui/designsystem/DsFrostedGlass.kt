@@ -503,7 +503,8 @@ internal fun Modifier.dsDrawLiquidCardBackdrop(
     fallback: Color = Color.Transparent,
 ): Modifier {
     val shapeLambda = remember(shape) { { shape } }
-    val effectsLambda = remember(blurRadius, isDark) {
+    val supportsLens = shape is androidx.compose.foundation.shape.CornerBasedShape
+    val effectsLambda = remember(blurRadius, isDark, supportsLens) {
         val b = if (isDark) 0.06f else 0.03f
         val sat = if (isDark) 1.85f else 1.75f
         val block: com.kyant.backdrop.BackdropEffectScope.() -> Unit = {
@@ -515,7 +516,7 @@ internal fun Modifier.dsDrawLiquidCardBackdrop(
                 )
                 val sigmaPx = (blurRadius.toPx() * 0.55f).coerceIn(1f, 32f)
                 blur(sigmaPx)
-                if (size.minDimension >= 8f) {
+                if (supportsLens && size.minDimension >= 8f) {
                     val maxLens = (size.minDimension * 0.44f).coerceAtLeast(1f)
                     val lensHeightPx = 18.dp.toPx().coerceIn(1f, maxLens)
                     val lensAmountPx = 46.dp.toPx().coerceAtLeast(1f)
