@@ -47,7 +47,7 @@ internal object NativeToolPackages {
             if (repair.output.contains("status-old", ignoreCase = true) &&
                 repair.output.contains("Permission denied", ignoreCase = true)
             ) {
-                "dpkg 硬链接操作被系统拒绝（请重试，或在「独立 Linux 设置 → 执行器」中确认已启用 Crest / 最新 PRoot）：" + repair.output.takeLast(512)
+                "dpkg 硬链接操作被系统拒绝（请重试，或在「独立 Linux 设置 → 执行器」中确认已启用 Crest / Burrow）：" + repair.output.takeLast(512)
             } else {
                 "$dpkg 恢复失败 (" + repair.exitCode + "): " + repair.output.takeLast(2048)
             }

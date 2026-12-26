@@ -565,7 +565,7 @@
     <string name="agclio_paseo_ui_disabled">Paseo 已关闭。</string>
     <string name="agclio_paseo_ui_open_web">打开 Paseo 网页控制台</string>
     <string name="agclio_paseo_ui_sandbox">本地终端沙箱</string>
-    <string name="agclio_paseo_ui_sandbox_hint">默认关闭，以避免 PRoot 中的 bubblewrap 错误。更改对新会话生效。</string>
+    <string name="agclio_paseo_ui_sandbox_hint">默认关闭，以避免 Linux 兼容环境中的 bubblewrap 错误。更改对新会话生效。</string>
     <string name="agclio_paseo_ui_hosts">连接与远程主机</string>
     <string name="agclio_paseo_ui_models_disconnected">连接 Paseo 服务后才能读取模型列表。</string>
     <string name="agclio_paseo_ui_models_empty">未发现可用的模型 CLI。可以刷新列表，或在网页控制台管理提供方。</string>

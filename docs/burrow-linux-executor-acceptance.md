@@ -3,20 +3,11 @@
 ## 锁定输入
 
 - Burrow：`RickyTr99/burrow@a41d53cb6e45ae5050e0a3b3e2753b5a413a5cce`
-- Termux PRoot：`c0b2d098469a64a88c0a7e240b1a1dc252988cdb`
-- Agclio PRoot：`native/proot/source-lock.json` 的 `enhanced` profile；`0001-scoped-link2symlink-upstream-candidate.patch` 未激活。
 - Burrow 产物：`lib/arm64-v8a/libburrow.so`，使用现有 `ElfRole::Loader` 校验，不作为 Android JNI 加载。
 
 ## 硬链接兼容性门禁
 
-Burrow `src/l2s.c` 和锁定 PRoot 都使用 `.l2s.` 中间链与四位计数后缀，但它们不是仅凭名称就可登记为同一格式：
-
-- Agclio 的 Burrow 在 rootfs 的 `/.l2s` 中创建新链。同一可写项目挂载内的普通文件允许使用该存储，其他外部绑定只尝试原生硬链接；PRoot 还支持由 `PROOT_L2S_DIR` 指定的 host backing directory，并用已打开的目录 fd 保护后续操作。
-- Agclio 的 Burrow 后缀和计数上限为 9999；锁定 PRoot 的链、计数增长和冲突处理范围不同。
-- Burrow 使用 seccomp/SIGSYS 处理 guest syscall；PRoot 的 `link2symlink` 在 supervisor 中翻译 syscall。两者需要真实运行夹具验证 `stat/readlink`、rename/unlink、成员 link 和并发计数更新。
-- Agclio 的 scoped hardlink patch 仍是未接受候选，Burrow 不得读取或写入该候选的外部 managed backing。
-
-生产选择器只允许 Burrow 启动 `CLEAR` 或自己拥有的 `BURROW` rootfs，不直接消费 PRoot/Crest 的非空 metadata，也不将其登记为 PRoot。用户可明确确认并停止目标环境后，复用既有 PRoot/Crest 硬链接中性化转换再选择 Burrow；转换支持 PRoot 的两级中间链接，先验证所有引用的 backing，再原子替换为普通文件。禁止迁移 managed/unknown metadata；非空 Burrow metadata 的反向切换和 PRoot/Burrow 的无转换双向兼容仍需隔离设备验收。
+Burrow 只启动 `CLEAR` 或自己拥有的 `BURROW` rootfs，不接管 Crest 或已退役执行器的非空硬链接 backing。保留以往的归属标记和文件；普通启动不迁移、删除或覆盖这些数据。
 
 ## 增量补丁验收
 
@@ -52,7 +43,7 @@ core-platform/src/test/resources/linux/guest-hardlink-boundary /tmp/agclio-burro
 
 1. 创建、读取、`stat`/link count、删除、重命名、已有成员再次 link。
 2. 八个子进程同时创建/删除同一组的独立名称，并检查 count、内容和 backing 是否残留。
-3. PRoot 写→Burrow 读、Burrow 写→PRoot 读、重启后双向切换；比较 rootfs digest、`.l2s` 目标链和独立 host `lstat`。
+3. Burrow 写、关闭、重启后重新读取；比较 rootfs digest、`.l2s` 目标链和独立 host `lstat`。
 4. rootfs↔bind 的 `linkat`/`renameat` 必须返回 `EXDEV` 或明确拒绝，外部 bind 目录不出现 `.l2s` backing，rootfs 外持久化目录不被污染。
 
 当前 APK/目标设备证据尚未完成时，夹具结果只能作为主机/隔离测试结果，不能写成 Android 兼容性通过。

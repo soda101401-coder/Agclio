@@ -111,7 +111,6 @@ internal fun IndependentLinuxDiagnostics(
 
 @Composable
 private fun probeBackendLabel(policy: LinuxExecPolicy): String = when (policy) {
-    LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
     LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
     LinuxExecPolicy.ROOT -> stringResource(R.string.linux_executor_root_title)
     LinuxExecPolicy.DEFAULT -> "Crest"

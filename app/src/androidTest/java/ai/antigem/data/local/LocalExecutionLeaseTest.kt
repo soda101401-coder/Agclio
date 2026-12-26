@@ -21,9 +21,9 @@ class LocalExecutionLeaseTest {
             LinuxExecutorPreference.CREST))
     }
 
-    @Test fun prootCanLaunchAgainAfterSupervisorExit() = runBlocking {
+    @Test fun burrowCanLaunchAgainAfterSupervisorExit() = runBlocking {
         verifyRepeatedLaunch(RuntimeEnvironments.independentLinux(context, LinuxTerminalRuntime.UBUNTU,
-            LinuxExecutorPreference.PROOT))
+            LinuxExecutorPreference.BURROW))
     }
 
     private suspend fun verifyRepeatedLaunch(runtime: RuntimeEnvironment) {

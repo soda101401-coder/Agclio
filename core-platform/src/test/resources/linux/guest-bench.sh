@@ -1,5 +1,5 @@
 #!/bin/sh
-# Deterministic PRoot vs Crest vs Burrow guest benchmark.
+# Deterministic Crest vs Burrow guest benchmark.
 # Emits machine-parseable lines: agclio-bench:<metric>=<value>:<unit>
 # Usage: sh guest-bench.sh [--work-dir <dir>] [--bind-dir <dir>]
 set -eu

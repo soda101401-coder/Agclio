@@ -10,7 +10,7 @@ class HostTerminalTargetTest {
         val guest: HostTerminalTarget = HostTerminalTarget.Linux(LinuxTerminalRuntime.UBUNTU)
         assertTrue(native != guest)
         assertEquals(guest, HostTerminalTarget.Linux(LinuxTerminalRuntime.UBUNTU))
-        val kernel = HostTerminalTarget.Linux(LinuxTerminalRuntime.UBUNTU, policy = LinuxExecPolicy.KERNEL_EXEC)
+        val kernel = HostTerminalTarget.Linux(LinuxTerminalRuntime.UBUNTU, policy = LinuxExecPolicy.BURROW)
         assertTrue(guest != kernel)
         assertEquals(LinuxTerminalRuntime.UBUNTU, kernel.distro)
     }

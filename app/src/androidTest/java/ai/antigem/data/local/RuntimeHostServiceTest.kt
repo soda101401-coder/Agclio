@@ -27,7 +27,7 @@ class RuntimeHostServiceTest {
             InstrumentationRegistry.getArguments().getString("agclioLinuxConcurrency") == "true")
         val context = instrumentation.targetContext
         val distro = LinuxTerminalRuntime.UBUNTU
-        val policy = LinuxExecPolicy.KERNEL_EXEC
+        val policy = LinuxExecPolicy.BURROW
         org.junit.Assume.assumeTrue(LinuxEnvironmentManager.installed(context, distro))
         org.junit.Assume.assumeTrue(LinuxEnvironmentManager.canExecute(context, policy))
         org.junit.Assume.assumeTrue(LinuxEnvironmentManager.inspectEnvironment(context, distro).admission == "IDLE")

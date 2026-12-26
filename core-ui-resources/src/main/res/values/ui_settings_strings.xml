@@ -565,7 +565,7 @@
     <string name="agclio_paseo_ui_disabled">Paseo is off.</string>
     <string name="agclio_paseo_ui_open_web">Open Paseo web console</string>
     <string name="agclio_paseo_ui_sandbox">Local terminal sandbox</string>
-    <string name="agclio_paseo_ui_sandbox_hint">Off by default to avoid bubblewrap errors in PRoot. Changes apply to new sessions.</string>
+    <string name="agclio_paseo_ui_sandbox_hint">Off by default to avoid bubblewrap errors inside Linux compatibility environments. Changes apply to new sessions.</string>
     <string name="agclio_paseo_ui_hosts">Connection and remote hosts</string>
     <string name="agclio_paseo_ui_models_disconnected">Connect to Paseo to load the model list.</string>
     <string name="agclio_paseo_ui_models_empty">No model CLI is available. Refresh the list or manage providers in the web console.</string>

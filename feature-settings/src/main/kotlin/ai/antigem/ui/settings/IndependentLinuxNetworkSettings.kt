@@ -210,7 +210,6 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
             DsSettingsGroup(policies.size, containerColor = cardBg) { index ->
                 val policy = policies[index]
                 val backend = when (policy) {
-                    LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
                     LinuxExecPolicy.BURROW -> "Burrow"
                     LinuxExecPolicy.ROOT -> "Root"
                     LinuxExecPolicy.DEFAULT -> "Crest"

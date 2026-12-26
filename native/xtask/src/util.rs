@@ -39,7 +39,7 @@ pub fn read_rust_toolchain_channel(root: &Path) -> Result<String> {
 }
 
 pub fn read_pinned_ndk_version(root: &Path) -> Result<String> {
-    let path = root.join("native/proot/source-lock.json");
+    let path = root.join("native/native-executors-lock.json");
     let text = fs::read_to_string(&path)
         .map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
     let val: serde_json::Value = serde_json::from_str(&text)

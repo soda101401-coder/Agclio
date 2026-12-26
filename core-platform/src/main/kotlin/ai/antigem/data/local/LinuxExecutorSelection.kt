@@ -1,7 +1,7 @@
 package ai.antigem.data.local
 
-enum class LinuxExecutorPreference { AUTO, CREST, PROOT, BURROW, ROOT }
-enum class LinuxExecutorMode { CREST_FILE_BACKED, CREST_NORMAL, PROOT_NORMAL, PROOT_COMPATIBLE, BURROW_NORMAL, ROOT_NORMAL }
+enum class LinuxExecutorPreference { AUTO, CREST, BURROW, ROOT }
+enum class LinuxExecutorMode { CREST_FILE_BACKED, CREST_NORMAL, BURROW_NORMAL, ROOT_NORMAL }
 enum class LinuxExecutorFailure {
     ROOTFS_MISSING, ROOTFS_INCOMPATIBLE, HOST_ABI, SUPERVISOR_MISSING, EXECUTOR_MISSING,
     EXECUTOR_INCOMPATIBLE, HOST_PROBE_FAILED,
@@ -18,16 +18,15 @@ data class LinuxExecutorAttempt(val executor: LinuxExecutor, val mode: LinuxExec
 data class LinuxExecutorArtifact(val name: String, val path: String, val size: Long, val modified: Long)
 data class LinuxExecutorAvailability(
     val rootfsInstalled: Boolean, val arm64: Boolean, val rustPackaged: Boolean,
-    val crestPackaged: Boolean, val prootPackaged: Boolean, val burrowPackaged: Boolean, val hardlinkMetadata: String,
+    val crestPackaged: Boolean, val burrowPackaged: Boolean, val hardlinkMetadata: String,
     val abi: String?, val api: Int, val kernel: String?, val pageSize: Long?,
     val image: String?, val libc: RuntimeLibc,
     val artifacts: Map<LinuxExecutor, List<LinuxExecutorArtifact>> = emptyMap(),
-    val executorOwner: LinuxExecutor? = null,
+    val executorOwner: String? = null,
     val rootPackaged: Boolean = false
 ) {
     fun packaged(executor: LinuxExecutor) = when (executor) {
         LinuxExecutor.CREST -> crestPackaged
-        LinuxExecutor.PROOT -> prootPackaged
         LinuxExecutor.BURROW -> burrowPackaged
         LinuxExecutor.ROOT -> rootPackaged
     }
@@ -47,48 +46,47 @@ data class LinuxExecutorSelection(
 }
 
 internal object LinuxExecutorSelector {
+    // Preferences and filesystem ownership are persisted separately. Treat the
+    // retired preference as AUTO, never the retired filesystem owner as unowned.
+    fun savedPreference(value: String): LinuxExecutorPreference =
+        if (value == "PROOT") LinuxExecutorPreference.AUTO else LinuxExecutorPreference.valueOf(value)
+
     fun preference(policy: LinuxExecPolicy) = when (policy) {
         LinuxExecPolicy.DEFAULT -> LinuxExecutorPreference.CREST
-        LinuxExecPolicy.KERNEL_EXEC -> LinuxExecutorPreference.PROOT
         LinuxExecPolicy.BURROW -> LinuxExecutorPreference.BURROW
         LinuxExecPolicy.ROOT -> LinuxExecutorPreference.ROOT
     }
     fun policy(executor: LinuxExecutor) = when (executor) {
         LinuxExecutor.CREST -> LinuxExecPolicy.DEFAULT
-        LinuxExecutor.PROOT -> LinuxExecPolicy.KERNEL_EXEC
         LinuxExecutor.BURROW -> LinuxExecPolicy.BURROW
         LinuxExecutor.ROOT -> LinuxExecPolicy.ROOT
     }
 
-    fun acceptsFormat(metadata: String, owner: LinuxExecutor?, executor: LinuxExecutor): Boolean = when (executor) {
+    fun acceptsFormat(metadata: String, owner: String?, executor: LinuxExecutor): Boolean = when (executor) {
         // CLEAR is format-neutral: an old owner marker alone must not block a
         // stopped environment from being claimed by another executor. A
         // non-empty Burrow store remains Burrow-only until compatibility is
         // verified; it is never treated as PRoot metadata.
         LinuxExecutor.BURROW -> metadata == "CLEAR" ||
-            (owner == LinuxExecutor.BURROW && metadata == "BURROW")
+            (owner == LinuxExecutor.BURROW.name && metadata == "BURROW")
         LinuxExecutor.CREST -> metadata == "CLEAR" ||
-            ((owner == null || owner == executor) && metadata == "CREST")
-        LinuxExecutor.PROOT -> metadata == "CLEAR" ||
-            ((owner == null || owner == executor) && metadata == "PROOT")
+            ((owner == null || owner == executor.name) && metadata == "CREST")
         LinuxExecutor.ROOT -> metadata == "CLEAR"
     }
 
     // Changing an existing owner requires the exclusive settings/maintenance
     // path, even when the backing store is empty. Execution and diagnostics
     // only consume that decision; they must not silently take over a rootfs.
-    fun acceptsLaunch(metadata: String, owner: LinuxExecutor?, executor: LinuxExecutor): Boolean =
-        (owner == null || owner == executor) && acceptsFormat(metadata, owner, executor)
+    fun acceptsLaunch(metadata: String, owner: String?, executor: LinuxExecutor): Boolean =
+        (owner == null || owner == executor.name) && acceptsFormat(metadata, owner, executor)
 
-    fun candidates(preference: LinuxExecutorPreference, owner: LinuxExecutor?, metadata: String = "CLEAR"): List<LinuxExecutor> = when {
+    fun candidates(preference: LinuxExecutorPreference, owner: String?, metadata: String = "CLEAR"): List<LinuxExecutor> = when {
         preference == LinuxExecutorPreference.AUTO ->
-            owner?.let(::listOf) ?: when (metadata) {
+            LinuxExecutor.entries.firstOrNull { it.name == owner }?.let(::listOf) ?: when (metadata) {
                 "CREST" -> listOf(LinuxExecutor.CREST)
-                "PROOT" -> listOf(LinuxExecutor.PROOT)
-                else -> listOf(LinuxExecutor.BURROW, LinuxExecutor.CREST, LinuxExecutor.PROOT)
+                else -> listOf(LinuxExecutor.BURROW, LinuxExecutor.CREST)
             }
         preference == LinuxExecutorPreference.CREST -> listOf(LinuxExecutor.CREST)
-        preference == LinuxExecutorPreference.PROOT -> listOf(LinuxExecutor.PROOT)
         preference == LinuxExecutorPreference.BURROW -> listOf(LinuxExecutor.BURROW)
         preference == LinuxExecutorPreference.ROOT -> listOf(LinuxExecutor.ROOT)
         else -> error("Unsupported Linux executor preference: $preference")
@@ -106,12 +104,16 @@ internal object LinuxExecutorSelector {
                 !availability.rustPackaged -> LinuxExecutorFailure.SUPERVISOR_MISSING
                 !acceptsLaunch(availability.hardlinkMetadata, availability.executorOwner, executor) -> LinuxExecutorFailure.HARDLINK_METADATA
                 !availability.packaged(executor) -> LinuxExecutorFailure.EXECUTOR_MISSING
-                requirements.readOnlyMappings && executor == LinuxExecutor.PROOT -> LinuxExecutorFailure.READ_ONLY_MAPPING
                 (requirements.sharedSdk || requirements.sharedTools.isNotEmpty()) && availability.libc != RuntimeLibc.GLIBC -> LinuxExecutorFailure.COMPONENT_MAPPING
                 requirements.nativeHardlinks && executor in setOf(LinuxExecutor.CREST, LinuxExecutor.BURROW) -> LinuxExecutorFailure.NATIVE_HARDLINKS
                 else -> null
             }
-            val result = if (failure != null) LinuxExecutorAttempt(executor, failure = failure) else preflight(executor)
+            val result = if (failure != null) {
+                val detail = if (failure == LinuxExecutorFailure.HARDLINK_METADATA &&
+                    (availability.executorOwner == "PROOT" || availability.hardlinkMetadata == "PROOT"))
+                    "PRoot is retired; this environment has not been changed" else null
+                LinuxExecutorAttempt(executor, failure = failure, detail = detail)
+            } else preflight(executor)
             require(result.executor == executor)
             attempts += result
             if (result.failure == null && result.mode != null) break

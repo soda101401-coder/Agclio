@@ -164,9 +164,7 @@ jobs:
       - name: Prepare locked native executors
         run: |
           cargo xtask native-executors prepare \
-            --bundle-dir "$RUNNER_TEMP/native-bundle" \
-            --proot-parent "$RUNNER_TEMP" \
-            --github-env
+            --bundle-dir "$RUNNER_TEMP/native-bundle"
 
       - name: Validate private APK certificate
         if: ${{ inputs.build_type == 'private-dev' }}
@@ -273,10 +271,7 @@ jobs:
         run: |
           ./gradlew --continue --max-workers=2 -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
             testReleaseUnitTest :core-domain:test :core-protocol:test \
-            -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" \
-            -PprootProfile=enhanced \
-            -PprootCandidateDir="$AGCLIO_PROOT_DIR" \
-            -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
+            -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni"
 
       - name: Retain unit test reports
         if: ${{ always() && inputs.build_type == 'signed-release' }}
@@ -302,7 +297,6 @@ jobs:
             exit 1
           fi
           apk="output/Agclio-v$APK_VERSION-zh-CN-arm64.apk"
-          proot_src="output/Agclio-$RELEASE_TAG-proot-source.tar.gz"
-          gh release create "$RELEASE_TAG" "$apk" "output/Agclio-$RELEASE_TAG-mapping.zip" "$proot_src" \
+          gh release create "$RELEASE_TAG" "$apk" "output/Agclio-$RELEASE_TAG-mapping.zip" \
             --target "$GITHUB_SHA" --draft --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/apk-release-notes.md"
           gh release edit "$RELEASE_TAG" --draft=false --latest

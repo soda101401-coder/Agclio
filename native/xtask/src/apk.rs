@@ -9,10 +9,10 @@ use base64::Engine as _;
 use zip::ZipArchive;
 
 use crate::elf::{ElfRole, verify_elf_file};
-use crate::executors::{read_lock, verify_burrow_dir, verify_crest_dir, verify_proot_dir, verify_termux_jni_dir};
+use crate::executors::{read_lock, verify_burrow_dir, verify_crest_dir, verify_termux_jni_dir};
 use crate::util::{
     Result, StageTimer, android_sdk_dir, capture_cmd, is_f2fs, run_cmd, set_unix_mode,
-    sha256_bytes, sha256_file, tar_gz_dirs,
+    sha256_bytes, sha256_file,
 };
 use crate::version::{read_version, validate_version_format};
 
@@ -158,13 +158,6 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
         .ok()
         .filter(|s| !s.trim().is_empty())
         .map(PathBuf::from);
-    let mut proot_dir: Option<PathBuf> = env::var("AGCLIO_PROOT_DIR")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from);
-    let mut proot_sha256: Option<String> = env::var("AGCLIO_PROOT_SHA256")
-        .ok()
-        .filter(|s| !s.trim().is_empty());
     let mut audit_ndk: Option<PathBuf> = None;
     let mut output_name: Option<String> = None;
     let mut watch_fs: Option<String> = None;
@@ -186,14 +179,6 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
             "--rust-jni-dir" => {
                 i += 1;
                 rust_jni_dir = Some(PathBuf::from(args.get(i).ok_or("--rust-jni-dir requires a path")?));
-            }
-            "--proot-dir" => {
-                i += 1;
-                proot_dir = Some(PathBuf::from(args.get(i).ok_or("--proot-dir requires a path")?));
-            }
-            "--proot-sha256" => {
-                i += 1;
-                proot_sha256 = Some(args.get(i).ok_or("--proot-sha256 requires a digest")?.clone());
             }
             "--audit-ndk" => {
                 i += 1;
@@ -294,12 +279,6 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     if !rust_jni_dir.is_absolute() {
         return Err("--rust-jni-dir must be an absolute path".to_string());
     }
-    let proot_dir = proot_dir
-        .ok_or("ARM64 builds require --proot-dir or AGCLIO_PROOT_DIR (run `cargo xtask native-executors prepare` first)")?;
-    if !proot_dir.is_absolute() {
-        return Err("--proot-dir must be an absolute path".to_string());
-    }
-
     let runtime_core = rust_jni_dir.join("arm64-v8a/libagclio_runtime_core.so");
     let local_bridge = rust_jni_dir.join("arm64-v8a/libagclio_local_bridge.so");
     let crest_dir = root.join("app/build/crest");
@@ -316,16 +295,11 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     }
 
     let lock = read_lock(root)?;
-    let proot_digest = match proot_sha256 {
-        Some(d) => d,
-        None => sha256_file(&proot_dir.join("assets/proot/provenance.json"))?,
-    };
     verify_elf_file(&runtime_core, ElfRole::Pie, None, None)?;
     verify_elf_file(&local_bridge, ElfRole::Pie, None, None)?;
     verify_crest_dir(&lock, &crest_dir)?;
     verify_termux_jni_dir(&lock, &termux_dir)?;
     verify_burrow_dir(&lock, &burrow_dir)?;
-    verify_proot_dir(root, &lock, &proot_dir, &proot_digest, None)?;
     native_timer.finish();
 
     // 3. Version metadata & Gradle build
@@ -349,10 +323,7 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
         .arg(root)
         .arg(format!(":app:assemble{}", mode.gradle_variant()))
         .arg("-Pabi=arm64")
-        .arg(format!("-PrustRuntimeJniDir={}", rust_jni_dir.display()))
-        .arg(format!("-PprootProfile={}", lock.proot.profile))
-        .arg(format!("-PprootCandidateDir={}", proot_dir.display()))
-        .arg(format!("-PprootProvenanceSha256={proot_digest}"));
+        .arg(format!("-PrustRuntimeJniDir={}", rust_jni_dir.display()));
 
     if mode == ApkMode::ReleaseFast {
         gradle_cmd.arg("-PagclioDisableR8=true");
@@ -418,7 +389,6 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
 
     verify_elf_file(&runtime_core, ElfRole::Pie, None, Some(&built_apk))?;
     verify_elf_file(&local_bridge, ElfRole::Pie, None, Some(&built_apk))?;
-    verify_proot_dir(root, &lock, &proot_dir, &proot_digest, Some(&built_apk))?;
 
     if read_zip_entry(&built_apk, "lib/arm64-v8a/libcrest_chroot.so")? != fs::read(&crest_so).map_err(|e| e.to_string())? {
         return Err("APK libcrest_chroot.so differs from verified input".to_string());
@@ -505,16 +475,6 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
         fs::write(output_dir.join("native-inventory.json"), inventory)
             .map_err(|e| format!("Failed to write native-inventory.json: {e}"))?;
 
-        let proot_source_name = if version.release_tag != format!("v{}", version.version_name) {
-            format!("Agclio-{}-proot-source.tar.gz", version.release_tag)
-        } else {
-            format!("Agclio-v{}-proot-source.tar.gz", version.version_name)
-        };
-        tar_gz_dirs(
-            &output_dir.join(&proot_source_name),
-            &proot_dir,
-            &["sources", "assets/proot"],
-        )?;
     }
 
     let suffix = match (chroot, mode) {

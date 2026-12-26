@@ -16,7 +16,7 @@ import java.nio.file.attribute.PosixFileAttributes
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/** PRoot system bindings, separate from user files and shared component projections. */
+/** Linux system bindings, separate from user files and shared component projections. */
 internal object LinuxSystemBindings {
     private val devices = listOf("null", "zero", "random", "urandom", "tty", "ptmx", "pts")
     private val lock = Any()
@@ -107,33 +107,21 @@ internal object LinuxSystemBindings {
             "XDG_CACHE_HOME" to "$home/.cache") + overrides
     }
 
-    /** The probe uses persistent private storage, never cache or shared projects.
-     * Each probe gets a separate directory; failure never removes user metadata. */
-    internal fun hardlinkProbeDirectory(root: File): File = synchronized(lock) {
-        val parent = requireNotNull(root.parentFile)
-        require(Files.isDirectory(root.toPath(), NOFOLLOW_LINKS) &&
-            Files.isDirectory(parent.toPath(), NOFOLLOW_LINKS))
-        val dir = File(parent, "hardlink-probes")
-        if (!Files.exists(dir.toPath(), NOFOLLOW_LINKS)) {
-            try { Files.createDirectory(dir.toPath()) } catch (_: java.nio.file.FileAlreadyExistsException) { }
-        }
-        require(Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS)) { "Unsafe PRoot hardlink probe directory" }
-        Files.setPosixFilePermissions(dir.toPath(),
-            java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
-        Files.createTempDirectory(dir.toPath(), "probe-").toFile().canonicalFile
-    }
-
     enum class HardlinkMetadata { CLEAR, CREST, PROOT, BURROW, LEGACY, MANAGED, UNKNOWN }
 
     internal fun executorOwnerFile(root: File) = File(requireNotNull(root.parentFile), "executor-format-v1")
 
-    internal fun executorOwner(root: File): LinuxExecutor? {
+    internal fun executorOwner(root: File): String? {
         val file = executorOwnerFile(root).toPath()
         if (Files.notExists(file, NOFOLLOW_LINKS)) return null
         require(Files.isRegularFile(file, NOFOLLOW_LINKS) && Files.size(file) in 1L..8L) {
             "Invalid Linux executor format marker"
         }
-        return LinuxExecutor.valueOf(Files.readString(file))
+        val owner = Files.readString(file)
+        require(owner == "PROOT" || LinuxExecutor.entries.any { it.name == owner }) {
+            "Unknown Linux executor format marker"
+        }
+        return owner
     }
 
     /** Called under the existing preparation gate or exclusive maintenance lease. */
@@ -148,17 +136,7 @@ internal object LinuxSystemBindings {
         } finally { Files.deleteIfExists(stage) }
     }
 
-    internal fun ensureCrestStore(root: File) {
-        val store = File(root, ".l2s").toPath()
-        if (Files.notExists(store, NOFOLLOW_LINKS)) {
-            try { Files.createDirectory(store, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
-                java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))) }
-            catch (_: java.nio.file.FileAlreadyExistsException) { }
-        }
-        require(Files.isDirectory(store, NOFOLLOW_LINKS)) { "Unsafe Crest hardlink store" }
-    }
-
-    internal fun ensureProotL2sStore(root: File): File {
+    internal fun ensureL2sStore(root: File) {
         val store = File(root, ".l2s")
         val path = store.toPath()
         if (Files.notExists(path, NOFOLLOW_LINKS)) {
@@ -166,11 +144,10 @@ internal object LinuxSystemBindings {
                 java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))) }
             catch (_: java.nio.file.FileAlreadyExistsException) { }
         }
-        require(Files.isDirectory(path, NOFOLLOW_LINKS)) { "Unsafe PRoot hardlink store" }
-        return store.canonicalFile
+        require(Files.isDirectory(path, NOFOLLOW_LINKS)) { "Unsafe Linux hardlink store" }
     }
 
-    // A future scoped executor stores absolute host paths in its link chains.
+    // A legacy scoped store can contain absolute host paths in its link chains.
     // The record and backing must travel together, and a relocated store must
     // not be silently treated as compatible. Neither is created on normal launch.
     internal fun hardlinkStore(root: File): File =
@@ -195,9 +172,9 @@ internal object LinuxSystemBindings {
             // A store is created before the first emulated launch; a mere
             // preference change does not create it.
             return@runCatching when {
-                owner == LinuxExecutor.CREST && legacyPresent -> HardlinkMetadata.CREST
-                owner == LinuxExecutor.PROOT && legacyPresent -> HardlinkMetadata.PROOT
-                owner == LinuxExecutor.BURROW && legacyPresent -> HardlinkMetadata.BURROW
+                owner == LinuxExecutor.CREST.name && legacyPresent -> HardlinkMetadata.CREST
+                owner == "PROOT" && legacyPresent -> HardlinkMetadata.PROOT
+                owner == LinuxExecutor.BURROW.name && legacyPresent -> HardlinkMetadata.BURROW
                 legacyPresent -> HardlinkMetadata.LEGACY
                 else -> HardlinkMetadata.CLEAR
             }

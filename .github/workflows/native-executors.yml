@@ -51,7 +51,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/agclio-rust-jni
-          key: rust-jni-out-v3-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'version.json', '.cargo/**', 'native/.cargo/**', 'native/proot/source-lock.json', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/local-bridge/build.rs', 'native/xtask/src/rust_build.rs', 'native/xtask/src/elf.rs') }}${{ inputs.release_validation && '-release-validated' || '' }}
+          key: rust-jni-out-v3-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'version.json', '.cargo/**', 'native/.cargo/**', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/local-bridge/build.rs', 'native/xtask/src/rust_build.rs', 'native/xtask/src/elf.rs') }}${{ inputs.release_validation && '-release-validated' || '' }}
 
       - name: Restore Rust cargo build cache
         id: rust-cargo-cache
@@ -104,7 +104,7 @@ jobs:
           if-no-files-found: error
 
   native-executors:
-    name: Prepare or Build Native Executors (PRoot, Crest, Burrow, Termux JNI)
+    name: Prepare or Build Native Executors (Crest, Burrow, Termux JNI)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -154,7 +154,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/native-bundle
-          key: native-executors-bundle-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.fp.outputs.fingerprint }}
+          key: native-executors-bundle-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.fp.outputs.fingerprint }}
 
       - name: Build native executors from source on cache miss
         if: ${{ inputs.force_rebuild || (steps.prebuilt.outputs.hit != 'true' && steps.bundle-cache.outputs.cache-hit != 'true') }}
@@ -168,17 +168,14 @@ jobs:
           fi
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
-          cargo xtask native-executors build --component all \
-            --proot-dir "$RUNNER_TEMP/agclio-proot-source"
+          cargo xtask native-executors build --component all
           cargo xtask native-executors package \
-            --proot-dir "$RUNNER_TEMP/agclio-proot-source" \
             --out-dir "$RUNNER_TEMP/native-bundle"
 
       - name: Verify native executors bundle integrity
         run: |
           cargo xtask native-executors prepare \
-            --bundle-dir "$RUNNER_TEMP/native-bundle" \
-            --proot-parent "$RUNNER_TEMP/verify-proot"
+            --bundle-dir "$RUNNER_TEMP/native-bundle"
 
       - name: Publish versioned native executors release
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
@@ -198,7 +195,7 @@ jobs:
               --target "$GITHUB_SHA" \
               --prerelease \
               --title "Native Executors ($TAG)" \
-              --notes "Locked ARM64 native executors (PRoot enhanced, Crest-Chroot, Burrow experimental, Termux JNI 16KB).\n\nInputs fingerprint: \`$FP\`"
+              --notes "Locked ARM64 native executors (Crest-Chroot, Burrow experimental, Termux JNI 16KB).\n\nInputs fingerprint: \`$FP\`"
           fi
 
       - name: Upload native executors artifact

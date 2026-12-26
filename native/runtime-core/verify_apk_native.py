@@ -1,6 +1,5 @@
 """Manual, offline ARM64 APK native inventory; never executes an ELF.
 
-Reuses verify_elf without changing its pinned PRoot provenance contract.
 Formal release scripts invoke this offline inventory after APK creation.
 Geometry and symbol observations are not device acceptance.
 """
@@ -25,10 +24,6 @@ ROLES = {
     "libagclio_codex_cloud.so": "pie",
     "libcrest_chroot.so": "loader",
     "libburrow.so": "loader",
-    "libagclio_proot.so": "proot",
-    "libagclio_proot_loader.so": "loader",
-    "libagclio_proot_talloc.so": "shared",
-    "libagclio_proot_shmem.so": "shared",
 }
 REQUIRED = {ROOT + n for n in ROLES if n != "libagclio_codex_cloud.so"}
 RETIRED_BRIDGE_ASSETS = {
@@ -266,6 +261,9 @@ def audit(apk, expected=None, checker=None, *, require_cloud=False):
         failures.append("Retired standalone Codex Cloud helper in APK")
     for name in sorted(set(names) & RETIRED_BRIDGE_ASSETS):
         failures.append(f"Retired local Go Bridge asset in APK: {name}")
+    for name in sorted(set(names)):
+        if name.startswith("assets/proot/") or pathlib.PurePosixPath(name).name.startswith("libagclio_proot"):
+            failures.append(f"Retired Linux executor in APK: {name}")
     for name in sorted(required):
         if names.count(name) != 1:
             failures.append(f"Missing or duplicate required member: {name}")

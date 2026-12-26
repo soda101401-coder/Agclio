@@ -1,12 +1,12 @@
-# Linux 执行器优化与真机验收交接指南（Crest / Burrow / PRoot）
+# Linux 执行器优化与真机验收交接指南（Crest / Burrow）
 
-本文档面向构建与真机测试团队（隔壁），汇总本轮 Crest 与 Burrow 执行器的兼容性/性能补丁清单、一键构建方式，以及在隔离设备上执行 PRoot / Crest / Burrow 横向对比与速度基准测试的标准化命令。
+本文档面向构建与真机测试团队（隔壁），汇总本轮 Crest 与 Burrow 执行器的兼容性/性能补丁清单、一键构建方式，以及在隔离设备上执行 Crest / Burrow 横向对比与速度基准测试的标准化命令。
 
 [Xiaomi 17 Pro 三执行器历史测速与原始 JSON](benchmarks/linux-executors/2026-12/README.md)（应用内三轮、ADB 交错三轮及 Crest `-R` 对照）。
 
 ## 1. 补丁清单与修复目标
 
-锁定源码与二进制名称见 `native/native-executors-lock.json`（PRoot `enhanced`、Crest `libcrest_chroot.so`、Burrow `libburrow.so`）。本轮针对 Crest 与 Burrow 的核心修复与优化覆盖以下 6 个方向，并由新增加的 `guest-compat-extra.c`、`guest-runtime-signals.sh` 与 `guest-bench.sh` 逐项验证：
+锁定源码与二进制名称见 `native/native-executors-lock.json`（Crest `libcrest_chroot.so`、Burrow `libburrow.so`）。本轮针对 Crest 与 Burrow 的核心修复与优化覆盖以下 6 个方向，并由新增加的 `guest-compat-extra.c`、`guest-runtime-signals.sh` 与 `guest-bench.sh` 逐项验证：
 
 | 目标执行器 | 补丁/优化领域 | 解决的具体问题 | 对应验证探针 |
 | --- | --- | --- | --- |
@@ -25,26 +25,25 @@
 
 ```bash
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-export PROOT_DIR="/abs/path/to/out/native-executors"
 export RUST_JNI_DIR="/abs/path/to/out/rust-jni"
 
-# 1. 一次编译全部原生执行器（PRoot + Crest + Burrow + libtermux.so）并自动校验 ELF 16 KB 对齐与 SHA-256
-cargo xtask native-executors build --component all --proot-dir "$PROOT_DIR"
+# 1. 一次编译全部原生执行器（Crest + Burrow + libtermux.so）并自动校验 ELF 16 KB 对齐与 SHA-256
+cargo xtask native-executors build --component all
 
 # 2. 若需打包私有覆盖安装 APK（与 docs/build-zh-cn.md 一致）
 cargo xtask rust-android --component core --out-dir "$RUST_JNI_DIR"
 cargo xtask apk --mode release-fast \
-  --rust-jni-dir "$RUST_JNI_DIR" --proot-dir "$PROOT_DIR" \
+  --rust-jni-dir "$RUST_JNI_DIR" \
   --max-workers=2 --no-parallel --output-name Agclio-arm64-signed-fast.apk
 ```
 
 构建完成后核对：
-- `readelf -lW` 确认 `libproot.so`、`libcrest_chroot.so`、`libburrow.so` 均为 AArch64 且所有 `PT_LOAD` 段对齐 ≥ 16 KB。
+- `readelf -lW` 确认 `libcrest_chroot.so`、`libburrow.so` 均为 AArch64 且所有 `PT_LOAD` 段对齐 ≥ 16 KB。
 - `native/native-executors-lock.json` 与输出目录内的清单/校验和一致。
 
 ## 3. 真机一键验收与横向测速流程
 
-只用一次性测试环境、测试项目和独立测试 profile，不挂正式项目、账号或真实会话。把 `core-platform/src/test/resources/linux/` 复制到 guest 的 `/tmp/agclio-probes`。在宿主确认 APK、rootfs、实际启动的执行器（Crest 用常规模式）及项目、当前 profile 的数据挂载。分别启动 PRoot、Crest、Burrow 后运行下例。`--executor` 只是记录标签，不会切换或证明执行器；脚本无法验证宿主来源，JSON 两项 verified 始终为 false。
+只用一次性测试环境、测试项目和独立测试 profile，不挂正式项目、账号或真实会话。把 `core-platform/src/test/resources/linux/` 复制到 guest 的 `/tmp/agclio-probes`。在宿主确认 APK、rootfs、实际启动的执行器（Crest 用常规模式）及项目、当前 profile 的数据挂载。分别启动 Crest、Burrow 后运行下例。`--executor` 只是记录标签，不会切换或证明执行器；脚本无法验证宿主来源，JSON 两项 verified 始终为 false。
 
 ```sh
 (
@@ -63,7 +62,7 @@ cargo xtask apk --mode release-fast \
 ```
 
 - `hardlink.rootfs-shell`、`project-publish`、`agent-data-publish` 分开看。后两项只用各自挂载下已有的独立空目录；数据探针只接受 DSH_HOME 直属的 `.agclio-probe-*`，不创建会话。指定目录不可用即失败，不降级到 /tmp。Shell 的 `*-cross` 只测跨目录拒绝，准确的 EXDEV 要看 C 探针 `boundary` 和 `agent-data-boundary`。缺失、未运行、不支持均不能算通过。
-- 另测只读时用 `--ro-dir` 指定真实只读测试挂载，预置普通文件。还应实测 Go 静态工具、交互 PTY 调整尺寸和中断，并在 PRoot 停机转换前后比对测试文件内容与链接。4 KiB 与 16 KiB 设备分别记录。
+- 另测只读时用 `--ro-dir` 指定真实只读测试挂载，预置普通文件。还应实测 Go 静态工具、交互 PTY 调整尺寸和中断。4 KiB 与 16 KiB 设备分别记录。
 - 上述探针不替代真实验收。用未修改的官方 CLI 从 App 正常发消息、调用工具用合法相对路径修改测试文件，停止并重启后重新打开原对话，核对历史和文件内容。
 
 补充兼容性验收（不计入测速）：
@@ -82,7 +81,6 @@ cargo xtask apk --mode release-fast \
 在 Agclio 仓库根目录使用[统一测速脚本](../scripts/bench_executors.py)。前三条命令分别在 App 切换到对应执行器后运行，参数仅标记当前执行器。三组都完成后运行第四条。
 
 ```sh
-python3 scripts/bench_executors.py proot
 python3 scripts/bench_executors.py crest
 python3 scripts/bench_executors.py burrow
 python3 scripts/bench_executors.py compare > output/linux-executors/comparison.json
@@ -101,15 +99,15 @@ python3 scripts/bench_executors.py compare > output/linux-executors/comparison.j
    - `agclio-bench:<metric>=<value>:<unit>`：7 组确定性速度指标（`exec_true_ms`、`stat_10k_ms`、`open_read_close_5k_ms`、`fork_pipe_200_ms`、`tree_walk_ms`、`seq_io_mbps`、`runtime_cold_ms` 及各语言冷启动分项）。
    - `agclio-suite:complete`：仅表示采集结束。缺失、退出码非 0 或关键项未通过均不可作为验收成功。
 2. **JSON 横向对比**：
-   - 收集 `/tmp/agclio-result-{proot,crest,burrow}.json` 后，重点核对：
+   - 收集 `/tmp/agclio-result-{crest,burrow}.json` 后，重点核对：
      - `summary.fail == 0` 且必测项逐条为 pass；
-     - 相比 PRoot 基线，Crest / Burrow 在 `exec_true_ms`、`stat_10k_ms`、`open_read_close_5k_ms`、`fork_pipe_200_ms`、`tree_walk_ms` 上应显著降低耗时（`proot / candidate > 1.0`），在 `seq_io_mbps` 上吞吐不低于基线；
+     - 对比 Crest 与 Burrow 的耗时、吞吐和逐项通过结果，不把旧三引擎成绩当作本次验收；
      - 在 16 KB 页大小真机上确认 `page_size == 16384` 且 `page.mapping-tls-dynamic=pass`、`compat.page-16k-extra=pass`。
 3. **Android 侧独立复核**：
    - 执行完硬链接探针后，在 Android 宿主机侧对 `--bind-dir` 做 `lstat` 核查，确认无残留 `.l2s` backing 且普通文件未被静默转换为符号链接。
 
-### 三执行器相对路径回归
+### 两执行器相对路径回归
 
-PRoot、Crest 和 Burrow 使用相同的 `guest-executor-suite.sh` 参数，`--bind-dir` 指向可写项目挂载下的独立空目录。对比 `compat.openat2-hardlink` 和 `compat.openat2-project-hardlink`。两个目录均先打开普通文件，再检查双成员、删除别名后的单成员、受限打开、inode、链接计数、内容、真实符号链接拒绝及独占创建。只有两项均为 pass 才能确认这一项一致。另保留 `compat.openat2` 对上级路径和逃逸链接的检查。
+Crest 和 Burrow 使用相同的 `guest-executor-suite.sh` 参数，`--bind-dir` 指向可写项目挂载下的独立空目录。对比 `compat.openat2-hardlink` 和 `compat.openat2-project-hardlink`。两个目录均先打开普通文件，再检查双成员、删除别名后的单成员、受限打开、inode、链接计数、内容、真实符号链接拒绝及独占创建。只有两项均为 pass 才能确认这一项一致。另保留 `compat.openat2` 对上级路径和逃逸链接的检查。
 
 Crest 0005 的设备验收要覆盖内核直接解析和设置 `CNG_OPENAT2_DENY=1` 后的模拟解析。确认普通绝对链接仍被 BENEATH 拒绝，IN_ROOT 仍以目录描述符为根。同一设备核对 APK 的 Crest 0005 与 Burrow 0013 补丁哈希后再记录结果。

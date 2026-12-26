@@ -452,7 +452,6 @@ internal fun LocalTerminalFloatingTabPill(
                                 policies.forEach { policy ->
                                     val executorName = when (policy) {
                                         LinuxExecPolicy.DEFAULT -> LinuxExecutor.CREST.title
-                                        LinuxExecPolicy.KERNEL_EXEC -> LinuxExecutor.PROOT.title
                                         LinuxExecPolicy.BURROW -> LinuxExecutor.BURROW.title
                                         LinuxExecPolicy.ROOT -> LinuxExecutor.ROOT.title
                                     }

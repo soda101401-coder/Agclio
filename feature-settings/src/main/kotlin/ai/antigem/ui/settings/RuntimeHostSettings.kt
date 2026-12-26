@@ -42,7 +42,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private data class BackgroundTarget(val distro: LinuxTerminalRuntime?, val policy: LinuxExecPolicy) {
     val title: String get() = distro?.let { it.title + " · " + when (policy) {
-        LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
         LinuxExecPolicy.BURROW -> "Burrow"
         LinuxExecPolicy.ROOT -> "Root"
         LinuxExecPolicy.DEFAULT -> "Crest"

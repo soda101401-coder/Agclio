@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -10,15 +10,9 @@ use crate::util::Result;
 
 const PAGE_SIZE: u64 = 16384;
 const SYSTEM_LIBS: &[&str] = &["libc.so", "libdl.so", "libm.so", "liblog.so", "libandroid.so"];
-const TALLOC: &str = "libagclio_proot_talloc.so";
-const SHMEM: &str = "libagclio_proot_shmem.so";
-const TERMUX_EXEC_HINT: &[u8] =
-    b"It seems that termux-exec is active and is prepending /data/data/com.termux/... to executable paths\n";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ElfRole {
     Pie,
-    Proot,
     Loader,
     Shared,
 }
@@ -27,7 +21,6 @@ impl ElfRole {
     pub fn parse(s: &str) -> Result<Self> {
         match s {
             "pie" => Ok(Self::Pie),
-            "proot" => Ok(Self::Proot),
             "loader" => Ok(Self::Loader),
             "shared" => Ok(Self::Shared),
             other => Err(format!("Unknown ELF role: {other}")),
@@ -280,30 +273,10 @@ fn strip_digits_then_slash(data: &[u8]) -> Option<&[u8]> {
     }
 }
 
-fn redact_termux_exec_hint(data: &[u8]) -> Vec<u8> {
-    let mut out = data.to_vec();
-    let needle = TERMUX_EXEC_HINT;
-    if needle.len() > out.len() {
-        return out;
-    }
-    let mut i = 0;
-    while i + needle.len() <= out.len() {
-        if &out[i..i + needle.len()] == needle {
-            for b in &mut out[i..i + needle.len()] {
-                *b = 0;
-            }
-            i += needle.len();
-        } else {
-            i += 1;
-        }
-    }
-    out
-}
-
 pub fn verify_elf_bytes(elf: &[u8], role: ElfRole, soname: Option<&str>) -> Result<()> {
     let info = inspect_elf(elf)?;
     match role {
-        ElfRole::Pie | ElfRole::Proot => {
+        ElfRole::Pie => {
             if info.kind != 3
                 || !info.executable_entry
                 || info.interpreter.as_deref() != Some(b"/system/bin/linker64".as_slice())
@@ -333,34 +306,17 @@ pub fn verify_elf_bytes(elf: &[u8], role: ElfRole, soname: Option<&str>) -> Resu
     }
 
     if role != ElfRole::Pie {
-        let mut allowed: HashSet<&str> = SYSTEM_LIBS.iter().copied().collect();
-        if role == ElfRole::Proot {
-            allowed.insert(TALLOC);
-            allowed.insert(SHMEM);
-        }
+        let allowed = SYSTEM_LIBS;
         for dep in &info.needed {
-            if !allowed.contains(dep.as_str()) {
+            if !allowed.contains(&dep.as_str()) {
                 return Err(format!("Unexpected DT_NEEDED: {:?}", info.needed));
             }
         }
         if info.runtime_paths {
             return Err("RPATH/RUNPATH forbidden".to_string());
         }
-        let scan_buf;
-        let to_scan = if role == ElfRole::Proot {
-            scan_buf = redact_termux_exec_hint(elf);
-            scan_buf.as_slice()
-        } else {
-            elf
-        };
-        if contains_android_app_private_path(to_scan) {
+        if contains_android_app_private_path(elf) {
             return Err("Compiled Android app-private path".to_string());
-        }
-        if role == ElfRole::Proot {
-            let needed_set: HashSet<&str> = info.needed.iter().map(String::as_str).collect();
-            if !needed_set.contains(TALLOC) || !needed_set.contains(SHMEM) {
-                return Err("Missing packaged dependency".to_string());
-            }
         }
     }
 
@@ -450,7 +406,7 @@ pub fn run_verify_elf_cmd(args: &[String]) -> Result<()> {
 
     let binary = positionals
         .first()
-        .ok_or("Usage: cargo xtask verify-elf <binary> [apk] [--role pie|proot|loader|shared] [--soname <name>]")?;
+        .ok_or("Usage: cargo xtask verify-elf <binary> [apk] [--role pie|loader|shared] [--soname <name>]")?;
     if apk.is_none() && positionals.len() >= 2 {
         apk = Some(positionals[1].clone());
     }

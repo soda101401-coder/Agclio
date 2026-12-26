@@ -197,7 +197,6 @@ internal fun linuxInstallLabel(status: LinuxInstallStatus?, fallback: String): S
 internal fun linuxExecutorShortLabel(choice: LinuxExecutorPreference): String = when (choice) {
     LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
     LinuxExecutorPreference.CREST -> "Crest"
-    LinuxExecutorPreference.PROOT -> "PRoot"
     LinuxExecutorPreference.BURROW -> "Burrow"
     LinuxExecutorPreference.ROOT -> "Root"
 }
@@ -307,7 +306,6 @@ internal fun LinuxExecutorSection(
             val title = when (choice) {
                 LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
                 LinuxExecutorPreference.CREST -> "Crest"
-                LinuxExecutorPreference.PROOT -> "PRoot"
                 LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
                 LinuxExecutorPreference.ROOT -> stringResource(R.string.linux_executor_root_title)
             }
@@ -328,7 +326,6 @@ internal fun LinuxExecutorSection(
                 stringResource(
                     R.string.linux_executor_auto_resolved,
                     when (openPolicy) {
-                        LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
                         LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
                         LinuxExecPolicy.ROOT -> stringResource(R.string.linux_executor_root_title)
                         else -> "Crest"

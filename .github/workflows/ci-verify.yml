@@ -55,7 +55,7 @@ jobs:
           test -f native/Cargo.toml
           test -f native/Cargo.lock
           test ! -e agy_ide_bridge
-          python3 -m py_compile scripts/verify-proot-bundle.py
+          python3 -m py_compile native/runtime-core/verify_apk_native.py
 
       - uses: actions/setup-java@v4
         with:

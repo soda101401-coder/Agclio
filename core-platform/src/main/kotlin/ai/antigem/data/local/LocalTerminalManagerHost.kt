@@ -71,7 +71,6 @@ internal fun LocalTerminalManager.hostedTab(
         RuntimeHostKind.TERMUX_PTY -> HostTerminalTarget.Termux to "Termux"
         RuntimeHostKind.LINUX_PTY -> HostTerminalTarget.Linux(
             checkNotNull(distro), policy = when {
-                record.executor.equals("proot", true) -> LinuxExecPolicy.KERNEL_EXEC
                 record.executor.equals("burrow", true) -> LinuxExecPolicy.BURROW
                 record.executor.equals("root", true) -> LinuxExecPolicy.ROOT
                 else -> LinuxExecPolicy.DEFAULT
@@ -103,7 +102,7 @@ internal suspend fun LocalTerminalManager.restoreHosted(app: Context): List<Runt
             val snapshot = RuntimeHostClient.connect(app)
             snapshot.sessions.filter {
                 it.generation == snapshot.generation && it.phase.active &&
-                    it.kind in hostedPtyKinds
+                    it.kind in hostedPtyKinds && !it.executor.equals("proot", true)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -297,13 +296,11 @@ internal suspend fun LocalTerminalManager.openHostTerminalNow(
         HostTerminalTarget.Termux -> "termux-shell" to "Termux"
         is HostTerminalTarget.Linux -> {
             val suffix = when (target.policy) {
-                LinuxExecPolicy.KERNEL_EXEC -> "-proot"
                 LinuxExecPolicy.BURROW -> "-burrow"
                 LinuxExecPolicy.ROOT -> "-root"
                 LinuxExecPolicy.DEFAULT -> ""
             }
             val title = when (target.policy) {
-                LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
                 LinuxExecPolicy.BURROW -> "Burrow"
                 LinuxExecPolicy.ROOT -> "Root"
                 LinuxExecPolicy.DEFAULT -> "Crest"

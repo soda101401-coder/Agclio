@@ -17,7 +17,7 @@ internal fun LinuxEnvironmentManager.executorPreferenceImpl(context: Context, di
         return if (canExecute(context, LinuxExecPolicy.DEFAULT)) LinuxExecutorPreference.CREST
         else LinuxExecutorPreference.AUTO
     }
-    return LinuxExecutorPreference.valueOf(file.readText().trim())
+    return LinuxExecutorSelector.savedPreference(file.readText().trim())
 }
 
 internal fun LinuxEnvironmentManager.setExecutorPreferenceImpl(
@@ -38,7 +38,6 @@ internal fun LinuxEnvironmentManager.setExecutorPreferenceImpl(
     val requested = when (preference) {
         LinuxExecutorPreference.AUTO -> null
         LinuxExecutorPreference.CREST -> LinuxExecutor.CREST
-        LinuxExecutorPreference.PROOT -> LinuxExecutor.PROOT
         LinuxExecutorPreference.BURROW -> LinuxExecutor.BURROW
         LinuxExecutorPreference.ROOT -> LinuxExecutor.ROOT
     }
@@ -57,7 +56,7 @@ internal fun LinuxEnvironmentManager.setExecutorPreferenceImpl(
     }
     val needsExclusive = installed(context, distro) && (
         needsMigration ||
-        (requested != null && LinuxSystemBindings.executorOwner(root) != requested)
+        (requested != null && LinuxSystemBindings.executorOwner(root) != requested.name)
     )
     if (needsExclusive) {
         // A format change or hardlink migration must not race an already-pinned terminal or Agent.
@@ -77,14 +76,12 @@ internal fun LinuxEnvironmentManager.setExecutorPreferenceImpl(
                 LinuxSystemBindings.dematerializeHardlinkMetadata(root)
             }
             if (requested != null) {
-                if (LinuxSystemBindings.executorOwner(root) != requested) {
+                if (LinuxSystemBindings.executorOwner(root) != requested.name) {
                     require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR) {
                         "This Linux filesystem already uses a different hardlink format"
                     }
                     LinuxSystemBindings.deleteEmptyL2sStore(root)
-                    // Keep Burrow explicitly owned; its .l2s format is not
-                    // interchangeable with PRoot until bidirectional
-                    // compatibility has been verified.
+                    // Persist the new owner under the same exclusive lease.
                     LinuxSystemBindings.writeExecutorOwner(root, requested)
                 }
             } else if (convert) {

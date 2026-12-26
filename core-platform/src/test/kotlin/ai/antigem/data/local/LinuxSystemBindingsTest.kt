@@ -98,31 +98,15 @@ class LinuxSystemBindingsTest {
             assertNull(LinuxSystemBindings.executorOwner(root))
             LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.CREST)
             assertEquals(LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.hardlinkMetadata(root))
-            LinuxSystemBindings.ensureCrestStore(root)
+            LinuxSystemBindings.ensureL2sStore(root)
             // Empty .l2s directory must stay CLEAR so switching back to PRoot is never blocked.
             assertEquals(LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.hardlinkMetadata(root))
             root.resolve(".l2s/.l2s.123").writeText("package data")
             assertEquals(LinuxSystemBindings.HardlinkMetadata.CREST, LinuxSystemBindings.hardlinkMetadata(root))
             LinuxSystemBindings.executorOwnerFile(root).delete()
             assertEquals(LinuxSystemBindings.HardlinkMetadata.LEGACY, LinuxSystemBindings.hardlinkMetadata(root))
-            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
+            LinuxSystemBindings.executorOwnerFile(root).writeText("PROOT")
             assertEquals(LinuxSystemBindings.HardlinkMetadata.PROOT, LinuxSystemBindings.hardlinkMetadata(root))
-        } finally { parent.deleteRecursively() }
-    }
-
-    @Test fun hardlinkProbeStorageIsSeparateAndMetadataBlocksSwitching() {
-        val parent = Files.createTempDirectory("agclio-l2s").toFile().canonicalFile
-        try {
-            val root = parent.resolve("rootfs").apply { mkdir() }
-            val backing = LinuxSystemBindings.hardlinkProbeDirectory(root)
-            assertEquals(parent.resolve("hardlink-probes"), backing.parentFile)
-            assertNotEquals(backing, LinuxSystemBindings.hardlinkProbeDirectory(root))
-            assertFalse(LinuxSystemBindings.hasHardlinkMetadata(root))
-            val meta = root.resolve(".l2s").apply { mkdir() }
-            assertFalse(LinuxSystemBindings.hasHardlinkMetadata(root))
-            meta.resolve("backing").writeText("data")
-            assertTrue(LinuxSystemBindings.hasHardlinkMetadata(root))
-            assertEquals("data", meta.resolve("backing").readText())
         } finally { parent.deleteRecursively() }
     }
 
@@ -145,23 +129,12 @@ class LinuxSystemBindingsTest {
         } finally { parent.deleteRecursively() }
     }
 
-    @Test fun successfulIsolatedProbeDoesNotAuthorizeSimulation() {
-        val caps = LinuxCompatibility.ProotCapabilities(false, LinuxCompatibility.HardLinks.UNAVAILABLE,
-            LinuxCompatibility.HardLinks.AVAILABLE)
-        val clear = LinuxSystemBindings.HardlinkMetadata.CLEAR
-        assertEquals(LinuxCompatibility.HardlinkState.SIMULATION_LIMITED, LinuxCompatibility.hardlinkState(clear, caps))
-        assertEquals(LinuxCompatibility.HardlinkState.INCOMPATIBLE_METADATA,
-            LinuxCompatibility.hardlinkState(LinuxSystemBindings.HardlinkMetadata.MANAGED, caps))
-        assertEquals(LinuxCompatibility.HardlinkState.NATIVE,
-            LinuxCompatibility.hardlinkState(clear, caps.copy(hardLinks = LinuxCompatibility.HardLinks.AVAILABLE)))
-        assertEquals(LinuxCompatibility.HardlinkState.UNKNOWN, LinuxCompatibility.hardlinkState(clear, null))
-    }
-
     @Test fun burrowHardlinkStoreStaysInsideRootfsUntilCompatibilityIsAccepted() {
         val parent = Files.createTempDirectory("agclio-burrow-l2s").toFile().canonicalFile
         try {
             val root = parent.resolve("rootfs").apply { mkdir() }
-            val store = LinuxSystemBindings.ensureProotL2sStore(root)
+            LinuxSystemBindings.ensureL2sStore(root)
+            val store = LinuxSystemBindings.l2sStore(root)
             assertEquals(root.resolve(".l2s").canonicalFile, store.canonicalFile)
             assertFalse(parent.resolve("proot-hardlinks-v1").exists())
             assertNull(LinuxSystemBindings.executorOwner(root))
@@ -173,8 +146,9 @@ class LinuxSystemBindingsTest {
         val parent = Files.createTempDirectory("agclio-demat").toFile().canonicalFile
         try {
             val root = parent.resolve("rootfs").apply { mkdir() }
-            val l2s = LinuxSystemBindings.ensureProotL2sStore(root)
-            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
+            LinuxSystemBindings.ensureL2sStore(root)
+            val l2s = LinuxSystemBindings.l2sStore(root)
+            LinuxSystemBindings.executorOwnerFile(root).writeText("PROOT")
             val backing = l2s.resolve(".l2s.0001.2").apply { writeText("shared-binary-content") }
             val backingGuestAbs = l2s.resolve(".l2s.0002.1").apply { writeText("guest-abs-content") }
 
@@ -212,8 +186,9 @@ class LinuxSystemBindingsTest {
         val parent = Files.createTempDirectory("agclio-proot-chain").toFile().canonicalFile
         try {
             val root = parent.resolve("rootfs").apply { mkdir() }
-            val store = LinuxSystemBindings.ensureProotL2sStore(root)
-            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
+            LinuxSystemBindings.ensureL2sStore(root)
+            val store = LinuxSystemBindings.l2sStore(root)
+            LinuxSystemBindings.executorOwnerFile(root).writeText("PROOT")
             val intermediate = store.resolve(".l2s.tmp_obj_heEiQ50001").toPath()
             val backing = store.resolve(".l2s.tmp_obj_heEiQ50001.0003").apply { writeText("package-object") }
             Files.createSymbolicLink(intermediate, backing.toPath())
@@ -238,8 +213,9 @@ class LinuxSystemBindingsTest {
         val parent = Files.createTempDirectory("agclio-proot-invalid-chain").toFile().canonicalFile
         try {
             val root = parent.resolve("rootfs").apply { mkdir() }
-            val store = LinuxSystemBindings.ensureProotL2sStore(root)
-            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
+            LinuxSystemBindings.ensureL2sStore(root)
+            val store = LinuxSystemBindings.l2sStore(root)
+            LinuxSystemBindings.executorOwnerFile(root).writeText("PROOT")
             val outside = parent.resolve("outside").apply { writeText("outside") }
             val backing = store.resolve("valid").apply { writeText("keep") }
             val good = root.resolve("good").toPath()
@@ -266,8 +242,9 @@ class LinuxSystemBindingsTest {
         val root = parent.resolve("rootfs").apply { mkdir() }
         val pts = root.resolve("dev/pts").apply { mkdirs() }.toPath()
         val privateDir = root.resolve("private").apply { mkdir() }.toPath()
-        val l2s = LinuxSystemBindings.ensureProotL2sStore(root)
-        LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
+        LinuxSystemBindings.ensureL2sStore(root)
+        val l2s = LinuxSystemBindings.l2sStore(root)
+        LinuxSystemBindings.executorOwnerFile(root).writeText("PROOT")
         l2s.resolve("shared").writeText("keep")
         val link = privateDir.resolve("file")
         Files.createSymbolicLink(link, java.nio.file.Paths.get("../.l2s/shared"))
@@ -293,10 +270,11 @@ class LinuxSystemBindingsTest {
         try {
             val root = parent.resolve("rootfs").apply { mkdir() }
             LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.BURROW)
-            val store = LinuxSystemBindings.ensureProotL2sStore(root)
+            LinuxSystemBindings.ensureL2sStore(root)
+            val store = LinuxSystemBindings.l2sStore(root)
             store.resolve(".l2s.0001").writeText("installed package")
             assertEquals(LinuxSystemBindings.HardlinkMetadata.BURROW, LinuxSystemBindings.hardlinkMetadata(root))
-            assertEquals(LinuxExecutor.BURROW, LinuxSystemBindings.executorOwner(root))
+            assertEquals(LinuxExecutor.BURROW.name, LinuxSystemBindings.executorOwner(root))
             assertEquals(LinuxSystemBindings.HardlinkMetadata.BURROW, LinuxSystemBindings.hardlinkMetadata(root))
         } finally { parent.deleteRecursively() }
     }
@@ -306,7 +284,8 @@ class LinuxSystemBindingsTest {
         try {
             val root = parent.resolve("rootfs").apply { mkdirs() }
             LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.BURROW)
-            val l2s = LinuxSystemBindings.ensureProotL2sStore(root)
+            LinuxSystemBindings.ensureL2sStore(root)
+            val l2s = LinuxSystemBindings.l2sStore(root)
             val backing = l2s.resolve(".l2s.12345.0002").apply { writeText("burrow-payload") }
             val intermediate = l2s.resolve(".l2s.12345").toPath()
             Files.createSymbolicLink(intermediate, backing.toPath())
@@ -332,12 +311,12 @@ class LinuxSystemBindingsTest {
         val parent = Files.createTempDirectory("agclio-clear-owner").toFile().canonicalFile
         try {
             val root = parent.resolve("rootfs").apply { mkdir() }
-            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
-            LinuxSystemBindings.ensureProotL2sStore(root)
+            LinuxSystemBindings.executorOwnerFile(root).writeText("PROOT")
+            LinuxSystemBindings.ensureL2sStore(root)
             assertEquals(LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.hardlinkMetadata(root))
-            assertTrue(LinuxExecutorSelector.acceptsFormat("CLEAR", LinuxExecutor.PROOT, LinuxExecutor.CREST))
+            assertTrue(LinuxExecutorSelector.acceptsFormat("CLEAR", "PROOT", LinuxExecutor.CREST))
             LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.CREST)
-            assertEquals(LinuxExecutor.CREST, LinuxSystemBindings.executorOwner(root))
+            assertEquals(LinuxExecutor.CREST.name, LinuxSystemBindings.executorOwner(root))
         } finally { parent.deleteRecursively() }
     }
 
@@ -345,8 +324,9 @@ class LinuxSystemBindingsTest {
         val parent = Files.createTempDirectory("agclio-demat-failed").toFile().canonicalFile
         try {
             val root = parent.resolve("rootfs").apply { mkdir() }
-            val l2s = LinuxSystemBindings.ensureProotL2sStore(root)
-            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
+            LinuxSystemBindings.ensureL2sStore(root)
+            val l2s = LinuxSystemBindings.l2sStore(root)
+            LinuxSystemBindings.executorOwnerFile(root).writeText("PROOT")
             val backing = l2s.resolve("present").apply { writeText("keep") }
             val restricted = root.resolve("dev/pts").apply { mkdirs() }.toPath()
             Files.setAttribute(restricted, "unix:mode", 0)
@@ -358,7 +338,7 @@ class LinuxSystemBindingsTest {
             assertTrue(Files.isSymbolicLink(good))
             assertTrue(Files.isSymbolicLink(broken))
             assertEquals("keep", backing.readText())
-            assertEquals(LinuxExecutor.PROOT, LinuxSystemBindings.executorOwner(root))
+            assertEquals("PROOT", LinuxSystemBindings.executorOwner(root))
             assertEquals(0, (Files.getAttribute(restricted, "unix:mode") as Int) and 4095)
         } finally {
             parent.resolve("rootfs/dev/pts").takeIf { it.exists() }?.let {
@@ -378,8 +358,9 @@ class LinuxSystemBindingsTest {
         val parent = Files.createTempDirectory("agclio-persistent-links").toFile().canonicalFile
         try {
             val root = parent.resolve("rootfs").apply { mkdir() }
-            val store = LinuxSystemBindings.ensureProotL2sStore(root)
-            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
+            LinuxSystemBindings.ensureL2sStore(root)
+            val store = LinuxSystemBindings.l2sStore(root)
+            LinuxSystemBindings.executorOwnerFile(root).writeText("PROOT")
             val intermediate = store.resolve(".l2s.tmp_obj_Sy0nSz0001").toPath()
             val backing = store.resolve(".l2s.tmp_obj_Sy0nSz0001.0003").apply { writeText("git object") }
             Files.createSymbolicLink(intermediate, backing.toPath())
@@ -436,7 +417,8 @@ class LinuxSystemBindingsTest {
         val parent = Files.createTempDirectory("agclio-persistent-nested").toFile().canonicalFile
         try {
             val root = parent.resolve("rootfs").apply { mkdir() }
-            val store = LinuxSystemBindings.ensureProotL2sStore(root)
+            LinuxSystemBindings.ensureL2sStore(root)
+            val store = LinuxSystemBindings.l2sStore(root)
             store.resolve(".l2s.0001").writeText("content")
             val projects = parent.resolve("projects")
             val nested = projects.resolve("repo").apply { mkdirs() }

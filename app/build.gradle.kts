@@ -28,31 +28,6 @@ plugins {
 val targetAbi = (findProperty("abi") as String?)?.trim()?.ifEmpty { null } ?: "arm64"
 require(targetAbi == "arm64") { "Only ARM64 APKs are supported" }
 val isolatedRuntimePreview = findProperty("isolatedRuntimePreview") == "true"
-val prootProfile = providers.gradleProperty("prootProfile").orElse("enhanced").get()
-require(prootProfile in setOf("upstream", "enhanced")) { "Unknown PRoot source profile: $prootProfile" }
-val prootCandidatePath = providers.gradleProperty("prootCandidateDir").orNull
-val prootCandidateDigest = providers.gradleProperty("prootProvenanceSha256").orNull
-val prootCandidateDir = prootCandidatePath?.let { path ->
-    require(File(path).isAbsolute &&
-        prootCandidateDigest?.matches(Regex("[0-9a-f]{64}")) == true) {
-        "Specify an absolute source bundle and its recorded provenance SHA-256"
-    }
-    File(path).canonicalFile.also { directory ->
-        require(directory.isDirectory && !directory.toPath().startsWith(rootProject.projectDir.canonicalFile.toPath())) {
-            "Use an existing external source bundle"
-        }
-    }
-}
-require((prootCandidatePath == null) == (prootCandidateDigest == null)) { "PRoot bundle and provenance must be supplied together" }
-val prootInputDir = prootCandidateDir ?: layout.buildDirectory.get().asFile.resolve("proot-source-not-staged")
-val verifyProotCandidate = tasks.register<Exec>("verifyProotCandidate") {
-    val sourceBundleStaged = prootCandidateDir != null
-    doFirst {
-        require(sourceBundleStaged) { "Build and stage the locked PRoot source bundle; no deb fallback" }
-    }
-    commandLine("python3", rootProject.file("scripts/verify-proot-bundle.py").absolutePath,
-        prootInputDir.absolutePath, "--profile", prootProfile, "--provenance-sha256", prootCandidateDigest.orEmpty())
-}
 val rustRuntimeJniDir = providers.gradleProperty("rustRuntimeJniDir").orNull?.let { path ->
     rootProject.file(path).also { directory ->
         require(directory.resolve("arm64-v8a/libagclio_runtime_core.so").isFile) {
@@ -80,11 +55,8 @@ val runtimeCoreInput = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_runtime_c
 val localBridgeInput = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_local_bridge.so")
 val crestLauncherInput = layout.buildDirectory.file("crest/jniLibs/arm64-v8a/libcrest_chroot.so").get().asFile
 val burrowLauncherInput = layout.buildDirectory.file("burrow/jniLibs/arm64-v8a/libburrow.so").get().asFile
-val enhancedSourceStaged = prootProfile == "enhanced" && prootCandidateDir != null
 // Task actions read managed inputs, not the enclosing Gradle script.
 abstract class VerifyNativeInputsTask : DefaultTask() {
-    @get:Input abstract val formalRelease: Property<Boolean>
-    @get:Input abstract val enhancedStaged: Property<Boolean>
     @get:Input abstract val runtimePath: Property<String>
     @get:Input abstract val bridgePath: Property<String>
     @get:Input abstract val crestPath: Property<String>
@@ -97,13 +69,8 @@ abstract class VerifyNativeInputsTask : DefaultTask() {
         require(exists(runtimePath.get()) && exists(bridgePath.get())) {
             "Go-free APK builds require the ARM64 Rust Runtime and Local Bridge"
         }
-        if (formalRelease.get()) {
-            require(enhancedStaged.get()) {
-                "Formal ARM64 release requires the locked enhanced PRoot source bundle"
-            }
-            require(exists(crestPath.get())) {
-                "Formal ARM64 release requires the pinned Crest launcher"
-            }
+        require(exists(crestPath.get())) {
+            "ARM64 APK builds require the pinned Crest launcher"
         }
         require(exists(burrowPath.get())) {
             "ARM64 APK builds require the locked experimental Burrow launcher"
@@ -113,8 +80,6 @@ abstract class VerifyNativeInputsTask : DefaultTask() {
 // Both APK variants use the same managed inputs and task wiring.
 listOf("Debug", "Release").forEach { variant ->
     val verifyNativeInputs = tasks.register<VerifyNativeInputsTask>("verify${variant}NativeInputs") {
-        formalRelease.set(variant == "Release")
-        enhancedStaged.set(enhancedSourceStaged)
         runtimePath.set(runtimeCoreInput?.absolutePath.orEmpty())
         bridgePath.set(localBridgeInput?.absolutePath.orEmpty())
         crestPath.set(crestLauncherInput.absolutePath)
@@ -123,7 +88,7 @@ listOf("Debug", "Release").forEach { variant ->
     val consumers = setOf("merge${variant}JniLibFolders", "merge${variant}NativeLibs",
         "merge${variant}Assets", "package$variant")
     tasks.configureEach {
-        if (name in consumers) dependsOn(verifyNativeInputs, verifyProotCandidate)
+        if (name in consumers) dependsOn(verifyNativeInputs)
     }
 }
 val releaseKeystorePath = System.getenv("ANTIGEM_KEYSTORE")?.trim()?.takeIf { it.isNotEmpty() }
@@ -160,8 +125,6 @@ android {
         assets.srcDir("src/abi/arm64/assets")
         jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("crest/jniLibs"))
         assets.srcDir(layout.buildDirectory.get().asFile.resolve("crest/assets"))
-        jniLibs.srcDir(prootInputDir.resolve("jniLibs"))
-        assets.srcDir(prootInputDir.resolve("assets"))
         jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("termux-jni/jniLibs"))
         jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("burrow/jniLibs"))
         assets.srcDir(layout.buildDirectory.get().asFile.resolve("burrow/assets"))
@@ -235,7 +198,7 @@ android {
         excludes += "**/libagclio_codex_cloud.so"
         pickFirsts += "lib/arm64-v8a/libtermux.so"
         useLegacyPackaging = true
-        keepDebugSymbols += setOf("**/libcrest_chroot.so", "**/libagclio_proot*.so", "**/libburrow.so", "**/libtermux.so")
+        keepDebugSymbols += setOf("**/libcrest_chroot.so", "**/libburrow.so", "**/libtermux.so")
         if (rustRuntimeJniDir != null) keepDebugSymbols += setOf("**/libagclio_runtime_core.so", "**/libagclio_local_bridge.so")
       }
       resources {

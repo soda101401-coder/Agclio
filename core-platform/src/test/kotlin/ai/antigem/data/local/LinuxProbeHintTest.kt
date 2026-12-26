@@ -4,26 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LinuxProbeHintTest {
-    @Test fun verifiedProotResultRetainsEveryObservedCapability() {
-        val observed = LinuxCompatibility.ProotCapabilities(
-            compatibilityMode = true,
-            hardLinks = LinuxCompatibility.HardLinks.UNAVAILABLE,
-            simulatedHardLinks = LinuxCompatibility.HardLinks.UNKNOWN,
-            identity = LinuxCompatibility.Capability.AVAILABLE,
-            permissions = LinuxCompatibility.Capability.AVAILABLE,
-            fileLocks = LinuxCompatibility.Capability.UNAVAILABLE,
-            packagePrerequisites = LinuxCompatibility.Capability.UNKNOWN
-        )
-        assertEquals(observed, LinuxCompatibility.decodeProotResult(LinuxCompatibility.encodeProotResult(observed)))
-    }
-
-    @Test fun legacyHintsAndMalformedResultsAreNotTreatedAsVerified() {
-        for (value in listOf("", "true", "false", "true,AVAILABLE", "yes,AVAILABLE,UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN",
-            "true,INVALID,UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN")) {
-            assertNull(LinuxCompatibility.decodeProotResult(value))
-        }
-    }
-    @Test fun crestPrefersNormalWithoutRewriteBeforeFileBacked() {
+   @Test fun crestPrefersNormalWithoutRewriteBeforeFileBacked() {
         assertEquals(LinuxExecutorMode.CREST_NORMAL, LinuxCompatibility.CREST_DEFAULT_MODE)
         assertFalse(LinuxCompatibility.CREST_REWRITE_DEFAULT_ENABLED)
         assertEquals(
@@ -110,7 +91,6 @@ class LinuxProbeHintTest {
 
         assertEquals("burrow 0.1 (agclio-patched)", LinuxCompatibility.parseHostVersion(probeOutput))
         assertEquals("crest-chroot 0.2.0", LinuxCompatibility.parseHostVersion("crest-chroot 0.2.0\n  filter RET_ERRNO    WORKS"))
-        assertEquals("PRoot 5.4.0", LinuxCompatibility.parseHostVersion("PRoot 5.4.0"))
         assertEquals("version=0.1", LinuxCompatibility.parseHostVersion("version=0.1\npagesz=16384"))
     }
 

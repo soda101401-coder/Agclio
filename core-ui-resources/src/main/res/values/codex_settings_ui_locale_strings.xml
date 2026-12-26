@@ -4,7 +4,7 @@
     <string name="agclio_codex_settings_sign_out_warning">Sign in with ChatGPT again to keep using Codex.</string>
     <string name="agclio_codex_settings_terminal_sandbox">Local terminal sandbox</string>
     <string name="agclio_codex_settings_sandbox_applies">Applies to new or reconnected chats.</string>
-    <string name="agclio_codex_settings_sandbox_compatibility">The terminal sandbox is off by default because bubblewrap can fail inside PRoot or containers.</string>
+    <string name="agclio_codex_settings_sandbox_compatibility">The terminal sandbox is off by default because bubblewrap can fail inside Linux compatibility environments.</string>
     <string name="agclio_codex_settings_quota_window">%1$s quota</string>
     <string name="agclio_codex_settings_just_reset">Just reset</string>
     <string name="agclio_codex_settings_reset_in">Resets in %1$s</string>

@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBE = ROOT / "core-platform/src/test/resources/linux/guest-bench.sh"
-EXECUTORS = ("proot", "crest", "burrow")
+EXECUTORS = ("crest", "burrow")
 CORE = {"exec_true_ms", "stat_10k_ms", "open_read_close_5k_ms", "fork_pipe_200_ms",
         "tree_walk_ms", "seq_io_mbps", "runtime_cold_ms"}
 PATHS = {"stat_10k_ms", "fstat_10k_ms", "open_read_close_5k_ms", "tree_walk_ms"}
@@ -139,8 +139,8 @@ def compare(folder):
         if any(not record.get(key) for key in required):
             raise ValueError(f"{name} 缺少版本或环境信息")
         for key in (*required, "runner_sha256", "project"):
-            if record.get(key) != data["proot"].get(key):
-                raise ValueError(f"{name} 的 {key} 与 PRoot 不一致")
+            if record.get(key) != data["crest"].get(key):
+                raise ValueError(f"{name} 的 {key} 与 Crest 不一致")
     modes = [mode for mode in ("c", "shell") if all(mode in d for d in data.values())]
     if not modes:
         raise ValueError("三组没有共同的探针模式，请统一 cc 环境")
@@ -156,12 +156,12 @@ def compare(folder):
             else:
                 rounds = record[mode]["rounds"]
             rows[name] = medians(rounds)
-            if rows[name].keys() != rows["proot"].keys():
+            if rows[name].keys() != rows["crest"].keys():
                 raise ValueError(f"{mode} 指标不一致，请核对 Node 等运行时")
         summary[mode] = {}
-        for metric in rows["proot"]:
+        for metric in rows["crest"]:
             entry = {k: row[metric] for k, row in rows.items()}
-            for target, base in (("crest", "proot"), ("burrow", "proot"), ("burrow", "crest")):
+            for target, base in (("burrow", "crest"),):
                 a, b = entry[target], entry[base]
                 entry[f"{target}_vs_{base}"] = round(a / b if metric == "seq_io_mbps" else b / a, 3)
             summary[mode][metric] = entry

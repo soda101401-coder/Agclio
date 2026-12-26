@@ -52,11 +52,11 @@ Agclio 本体与 GitHub Actions 统一按 `settings.gradle.kts` 编译到 Androi
 
 ```bash
 cargo xtask apk --mode release-fast \
-  --rust-jni-dir "$RUST_JNI_DIR" --proot-dir "$PROOT_DIR" \
+  --rust-jni-dir "$RUST_JNI_DIR" \
   --max-workers=2 --no-parallel --output-name Agclio-arm64-signed-fast.apk
 ```
 
-原生产物缺失且没有匹配预构建包时，设好 `ANDROID_NDK_HOME`。只缺 JNI：按需用 `rustup target add aarch64-linux-android`，再跑 `cargo xtask rust-android --component core --out-dir "$RUST_JNI_DIR"`；只缺执行器包：用 `cargo xtask native-executors build --component all --proot-dir "$PROOT_DIR"`。
+原生产物缺失且没有匹配预构建包时，设好 `ANDROID_NDK_HOME`。只缺 JNI：按需用 `rustup target add aarch64-linux-android`，再跑 `cargo xtask rust-android --component core --out-dir "$RUST_JNI_DIR"`；只缺执行器包：用 `cargo xtask native-executors build --component all`。
 
 | 模式 | 用途 |
 | --- | --- |

@@ -133,10 +133,7 @@ object SharedTools {
         fun compatibleWith(policy: LinuxExecPolicy, libc: RuntimeLibc): Boolean =
             when {
                 libc != RuntimeLibc.GLIBC -> sdk == null && privateTools.isEmpty() &&
-                    mounts.all { it.guest.startsWith("/opt/agclio/cli/") } &&
-                    (policy != LinuxExecPolicy.KERNEL_EXEC || mounts.isEmpty())
-                policy == LinuxExecPolicy.KERNEL_EXEC ->
-                    mounts.isEmpty() && sdk?.mounts.orEmpty().isEmpty()
+                    mounts.all { it.guest.startsWith("/opt/agclio/cli/") }
                 else -> true
             }
         fun requireComponents(requirements: LinuxExecutorRequirements) {

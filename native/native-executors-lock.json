@@ -44,10 +44,6 @@
     "api": 24,
     "soname": "libtermux.so"
   },
-  "proot": {
-    "profile": "enhanced",
-    "source_lock": "native/proot/source-lock.json"
-  },
   "burrow": {
     "repository": "https://github.com/RickyTr99/burrow.git",
     "revision": "a41d53cb6e45ae5050e0a3b3e2753b5a413a5cce",

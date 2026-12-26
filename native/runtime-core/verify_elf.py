@@ -11,13 +11,6 @@ import zipfile
 
 PAGE = 16384
 SYSTEM = {"libc.so", "libdl.so", "libm.so", "liblog.so", "libandroid.so"}
-TALLOC = "libagclio_proot_talloc.so"
-SHMEM = "libagclio_proot_shmem.so"
-TERMUX_EXEC_HINT = (
-    b"It seems that termux-exec is active and is prepending "
-    b"/data/data/com.termux/... to executable paths\n"
-)
-
 
 def require(condition, message):
     if not condition:
@@ -84,7 +77,7 @@ def inspect_elf(elf):
 
 def verify(elf, role="pie", soname=None):
     info = inspect_elf(elf)
-    if role in ("pie", "proot"):
+    if role == "pie":
         require(info["kind"] == 3 and info["executable_entry"] and info["interpreter"] == b"/system/bin/linker64",
                 "Expected Android Bionic PIE")
     elif role == "loader":
@@ -96,16 +89,10 @@ def verify(elf, role="pie", soname=None):
     else:
         raise ValueError("Unknown ELF role")
     if role != "pie":
-        allowed = SYSTEM | ({TALLOC, SHMEM} if role == "proot" else set())
-        require(set(info["needed"]) <= allowed, "Unexpected DT_NEEDED: " + str(info["needed"]))
+        require(set(info["needed"]) <= SYSTEM, "Unexpected DT_NEEDED: " + str(info["needed"]))
         require(not info["runtime_paths"], "RPATH/RUNPATH forbidden")
-        # The exact upstream PRoot help text uses an ellipsis as a placeholder.
-        # All other occurrences of app-private paths remain forbidden.
-        path_data = elf.replace(TERMUX_EXEC_HINT, b"\0" * len(TERMUX_EXEC_HINT)) if role == "proot" else elf
-        require(not re.search(rb"/data/(?:data|user(?:_de)?/[0-9]+)/[A-Za-z0-9_.]+/", path_data),
+        require(not re.search(rb"/data/(?:data|user(?:_de)?/[0-9]+)/[A-Za-z0-9_.]+/", elf),
                 "Compiled Android app-private path")
-        if role == "proot":
-            require({TALLOC, SHMEM} <= set(info["needed"]), "Missing packaged dependency")
     return info
 
 
@@ -121,7 +108,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=pathlib.Path)
     parser.add_argument("apk", nargs="?", type=pathlib.Path)
-    parser.add_argument("--role", choices=("pie", "proot", "loader", "shared"), default="pie")
+    parser.add_argument("--role", choices=("pie", "loader", "shared"), default="pie")
     parser.add_argument("--soname")
     args = parser.parse_args()
     elf = args.binary.read_bytes()

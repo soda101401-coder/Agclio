@@ -167,7 +167,7 @@ fun nativeAgyPermissionFields(text: String): List<AgyNativeField> {
             "AGY 1.4.4 起，沙箱不可用时 proceed-in-sandbox 由 CLI 按 request-review 处理；保留原配置。",
             choices = listOf("request-review", "proceed-in-sandbox", "strict", "always-proceed")),
         AgyNativeField(listOf("enableTerminalSandbox"), "终端沙箱", AgyFieldType.BOOLEAN, root["enableTerminalSandbox"],
-            "实际沙箱能力由 CLI 和操作系统决定；PRoot/Crest 的模拟成功不代表真实隔离。配置开启不代表沙箱有效。"),
+            "实际沙箱能力由 CLI 和操作系统决定；Crest/Burrow 的模拟成功不代表真实隔离。配置开启不代表沙箱有效。"),
         AgyNativeField(listOf("allowNonWorkspaceAccess"), "非工作区访问", AgyFieldType.BOOLEAN, root["allowNonWorkspaceAccess"]),
         AgyNativeField(listOf("artifactReviewPolicy"), "Artifact 审阅", AgyFieldType.CHOICE, root["artifactReviewPolicy"],
             choices = listOf("asks-for-review", "agent-decides", "always-proceed")),

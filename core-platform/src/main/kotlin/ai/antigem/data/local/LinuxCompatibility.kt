@@ -21,9 +21,6 @@ internal object LinuxCompatibility {
             file.length(), file.lastModified(), stat?.st_dev, stat?.st_ino, stat?.st_ctime)
     }
     private fun rootFiles(root: File) = LinuxRootfsIdentity.keyFiles(root).toTypedArray()
-    private fun prootKey(context: Context, root: File, executor: File, loader: File) = key(context, *rootFiles(root),
-        *listOf("/usr/bin/flock", "/usr/bin/dpkg", "/usr/bin/apt-get").mapNotNull { LinuxRootfsIdentity.resolve(root, it) }.toTypedArray(), executor, loader,
-        File(executor.parentFile, "libagclio_proot_talloc.so"), File(executor.parentFile, "libagclio_proot_shmem.so"), File(executor.parentFile, "libagclio_runtime_core.so"))
     internal data class CrestObservation(val mode: LinuxExecutorMode, val capabilities: Map<String, String>)
     private val crestModes = ConcurrentHashMap<Key, CrestObservation>()
     private fun crestKey(context: Context, root: File, executor: File) = key(context, *rootFiles(root),
@@ -41,8 +38,8 @@ internal object LinuxCompatibility {
         return mapOf(
             "hardlinks" to when (hardLinkResult(output)) {
                 HardLinks.AVAILABLE -> HardLinks.AVAILABLE.name
-                HardLinks.UNAVAILABLE -> HardlinkState.UNAVAILABLE.name
-                HardLinks.UNKNOWN -> HardlinkState.UNKNOWN.name
+                HardLinks.UNAVAILABLE -> HardLinks.UNAVAILABLE.name
+                HardLinks.UNKNOWN -> HardLinks.UNKNOWN.name
             },
             "identity" to result(output, "identity").name,
             "permissions" to result(output, "permissions").name,
@@ -111,7 +108,7 @@ internal object LinuxCompatibility {
         val capabilities: Map<String, String>
     )
 
-    private val HOST_VERSION_REGEX = Regex("""(?i)\b(?:proot|crest(?:-chroot)?|burrow|agclio-root-chroot)\s+v?[0-9]+(?:\.[0-9]+)+""")
+    private val HOST_VERSION_REGEX = Regex("""(?i)\b(?:crest(?:-chroot)?|burrow|agclio-root-chroot)\s+v?[0-9]+(?:\.[0-9]+)+""")
     private val BURROW_HOST_CAPABILITY_KEYS = setOf("pagesz", "memfd_create", "no_new_privs", "seccomp_filter")
 
     internal fun parseHostVersion(output: String): String? =
@@ -256,42 +253,14 @@ internal object LinuxCompatibility {
 
     enum class HardLinks { UNKNOWN, AVAILABLE, UNAVAILABLE }
     enum class Capability { UNKNOWN, AVAILABLE, UNAVAILABLE }
-    enum class HardlinkState { UNKNOWN, NATIVE, SIMULATED, SIMULATION_LIMITED, UNAVAILABLE, INCOMPATIBLE_METADATA }
 
     // Isolated probe success is not permission to select the simulated mode.
     // No current packaged executor has passed the scoped/lifecycle acceptance.
-    internal fun hardlinkState(
-        metadata: LinuxSystemBindings.HardlinkMetadata,
-        capabilities: ProotCapabilities?,
-        scopedExecutorAccepted: Boolean = false
-    ): HardlinkState = when {
-        metadata != LinuxSystemBindings.HardlinkMetadata.CLEAR -> HardlinkState.INCOMPATIBLE_METADATA
-        capabilities == null -> HardlinkState.UNKNOWN
-        capabilities.hardLinks == HardLinks.AVAILABLE -> HardlinkState.NATIVE
-        capabilities.simulatedHardLinks == HardLinks.AVAILABLE ->
-            if (scopedExecutorAccepted) HardlinkState.SIMULATED else HardlinkState.SIMULATION_LIMITED
-        capabilities.hardLinks == HardLinks.UNAVAILABLE &&
-            capabilities.simulatedHardLinks == HardLinks.UNAVAILABLE -> HardlinkState.UNAVAILABLE
-        else -> HardlinkState.UNKNOWN
-    }
-    data class ProotCapabilities(
-        val compatibilityMode: Boolean,
-        val hardLinks: HardLinks,
-        val simulatedHardLinks: HardLinks = HardLinks.UNKNOWN,
-        val identity: Capability = Capability.UNKNOWN,
-        val permissions: Capability = Capability.UNKNOWN,
-        val fileLocks: Capability = Capability.UNKNOWN,
-        val packagePrerequisites: Capability = Capability.UNKNOWN
-    )
     internal fun result(output: String, name: String): Capability = when {
         output.lineSequence().any { it == "$name=unavailable" } -> Capability.UNAVAILABLE
         output.lineSequence().any { it == "$name=available" } -> Capability.AVAILABLE
         else -> Capability.UNKNOWN
     }
-    private val environmentModes = ConcurrentHashMap<Key, ProotCapabilities>()
-    fun prootCapabilities(context: Context, root: File, executor: File, loader: File): ProotCapabilities? =
-        environmentModes[prootKey(context, root, executor, loader)]
-
     internal fun hardLinkResult(output: String): HardLinks = when {
         output.lineSequence().any { it == "hardlink=available" } -> HardLinks.AVAILABLE
         output.lineSequence().any { it == "hardlink=unavailable" } -> HardLinks.UNAVAILABLE
@@ -334,7 +303,7 @@ internal object LinuxCompatibility {
     // launches still use the normal supervisor and report their real failures.
     // Never persist a failed or incompletely reaped probe.
     private fun resultFile(context: Context, distro: LinuxTerminalRuntime?, kind: String): File? {
-        require(kind in setOf("host-crest", "host-proot", "host-burrow", "host-root", "crest", "proot", "burrow", "root"))
+        require(kind in setOf("host-crest", "host-burrow", "host-root", "crest", "burrow", "root"))
         if (distro == null && !kind.startsWith("host-")) return null
         val root = File(context.cacheDir.canonicalFile, "linux-probe-hints-v1")
         val nofollow = java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -382,30 +351,11 @@ internal object LinuxCompatibility {
         }
     }
 
-    internal fun encodeProotResult(value: ProotCapabilities): String = listOf(
-        value.compatibilityMode, value.hardLinks, value.simulatedHardLinks, value.identity,
-        value.permissions, value.fileLocks, value.packagePrerequisites
-    ).joinToString(",")
-
-    internal fun decodeProotResult(value: String): ProotCapabilities? = runCatching {
-        val fields = value.split(',')
-        require(fields.size == 7)
-        ProotCapabilities(fields[0].toBooleanStrict(), HardLinks.valueOf(fields[1]),
-            HardLinks.valueOf(fields[2]), Capability.valueOf(fields[3]), Capability.valueOf(fields[4]),
-            Capability.valueOf(fields[5]), Capability.valueOf(fields[6]))
-    }.getOrNull()
-
     /** Launch with the known device mode, without spawning diagnostic processes.
      * Unobserved environments use the existing compatibility defaults. */
     fun launchMode(context: Context, distro: LinuxTerminalRuntime, root: File, executor: LinuxExecutor): LinuxExecutorMode {
         val binaries = LinuxEnvironmentManager.executorFiles(context, executor)
-        return if (executor == LinuxExecutor.PROOT) {
-            val key = prootKey(context, root, binaries[0], binaries[1])
-            val observed = environmentModes[key] ?: readResult(context, distro, "proot", key)
-                ?.let(::decodeProotResult)
-                ?.also { environmentModes.putIfAbsent(key, it) }
-            if (observed?.compatibilityMode == false) LinuxExecutorMode.PROOT_NORMAL else LinuxExecutorMode.PROOT_COMPATIBLE
-        } else if (executor == LinuxExecutor.BURROW) {
+        return if (executor == LinuxExecutor.BURROW) {
             LinuxExecutorMode.BURROW_NORMAL
         } else if (executor == LinuxExecutor.ROOT) {
             LinuxExecutorMode.ROOT_NORMAL
@@ -496,64 +446,6 @@ internal object LinuxCompatibility {
         }
     }
 
-    fun prootMode(context: Context, root: File, executor: File, loader: File,
-        distro: LinuxTerminalRuntime? = null,
-        probeSimulatedHardlinks: Boolean = false,
-        plan: (Boolean, File?, List<String>) -> LocalPtyLaunch): Boolean {
-        val key = prootKey(context, root, executor, loader)
-        val observed = environmentModes.computeIfAbsent(key) {
-            readResult(context, distro, "proot", key)?.let(::decodeProotResult)?.let {
-                return@computeIfAbsent it
-            }
-            val argv = listOf("/bin/sh", "-ec", filesystemProbe)
-            val attempts = mutableListOf<String>()
-            var selected: ProbeObservation? = null
-            val compatible = listOf(false, true).firstOrNull { mode ->
-                val observation = probe(context, plan(mode, null, argv), distro, LinuxExecutor.PROOT)
-                attempts += (if (mode) "compatible " else "normal ") + observation.detail()
-                if (observation.marker("agclio-filesystem=ready")) {
-                    selected = observation
-                    true
-                } else false
-            } ?: error("PRoot rootfs preflight: " + attempts.joinToString("; "))
-            val output = checkNotNull(selected).output
-            val native = hardLinkResult(output)
-            ProotCapabilities(compatible, native, HardLinks.UNKNOWN, result(output, "identity"),
-                result(output, "permissions"), result(output, "flock"), result(output, "package-prerequisites"))
-                .also { saveResult(context, distro, "proot", key, encodeProotResult(it)) }
-        }
-        // Do not run on ordinary terminal/Agent startup. Explicit diagnostics
-        // can compare the packaged upstream extension against native links in
-        // a private, disposable /tmp, without adopting an emulated rootfs.
-        if (!probeSimulatedHardlinks || observed.hardLinks != HardLinks.UNAVAILABLE ||
-            observed.simulatedHardLinks != HardLinks.UNKNOWN) return observed.compatibilityMode
-        return environmentModes.compute(key) { _, previous ->
-            val current = previous ?: observed
-            if (current.simulatedHardLinks != HardLinks.UNKNOWN) return@compute current
-            val backing = LinuxSystemBindings.hardlinkProbeDirectory(root)
-            val simulated = try {
-                val result = probe(context, plan(current.compatibilityMode, backing,
-                    listOf("/bin/sh", "-ec", filesystemProbe)), distro, LinuxExecutor.PROOT)
-                if (result.marker("agclio-filesystem=ready")) hardLinkResult(result.output) else HardLinks.UNAVAILABLE
-            } catch (failure: ProbeCleanupUncertain) {
-                throw failure
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                HardLinks.UNKNOWN
-            } finally {
-                // A nonempty backing may contain residual link chains. Never
-                // recursively delete it or use it for a later probe.
-                backing.delete()
-            }
-            current.copy(simulatedHardLinks = simulated).also {
-                saveResult(context, distro, "proot", key, encodeProotResult(it))
-            }
-        }!!.compatibilityMode
-    }
-
-    /** Guest probes are real executions, not read-only health metadata. Hold
-     * the same durable lease as an Agent, including crash recovery evidence. */
     private fun probe(context: Context, plan: LocalPtyLaunch,
         distro: LinuxTerminalRuntime? = null, executor: LinuxExecutor? = null): ProbeObservation {
         val lease = try {

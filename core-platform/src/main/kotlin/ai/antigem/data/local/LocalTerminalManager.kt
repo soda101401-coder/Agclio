@@ -144,7 +144,7 @@ object LocalTerminalManager {
     fun openLinuxTerminal(
         context: Context,
         distro: LinuxTerminalRuntime,
-        executor: LinuxExecutor = LinuxExecutor.PROOT
+        executor: LinuxExecutor = LinuxExecutor.CREST
     ) = openLinuxTerminalImpl(context, distro, executor)
 
     fun createNewSession(

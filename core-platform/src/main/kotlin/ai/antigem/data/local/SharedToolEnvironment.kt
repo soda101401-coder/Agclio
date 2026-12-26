@@ -72,7 +72,7 @@ internal fun SharedTools.environmentRequest(context:Context, env:SharedTools.Env
     val distro=checkNotNull(env.distro){"Shared tool inventory requires an independent Linux runtime"}
     val root=LinuxEnvironmentManager.rootfs(context,distro).canonicalFile
     return JSONObject().put("runtimeId",env.id).put("root",root.absolutePath).put("abi",env.abi)
-        .put("libc",env.libc.name.lowercase()).put("crestBacking",LinuxSystemBindings.executorOwner(root)==LinuxExecutor.CREST)
+        .put("libc",env.libc.name.lowercase()).put("crestBacking",LinuxSystemBindings.executorOwner(root)==LinuxExecutor.CREST.name)
 }
 
 internal suspend fun SharedTools.environmentCommand(context:Context,env:SharedTools.EnvironmentTarget,request:JSONObject=environmentRequest(context,env)):JSONObject {

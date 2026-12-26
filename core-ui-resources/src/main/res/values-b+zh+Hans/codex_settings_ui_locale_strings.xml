@@ -4,7 +4,7 @@
     <string name="agclio_codex_settings_sign_out_warning">退出后需重新登录 ChatGPT 才能使用 Codex。</string>
     <string name="agclio_codex_settings_terminal_sandbox">本地终端沙箱</string>
     <string name="agclio_codex_settings_sandbox_applies">对新建或重连的对话生效。</string>
-    <string name="agclio_codex_settings_sandbox_compatibility">为避免 PRoot 或容器中的 bubblewrap 报错，终端沙箱默认关闭。</string>
+    <string name="agclio_codex_settings_sandbox_compatibility">为避免 Linux 兼容环境中的 bubblewrap 报错，终端沙箱默认关闭。</string>
     <string name="agclio_codex_settings_quota_window">%1$s额度</string>
     <string name="agclio_codex_settings_just_reset">刚刚重置</string>
     <string name="agclio_codex_settings_reset_in">还有 %1$s重置</string>

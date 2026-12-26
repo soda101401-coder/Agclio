@@ -1,11 +1,11 @@
 #!/bin/sh
-# Unified Linux guest verification and benchmark entrypoint for PRoot, Crest, and Burrow.
+# Unified Linux guest verification and benchmark entrypoint for Crest and Burrow.
 # --executor only labels the current guest. Verify the active executor and host
 # bindings separately; a local file probe cannot validate CLI chat or restart.
 # Provide existing, empty, disposable directories. For the agent probe, export
 # the active DSH_HOME and use: mktemp -d "$DSH_HOME/.agclio-probe-XXXXXX"
 # Usage:
-#   sh guest-executor-suite.sh --executor <proot|crest|burrow> \
+#   sh guest-executor-suite.sh --executor <crest|burrow> \
 #       [--bind-dir <empty-dir>] [--agent-data-dir <empty-dir>] [--ro-dir <ro-dir>] \
 #       [--skip-bench] [--direct-dns-approved] [--json-out <file>]
 set -u
@@ -21,7 +21,7 @@ JSON_OUT=""
 
 usage() {
     cat >&2 <<'EOF'
-Usage: sh guest-executor-suite.sh --executor <proot|crest|burrow>
+Usage: sh guest-executor-suite.sh --executor <crest|burrow>
        [--bind-dir <empty-dir>] [--agent-data-dir <empty-dir>] [--ro-dir <ro-dir>]
        [--skip-bench] [--direct-dns-approved] [--json-out <file>]
 EOF
@@ -73,9 +73,9 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$EXECUTOR" in
-    proot|crest|burrow) ;;
+    crest|burrow) ;;
     *)
-        printf 'Error: --executor must be one of proot, crest, burrow\n' >&2
+        printf 'Error: --executor must be one of crest, burrow\n' >&2
         usage
         ;;
 esac

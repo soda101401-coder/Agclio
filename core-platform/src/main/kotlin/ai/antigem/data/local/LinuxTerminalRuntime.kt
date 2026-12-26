@@ -4,7 +4,6 @@ import android.content.Context
 import java.io.File
 
 enum class LinuxExecutor(val id: String, val title: String) {
-    PROOT("proot", "PRoot"),
     CREST("crest", "Crest-Chroot"),
     BURROW("burrow", "Burrow"),
     ROOT("root", "Root")
@@ -32,7 +31,7 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
         File(LocalEnvironmentManager.getPrefixDir(context), "var/lib/proot-distro/containers/$container/rootfs").isDirectory
 
     internal fun launchCommand(
-        executor: LinuxExecutor = LinuxExecutor.PROOT,
+        executor: LinuxExecutor = LinuxExecutor.CREST,
         crestExecutable: String? = null,
         argv: List<String> = emptyList()
     ): String {
@@ -46,18 +45,9 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
             printf '%s\n' 'Legacy Linux container is missing. Install an independent Linux environment in Settings.'
             exit 1
         fi
-        if [ "${executor.id}" = proot ]; then
-            pd="${'$'}PREFIX/bin/proot-distro"
-            if [ ! -x "${'$'}pd" ]; then
-                printf '%s\n' 'Existing legacy container requires proot-distro. Install it manually in Termux.'
-                exit 1
-            fi
-        fi
         """.trimIndent()
         val commandArguments = argv.joinToString(" ", transform = ::quoteShellArgument)
         val command = when (executor) {
-            LinuxExecutor.PROOT -> """exec "${'$'}pd" login --isolated '$container'""" +
-                if (argv.isEmpty()) "" else " -- $commandArguments"
             LinuxExecutor.CREST -> crestCommand(
                 LinuxEnvironmentManager.guestArgv(argv.ifEmpty { listOf("/bin/sh", "-l") })
                     .joinToString(" ", transform = ::quoteShellArgument)
@@ -95,14 +85,11 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
         fun isExecutorPackaged(context: Context, executor: LinuxExecutor): Boolean =
             LinuxEnvironmentManager.executorFiles(context, executor).let { files ->
                 files.all { it.isFile && it.canRead() && it.length() > 0 } &&
-                    files.first().canExecute() && (executor != LinuxExecutor.PROOT || files[1].canExecute())
+                    files.first().canExecute()
             }
 
         fun isLegacyExecutorAvailable(context: Context, executor: LinuxExecutor): Boolean =
             LocalEnvironmentManager.isTermuxInstalled(context) && when (executor) {
-                LinuxExecutor.PROOT -> LocalEnvironmentManager.getBinDir(context).let {
-                    File(it, "proot").canExecute() && File(it, "proot-distro").canExecute()
-                }
                 LinuxExecutor.CREST -> isExecutorPackaged(context, executor) && RustProcessRuntime.packaged(context)
                 LinuxExecutor.BURROW -> false
                 LinuxExecutor.ROOT -> false
@@ -129,7 +116,7 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
     private fun crestCommand(commandArguments: String): String = """
         if [ -d "${'$'}rootfs/.l2s" ] &&
            [ -n "${'$'}(find "${'$'}rootfs/.l2s" -mindepth 1 -print -quit)" ]; then
-            printf '%s\n' 'This rootfs contains PRoot hardlink metadata. Open it with PRoot.' >&2
+            printf '%s\n' 'This legacy rootfs contains hardlink metadata and cannot be opened here. Existing files were not changed.' >&2
             exit 125
         fi
         exec env -u LD_PRELOAD -u LD_LIBRARY_PATH "${'$'}crest" \

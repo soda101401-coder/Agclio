@@ -36,7 +36,7 @@ internal object LinuxRootfsIdentity {
                         val store = base.resolve(".l2s")
                         val crestBacking = target.isAbsolute && target.parent == store &&
                             target.fileName.toString().matches(Regex("\\.l2s\\.[0-9]+")) &&
-                            LinuxSystemBindings.executorOwner(root) == LinuxExecutor.CREST &&
+                            LinuxSystemBindings.executorOwner(root) == LinuxExecutor.CREST.name &&
                             Files.isDirectory(store, NOFOLLOW_LINKS) &&
                             Files.isRegularFile(target, NOFOLLOW_LINKS)
                         val path = if (crestBacking) base.relativize(target) else target

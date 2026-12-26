@@ -28,7 +28,7 @@ class LinuxRootfsIdentityTest {
     @Test fun crestBackingResolvesOnlyWithinTheOwnedRootfs() {
         val root = temp.newFolder("crest-parent").resolve("rootfs").apply { mkdir() }.canonicalFile
         LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.CREST)
-        LinuxSystemBindings.ensureCrestStore(root)
+        LinuxSystemBindings.ensureL2sStore(root)
         val data = File(root, ".l2s/.l2s.123").apply { writeText("guest binary") }
         Files.createSymbolicLink(File(root, "binary").toPath(), data.toPath())
         assertEquals(data, LinuxRootfsIdentity.resolve(root, "/binary"))
@@ -87,7 +87,7 @@ class LinuxRootfsIdentityTest {
     }
 
     @Test fun invalidRootfsDoesNotFallbackEvenWhenHostWorks() {
-        val availability = LinuxExecutorAvailability(true, true, true, true, true, true, "CLEAR",
+        val availability = LinuxExecutorAvailability(true, true, true, true, true, "CLEAR",
             "arm64-v8a", 37, "6.12", 16384L, "image", RuntimeLibc.GLIBC)
         val result = LinuxExecutorSelector.select(availability, LinuxExecutorPreference.AUTO,
             LinuxExecutorRequirements()) {
