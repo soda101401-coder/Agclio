@@ -390,8 +390,13 @@ class A2UiParserTest {
         ]}""")!!
         val groups = splitA2UiCardGroups(doc.blocks)
         assertEquals(2, groups.size)
-        assertTrue(groups[0].single() is A2UiNode.BarChart)
-        assertTrue(groups[1].single() is A2UiNode.Table)
+        val chart = groups[0].single() as A2UiNode.BarChart
+        assertEquals(A2UiChartType.DONUT, chart.chartType)
+        assertEquals(listOf("成立", "证伪"), chart.categories)
+        assertEquals(listOf(4.0, 1.0), chart.series.single().values)
+        val table = groups[1].single() as A2UiNode.Table
+        assertEquals(listOf("批评", "裁决"), table.columns)
+        assertEquals(listOf(listOf("gauge", "成立")), table.rows)
     }
 
     @Test

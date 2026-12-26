@@ -31,4 +31,6 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)
+    // Team admission writes and reads real JSON; mockable android.jar returns null from JSONObject.put.
+    testImplementation("org.json:json:20250107")
 }

@@ -35,7 +35,10 @@ enum class A2UiChartType {
     RADAR;
 
     companion object {
-        fun parse(raw: String?): A2UiChartType = when (raw?.trim()?.lowercase()) {
+        fun parse(raw: String?): A2UiChartType = parseOrNull(raw) ?: BAR
+
+        internal fun parseOrNull(raw: String?): A2UiChartType? = when (raw?.trim()?.lowercase()) {
+            "bar", "bar_chart", "barchart", "chart" -> BAR
             "horizontal_bar", "horizontalbar", "hbar", "bar_horizontal" -> HORIZONTAL_BAR
             "stacked_bar", "stackedbar", "stacked", "stack_bar", "stack" -> STACKED_BAR
             "line", "line_chart", "linechart", "trend" -> LINE
@@ -43,7 +46,7 @@ enum class A2UiChartType {
             "pie", "pie_chart", "piechart" -> PIE
             "donut", "doughnut", "donut_chart", "donutchart", "ring" -> DONUT
             "radar", "radar_chart", "radarchart", "spider" -> RADAR
-            else -> BAR
+            else -> null
         }
     }
 }

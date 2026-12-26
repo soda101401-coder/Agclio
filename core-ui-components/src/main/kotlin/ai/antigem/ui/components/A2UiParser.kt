@@ -333,10 +333,6 @@ private fun parseCompactNode(obj: JsonObject, dataModel: JsonObject): A2UiNode? 
         "status_item", "statusitem" -> {
             parseStatusItem(obj, dataModel)?.let { A2UiNode.StatusList(listOf(it)) }
         }
-        "bar_chart", "barchart", "chart", "line_chart", "linechart", "area_chart", "areachart",
-        "pie_chart", "piechart", "donut_chart", "donutchart",
-        "horizontal_bar", "horizontalbar", "hbar", "stacked_bar", "stackedbar",
-        "radar", "radar_chart", "radarchart" -> parseBarChart(obj, dataModel, type)
         "callout", "alert", "notice", "banner" -> {
             val text = resolveString(obj["text"] ?: obj["message"] ?: obj["body"], dataModel)
                 ?: return null
@@ -475,7 +471,7 @@ private fun parseCompactNode(obj: JsonObject, dataModel: JsonObject): A2UiNode? 
         "text", "paragraph", "note" -> parseTextNode(obj, dataModel)
         "icon" -> parseIconNode(obj, dataModel)
         "divider", "separator", "hr" -> A2UiNode.Divider
-        else -> null
+        else -> A2UiChartType.parseOrNull(type)?.let { parseBarChart(obj, dataModel, type) }
     }
 }
 
