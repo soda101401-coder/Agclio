@@ -6,6 +6,8 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 
 
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.dsJellyPopupRebound
+import ai.antigem.theme.rememberDsPopupTriggerState
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.platform.LocalResources
@@ -25,6 +27,7 @@ import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.dsPopupAnchorCarry
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
@@ -46,6 +49,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -96,10 +100,11 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
             SharedTool.entries.filterNot{it.sdkData}.mapNotNull{tool->statuses[tool.id]?.let{tool to it}}.toMap()
         }
     }
-    var menuTool by remember { mutableStateOf<SharedTool?>(null) }
+    val toolMenu = remember(runtime.identity) { SharedToolMenuState<SharedTool>() }
     var licenseTool by remember { mutableStateOf<SharedTool?>(null) }
-    var confirmRemoveTool by remember { mutableStateOf<SharedTool?>(null) }
+    var confirmRemoveTool by remember(runtime.identity) { mutableStateOf<SharedTool?>(null) }
     confirmRemoveTool?.let { tool ->
+        val confirmRuntimeIdentity = runtime.identity
         val sizeText = inventory?.get(tool)?.takeIf { it.bytes > 0L }?.let { Formatter.formatFileSize(context, it.bytes) }
         val envTool = currentEnvDevTools[tool]
         val hasEnvInstall = envTool?.installed == true && envTool.compatible
@@ -121,7 +126,9 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
             onDismiss = { confirmRemoveTool = null },
             onConfirm = {
                 confirmRemoveTool = null
-                SharedTools.remove(context, tool)
+                if (ai.antigem.data.local.RuntimeEnvironments.current(context).identity == confirmRuntimeIdentity) {
+                    SharedTools.remove(context, tool)
+                }
             }
         )
     }
@@ -314,7 +321,13 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                     }.joinToString(" · ")
                     val canSwitchToNative = tool != SharedTool.GIT && SharedTools.canInstallNative(context, tool)
                     val cacheBytes = info?.cacheBytes ?: 0L
-                    val hasMenuItems = installedAny || canSwitchToNative || cacheBytes > 0L
+                    val hasReinstallAction = installedAny && !nativeGit
+                    val hasVersionActions = !nativeGit && info != null && info.releases.size > 1
+                    val hasCacheAction = cacheBytes > 0L
+                    val hasPreviousAction = sharedToolMenuHasEarlierRows(
+                        hasReinstallAction, hasVersionActions, canSwitchToNative, hasCacheAction,
+                    )
+                    val hasMenuItems = installedAny || hasPreviousAction
 
                     Column(
                         modifier = Modifier
@@ -400,33 +413,61 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                                 )
                             }
 
-                            if (hasMenuItems && !busy) {
+                            val canOpenMenu = hasMenuItems && !busy
+                            if (canOpenMenu || toolMenu.hasOwner(tool)) {
                                 Box {
+                                    val popupTrigger = rememberDsPopupTriggerState()
+                                    val carry = popupTrigger.dragSelection
+                                    val expanded = toolMenu.isExpanded(tool)
+                                    DisposableEffect(toolMenu, tool) {
+                                        onDispose { toolMenu.abandon(tool) }
+                                    }
+                                    LaunchedEffect(canOpenMenu) {
+                                        if (!canOpenMenu) toolMenu.invalidate(tool)
+                                    }
                                     DsIconButton(
                                         icon = DsRoundedIcons.More,
                                         label = resources.getString(R.string.agclio_shared_tool_ui_more_actions, tool.title),
-                                        onClick = { menuTool = tool },
-                                        modifier = Modifier.width(32.dp).height(40.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        onClick = { toolMenu.open(tool) },
+                                        modifier = Modifier.width(32.dp).height(40.dp)
+                                            .dsPopupAnchorCarry(
+                                                state = carry,
+                                                enabled = canOpenMenu,
+                                                openImmediately = true,
+                                                onOpen = { toolMenu.open(tool) },
+                                            )
+                                            .dsJellyPopupRebound(expanded = expanded, trigger = popupTrigger),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        enabled = canOpenMenu,
                                     )
                                     DsAnchoredPopup(
-                                        expanded = menuTool == tool,
-                                        onDismissRequest = { if (menuTool == tool) menuTool = null },
-                                        fitContent = true
+                                        expanded = expanded,
+                                        onDismissRequest = { toolMenu.dismiss(tool) },
+                                        onClosed = {
+                                            val action = toolMenu.closed(tool)
+                                            if (action != null && canOpenMenu &&
+                                                ai.antigem.data.local.RuntimeEnvironments.current(context).identity == targetRuntime.identity
+                                            ) action()
+                                        },
+                                        focusable = !carry.pointerHeld,
+                                        fitContent = true,
+                                        carryState = carry,
+                                        trigger = popupTrigger,
                                     ) {
-                                        if (installedAny && !nativeGit) {
+                                        if (hasReinstallAction) {
                                             DsActionItem(
                                                 text = { Text(resources.getString(R.string.agclio_shared_tool_ui_reinstall_latest)) },
                                                 leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
                                                 enabled = SharedTools.supported(context),
                                                 onClick = {
-                                                    menuTool = null
-                                                    check.clear()
-                                                    installTool()
+                                                    toolMenu.select(tool) {
+                                                        check.clear()
+                                                        installTool()
+                                                    }
                                                 }
                                             )
                                         }
-                                        if (!nativeGit && info != null && info.releases.size > 1) {
+                                        if (hasVersionActions && info != null) {
                                             info.releases.forEach { release ->
                                                 DsActionItem(
                                                     text = { Text(resources.getString(R.string.agclio_shared_tool_ui_switch_version, release.version)) },
@@ -436,10 +477,11 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                                                     },
                                                     selected = version == release.version,
                                                     onClick = {
-                                                        menuTool = null
                                                         if (version != release.version) {
-                                                            SharedTools.select(context, tool, release.version)
-                                                        }
+                                                            toolMenu.select(tool) {
+                                                                SharedTools.select(context, tool, release.version)
+                                                            }
+                                                        } else toolMenu.dismiss(tool)
                                                     }
                                                 )
                                             }
@@ -448,23 +490,29 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                                             DsActionItem(
                                                 text = { Text(resources.getString(R.string.agclio_shared_tool_ui_native_package)) },
                                                 leadingIcon = { Icon(DsRoundedIcons.Download, null) },
-                                                onClick = { menuTool = null; SharedTools.installNative(context, tool) }
+                                                onClick = {
+                                                    toolMenu.select(tool) { SharedTools.installNative(context, tool) }
+                                                }
                                             )
                                         }
-                                        if (cacheBytes > 0L) {
+                                        if (hasCacheAction) {
                                             DsActionItem(
                                                 text = { Text(resources.getString(R.string.agclio_shared_tool_ui_clear_cache, Formatter.formatFileSize(context, cacheBytes))) },
                                                 leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
                                                 enabled = SharedTools.supported(context),
-                                                onClick = { menuTool = null; SharedTools.clearDownloadCache(context, tool) }
+                                                onClick = {
+                                                    toolMenu.select(tool) { SharedTools.clearDownloadCache(context, tool) }
+                                                }
                                             )
                                         }
                                         if (installedAny) {
-                                            DsHairlineDivider()
+                                            if (hasPreviousAction) DsHairlineDivider()
                                             DsActionItem(
                                                 text = { Text(resources.getString(R.string.agclio_shared_tool_ui_uninstall), color = AppColors.danger) },
                                                 leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
-                                                onClick = { menuTool = null; confirmRemoveTool = tool }
+                                                onClick = {
+                                                    toolMenu.select(tool) { confirmRemoveTool = tool }
+                                                }
                                             )
                                         }
                                     }
