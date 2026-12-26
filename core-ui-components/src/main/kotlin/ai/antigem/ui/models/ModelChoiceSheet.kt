@@ -83,55 +83,56 @@ fun ModelChoiceSheet(
         dismiss()
         applySelection()
     }
-    DsBottomSheet(
-        onDismiss = { dismiss() },
-        skipPartiallyExpanded = true,
-        imePadding = true,
-    ) {
+    val showBottomBar = showSearch || actions != null
+    val bottomBar: @Composable () -> Unit = {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .dsSheetHeightCap(0.90f)
+            Modifier.fillMaxWidth()
                 .padding(horizontal = AgclioDesign.spacing.md)
                 .padding(bottom = AgclioDesign.spacing.md)
         ) {
-            val showBottomBar = showSearch || actions != null
-            LazyColumn(
+            DsHairlineDivider(
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = AgclioDesign.spacing.xs),
+                color = colors.onSurface.copy(alpha = 0.08f)
+            )
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .selectableGroup(),
-                contentPadding = PaddingValues(bottom = if (showBottomBar) AgclioDesign.spacing.sm else AgclioDesign.spacing.xs)
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                content(if (showSearch) query.trim() else "", noMatches, choose)
-            }
-            if (showBottomBar) {
-                DsHairlineDivider(
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = AgclioDesign.spacing.xs),
-                    color = colors.onSurface.copy(alpha = 0.08f)
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (showSearch) {
-                        DsSearchField(
-                            value = query,
-                            onValueChange = { query = it },
-                            placeholder = stringResource(R.string.open_code_model_sheet_search_models_or_providers),
-                            clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                            modifier = Modifier.weight(1f),
-                            onSearch = { keyboardController?.hide() }
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                    actions?.invoke(this)
+                if (showSearch) {
+                    DsSearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = stringResource(R.string.open_code_model_sheet_search_models_or_providers),
+                        clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                        modifier = Modifier.weight(1f),
+                        onSearch = { keyboardController?.hide() }
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
+                actions?.invoke(this)
             }
+        }
+    }
+    DsBottomSheet(
+        onDismiss = { dismiss() },
+        imePadding = true,
+        title = stringResource(R.string.main_ui_choose_model),
+        footer = if (showBottomBar) bottomBar else null,
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth()
+                .dsSheetHeightCap(0.90f)
+                .padding(horizontal = AgclioDesign.spacing.md)
+                .selectableGroup(),
+            contentPadding = PaddingValues(
+                bottom = if (showBottomBar) AgclioDesign.spacing.sm else AgclioDesign.spacing.lg
+            ),
+        ) {
+            content(if (showSearch) query.trim() else "", noMatches, choose)
         }
     }
 }
@@ -213,12 +214,7 @@ fun ModelChoiceGroupLabel(
     footer: (@Composable () -> Unit)? = null
 ) {
     val hasSummary = windows.isNotEmpty() || footer != null
-    val headerMinHeight = if (first && !hasSummary) AgclioDesign.sizes.sheetHeaderMinHeight else 0.dp
-    val topInset = when {
-        !first -> AgclioDesign.spacing.lg
-        hasSummary -> AgclioDesign.spacing.xxs
-        else -> 0.dp
-    }
+    val topInset = if (first) AgclioDesign.spacing.xxs else AgclioDesign.spacing.lg
     Column(
         Modifier.fillMaxWidth().padding(top = topInset, bottom = AgclioDesign.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
@@ -240,7 +236,7 @@ fun ModelChoiceGroupLabel(
             }
         }
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = headerMinHeight).padding(horizontal = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

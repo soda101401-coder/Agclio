@@ -47,7 +47,6 @@ import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsObjectRow
-import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsTopBar
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -401,7 +400,14 @@ internal fun SettingsSheet(
     dismissible: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true, dismissible = dismissible) {
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        dismissible = dismissible,
+        title = title,
+        subtitle = subtitle,
+        leading = leading,
+        headerActions = headerActions,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -410,12 +416,6 @@ internal fun SettingsSheet(
                 .padding(bottom = SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            DsSheetHeader(
-                title = title,
-                subtitle = subtitle,
-                leading = leading,
-                actions = headerActions
-            )
             val body = Modifier.fillMaxWidth().weight(1f, fill = false)
             val spacing = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             if (scrollContent) {

@@ -64,6 +64,8 @@ fun <T> DsSelectionSheet(
         onDismiss = onDismiss,
         modifier = modifier,
         imePadding = showSearch,
+        title = title,
+        subtitle = subtitle,
     ) {
         Column(
             modifier = Modifier
@@ -72,7 +74,6 @@ fun <T> DsSelectionSheet(
                 .padding(horizontal = AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
-            DsSheetHeader(title = title, subtitle = subtitle)
             if (showSearch) {
                 DsCompactSearchField(
                     value = query,

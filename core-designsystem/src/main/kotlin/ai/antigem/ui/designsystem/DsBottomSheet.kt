@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -45,6 +46,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -72,7 +74,7 @@ fun dsSheetContainerColor(): Color {
     return if (isDark) colors.surfaceContainer else dsGroupedCanvasColor()
 }
 
-/** Compatibility entry for the standard snap sheet; kept so existing panels use one implementation. */
+/** A title opts into fixed page navigation. The body owns its scrolling and the optional footer stays outside it. */
 @Suppress("UNUSED_PARAMETER")
 @Composable
 fun DsBottomSheet(
@@ -87,6 +89,11 @@ fun DsBottomSheet(
     imePadding: Boolean = true,
     dismissible: Boolean = true,
     animateContentSize: Boolean = false,
+    title: String? = null,
+    subtitle: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    headerActions: (@Composable RowScope.() -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     DsSnapBottomSheet(
@@ -98,7 +105,28 @@ fun DsBottomSheet(
         imePadding = imePadding,
         dismissible = dismissible,
         animateContentSize = animateContentSize,
-    ) { _ -> content() }
+    ) { dismissSheet ->
+        if (title != null) {
+            val closeButton: @Composable () -> Unit = {
+                DsTopBarIconButton(DsRoundedIcons.Close, stringResource(R.string.accounts_ui_close), dismissSheet)
+            }
+            DsSheetHeader(
+                title = title,
+                subtitle = subtitle,
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
+                leading = leading ?: if (dismissible) closeButton else null,
+                actions = headerActions,
+            )
+        }
+        if (footer == null) {
+            content()
+        } else {
+            Column(if (imePadding) Modifier.imePadding() else Modifier) {
+                Column(Modifier.fillMaxWidth().weight(1f, fill = false), content = content)
+                footer()
+            }
+        }
+    }
 }
 
 /**
@@ -181,23 +209,20 @@ fun DsSheetHeader(
     leading: (@Composable () -> Unit)? = null,
     actions: (@Composable RowScope.() -> Unit)? = null
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth()
-            .heightIn(min = AgclioDesign.sizes.sheetHeaderMinHeight)
-            .padding(vertical = AgclioDesign.spacing.xxs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+    DsCenteredBarLayout(
+        modifier = modifier.fillMaxWidth(),
+        minRowHeight = AgclioDesign.sizes.sheetHeaderMinHeight,
     ) {
-        if (leading != null) {
-            leading()
-        }
+        Box(Modifier.layoutId("nav")) { leading?.invoke() }
         Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier.layoutId("center").padding(vertical = AgclioDesign.spacing.xxs),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
         ) {
             Text(
                 text = title,
                 modifier = Modifier.semantics { heading() },
+                textAlign = TextAlign.Center,
                 style = AgclioDesign.typography.pageTitle.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
@@ -213,12 +238,10 @@ fun DsSheetHeader(
                 )
             }
         }
-        if (actions != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                content = actions
-            )
-        }
+        Row(
+            modifier = Modifier.layoutId("actions"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+        ) { actions?.invoke(this) }
     }
 }

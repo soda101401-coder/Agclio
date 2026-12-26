@@ -449,9 +449,9 @@ private fun DsTopBarLayout(
         Modifier
     }
     Column(modifier = modifier.then(scrimModifier).fillMaxWidth()) {
-        val minRowHeight = AgclioDesign.sizes.listRow
-        val slotGap = AgclioDesign.spacing.sm
-        Layout(
+        DsCenteredBarLayout(
+            minRowHeight = AgclioDesign.sizes.listRow,
+            titleHorizontalPadding = titleHorizontalPadding,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
@@ -556,36 +556,48 @@ private fun DsTopBarLayout(
                     content = actions
                 )
             }
-        ) { measurables, constraints ->
-            val loose = constraints.copy(minWidth = 0, minHeight = 0)
-            val navPlaceable = measurables.first { it.layoutId == "nav" }.measure(loose)
-            val actionsPlaceable = measurables.first { it.layoutId == "actions" }.measure(loose)
-            val gapPx = slotGap.roundToPx()
-            val minPadPx = titleHorizontalPadding.roundToPx()
-            val totalWidth = constraints.maxWidth
-            val availStart = maxOf(navPlaceable.width + gapPx, minPadPx).coerceAtMost(totalWidth)
-            val availEnd = (totalWidth - maxOf(actionsPlaceable.width + gapPx, if (actionsPlaceable.width > 0) 0 else minPadPx))
-                .coerceAtLeast(availStart)
-            val centerMaxWidth = (availEnd - availStart).coerceAtLeast(0)
-            val centerPlaceable = measurables.first { it.layoutId == "center" }
-                .measure(loose.copy(maxWidth = centerMaxWidth))
-            val height = maxOf(
-                minRowHeight.roundToPx(),
-                navPlaceable.height,
-                centerPlaceable.height,
-                actionsPlaceable.height
+        )
+    }
+}
+
+/** Center the title on the bar, clamping it between measured navigation and actions. */
+@Composable
+internal fun DsCenteredBarLayout(
+    modifier: Modifier,
+    minRowHeight: Dp,
+    titleHorizontalPadding: Dp = 0.dp,
+    content: @Composable () -> Unit,
+) {
+    val slotGap = AgclioDesign.spacing.sm
+    Layout(modifier = modifier, content = content) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val navPlaceable = measurables.first { it.layoutId == "nav" }.measure(loose)
+        val actionsPlaceable = measurables.first { it.layoutId == "actions" }.measure(loose)
+        val gapPx = slotGap.roundToPx()
+        val minPadPx = titleHorizontalPadding.roundToPx()
+        val totalWidth = constraints.maxWidth
+        val availStart = maxOf(navPlaceable.width + gapPx, minPadPx).coerceAtMost(totalWidth)
+        val availEnd = (totalWidth - maxOf(actionsPlaceable.width + gapPx, if (actionsPlaceable.width > 0) 0 else minPadPx))
+            .coerceAtLeast(availStart)
+        val centerMaxWidth = (availEnd - availStart).coerceAtLeast(0)
+        val centerPlaceable = measurables.first { it.layoutId == "center" }
+            .measure(loose.copy(maxWidth = centerMaxWidth))
+        val height = maxOf(
+            minRowHeight.roundToPx(),
+            navPlaceable.height,
+            centerPlaceable.height,
+            actionsPlaceable.height
+        )
+        val idealCenterX = (totalWidth - centerPlaceable.width) / 2
+        val maxCenterX = (availEnd - centerPlaceable.width).coerceAtLeast(availStart)
+        val centerX = idealCenterX.coerceIn(availStart, maxCenterX)
+        layout(totalWidth, height) {
+            navPlaceable.placeRelative(0, (height - navPlaceable.height) / 2)
+            centerPlaceable.placeRelative(centerX, (height - centerPlaceable.height) / 2)
+            actionsPlaceable.placeRelative(
+                (totalWidth - actionsPlaceable.width).coerceAtLeast(0),
+                (height - actionsPlaceable.height) / 2
             )
-            val idealCenterX = (totalWidth - centerPlaceable.width) / 2
-            val maxCenterX = (availEnd - centerPlaceable.width).coerceAtLeast(availStart)
-            val centerX = idealCenterX.coerceIn(availStart, maxCenterX)
-            layout(totalWidth, height) {
-                navPlaceable.placeRelative(0, (height - navPlaceable.height) / 2)
-                centerPlaceable.placeRelative(centerX, (height - centerPlaceable.height) / 2)
-                actionsPlaceable.placeRelative(
-                    (totalWidth - actionsPlaceable.width).coerceAtLeast(0),
-                    (height - actionsPlaceable.height) / 2
-                )
-            }
         }
     }
 }
