@@ -9,7 +9,20 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.data.local.DshLocalRuntime
+import ai.antigem.data.local.LocalCliJobs
+import ai.antigem.data.local.OnboardingBootstrapCoordinator
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.SharedTools
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsSwitch
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.settings.SettingsPageBody
 import ai.antigem.ui.settings.SettingsSection
@@ -113,24 +126,52 @@ fun AgentsSettingsPage(
     val enabledLabel = stringResource(R.string.agclio_agent_enabled)
     val tapEnableLabel = stringResource(R.string.agent_management_tap_enable)
 
-    val builtInRows = listOf(
+    val cliJobs by remember(context) { LocalCliJobs.observe(context) }
+        .collectAsStateWithLifecycle(initialValue = emptyMap())
+    val dshStatus by DshLocalRuntime.status.collectAsStateWithLifecycle()
+    val installedCliMap by produceState<Map<String, Boolean>?>(
+        initialValue = null,
+        runtimeReady,
+        requiresRestart,
+        cliJobs,
+        dshStatus.phase,
+    ) {
+        if (!runtimeReady || requiresRestart) {
+            value = null
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            val runtime = RuntimeEnvironments.current(context)
+            val target = SharedTools.installedEnvironment(context, runtime.id) ?: return@withContext null
+            runCatching {
+                SharedTools.inspectEnvironment(context, target)
+                    .associate { it.toolId to (it.installed && it.compatible) }
+            }.getOrNull()
+        }
+    }
+
+    val allBuiltInRows = listOf(
         Triple(AgentKind.AGY, SettingsSection.ANTIGRAVITY, "Antigravity"),
         Triple(AgentKind.CLAUDE, SettingsSection.CLAUDE, "Claude Code"),
         Triple(AgentKind.CODEX, SettingsSection.CODEX, "Codex"),
         Triple(AgentKind.OPENCODE, SettingsSection.OPENCODE, "OpenCode"),
         Triple(AgentKind.DSH, SettingsSection.DSH, "DeepSeek Harness"),
     )
+    // Hide local CLI switches while local Linux runtime is not installed (except remote DSH).
+    val builtInRows = if (runtimeReady || requiresRestart) allBuiltInRows
+        else allBuiltInRows.filter { (kind, _, _) -> kind == AgentKind.DSH && dshRemote }
 
     SettingsPageBody(modifier = modifier) {
-        if (!runtimeReady) {
+        if (!runtimeReady && !requiresRestart) {
             DsSettingsGroup(1, containerColor = cardBg) {
                 DsSettingsRow(title = stringResource(R.string.agclio_chat_connection_runtime_missing),
                     subtitle = stringResource(R.string.agent_management_install_first),
                     showChevron = true, onClick = { onNavigate(SettingsSection.SERVERS) })
             }
         }
-        val showPaseo = paseo != null
-        if (builtInRows.isNotEmpty() || showPaseo) DsSectionHeader(stringResource(R.string.settings_group_agents))
+        val showPaseo = paseo != null && (runtimeReady || paseoRemote)
+        if (builtInRows.isNotEmpty() || showPaseo) {
+        DsSectionHeader(stringResource(R.string.settings_group_agents))
         DsSettingsGroup(count = builtInRows.size + if (showPaseo) 1 else 0, containerColor = cardBg) { index ->
             if (index < builtInRows.size) {
                 val (kind, section, title) = builtInRows[index]
@@ -149,9 +190,32 @@ fun AgentsSettingsPage(
                     ai.antigem.data.session.AuthPhase.ERROR -> stringResource(R.string.agy_cloud_ui_not_ready)
                     else -> null
                 }
+                val cliToolId = when (kind) {
+                    AgentKind.AGY -> "agy"
+                    AgentKind.CLAUDE -> "claude"
+                    AgentKind.CODEX -> "codex"
+                    AgentKind.OPENCODE -> "opencode"
+                    AgentKind.DSH -> "dsh"
+                    else -> null
+                }
+                val isLocalCli = !requiresRestart && !(kind == AgentKind.DSH && dshRemote) && cliToolId != null
+                val cliInstalling = isLocalCli && (
+                    (cliToolId == "dsh" && dshStatus.phase == DshLocalRuntime.Phase.INSTALLING) ||
+                        cliJobs[cliToolId]?.running == true
+                )
+                val cliKnownMissing = isLocalCli && !actual && installedCliMap != null && installedCliMap?.get(cliToolId) == false
+                val startCliDownload: () -> Unit = {
+                    if (cliToolId != null) {
+                        OnboardingBootstrapCoordinator.installCli(context, cliToolId)
+                    }
+                }
                 DsSettingsRow(
                     title = title,
-                    subtitle = agentManagementSubtitle(modeSubtitle, account, enabledLabel),
+                    subtitle = when {
+                        cliInstalling -> stringResource(R.string.onboarding_cli_installing)
+                        cliKnownMissing -> stringResource(R.string.agent_management_not_installed_hint)
+                        else -> agentManagementSubtitle(modeSubtitle, account, enabledLabel)
+                    },
                     subtitleMaxLines = 1,
                     leading = {
                         AgentBrandLogo(
@@ -161,17 +225,32 @@ fun AgentsSettingsPage(
                         )
                     },
                     trailing = {
-                        DsSwitch(
-                            checked = actual,
-                            onCheckedChange = { next -> changeEnabled(kind, next) },
-                            enabled = !isApplying && (!actual || canTurnOff)
-                        )
+                        when {
+                            cliInstalling -> Text(
+                                text = stringResource(R.string.onboarding_cli_installing),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            cliKnownMissing -> DsButton(
+                                text = stringResource(R.string.agent_management_download_cli),
+                                onClick = startCliDownload,
+                                kind = DsButtonKind.PRIMARY,
+                                size = DsButtonSize.COMPACT,
+                            )
+                            else -> DsSwitch(
+                                checked = actual,
+                                onCheckedChange = { next -> changeEnabled(kind, next) },
+                                enabled = !isApplying && (!actual || canTurnOff)
+                            )
+                        }
                     },
                     onClick = {
-                        when (destination) {
-                            AgentSetupDestination.ENABLE -> changeEnabled(kind, true)
-                            AgentSetupDestination.ACCOUNT -> onOpenAccount(kind)
-                            AgentSetupDestination.DETAILS -> onNavigate(section)
+                        when {
+                            cliInstalling -> Unit
+                            cliKnownMissing -> startCliDownload()
+                            destination == AgentSetupDestination.ENABLE -> changeEnabled(kind, true)
+                            destination == AgentSetupDestination.ACCOUNT -> onOpenAccount(kind)
+                            else -> onNavigate(section)
                         }
                     }
                 )
@@ -197,6 +276,7 @@ fun AgentsSettingsPage(
                     onClick = if (paseoKnown) ({ onNavigate(SettingsSection.PASEO) }) else null
                 )
             }
+        }
         }
         AcpSettings(visibleEnabled, showBuiltInModes = false)
     }

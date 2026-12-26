@@ -298,12 +298,6 @@ class MainActivity : ComponentActivity() {
 
             val context = androidx.compose.ui.platform.LocalContext.current
             val permissionOnboarding = remember { getPreferences(android.content.Context.MODE_PRIVATE) }
-            var showPermissionsDialog by rememberSaveable {
-                mutableStateOf(
-                    !permissionOnboarding.getBoolean("permission_onboarding_completed", false) &&
-                        !ai.antigem.ui.components.PermissionUtils.hasNotificationPermission(context)
-                )
-            }
 
             val isInstalledState by chatViewModel.isLocalToolsInstalled
                 .collectAsStateWithLifecycle(initialValue = remember(context) { RuntimeEnvironments.current(context).isInstalled })
@@ -338,26 +332,24 @@ class MainActivity : ComponentActivity() {
             val canSetUpLocalRuntime = !remoteMode &&
                 !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
             val installRuntime = if (!isInstalledState && canSetUpLocalRuntime) appNavigator::openRuntimeSetup else null
-            var runtimeIntroCompleted by rememberSaveable {
-                mutableStateOf(permissionOnboarding.getBoolean("runtime_setup_intro_completed", false))
-            }
-            fun finishRuntimeIntro() {
-                permissionOnboarding.edit().putBoolean("runtime_setup_intro_completed", true).apply()
-                runtimeIntroCompleted = true
-            }
-            LaunchedEffect(isInstalledState, canSetUpLocalRuntime) {
-                if (!runtimeIntroCompleted && (isInstalledState || !canSetUpLocalRuntime)) finishRuntimeIntro()
-            }
 
-            val showRuntimeIntro = !runtimeIntroCompleted && canSetUpLocalRuntime && !isInstalledState &&
-                !RuntimeEnvironments.current(context).isInstalled
-            var deferPermissionIntro by rememberSaveable { mutableStateOf(false) }
-            LaunchedEffect(isInstalledState, canSetUpLocalRuntime) {
-                if (isInstalledState || !canSetUpLocalRuntime) deferPermissionIntro = false
+            DisposableEffect(Unit) {
+                ai.antigem.data.local.OnboardingBootstrapCoordinator.onKeepAliveRequested = { ctx ->
+                    ai.antigem.data.service.AgclioService.start(ctx)
+                }
+                onDispose {}
             }
-            val showPermissionsNow = showPermissionsDialog && !showRuntimeIntro && !deferPermissionIntro
+            // Evaluated once at launch so finishing Linux in background during Step 2/3 never kicks the user out mid-flow.
+            var showOnboardingNow by rememberSaveable {
+                val needsRuntime = !permissionOnboarding.getBoolean("runtime_setup_intro_completed", false) &&
+                    canSetUpLocalRuntime && !RuntimeEnvironments.current(context).isInstalled
+                val needsPermission = !permissionOnboarding.getBoolean("permission_onboarding_completed", false) &&
+                    !ai.antigem.ui.components.PermissionUtils.hasNotificationPermission(context)
+                mutableStateOf(needsRuntime || needsPermission)
+            }
+            val onboardingEnabledAgents by chatViewModel.enabledAgents.collectAsStateWithLifecycle()
             // The route fade reveals this canvas. Use the destination's existing palette, not the app background.
-            val workspaceSurface = if (showPermissionsNow) null else when (currentViewMode) {
+            val workspaceSurface = if (showOnboardingNow) null else when (currentViewMode) {
                 AppViewMode.IDE -> ThemeManager.colorsOf(ThemeManager.themeFor(true)).editorBg
                 AppViewMode.TERMINAL -> ThemeManager.colorsOf(ThemeManager.themeFor(displayedDarkTheme)).terminalBg
                 else -> null
@@ -374,24 +366,21 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                         color = workspaceSurface ?: MaterialTheme.colorScheme.background
                     ) {
-                        if (showPermissionsNow) {
-                            ai.antigem.ui.components.AppPermissionsDialog(
-                                onDismissOrCompleted = {
-                                    permissionOnboarding.edit().putBoolean("permission_onboarding_completed", true).apply()
-                                    showPermissionsDialog = false
-                                }
+                        if (showOnboardingNow) {
+                            ai.antigem.ui.onboarding.OnboardingFlowScreen(
+                                authPreferences = appAuthPrefs,
+                                enabledAgents = onboardingEnabledAgents,
+                                onApplyAgents = { chatViewModel.applyAgents(it) },
+                                onCompleted = {
+                                    permissionOnboarding.edit()
+                                        .putBoolean("permission_onboarding_completed", true)
+                                        .putBoolean("runtime_setup_intro_completed", true)
+                                        .apply()
+                                    showOnboardingNow = false
+                                },
+                                paseo = chatViewModel.paseoBackend,
                             )
                         } else {
-                            if (showRuntimeIntro) {
-                                ai.antigem.ui.designsystem.DsConfirmDialog(
-                                    title = androidx.compose.ui.res.stringResource(R.string.agent_management_first_runtime),
-                                    message = androidx.compose.ui.res.stringResource(R.string.agent_management_install_first),
-                                    confirmLabel = androidx.compose.ui.res.stringResource(R.string.agclio_chat_connection_runtime_install),
-                                    dismissLabel = androidx.compose.ui.res.stringResource(R.string.agent_question_panel_skip),
-                                    onConfirm = { deferPermissionIntro = true; finishRuntimeIntro(); appNavigator.openRuntimeSetup() },
-                                    onDismiss = ::finishRuntimeIntro,
-                                )
-                            }
                             var skipNextRouteFade by remember { mutableStateOf(false) }
                             val backProgress = rememberAppPredictiveBackProgress(
                                 enabled = currentViewMode != AppViewMode.CHAT,

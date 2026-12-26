@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_brand_eyebrow">Agclio</string>
+    <string name="onboarding_step_back">返回</string>
+    <string name="onboarding_step_continue">继续</string>
+    <string name="onboarding_step_skip">暂时跳过</string>
+    <string name="onboarding_step_start">开始使用</string>
+    <string name="onboarding_step_counter">%1$d / %2$d</string>
+
+    <string name="onboarding_step1_title">配置运行环境</string>
+    <string name="onboarding_step1_subtitle">选择本地执行器与基础工具，或连接远程服务器。</string>
+    <string name="onboarding_mode_local">本地运行</string>
+    <string name="onboarding_mode_remote">连接远程服务器</string>
+
+    <string name="onboarding_executor_section">Linux 执行器</string>
+    <string name="onboarding_executor_recommended">推荐</string>
+    <string name="onboarding_executor_root_desc">原生内核执行，性能最佳</string>
+    <string name="onboarding_executor_crest_desc">免 Root 默认执行器，稳定均衡</string>
+    <string name="onboarding_executor_burrow_desc">实验性用户态兼容执行器</string>
+    <string name="onboarding_executor_auto_desc">按设备环境自动选择</string>
+
+    <string name="onboarding_mirror_section">Linux 镜像源</string>
+    <string name="onboarding_mirror_row_title">镜像下载源</string>
+    <string name="onboarding_mirror_row_subtitle">仅用于 Linux 根文件系统下载，卡顿时可手动切换</string>
+    <string name="onboarding_mirror_sheet_title">选择 Linux 镜像源</string>
+    <string name="onboarding_mirror_sheet_close">关闭</string>
+    <string name="onboarding_import_archive_title">导入本地镜像压缩包</string>
+    <string name="onboarding_import_archive_subtitle">支持本地 .tar.gz / .tar.xz 离线导入</string>
+    <string name="onboarding_import_archive_selected">已选择：%1$s</string>
+    <string name="onboarding_import_archive_pick">选择文件</string>
+    <string name="onboarding_import_archive_repick">重选</string>
+
+    <string name="onboarding_tools_section">基础工具</string>
+    <string name="onboarding_tools_required_badge">必需</string>
+    <string name="onboarding_tool_node_desc">DSH / Paseo / MCP 运行必需</string>
+    <string name="onboarding_tool_git_desc">代码仓库与插件安装必需</string>
+    <string name="onboarding_tool_python_desc">数据分析与自动化脚本（可选）</string>
+
+    <string name="onboarding_remote_url_label">远程 Rust Bridge 地址</string>
+    <string name="onboarding_remote_url_placeholder">https://host:8443</string>
+    <string name="onboarding_remote_token_label">访问令牌</string>
+    <string name="onboarding_remote_token_placeholder">可选访问令牌</string>
+    <string name="onboarding_remote_hint">远程模式直连已部署的远端 Bridge，无需在手机本地下载 Linux 根文件系统。</string>
+
+    <string name="onboarding_step2_title">权限与后台保活</string>
+    <string name="onboarding_step2_subtitle">用于后台保活、进度提醒与本地文件访问。</string>
+    <string name="onboarding_perms_basic_section">基础权限</string>
+    <string name="onboarding_perms_keepalive_section">后台保活（推荐，非强制）</string>
+    <string name="onboarding_perm_notification_title">通知权限</string>
+    <string name="onboarding_perm_notification_desc">用于显示后台下载进度与任务完成提醒</string>
+    <string name="onboarding_perm_storage_title">存储访问</string>
+    <string name="onboarding_perm_storage_desc">读写本地项目代码与工作区文件</string>
+    <string name="onboarding_perm_battery_title">忽略电池优化</string>
+    <string name="onboarding_perm_battery_desc">防止息屏或切后台时中断下载与 CLI 任务</string>
+    <string name="onboarding_perm_autostart_title">允许应用自启动</string>
+    <string name="onboarding_perm_autostart_desc">适配小米/OPPO/vivo/华为等系统后台保活策略</string>
+    <string name="onboarding_perm_optional_badge">可选</string>
+    <string name="onboarding_perm_grant">授权</string>
+    <string name="onboarding_perm_granted">已开启</string>
+    <string name="onboarding_perm_open_settings">前往设置</string>
+
+    <string name="onboarding_step3_title">下载并启用模型</string>
+    <string name="onboarding_step3_subtitle">按需下载并启用代理，也可稍后在设置中管理。</string>
+    <string name="onboarding_cli_download">下载</string>
+    <string name="onboarding_cli_queued">等待环境</string>
+    <string name="onboarding_cli_installing">安装中…</string>
+    <string name="onboarding_cli_ready_badge">已就绪</string>
+    <string name="onboarding_cli_sign_in">登录</string>
+    <string name="onboarding_cli_agy_desc">Gemini 多模态与全能本地代理</string>
+    <string name="onboarding_cli_claude_desc">Anthropic 代码推理与工程代理</string>
+    <string name="onboarding_cli_codex_desc">OpenAI 终端编码代理</string>
+    <string name="onboarding_cli_opencode_desc">多模型开源本地编码代理</string>
+    <string name="onboarding_cli_dsh_desc">基于 Node 的本地 Shell 与工作流</string>
+    <string name="onboarding_cli_paseo_desc">基于 Node 的移动端跨设备代理</string>
+
+    <string name="onboarding_progress_linux">正在准备 Linux 运行环境…</string>
+    <string name="onboarding_progress_tools">正在安装基础工具…</string>
+    <string name="onboarding_progress_ready">Linux 环境与基础工具已就绪</string>
+    <string name="onboarding_progress_done">完成</string>
+    <string name="onboarding_progress_failed">运行环境配置失败</string>
+
+    <string name="notification_background_download">正在后台下载运行环境与基础工具</string>
+    <string name="agent_management_download_cli">下载</string>
+    <string name="agent_management_not_installed_hint">未安装 · 点击下载</string>
+    <string name="agent_management_setup_runtime_cta">前往配置运行环境</string>
+</resources>

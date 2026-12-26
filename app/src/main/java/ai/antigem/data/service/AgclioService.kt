@@ -38,7 +38,12 @@ import ai.antigem.data.local.LocalAgentLifecycleSignal
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.canReleaseForegroundLease
 import ai.antigem.data.local.privateRuntimeOwnsNativeWork
+import ai.antigem.data.local.DshLocalRuntime
+import ai.antigem.data.local.LinuxEnvironmentManager
+import ai.antigem.data.local.LocalCliJobs
+import ai.antigem.data.local.OnboardingBootstrapCoordinator
 import ai.antigem.data.local.RuntimeHostClient
+import ai.antigem.data.local.SharedTools
 import ai.antigem.data.preferences.AndroidHostMode
 import ai.antigem.data.preferences.AndroidHostModePreferences
 import ai.antigem.data.remote.ExternalMcpGateway
@@ -79,12 +84,13 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var retainChatTurn = false
     private var activeAgentWork: Boolean = false
     private var automationActive = false
+    private var downloadActive = false
     private var currentSessionCount: Int = 0
     /** Run panel / IDE commands still running (they keep this service, and so the app, alive). */
     private var currentRunCount: Int = 0
 
     private val shouldHoldWakeLock: Boolean
-        get() = manualWakeLockRequested || ((mainProcessAgentWork() || retainChatTurn || automationActive) && !autoWakeSuppressed)
+        get() = manualWakeLockRequested || downloadActive || ((mainProcessAgentWork() || retainChatTurn || automationActive) && !autoWakeSuppressed)
 
     private fun mainProcessAgentWork() = activeAgentWork && !LocalServerManager.privateRuntimeOwnsNativeWork()
 
@@ -99,7 +105,7 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     private fun retainedForeground(): Boolean {
         val gateway = ExternalMcpGateway.state.value
-        return manualWakeLockRequested || mainProcessAgentWork() || retainChatTurn || automationActive ||
+        return manualWakeLockRequested || downloadActive || mainProcessAgentWork() || retainChatTurn || automationActive ||
             LocalAutomationScheduler.runningTaskId.value != null ||
             BackgroundChatTurn.receipt.value?.phase == BackgroundTurnPhase.RETAINING ||
             currentSessionCount > 0 || currentRunCount > 0 || gateway.starting || gateway.url != null
@@ -232,6 +238,7 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
         activeAgentWork = RuntimeBindingInventory.activeAgentWork.value
         automationActive = LocalAutomationScheduler.runningTaskId.value != null
+        downloadActive = OnboardingBootstrapCoordinator.hasActiveDownloads()
         if (shouldHoldWakeLock) {
             acquireWakeLocksInternal(userInitiated = false)
         }
@@ -244,6 +251,23 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 if (active != automationActive) {
                     automationActive = active
                     if (!active && !activeAgentWork && !retainChatTurn) autoWakeSuppressed = false
+                    syncWakeLockState(userInitiated = false)
+                    updateNotification()
+                    reviewSleep()
+                }
+            }
+        }
+        serviceScope.launch {
+            listOf<Flow<*>>(
+                OnboardingBootstrapCoordinator.state,
+                LinuxEnvironmentManager.states,
+                SharedTools.states,
+                LocalCliJobs.busy,
+                DshLocalRuntime.status,
+            ).map { it.map { Unit } }.merge().collect {
+                val active = OnboardingBootstrapCoordinator.hasActiveDownloads()
+                if (active != downloadActive) {
+                    downloadActive = active
                     syncWakeLockState(userInitiated = false)
                     updateNotification()
                     reviewSleep()
@@ -398,7 +422,11 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
         val sessions = resources.getQuantityString(R.plurals.notification_terminal_sessions, currentSessionCount, currentSessionCount)
         val sessionText = if (currentRunCount > 0) getString(R.string.notification_terminal_running, sessions, currentRunCount) else sessions
-        val notificationText = if (wakeLockHeld) getString(R.string.notification_terminal_wake_lock, sessionText) else sessionText
+        val notificationText = when {
+            downloadActive -> getString(R.string.notification_background_download)
+            wakeLockHeld -> getString(R.string.notification_terminal_wake_lock, sessionText)
+            else -> sessionText
+        }
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP

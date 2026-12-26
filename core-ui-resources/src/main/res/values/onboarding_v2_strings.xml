@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_brand_eyebrow">Agclio</string>
+    <string name="onboarding_step_back">Back</string>
+    <string name="onboarding_step_continue">Continue</string>
+    <string name="onboarding_step_skip">Skip for now</string>
+    <string name="onboarding_step_start">Get started</string>
+    <string name="onboarding_step_counter">%1$d / %2$d</string>
+
+    <string name="onboarding_step1_title">Set Up Runtime</string>
+    <string name="onboarding_step1_subtitle">Choose a local executor and base tools, or connect to a remote server.</string>
+    <string name="onboarding_mode_local">Local</string>
+    <string name="onboarding_mode_remote">Remote Server</string>
+
+    <string name="onboarding_executor_section">Linux Executor</string>
+    <string name="onboarding_executor_recommended">Recommended</string>
+    <string name="onboarding_executor_root_desc">Native kernel execution with best performance</string>
+    <string name="onboarding_executor_crest_desc">Default rootless executor with balanced stability</string>
+    <string name="onboarding_executor_burrow_desc">Experimental userspace compatibility executor</string>
+    <string name="onboarding_executor_auto_desc">Automatically select an available executor</string>
+
+    <string name="onboarding_mirror_section">Linux Image Source</string>
+    <string name="onboarding_mirror_row_title">Image download mirror</string>
+    <string name="onboarding_mirror_row_subtitle">Used only for Linux rootfs downloads; switch if stalled</string>
+    <string name="onboarding_mirror_sheet_title">Select Linux Image Source</string>
+    <string name="onboarding_mirror_sheet_close">Close</string>
+    <string name="onboarding_import_archive_title">Import local image archive</string>
+    <string name="onboarding_import_archive_subtitle">Supports local .tar.gz / .tar.xz offline import</string>
+    <string name="onboarding_import_archive_selected">Selected: %1$s</string>
+    <string name="onboarding_import_archive_pick">Select file</string>
+    <string name="onboarding_import_archive_repick">Change</string>
+
+    <string name="onboarding_tools_section">Base Tools</string>
+    <string name="onboarding_tools_required_badge">Required</string>
+    <string name="onboarding_tool_node_desc">Required for DSH, Paseo, and MCP runtime</string>
+    <string name="onboarding_tool_git_desc">Required for repositories and plugin installation</string>
+    <string name="onboarding_tool_python_desc">Useful for scripting and automation (optional)</string>
+
+    <string name="onboarding_remote_url_label">Remote Rust Bridge URL</string>
+    <string name="onboarding_remote_url_placeholder">https://host:8443</string>
+    <string name="onboarding_remote_token_label">Access Token</string>
+    <string name="onboarding_remote_token_placeholder">Optional bearer token</string>
+    <string name="onboarding_remote_hint">Remote mode connects directly to your hosted bridge without downloading a local Linux rootfs.</string>
+
+    <string name="onboarding_step2_title">Permissions &amp; Keepalive</string>
+    <string name="onboarding_step2_subtitle">Used for background keepalive, download alerts, and local file access.</string>
+    <string name="onboarding_perms_basic_section">Basic Permissions</string>
+    <string name="onboarding_perms_keepalive_section">Background Keepalive (Recommended)</string>
+    <string name="onboarding_perm_notification_title">Notifications</string>
+    <string name="onboarding_perm_notification_desc">Show background download progress and task alerts</string>
+    <string name="onboarding_perm_storage_title">Storage Access</string>
+    <string name="onboarding_perm_storage_desc">Read and write local workspace files and projects</string>
+    <string name="onboarding_perm_battery_title">Ignore Battery Optimization</string>
+    <string name="onboarding_perm_battery_desc">Prevent Android from stopping downloads or CLI tasks in background</string>
+    <string name="onboarding_perm_autostart_title">Allow Auto-Start</string>
+    <string name="onboarding_perm_autostart_desc">OEM background keepalive for MIUI, ColorOS, OriginOS, and EMUI</string>
+    <string name="onboarding_perm_optional_badge">Optional</string>
+    <string name="onboarding_perm_grant">Grant</string>
+    <string name="onboarding_perm_granted">Granted</string>
+    <string name="onboarding_perm_open_settings">Open</string>
+
+    <string name="onboarding_step3_title">Download &amp; Enable Models</string>
+    <string name="onboarding_step3_subtitle">Download the agents you need, or manage them later in Settings.</string>
+    <string name="onboarding_cli_download">Download</string>
+    <string name="onboarding_cli_queued">Waiting</string>
+    <string name="onboarding_cli_installing">Installing…</string>
+    <string name="onboarding_cli_ready_badge">Ready</string>
+    <string name="onboarding_cli_sign_in">Sign in</string>
+    <string name="onboarding_cli_agy_desc">Gemini multimodal and general local agent</string>
+    <string name="onboarding_cli_claude_desc">Anthropic coding and reasoning agent</string>
+    <string name="onboarding_cli_codex_desc">OpenAI terminal coding agent</string>
+    <string name="onboarding_cli_opencode_desc">Multi-model open-source local coding agent</string>
+    <string name="onboarding_cli_dsh_desc">Node-based local shell and workflow harness</string>
+    <string name="onboarding_cli_paseo_desc">Node-based cross-device mobile agent</string>
+
+    <string name="onboarding_progress_linux">Preparing Linux runtime…</string>
+    <string name="onboarding_progress_tools">Installing base tools…</string>
+    <string name="onboarding_progress_ready">Linux runtime and base tools ready</string>
+    <string name="onboarding_progress_done">Done</string>
+    <string name="onboarding_progress_failed">Environment setup failed</string>
+
+    <string name="notification_background_download">Downloading runtime &amp; tools in background</string>
+    <string name="agent_management_download_cli">Download</string>
+    <string name="agent_management_not_installed_hint">Not installed · Tap Download</string>
+    <string name="agent_management_setup_runtime_cta">Set up local runtime</string>
+</resources>
