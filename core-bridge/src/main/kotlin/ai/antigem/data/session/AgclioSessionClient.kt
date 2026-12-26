@@ -784,7 +784,7 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
 
     /** Sends an application-level ping frame on the live socket to detect half-open links. */
     fun sendPing(): Boolean {
-        val text = "{"type":"ping"}"
+        val text = "{\"type\":\"ping\"}"
         return synchronized(lock) {
             if (closed || terminated) return@synchronized false
             socket?.send(text) == true

@@ -206,9 +206,9 @@ internal class NativeOutboxController(
                                     // failure is retryable without further user input.
                                     outcome=if(commandFailure.cause is java.io.IOException || commandFailure.isRuntimeSleeping) OutboxPhase.PENDING else OutboxPhase.REJECTED
                                     error=if(outcome==OutboxPhase.PENDING) {
-                                        commandFailure.message.takeIf { it.isNotBlank() } ?: "Connection unavailable; delivery pending"
+                                        commandFailure.message?.takeIf { it.isNotBlank() } ?: "Connection unavailable; delivery pending"
                                     } else {
-                                        commandFailure.message.takeIf { it.isNotBlank() } ?: "Native delivery was rejected"
+                                        commandFailure.message?.takeIf { it.isNotBlank() } ?: "Native delivery was rejected"
                                     }
                                 }
                             }
