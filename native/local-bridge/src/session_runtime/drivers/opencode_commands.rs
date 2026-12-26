@@ -608,7 +608,6 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
             );
             Ok(receipt)
         })
-        })
     }
 
     fn cancel_turn<'a>(
