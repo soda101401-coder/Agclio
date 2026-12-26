@@ -31,6 +31,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -46,7 +50,6 @@ import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -620,31 +623,63 @@ internal fun ViewOptionsContent(
             onSelect = { grid -> onChange { it.copy(grid = grid) } },
         )
         DsHairlineDivider()
-        DsActionItem(
-            text = { Text(stringResource(R.string.workspace_file_folders_first)) },
-            leadingIcon = { ExplorerFolderIcon(20.dp) },
-            trailingIcon = { DsCheckbox(checked = pickingFolder || settings.foldersFirst, onCheckedChange = null) },
+        FileViewToggle(
+            title = stringResource(R.string.workspace_file_folders_first),
+            icon = { ExplorerFolderIcon(20.dp) },
+            checked = pickingFolder || settings.foldersFirst,
             enabled = !pickingFolder,
-            onClick = { onChange { it.copy(foldersFirst = !it.foldersFirst) } }
+            onToggle = { onChange { it.copy(foldersFirst = !it.foldersFirst) } },
         )
-        DsActionItem(
-            text = { Text(stringResource(R.string.workspace_file_show_hidden)) },
-            leadingIcon = { Icon(DsRoundedIcons.Eye, contentDescription = null) },
-            trailingIcon = { DsCheckbox(checked = settings.showHidden, onCheckedChange = null) },
-            onClick = { onChange { it.copy(showHidden = !it.showHidden) } }
+        FileViewToggle(
+            title = stringResource(R.string.workspace_file_show_hidden),
+            icon = { Icon(DsRoundedIcons.Eye, contentDescription = null) },
+            checked = settings.showHidden,
+            onToggle = { onChange { it.copy(showHidden = !it.showHidden) } },
         )
-        DsActionItem(
-            text = { Text(stringResource(R.string.workspace_file_thumbnails)) },
-            leadingIcon = { Icon(DsRoundedIcons.Image, contentDescription = null) },
-            trailingIcon = { DsCheckbox(checked = settings.thumbnails, onCheckedChange = null) },
-            onClick = { onChange { it.copy(thumbnails = !it.thumbnails) } }
+        FileViewToggle(
+            title = stringResource(R.string.workspace_file_thumbnails),
+            icon = { Icon(DsRoundedIcons.Image, contentDescription = null) },
+            checked = settings.thumbnails,
+            onToggle = { onChange { it.copy(thumbnails = !it.thumbnails) } },
         )
-        DsExpandableContent(expanded = rememberedCount > 0) {
+        if (rememberedCount > 0) {
             DsHairlineDivider()
-            DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_forget_always_open_with_choices, rememberedCount.toString())) },
-                onClick = onForgetChoices)
+            DsActionItem(
+                text = { Text(stringResource(R.string.explorer_dialogs_forget_always_open_with_choices, rememberedCount.toString())) },
+                destructive = true,
+                onClick = onForgetChoices,
+            )
         }
     }
+}
+
+/** Keep menu swipe/tap handling on one accessible row, not on a second small target. */
+@Composable
+internal fun FileViewToggle(
+    title: String,
+    icon: @Composable () -> Unit,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onToggle: () -> Unit,
+) {
+    DsActionItem(
+        text = { Text(title) },
+        leadingIcon = icon,
+        trailingIcon = {
+            DsSwitch(
+                checked = checked,
+                onCheckedChange = null,
+                modifier = Modifier.clearAndSetSemantics {},
+                enabled = enabled,
+            )
+        },
+        modifier = Modifier.semantics {
+            role = Role.Switch
+            toggleableState = ToggleableState(checked)
+        },
+        enabled = enabled,
+        onClick = onToggle,
+    )
 }
 
 // ---------------- binary warning ----------------

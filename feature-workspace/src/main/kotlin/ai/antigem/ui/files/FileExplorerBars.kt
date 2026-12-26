@@ -3,6 +3,7 @@ package ai.antigem.ui.files
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.LocalIndication
 import ai.antigem.core.resources.R
+import ai.antigem.feature.workspace.R as WorkspaceR
 import ai.antigem.data.files.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
@@ -94,6 +95,23 @@ internal fun FileExplorerTopBar(
     val focusManager = LocalFocusManager.current
     val context = state.context
     val settings = state.settings
+    var pendingForgetChoices by remember(state) { mutableIntStateOf(0) }
+
+    if (isVisible && pendingForgetChoices > 0) {
+        DsConfirmDialog(
+            title = stringResource(R.string.explorer_dialogs_forget_always_open_with_choices, pendingForgetChoices.toString()),
+            message = stringResource(WorkspaceR.string.workspace_file_forget_open_with_message),
+            confirmLabel = stringResource(WorkspaceR.string.workspace_file_forget_open_with_confirm),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onDismiss = { pendingForgetChoices = 0 },
+            onConfirm = {
+                ExplorerPrefs.forgetChoices()
+                pendingForgetChoices = 0
+                state.snack(context.getString(R.string.workspace_file_open_with_cleared))
+            },
+        )
+    }
 
     // A fading search bar is still composed after close; only the active search can take input.
     fun updateSearchQuery(query: String) {
@@ -245,13 +263,15 @@ internal fun FileExplorerTopBar(
                                             title = stringResource(R.string.file_explorer_sort_view),
                                             onBack = { state.viewOptionsOpen = false }
                                         )
-                                        var remembered by remember { mutableIntStateOf(ExplorerPrefs.rememberedExtensions().size) }
+                                        val remembered = remember(state.menuOpen, pendingForgetChoices) {
+                                            ExplorerPrefs.rememberedExtensions().size
+                                        }
                                         ViewOptionsContent(
                                             settings = settings,
                                             pickingFolder = state.pickingFolder,
                                             onChange = { ExplorerPrefs.update(it) },
                                             rememberedCount = remembered,
-                                            onForgetChoices = { ExplorerPrefs.forgetChoices(); remembered = 0; state.snack(context.getString(R.string.workspace_file_open_with_cleared)) },
+                                            onForgetChoices = { closeThen { pendingForgetChoices = remembered } },
                                             showTitle = false
                                         )
                                     }
@@ -292,11 +312,11 @@ internal fun FileExplorerTopBar(
                                                 )
                                             }
                                             if (state.multiTab && !state.phoneTab) {
-                                                DsActionItem(
-                                                    text = { Text(if (state.tabMode) stringResource(R.string.file_explorer_turn_off_tabs) else stringResource(R.string.file_explorer_open_folders_in_tabs)) },
-                                                    leadingIcon = { Icon(DsRoundedIcons.Tabs, null) },
-                                                    trailingIcon = { DsCheckbox(checked = state.tabMode, onCheckedChange = null) },
-                                                    onClick = { state.setTabsOn(!state.tabMode) }
+                                                FileViewToggle(
+                                                    title = stringResource(R.string.file_explorer_open_folders_in_tabs),
+                                                    icon = { Icon(DsRoundedIcons.Tabs, contentDescription = null) },
+                                                    checked = state.tabMode,
+                                                    onToggle = { state.setTabsOn(!state.tabMode) },
                                                 )
                                             }
                                             DsHairlineDivider()

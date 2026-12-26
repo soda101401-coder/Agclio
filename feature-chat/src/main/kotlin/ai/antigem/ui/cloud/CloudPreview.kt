@@ -5,22 +5,29 @@ import ai.antigem.data.agent.agy.AgyCloud
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
-import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsChoiceRow
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.DsTopBarActionCapsule
 import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import android.annotation.SuppressLint
+import androidx.activity.compose.BackHandler
 import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -29,6 +36,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,11 +62,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.runBlocking
 import java.util.Locale
@@ -172,67 +180,103 @@ fun CloudPreviewChooser(
     val ports = remember(suggestedPorts) { (suggestedPorts + DEFAULT_PORTS).distinct().take(8) }
     var portText by remember { mutableStateOf(ports.first().toString()) }
     val port = portText.toIntOrNull()?.takeIf { it in 1..65535 }
+    var choosingPort by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
     DsBottomSheet(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true,
-        imePadding = true
+        imePadding = true,
+        dismissible = !choosingPort,
     ) {
+        BackHandler(enabled = choosingPort) { choosingPort = false }
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AgclioDesign.spacing.lg)
-                .padding(bottom = AgclioDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg),
         ) {
             DsSheetHeader(
-                title = stringResource(R.string.cloud_preview_preview_the_cloud_vm),
-                subtitle = if (suggestedPorts.isNotEmpty()) {
-                    stringResource(R.string.cloud_preview_ports_from_the_agent_s_commands_are)
-                } else {
-                    stringResource(R.string.cloud_preview_pick_the_port_your_server_listens_on)
-                }
-            )
-            if (!conversationId.isNullOrBlank()) {
-                CloudPausedSurfaceBanner(
-                    conversationId = conversationId,
-                    surface = CloudPreviewSurface.WEB_PREVIEW
-                )
-            }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(ports) { p ->
-                    DsPresetChip(
-                        label = ":$p" + if (p in suggestedPorts) " ·" else "",
-                        selected = p == port,
-                        onClick = { portText = p.toString() }
+                title = stringResource(
+                    if (choosingPort) R.string.cloud_preview_suggested_ports
+                    else R.string.cloud_preview_preview_the_cloud_vm
+                ),
+                leading = {
+                    DsIconButton(
+                        icon = if (choosingPort) DsRoundedIcons.Back else DsRoundedIcons.Close,
+                        label = stringResource(if (choosingPort) R.string.chat_app_skill_back else R.string.accounts_ui_cancel),
+                        onClick = { if (choosingPort) choosingPort = false else onDismiss() },
                     )
+                },
+                actions = if (!choosingPort) {
+                    {
+                        DsTopBarIconButton(
+                            icon = DsRoundedIcons.External,
+                            contentDescription = stringResource(R.string.cloud_preview_open_in_browser),
+                            enabled = port != null,
+                            onClick = { port?.let(onOpenInBrowser) },
+                        )
+                        DsButton(
+                            text = stringResource(R.string.cloud_preview_open_in_app),
+                            kind = DsButtonKind.TEXT,
+                            enabled = port != null,
+                            onClick = { port?.let(onOpenInApp) },
+                        )
+                    }
+                } else null,
+            )
+            DsMorphingContent(
+                targetState = choosingPort,
+                direction = { _, to -> if (to) 1 else -1 },
+                modifier = Modifier.fillMaxWidth(),
+                label = "cloud_preview_port_choice",
+            ) { onSuggestions ->
+                DsSheetScrollColumn(
+                    contentPadding = PaddingValues(
+                        top = AgclioDesign.spacing.xs,
+                        bottom = AgclioDesign.spacing.lg,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                ) {
+                    if (onSuggestions) {
+                        ports.forEach { candidate ->
+                            DsChoiceRow(
+                                title = ":$candidate" + if (candidate in suggestedPorts) " ·" else "",
+                                selected = candidate == port,
+                                onClick = {
+                                    if (choosingPort) {
+                                        portText = candidate.toString()
+                                        choosingPort = false
+                                    }
+                                },
+                            )
+                        }
+                        if (suggestedPorts.isNotEmpty()) {
+                            DsSectionFooter(text = stringResource(R.string.cloud_preview_ports_from_the_agent_s_commands_are))
+                        }
+                    } else {
+                        if (!conversationId.isNullOrBlank()) {
+                            CloudPausedSurfaceBanner(
+                                conversationId = conversationId,
+                                surface = CloudPreviewSurface.WEB_PREVIEW,
+                            )
+                        }
+                        DsTextField(
+                            value = portText,
+                            onValueChange = { v -> portText = v.filter { it.isDigit() }.take(5) },
+                            label = stringResource(R.string.cloud_preview_port),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        DsSettingsRow(
+                            title = stringResource(R.string.cloud_preview_suggested_ports),
+                            showChevron = true,
+                            onClick = {
+                                focusManager.clearFocus()
+                                choosingPort = true
+                            },
+                        )
+                        DsSectionFooter(text = stringResource(R.string.cloud_preview_pick_the_port_your_server_listens_on))
+                        DsSectionFooter(text = stringResource(R.string.cloud_preview_in_the_browser_it_opens_as_http))
+                    }
                 }
             }
-            DsTextField(
-                value = portText,
-                onValueChange = { v -> portText = v.filter { it.isDigit() }.take(5) },
-                label = stringResource(R.string.cloud_preview_port),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Text(
-                stringResource(R.string.cloud_preview_in_the_browser_it_opens_as_http),
-                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-            )
-            DsButton(
-                text = stringResource(R.string.cloud_preview_open_in_browser),
-                onClick = { port?.let(onOpenInBrowser) },
-                kind = DsButtonKind.SECONDARY,
-                enabled = port != null,
-                leadingIcon = DsRoundedIcons.External,
-                modifier = Modifier.fillMaxWidth()
-            )
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                primaryLabel = stringResource(R.string.cloud_preview_open_in_app),
-                onSecondary = onDismiss,
-                onPrimary = { port?.let(onOpenInApp) },
-                primaryEnabled = port != null
-            )
         }
     }
 }

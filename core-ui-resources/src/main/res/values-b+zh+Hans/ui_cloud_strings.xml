@@ -22,6 +22,7 @@
     <string name="cloud_preview_preview_the_cloud_vm">"预览云虚拟机"</string>
     <string name="cloud_preview_ports_from_the_agent_s_commands_are">"来自智能体命令的端口用点标记。"</string>
     <string name="cloud_preview_pick_the_port_your_server_listens_on">"选择你的服务器侦听的端口（要求智能体在 0.0.0.0 上启动它）。"</string>
+    <string name="cloud_preview_suggested_ports">候选端口</string>
     <string name="cloud_preview_port">"端口"</string>
     <string name="cloud_preview_in_the_browser_it_opens_as_http">"在浏览器中，它在此手机上打开为 http://127.0.0.1:…。实时重新加载不起作用：重新加载以查看更改。"</string>
     <string name="cloud_preview_open_in_app">"在应用程序中打开"</string>

@@ -22,6 +22,7 @@
     <string name="cloud_preview_preview_the_cloud_vm">"Preview the cloud VM"</string>
     <string name="cloud_preview_ports_from_the_agent_s_commands_are">"Ports from the agent's commands are marked with a dot."</string>
     <string name="cloud_preview_pick_the_port_your_server_listens_on">"Pick the port your server listens on (ask the agent to start it on 0.0.0.0)."</string>
+    <string name="cloud_preview_suggested_ports">Suggested ports</string>
     <string name="cloud_preview_port">"Port"</string>
     <string name="cloud_preview_in_the_browser_it_opens_as_http">"In the browser it opens as http://127.0.0.1:… on this phone. Live reload does not work: reload to see changes."</string>
     <string name="cloud_preview_open_in_app">"Open in app"</string>

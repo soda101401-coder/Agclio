@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workspace_file_forget_open_with_message">下次打开这些类型的文件时，可以重新选择应用。不会删除文件或应用。</string>
+    <string name="workspace_file_forget_open_with_confirm">忘记选择</string>
+</resources>

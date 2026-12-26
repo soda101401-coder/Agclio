@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workspace_file_forget_open_with_message">Next time you open an affected file, you can choose an app again. No files or apps will be removed.</string>
+    <string name="workspace_file_forget_open_with_confirm">Forget choices</string>
+</resources>
