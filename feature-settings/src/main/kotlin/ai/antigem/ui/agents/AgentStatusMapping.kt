@@ -19,42 +19,140 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 
+private enum class StatusTone { MUTED, WARNING, SUCCESS, DANGER }
+
+@Composable
+private fun StatusTone.toColor(): Color = when (this) {
+    StatusTone.MUTED -> MaterialTheme.colorScheme.onSurfaceVariant
+    StatusTone.WARNING -> AppColors.warning
+    StatusTone.SUCCESS -> AppColors.success
+    StatusTone.DANGER -> AppColors.danger
+}
+
 @Composable
 private fun statusColor(status: SystemStatus): Color = when (status) {
-    SystemStatus.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
-    SystemStatus.STARTING, SystemStatus.ACQUIRING_CSRF, SystemStatus.CHECKING_AUTH -> MaterialTheme.colorScheme.onSurfaceVariant
-    SystemStatus.UNAUTHENTICATED -> AppColors.warning
-    SystemStatus.READY -> AppColors.success
-    SystemStatus.ERROR -> AppColors.danger
-}
+    SystemStatus.OFFLINE,
+    SystemStatus.STARTING,
+    SystemStatus.ACQUIRING_CSRF,
+    SystemStatus.CHECKING_AUTH -> StatusTone.MUTED
+    SystemStatus.UNAUTHENTICATED -> StatusTone.WARNING
+    SystemStatus.READY -> StatusTone.SUCCESS
+    SystemStatus.ERROR -> StatusTone.DANGER
+}.toColor()
 
 @Composable
 internal fun agentStatusColor(status: ClaudeStatus): Color = when (status) {
-    ClaudeStatus.BRIDGE_OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
-    ClaudeStatus.CHECKING, ClaudeStatus.SIGNING_IN -> MaterialTheme.colorScheme.onSurfaceVariant
-    ClaudeStatus.BRIDGE_OUTDATED, ClaudeStatus.NOT_INSTALLED, ClaudeStatus.SIGNED_OUT -> AppColors.warning
-    ClaudeStatus.READY -> AppColors.success
-    ClaudeStatus.ERROR -> AppColors.danger
-}
+    ClaudeStatus.BRIDGE_OFFLINE,
+    ClaudeStatus.CHECKING,
+    ClaudeStatus.SIGNING_IN -> StatusTone.MUTED
+    ClaudeStatus.BRIDGE_OUTDATED,
+    ClaudeStatus.NOT_INSTALLED,
+    ClaudeStatus.SIGNED_OUT -> StatusTone.WARNING
+    ClaudeStatus.READY -> StatusTone.SUCCESS
+    ClaudeStatus.ERROR -> StatusTone.DANGER
+}.toColor()
 
 @Composable
 internal fun agentStatusColor(status: OpenCodeState): Color = when (status) {
-    OpenCodeState.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
-    OpenCodeState.INACTIVE -> AppColors.success
-    OpenCodeState.CHECKING -> MaterialTheme.colorScheme.onSurfaceVariant
-    OpenCodeState.DISABLED, OpenCodeState.OUTDATED, OpenCodeState.NOT_INSTALLED -> AppColors.warning
-    OpenCodeState.READY -> AppColors.success
-    OpenCodeState.ERROR -> AppColors.danger
-}
+    OpenCodeState.OFFLINE,
+    OpenCodeState.CHECKING -> StatusTone.MUTED
+    OpenCodeState.DISABLED,
+    OpenCodeState.OUTDATED,
+    OpenCodeState.NOT_INSTALLED -> StatusTone.WARNING
+    OpenCodeState.READY,
+    OpenCodeState.INACTIVE -> StatusTone.SUCCESS
+    OpenCodeState.ERROR -> StatusTone.DANGER
+}.toColor()
 
 @Composable
 internal fun agentStatusColor(status: CodexState): Color = when (status) {
-    CodexState.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
-    CodexState.INACTIVE -> AppColors.success
-    CodexState.CHECKING -> MaterialTheme.colorScheme.onSurfaceVariant
-    CodexState.DISABLED, CodexState.OUTDATED, CodexState.NOT_INSTALLED, CodexState.SIGNED_OUT -> AppColors.warning
-    CodexState.READY -> AppColors.success
-    CodexState.ERROR -> AppColors.danger
+    CodexState.OFFLINE,
+    CodexState.CHECKING -> StatusTone.MUTED
+    CodexState.DISABLED,
+    CodexState.OUTDATED,
+    CodexState.NOT_INSTALLED,
+    CodexState.SIGNED_OUT -> StatusTone.WARNING
+    CodexState.READY,
+    CodexState.INACTIVE -> StatusTone.SUCCESS
+    CodexState.ERROR -> StatusTone.DANGER
+}.toColor()
+
+internal fun AuthPhase?.isSignedOutOrExpired(): Boolean =
+    this == AuthPhase.SIGNED_OUT || this == AuthPhase.EXPIRED
+
+internal fun formatReadyDetail(vararg parts: String?): String? =
+    parts.asSequence()
+        .mapNotNull { it?.trim()?.takeIf { trimmed -> trimmed.isNotEmpty() } }
+        .joinToString(" · ")
+        .ifBlank { null }
+
+internal fun reconcileClaudeState(
+    state: ClaudeStatus,
+    authStatus: ProviderAuthStatus?,
+): ClaudeStatus = when (state) {
+    ClaudeStatus.NOT_INSTALLED,
+    ClaudeStatus.BRIDGE_OFFLINE,
+    ClaudeStatus.BRIDGE_OUTDATED -> state
+    else -> when (authStatus?.phase) {
+        AuthPhase.SIGNING_IN -> ClaudeStatus.SIGNING_IN
+        AuthPhase.EXPIRED -> if (state == ClaudeStatus.READY) ClaudeStatus.SIGNED_OUT else state
+        else -> state
+    }
+}
+
+internal fun reconcileCodexState(
+    state: CodexState,
+    authStatus: ProviderAuthStatus?,
+): CodexState = when (state) {
+    CodexState.NOT_INSTALLED,
+    CodexState.OFFLINE,
+    CodexState.DISABLED,
+    CodexState.OUTDATED -> state
+    else -> when (authStatus?.phase) {
+        AuthPhase.EXPIRED -> if (state == CodexState.READY || state == CodexState.INACTIVE) CodexState.SIGNED_OUT else state
+        else -> state
+    }
+}
+
+@Composable
+private fun restartingStatusEntry(agent: AgentKind): AgentStatusEntry = AgentStatusEntry(
+    agent = agent,
+    label = stringResource(R.string.main_ui_restarting),
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    detail = stringResource(R.string.main_ui_the_local_server_is_restarting),
+    pending = true,
+)
+
+@Composable
+private fun notInstalledStatusEntry(
+    agent: AgentKind,
+    displayName: String,
+    onInstall: () -> Unit,
+    labelRes: Int = R.string.android_dev_screen_not_installed,
+): AgentStatusEntry = AgentStatusEntry(
+    agent = agent,
+    label = stringResource(labelRes),
+    color = AppColors.warning,
+    detail = stringResource(R.string.agclio_setup_install_detail, displayName),
+    action = AgentStatusAction(stringResource(R.string.agclio_setup_open_install), onInstall),
+    needsInstall = true,
+)
+
+@Composable
+private fun resolveAuthErrorActionAndDetail(
+    authStatus: ProviderAuthStatus?,
+    rawError: String?,
+    onSignIn: (() -> Unit)?,
+    onRetry: () -> Unit,
+): Pair<String?, AgentStatusAction> {
+    val diag = classifyAuthErrorDiagnostic(authStatus, rawError)
+    val detail = diag?.let { authErrorDiagnosticText(it) } ?: rawError
+    val primaryAction = if (diag != null && onSignIn != null) {
+        AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn)
+    } else {
+        AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry)
+    }
+    return detail to primaryAction
 }
 
 @Composable
@@ -73,43 +171,65 @@ fun agyStatusEntry(
     onOpenSettings: (() -> Unit)? = null,
     rustAuthPhase: AuthPhase? = null,
 ): AgentStatusEntry {
+    if (serverRestarting) return restartingStatusEntry(AgentKind.AGY)
     val status = state.status
     val defaultColor = statusColor(status)
+    val rustSignedOut = rustAuthPhase.isSignedOutOrExpired()
     fun entry(
         label: String,
         color: Color = defaultColor,
         detail: String? = null,
         action: AgentStatusAction? = null,
         pending: Boolean = false,
-        secondaryAction: AgentStatusAction? = null
+        secondaryAction: AgentStatusAction? = null,
     ) = AgentStatusEntry(
         AgentKind.AGY, label, color, detail, action, pending,
-        isReady = status == SystemStatus.READY && !pending && !notInstalled && rustAuthPhase != AuthPhase.SIGNED_OUT && rustAuthPhase != AuthPhase.SIGNING_IN,
+        isReady = status == SystemStatus.READY && !pending && !notInstalled && !rustSignedOut && rustAuthPhase != AuthPhase.SIGNING_IN,
         needsInstall = notInstalled && !pending,
-        secondaryAction = secondaryAction
+        secondaryAction = secondaryAction,
     )
     val settingsAction = onOpenSettings?.let { AgentStatusAction(stringResource(R.string.agclio_codex_settings_open_settings), it) }
     return when {
-        serverRestarting -> entry(stringResource(R.string.main_ui_restarting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
-        isAuthBusy || rustAuthPhase == AuthPhase.SIGNING_IN -> entry(stringResource(R.string.claude_settings_screen_signing_in), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_finish_signing_in_with_google_in_your), AgentStatusAction(stringResource(R.string.android_dev_screen_check), onCheckAuth), pending = true)
-        status == SystemStatus.OFFLINE && inStartupGrace -> entry(stringResource(R.string.main_ui_starting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_starting_the_local_server), pending = true)
-        notInstalled -> entry(stringResource(R.string.upgrade_201_agy_not_installed), color = AppColors.warning, detail = stringResource(R.string.agclio_setup_install_detail, "Antigravity"), action = AgentStatusAction(stringResource(R.string.agclio_setup_open_install), onInstall))
-        rustAuthPhase == AuthPhase.SIGNED_OUT -> entry(
-            stringResource(R.string.main_ui_sign_in_required), AppColors.warning,
-            detail = stringResource(R.string.main_ui_sign_in_with_google_to_chat_with),
+        isAuthBusy || rustAuthPhase == AuthPhase.SIGNING_IN -> entry(
+            stringResource(R.string.claude_settings_screen_signing_in),
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            stringResource(R.string.main_ui_finish_signing_in_with_google_in_your),
+            AgentStatusAction(stringResource(R.string.android_dev_screen_check), onCheckAuth),
+            pending = true,
+        )
+        status == SystemStatus.OFFLINE && inStartupGrace -> entry(
+            stringResource(R.string.main_ui_starting),
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            stringResource(R.string.main_ui_starting_the_local_server),
+            pending = true,
+        )
+        notInstalled -> notInstalledStatusEntry(
+            agent = AgentKind.AGY,
+            displayName = "Antigravity",
+            onInstall = onInstall,
+            labelRes = R.string.upgrade_201_agy_not_installed,
+        )
+        rustSignedOut -> entry(
+            stringResource(R.string.main_ui_sign_in_required),
+            AppColors.warning,
+            detail = if (rustAuthPhase == AuthPhase.EXPIRED) {
+                stringResource(R.string.agclio_auth_status_revoked_relogin)
+            } else {
+                stringResource(R.string.main_ui_sign_in_with_google_to_chat_with)
+            },
             action = AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn),
         ).copy(isSignedOut = true)
         status == SystemStatus.OFFLINE && state is SystemConnectionState.Connected -> entry(
             stringResource(R.string.settings_offline),
             detail = stringResource(R.string.main_ui_the_antigravity_hub_is_stopped),
             action = onRestartServer?.let { AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), it) },
-            secondaryAction = settingsAction
+            secondaryAction = settingsAction,
         )
         status == SystemStatus.OFFLINE -> entry(
             stringResource(R.string.settings_offline),
             detail = stringResource(R.string.main_ui_the_local_server_is_not_running),
             action = onRestartServer?.let { AgentStatusAction(stringResource(R.string.servers_settings_screen_start), it) },
-            secondaryAction = settingsAction
+            secondaryAction = settingsAction,
         )
         status == SystemStatus.STARTING -> entry(stringResource(R.string.main_ui_starting), detail = stringResource(R.string.main_ui_the_antigravity_hub_is_starting), pending = true)
         status == SystemStatus.ACQUIRING_CSRF -> entry(stringResource(R.string.notification_connecting), detail = stringResource(R.string.main_ui_getting_a_session_token_from_the_hub), pending = true)
@@ -117,18 +237,17 @@ fun agyStatusEntry(
         status == SystemStatus.UNAUTHENTICATED -> entry(
             stringResource(R.string.main_ui_sign_in_required),
             detail = stringResource(R.string.main_ui_sign_in_with_google_to_chat_with),
-            action = AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn)
+            action = AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn),
         ).copy(isSignedOut = true)
         status == SystemStatus.READY -> entry(
             stringResource(R.string.main_ui_ready),
-            detail = listOf(authInfo.email, authInfo.userTier.ifBlank { authInfo.planName })
-                .filter { it.isNotBlank() }.joinToString(" · ").ifBlank { null }
+            detail = formatReadyDetail(authInfo.email, authInfo.userTier.ifBlank { authInfo.planName }),
         )
         else -> entry(
             stringResource(R.string.markdown_content_error),
             detail = (state as? SystemConnectionState.Connected)?.error ?: (state as? SystemConnectionState.Error)?.message,
             action = if (state is SystemConnectionState.Connected) onRestartServer?.let { AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), it) } else AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry),
-            secondaryAction = settingsAction
+            secondaryAction = settingsAction,
         )
     }
 }
@@ -177,55 +296,60 @@ fun claudeStatusEntry(
     onRetry: () -> Unit,
     authStatus: ProviderAuthStatus? = null,
 ): AgentStatusEntry {
-    if (serverRestarting) {
-        return AgentStatusEntry(AgentKind.CLAUDE, stringResource(R.string.main_ui_restarting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
-    }
+    if (serverRestarting) return restartingStatusEntry(AgentKind.CLAUDE)
+    val effectiveState = reconcileClaudeState(state, authStatus)
     val auth = status?.auth
-    val label = stringResource(when (state) {
-            ClaudeStatus.CHECKING -> R.string.bridge_ui_checking
-            ClaudeStatus.BRIDGE_OFFLINE -> R.string.main_ui_bridge_offline
-            ClaudeStatus.BRIDGE_OUTDATED -> R.string.main_ui_restart_needed
-            ClaudeStatus.NOT_INSTALLED -> R.string.main_ui_claude_code_not_found
-            ClaudeStatus.SIGNED_OUT -> R.string.main_ui_sign_in_required
-            ClaudeStatus.SIGNING_IN -> R.string.claude_settings_screen_signing_in
-            ClaudeStatus.READY -> R.string.main_ui_ready
-            ClaudeStatus.ERROR -> R.string.markdown_content_error
-        })
-    val color = agentStatusColor(state)
+    val label = stringResource(when (effectiveState) {
+        ClaudeStatus.CHECKING -> R.string.bridge_ui_checking
+        ClaudeStatus.BRIDGE_OFFLINE -> R.string.main_ui_bridge_offline
+        ClaudeStatus.BRIDGE_OUTDATED -> R.string.main_ui_restart_needed
+        ClaudeStatus.NOT_INSTALLED -> R.string.main_ui_claude_code_not_found
+        ClaudeStatus.SIGNED_OUT -> R.string.main_ui_sign_in_required
+        ClaudeStatus.SIGNING_IN -> R.string.claude_settings_screen_signing_in
+        ClaudeStatus.READY -> R.string.main_ui_ready
+        ClaudeStatus.ERROR -> R.string.markdown_content_error
+    })
+    val color = agentStatusColor(effectiveState)
     val settingsLabel = stringResource(R.string.agclio_codex_settings_open_settings)
     fun entry(detail: String? = null, action: AgentStatusAction? = null) = AgentStatusEntry(
         AgentKind.CLAUDE, label, color, detail, action,
-        pending = state == ClaudeStatus.CHECKING || state == ClaudeStatus.SIGNING_IN,
-        isReady = state == ClaudeStatus.READY,
-        needsInstall = state == ClaudeStatus.NOT_INSTALLED,
-        isSignedOut = state == ClaudeStatus.SIGNED_OUT,
-        secondaryAction = when (state) {
+        pending = effectiveState == ClaudeStatus.CHECKING || effectiveState == ClaudeStatus.SIGNING_IN,
+        isReady = effectiveState == ClaudeStatus.READY,
+        needsInstall = effectiveState == ClaudeStatus.NOT_INSTALLED,
+        isSignedOut = effectiveState == ClaudeStatus.SIGNED_OUT,
+        secondaryAction = when (effectiveState) {
             ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.ERROR -> AgentStatusAction(settingsLabel, onSetup)
             else -> null
-        }
+        },
     )
-    return when (state) {
+    return when (effectiveState) {
         ClaudeStatus.CHECKING -> entry(stringResource(R.string.main_ui_looking_for_the_claude_code_cli_and))
         ClaudeStatus.BRIDGE_OFFLINE -> entry(error ?: stringResource(R.string.main_ui_the_local_server_is_not_running), onRestartServer?.let { AgentStatusAction(stringResource(R.string.servers_settings_screen_start), it) })
         ClaudeStatus.BRIDGE_OUTDATED -> entry(error, onRestartServer?.let { AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), it) })
-        ClaudeStatus.NOT_INSTALLED -> entry(stringResource(R.string.agclio_setup_install_detail, "Claude Code"), AgentStatusAction(stringResource(R.string.agclio_setup_open_install), onSetup))
-        ClaudeStatus.SIGNED_OUT -> entry(stringResource(R.string.main_ui_sign_in_with_your_claude_subscription_or), AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn))
+        ClaudeStatus.NOT_INSTALLED -> notInstalledStatusEntry(
+            agent = AgentKind.CLAUDE,
+            displayName = "Claude Code",
+            onInstall = onSetup,
+            labelRes = R.string.main_ui_claude_code_not_found,
+        )
+        ClaudeStatus.SIGNED_OUT -> entry(
+            detail = if (authStatus?.phase == AuthPhase.EXPIRED) {
+                stringResource(R.string.agclio_auth_status_revoked_relogin)
+            } else {
+                stringResource(R.string.main_ui_sign_in_with_your_claude_subscription_or)
+            },
+            action = AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn),
+        )
         ClaudeStatus.SIGNING_IN -> entry(stringResource(R.string.main_ui_finish_signing_in_in_your_browser), AgentStatusAction(stringResource(R.string.artifact_download_open), onSignIn))
         ClaudeStatus.READY -> entry(
-            listOfNotNull(
-                auth?.email ?: authStatus?.email?.takeIf { it.isNotBlank() },
+            formatReadyDetail(
+                auth?.email ?: authStatus?.email,
                 (auth?.subscriptionType ?: authStatus?.plan)?.let { claudePlanLabel(it) },
                 status?.version?.substringBefore(" "),
-            ).joinToString(" · ").ifBlank { null }
+            )
         )
         ClaudeStatus.ERROR -> {
-            val diag = classifyAuthErrorDiagnostic(authStatus, error)
-            val detail = diag?.let { authErrorDiagnosticText(it) } ?: error
-            val primaryAction = if (diag != null) {
-                AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn)
-            } else {
-                AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry)
-            }
+            val (detail, primaryAction) = resolveAuthErrorActionAndDetail(authStatus, error, onSignIn, onRetry)
             entry(detail, primaryAction)
         }
     }
@@ -253,31 +377,33 @@ fun openCodeStatusEntry(
     onOpenSettings: (() -> Unit)? = null,
     authStatus: ProviderAuthStatus? = null,
 ): AgentStatusEntry {
+    if (serverRestarting) return restartingStatusEntry(AgentKind.OPENCODE)
     val color = agentStatusColor(state)
-    if (serverRestarting) {
-        return AgentStatusEntry(AgentKind.OPENCODE, stringResource(R.string.main_ui_restarting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
-    }
     val label = stringResource(openCodeStatusLabelRes(state))
     fun entry(detail: String? = null, action: AgentStatusAction? = null, secondaryAction: AgentStatusAction? = null) = AgentStatusEntry(
         AgentKind.OPENCODE, label, color, detail, action,
         pending = state == OpenCodeState.CHECKING,
         isReady = state == OpenCodeState.READY || state == OpenCodeState.INACTIVE,
         needsInstall = state == OpenCodeState.NOT_INSTALLED,
-        secondaryAction = secondaryAction
+        secondaryAction = secondaryAction,
     )
     val settingsAction = onOpenSettings?.let { AgentStatusAction(stringResource(R.string.agclio_codex_settings_open_settings), it) }
     return when (state) {
         OpenCodeState.CHECKING -> entry(stringResource(R.string.main_ui_starting_waiting_for_the_server))
-        OpenCodeState.READY -> entry(listOfNotNull(status?.version?.let { "OpenCode $it" }, if (status?.running == true) stringResource(R.string.claude_chat_controls_running_2) else stringResource(R.string.main_ui_starts_with_the_first_message)).joinToString(" · "))
-        OpenCodeState.NOT_INSTALLED -> entry(stringResource(R.string.agclio_setup_install_detail, "OpenCode"), AgentStatusAction(stringResource(R.string.agclio_setup_open_install), onSetup))
+        OpenCodeState.READY -> entry(
+            formatReadyDetail(
+                status?.version?.let { "OpenCode $it" },
+                if (status?.running == true) stringResource(R.string.claude_chat_controls_running_2) else stringResource(R.string.main_ui_starts_with_the_first_message),
+            )
+        )
+        OpenCodeState.NOT_INSTALLED -> notInstalledStatusEntry(AgentKind.OPENCODE, "OpenCode", onSetup)
         OpenCodeState.DISABLED -> entry(stringResource(R.string.main_ui_the_server_was_started_with_opencode_off), onRestartServer?.let { AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), it) })
         OpenCodeState.OUTDATED -> entry(stringResource(R.string.main_ui_this_server_has_no_opencode_support_yet), onRestartServer?.let { AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), it) })
         OpenCodeState.INACTIVE -> entry(stringResource(R.string.main_ui_starts_with_the_first_message), secondaryAction = settingsAction)
         OpenCodeState.OFFLINE -> entry(stringResource(R.string.main_ui_the_server_is_not_running), onRestartServer?.let { AgentStatusAction(stringResource(R.string.servers_settings_screen_start), it) }, settingsAction)
         OpenCodeState.ERROR -> {
-            val diag = classifyAuthErrorDiagnostic(authStatus, status?.error)
-            val detail = diag?.let { authErrorDiagnosticText(it) } ?: status?.error
-            entry(detail, AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry), settingsAction)
+            val (detail, primaryAction) = resolveAuthErrorActionAndDetail(authStatus, status?.error, onSignIn = null, onRetry = onRetry)
+            entry(detail, primaryAction, settingsAction)
         }
     }
 }
@@ -307,46 +433,43 @@ fun codexStatusEntry(
     onOpenSettings: (() -> Unit)? = null,
     authStatus: ProviderAuthStatus? = null,
 ): AgentStatusEntry {
-    val color = agentStatusColor(state)
-    if (serverRestarting) {
-        return AgentStatusEntry(AgentKind.CODEX, stringResource(R.string.main_ui_restarting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
-    }
-    val label = stringResource(codexStatusLabelRes(state))
+    if (serverRestarting) return restartingStatusEntry(AgentKind.CODEX)
+    val effectiveState = reconcileCodexState(state, authStatus)
+    val color = agentStatusColor(effectiveState)
+    val label = stringResource(codexStatusLabelRes(effectiveState))
     fun entry(detail: String? = null, action: AgentStatusAction? = null, secondaryAction: AgentStatusAction? = null) = AgentStatusEntry(
         AgentKind.CODEX, label, color, detail, action,
-        pending = state == CodexState.CHECKING,
-        isReady = state == CodexState.READY || state == CodexState.INACTIVE,
-        needsInstall = state == CodexState.NOT_INSTALLED,
-        isSignedOut = state == CodexState.SIGNED_OUT,
-        secondaryAction = secondaryAction
+        pending = effectiveState == CodexState.CHECKING,
+        isReady = effectiveState == CodexState.READY || effectiveState == CodexState.INACTIVE,
+        needsInstall = effectiveState == CodexState.NOT_INSTALLED,
+        isSignedOut = effectiveState == CodexState.SIGNED_OUT,
+        secondaryAction = secondaryAction,
     )
     val settingsAction = onOpenSettings?.let { AgentStatusAction(stringResource(R.string.agclio_codex_settings_open_settings), it) }
-    return when (state) {
+    return when (effectiveState) {
         CodexState.CHECKING -> entry(stringResource(R.string.main_ui_starting_waiting_for_the_server))
         CodexState.READY -> entry(
-            listOfNotNull(
-                account?.email ?: authStatus?.email?.takeIf { it.isNotBlank() },
+            formatReadyDetail(
+                account?.email ?: authStatus?.email,
                 (account?.plan ?: authStatus?.plan)?.replaceFirstChar { it.uppercase() },
                 status?.version?.let { "Codex $it" },
-            ).joinToString(" · ").ifBlank { null }
+            )
         )
-        CodexState.SIGNED_OUT -> entry(stringResource(R.string.main_ui_sign_in_with_your_chatgpt_account_to), AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn))
-        CodexState.NOT_INSTALLED -> entry(
-            stringResource(R.string.agclio_setup_install_detail, "Codex"),
-            AgentStatusAction(stringResource(R.string.agclio_setup_open_install), onSetup)
+        CodexState.SIGNED_OUT -> entry(
+            detail = if (authStatus?.phase == AuthPhase.EXPIRED) {
+                stringResource(R.string.agclio_auth_status_revoked_relogin)
+            } else {
+                stringResource(R.string.main_ui_sign_in_with_your_chatgpt_account_to)
+            },
+            action = AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn),
         )
+        CodexState.NOT_INSTALLED -> notInstalledStatusEntry(AgentKind.CODEX, "Codex", onSetup)
         CodexState.DISABLED -> entry(stringResource(R.string.main_ui_the_server_was_started_with_codex_off), onRestartServer?.let { AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), it) })
         CodexState.OUTDATED -> entry(stringResource(R.string.main_ui_this_server_has_no_codex_support_yet), onRestartServer?.let { AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), it) })
         CodexState.INACTIVE -> entry(stringResource(R.string.main_ui_starts_with_the_first_message), secondaryAction = settingsAction)
         CodexState.OFFLINE -> entry(stringResource(R.string.main_ui_the_server_is_not_running), onRestartServer?.let { AgentStatusAction(stringResource(R.string.servers_settings_screen_start), it) }, settingsAction)
         CodexState.ERROR -> {
-            val diag = classifyAuthErrorDiagnostic(authStatus, status?.error)
-            val detail = diag?.let { authErrorDiagnosticText(it) } ?: status?.error
-            val primaryAction = if (diag != null) {
-                AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn)
-            } else {
-                AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry)
-            }
+            val (detail, primaryAction) = resolveAuthErrorActionAndDetail(authStatus, status?.error, onSignIn, onRetry)
             entry(detail, primaryAction, settingsAction)
         }
     }
@@ -377,7 +500,7 @@ fun dshStatusEntry(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val phase = runtimeStatus.phase
     val rustSignedIn = authStatus?.phase == AuthPhase.SIGNED_IN
-    val rustSignedOut = authStatus?.phase == AuthPhase.SIGNED_OUT || authStatus?.phase == AuthPhase.EXPIRED
+    val rustSignedOut = authStatus?.phase.isSignedOutOrExpired()
     val rustSigningIn = authStatus?.phase == AuthPhase.SIGNING_IN
     val signedIn = rustSignedIn || (!rustSignedOut && accountState.signedIn)
     val signedOut = rustSignedOut || (!rustSignedIn && accountState.phase == DshAccountManager.Phase.SIGNED_OUT)
@@ -385,47 +508,49 @@ fun dshStatusEntry(
     return when {
         !remote && phase == DshLocalRuntime.Phase.INSTALLING -> AgentStatusEntry(
             AgentKind.DSH, stringResource(R.string.agclio_settings_dsh_installing), muted,
-            pending = true, secondaryAction = settings
+            pending = true, secondaryAction = settings,
         )
         !remote && phase == DshLocalRuntime.Phase.STARTING -> AgentStatusEntry(
             AgentKind.DSH, stringResource(R.string.agclio_settings_dsh_starting), muted,
-            pending = true, secondaryAction = settings
+            pending = true, secondaryAction = settings,
         )
         connected && (signedIn || accountState.phase == DshAccountManager.Phase.UNSUPPORTED) -> AgentStatusEntry(
             AgentKind.DSH, stringResource(R.string.main_ui_ready), AppColors.success,
-            detail = accountState.profile?.displayName ?: authStatus?.email?.takeIf { it.isNotBlank() }, isReady = true
+            detail = formatReadyDetail(accountState.profile?.displayName ?: authStatus?.email), isReady = true,
         )
         remote && (!connected || signedOut) -> AgentStatusEntry(
             AgentKind.DSH, stringResource(if (connected) R.string.main_ui_not_signed_in else R.string.agclio_settings_not_connected),
             AppColors.warning, detail = stringResource(R.string.agclio_setup_remote_dsh),
             action = if (connected) settings else AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry),
             secondaryAction = if (connected) null else settings,
-            isSignedOut = connected && signedOut
+            isSignedOut = connected && signedOut,
         )
         accountState.signingIn || rustSigningIn -> AgentStatusEntry(
             AgentKind.DSH, stringResource(R.string.agent_secondary_dsh_waiting), muted,
-            detail = stringResource(R.string.main_ui_finish_signing_in_in_your_browser), pending = true
+            detail = stringResource(R.string.main_ui_finish_signing_in_in_your_browser), pending = true,
         )
         signedOut && (connected || runtimeStatus.installed) -> AgentStatusEntry(
             AgentKind.DSH, stringResource(R.string.main_ui_not_signed_in), AppColors.warning,
-            detail = stringResource(R.string.agclio_setup_dsh_login),
+            detail = if (authStatus?.phase == AuthPhase.EXPIRED) {
+                stringResource(R.string.agclio_auth_status_revoked_relogin)
+            } else {
+                stringResource(R.string.agclio_setup_dsh_login)
+            },
             action = AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn),
-            isSignedOut = true
+            isSignedOut = true,
         )
-        !remote && !connected && !runtimeStatus.installed -> AgentStatusEntry(
-            AgentKind.DSH, stringResource(R.string.android_dev_screen_not_installed), AppColors.warning,
-            detail = stringResource(R.string.agclio_setup_install_detail, "DeepSeek"),
-            action = AgentStatusAction(stringResource(R.string.agclio_setup_open_install), onSetup),
-            needsInstall = true
-        )
-        !failure.isNullOrBlank() || (!connected && phase == DshLocalRuntime.Phase.ERROR) -> AgentStatusEntry(
-            AgentKind.DSH, stringResource(R.string.agclio_setup_check_failed), AppColors.danger,
-            detail = failure, action = AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry),
-            secondaryAction = settings
-        )
+        !remote && !connected && !runtimeStatus.installed -> notInstalledStatusEntry(AgentKind.DSH, "DeepSeek", onSetup)
+        !failure.isNullOrBlank() || (!connected && phase == DshLocalRuntime.Phase.ERROR) -> {
+            val (detail, primaryAction) = resolveAuthErrorActionAndDetail(authStatus, failure, onSignIn, onRetry)
+            AgentStatusEntry(
+                AgentKind.DSH, stringResource(R.string.agclio_setup_check_failed), AppColors.danger,
+                detail = detail, action = primaryAction,
+                secondaryAction = settings,
+            )
+        }
         connected -> AgentStatusEntry(
             AgentKind.DSH, stringResource(R.string.bridge_ui_checking), muted,
-            pending = true, secondaryAction = settings
+            pending = true, secondaryAction = settings,
         )
         signedIn || accountState.phase == DshAccountManager.Phase.UNSUPPORTED -> AgentStatusEntry(
             AgentKind.DSH, stringResource(R.string.main_ui_ready), AppColors.success,
