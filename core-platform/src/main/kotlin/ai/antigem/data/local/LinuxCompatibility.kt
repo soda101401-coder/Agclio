@@ -238,8 +238,7 @@ internal object LinuxCompatibility {
                 return@computeIfAbsent enriched
             }
             var result = probe(context, plan)
-            var ok = if (executor == LinuxExecutor.CREST)
-                result.marker("  filter RET_ERRNO    WORKS") else result.passed
+            var ok = result.passed
             if (!ok && fallbackPlan != null) {
                 result = probe(context, fallbackPlan)
                 ok = result.passed
@@ -398,11 +397,19 @@ internal object LinuxCompatibility {
                     else -> "normal "
                 }
                 attempts += label + observation.detail()
-                if (!observation.marker("agclio-filesystem=ready")) continue
+                if (!observation.passed) continue
                 val encoded = "$backed,$rewrite\n" + observation.output
-                val decoded = decodeCrestResult(encoded) ?: continue
-                saveResult(context, distro, "crest", key, encoded)
-                return@computeIfAbsent decoded
+                val decoded = decodeCrestResult(encoded)
+                if (decoded != null) {
+                    saveResult(context, distro, "crest", key, encoded)
+                    return@computeIfAbsent decoded
+                }
+                val mode = when {
+                    backed -> LinuxExecutorMode.CREST_FILE_BACKED
+                    rewrite -> LinuxExecutorMode.CREST_REWRITE
+                    else -> LinuxExecutorMode.CREST_NORMAL
+                }
+                return@computeIfAbsent CrestObservation(mode, emptyMap())
             }
             error("Crest rootfs preflight: " + attempts.joinToString("; "))
         }
@@ -417,10 +424,13 @@ internal object LinuxCompatibility {
                 return@computeIfAbsent it
             }
             val observation = probe(context, plan(), distro, LinuxExecutor.BURROW)
-            val decoded = if (observation.marker("agclio-filesystem=ready")) decodeBurrowResult(observation.output) else null
-            if (decoded != null) {
-                saveResult(context, distro, "burrow", key, observation.output)
-                return@computeIfAbsent decoded
+            if (observation.passed) {
+                val decoded = decodeBurrowResult(observation.output)
+                if (decoded != null) {
+                    saveResult(context, distro, "burrow", key, observation.output)
+                    return@computeIfAbsent decoded
+                }
+                return@computeIfAbsent BurrowObservation(LinuxExecutorMode.BURROW_NORMAL, emptyMap())
             }
             error("Burrow rootfs preflight: " + observation.detail())
         }
@@ -435,12 +445,13 @@ internal object LinuxCompatibility {
                 return@computeIfAbsent it.copy(mode = LinuxExecutorMode.ROOT_NORMAL)
             }
             val observation = probe(context, plan(), distro, LinuxExecutor.ROOT)
-            val decoded = if (observation.marker("agclio-filesystem=ready")) {
-                decodeBurrowResult(observation.output)?.copy(mode = LinuxExecutorMode.ROOT_NORMAL)
-            } else null
-            if (decoded != null) {
-                saveResult(context, distro, "root", key, observation.output)
-                return@computeIfAbsent decoded
+            if (observation.passed) {
+                val decoded = decodeBurrowResult(observation.output)?.copy(mode = LinuxExecutorMode.ROOT_NORMAL)
+                if (decoded != null) {
+                    saveResult(context, distro, "root", key, observation.output)
+                    return@computeIfAbsent decoded
+                }
+                return@computeIfAbsent BurrowObservation(LinuxExecutorMode.ROOT_NORMAL, emptyMap())
             }
             error("Root Chroot rootfs preflight: " + observation.detail())
         }

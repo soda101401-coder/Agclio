@@ -156,7 +156,7 @@ internal object RustAgyHubRuntime {
         else -> error("Unsupported Rust Hub execution environment")
     }
 
-    private fun executableWithElf(runtime: RuntimeEnvironment, name: String): Pair<File, RuntimeElf> {
+    private fun executableWithElf(runtime: RuntimeEnvironment, name: String): Pair<File, RuntimeElf?> {
         check(runtime is RuntimeEnvironment.Termux && runtime.isInstalled) {
             "Hub preview requires the installed Termux runtime"
         }
@@ -164,11 +164,7 @@ internal object RustAgyHubRuntime {
         val expanded = if (configured.startsWith("~/")) File(runtime.homePath, configured.removePrefix("~/")).path
             else configured
         val source = File(runtime.resolveExecutable(expanded, runtime.homePath)).canonicalFile
-        val elf = RuntimeElf.read(source) ?: error("Rust Hub requires a direct ELF executable")
-        check(elf.abi in Build.SUPPORTED_ABIS &&
-            (elf.interpreter == null || elf.libc in setOf(RuntimeLibc.BIONIC, RuntimeLibc.GLIBC))) {
-            "Rust Hub does not support this CLI loader"
-        }
+        val elf = runCatching { RuntimeElf.read(source) }.getOrNull()
         return source to elf
     }
 
@@ -256,7 +252,7 @@ internal object RustAgyHubRuntime {
 
     private fun linuxPlan(context: Context, runtime: RuntimeEnvironment.IndependentLinux,
                           name: String, port: Int, profile: String): Plan {
-        check(runtime.isInstalled && runtime.supportsStdio && runtime.distro.libc == RuntimeLibc.GLIBC)
+        check(runtime.isInstalled && runtime.supportsStdio)
         val resolveStart = SystemClock.elapsedRealtime()
         val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
         try {
@@ -271,14 +267,12 @@ internal object RustAgyHubRuntime {
             check(source != null && source.isFile && source.canExecute()) {
                 "当前环境（${runtime.distro.title}）未找到可执行的 AGY CLI：$guestSource"
             }
-            val elf = RuntimeElf.read(source) ?: error("Linux Hub requires a direct guest ELF")
-            check(elf.abi in Build.SUPPORTED_ABIS && (elf.interpreter == null || elf.libc == runtime.distro.libc))
-            val home = runtime.homePath
-            check(home == "/root") { "Unsupported Hub guest HOME" }
+            val home = runtime.homePath.ifBlank { "/root" }
+            val homeRelative = home.trimStart('/').ifBlank { "root" }
             AgyLocalSandbox.apply(context, runtime, profile)
-            val guestDestination = privateDirectory(root, "root/.agclio/agy-hub-preview")
-            privateDirectory(root, "root/.agclio/uploads")
-            privateDirectory(root, "root/.agclio/memory")
+            val guestDestination = privateDirectory(root, "$homeRelative/.agclio/agy-hub-preview")
+            privateDirectory(root, "$homeRelative/.agclio/uploads")
+            privateDirectory(root, "$homeRelative/.agclio/memory")
             val env = runtime.processEnvironmentDefaults() + mapOf(
                 "HOME" to home, "USERPROFILE" to home,
                 "AGY_ENABLE_HUB" to "1", "ANTIGRAVITY_VSCODE_HOST" to "1",
@@ -286,7 +280,7 @@ internal object RustAgyHubRuntime {
                 "AGY_NO_UPDATE_PROMPT" to "1", "AGY_CLI_DISABLE_AUTO_UPDATE" to "true",
                 "DEBIAN_FRONTEND" to "noninteractive"
             )
-            val guestImage = "/root/.agclio/agy-hub-preview/agy-hub"
+            val guestImage = "$home/.agclio/agy-hub-preview/agy-hub"
             val args = listOf(guestImage, "--hub", "--hub-port=$port", "--app_data_dir=antigravity-cli",
                 "--add-dir="+runtime.projectsPath, "--add-dir=$home/.agclio/uploads",
                 "--add-dir=$home/.agclio/memory")

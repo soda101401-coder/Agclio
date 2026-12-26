@@ -32,6 +32,7 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
     val signal = LocalAgentLifecycleSignal
     var selectionRevision: Long? = null
     val attempted = mutableSetOf<AgentKind>()
+    val failedAt = mutableMapOf<AgentKind, Long>()
     val starting = mutableMapOf<AgentKind, Job>()
     val events = listOf<Flow<*>>(RuntimeSharedBridgeScope.selected, preferences.enabled, preferences.hasChosen,
         signal.admission, LinuxEnvironmentManager.states, LinuxEnvironmentManager.executorChanges,
@@ -57,17 +58,23 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
         if (selectionRevision != revision) {
             selectionRevision = revision
             attempted.clear()
+            failedAt.clear()
         }
-        if (!stamp.getBoolean("installed") || !current() || !preferences.hasChosen.value) return@collect
+        if (!stamp.getBoolean("installed") || !current()) return@collect
         // The enabled selection itself authorizes a real launch. No second
         // CLI installation/probe/stop whitelist before native startup.
         val enabled = preferences.enabled.value
         attempted.retainAll(enabled)
+        failedAt.keys.retainAll(enabled)
+        val now = android.os.SystemClock.elapsedRealtime()
         for (agent in enabled - attempted) {
             if (starting[agent]?.isActive == true) continue
+            val lastFailure = failedAt[agent]
+            if (lastFailure != null && now - lastFailure < 5_000L) continue
             attempted.add(agent)
+            var failed = false
             val task = launch(start = CoroutineStart.LAZY) {
-                fun stillRequested() = current() && preferences.hasChosen.value && agent in preferences.enabled.value
+                fun stillRequested() = current() && agent in preferences.enabled.value
                 try {
                     check(stillRequested())
                     val provider = agent.name.lowercase(java.util.Locale.ROOT)
@@ -81,24 +88,31 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
                         check(stillRequested() && receipt.result.getString("runtimeId") == runtime.id &&
                             !receipt.result.isNull("generation")) { "Native CLI owner not confirmed" }
                     }
-                    // The APP's actual launch came first. Rust now reads the
-                    // provider's real protocol/auth state for login and chat.
-                    check(stillRequested())
-                    val reply = session.call("/api/v2/auth/status?profile=${Uri.encode(profile)}&runtimeId=${Uri.encode(runtime.id)}",
-                        JSONObject().put("provider", provider).put("probeOnly", true), timeoutSeconds = 120)
-                    check(stillRequested() && reply.optString("profile") == profile &&
-                        reply.optString("source") == "native") {
-                        reply.optString("probeError").ifBlank { "Native authentication observation not confirmed" }
+                    // Observe native auth asynchronously without blocking CLI startup.
+                    if (stillRequested()) {
+                        launch {
+                            runCatching {
+                                session.call("/api/v2/auth/status?profile=${Uri.encode(profile)}&runtimeId=${Uri.encode(runtime.id)}",
+                                    JSONObject().put("provider", provider).put("probeOnly", true), timeoutSeconds = 30)
+                            }.onFailure { err ->
+                                if (err !is CancellationException) {
+                                    Log.w("EnabledLocalCliStartup", "Auth status observation failed for ${agent.name} (${runtime.id})", err)
+                                }
+                            }
+                        }
                     }
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) {
-                    Log.e("EnabledLocalCliStartup", "Enabled ${agent.name} startup/auth failed (${runtime.id})", failure)
+                    failed = true
+                    attempted.remove(agent)
+                    failedAt[agent] = android.os.SystemClock.elapsedRealtime()
+                    Log.e("EnabledLocalCliStartup", "Enabled ${agent.name} startup failed (${runtime.id})", failure)
                 }
             }
             starting[agent] = task
             // A scope/enable transition may have occurred in-flight. Reconcile
-            // after actual completion without retrying an unchanged failure.
-            task.invokeOnCompletion { signal.requestAdmission() }
+            // after actual completion without tight-looping on failure.
+            task.invokeOnCompletion { if (!failed) signal.requestAdmission() }
             task.start()
         }
     }

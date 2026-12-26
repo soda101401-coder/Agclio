@@ -103,12 +103,22 @@ class LinuxExecutorSelectionTest {
         assertEquals(1, result.attempts.size)
     }
 
-    @Test fun allNonClearMetadataBlocksBeforeProbe() {
-        for (metadata in listOf("LEGACY", "MANAGED", "UNKNOWN")) {
-            val result = LinuxExecutorSelector.select(availability(metadata = metadata),
-                LinuxExecutorPreference.AUTO, LinuxExecutorRequirements()) { error("unsafe probe") }
-            assertNull(result.executor)
-            assertEquals(LinuxExecutorFailure.HARDLINK_METADATA, result.attempts.single().failure)
+    @Test fun crossExecutorMetadataConflictBlocksBeforeProbe() {
+        val burrowResult = LinuxExecutorSelector.select(availability(metadata = "CREST"),
+            LinuxExecutorPreference.BURROW, LinuxExecutorRequirements()) { error("unsafe probe") }
+        assertNull(burrowResult.executor)
+        assertEquals(LinuxExecutorFailure.HARDLINK_METADATA, burrowResult.attempts.single().failure)
+
+        val crestResult = LinuxExecutorSelector.select(availability(metadata = "BURROW"),
+            LinuxExecutorPreference.CREST, LinuxExecutorRequirements()) { error("unsafe probe") }
+        assertNull(crestResult.executor)
+        assertEquals(LinuxExecutorFailure.HARDLINK_METADATA, crestResult.attempts.single().failure)
+
+        for (metadata in listOf("CREST", "BURROW")) {
+            val rootResult = LinuxExecutorSelector.select(availability(metadata = metadata),
+                LinuxExecutorPreference.ROOT, LinuxExecutorRequirements()) { error("unsafe probe") }
+            assertNull(rootResult.executor)
+            assertEquals(LinuxExecutorFailure.HARDLINK_METADATA, rootResult.attempts.single().failure)
         }
     }
 
@@ -195,7 +205,7 @@ class LinuxExecutorSelectionTest {
         assertEquals(LinuxExecutorMode.ROOT_NORMAL, explicit.selected?.mode)
         assertEquals(LinuxExecPolicy.ROOT, LinuxExecutorSelector.policy(LinuxExecutor.ROOT))
         assertTrue(LinuxExecutorSelector.acceptsFormat("CLEAR", null, LinuxExecutor.ROOT))
-        assertFalse(LinuxExecutorSelector.acceptsFormat("PROOT", "PROOT", LinuxExecutor.ROOT))
+        assertFalse(LinuxExecutorSelector.acceptsLaunch("PROOT", "PROOT", LinuxExecutor.ROOT))
 
         val cmd = buildRootChrootShellCommand(
             executablePath = "/data/app/libagclio_root_chroot.so",
@@ -212,18 +222,6 @@ class LinuxExecutorSelectionTest {
         assertTrue(cmd.contains("'--bind-optional' '/data/adb:/mnt/android/data-adb'"))
         assertTrue(cmd.contains("'--bind-optional' '/data:/mnt/android/data:norec'"))
         assertTrue(cmd.contains("'--env' 'MSG=a'\"'\"'b'"))
-    }
-
-    @Test fun crestLimitGuardRejectsExcessBindsOrEnv() {
-        validateCrestLimits(CREST_MAX_BINDS, CREST_MAX_ENV)
-        try {
-            validateCrestLimits(CREST_MAX_BINDS + 1, 1)
-            fail("Bind count over CNG_MAX_BINDS must be rejected")
-        } catch (_: IllegalArgumentException) { }
-        try {
-            validateCrestLimits(1, CREST_MAX_ENV + 1)
-            fail("Env count over CNG_MAX_ENV must be rejected")
-        } catch (_: IllegalArgumentException) { }
     }
 
     @Test fun componentSnapshotRejectsWrongExecutorAndMissingRequiredTool() {

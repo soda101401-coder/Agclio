@@ -247,21 +247,12 @@ object RustCodexRuntime {
                 RuntimeEnvironments.withUse(runtime) {
                     val startMs = android.os.SystemClock.elapsedRealtime()
                     val home = runtime.homePath
-                    val executable = try {
-                        RuntimeEnvironments.resolveManagedCli(runtime, "codex") ?: runtime.resolveExecutable("codex", home, environment)
-                    } catch (_: RuntimeExecutableNotFound) {
-                        throw CliNotInstalled()
-                    }
+                    val executable = RuntimeEnvironments.resolveManagedCli(runtime, "codex") ?: "codex"
                     val resolveMs = android.os.SystemClock.elapsedRealtime() - startMs
                     val componentVersion = SharedTools.versionForResolvedCli(runtime, "codex", executable)
-                    val shared = sharedTuiRequested(context)
+                    val shared = sharedTuiRequested(context) && !(runtime is RuntimeEnvironment.Termux &&
+                        TermuxProcessEnvironment.isGlibcExecutable(java.io.File(executable)))
                     val sharedSocket = if (shared) {
-                        // The shared proxy script invokes the CLI directly; a glibc
-                        // loader is not inherited by its child commands.
-                        check(runtime !is RuntimeEnvironment.Termux ||
-                            !TermuxProcessEnvironment.isGlibcExecutable(java.io.File(executable))) {
-                            "Termux glibc Codex 暂不支持共享 TUI，请关闭共享模式后重启。"
-                        }
                         val socket = CodexSharedTransport.socketTemplate(runtime.temporaryPath)
                         // Check the path seen by the kernel as well as the guest path.
                         // A PRoot-private shortened socket cannot be shared between independent executors.

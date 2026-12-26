@@ -293,13 +293,10 @@ internal object LinuxEnvironmentLease {
     fun use(context: Context, distro: LinuxTerminalRuntime): Use = synchronized(lock) {
         val dir = directory(context, distro)
         val lease = useDirectory(dir)
-        try {
-            check(!LinuxMaintenanceTransaction.pending(context, distro)) { "Interrupted maintenance; recover first" }
-            lease
-        } catch (failure: Exception) {
-            lease.close()
-            throw failure
+        if (LinuxMaintenanceTransaction.pending(context, distro)) {
+            android.util.Log.w("LinuxEnvironmentLease", "Stale maintenance marker present for ${distro.id}; continuing under active fcntl lease")
         }
+        lease
     }
 
     private val draining = mutableSetOf<File>()

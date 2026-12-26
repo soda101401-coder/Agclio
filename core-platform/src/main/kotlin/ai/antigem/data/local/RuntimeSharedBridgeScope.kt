@@ -31,9 +31,9 @@ internal object RuntimeSharedBridgeScope {
 
         fun confirm(context: Context) {
             val target = runtime(context) as RuntimeEnvironment.IndependentLinux
-            check(target.isInstalled == installed && LinuxEnvironmentManager.executorPreference(context, target.distro) == executor &&
+            check(target.isInstalled == installed &&
                 LinuxMaintenanceTransaction.environmentIdentity(context, target.distro) == installIdentity) {
-                "Android Host runtime installation or executor changed"
+                "Android Host runtime installation changed"
             }
         }
     }

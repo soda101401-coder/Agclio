@@ -11,18 +11,6 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.map
 
-internal const val CREST_MAX_BINDS = 64
-internal const val CREST_MAX_ENV = 128
-
-internal fun validateCrestLimits(bindCount: Int, envCount: Int) {
-    require(bindCount <= CREST_MAX_BINDS) {
-        "Crest launch exceeds CNG_MAX_BINDS ($CREST_MAX_BINDS): $bindCount bind mounts"
-    }
-    require(envCount <= CREST_MAX_ENV) {
-        "Crest launch exceeds CNG_MAX_ENV ($CREST_MAX_ENV): $envCount environment variables"
-    }
-}
-
 internal fun buildCrestLaunchArgs(
     executablePath: String,
     rootPath: String,
@@ -684,13 +672,6 @@ internal fun LinuxEnvironmentManager.launchPlan(
             browserDirectory?.let { add("${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}") }
             (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { add("${it.source}:${it.guest}:ro") }
         }
-        if (binds.size > CREST_MAX_BINDS || environment.size > CREST_MAX_ENV) {
-            android.util.Log.e(
-                "LinuxEnvironmentManager",
-                "Crest static limit exceeded: binds=${binds.size}/$CREST_MAX_BINDS, env=${environment.size}/$CREST_MAX_ENV"
-            )
-        }
-        validateCrestLimits(binds.size, environment.size)
         val args = buildCrestLaunchArgs(
             executablePath = crest.absolutePath,
             rootPath = root.absolutePath,

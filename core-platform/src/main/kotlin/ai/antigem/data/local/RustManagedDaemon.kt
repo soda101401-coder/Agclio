@@ -365,7 +365,8 @@ internal class RustManagedDaemon(
                 return@withContext existingSession
             }
 
-            var binary = resolveBinary(context, runtime)
+            var binary = if (autoInstallIfMissing) resolveBinary(context, runtime)
+                else RuntimeEnvironments.resolveManagedCli(runtime, spec.cliName)
             if (binary == null && autoInstallIfMissing) {
                 clearLogs()
                 lastInstallLogPublishMs = 0L
@@ -382,19 +383,15 @@ internal class RustManagedDaemon(
                     throw IOException(msg, failure)
                 }
             }
-            if (binary == null) {
-                val msg = "未安装 ${spec.displayName}，请先安装 ${spec.npmPackage}"
-                publishState(_state.value.copy(phase = Phase.ERROR, installed = false, missingExecutable = true, runtimeId = runtime.id, error = msg, recentLogs = snapshotLogs()))
-                throw IOException(msg)
-            }
+            val launchBinary = binary ?: spec.cliName
 
             clearLogs()
             appendLog("Binding Rust-hosted ${spec.processLabel} (${runtime.id})")
-            publishState(State(phase = Phase.STARTING, installed = true, binaryPath = binary, runtimeId = runtime.id, port = preferredPort, recentLogs = snapshotLogs()))
+            publishState(State(phase = Phase.STARTING, installed = true, binaryPath = launchBinary, runtimeId = runtime.id, port = preferredPort, recentLogs = snapshotLogs()))
 
             val exitedFlag = AtomicBoolean(false)
             try {
-                val bound = bind(context, runtime, binary, preferredPort, hostProvider, storageProfile, stillRequested) {
+                val bound = bind(context, runtime, launchBinary, preferredPort, hostProvider, storageProfile, stillRequested) {
                     if (exitedFlag.compareAndSet(false, true)) handleBindingExited(runtime.id, exitedFlag)
                 }
                 inventory.setBinding(inventory.instance(runtime.id), Binding(bound.session, bound.host, exitedFlag, bound.logFile))
@@ -404,7 +401,7 @@ internal class RustManagedDaemon(
                 }
 
                 val session = bound.session
-                publishState(runningState(session, installed = true, binaryPath = binary, recentLogs = readRecentLogs(bound.logFile).ifEmpty { snapshotLogs() }))
+                publishState(runningState(session, installed = true, binaryPath = launchBinary, recentLogs = readRecentLogs(bound.logFile).ifEmpty { snapshotLogs() }))
                 Log.i(tag, "${spec.processLabel} ready at ${session.baseUrl} (runtime=${session.runtimeId}, reused=${bound.reused})")
                 session
             } catch (failure: CancellationException) {

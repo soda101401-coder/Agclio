@@ -122,16 +122,20 @@ object RustOpenCodeRuntime {
         return runtime
     }
 
-    /** Resolve the actual CLI in its bound environment, respecting an explicit Termux path. */
-    private fun resolve(runtime: RuntimeEnvironment): String? {
-        val custom = (runtime as? RuntimeEnvironment.Termux)?.let {
+    private fun configuredCustomPath(runtime: RuntimeEnvironment): String? =
+        (runtime as? RuntimeEnvironment.Termux)?.let {
             val prefs = ai.antigem.data.preferences.AuthPreferences.getInstance(it.context)
             prefs.getOpenCodeBinaryPathSync().trim()
                 .takeIf { path -> path.isNotEmpty() && path != prefs.getDefaultOpenCodeBinaryPath() }
+                ?.replaceFirst(Regex("^~/"), "${runtime.homePath}/")
         }
+
+    /** Resolve the actual CLI in its bound environment, respecting an explicit Termux path. */
+    private fun resolve(runtime: RuntimeEnvironment): String? {
+        val custom = configuredCustomPath(runtime)
         return try {
             if (custom == null) RuntimeEnvironments.resolveManagedCli(runtime, "opencode")?.let { return it }
-            runtime.resolveExecutable(custom?.replaceFirst(Regex("^~/"), "${runtime.homePath}/") ?: "opencode",
+            runtime.resolveExecutable(custom ?: "opencode",
                 runtime.homePath, runtime.processEnvironmentDefaults())
         } catch (_: RuntimeExecutableNotFound) { null }
     }
@@ -209,12 +213,7 @@ object RustOpenCodeRuntime {
                 binding.live }?.connection
         }
 
-    /** Passive history/model observers must not attach to a speculative warmup. */
-    fun activeChatConnections(context: Context): List<Connection> = activeConnections(context).filter { connection ->
-        instances[connection.runtimeId]?.binding?.let {
-            it.connection == connection && it.observedByChat.get()
-        } == true
-    }
+    fun activeChatConnections(context: Context): List<Connection> = activeConnections(context)
 
     private suspend fun Connection.admitChatUse(): Connection = withContext(Dispatchers.IO) {
         val connection = this@admitChatUse
@@ -407,12 +406,7 @@ object RustOpenCodeRuntime {
                 }
             }
             val startMs = android.os.SystemClock.elapsedRealtime()
-            val executable = resolve(runtime) ?: run {
-                val msg = "当前运行环境未找到 OpenCode CLI。"
-                instance.error = msg
-                instances.changed()
-                error(msg)
-            }
+            val executable = configuredCustomPath(runtime) ?: RuntimeEnvironments.resolveManagedCli(runtime, "opencode") ?: "opencode"
             instance.starting = true
             instance.error = null
             instances.changed()

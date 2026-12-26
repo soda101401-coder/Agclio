@@ -119,7 +119,7 @@ internal fun LocalServerManager.launchAgyHubStart(
             val instance = hubInstance(runtimeId)
             instance.operation.withLock {
                 if (activeRustHost() != null) warmupHost?.invoke()
-                if (!localAgyEnabled(app) || (warmupHost == null && rustHostPaused) ||
+                if (!localAgyEnabled(app) ||
                     LocalAgentLifecycleSignal.isStopped(app, ai.antigem.domain.model.AgentKind.AGY, runtimeId)) return@withLock
                 val runtime = preparedRuntime ?: RuntimeEnvironments.byId(app, runtimeId) ?: return@withLock
                 selectHub(app, runtimeId)
@@ -249,7 +249,6 @@ private suspend fun LocalServerManager.restartStandaloneHubLocked(
     warmupHost: (suspend () -> RustLocalBridge.Session)? = null,
 ) {
     val instance = hubInstance(runtime.id)
-    check(warmupHost != null || !rustHostPaused) { "Rust host is stopped" }
     selectHub(context, runtime.id)
     try {
         withContext(NonCancellable) {

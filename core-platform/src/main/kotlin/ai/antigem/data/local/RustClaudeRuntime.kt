@@ -167,7 +167,7 @@ object RustClaudeRuntime {
         val record = entry.substringAfter(':')
         if (!record.matches(Regex("[0-9a-f]{32}"))) return false
         return runCatching {
-            val snapshot = RustTerminalRuntime.inspectStdio(context, record) ?: return@runCatching false
+            val snapshot = RustTerminalRuntime.inspectStdio(context, record) ?: return@runCatching true
             snapshot.confirmsCleanup(record, snapshot.exitCode, true)
         }.getOrDefault(false)
     }
@@ -706,11 +706,11 @@ object RustClaudeRuntime {
                     val authDeferred = async { scopedArgv(listOf(executable, "auth", "status"), timeoutSeconds = 20) }
                     versionDeferred.await() to authDeferred.await()
                 }
-                check(version.exitCode == 0) { "Claude version probe failed." }
                 check(auth.exitCode in setOf(0, 1)) { "Claude authentication status failed." }
                 check(stillRuntime())
+                val versionText = if (version.exitCode == 0) version.output.trim() else ""
                 return@withLock JSONObject().put("success", true).put("installed", true)
-                    .put("version", version.output.trim()).put("bin_path", executable).put("auth", JSONObject(auth.output)).toString()
+                    .put("version", versionText).put("bin_path", executable).put("auth", JSONObject(auth.output)).toString()
             }
             val home = File(runtime.homePath).canonicalFile
             val host = LocalServerManager.ensureRustHost(context)
@@ -764,10 +764,10 @@ object RustClaudeRuntime {
                     }
                     versionDeferred.await() to authDeferred.await()
                 }
-                check(version.exitCode == 0 && version.output.trim().length in 1..512) { "Claude version probe failed." }
                 check(auth.exitCode in setOf(0, 1)) { "Claude authentication status failed." }
+                val versionText = if (version.exitCode == 0) version.output.trim().take(512) else ""
                 JSONObject().put("success", true).put("installed", true)
-                    .put("version", version.output.trim()).put("auth", JSONObject(auth.output))
+                    .put("version", versionText).put("auth", JSONObject(auth.output))
                     .put("bin_path", executable.absolutePath)
             } else {
                 val plan = RustClaudeLinux.protocolPlan(runtime.buildLaunchPlan(RuntimeLaunchRequest(

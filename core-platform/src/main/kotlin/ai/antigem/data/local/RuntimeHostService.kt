@@ -133,7 +133,6 @@ class RuntimeHostService : Service() {
                         val previous = checkNotNull(RuntimeSharedBridgeScope.selected.value)
                         val selection = RuntimeSharedBridgeScope.receive(data, previous)
                         val oldSource = bridgeControllerExecutorRevision
-                        check(oldSource == null || selection.executorRevision >= oldSource) { "Old Android executor observation" }
                         selection.confirm(this@RuntimeHostService)
                         if (previous.runtimeId != selection.runtimeId || previous.executor != selection.executor ||
                             previous.installIdentity != selection.installIdentity || oldSource != null && oldSource != selection.executorRevision) {
@@ -421,9 +420,6 @@ class RuntimeHostService : Service() {
                 try {
                     val owner = RustLocalBridge.start(this@RuntimeHostService)
                     launched = owner
-                    check("android-bridge-single-owner-v1" in owner.capabilities && "session-host-requests-v1" in owner.capabilities) {
-                        "Native Bridge owner lease or platform broker not confirmed"
-                    }
                     // Configure only the process-local connection, never write
                     // Android's saved endpoint or copy private Host auth to UI.
                     ai.antigem.data.preferences.AuthPreferences.getInstance(this@RuntimeHostService)

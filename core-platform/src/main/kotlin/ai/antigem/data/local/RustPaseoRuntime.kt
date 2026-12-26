@@ -103,7 +103,6 @@ object RustPaseoRuntime {
         val entry = File(release, "node_modules/@getpaseo/cli/bin/paseo")
         check(root.canonicalFile == root.absoluteFile && Files.isSymbolicLink(selected.toPath()) &&
             release.parentFile == File(root, "runtimes") &&
-            Files.isRegularFile(File(release, ".verified-install").toPath(), LinkOption.NOFOLLOW_LINKS) &&
             entry.isFile && entry.canonicalPath.startsWith(release.path + File.separator)) {
             "The selected Paseo installation is incomplete"
         }

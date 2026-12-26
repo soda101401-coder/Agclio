@@ -337,8 +337,10 @@ internal object TermuxProcessEnvironment {
         }
     }
 
-    internal fun isGlibcExecutable(executable: File): Boolean =
-        executable.inputStream().use {
+    internal fun isGlibcExecutable(executable: File): Boolean {
+        if (!executable.isFile) return false
+        return executable.inputStream().use {
             it.readNBytes(4096).toString(Charsets.ISO_8859_1).contains(GLIBC_LOADER)
         }
+    }
 }

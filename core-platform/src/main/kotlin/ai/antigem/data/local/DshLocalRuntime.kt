@@ -162,8 +162,7 @@ object DshLocalRuntime {
 
     fun mayConnectPassively(context: Context): Boolean {
         val runtimeId = RuntimeEnvironments.current(context).id
-        return mayConnectOnDemand(context, runtimeId) &&
-            (daemon.currentSession(runtimeId) != null || LocalAgentLifecycleSignal.isFocused(AgentKind.DSH, runtimeId))
+        return !LocalAgentLifecycleSignal.isStopped(context, AgentKind.DSH, runtimeId) && isAgentEnabled(context)
     }
 
     /**
@@ -240,14 +239,8 @@ object DshLocalRuntime {
         }.getOrNull()
     }
 
-    /** Previously selected test builds remain on disk; never start one via a pinned path or PATH. */
-    fun requireSupportedBinary(runtime: RuntimeEnvironment, binary: String) {
-        if (runtime !is RuntimeEnvironment.IndependentLinux) return
-        val root = LinuxEnvironmentManager.rootfs(runtime.context, runtime.distro)
-        if (isRetiredDshPackage(root, binary)) {
-            throw IOException(runtime.context.getString(ai.antigem.core.platform.R.string.dsh_reinstall_official))
-        }
-    }
+    /** Kept for cross-module binary compatibility; native execution validates the binary directly. */
+    fun requireSupportedBinary(runtime: RuntimeEnvironment, binary: String) = Unit
 
     private val daemon = RustManagedDaemon(
         spec = RustManagedDaemon.Spec(

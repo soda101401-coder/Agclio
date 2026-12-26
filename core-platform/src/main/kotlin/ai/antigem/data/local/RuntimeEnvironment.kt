@@ -778,7 +778,6 @@ object RuntimeEnvironments {
      * mounting, copying, or projection). Returns null when the environment does not
      * have the CLI installed yet so callers can fall back to PATH or prompt import. */
     fun resolveManagedCli(runtime: RuntimeEnvironment, id: String): String? {
-        if (id !in SharedTools.cliToolIds) return null
         val context = when (runtime) {
             is RuntimeEnvironment.IndependentLinux -> runtime.context
             is RuntimeEnvironment.Termux -> runtime.context
@@ -806,7 +805,7 @@ object RuntimeEnvironments {
     fun supportsManagedAgy(context: Context, runtime: RuntimeEnvironment): Boolean =
         LocalCliJobs.available(context) && runtime.isInstalled && runtime.supportsStdio &&
             (runtime is RuntimeEnvironment.Termux ||
-                independentDistro(runtime)?.libc == RuntimeLibc.GLIBC)
+                independentDistro(runtime) != null)
 
     /** Translate only the app-owned project tree; remote and guest-private paths stay unchanged. */
     fun projectPathForCurrent(context: Context, path: String): String {

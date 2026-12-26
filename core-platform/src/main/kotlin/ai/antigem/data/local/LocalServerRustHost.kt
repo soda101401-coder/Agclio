@@ -264,7 +264,6 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
         }
         val session = RustLocalBridge.attach(context, confirmed)
         RuntimeHostClient.updateSharedBridgeActivity(context, confirmed)
-        loadStartupProviderSelection(context, session)
         rustHost = session
         teamHost.value = session.takeIf { "mcp-team" in it.capabilities }
         publishRustHostStatus(LocalServerStatus.Running())
@@ -280,7 +279,7 @@ private fun LocalServerManager.startRustHostLocked(context: Context, skipRecover
                 }
             }
         }
-        if ("session-host-requests-v1" in session.capabilities) managerScope.launch(Dispatchers.IO) {
+        managerScope.launch(Dispatchers.IO) {
             if ("runtime-residency-v1" in session.capabilities) {
                 // One-time legacy import. The Rust policy receipt is the sole authority afterwards.
                 runCatching {
@@ -457,34 +456,20 @@ internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
         if (activeJob?.isActive == true) return@launch
         val host = activeRustHost()
         if (host == null) {
-            autoStartOnAppLaunchImpl(app)
+            startServerImpl(app, automaticStart = true)
             return@launch
         }
-        var healthy = false
-        if (host.isAlive) {
-            for (attempt in 1..3) {
-                if (!isCurrentRustHost(host)) break
-                val ok = withContext(Dispatchers.IO) {
-                    runCatching { host.healthyVersion() != null }.getOrDefault(false)
-                }
-                if (ok) {
-                    healthy = true
-                    break
-                }
-                Log.w(TAG, "[ServerManager] Rust host foreground health probe attempt $attempt/3 failed (alive=${host.isAlive})")
-                if (attempt < 3 && host.isAlive) {
-                    delay(attempt * 600L)
-                }
-            }
-        }
-        if (!healthy || host.processExited) {
-            // Foreground health is an observation, not a second startup
-            // authority. Keep the failure visible until an explicit retry or
-            // real selected environment/provider change.
+        if (!host.isAlive || host.processExited) {
             if (rustHost === host && !rustHostPaused && !rustHostRestarting && activeJob?.isActive != true) {
                 publishRustHostStatus(LocalServerStatus.Error("Local Rust host is unavailable; retry explicitly"))
             }
             return@launch
+        }
+        val probeOk = withContext(Dispatchers.IO) {
+            runCatching { host.healthyVersion() != null }.getOrDefault(false)
+        }
+        if (!probeOk) {
+            Log.w(TAG, "[ServerManager] Rust host foreground health probe did not respond; process still alive")
         }
         if (!isCurrentRustHost(host)) return@launch
         val currentNet = LocalNetworkSignature.capture(app)
@@ -502,13 +487,6 @@ internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
             refreshLocalServicesForNetworkChange(app)
             return@launch
         }
-        try {
-            val record=withContext(Dispatchers.IO){host.call("/api/v2/providers/selection").getJSONObject("selection")}
-            val arr=record.getJSONArray("enabled")
-            val values=(0 until arr.length()).map{arr.getString(it)}.toSet()
-            val confirmed=ai.antigem.domain.model.AgentKind.entries.filter{it.name.lowercase(java.util.Locale.ROOT) in values}.toSet()
-            if(isCurrentRustHost(host)&&confirmed.isNotEmpty()&&confirmed!=ai.antigem.data.agent.AgentPreferences.enabledSync(app))applyProviderSelectionReceipt(app,arr)
-        }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}catch(failure:Exception){Log.w(TAG,"Provider selection reconciliation pending",failure)}
         reconcileDeadLocalDaemons(app)
     }
 }
@@ -888,10 +866,7 @@ internal suspend fun LocalServerManager.applyProviderSelectionReceipt(context:Co
     val host=checkNotNull(activeRustHost())
     val runtime=RuntimeEnvironments.current(context)
     for(agent in agents-previous){
-        val remoteDsh=agent==ai.antigem.domain.model.AgentKind.DSH&&DshLocalRuntime.usesRemoteEndpoint(context)
-        if(remoteDsh||RuntimeEnvironments.isAgentCliInstalledSync(runtime,agent)){
-            LocalAgentLifecycleSignal.reenable(context,agent,runtime.id)
-        }
+        LocalAgentLifecycleSignal.reenable(context,agent,runtime.id)
     }
     RustCodexRuntime.stopIfDisabled(context);RustOpenCodeRuntime.stopIfDisabled(context)
     if(ai.antigem.domain.model.AgentKind.CLAUDE !in agents)RustClaudeRuntime.stopForRuntime(null){ai.antigem.domain.model.AgentKind.CLAUDE !in ai.antigem.data.agent.AgentPreferences.enabledSync(context)}

@@ -67,15 +67,11 @@ internal object LinuxExecutorSelector {
     }
 
     fun acceptsFormat(metadata: String, owner: String?, executor: LinuxExecutor): Boolean = when (executor) {
-        // CLEAR is format-neutral: an old owner marker alone must not block a
-        // stopped environment from being claimed by another executor. A
-        // non-empty Burrow store remains Burrow-only until compatibility is
-        // verified; it is never treated as PRoot metadata.
-        LinuxExecutor.BURROW -> metadata == "CLEAR" ||
-            (owner == LinuxExecutor.BURROW.name && metadata == "BURROW")
-        LinuxExecutor.CREST -> metadata == "CLEAR" ||
-            ((owner == null || owner == executor.name) && metadata == "CREST")
-        LinuxExecutor.ROOT -> metadata == "CLEAR"
+        // Only reject genuine cross-executor .l2s metadata conflicts; let the
+        // native executor handle everything else directly.
+        LinuxExecutor.BURROW -> metadata != "CREST"
+        LinuxExecutor.CREST -> metadata != "BURROW"
+        LinuxExecutor.ROOT -> metadata != "CREST" && metadata != "BURROW"
     }
 
     // Changing an existing owner requires the exclusive settings/maintenance

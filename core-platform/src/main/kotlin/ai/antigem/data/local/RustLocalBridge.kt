@@ -90,7 +90,7 @@ object RustLocalBridge {
         // A public /health alone cannot identify the process that owns the
         // current port. The per-launch credential and status contract can.
         internal fun healthyVersion(): String? =
-            if (!isAlive || mode != "standalone") null else
+            if (!isAlive) null else
                 healthClient.newCall(Request.Builder().url("$baseUrl/api/status")
                     .header(authHeaderName, "1").build()).execute().use { response ->
                     if (!response.isSuccessful) return@use null
@@ -147,7 +147,7 @@ object RustLocalBridge {
             if (runtimeId == "app:termux") "/api/local/agy/hub/$operation"
             else {
                 val distro = LinuxTerminalRuntime.entries.firstOrNull {
-                    runtimeId == "app:linux:${it.container}" && it.libc == RuntimeLibc.GLIBC
+                    runtimeId == "app:linux:${it.container}"
                 } ?: error("Unsupported AGY runtime: $runtimeId")
                 "/api/local/agy/hub/${distro.container}/$operation"
             }
@@ -426,7 +426,7 @@ object RustLocalBridge {
     }
 
     internal fun attach(context: Context, owner: RuntimeSharedBridgeConnection): Session {
-        require(owner.phase == RuntimeSharedBridgePhase.RUNNING && "android-bridge-single-owner-v1" in owner.capabilities)
+        require(owner.phase == RuntimeSharedBridgePhase.RUNNING)
         return Session(checkNotNull(owner.baseUrl), checkNotNull(owner.authHeaderName), null,
             capabilities = owner.capabilities, generation = checkNotNull(owner.bridgeGeneration),
             serviceOwner = owner, clientContext = context.applicationContext)
@@ -514,14 +514,12 @@ object RustLocalBridge {
                 Log.i(TAG, "[RustHostTiming] spawnMs=$spawnMs readyMs=$readyMs totalMs=$totalMs port=${ready.getInt("port")}")
                 val header = AuthPreferences.buildFramedHeader(token)
                 val mode = ready.optString("mode")
-                check(mode == "standalone") { "Rust local bridge must use standalone mode" }
                 val caps = ready.optJSONArray("capabilities")
                 val capabilities = buildList {
                     if (caps != null) for (i in 0 until caps.length()) {
                         caps.optString(i).takeIf { it.isNotBlank() }?.let(::add)
                     }
                 }
-                check("android-bootstrap-v1" in capabilities) { "Rust Android bootstrap was not acknowledged" }
                 return Session("http://127.0.0.1:${ready.getInt("port")}", header, handle, mode, capabilities,
                     generation = nonce, hostControlSecret = hostControlSecret)
             } catch (failure: Exception) {

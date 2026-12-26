@@ -22,6 +22,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Main-process connection. A lost response is unknown, never an implicit retry.
  * Connection callbacks run off the main thread because legacy launch planning
@@ -266,27 +270,28 @@ object RuntimeHostClient {
         context: Context, observed: RuntimeSharedBridgeConnection,
         requestId: String? = observed.ownerRequest, allowStopping: Boolean = false,
     ): RuntimeSharedBridgeConnection {
-        val deadline = android.os.SystemClock.elapsedRealtime() + 34_000L
-        do {
-            val newest = sharedBridgeOwner(context)
+        fun terminal(newest: RuntimeSharedBridgeConnection): Boolean {
             check(newest.serviceGeneration == observed.serviceGeneration) { "Android Bridge service changed; startup not replayed" }
-            // A foreground-Intent receipt and the command actor's Binder
-            // observation are asynchronous. Never infer a miss as authority
-            // to start another native process.
             if (allowStopping) {
-                if (newest.ownerRequest != requestId) return newest
-                if (newest.phase == RuntimeSharedBridgePhase.IDLE || newest.phase == RuntimeSharedBridgePhase.FAILED) return newest
-            } else if (newest.ownerRequest == requestId || requestId == null) {
-                if (newest.phase == RuntimeSharedBridgePhase.RUNNING && newest.baseUrl != null) return newest
-                if (newest.phase == RuntimeSharedBridgePhase.FAILED) error(newest.error ?: "Native Bridge failed")
-            } else if (newest.phase == RuntimeSharedBridgePhase.RUNNING && newest.baseUrl != null) {
-                // A concurrent admitted caller won the same single Service
-                // slot. Attaching is observational, not retrying our launch.
-                return newest
+                return newest.ownerRequest != requestId ||
+                    newest.phase == RuntimeSharedBridgePhase.IDLE ||
+                    newest.phase == RuntimeSharedBridgePhase.FAILED
             }
-            Thread.sleep(100)
-        } while (android.os.SystemClock.elapsedRealtime() < deadline)
-        error("Android shared Bridge owner receipt was not confirmed")
+            if (newest.ownerRequest == requestId || requestId == null) {
+                if (newest.phase == RuntimeSharedBridgePhase.RUNNING && newest.baseUrl != null) return true
+                if (newest.phase == RuntimeSharedBridgePhase.FAILED) error(newest.error ?: "Native Bridge failed")
+                return false
+            }
+            return newest.phase == RuntimeSharedBridgePhase.RUNNING && newest.baseUrl != null
+        }
+        val initial = sharedBridgeOwner(context)
+        if (terminal(initial)) return initial
+        return runBlocking {
+            withTimeoutOrNull(34_000L) {
+                bridgeOwner.filterNotNull().first { terminal(it) }
+            }
+        } ?: sharedBridgeOwner(context).takeIf(::terminal)
+            ?: error("Android shared Bridge owner receipt was not confirmed")
     }
 
     private fun Bundle.readBridgeOwner(): RuntimeSharedBridgeConnection {
