@@ -425,7 +425,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         ai.antigem.data.preferences.ChatDisplayPrefs.init(application)
         observeLocalTokenUsage(application, viewModelScope, store.currentConversation, backendRegistry)
         viewModelScope.launch {
-            suspend fun runStartupPrewarm() {
+            suspend fun refreshStartupMetadata() {
                 val profile = rustSessionHub.chatStorageProfile()
                 val enabled = enabledAgents.value
                 ai.antigem.data.session.RustBridgeControlStore.warmControlSnapshots(
@@ -433,20 +433,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     profile = profile,
                     providers = enabled,
                 )
-                ai.antigem.data.session.RustBridgeControlStore.sweepStartupAtRestCatalogs(
-                    profile = profile,
-                    providers = enabled,
-                    activeProvider = newChatAgent.value,
-                )
             }
             if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
-                runStartupPrewarm()
+                refreshStartupMetadata()
             }
             ai.antigem.data.local.LocalServerManager.rustHostStatus
                 .filter { it is ai.antigem.data.local.LocalServerStatus.Running }
                 .collect {
                     if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
-                        runStartupPrewarm()
+                        refreshStartupMetadata()
                     }
                 }
         }
@@ -538,22 +533,62 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             )
         }
     }
-    internal suspend fun prewarmAgentForTyping(agent: AgentKind, expectedSession: SessionKey?) {
-        if (AuthPreferences.isRemoteEndpoint() || agent !in enabledAgents.value) return
-        val chat = store.currentConversation.value
-        if (chat == null && acpPrefs.provider(agent) != null) return
-        if (chatSessionKeyFor(chat) != expectedSession || chat?.readOnly == true || chat?.isCloud == true ||
-            chat?.paseo == true || chat?.acpProvider != null || (chat?.agent ?: newChatAgent.value) != agent ||
-            (agent == AgentKind.DSH && dshRemoteBaseUrl.value.isNotBlank())) return
-        val runtime = RuntimeEnvironments.current(getApplication<Application>())
-        val runtimeId = if (chat == null) runtime.id.takeIf { runtime.isInstalled }
-            else workspaceRuntimeId(chat)
-        if (runtimeId.isNullOrBlank() || RuntimeEnvironments.byId(getApplication<Application>(), runtimeId)?.isInstalled != true) return
-        RustBridgeControlStore.prewarmForTyping(
-            kind = agent,
-            profile = expectedSession?.profile ?: rustSessionHub.chatStorageProfile(),
-            runtimeId = runtimeId,
-        )
+    internal suspend fun prepareVisibleNativeAgent(
+        agent: AgentKind,
+        expectedSession: SessionKey?,
+        expectedRuntimeId: String,
+    ) {
+        val app = getApplication<Application>()
+        val profile = rustSessionHub.chatStorageProfile()
+        val bridgeScope = RustPublicServices.sharedBridgeScope()
+        fun ownsSelectedRoute(): Boolean {
+            if (AuthPreferences.isRemoteEndpoint() || !hasChosenAgents.value || agent !in enabledAgents.value ||
+                bridgeScope != RustPublicServices.sharedBridgeScope() || profile != rustSessionHub.chatStorageProfile()) return false
+            val chat = store.currentConversation.value
+            if (chat == null && acpPrefs.provider(agent) != null) return false
+            if (chatSessionKeyFor(chat) != expectedSession || chat?.readOnly == true || chat?.isCloud == true ||
+                chat?.paseo == true || chat?.acpProvider != null || (chat?.agent ?: newChatAgent.value) != agent ||
+                (agent == AgentKind.DSH && dshRemoteBaseUrl.value.isNotBlank())) return false
+            val selected = RuntimeEnvironments.current(app)
+            val owner = chat?.let(::workspaceRuntimeId) ?: selected.id.takeIf { chat == null }
+            return selected.isInstalled && selected.supportsStdio && selected.id == expectedRuntimeId &&
+                owner == expectedRuntimeId && (expectedSession == null || expectedSession.profile == profile)
+        }
+        if (!ownsSelectedRoute()) return
+        ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(app)
+        if (!ownsSelectedRoute()) return
+        // Reuse the Rust single-provider native prepare and its cooldown; the
+        // screen does not create sessions, start processes itself or guess readiness.
+        RustBridgeControlStore.prewarmForTyping(kind = agent, profile = profile, runtimeId = expectedRuntimeId)
+    }
+    internal fun reconnectChatByUser() {
+        val app = getApplication<Application>()
+        val active = store.currentConversation.value
+        val key = chatSessionKeyFor(active)
+        val scope = RustPublicServices.sharedBridgeScope()
+        val runtimeId = RuntimeEnvironments.current(app).id
+        viewModelScope.launch {
+            try {
+                if (!AuthPreferences.isRemoteEndpoint() && active?.isCloud != true) {
+                    ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(app)
+                }
+                if (scope != RustPublicServices.sharedBridgeScope() || key != chatSessionKeyFor(store.currentConversation.value)) return@launch
+                if (active?.paseo == true) {
+                    paseoBackend.reconnect()
+                    return@launch
+                }
+                prepareVisibleNativeAgent(active?.agent ?: newChatAgent.value, key, runtimeId)
+                if (scope == RustPublicServices.sharedBridgeScope() && key == chatSessionKeyFor(store.currentConversation.value)) {
+                    retryConnectionsImpl()
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (scope == RustPublicServices.sharedBridgeScope() && key == chatSessionKeyFor(store.currentConversation.value)) {
+                    agentUiHooks.onErrorMessage(failure.message ?: app.getString(R.string.main_ui_the_local_server_is_not_running))
+                }
+            }
+        }
     }
     internal fun observeNativeComposerQuota(backend: AgentChatOptionsBackend, model: AiModel): Flow<List<QuotaWindowUi>> =
         observeNativeComposerQuotaImpl(backend, model)

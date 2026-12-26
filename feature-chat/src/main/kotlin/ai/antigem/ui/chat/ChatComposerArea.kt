@@ -44,7 +44,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -54,7 +53,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -426,28 +424,6 @@ internal fun ChatComposerArea(
     val collapsedStatusMeta = collapsedMetaParts.take(2).joinToString(" · ").ifBlank { null }
 
     val isInputBlank by remember(inputState) { derivedStateOf { inputState.text.isBlank() } }
-    val typingPrewarmAgent: AgentKind? = when {
-        !state.canWakeLocalCli || !availability.isAuth || state.serverRestarting || isReadOnlyChat ||
-            state.setupEntry?.needsInstall == true || isPaseoChat || currentConv?.acpProvider != null -> null
-        state.isClaudeChat -> AgentKind.CLAUDE
-        state.isCodexChat -> AgentKind.CODEX
-        state.isOpenCodeChat -> AgentKind.OPENCODE
-        state.isDshChat -> AgentKind.DSH
-        state.isAgyChat -> AgentKind.AGY
-        else -> state.draftAgent
-    }
-    val typingSessionKey = viewModel.chatSessionKeyFor(currentConv)
-    LaunchedEffect(typingPrewarmAgent, typingSessionKey, inputState) {
-        val agent = typingPrewarmAgent ?: return@LaunchedEffect
-        snapshotFlow { inputState.text.trim().length >= 2 }
-            .distinctUntilChanged()
-            .collectLatest { hasSubstantialText ->
-                if (hasSubstantialText) {
-                    delay(450L)
-                    viewModel.prewarmAgentForTyping(agent, typingSessionKey)
-                }
-            }
-    }
     ChatComposerLiveStrips(
         viewModel = viewModel,
         state = state,
@@ -533,10 +509,7 @@ internal fun ChatComposerArea(
             state.isAgyChat -> { { viewModel.loginToAgyHub() } }
             else -> null
         },
-        onOfflineBlockedAction = {
-            viewModel.onAppForegrounded()
-            viewModel.retryConnections()
-        },
+        onOfflineBlockedAction = viewModel::reconnectChatByUser,
         selectedModel = state.currentModel,
         quota = if (state.showModelQuota) state.currentQuota else null,
         showModelSelector = true,
@@ -608,10 +581,7 @@ internal fun ChatComposerArea(
                     message = availability.offlineMessage(context),
                     type = ChatToastType.ERROR,
                     actionLabel = context.getString(R.string.chat_screen_reconnect),
-                    onAction = {
-                        viewModel.onAppForegrounded()
-                        viewModel.retryConnections()
-                    },
+                    onAction = viewModel::reconnectChatByUser,
                     dedupeKey = "composer:offline_blocked",
                 )
                 return@ChatInputBar
