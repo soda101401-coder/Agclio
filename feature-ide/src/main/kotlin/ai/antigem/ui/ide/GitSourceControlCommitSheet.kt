@@ -86,7 +86,11 @@ internal fun buildRemoteCommitWebUrl(remoteUrl: String, hash: String): String? {
 
 /** Open a full commit detail for an explicit, conversation-owned reference. */
 @Composable
-internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, onDismiss: () -> Unit) {
+internal fun CommitReferenceDialog(
+    reference: IdeDaemonManager.CommitReference,
+    fromProjectHistory: Boolean = false,
+    onDismiss: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -110,9 +114,12 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
         error = null
         var effectivePath = reference.projectPath
         var loaded = if (sameConnection()) GitApiClient.getCommitDetails(effectivePath, reference.hash) else null
-        val fallbackProject = IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf {
-            it.isNotBlank() && it != effectivePath
-        }
+        // A history row already belongs to one exact project; never look it up in another checkout.
+        val fallbackProject = if (!fromProjectHistory) {
+            IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf {
+                it.isNotBlank() && it != effectivePath
+            }
+        } else null
         if (loaded == null && fallbackProject != null && sameConnection()) {
             val fallbackLoaded = GitApiClient.getCommitDetails(fallbackProject, reference.hash)
             if (fallbackLoaded != null) {
@@ -150,13 +157,15 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                     GitApiClient.getCommitFileDiff(resolvedProjectPath, commitHash, filePath)
                 } else null
                 if (diff != null && sameConnection()) {
-                    IdeDaemonManager.setActiveProject(
-                        ProjectItem(
-                            name = resolvedProjectPath.substringAfterLast('/'),
-                            path = resolvedProjectPath,
-                        ),
-                    )
-                    val path = if (filePath.startsWith("/")) filePath
+                    if (!fromProjectHistory) {
+                        IdeDaemonManager.setActiveProject(
+                            ProjectItem(
+                                name = resolvedProjectPath.substringAfterLast('/'),
+                                path = resolvedProjectPath,
+                            ),
+                        )
+                    }
+                    val path = if (fromProjectHistory || filePath.startsWith("/")) filePath
                         else "${resolvedProjectPath.trimEnd('/')}/$filePath"
                     IdeDaemonManager.openDiffTab(path, diff, false, commitHash, diffReviewWorkspace = resolvedProjectPath)
                     onDismiss()

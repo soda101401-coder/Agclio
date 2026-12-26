@@ -1,60 +1,54 @@
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.DsInsetDivider
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
 import ai.antigem.core.resources.R
-import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.ui.designsystem.DsSettingsGroup
-import ai.antigem.ui.designsystem.DsSettingsSubPage
-import ai.antigem.theme.AgclioDesign
 import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.adb.ShizukuAutomation
 import ai.antigem.data.automation.AndroidAutomation
-import ai.antigem.theme.AppColors
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.QuotaGreen
-import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsDisclosureHeader
-import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsStatusTone
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import ai.antigem.ui.designsystem.DsSpacedColumn
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Android Automation has no on/off switch: it is "on" once the user grants the Accessibility service here,
  * and the android_automation_mcp server refuses to connect until then.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AndroidAutomationScreen(
     cardBg: Color, cardBorder: BorderStroke?,
@@ -86,7 +80,6 @@ fun AndroidAutomationScreen(
     var enablingViaRoot by remember { mutableStateOf(false) }
     var pendingEnableAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showGuide by remember { mutableStateOf(false) }
-    var showAuthorization by remember { mutableStateOf(!running) }
     val enabling = enablingViaAdb || enablingViaShizuku || enablingViaRoot
     val adbDevice = adb.connectedDevice
 
@@ -103,7 +96,6 @@ fun AndroidAutomationScreen(
                     running = AndroidAutomation.isServiceRunning()
                     if (failure == null && running) after()
                     else {
-                        showAuthorization = true
                         shizukuError = failure?.message ?: "Android 未开启无障碍服务，请在系统设置中确认。"
                     }
                 } finally {
@@ -123,8 +115,8 @@ fun AndroidAutomationScreen(
         DsSettingsGroup(3, containerColor = cardBg) { index ->
             when (index) {
                 0 -> DsSettingsRow(stringResource(R.string.android_automation_screen_accessibility_service),
-                    icon = DsRoundedIcons.Touch, trailing = { Text(title, color = tint, style = AgclioDesign.typography.rowSubtitle) },
-                    expanded = showAuthorization, onClick = { showAuthorization = !showAuthorization })
+                    icon = DsRoundedIcons.Touch,
+                    trailing = { Text(title, color = tint, style = AgclioDesign.typography.rowSubtitle) })
                 1 -> DsSettingsRow(stringResource(R.string.android_automation_screen_screenshots),
                     icon = DsRoundedIcons.Camera,
                     subtitle = if (screenshots) stringResource(R.string.agclio_ui_screenshot_protected)
@@ -138,116 +130,109 @@ fun AndroidAutomationScreen(
             }
         }
 
-        ai.antigem.ui.designsystem.DsExpandableContent(expanded = showAuthorization) {
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-        DsHintBanner(
-            text = stringResource(R.string.agclio_ui_accessibility_risk),
-            icon = DsRoundedIcons.Warning,
-            tone = DsStatusTone.DANGER
-        )
-
-        DsGroupedCard(containerColor = cardBg) {
-            if (!running) {
-                Column(Modifier.fillMaxWidth()) {
-                    AgentSettingAction(
-                        title = stringResource(R.string.android_automation_screen_open_accessibility), icon = DsRoundedIcons.Settings,
-                        onClick = { pendingEnableAction = { AndroidAutomation.openAccessibilitySettings(context) } }
-                    )
-                    if (adbDevice != null) {
+        if (running) {
+            DsSettingsGroup(1, containerColor = cardBg) {
+                AgentSettingAction(
+                    title = stringResource(R.string.android_automation_screen_turn_off_in_accessibility),
+                    icon = DsRoundedIcons.Settings,
+                    onClick = { AndroidAutomation.openAccessibilitySettings(context) },
+                )
+            }
+        } else {
+            DsHintBanner(
+                text = stringResource(R.string.agclio_ui_accessibility_risk),
+                icon = DsRoundedIcons.Warning,
+                tone = DsStatusTone.DANGER,
+            )
+            SettingsSection(
+                title = stringResource(R.string.android_automation_screen_accessibility_service),
+                footer = shizuku.label,
+            ) {
+                DsGroupedCard(containerColor = cardBg) {
+                    Column(Modifier.fillMaxWidth()) {
+                        AgentSettingAction(
+                            title = stringResource(R.string.android_automation_screen_open_accessibility), icon = DsRoundedIcons.Settings,
+                            onClick = { pendingEnableAction = { AndroidAutomation.openAccessibilitySettings(context) } }
+                        )
+                        if (adbDevice != null) {
+                            DsInsetDivider()
+                            AgentSettingAction(
+                                icon = DsRoundedIcons.Device,
+                                title = if (enablingViaAdb) stringResource(R.string.android_automation_screen_turning_on) else stringResource(R.string.android_automation_screen_turn_on_with_adb),
+                                enabled = !enabling,
+                                busy = enablingViaAdb,
+                                onClick = {
+                                    pendingEnableAction = {
+                                        enablingViaAdb = true; adbError = null
+                                        scope.launch {
+                                            AndroidAutomation.enableViaAdb(context).onFailure { adbError = it.message }
+                                            enablingViaAdb = false
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                        if (shizuku == ShizukuAutomation.Status.UNAUTHORIZED || shizuku == ShizukuAutomation.Status.READY) {
+                            DsInsetDivider()
+                        }
+                        when (shizuku) {
+                            ShizukuAutomation.Status.UNAUTHORIZED -> AgentSettingAction(
+                                title = stringResource(R.string.android_automation_grant_shizuku), icon = DsRoundedIcons.Security,
+                                onClick = { shizukuError = ShizukuAutomation.requestPermission().exceptionOrNull()?.message }
+                            )
+                            ShizukuAutomation.Status.READY -> AgentSettingAction(
+                                icon = DsRoundedIcons.Security,
+                                title = stringResource(if (enablingViaShizuku) R.string.android_automation_enabling else R.string.android_automation_enable_via_shizuku),
+                                enabled = !enabling,
+                                busy = enablingViaShizuku,
+                                onClick = { enableService {} }
+                            )
+                            else -> Unit
+                        }
                         DsInsetDivider()
                         AgentSettingAction(
-                            icon = DsRoundedIcons.Device,
-                            title = if (enablingViaAdb) stringResource(R.string.android_automation_screen_turning_on) else stringResource(R.string.android_automation_screen_turn_on_with_adb),
+                            icon = DsRoundedIcons.Security,
+                            title = stringResource(if (enablingViaRoot) R.string.android_automation_enabling else R.string.android_automation_enable_via_root),
                             enabled = !enabling,
-                            busy = enablingViaAdb,
+                            busy = enablingViaRoot,
                             onClick = {
                                 pendingEnableAction = {
-                                    enablingViaAdb = true; adbError = null
+                                    enablingViaRoot = true
+                                    adbError = null
                                     scope.launch {
-                                        AndroidAutomation.enableViaAdb(context).onFailure { adbError = it.message }
-                                        enablingViaAdb = false
+                                        try {
+                                            AndroidAutomation.enableViaRoot(context).onFailure { adbError = it.message }
+                                        } finally {
+                                            enablingViaRoot = false
+                                        }
                                     }
                                 }
                             }
                         )
                     }
-                    if (shizuku == ShizukuAutomation.Status.UNAUTHORIZED || shizuku == ShizukuAutomation.Status.READY) {
-                        DsInsetDivider()
-                    }
-                    when (shizuku) {
-                        ShizukuAutomation.Status.UNAUTHORIZED -> AgentSettingAction(
-                            title = stringResource(R.string.android_automation_grant_shizuku), icon = DsRoundedIcons.Security,
-                            onClick = { shizukuError = ShizukuAutomation.requestPermission().exceptionOrNull()?.message }
-                        )
-                        ShizukuAutomation.Status.READY -> AgentSettingAction(
-                            icon = DsRoundedIcons.Security,
-                            title = stringResource(if (enablingViaShizuku) R.string.android_automation_enabling else R.string.android_automation_enable_via_shizuku),
-                            enabled = !enabling,
-                            busy = enablingViaShizuku,
-                            onClick = { enableService {} }
-                        )
-                        else -> Unit
-                    }
-                    DsInsetDivider()
-                    AgentSettingAction(
-                        icon = DsRoundedIcons.Security,
-                        title = stringResource(if (enablingViaRoot) R.string.android_automation_enabling else R.string.android_automation_enable_via_root),
-                        enabled = !enabling,
-                        busy = enablingViaRoot,
-                        onClick = {
-                            pendingEnableAction = {
-                                enablingViaRoot = true
-                                adbError = null
-                                scope.launch {
-                                    try {
-                                        AndroidAutomation.enableViaRoot(context).onFailure { adbError = it.message }
-                                    } finally {
-                                        enablingViaRoot = false
-                                    }
-                                }
-                            }
-                        }
-                    )
                 }
-                DsHairlineDivider()
-                DsSpacedColumn(
-                    Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
-                    verticalSpacing = AgclioDesign.spacing.sm
-                ) {
-                Hint(shizuku.label)
-                shizukuError?.let { DsHintBanner(text = it, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER) }
-                adbError?.let { DsHintBanner(text = it, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER) }
-                if (android.os.Build.VERSION.SDK_INT >= 33) {
-                    var showRestrictedGuide by remember { mutableStateOf(false) }
-                    DsDisclosureHeader(
-                        title = stringResource(R.string.android_automation_restricted_guide_title),
-                        expanded = showRestrictedGuide,
-                        onToggle = { showRestrictedGuide = !showRestrictedGuide },
-                        compact = true
-                    )
-                    DsExpandableContent(expanded = showRestrictedGuide) {
-                        DsHintBanner(
-                            text = stringResource(R.string.agclio_ui_restricted_settings),
+            }
+            shizukuError?.let { DsHintBanner(text = it, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER) }
+            adbError?.let { DsHintBanner(text = it, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER) }
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                SettingsSection(title = stringResource(R.string.android_automation_restricted_guide_title)) {
+                    DsSettingsGroup(1, containerColor = cardBg) {
+                        DsSettingsRow(
+                            title = stringResource(R.string.android_automation_screen_open_app_info),
                             icon = DsRoundedIcons.About,
-                            tone = DsStatusTone.WARNING,
-                            actionLabel = stringResource(R.string.android_automation_screen_open_app_info),
-                            onAction = {
+                            showChevron = true,
+                            onClick = {
                                 runCatching {
                                     context.startActivity(
                                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
                                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     )
                                 }
-                            }
+                            },
                         )
                     }
+                    DsSectionFooter(stringResource(R.string.agclio_ui_restricted_settings))
                 }
-                }
-            } else {
-                AgentSettingAction(title = stringResource(R.string.android_automation_screen_turn_off_in_accessibility),
-                    icon = DsRoundedIcons.Settings, onClick = { AndroidAutomation.openAccessibilitySettings(context) })
-            }
-        }
             }
         }
 

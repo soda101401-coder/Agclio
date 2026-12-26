@@ -398,7 +398,7 @@ internal fun ExtensionsMenuScreen(
             )
         }
         val c = AppColors
-        var addCardOpen by rememberSaveable { mutableStateOf(false) }
+        var pluginSourceOpen by rememberSaveable { mutableStateOf(false) }
         val pluginSourceAvailable = canAddNativePluginSource(claude != null, codex != null, enabledAgents)
         fun openPage(page: ExtensionPage) {
             if (mutationBusy || selectedTab == page) return
@@ -407,7 +407,7 @@ internal fun ExtensionsMenuScreen(
                     ai.antigem.ui.settings.marketplace.PlazaExtensionType.SKILLS
                 else ai.antigem.ui.settings.marketplace.PlazaExtensionType.MCP
             }
-            addCardOpen = false
+            pluginSourceOpen = false
             selectedTabId = page.savedId
         }
 
@@ -439,21 +439,11 @@ internal fun ExtensionsMenuScreen(
                                 DsSettingsRow(
                                     title = stringResource(R.string.ext_plaza_plugins_add_source),
                                     icon = DsRoundedIcons.Add,
-                                    expanded = addCardOpen,
+                                    showChevron = true,
                                     enabled = !mutationBusy,
-                                    onClick = { addCardOpen = !addCardOpen },
+                                    onClick = { pluginSourceOpen = true },
                                 )
                             }
-                            ai.antigem.ui.settings.marketplace.ExternalPluginSourceAddCard(
-                                visible = addCardOpen,
-                                skillsTarget = skillsTarget,
-                                claude = claude,
-                                codexAvailable = codex != null,
-                                enabledAgents = enabledAgents,
-                                onOpenCodexSource = openCodexSource,
-                                onDismiss = { addCardOpen = false },
-                                onBusyChanged = { pluginSourceBusy = it },
-                            )
                         }
                         ai.antigem.ui.settings.marketplace.UnifiedExtensionsPlaza(
                             mcpManager = sharedMcpManager,
@@ -466,8 +456,8 @@ internal fun ExtensionsMenuScreen(
                             onInspectSkillRepo = { skillInstallSheet = it },
                             onOpenPlugins = onOpenPlugins,
                             onOpenCodexSource = openCodexSource,
-                            onNavigateToInstalled = { addCardOpen = false; mcpRevision++; selectedTabId = ExtensionPage.MCP.savedId },
-                            onNavigateToInstalledSkills = { addCardOpen = false; skillsRevision++; selectedTabId = ExtensionPage.SKILLS.savedId },
+                            onNavigateToInstalled = { pluginSourceOpen = false; mcpRevision++; selectedTabId = ExtensionPage.MCP.savedId },
+                            onNavigateToInstalledSkills = { pluginSourceOpen = false; skillsRevision++; selectedTabId = ExtensionPage.SKILLS.savedId },
                             initialType = discoveryType,
                             onBusyChanged = { discoveryBusy = it }
                         )
@@ -480,6 +470,18 @@ internal fun ExtensionsMenuScreen(
                     }
                 }
             }
+        }
+
+        if (selectedTab == ExtensionPage.DISCOVER && pluginSourceAvailable && pluginSourceOpen) {
+            ai.antigem.ui.settings.marketplace.ExternalPluginSourceSheet(
+                skillsTarget = skillsTarget,
+                claude = claude,
+                codexAvailable = codex != null,
+                enabledAgents = enabledAgents,
+                onOpenCodexSource = openCodexSource,
+                onDismiss = { pluginSourceOpen = false },
+                onBusyChanged = { pluginSourceBusy = it },
+            )
         }
 
         skillInstallSheet?.let { req ->

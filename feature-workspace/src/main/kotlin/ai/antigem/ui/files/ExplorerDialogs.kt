@@ -65,7 +65,6 @@ import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsSheetHeightCap
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.dsTextFieldColors
 import kotlinx.coroutines.launch
@@ -566,88 +565,6 @@ private fun ChoiceButton(icon: ImageVector, title: String, subtitle: String, dan
         title = title, subtitle = subtitle, icon = icon,
         destructive = danger, onClick = onClick
     )
-}
-
-// ---------------- archive contents ----------------
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun ArchiveSheet(entry: ExplorerEntry, onExtractHere: () -> Unit, onExtractTo: () -> Unit, onDismiss: () -> Unit, side: ExplorerSide = ExplorerSide.BRIDGE) {
-    var entries by remember(entry.path, side) { mutableStateOf<List<ArchiveEntry>?>(null) }
-    var truncated by remember(entry.path, side) { mutableStateOf(false) }
-    var error by remember(entry.path, side) { mutableStateOf<String?>(null) }
-    val unreadable = stringResource(R.string.workspace_file_cannot_read, entry.name)
-    LaunchedEffect(entry.path, side) {
-        ExplorerSource.of(side).archiveEntries(entry.path).onSuccess { entries = it.first; truncated = it.second }.onFailure { error = it.message?.takeIf(String::isNotBlank) ?: unreadable }
-    }
-    DsBottomSheet(
-        onDismiss = onDismiss,
-        skipPartiallyExpanded = true
-    ) {
-        Column(Modifier.fillMaxWidth().dsSheetHeightCap(0.85f).padding(horizontal = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                EntryIcon(entry, 44.dp, thumbnails = false)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(entry.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                    entries?.let { list ->
-                        Text(
-                            stringResource(R.string.explorer_dialogs_files_unpacked, (list.count { !it.isDir }).toString(), (if (truncated) "+" else "").toString(), FileKinds.formatSize(list.sumOf { it.size })),
-                            fontSize = 12.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            if (FileKinds.isExtractable(entry.name) &&
-                (side != ExplorerSide.PHONE || entry.name.endsWith(".zip", ignoreCase = true))) {
-                DsActionPair(
-                    secondaryLabel = stringResource(R.string.explorer_dialogs_extract_to),
-                    primaryLabel = stringResource(R.string.explorer_dialogs_extract_here),
-                    onSecondary = onExtractTo,
-                    onPrimary = onExtractHere
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            val archiveState = when {
-                error != null -> 1
-                entries == null -> 0
-                else -> 2
-            }
-            DsMorphingContent(
-                targetState = archiveState,
-                modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
-                label = "archive_sheet_content"
-            ) { state ->
-                when (state) {
-                    0 -> Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                        DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
-                    }
-                    1 -> Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                        Text(error.orEmpty(), fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
-                    }
-                    else -> LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                        items(entries.orEmpty()) { a ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                val depth = a.name.trimEnd('/').count { it == '/' }
-                                Spacer(Modifier.width((depth * 12).coerceAtMost(72).dp))
-                                Icon(
-                                    if (a.isDir) DsRoundedIcons.Folder else fileKindIcon(FileKinds.of(a.name), a.name),
-                                    null,
-                                    tint = if (a.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(a.name.trimEnd('/').substringAfterLast('/'), fontSize = 13.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (!a.isDir) Text(FileKinds.formatSize(a.size), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 // ---------------- sort & view ----------------

@@ -267,7 +267,7 @@ fun FileLinkOpenerHost(opener: FileLinkOpener) {
 
     opener.archive?.let { f ->
         val entry = remember(f) { ExplorerEntry(f.name, f.path, isDir = false, size = f.size) }
-        ArchiveSheet(
+        ArchiveContentsDialog(
             entry = entry,
             onExtractHere = { opener.archive = null; opener.extract(f, null) },
             onExtractTo = { opener.archive = null; opener.extractTo = f },

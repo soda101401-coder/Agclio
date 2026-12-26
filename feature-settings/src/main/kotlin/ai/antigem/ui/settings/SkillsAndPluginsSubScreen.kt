@@ -12,12 +12,13 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsGroupedListRow
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -28,9 +29,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -72,6 +73,9 @@ fun SkillsAndPluginsSubScreen(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0: Skills, 1: Installed Plugins, 2: Google Marketplace
     var selectedSkillForDetail by remember { mutableStateOf<SkillDefinitionDto?>(null) }
+    var selectedInstalledPluginName by remember { mutableStateOf<String?>(null) }
+    var selectedCatalogPluginId by remember { mutableStateOf<String?>(null) }
+    val installedDetailsListState = key(selectedInstalledPluginName) { rememberLazyListState() }
     var showLocalSkills by remember { mutableStateOf(false) }
     var showSkillsFromGitHub by remember { mutableStateOf(false) }
     var showPluginFromGitHub by remember { mutableStateOf(false) }
@@ -178,13 +182,7 @@ fun SkillsAndPluginsSubScreen(
                             plugins = installedPlugins,
                             isLoading = isInstalledPluginsLoading,
                             deletingPluginId = deletingPluginId,
-                            onDeletePlugin = onDeletePlugin,
-                            onSkillClick = { skillName ->
-                                val matching = skills.find { it.name.equals(skillName, ignoreCase = true) }
-                                if (matching != null) {
-                                    selectedSkillForDetail = matching
-                                }
-                            }
+                            onPluginClick = { selectedInstalledPluginName = it.name },
                         )
                     }
                     2 -> GooglePluginsStoreTabView(
@@ -192,7 +190,8 @@ fun SkillsAndPluginsSubScreen(
                         isLoading = isGooglePluginsLoading,
                         installedPlugins = installedPlugins,
                         installingPluginId = installingGooglePluginId,
-                        onInstall = onInstallGooglePlugin
+                        onInstall = onInstallGooglePlugin,
+                        onPluginClick = { selectedCatalogPluginId = it },
                     )
                 }
             }
@@ -219,11 +218,27 @@ fun SkillsAndPluginsSubScreen(
         )
     }
 
-    // Detail Dialog for Skill Markdown
-    selectedSkillForDetail?.let { skill ->
-        SkillDetailMarkdownDialog(
-            skill = skill,
-            onDismiss = { selectedSkillForDetail = null }
+    // A single route is visible: a bundled skill returns to its plugin, without stacking dialogs.
+    val skill = selectedSkillForDetail
+    val installedPlugin = installedPlugins.firstOrNull { it.name == selectedInstalledPluginName }
+    val catalogPlugin = selectedCatalogPluginId?.let { id -> googlePlugins.firstOrNull { it.plugin?.uid == id } }
+    when {
+        skill != null -> SkillDetailMarkdownDialog(skill) { selectedSkillForDetail = null }
+        installedPlugin != null -> InstalledPluginDetails(
+            plugin = installedPlugin,
+            listState = installedDetailsListState,
+            availableSkills = skills,
+            isDeleting = deletingPluginId == installedPlugin.name,
+            onDismiss = { selectedInstalledPluginName = null },
+            onDelete = { plugin ->
+                selectedInstalledPluginName = null
+                onDeletePlugin(plugin.name, plugin.displayName.ifBlank { plugin.name })
+            },
+            onSkillClick = { selectedSkillForDetail = it },
+        )
+        catalogPlugin != null -> CatalogPluginDetails(
+            item = catalogPlugin,
+            onDismiss = { selectedCatalogPluginId = null },
         )
     }
 }
@@ -326,8 +341,7 @@ private fun InstalledPluginsTabView(
     plugins: List<InstalledPluginDto>,
     isLoading: Boolean,
     deletingPluginId: String?,
-    onDeletePlugin: (String, String) -> Unit,
-    onSkillClick: (String) -> Unit
+    onPluginClick: (InstalledPluginDto) -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -368,8 +382,7 @@ private fun InstalledPluginsTabView(
                         showDivider = index < plugins.size - 1,
                         plugin = plugin,
                         isDeleting = deletingPluginId == plugin.name,
-                        onDelete = { onDeletePlugin(plugin.name, plugin.displayName.ifBlank { plugin.name }) },
-                        onSkillClick = onSkillClick
+                        onClick = { onPluginClick(plugin) },
                     )
                 }
             }
@@ -381,84 +394,95 @@ private fun InstalledPluginsTabView(
 private fun InstalledPluginCard(
     plugin: InstalledPluginDto,
     isDeleting: Boolean,
-    onDelete: () -> Unit,
-    onSkillClick: (String) -> Unit,
+    onClick: () -> Unit,
     shape: androidx.compose.ui.graphics.Shape,
     showDivider: Boolean = false
 ) {
-    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
-    var expanded by remember(plugin.name) { mutableStateOf(false) }
-
-    if (showDeleteConfirmDialog) {
-        DsConfirmDialog(
-            title = stringResource(R.string.skills_and_plugins_sub_screen_delete_plugin),
-            message = stringResource(R.string.skills_and_plugins_sub_screen_are_you_sure_you_want_to_delete, (plugin.displayName.ifBlank { plugin.name }).toString(), plugin.name.toString()),
-            confirmLabel = stringResource(R.string.browser_screen_delete),
-            dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            onConfirm = {
-                showDeleteConfirmDialog = false
-                onDelete()
-            },
-            onDismiss = { showDeleteConfirmDialog = false },
-            destructive = true
+    DsGroupedListRow(shape = shape, showDivider = showDivider) {
+        DsSettingsRow(
+            title = plugin.displayName.ifBlank { plugin.name },
+            subtitle = listOfNotNull(
+                plugin.name,
+                plugin.version.takeIf { it.isNotBlank() }?.let { "v$it" },
+                if (plugin.isGlobal) stringResource(R.string.skills_and_plugins_sub_screen_global) else null
+            ).joinToString(" · "),
+            leading = { ExtensionIconTile(logoUrl = plugin.logo, fallbackIcon = DsRoundedIcons.Extensions) },
+            trailing = if (isDeleting) ({ DsActivityIndicator() }) else null,
+            showChevron = !isDeleting,
+            enabled = !isDeleting,
+            onClick = onClick,
         )
     }
+}
 
-    DsGroupedListRow(shape = shape, showDivider = showDivider) {
-        Column {
-            DsSettingsRow(
-                title = plugin.displayName.ifBlank { plugin.name },
-                subtitle = listOfNotNull(
-                    plugin.name,
-                    plugin.version.takeIf { it.isNotBlank() }?.let { "v$it" },
-                    if (plugin.isGlobal) stringResource(R.string.skills_and_plugins_sub_screen_global) else null
-                ).joinToString(" · "),
-                leading = {
-                    ExtensionIconTile(logoUrl = plugin.logo, fallbackIcon = DsRoundedIcons.Extensions)
-                },
-                expanded = expanded,
-                onClick = { expanded = !expanded },
-                trailing = {
-                    DsIconButton(icon = DsRoundedIcons.Delete,
-                        label = stringResource(R.string.skills_and_plugins_sub_screen_delete_plugin_2),
-                        onClick = { showDeleteConfirmDialog = true },
-                        enabled = !isDeleting, loading = isDeleting,
-                        tint = MaterialTheme.colorScheme.error)
+@Composable
+private fun InstalledPluginDetails(
+    plugin: InstalledPluginDto,
+    listState: LazyListState,
+    availableSkills: List<SkillDefinitionDto>,
+    isDeleting: Boolean,
+    onDismiss: () -> Unit,
+    onDelete: (InstalledPluginDto) -> Unit,
+    onSkillClick: (SkillDefinitionDto) -> Unit,
+) {
+    var confirmDelete by remember(plugin.name) { mutableStateOf(false) }
+    val title = plugin.displayName.ifBlank { plugin.name }
+    val bounce = ai.antigem.ui.components.rememberBouncyLazyScroll(listState)
+    SettingsSubPage(title = title, onBack = onDismiss, scrollContent = false) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().then(bounce.modifier),
+            verticalArrangement = Arrangement.spacedBy(SettingsDesign.ItemSpacing),
+            userScrollEnabled = bounce.userScrollEnabled,
+            overscrollEffect = bounce.overscrollEffect,
+        ) {
+            if (plugin.description.isNotBlank()) {
+                item { DsSectionFooter(plugin.description) }
+            }
+            if (plugin.skills.isNotEmpty()) {
+                item {
+                    DsSectionHeader(stringResource(R.string.skills_and_plugins_sub_screen_bundled_skills, plugin.skills.size.toString()))
                 }
-            )
-            DsExpandableContent(expanded = expanded) {
-                Column(
-                    Modifier.padding(horizontal = AgclioDesign.spacing.cardPadding).padding(bottom = AgclioDesign.spacing.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                ) {
-                    Text(
-                        text = plugin.description,
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    // Exposed Skills
-                    if (plugin.skills.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-                            Text(
-                                text = stringResource(R.string.skills_and_plugins_sub_screen_bundled_skills, plugin.skills.size.toString()),
-                                style = AgclioDesign.typography.sectionTitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(plugin.skills) { s ->
-                                    DsPresetChip(
-                                        label = "/${s.name}",
-                                        selected = false,
-                                        onClick = { onSkillClick(s.name) }
-                                    )
-                                }
-                            }
-                        }
+                itemsIndexed(plugin.skills) { index, skill ->
+                    val detail = availableSkills.firstOrNull { skill.path.isNotBlank() && it.path == skill.path }
+                        ?: availableSkills.firstOrNull { it.name.equals(skill.name, ignoreCase = true) }
+                    DsGroupedListRow(
+                        shape = SettingsDesign.groupShape(index, plugin.skills.size),
+                        showDivider = index < plugin.skills.lastIndex,
+                    ) {
+                        DsSettingsRow(
+                            title = "/${skill.name}",
+                            subtitle = skill.description.takeIf(String::isNotBlank),
+                            showChevron = detail != null,
+                            onClick = detail?.let { match -> { onSkillClick(match) } },
+                        )
                     }
                 }
             }
+            item {
+                DsDangerRow(
+                    label = stringResource(R.string.skills_and_plugins_sub_screen_delete_plugin_2),
+                    icon = DsRoundedIcons.Delete,
+                    enabled = !isDeleting,
+                    onClick = { confirmDelete = true },
+                )
+            }
         }
+    }
+
+    if (confirmDelete) {
+        DsConfirmDialog(
+            title = stringResource(R.string.skills_and_plugins_sub_screen_delete_plugin),
+            message = stringResource(R.string.skills_and_plugins_sub_screen_are_you_sure_you_want_to_delete, title, plugin.name),
+            confirmLabel = stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = {
+                confirmDelete = false
+                if (!isDeleting) onDelete(plugin)
+            },
+            onDismiss = { confirmDelete = false },
+        )
     }
 }
 
@@ -470,7 +494,8 @@ private fun GooglePluginsStoreTabView(
     isLoading: Boolean,
     installedPlugins: List<InstalledPluginDto>,
     installingPluginId: String?,
-    onInstall: (String, String) -> Unit
+    onInstall: (String, String) -> Unit,
+    onPluginClick: (String) -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -516,7 +541,8 @@ private fun GooglePluginsStoreTabView(
                         item = item,
                         isInstalled = isInstalled,
                         isInstalling = isInstalling,
-                        onInstall = { onInstall(p.uid, p.name) }
+                        onInstall = { onInstall(p.uid, p.name) },
+                        onDetails = { onPluginClick(p.uid) },
                     )
                 }
             }
@@ -530,67 +556,62 @@ private fun GoogleCatalogPluginCard(
     isInstalled: Boolean,
     isInstalling: Boolean,
     onInstall: () -> Unit,
+    onDetails: () -> Unit,
     shape: androidx.compose.ui.graphics.Shape,
     showDivider: Boolean = false
 ) {
     val p = item.plugin ?: return
-    var showDetails by remember(p.uid) { mutableStateOf(false) }
     val hasDetails = p.description.isNotBlank() || item.versionShas.isNotEmpty()
 
     DsGroupedListRow(shape = shape, showDivider = showDivider) {
-        Column {
-            DsSettingsRow(
-                title = p.name,
-                subtitle = p.description.ifBlank {
-                    listOf(p.uid, p.trustLevel).filter { it.isNotBlank() }.joinToString(" · ")
-                },
-                leading = {
-                    ExtensionIconTile(logoUrl = null, fallbackIcon = DsRoundedIcons.Extensions)
-                },
-                expanded = if (hasDetails) showDetails else null,
-                onClick = if (hasDetails) ({ showDetails = !showDetails }) else null,
-                trailing = {
-                    if (isInstalled) DsStatusPill(
-                        label = stringResource(R.string.claude_settings_screen_installed),
-                        tone = DsStatusTone.SUCCESS, icon = DsRoundedIcons.Check
-                    ) else DsButton(
-                        text = stringResource(R.string.claude_settings_screen_install),
-                        onClick = onInstall, kind = DsButtonKind.PRIMARY,
-                        enabled = !isInstalling, loading = isInstalling, minHeight = 36.dp
-                    )
-                }
-            )
-            // Hide raw versionShas and extended metadata behind expandable diagnostics/details.
-            DsExpandableContent(expanded = showDetails) {
-                Column(
-                    Modifier
-                        .padding(horizontal = AgclioDesign.spacing.cardPadding)
-                        .padding(bottom = AgclioDesign.spacing.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                ) {
-                    if (p.description.isNotBlank()) {
-                        Text(
-                            text = p.description,
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (item.versionShas.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.skills_and_plugins_sub_screen_versions),
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = item.versionShas.keys.take(3).joinToString(", ") + if (item.versionShas.size > 3) "..." else "",
-                                style = AgclioDesign.typography.monoBadge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+        DsSettingsRow(
+            title = p.name,
+            subtitle = listOf(p.uid, p.trustLevel).filter { it.isNotBlank() }.joinToString(" · "),
+            leading = { ExtensionIconTile(logoUrl = null, fallbackIcon = DsRoundedIcons.Extensions) },
+            showChevron = hasDetails,
+            onClick = onDetails.takeIf { hasDetails },
+            trailing = {
+                if (isInstalled) DsStatusPill(
+                    label = stringResource(R.string.claude_settings_screen_installed),
+                    tone = DsStatusTone.SUCCESS, icon = DsRoundedIcons.Check
+                ) else DsButton(
+                    text = stringResource(R.string.claude_settings_screen_install),
+                    onClick = onInstall, kind = DsButtonKind.PRIMARY,
+                    enabled = !isInstalling, loading = isInstalling, minHeight = 36.dp
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun CatalogPluginDetails(
+    item: BuildWithGooglePluginItemDto,
+    onDismiss: () -> Unit,
+) {
+    val plugin = item.plugin ?: return
+    val listState = rememberLazyListState()
+    val bounce = ai.antigem.ui.components.rememberBouncyLazyScroll(listState)
+    val versions = remember(item.versionShas) { item.versionShas.keys.toList() }
+    SettingsSubPage(title = plugin.name, onBack = onDismiss, scrollContent = false) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().then(bounce.modifier),
+            verticalArrangement = Arrangement.spacedBy(SettingsDesign.ItemSpacing),
+            userScrollEnabled = bounce.userScrollEnabled,
+            overscrollEffect = bounce.overscrollEffect,
+        ) {
+            if (plugin.description.isNotBlank()) {
+                item { DsSectionFooter(plugin.description) }
+            }
+            if (versions.isNotEmpty()) {
+                item { DsSectionHeader(stringResource(R.string.skills_and_plugins_sub_screen_versions)) }
+                itemsIndexed(versions) { index, version ->
+                    DsGroupedListRow(
+                        shape = SettingsDesign.groupShape(index, versions.size),
+                        showDivider = index < versions.lastIndex,
+                    ) {
+                        DsSettingsRow(title = version)
                     }
                 }
             }

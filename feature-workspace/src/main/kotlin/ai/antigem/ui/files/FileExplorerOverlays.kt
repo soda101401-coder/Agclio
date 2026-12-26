@@ -263,7 +263,7 @@ internal fun FileExplorerOverlays(
     }
 
     state.archiveFor?.let { e ->
-        ArchiveSheet(
+        ArchiveContentsDialog(
             entry = e,
             onExtractHere = { state.archiveFor = null; state.actionsFor = null; state.extract(e, null) },
             onExtractTo = { state.archiveFor = null; state.actionsFor = null; state.destRequest = DestRequest(DestOp.EXTRACT, listOf(e), state.side) },

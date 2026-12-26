@@ -1,30 +1,28 @@
 package ai.antigem.ui.settings.marketplace
 
-
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsFormFieldRow
-import ai.antigem.ui.designsystem.DsPresetChip
-import ai.antigem.ui.designsystem.DsSettingsGroup
-import ai.antigem.ui.designsystem.DsTopBarExpandCard
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsOptionRow
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.settings.SettingsSheet
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -33,8 +31,7 @@ import kotlinx.coroutines.launch
 
 /** The only manual marketplace-source form. MCP and skills have their own library entrypoints. */
 @Composable
-internal fun ExternalPluginSourceAddCard(
-    visible: Boolean,
+internal fun ExternalPluginSourceSheet(
     skillsTarget: ai.antigem.data.skills.AgentSkillsClient.Target,
     claude: ClaudeConfigManager?,
     codexAvailable: Boolean,
@@ -48,76 +45,81 @@ internal fun ExternalPluginSourceAddCard(
     val targets = enabledAgents.filter {
         (it == AgentKind.CLAUDE && claude != null) || (it == AgentKind.CODEX && codexAvailable)
     }
-    var selectedAgent by remember(visible, targets) { mutableStateOf(targets.singleOrNull()) }
-    var targetInput by remember(visible) { mutableStateOf("") }
+    var selectedAgent by remember(targets) { mutableStateOf(targets.singleOrNull()) }
+    var targetInput by remember { mutableStateOf("") }
     var submitting by remember { mutableStateOf(false) }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onBusyChanged(false) } }
-    DsTopBarExpandCard(
-        expanded = visible,
-        title = stringResource(R.string.ext_plaza_plugins_add_source),
-        label = "external_extension_add_card"
-    ) {
-        val chooseAgent = targets.size > 1
-        DsSettingsGroup(if (chooseAgent) 2 else 1) { index ->
-            if (chooseAgent && index == 0) {
-                Row(
-                    Modifier.padding(AgclioDesign.spacing.cardPadding),
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                ) {
-                    targets.forEach { agent ->
-                        DsPresetChip(plazaAgentLabel(agent), selectedAgent == agent, {
-                            if (!submitting) selectedAgent = agent
-                        })
-                    }
-                }
-            } else {
-                DsFormFieldRow(
-                    label = stringResource(R.string.ext_plaza_add_marketplace_repo),
-                    value = targetInput,
-                    onValueChange = { targetInput = it },
-                    placeholder = stringResource(R.string.ext_plaza_add_repo_example, "wshobson/agents"),
-                    enabled = !submitting,
-                    imeAction = ImeAction.Done,
-                    required = true,
-                    showDivider = false,
-                )
+    var failed by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { onBusyChanged(false) } }
+
+    val targetTrimmed = targetInput.trim()
+    val canSubmit = !submitting && targetTrimmed.isNotEmpty() && selectedAgent?.let(targets::contains) == true
+    val actionLabel = stringResource(
+        if (selectedAgent == AgentKind.CODEX) R.string.ext_plaza_open_in_codex
+        else R.string.ext_plaza_plugins_add_source
+    )
+
+    fun submit() {
+        if (submitting || !canSubmit) return
+        if (selectedAgent == AgentKind.CODEX) {
+            onDismiss()
+            onOpenCodexSource(targetTrimmed)
+            return
+        }
+        submitting = true
+        failed = false
+        onBusyChanged(true)
+        scope.launch {
+            try {
+                addClaudePlazaSource(context, skillsTarget, targetTrimmed, claude)
+                plazaToast(context.getString(R.string.ext_plaza_plugins_source_added_toast, targetTrimmed), ok = true)
+                onDismiss()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed = true
+            } finally {
+                submitting = false
+                onBusyChanged(false)
             }
         }
-        val targetTrimmed = targetInput.trim()
-        val canSubmit = !submitting && targetTrimmed.isNotEmpty() && selectedAgent?.let(targets::contains) == true
-        DsActionPair(
-            secondaryLabel = stringResource(R.string.ext_plaza_cancel),
-            primaryLabel = stringResource(if (selectedAgent == AgentKind.CODEX) R.string.ext_plaza_open_in_codex
-                else R.string.ext_plaza_plugins_add_source),
-            onSecondary = onDismiss,
-            secondaryEnabled = !submitting,
-            primaryEnabled = canSubmit,
-            primaryLoading = submitting,
-            onPrimary = submit@{
-                if (!canSubmit) return@submit
-                if (selectedAgent == AgentKind.CODEX) {
-                    onDismiss()
-                    onOpenCodexSource(targetTrimmed)
-                    return@submit
-                }
-                submitting = true
-                onBusyChanged(true)
-                scope.launch {
-                    try {
-                        addClaudePlazaSource(context, skillsTarget, targetTrimmed, claude)
-                        plazaToast(context.getString(R.string.ext_plaza_plugins_source_added_toast, targetTrimmed), ok = true)
-                        targetInput = ""
-                        onDismiss()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (e: Exception) {
-                        plazaToast(context.getString(R.string.ext_plaza_action_failed), ok = false)
-                    } finally {
-                        submitting = false
-                        onBusyChanged(false)
-                    }
-                }
-            }
+    }
+
+    SettingsSheet(
+        title = stringResource(R.string.ext_plaza_plugins_add_source),
+        onDismiss = { if (!submitting) onDismiss() },
+        dismissible = !submitting,
+        headerActions = {
+            DsIconButton(
+                icon = DsRoundedIcons.Check,
+                label = actionLabel,
+                onClick = ::submit,
+                enabled = canSubmit,
+                loading = submitting,
+            )
+        }
+    ) {
+        if (failed) {
+            DsHintBanner(text = stringResource(R.string.ext_plaza_action_failed), tone = DsStatusTone.DANGER)
+        }
+        if (targets.size > 1) {
+            DsOptionRow(
+                title = stringResource(R.string.ext_plaza_detail_agent),
+                options = targets.map { DsSegmentOption<AgentKind?>(it, plazaAgentLabel(it)) },
+                selected = selectedAgent,
+                selectedLabel = selectedAgent?.let(::plazaAgentLabel) ?: "—",
+                onSelect = { if (!submitting) { selectedAgent = it; failed = false } },
+                enabled = !submitting,
+            )
+        }
+        DsFormFieldRow(
+            label = stringResource(R.string.ext_plaza_add_marketplace_repo),
+            value = targetInput,
+            onValueChange = { targetInput = it; failed = false },
+            placeholder = stringResource(R.string.ext_plaza_add_repo_example, "wshobson/agents"),
+            enabled = !submitting,
+            imeAction = ImeAction.Done,
+            required = true,
+            showDivider = false,
         )
     }
 }
