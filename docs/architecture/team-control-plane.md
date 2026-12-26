@@ -86,17 +86,15 @@ All HTTP endpoints require the bridge's App auth header and return `{ "ok": true
   - **Rust `team-control-v1` owns local team state**: When active on a local bridge, Rust is the sole durable source of truth for node lifecycle, crash recovery (`INTERRUPTED`), and wakeup coalescing.
 - **`TeamControlBridge.kt` & `TeamOrchestrator.kt`**:
   - Provides capability-gated (`"team-control-v1"`) non-blocking FIFO writes via `RustTeamControlBridge` (`Channel.UNLIMITED` single consumer) outside `registryMutex` / `rootLifecycleMutex`.
-  - When `controlPlane.isActive()`:
-    - `mirrorTurnFinished` sends `immediate_wake = false, suppress_wakeup = false`, letting Rust's supervisor coalesce child completions (2s quiet / 10s max wait) and emit `wakeup_batch_flushed`.
-    - `TeamOrchestrator.onChildTurnFinished` skips direct parent wake-ups (preventing double-wakes) and skips unkeyed `team-attempts.json` dual-writes (retaining `TeamAttemptJournal` only for explicit `idempotency_key` claims or remote/legacy fallback).
-    - `TeamOrchestrator.deliverCoalescedWakeup` delivers Rust-flushed wakeup batches under `laneFor(recipientSessionId)` and updates settled children's receipts to `QUEUED`.
+  - Native completion reports are evidence only. Rust verifies the correlated native receipt, reconciles it from SessionRuntime even if the Android report does not arrive, and coalesces wakeups (2s quiet / 10s max wait). Android does not wake the parent directly when the bridge is unavailable.
+  - `get_agent_status` reads the binding-scoped Rust admission graph. The Android native callback cache is not a status source. If Rust cannot confirm the graph, the tool reports that status is unavailable.
+  - `TeamOrchestrator.deliverCoalescedWakeup` delivers only the batch claimed from Rust under `laneFor(recipientSessionId)`. A claimed batch with an unknown native delivery is not a successful wake.
 - **`NativeTeamRuntime.kt`**:
   - Exposes `isControlPlaneActive`, `controlHealth`, and `recoveredNodes`.
   - Handles `wakeup_batch_flushed` WS events (and reconnect resyncs) with per-recipient deduplication and two-phase `claim` -> `deliverCoalescedWakeup` (for `fromSubscription = true`) -> `ack(delivered)`.
-  - Returns `emptyList()` from `recoveredAttempts(scope)` when `team-control-v1` is active.
 - **UI Surfacing**:
   - `AgentTeamManagementScreen`: displays live `team-control-v1` engine status (`Active`/`Standby`, active/queued/recovered counts) in the Guardrails section.
-  - `ChatLocalTeamMode`: strictly single-source recovery — renders only Rust `recoveredNodes` when `isControlPlaneActive` is true, falling back to `team-attempts.json` only on remote/legacy bridges.
+  - `ChatLocalTeamMode` renders recovered Team nodes from Rust.
 
 ## Unified Process-Wide Control Plane Channel
 - `core-platform/.../TeamControlClient.kt` (`TeamControlChannel.get(context)`) is the sole process-wide `team-control-v1` channel shared by `agent-providers` and `feature-chat`.
@@ -105,7 +103,7 @@ All HTTP endpoints require the bridge's App auth header and return `{ "ok": true
 
 ## 7. Team Dot Group Chat
 
-The Android Dot conversation store holds one transcript. Each speaker receives a bounded excerpt of the current topic and the user message that triggered the turn. The transcript serves both the UI and the speaker context. Group routing and model settings live in Dot preferences.
+The Android Dot conversation store holds the current Solo and Group transcripts. It does not import older conversation formats on open. Each speaker receives a bounded excerpt of the current topic and the user message that triggered the turn. The transcript serves both the UI and the speaker context. Group routing and model settings live in Dot preferences.
 
 `GroupChatRouter` handles mentions, round robin, and capped auto relay. Multiple user messages are handled in submission order, and mentioned members speak sequentially. `DotGroupRuntime` reuses live native member sessions. Resetting a room or topic closes its sessions. A delivery attempt with an unknown result ends that turn without submitting it to a replacement session.
 

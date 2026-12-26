@@ -43,6 +43,9 @@ class TeamOrchestratorTest {
         var rootAdmission: suspend (JSONObject, JSONObject) -> JSONObject? = { _, receipt -> receipt }
         var childAdmission: (JSONObject) -> JSONObject = { it }
         val admissions = mutableListOf<JSONObject>()
+        val finished = mutableListOf<Pair<String, String>>()
+        var statusUnavailable = false
+        private val statusRows = linkedMapOf<String, JSONObject>()
         private val nodes = linkedMapOf<String, String?>() // sessionId -> parentSessionId
         private val epochs = mutableMapOf<String, String>()
         private val pendingCallers = mutableMapOf<String, String>()
@@ -75,6 +78,7 @@ class TeamOrchestratorTest {
                     nodes[id] = null
                     epochs[id] = node.optString("binding_epoch", "ep-1")
                     val receipt = JSONObject().put("ok", true).put("node", node.put("native_owner", body.getJSONObject("owner")))
+                    statusRows[id] = node
                     rootAdmission(body, receipt)
                 }
                 "reserve" -> {
@@ -88,10 +92,12 @@ class TeamOrchestratorTest {
                     nodes[sid] = caller
                     epochs[sid] = body.optString("epoch", "ep-1")
                     val root = generateSequence(sid) { nodes[it] }.last()
-                    childAdmission(JSONObject().put("node", JSONObject().put("session_id", sid)
+                    val row = JSONObject().put("session_id", sid)
                         .put("root_session_id", root).put("parent_session_id", caller)
                         .put("binding_epoch", body.getString("epoch")).put("native_owner", body.getJSONObject("owner"))
-                        .put("status", "PENDING"))
+                        .put("status", "PENDING").put("turn_count", 0)
+                    statusRows[sid] = JSONObject(row.toString())
+                    childAdmission(JSONObject().put("node", row)
                         .put("attempt", JSONObject().put("attemptId", attemptId).put("state", "prepared")))
                 }
                 "refuse" -> {
@@ -106,6 +112,19 @@ class TeamOrchestratorTest {
                         return null
                     }
                     JSONObject().put("ok", true).put("mode", body.getString("mode"))
+                }
+                "status" -> {
+                    val caller = body.getString("caller")
+                    val epoch = body.getString("epoch")
+                    if (statusUnavailable || caller !in nodes || epochs[caller] != epoch) return null
+                    val root = generateSequence(caller) { nodes[it] }.last()
+                    val rows = JSONArray()
+                    for ((id, value) in statusRows) {
+                        if (value.optString("root_session_id") != root || epochs[id] != epoch) continue
+                        val row = JSONObject(value.toString())
+                        rows.put(row)
+                    }
+                    JSONObject().put("rootSessionId", root).put("nodes", rows)
                 }
                 "resolve_cancel" -> {
                     val caller = body.getString("caller")
@@ -123,8 +142,13 @@ class TeamOrchestratorTest {
         }
 
         override fun mirrorUpsertNode(node: TeamSessionNode) {}
-        override fun mirrorNodePhase(sessionId: String, status: TeamSessionStatus, summary: String?, triggeredBy: String?) {}
-        override fun mirrorTurnFinished(sessionId: String, status: TeamSessionStatus, summary: String) {}
+        override fun mirrorNodePhase(sessionId: String, status: TeamSessionStatus, summary: String?, triggeredBy: String?) {
+            statusRows[sessionId]?.put("status", status.name)?.put("last_summary", summary)
+        }
+        override fun mirrorTurnFinished(sessionId: String, status: TeamSessionStatus, summary: String) {
+            finished += sessionId to summary
+            mirrorNodePhase(sessionId, status, summary, null)
+        }
         override fun mirrorCloseRoot(rootSessionId: String) {}
         override fun mirrorDeliveredMessage(
             recipientSessionId: String,
@@ -334,21 +358,23 @@ class TeamOrchestratorTest {
         assertEquals(1, idleChild.turnCount)
         assertTrue(driver.delivered.isEmpty())
 
-        // Grandchild completes -> wakes IDLE depth-1 parent.
+        // Grandchild completion publishes evidence; only a claimed Rust batch may wake its parent.
         orchestrator.onChildTurnFinished(grandchildId, TeamSessionStatus.COMPLETED, "Grandchild report")
         assertFalse(orchestrator.hasActiveDescendants(childId))
-        assertEquals(1, driver.delivered.size)
+        assertTrue(driver.delivered.isEmpty())
+        assertTrue(orchestrator.deliverCoalescedWakeup(childId, "Rust batch: Grandchild report"))
         assertEquals(childId, driver.delivered.single().sessionId)
-        assertTrue(driver.delivered.single().message.contains("Grandchild report"))
+        assertEquals("Rust batch: Grandchild report", driver.delivered.single().message)
 
         // Depth-1 parent resumes and completes with no active descendants -> moves to COMPLETED and wakes root-1.
         orchestrator.markChildRunning(childId)
         assertEquals(TeamSessionStatus.RUNNING, orchestrator.subtree("root-1").single { it.sessionId == childId }.status)
         orchestrator.onChildTurnFinished(childId, TeamSessionStatus.COMPLETED, "Final synthesized summary")
         assertEquals(TeamSessionStatus.COMPLETED, orchestrator.subtree("root-1").single { it.sessionId == childId }.status)
-        assertEquals(2, driver.delivered.size)
+        assertEquals(1, driver.delivered.size)
+        assertTrue(orchestrator.deliverCoalescedWakeup("root-1", "Rust batch: Final synthesized summary"))
         assertEquals("root-1", driver.delivered.last().sessionId)
-        assertTrue(driver.delivered.last().message.contains("Final synthesized summary"))
+        assertEquals("Rust batch: Final synthesized summary", driver.delivered.last().message)
     }
 
     private val defaultProfiles = listOf(
@@ -439,7 +465,14 @@ class TeamOrchestratorTest {
             arguments = buildJsonObject { put("target_session_id", childId) },
         )
         assertTrue(singleStatus.ok)
-        assertEquals("RUNNING", singleStatus.structured!!["status"]!!.jsonPrimitive.content)
+        // Rust has only committed preparation so far; the local callback cache says RUNNING.
+        assertEquals("PENDING", singleStatus.structured!!["status"]!!.jsonPrimitive.content)
+        assertEquals("RUNNING", orchestrator.subtree("root-1").last().status.name)
+        assertFalse(singleStatus.structured!!.containsKey("native_owner"))
+        assertFalse(singleStatus.structured!!.containsKey("binding_epoch"))
+        bridge.statusUnavailable = true
+        assertFalse(orchestrator.handleMcpToolCall("root-1", TeamOrchestrator.TOOL_GET_AGENT_STATUS, buildJsonObject {}).ok)
+        bridge.statusUnavailable = false
 
         val treeStatus = orchestrator.handleMcpToolCall(
             callerSessionId = "root-1",
@@ -581,13 +614,14 @@ class TeamOrchestratorTest {
     }
 
     @Test
-    fun onChildTurnFinishedClipsSummaryAndWakesActiveParent() = runBlocking {
+    fun onChildTurnFinishedReportsOnceWithoutDirectWakeWhenBridgeIsUnavailable() = runBlocking {
         val driver = FakeDriver()
+        val bridge = FakeControlBridge().apply { statusUnavailable = true }
         val orchestrator = TeamOrchestrator(
             directory = FakeDirectory(defaultProfiles),
             driver = driver,
             guardrails = TeamGuardrails(summaryMaxChars = 30),
-            controlPlane = FakeControlBridge(),
+            controlPlane = bridge,
         )
 
         orchestrator.regRoot("root-1", AgentKind.CLAUDE, "claude-opus-4-6")
@@ -612,13 +646,11 @@ class TeamOrchestratorTest {
         assertTrue(child.lastSummary.length <= 30)
         assertTrue(child.lastSummary.endsWith("…"))
 
-        assertEquals(1, driver.delivered.size)
-        val wake = driver.delivered.single()
-        assertEquals("root-1", wake.sessionId)
-        assertEquals(TeamDeliveryMode.QUEUE, wake.mode)
-        assertTrue(wake.message.contains("child-1"))
-        assertTrue(wake.message.contains("COMPLETED"))
-        assertTrue(wake.message.contains(child.lastSummary))
+        assertTrue(driver.delivered.isEmpty())
+        assertEquals(listOf("child-1" to child.lastSummary), bridge.finished)
+        assertEquals(TeamResultDelivery.UNCONFIRMED, child.attempt?.delivery)
+        assertTrue(orchestrator.deliverCoalescedWakeup("root-1", "Rust replay: ${child.lastSummary}"))
+        assertEquals("Rust replay: ${child.lastSummary}", driver.delivered.single().message)
     }
 
     @Test
@@ -886,7 +918,7 @@ class TeamOrchestratorTest {
     }
 
     @Test
-    fun childCompletionWakeMessageAndTreeStatusExposeObservabilityMetadata() = runBlocking {
+    fun rustGraphStatusExposesSettledAndActiveCounts() = runBlocking {
         val driver = FakeDriver()
         val orchestrator = TeamOrchestrator(FakeDirectory(defaultProfiles), driver, controlPlane = FakeControlBridge())
         orchestrator.regRoot("root", AgentKind.CLAUDE, "claude-opus-4-6")
@@ -927,14 +959,7 @@ class TeamOrchestratorTest {
         )
 
         orchestrator.onChildTurnFinished(c1, TeamSessionStatus.COMPLETED, "No vulnerabilities found")
-        val wakeMsg = driver.delivered.single().message
-        assertTrue(wakeMsg.contains("[Team Child Update]"))
-        assertTrue(wakeMsg.contains("title=Security Auditor"))
-        assertTrue(wakeMsg.contains("agent=CLAUDE/claude-sonnet-4-6"))
-        assertTrue(wakeMsg.contains("turns=1"))
-        assertTrue(wakeMsg.contains("read_only=true"))
-        assertTrue(wakeMsg.contains("worktree=/repo/wt-auth"))
-        assertTrue(wakeMsg.contains("No vulnerabilities found"))
+        assertTrue(driver.delivered.isEmpty())
 
         val partialTree = orchestrator.handleMcpToolCall(
             callerSessionId = "root",

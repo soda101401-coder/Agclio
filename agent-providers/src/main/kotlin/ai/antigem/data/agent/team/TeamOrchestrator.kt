@@ -28,11 +28,8 @@ internal class TeamOrchestrator(
     private val driver: TeamSessionDriver,
     private val guardrails: TeamGuardrails = TeamGuardrails(),
     private val clockMs: () -> Long = System::currentTimeMillis,
-    private val controlPlane: TeamControlBridge? = null,
+    private val controlPlane: TeamControlBridge,
 ) {
-    private val isControlPlaneActive: Boolean
-        get() = controlPlane?.isActive() == true
-
     private val registryMutex = Mutex()
     private val sessionLanes = ConcurrentHashMap<String, Mutex>()
     private val nodes = LinkedHashMap<String, TeamSessionNode>()
@@ -95,7 +92,7 @@ internal class TeamOrchestrator(
         val payload = JSONObject().put("action", "register_root").put("owner", owner.toNativeJson())
             .put("receipt_scope", receiptScope)
             .put("node", JSONObject(node.toJson().toString()).put("binding_epoch", epoch))
-        val receipt = controlPlane?.admission(payload)?.optJSONObject("node")
+        val receipt = controlPlane.admission(payload)?.optJSONObject("node")
         check(receipt.matchesAdmission(sessionId, sessionId, parentId = null, epoch, owner, TeamSessionStatus.IDLE)) {
             "Rust Team root registration was not confirmed"
         }
@@ -147,7 +144,7 @@ internal class TeamOrchestrator(
             true
         }
         if (updated) {
-            controlPlane?.mirrorNodePhase(id, TeamSessionStatus.RUNNING)
+            controlPlane.mirrorNodePhase(id, TeamSessionStatus.RUNNING)
         }
     }
 
@@ -171,7 +168,7 @@ internal class TeamOrchestrator(
             changed
         }
         if (phaseChanged) {
-            controlPlane?.mirrorNodePhase(id, phase)
+            controlPlane.mirrorNodePhase(id, phase)
         }
     }
 
@@ -187,7 +184,7 @@ internal class TeamOrchestrator(
             true
         }
         if (updated) {
-            controlPlane?.mirrorNodePhase(id, TeamSessionStatus.UNCONFIRMED)
+            controlPlane.mirrorNodePhase(id, TeamSessionStatus.UNCONFIRMED)
         }
     }
 
@@ -212,7 +209,7 @@ internal class TeamOrchestrator(
             true
         }
         if (closed && includeChildren) {
-            controlPlane?.mirrorCloseRoot(id)
+            controlPlane.mirrorCloseRoot(id)
         }
     }
 
@@ -245,11 +242,11 @@ internal class TeamOrchestrator(
         val clipped = clipSummary(rawSummary)
         var mirroredPhase: Pair<TeamSessionStatus, String>? = null
         var mirroredFinished: Pair<TeamSessionStatus, String>? = null
-        val wakeTarget: Pair<String, TeamSessionNode>? = laneFor(sessionId).withLock {
-            registryMutex.withLock {
-                val existing = nodes[sessionId] ?: return@withLock null
-                if (attemptId != null && existing.attempt?.attemptId != attemptId) return@withLock null
-                if (existing.parentSessionId == null || !status.isTerminal) return@withLock null
+        laneFor(sessionId).withLock {
+            registryMutex.withLock observe@{
+                val existing = nodes[sessionId] ?: return@observe
+                if (attemptId != null && existing.attempt?.attemptId != attemptId) return@observe
+                if (existing.parentSessionId == null || !status.isTerminal) return@observe
                 if (existing.status.isTerminal) {
                     // A late explicit end updates the row only. It never wakes a retired parent.
                     if (existing.unconfirmedReceipt != null && existing.endReceiptAfterClose == null &&
@@ -261,7 +258,7 @@ internal class TeamOrchestrator(
                         publishSnapshotLocked()
                         mirroredFinished = status to clipped
                     }
-                    return@withLock null
+                    return@observe
                 }
                 if (status == TeamSessionStatus.COMPLETED && hasActiveDescendantsLocked(sessionId)) {
                     val now = clockMs()
@@ -273,7 +270,7 @@ internal class TeamOrchestrator(
                     nodes[sessionId] = idleNode
                     publishSnapshotLocked()
                     mirroredPhase = TeamSessionStatus.IDLE to idleNode.lastSummary
-                    return@withLock null
+                    return@observe
                 }
                 val updated = existing.copy(
                     status = status,
@@ -286,67 +283,17 @@ internal class TeamOrchestrator(
                 nodes[sessionId] = recorded
                 publishSnapshotLocked()
                 mirroredFinished = status to clipped
-                // A later binding may reuse the same parent chat ID but does not own the old attempt.
-                if (existing.unconfirmedReceipt != null) return@withLock null
-                val parentId = updated.parentSessionId ?: return@withLock null
-                val parent = nodes[parentId] ?: return@withLock null
-                if (parent.status.isTerminal || parent.bindingEpoch != existing.bindingEpoch) null else (parentId to recorded)
             }
         }
         mirroredPhase?.let { (phase, summary) ->
-            controlPlane?.mirrorNodePhase(sessionId, phase, summary)
+            controlPlane.mirrorNodePhase(sessionId, phase, summary)
         }
         mirroredFinished?.let { (terminalStatus, summary) ->
-            controlPlane?.mirrorTurnFinished(sessionId, terminalStatus, summary)
-        }
-        // When Rust team-control-v1 is active, Rust coalesces child completions (2s/10s) and
-        // delivers via wakeup_batch_flushed -> claim -> deliverCoalescedWakeup -> ack.
-        if (wakeTarget != null && !isControlPlaneActive) {
-            val (parentId, child) = wakeTarget
-            laneFor(parentId).withLock {
-                val parentStillActive = registryMutex.withLock {
-                    nodes[parentId]?.let { !it.status.isTerminal && it.bindingEpoch == child.bindingEpoch } == true
-                }
-                if (parentStillActive) {
-                    val wakeMessage = buildString {
-                        append("[Team Child Update] session=")
-                        append(child.sessionId)
-                        child.attempt?.let { append(" attempt=").append(it.attemptId) }
-                        append(" title=")
-                        append(child.title)
-                        append(" agent=")
-                        append(child.agentKind.name)
-                        if (child.modelId.isNotBlank()) append("/").append(child.modelId)
-                        append(" status=")
-                        append(child.status.name)
-                        append(" turns=")
-                        append(child.turnCount)
-                        if (child.readOnly) append(" read_only=true")
-                        child.worktreePath?.takeIf { it.isNotBlank() }?.let { append(" worktree=").append(it) }
-                        if (child.lastSummary.isNotBlank()) {
-                            append("\n")
-                            append(child.lastSummary)
-                        }
-                    }
-                    if (driver.deliverResult(parentId, wakeMessage, child.bindingEpoch)) {
-                        registryMutex.withLock {
-                            val current = nodes[child.sessionId]
-                            if (current != null && current.attempt?.attemptId == child.attempt?.attemptId) {
-                                nodes[child.sessionId] = current.observeReceipt(current.status, current.updatedAtMs,
-                                    TeamResultDelivery.QUEUED)
-                                publishSnapshotLocked()
-                            }
-                        }
-                    }
-                }
-            }
+            controlPlane.mirrorTurnFinished(sessionId, terminalStatus, summary)
         }
     }
 
-    /**
-     * Delivers a Rust-coalesced wakeup batch to [recipientSessionId] under the recipient's lane lock
-     * and marks any settled children's receipts as [TeamResultDelivery.QUEUED].
-     */
+    /** Delivers a claimed Rust batch to its native parent; only Rust acknowledges mailbox delivery. */
     suspend fun deliverCoalescedWakeup(
         recipientSessionId: String,
         body: String,
@@ -356,24 +303,7 @@ internal class TeamOrchestrator(
             val parent = registryMutex.withLock {
                 nodes[recipientSessionId]?.takeUnless { it.status.isTerminal }
             } ?: return@withLock false
-            val delivered = driver.deliverResult(recipientSessionId, body, parent.bindingEpoch)
-            if (delivered) {
-                registryMutex.withLock {
-                    var changed = false
-                    for ((id, node) in nodes.entries.toList()) {
-                        if (node.parentSessionId == recipientSessionId &&
-                            node.bindingEpoch == parent.bindingEpoch &&
-                            node.status.isTerminal &&
-                            node.attempt?.delivery == TeamResultDelivery.UNCONFIRMED
-                        ) {
-                            nodes[id] = node.observeReceipt(node.status, node.updatedAtMs, TeamResultDelivery.QUEUED)
-                            changed = true
-                        }
-                    }
-                    if (changed) publishSnapshotLocked()
-                }
-            }
-            delivered
+            driver.deliverResult(recipientSessionId, body, parent.bindingEpoch)
         }
     }
 
@@ -468,7 +398,7 @@ internal class TeamOrchestrator(
         val intent = TeamAttemptReceipt.begin(profile.agentKind, clockMs())
 
         val payload=JSONObject().put("action","reserve").put("caller",callerSnapshot.sessionId).put("epoch",checkNotNull(callerSnapshot.bindingEpoch)).put("attempt_id",intent.attemptId).put("task_id",intent.taskId).put("request_key",requestKey ?: JSONObject.NULL).put("request",JSONObject(arguments.toString())).put("profile_id",profile.id).put("agent_kind",profile.agentKind.name).put("model_id",profile.modelId).put("title",title).put("read_only",readOnly)
-        val reply=controlPlane?.admission(payload) ?: return TeamToolResult(false,"Rust Team admission was not confirmed; no native launch was issued")
+        val reply=controlPlane.admission(payload) ?: return TeamToolResult(false,"Rust Team admission was not confirmed; no native launch was issued")
         if(reply.optBoolean("replayed"))return TeamToolResult(true,"Existing Rust dispatch receipt; no new child started",Json.parseToJsonElement(reply.getJSONObject("attempt").toString()) as JsonObject)
         registryMutex.withLock{preparing[key]=Preparation(callerSnapshot,intent.attemptId)}
 
@@ -487,15 +417,15 @@ internal class TeamOrchestrator(
                 bindingEpoch = callerSnapshot.bindingEpoch,
             ))
         } catch (e: CancellationException) {
-            withContext(NonCancellable){controlPlane?.admission(JSONObject().put("action","refuse").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("definitely_not_started",false))}
+            withContext(NonCancellable){controlPlane.admission(JSONObject().put("action","refuse").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("definitely_not_started",false))}
             releasePreparation(key, intent.attemptId)
             throw e
         } catch (e: TeamDispatchRefused) {
-            controlPlane?.admission(JSONObject().put("action","refuse").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("definitely_not_started",true))
+            controlPlane.admission(JSONObject().put("action","refuse").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("definitely_not_started",true))
             releasePreparation(key, intent.attemptId)
             return TeamToolResult(false, e.message.orEmpty())
         } catch (_: Exception) {
-            controlPlane?.admission(JSONObject().put("action","refuse").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("definitely_not_started",false))
+            controlPlane.admission(JSONObject().put("action","refuse").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("definitely_not_started",false))
             releasePreparation(key, intent.attemptId)
             return TeamToolResult(false, "Team dispatch could not be confirmed. Inspect the parent chat.")
         }
@@ -506,7 +436,7 @@ internal class TeamOrchestrator(
         try {
             val owner=spawned.nativeOwner ?: return TeamToolResult(false,"Native child did not publish its exact owner")
             val payload=JSONObject().put("action","commit").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("owner",owner.toNativeJson()).put("capabilities",(spawned.capabilities ?: profile.capabilities).toControlCapabilities().toJson()).put("worktree_path",spawned.worktreePath ?: worktreePath ?: JSONObject.NULL)
-            val receipt=controlPlane?.admission(payload) ?: return TeamToolResult(false,"Rust did not commit the prepared child; no first turn was issued")
+            val receipt=controlPlane.admission(payload) ?: return TeamToolResult(false,"Rust did not commit the prepared child; no first turn was issued")
             val attempt = receipt.optJSONObject("attempt")
             val epoch = checkNotNull(callerSnapshot.bindingEpoch)
             admitted = receipt.optJSONObject("node").matchesAdmission(
@@ -561,7 +491,7 @@ internal class TeamOrchestrator(
             try {
                 if (!handedOff) withContext(NonCancellable) {
                     // Prepared is not running, and without a native turn receipt cannot be marked failed.
-                    if (admitted) controlPlane?.mirrorNodePhase(spawned.sessionId, TeamSessionStatus.UNCONFIRMED)
+                    if (admitted) controlPlane.mirrorNodePhase(spawned.sessionId, TeamSessionStatus.UNCONFIRMED)
                     spawned.abandon?.invoke()
                 }
             } finally {
@@ -593,7 +523,7 @@ internal class TeamOrchestrator(
 
         val outgoing=if(roleInstructions==null)message else "[Updated Role Instructions]\n"+roleInstructions+if(message.isBlank())"" else "\n\n[Follow-up Task]\n$message"
         val body=JSONObject().put("action","enqueue_send").put("caller",caller.sessionId).put("target",targetId).put("epoch",caller.bindingEpoch).put("mode",mode.name).put("body",outgoing)
-        val reply=controlPlane?.admission(body) ?: return TeamToolResult(false,"Rust Team delivery admission was not confirmed")
+        val reply=controlPlane.admission(body) ?: return TeamToolResult(false,"Rust Team delivery admission was not confirmed")
         return TeamToolResult(true,"Queued by Rust TeamControl; native delivery is not yet confirmed",Json.parseToJsonElement(reply.toString()) as JsonObject)
     }
 
@@ -601,70 +531,48 @@ internal class TeamOrchestrator(
         caller: TeamSessionNode,
         arguments: JsonObject,
     ): TeamToolResult {
+        val reply = controlPlane.admission(
+            JSONObject().put("action", "status").put("caller", caller.sessionId).put("epoch", caller.bindingEpoch),
+        ) ?: return TeamToolResult(false, "Rust Team status is unavailable for this binding")
+        val rootId = reply.optString("rootSessionId")
+        if (rootId != caller.rootSessionId) return TeamToolResult(false, "Rust Team status returned a different root")
+        val rows = reply.optJSONArray("nodes")
+            ?: return TeamToolResult(false, "Rust Team status did not return a graph")
+        val tree = (0 until rows.length()).map { index ->
+            val row = Json.parseToJsonElement(rows.getJSONObject(index).toString()) as JsonObject
+            JsonObject(row - STATUS_INTERNAL_FIELDS)
+        }.sortedBy { it.stringArg("created_at_ms")?.toLongOrNull() }
+        val children = tree.filter { it.stringArg("parent_session_id") != null }
+        val activeCount = children.count { it.stringArg("status") !in STATUS_TERMINAL }
+
         val targetId = arguments.targetSessionId()
-        return registryMutex.withLock {
-            if (targetId != null) {
-                val target = nodes[targetId]
-                    ?: return@withLock TeamToolResult(ok = false, text = "Target session not found: $targetId")
-                if (target.rootSessionId != caller.rootSessionId || target.bindingEpoch != caller.bindingEpoch) {
-                    return@withLock TeamToolResult(
-                        ok = false,
-                        text = "Access denied: session $targetId is outside caller's team tree",
-                    )
-                }
-                val hasActiveWork = if (target.parentSessionId != null) {
-                    !target.status.isTerminal
-                } else {
-                    nodes.values.any {
-                        it.rootSessionId == target.rootSessionId &&
-                            it.bindingEpoch == target.bindingEpoch &&
-                            it.parentSessionId != null &&
-                            !it.status.isTerminal
-                    }
-                }
-                val activeGuidance = if (hasActiveWork) STATUS_ACTIVE_GUIDANCE else null
-                val text = buildString {
-                    append("${target.sessionId} (${target.title}): ${target.status.name}, turns=${target.turnCount}")
-                    if (target.lastSummary.isNotBlank()) {
-                        append("\n")
-                        append(target.lastSummary)
-                    }
-                    if (activeGuidance != null) {
-                        append("\n")
-                        append(activeGuidance)
-                    }
-                }
-                val structured = if (activeGuidance != null) {
-                    JsonObject(target.toJson() + ("guidance" to JsonPrimitive(activeGuidance)))
-                } else {
-                    target.toJson()
-                }
-                TeamToolResult(ok = true, text = text, structured = structured)
-            } else {
-                val tree = nodes.values
-                    .filter { it.rootSessionId == caller.rootSessionId && it.bindingEpoch == caller.bindingEpoch }
-                    .sortedBy { it.createdAtMs }
-                val activeCount = tree.count { it.parentSessionId != null && !it.status.isTerminal }
-                val terminalCount = tree.count { it.parentSessionId != null && it.status.isTerminal }
-                val structured = buildJsonObject {
-                    put("root_session_id", caller.rootSessionId)
-                    put("active_children", activeCount)
-                    put("terminal_children", terminalCount)
-                    if (activeCount > 0) put("guidance", STATUS_ACTIVE_GUIDANCE)
-                    put("sessions", JsonArray(tree.map { it.toJson() }))
-                }
-                val text = buildString {
-                    append(tree.joinToString("\n") { n ->
-                        "- ${n.sessionId} (depth=${n.depth}, ${n.title}): ${n.status.name}, turns=${n.turnCount}"
-                    })
-                    if (activeCount > 0) {
-                        append("\n")
-                        append(STATUS_ACTIVE_GUIDANCE)
-                    }
-                }
-                TeamToolResult(ok = true, text = text, structured = structured)
+        if (targetId != null) {
+            val row = tree.firstOrNull { it.stringArg("session_id") == targetId }
+                ?: return TeamToolResult(false, "Target session not found in caller's Team: $targetId")
+            val active = if (targetId == rootId) activeCount > 0 else row.stringArg("status") !in STATUS_TERMINAL
+            val text = buildString {
+                append("$targetId (${row.stringArg("title")}): ${row.stringArg("status")}, turns=${row.stringArg("turn_count")}")
+                row.stringArg("last_summary")?.takeIf(String::isNotBlank)?.let { append('\n').append(it) }
+                if (active) append('\n').append(STATUS_ACTIVE_GUIDANCE)
             }
+            val structured = if (active) JsonObject(row + ("guidance" to JsonPrimitive(STATUS_ACTIVE_GUIDANCE))) else row
+            return TeamToolResult(true, text, structured)
         }
+        val structured = buildJsonObject {
+            put("root_session_id", rootId)
+            put("active_children", activeCount)
+            put("terminal_children", children.size - activeCount)
+            if (activeCount > 0) put("guidance", STATUS_ACTIVE_GUIDANCE)
+            put("sessions", JsonArray(tree))
+        }
+        val text = buildString {
+            append(tree.joinToString("\n") { row ->
+                "- ${row.stringArg("session_id")} (depth=${row.stringArg("depth")}, ${row.stringArg("title")}): " +
+                    "${row.stringArg("status")}, turns=${row.stringArg("turn_count")}"
+            })
+            if (activeCount > 0) append('\n').append(STATUS_ACTIVE_GUIDANCE)
+        }
+        return TeamToolResult(true, text, structured)
     }
 
     private suspend fun handleCancelAgent(
@@ -675,7 +583,7 @@ internal class TeamOrchestrator(
             ?: return TeamToolResult(ok = false, text = "Missing required argument: target_session_id")
         val reason = arguments.stringArg("reason")?.trim()?.takeIf { it.isNotBlank() }
 
-        val reply=controlPlane?.admission(JSONObject().put("action","resolve_cancel").put("caller",caller.sessionId).put("target",targetId).put("epoch",caller.bindingEpoch)) ?: return TeamToolResult(false,"Rust Team cancellation admission refused")
+        val reply=controlPlane.admission(JSONObject().put("action","resolve_cancel").put("caller",caller.sessionId).put("target",targetId).put("epoch",caller.bindingEpoch)) ?: return TeamToolResult(false,"Rust Team cancellation admission refused")
         val toCancel = reply.getJSONArray("sessionIds").let{ids->(0 until ids.length()).map(ids::getString)}
 
         val cancelledIds = mutableListOf<String>()
@@ -707,7 +615,7 @@ internal class TeamOrchestrator(
                     summary
                 }
                 if (committedSummary != null) {
-                    controlPlane?.mirrorNodePhase(
+                    controlPlane.mirrorNodePhase(
                         sessionId = id,
                         status = TeamSessionStatus.CANCEL_REQUESTED,
                         summary = committedSummary,
@@ -779,6 +687,8 @@ internal class TeamOrchestrator(
         const val TOOL_CANCEL_AGENT = "cancel_agent"
 
         private val DISPATCH_KEY = Regex("[A-Za-z0-9._-]{1,128}")
+        private val STATUS_TERMINAL = setOf("COMPLETED", "FAILED", "CANCELLED", "INTERRUPTED")
+        private val STATUS_INTERNAL_FIELDS = setOf("native_owner", "last_native_turn_id", "binding_epoch")
 
         internal const val READ_ONLY_PROMPT_SUFFIX =
             "\n\n[READ-ONLY MODE] Do not modify files, run mutating commands, or commit changes. Inspect and report findings only."

@@ -265,12 +265,13 @@ class TeamControlBridgeTest {
         assertTrue(deliveredResults.isEmpty())
         assertTrue(bridge.events.contains("finished:child-1:COMPLETED:All green"))
 
-        // When Rust flushes wakeup_batch_flushed, deliverCoalescedWakeup delivers once and marks child QUEUED.
+        // Only Rust owns mailbox acknowledgement; Android must not mark the child delivered.
         val delivered = orchestrator.deliverCoalescedWakeup("root-1", "[Coalesced] child-1 done")
         assertTrue(delivered)
         assertEquals(1, deliveredResults.size)
         assertEquals("root-1", deliveredResults.single().first)
+        assertEquals("[Coalesced] child-1 done", deliveredResults.single().second)
         val childNode = orchestrator.sessions.value.first { it.sessionId == "child-1" }
-        assertEquals(TeamResultDelivery.QUEUED, childNode.attempt?.delivery)
+        assertEquals(TeamResultDelivery.UNCONFIRMED, childNode.attempt?.delivery)
     }
 }

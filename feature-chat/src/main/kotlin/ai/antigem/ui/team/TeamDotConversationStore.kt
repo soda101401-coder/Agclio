@@ -36,13 +36,11 @@ internal data class TeamDotThreadMeta(
  * - Stores Dot threads under `filesDir/team_dot/threads/`.
  * - Exposes [hiddenBackendConversationIds] so [ai.antigem.ui.chat.ChatViewModel.conversations]
  *   automatically filters out Dot/Voice backend sessions from the left-side dev history drawer.
- * - Migrates legacy `team_dot_history.json` into the default thread on first load.
  */
 internal class TeamDotConversationStore private constructor(private val appContext: Context) {
     private val baseDir = File(appContext.filesDir, "team_dot")
     private val threadsDir = File(baseDir, "threads")
     private val indexFile = File(baseDir, "threads_index.json")
-    private val legacyHistoryFile = File(appContext.filesDir, "team_dot_history.json")
     private val lock = Any()
     private val retiredHiddenIds = LinkedHashSet<String>()
     private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
@@ -327,17 +325,17 @@ internal class TeamDotConversationStore private constructor(private val appConte
                 val parsed = ArrayList<TeamDotThreadMeta>(arr.length())
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
-                    val id = obj.optString("id", "").ifBlank { continue }
+                    val id = obj.optString("id", "")
+                    val mode = when (id) {
+                        SOLO_STREAM_ID -> TeamDotMode.COORDINATOR
+                        GROUP_STREAM_ID -> TeamDotMode.GROUP_CHAT
+                        else -> continue
+                    }
                     val boundArr = obj.optJSONArray("boundBackendConversationIds")
                     val bound = LinkedHashSet<String>()
                     if (boundArr != null) {
                         for (j in 0 until boundArr.length()) {
                             boundArr.optString(j, "").takeIf { it.isNotBlank() }?.let(bound::add)
-                        }
-                    }
-                    obj.optJSONObject("memberBackendConversationIds")?.let { legacyMembers ->
-                        for (memberId in legacyMembers.keys()) {
-                            legacyMembers.optString(memberId).takeIf { it.isNotBlank() }?.let(bound::add)
                         }
                     }
                     parsed += TeamDotThreadMeta(
@@ -346,8 +344,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
                         createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis()),
                         updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis()),
                         lastPreview = obj.optString("lastPreview", ""),
-                        mode = TeamDotMode.entries.firstOrNull { it.name == obj.optString("mode") }
-                            ?: TeamDotMode.COORDINATOR,
+                        mode = mode,
                         boundBackendConversationIds = bound,
                         boundTeamRootIds=obj.optJSONArray("boundTeamRootIds")?.let{a->(0 until a.length()).mapNotNull{a.optString(it).takeIf(String::isNotBlank)}.toSet()}.orEmpty(),
                     )
@@ -356,102 +353,23 @@ internal class TeamDotConversationStore private constructor(private val appConte
             }
         }
 
-        val activeMode = loadedThreads.firstOrNull { it.id == savedActiveId }?.mode
-            ?: TeamDotMode.COORDINATOR
         val now = System.currentTimeMillis()
-        if (loadedThreads.isEmpty()) {
-            val legacyItems = readLegacyMessagesLocked().takeLast(MAX_PERSISTED_MESSAGES)
-            val soloMeta = TeamDotThreadMeta(
-                id = SOLO_STREAM_ID,
+        _threads.value = TeamDotMode.entries.map { mode ->
+            val id = canonicalStreamId(mode)
+            loadedThreads.firstOrNull { it.id == id } ?: TeamDotThreadMeta(
+                id = id,
                 title = DEFAULT_THREAD_TITLE,
-                mode = TeamDotMode.COORDINATOR,
-                createdAtMs = now,
-                updatedAtMs = now,
-                lastPreview = previewOf(legacyItems.lastOrNull()),
-            )
-            val groupMeta = TeamDotThreadMeta(
-                id = GROUP_STREAM_ID,
-                title = DEFAULT_THREAD_TITLE,
-                mode = TeamDotMode.GROUP_CHAT,
+                mode = mode,
                 createdAtMs = now,
                 updatedAtMs = now,
             )
-            _threads.value = listOf(soloMeta, groupMeta)
-            _activeThreadId.value = SOLO_STREAM_ID
-            messagesCache[SOLO_STREAM_ID] = legacyItems
-            messagesCache[GROUP_STREAM_ID] = emptyList()
-            _activeMessages.value = legacyItems
-            recomputeHiddenIdsLocked()
-            saveIndexLocked()
-            if (legacyItems.isNotEmpty()) {
-                saveMessagesLocked(SOLO_STREAM_ID, legacyItems)
-            }
-        } else {
-            val needsCollapse = loadedThreads.size != 2 ||
-                loadedThreads.none { it.id == SOLO_STREAM_ID } ||
-                loadedThreads.none { it.id == GROUP_STREAM_ID }
-            if (needsCollapse) {
-                val mergedStreams = ArrayList<TeamDotThreadMeta>(2)
-                val obsoleteFiles = ArrayList<File>()
-                val mergedMessagesByStream = HashMap<String, List<TeamDotThreadItem>>(2)
-                for (mode in listOf(TeamDotMode.COORDINATOR, TeamDotMode.GROUP_CHAT)) {
-                    val canonicalId = canonicalStreamId(mode)
-                    val group = loadedThreads.filter { it.mode == mode }
-                    if (group.isEmpty()) {
-                        mergedStreams += TeamDotThreadMeta(
-                            id = canonicalId,
-                            title = DEFAULT_THREAD_TITLE,
-                            mode = mode,
-                            createdAtMs = now,
-                            updatedAtMs = now,
-                        )
-                        mergedMessagesByStream[canonicalId] = emptyList()
-                    } else {
-                        val allMsgs = group.flatMap { loadMessagesLocked(it.id) }
-                            .distinctBy { it.id }
-                            .sortedBy { it.timestampMs }
-                            .takeLast(MAX_PERSISTED_MESSAGES)
-                        val bound = LinkedHashSet<String>()
-                        group.forEach { bound.addAll(it.boundBackendConversationIds) }
-                        mergedStreams += TeamDotThreadMeta(
-                            id = canonicalId,
-                            title = DEFAULT_THREAD_TITLE,
-                            mode = mode,
-                            createdAtMs = group.minOf { it.createdAtMs },
-                            updatedAtMs = group.maxOf { it.updatedAtMs },
-                            lastPreview = previewOf(allMsgs.lastOrNull()),
-                            boundBackendConversationIds = bound,
-                            boundTeamRootIds = group.flatMap{it.boundTeamRootIds}.toSet(),
-                        )
-                        mergedMessagesByStream[canonicalId] = allMsgs
-                        group.filter { it.id != canonicalId }.forEach { obsoleteFiles += threadFile(it.id) }
-                    }
-                }
-                val targetId = canonicalStreamId(activeMode)
-                _threads.value = mergedStreams
-                _activeThreadId.value = targetId
-                mergedMessagesByStream.forEach { (sid, msgs) -> messagesCache[sid] = msgs }
-                _activeMessages.value = mergedMessagesByStream[targetId].orEmpty()
-                recomputeHiddenIdsLocked()
-                mergedMessagesByStream.forEach { (sid, msgs) -> saveMessagesLocked(sid, msgs) }
-                saveIndexLocked()
-                obsoleteFiles.forEach { runCatching { it.delete() } }
-            } else {
-                _threads.value = loadedThreads
-                val targetId = canonicalStreamId(activeMode)
-                _activeThreadId.value = targetId
-                // The developer history only needs the index and its isolation IDs at startup.
-                activeMessagesLoaded = false
-                recomputeHiddenIdsLocked()
-            }
-        }
+        }.sortedByDescending { it.updatedAtMs }
+        _activeThreadId.value = savedActiveId.takeIf { it == SOLO_STREAM_ID || it == GROUP_STREAM_ID }
+            ?: SOLO_STREAM_ID
+        // The developer history only needs the index and its isolation IDs at startup.
+        activeMessagesLoaded = false
+        recomputeHiddenIdsLocked()
     }
-
-    private fun previewOf(item: TeamDotThreadItem?): String = when (item) {
-        is TeamDotThreadItem.UserBubble -> item.text
-        is TeamDotThreadItem.DotBubble -> item.text
-        is TeamDotThreadItem.TopicDivider, is TeamDotThreadItem.SystemNotice, null -> ""
-    }.replace('\n', ' ').trim().take(60)
 
     private fun recomputeHiddenIdsLocked() {
         val all = LinkedHashSet<String>(retiredHiddenIds)
@@ -463,11 +381,6 @@ internal class TeamDotConversationStore private constructor(private val appConte
     }
 
     private fun threadFile(threadId: String): File = File(threadsDir, "$threadId.json")
-
-    private fun readLegacyMessagesLocked(): List<TeamDotThreadItem> {
-        if (!legacyHistoryFile.exists()) return emptyList()
-        return parseMessagesJson(runCatching { legacyHistoryFile.readText(Charsets.UTF_8) }.getOrNull())
-    }
 
     private fun readActiveMessagesLocked(): List<TeamDotThreadItem> {
         if (!activeMessagesLoaded) setActiveMessagesLocked(messagesOfThreadLocked(_activeThreadId.value))
