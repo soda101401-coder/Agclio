@@ -15,7 +15,6 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
-import ai.antigem.ui.components.MessageSendActions
 import android.app.Application
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -171,17 +170,6 @@ internal suspend fun ChatViewModel.refreshFocusedSlashCommands(mode: ChatAgentMo
         mode.isCodex -> codexBackend.refreshSkills(force = false)
         mode.isOpenCode -> openCodeBackend.refreshSlashCommands()
         mode.isDsh -> dshBackend.refreshSlashCommands()
-    }
-}
-
-internal fun ChatViewModel.messageSendActionsFor(
-    conversation: Conversation?,
-    isReadOnly: Boolean,
-): MessageSendActions? {
-    val active = conversation?.takeUnless { isReadOnly } ?: return null
-    val backend = backendRegistry.messageDeliveryBackend(active) ?: return null
-    return MessageSendActions(active.id) { id ->
-        backend.retryMessageDelivery(active.id, id)
     }
 }
 

@@ -54,7 +54,6 @@ fun UserMessageBubble(
 ) {
     val context = LocalContext.current
     val supplement = message.isSupplement
-    val sendActions = LocalMessageSendActions.current?.takeIf { it.conversationId == message.conversationId }
     var showUserActions by remember { mutableStateOf(false) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     // the prompt as it was sent, hidden parts included (for debugging)
@@ -412,10 +411,6 @@ fun UserMessageBubble(
         )
         }
         }
-        }
-
-        message.deliveryFeedback?.let { feedback ->
-            MessageSendFeedbackRow(feedback, sendActions?.let { actions -> { actions.retry(message.id) } })
         }
 
         // a project checkpoint was saved right before this message: one tap to go back to it

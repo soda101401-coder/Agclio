@@ -175,9 +175,6 @@ fun ChatScreen(
             android.util.Log.d("ChatRuntime", "Selected ACP draft preparation did not complete", failure)
         }
     }
-    val sendActions = remember(viewModel, currentConv?.id, currentConv?.agent, currentConv?.acpProvider, isReadOnlyChat) {
-        viewModel.messageSendActionsFor(currentConv, isReadOnlyChat)
-    }
     val messages by viewModel.displayMessages.collectAsStateWithLifecycle()
 
     val draftState = rememberChatDraftState(viewModel, currentConv?.id)
@@ -532,7 +529,6 @@ fun ChatScreen(
     CompositionLocalProvider(
         LocalChatVisualStyle provides chatVisualStyle,
         LocalChatDisplayMode provides chatDisplayPolicy.mode,
-        ai.antigem.ui.components.LocalMessageSendActions provides sendActions,
         LocalFileLinkHandler provides linkHandlers.fileLinkHandler,
         androidx.compose.ui.platform.LocalUriHandler provides linkHandlers.safeUriHandler
     ) {
