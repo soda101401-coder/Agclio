@@ -22,6 +22,7 @@ import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.dsFluidPopupTrigger
 import ai.antigem.ui.designsystem.rememberDsFluidPopupTrigger
 import ai.antigem.theme.isJellyPopupMotionEnabled
+import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
 import ai.antigem.ui.designsystem.DsSegmentedContent
@@ -31,6 +32,7 @@ import ai.antigem.ui.designsystem.dsFloatingSurfaceChrome
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -53,6 +55,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -299,11 +302,14 @@ internal fun ChatComposerWorkspaceControl(
                             .dsReportButtonAnchor { dotBounds = it }
                     ) { openRuntime() }
                 }
+                val reducedMotion = AgclioDesign.reducedMotion
+                val chevronRotation = AppMotion.disclosureRotation(workspaceExpanded)
                 Row(
                     Modifier
                         .weight(1f, fill = false)
                         .dsReportButtonAnchor { nameBounds = it }
                         .heightIn(min = 32.dp)
+                        .animateContentSize(animationSpec = AppMotion.Springs.snappy(reducedMotion))
                         .clickable(
                             interactionSource = workspaceNameInteraction,
                             indication = null
@@ -318,9 +324,9 @@ internal fun ChatComposerWorkspaceControl(
                         Modifier.size(18.dp),
                         tint = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        bottomWorkspaceName,
-                        fontSize = 12.sp,
+                    DsRollingText(
+                        text = bottomWorkspaceName,
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -328,9 +334,11 @@ internal fun ChatComposerWorkspaceControl(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     Icon(
-                        if (workspaceExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                        DsRoundedIcons.Down,
                         contentDescription = null,
-                        modifier = Modifier.size(12.dp),
+                        modifier = Modifier
+                            .size(12.dp)
+                            .graphicsLayer { rotationZ = chevronRotation.value },
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

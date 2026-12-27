@@ -14,6 +14,8 @@ import ai.antigem.ui.designsystem.DsLabeledDivider
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppIconImage
 import ai.antigem.ui.components.localizedWorkingStatusLabel
@@ -137,14 +139,33 @@ internal fun ChatTimeline(
     }
 
                 val pullUpState = rememberChatPullUpNewChatState(onTrigger = onPullUpNewChat)
+                val trackerConversationKey = currentConv?.firstPromptHandoff?.draftId ?: currentConv?.id ?: "new"
+                val convSwitchProgress = remember { Animatable(1f) }
+                var lastAnimatedConvKey by remember { mutableStateOf(trackerConversationKey) }
+                LaunchedEffect(trackerConversationKey, reducedMotion) {
+                    if (trackerConversationKey != lastAnimatedConvKey) {
+                        lastAnimatedConvKey = trackerConversationKey
+                        if (reducedMotion) {
+                            convSwitchProgress.snapTo(1f)
+                        } else {
+                            convSwitchProgress.snapTo(0f)
+                            convSwitchProgress.animateTo(1f, AppMotion.Springs.listRowEnter(false))
+                        }
+                    }
+                }
                 Box(
-                    modifier = modifier
+                    modifier = modifier.graphicsLayer {
+                        val p = convSwitchProgress.value
+                        if (p < 0.999f) {
+                            alpha = 0.25f + 0.75f * p
+                            translationY = (1f - p) * 10.dp.toPx()
+                        }
+                    }
                 ) {
                     val isExistingConversation = state.isExistingConversation
                     val latestMessages by rememberUpdatedState(messages)
                     val messagesProvider = remember { { latestMessages } }
                     val userEnterTracker = remember { ChatUserEnterTracker() }
-                    val trackerConversationKey = currentConv?.firstPromptHandoff?.draftId ?: currentConv?.id ?: "new"
                     LaunchedEffect(trackerConversationKey, feedItems, isExistingConversation, isLoadingConversation) {
                         userEnterTracker.onFeedUpdated(
                             conversationKey = trackerConversationKey,

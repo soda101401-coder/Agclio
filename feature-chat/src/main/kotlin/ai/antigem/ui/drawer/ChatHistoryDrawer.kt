@@ -379,22 +379,35 @@ fun ChatHistoryDrawer(
                                         scaleY = scale
                                     }
                             ) {
+                                val activeModeTab = when {
+                                    showArchived -> 2
+                                    showProjectsTab -> 1
+                                    else -> 0
+                                }
                                 AnimatedContent(
-                                    targetState = agentFilter,
+                                    targetState = Pair(agentFilter, activeModeTab),
                                     transitionSpec = {
-                                        val oldIdx = filterAgents.indexOf(initialState).coerceAtLeast(0)
-                                        val newIdx = filterAgents.indexOf(targetState).coerceAtLeast(0)
-                                        val direction = if (newIdx >= oldIdx) 1 else -1
+                                        val (oldAgent, oldTab) = initialState
+                                        val (newAgent, newTab) = targetState
+                                        val direction = if (oldTab != newTab) {
+                                            if (newTab >= oldTab) 1 else -1
+                                        } else {
+                                            val oldIdx = filterAgents.indexOf(oldAgent).coerceAtLeast(0)
+                                            val newIdx = filterAgents.indexOf(newAgent).coerceAtLeast(0)
+                                            if (newIdx >= oldIdx) 1 else -1
+                                        }
                                         AppMotion.Transitions.tickerSlide(
                                             horizontal = true,
                                             direction = direction,
                                             reducedMotion = reducedMotion,
                                         ) using SizeTransform(clip = false)
                                     },
-                                    label = "drawer_v5_engine_page_swap",
-                                ) { activeAgent ->
+                                    label = "drawer_v5_engine_and_tab_page_swap",
+                                ) { (activeAgent, pageModeTab) ->
+                                    val pageShowProjects = pageModeTab == 1
+                                    val pageShowArchived = pageModeTab == 2
                                     DsRouteMotionToken(active = transition.isRunning)
-                                    val render = pageFor(route.copy(agentKey = activeAgent?.key))
+                                    val render = pageFor(route.copy(agentKey = activeAgent?.key, showArchived = pageShowArchived))
                                     val page = render?.page ?: EmptyHistoryDrawerPage
                                     val showSkeleton = render == null ||
                                         (isLoading && conversations.isEmpty() && errorMessage.isNullOrBlank())
@@ -411,7 +424,7 @@ fun ChatHistoryDrawer(
                                         ?: lastPage?.globalRunTargets.orEmpty()
                                     val runningIds = render?.runningIds.orEmpty()
 
-                                    val pageListState = remember(owner, activeAgent, showArchived) { LazyListState() }
+                                    val pageListState = remember(owner, activeAgent, pageModeTab) { LazyListState() }
                                     LaunchedEffect(drawerVisible, searchQuery, groupByWorkspace, pageListState) {
                                         if (drawerVisible && !restoringChildOrigin && pageListState.firstVisibleItemIndex > 0) {
                                             pageListState.scrollToItem(0)
@@ -507,7 +520,7 @@ fun ChatHistoryDrawer(
                                                 },
                                             )
                                         }
-                                        if (!showArchived && !searching && onOpenTeamDot != null) {
+                                        if (!pageShowArchived && !searching && onOpenTeamDot != null) {
                                             item("v6-dot-entry") {
                                                 ChatHistoryV5DotEntryCard(
                                                     colors = colors,
@@ -526,15 +539,15 @@ fun ChatHistoryDrawer(
                                                     ChatHistoryDrawerStatusView(
                                                         state = viewState,
                                                         searchQuery = searchQuery,
-                                                        showArchived = showArchived,
+                                                        showArchived = pageShowArchived,
                                                         errorMessage = errorMessage,
                                                         onRetry = onRetry
                                                     )
                                                 }
                                             }
                                         } else {
-                                            if (!showProjectsTab) {
-                                                if (!showArchived && !searching) {
+                                            if (!pageShowProjects) {
+                                                if (!pageShowArchived && !searching) {
                                                     agentViewSectionsContent(
                                                         renderSections = agentRenderSections,
                                                         showAgentLogo = activeAgent == null,
@@ -550,7 +563,7 @@ fun ChatHistoryDrawer(
                                                 }
                                             } else {
                                                 // Tier 1: Ultra-light running strip + horizontal pinned pills in Projects tab.
-                                                if (!showArchived && !searching && (runTargets.isNotEmpty() || page.pinnedRootChats.isNotEmpty())) {
+                                                if (!pageShowArchived && !searching && (runTargets.isNotEmpty() || page.pinnedRootChats.isNotEmpty())) {
                                                     item("v5-status-tier") {
                                                         ChatHistoryV5StatusTier(
                                                             runTargets = runTargets,

@@ -60,6 +60,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -168,11 +169,12 @@ internal fun ChatHistoryV5TopBar(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (showWorkbenchHint) {
+                    val hintChevron = AppMotion.disclosureRotation(workbenchOpen)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
+                        DsRollingText(
                             text = workbenchActionLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.onSurfaceVariant.copy(alpha = 0.78f),
@@ -180,10 +182,12 @@ internal fun ChatHistoryV5TopBar(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Icon(
-                            imageVector = if (workbenchOpen) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                            imageVector = DsRoundedIcons.Down,
                             contentDescription = null,
                             tint = colors.onSurfaceVariant.copy(alpha = 0.72f),
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier
+                                .size(12.dp)
+                                .graphicsLayer { rotationZ = hintChevron.value },
                         )
                     }
                 }

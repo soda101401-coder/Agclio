@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.IntRect
 
 import ai.antigem.ui.designsystem.DsProgressRing
 import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -25,6 +26,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -549,8 +551,11 @@ fun ChatInputBar(
                             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                         )
                         val modelPillContent: @Composable () -> Unit = {
+                            val pillReducedMotion = AgclioDesign.reducedMotion
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .animateContentSize(animationSpec = AppMotion.Springs.snappy(pillReducedMotion))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 val modelMark = remember(selectedModel.id, selectedModel.displayName, selectedModel.family) {
@@ -564,9 +569,9 @@ fun ChatInputBar(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                 }
-                                Text(
+                                DsRollingText(
                                     text = selectedModel.displayName,
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
