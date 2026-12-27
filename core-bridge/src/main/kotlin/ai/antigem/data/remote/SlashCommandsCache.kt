@@ -79,8 +79,6 @@ object SlashCommandsCache {
     private val revision = java.util.concurrent.atomic.AtomicLong()
     private val _snapshot = MutableStateFlow(Snapshot())
     val snapshot = _snapshot.asStateFlow()
-    private val _commands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
-    val commands = _commands.asStateFlow()
 
     private fun binding(scope: Scope): Key? {
         if (scope.hubUrl != AuthPreferences.currentHubUrl) return null
@@ -104,7 +102,6 @@ object SlashCommandsCache {
             selectedScope = selected
             revision.incrementAndGet()
             _snapshot.value = Snapshot(selected)
-            _commands.value = emptyList()
         }
         val requestRevision = revision.get()
         return mutex.withLock {
@@ -112,7 +109,6 @@ object SlashCommandsCache {
             val origin = binding(selected)
             if (origin == null) {
                 _snapshot.value = Snapshot(selected)
-                _commands.value = emptyList()
                 return@withLock emptyList()
             }
             if (!forceRefresh && key == origin &&
@@ -130,7 +126,6 @@ object SlashCommandsCache {
             key = origin.takeIf { normalized.source != Source.UNAVAILABLE }
             fetchedAt = android.os.SystemClock.elapsedRealtime()
             _snapshot.value = normalized
-            _commands.value = normalized.items
             normalized.items
         }
     }
@@ -145,7 +140,6 @@ object SlashCommandsCache {
     fun clearCache() {
         revision.incrementAndGet()
         _snapshot.value = Snapshot(selectedScope)
-        _commands.value = emptyList()
         key = null
     }
 }
