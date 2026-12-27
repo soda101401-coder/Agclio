@@ -1,6 +1,9 @@
 package ai.antigem.ui.drawer
 
 import ai.antigem.data.agent.acp.AcpProvider
+import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.SessionRunDirectory
+import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.ui.chat.ChatAcpBrand
@@ -10,7 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
@@ -78,7 +80,7 @@ internal data class HistoryDrawerPage(
     val quickVisibleTree: List<VisibleChatTreeItem> = emptyList(),
 )
 
-private fun buildHistoryDrawerPage(
+internal fun buildHistoryDrawerPage(
     visibleConversations: List<Conversation>,
     agentFilter: HistoryDrawerAgentFilter?,
     searchQuery: String,
@@ -151,67 +153,169 @@ private fun buildHistoryDrawerPage(
     )
 }
 
-// Every animated route owns its own projection and ordering, computed off the main thread.
+/** Derived display data only; the existing conversation directory remains the owner. */
+internal data class HistoryDrawerOwner(
+    val profile: String,
+    val hostScopes: Map<ProviderId, String>,
+)
+
+internal fun SessionRunDirectory.historyDrawerOwner() =
+    HistoryDrawerOwner(profile, hosts.mapValues { (_, host) -> host.scope })
+
+internal data class HistoryDrawerRoute(
+    val owner: HistoryDrawerOwner,
+    val agentKey: String?,
+    val query: String,
+    val projects: Boolean,
+    val archived: Boolean,
+)
+
+internal class HistoryDrawerCatalog(
+    val visible: List<Conversation>,
+    val pinnedIds: Set<String>,
+    val filters: List<HistoryDrawerAgentFilter?>,
+    val counts: Map<HistoryDrawerAgentFilter?, Int>,
+    val allConversations: List<Conversation>,
+)
+
+internal fun buildHistoryDrawerCatalog(
+    conversations: List<Conversation>,
+    localPinnedIds: Set<String>,
+    enabledAgents: Set<AgentKind>,
+    acpProviders: List<AcpProvider>,
+    showArchived: Boolean,
+): HistoryDrawerCatalog {
+    val archivedIds = archivedConversationIds(conversations)
+    val visible = conversations.filter { !it.hideFromConversationList && (it.id in archivedIds) == showArchived }
+    val filters = historyDrawerAgentFilters(enabledAgents, conversations, acpProviders)
+    val counts = filters.associateWith { filter ->
+        if (filter == null) visible.size else visible.count(filter::matches)
+    }
+    return HistoryDrawerCatalog(visible, combinePinnedIds(localPinnedIds, conversations), filters, counts, conversations)
+}
+
+/** One dispatcher boundary for loaded-summary preparation; no I/O, retries or background service. */
+internal suspend fun <T> prepareHistoryDrawerProjection(build: () -> T): T =
+    withContext(Dispatchers.Default) { build() }
+
+@Composable
+internal fun rememberHistoryDrawerCatalog(
+    owner: HistoryDrawerOwner,
+    conversations: List<Conversation>,
+    localPinnedIds: Set<String>,
+    enabledAgents: Set<AgentKind>,
+    acpProviders: List<AcpProvider>,
+    showArchived: Boolean,
+): HistoryDrawerCatalog? {
+    var catalog by remember(owner, showArchived) { mutableStateOf<HistoryDrawerCatalog?>(null) }
+    LaunchedEffect(owner, showArchived, conversations, localPinnedIds, enabledAgents, acpProviders) {
+        catalog = prepareHistoryDrawerProjection {
+            buildHistoryDrawerCatalog(conversations, localPinnedIds, enabledAgents, acpProviders, showArchived)
+        }
+    }
+    return catalog
+}
+
+internal val EmptyHistoryDrawerPage = HistoryDrawerPage(
+    scopedConversations = emptyList(), filtered = emptyList(), subagentsByParent = emptyMap(),
+    topLevelChats = emptyList(), pinnedRootChats = emptyList(), selectedAncestors = emptyList(),
+    grouped = emptyMap(), groupLabels = emptyMap(), workspaceEntries = emptyList(), quickChats = emptyList(),
+)
+
+internal class HistoryDrawerRenderPage(
+    val route: HistoryDrawerRoute,
+    val page: HistoryDrawerPage,
+    val agentSections: List<AgentViewRenderSection>,
+    val runTargets: List<DrawerRunTarget>,
+    val globalRunTargets: List<DrawerRunTarget>,
+    val runningIds: Set<String>,
+)
+
+/** Only a confirmed snapshot for this exact presentation can serve as its visible content. */
+internal fun matchingHistoryDrawerPage(
+    route: HistoryDrawerRoute,
+    current: HistoryDrawerRenderPage?,
+    last: HistoryDrawerRenderPage?,
+    previous: HistoryDrawerRenderPage?,
+): HistoryDrawerRenderPage? = current?.takeIf { it.route == route }
+    ?: last?.takeIf { it.route == route }
+    ?: previous?.takeIf { it.route == route }
+
+internal fun buildHistoryDrawerRenderPage(
+    route: HistoryDrawerRoute,
+    catalog: HistoryDrawerCatalog,
+    agentFilter: HistoryDrawerAgentFilter?,
+    currentConversationId: String?,
+    currentRunConversation: Conversation?,
+    runStates: SessionRunDirectory,
+    connectedAcpIds: Set<String>,
+    unavailableNativeAgents: Set<AgentKind>,
+    isHubOnline: Boolean,
+    openCodeChildWaits: Map<String, AgentRunPhase>,
+    groupOrder: List<String>,
+    chatOrder: Map<String, List<String>>,
+): HistoryDrawerRenderPage {
+    val page = buildHistoryDrawerPage(
+        catalog.visible, agentFilter, route.query, catalog.pinnedIds, route.projects,
+        currentConversationId, groupOrder, chatOrder,
+    )
+    val sections = if (!route.projects && !route.archived && route.query.isBlank()) {
+        val raw = buildAgentViewSections(
+            page.topLevelChats, catalog.pinnedIds, runStates, currentConversationId,
+            isHubOnline, openCodeChildWaits,
+        )
+        buildAgentViewRenderSections(raw, page.subagentsByParent)
+    } else emptyList()
+    val unavailable = if (isHubOnline) unavailableNativeAgents else unavailableNativeAgents + AgentKind.AGY
+    val runTargets = historyDrawerRunTargets(
+        page.scopedConversations, currentConversationId, runStates,
+        connectedAcpIds, unavailable, openCodeChildWaits,
+    )
+    val global = historyDrawerRunTargets(
+        listOfNotNull(currentRunConversation) + catalog.allConversations, null, runStates,
+        connectedAcpIds, unavailable, openCodeChildWaits,
+    )
+    return HistoryDrawerRenderPage(route, page, sections, runTargets, global, runTargets.map { it.conversation.id }.toSet())
+}
+
+/**
+ * The drawer is composed before opening. Project only loaded conversation summaries here,
+ * before the animated list is composed. A new route never inherits a different route's data.
+ */
 @Composable
 internal fun rememberHistoryDrawerPage(
-    visibleConversations: List<Conversation>,
+    route: HistoryDrawerRoute,
+    catalog: HistoryDrawerCatalog?,
     agentFilter: HistoryDrawerAgentFilter?,
-    searchQuery: String,
-    pinnedIds: Set<String>,
-    groupByWorkspace: Boolean,
     drawerVisible: Boolean,
-    showArchived: Boolean,
     currentConversationId: String?,
-): HistoryDrawerPage {
-    var groupOrder by remember(drawerVisible, showArchived, searchQuery, groupByWorkspace) {
-        mutableStateOf(emptyList<String>())
-    }
-    var chatOrder by remember(drawerVisible, showArchived, searchQuery, groupByWorkspace) {
-        mutableStateOf(emptyMap<String, List<String>>())
-    }
-    val initialPage = remember {
-        buildHistoryDrawerPage(
-            visibleConversations = visibleConversations,
-            agentFilter = agentFilter,
-            searchQuery = searchQuery,
-            pinnedIds = pinnedIds,
-            groupByWorkspace = groupByWorkspace,
-            currentConversationId = currentConversationId,
-            groupOrder = groupOrder,
-            chatOrder = chatOrder,
-        )
-    }
-    val page by produceState(
-        initialValue = initialPage,
-        visibleConversations,
-        agentFilter,
-        searchQuery,
-        pinnedIds,
-        groupByWorkspace,
-        currentConversationId,
-        groupOrder,
-        chatOrder,
+    currentRunConversation: Conversation?,
+    runStates: SessionRunDirectory,
+    connectedAcpIds: Set<String>,
+    unavailableNativeAgents: Set<AgentKind>,
+    isHubOnline: Boolean,
+    openCodeChildWaits: Map<String, AgentRunPhase>,
+): HistoryDrawerRenderPage? {
+    var page by remember(route) { mutableStateOf<HistoryDrawerRenderPage?>(null) }
+    // Ordering is scoped to a presentation and resets at actual closure/search or route changes.
+    val order = remember(route, drawerVisible) { arrayOfNulls<HistoryDrawerPage>(1) }
+    LaunchedEffect(
+        route, catalog, agentFilter, drawerVisible, currentConversationId, currentRunConversation,
+        runStates, connectedAcpIds, unavailableNativeAgents, isHubOnline, openCodeChildWaits,
     ) {
-        value = withContext(Dispatchers.Default) {
-            buildHistoryDrawerPage(
-                visibleConversations = visibleConversations,
-                agentFilter = agentFilter,
-                searchQuery = searchQuery,
-                pinnedIds = pinnedIds,
-                groupByWorkspace = groupByWorkspace,
-                currentConversationId = currentConversationId,
-                groupOrder = groupOrder,
-                chatOrder = chatOrder,
+        if (catalog == null) return@LaunchedEffect
+        val previous = order[0]
+        val next = prepareHistoryDrawerProjection {
+            buildHistoryDrawerRenderPage(
+                route, catalog, agentFilter, currentConversationId, currentRunConversation,
+                runStates, connectedAcpIds, unavailableNativeAgents, isHubOnline, openCodeChildWaits,
+                previous?.grouped?.keys?.toList().orEmpty(),
+                previous?.grouped?.mapValues { (_, chats) -> chats.map { it.id } }.orEmpty(),
             )
         }
-    }
-    LaunchedEffect(drawerVisible, groupByWorkspace, showArchived, searchQuery, page.grouped) {
-        if (drawerVisible && groupByWorkspace) {
-            val nextGroupOrder = page.grouped.keys.toList()
-            val nextChatOrder = page.grouped.mapValues { (_, chats) -> chats.map { it.id } }
-            if (nextGroupOrder != groupOrder) groupOrder = nextGroupOrder
-            if (nextChatOrder != chatOrder) chatOrder = nextChatOrder
-        }
+        // Effect cancellation discards a late result from the former route/input.
+        if (drawerVisible && route.projects) order[0] = next.page
+        page = next
     }
     return page
 }

@@ -10,6 +10,8 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsClearMaterialBackdrop
 import ai.antigem.ui.designsystem.DsMaterialHost
+import ai.antigem.ui.designsystem.DsRouteMotionToken
+import ai.antigem.ui.designsystem.rememberDeferredDuringRouteMotion
 import ai.antigem.ui.designsystem.animatedProgress
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -45,12 +47,13 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -122,6 +125,7 @@ fun ChatHistoryDrawer(
     onTogglePinConversation: ((String, Boolean) -> Unit)? = null,
     currentRunConversation: Conversation? = null,
 ) {
+    val owner = remember(runStates.profile, runStates.hosts) { runStates.historyDrawerOwner() }
     var drawerSheetWidthPx by remember { mutableIntStateOf(0) }
     val drawerVisible by rememberHistoryDrawerVisible(drawerState, isOpen, drawerSheetWidthPx)
     val searchQueryState = remember { mutableStateOf("") }
@@ -133,10 +137,10 @@ fun ChatHistoryDrawer(
     val searchFocusedState = remember { mutableStateOf(false) }
     val workbenchOpenState = remember { mutableStateOf(false) }
     var workbenchOpen by workbenchOpenState
-    var quickChatsExpanded by remember { mutableStateOf(false) }
+    var quickChatsExpanded by remember(owner) { mutableStateOf(false) }
     var showProjectsTab by remember(groupByWorkspace) { mutableStateOf(groupByWorkspace) }
-    var expandedWorkspaceKeys by remember { mutableStateOf(setOf<String>()) }
-    var otherDirsExpanded by remember { mutableStateOf(false) }
+    var expandedWorkspaceKeys by remember(owner) { mutableStateOf(setOf<String>()) }
+    var otherDirsExpanded by remember(owner) { mutableStateOf(false) }
     var retainChildOrigin by remember { mutableStateOf(false) }
     var childOriginWasHidden by remember { mutableStateOf(false) }
     val restoringChildOrigin = retainChildOrigin
@@ -179,7 +183,6 @@ fun ChatHistoryDrawer(
         }
     }
     val localPinnedIds by ai.antigem.data.preferences.PinnedChats.ids.collectAsStateWithLifecycle()
-    val pinnedIds = remember(localPinnedIds, conversations) { combinePinnedIds(localPinnedIds, conversations) }
     val drawerCoroutineScope = rememberCoroutineScope()
     val latestOnSelectConversation by rememberUpdatedState(onSelectConversation)
     var pendingSelectJob by remember { mutableStateOf<Job?>(null) }
@@ -193,56 +196,52 @@ fun ChatHistoryDrawer(
     }
 
     val acpProviders by remember(context) { AcpPreferences.get(context).providers }.collectAsStateWithLifecycle()
-    val filterAgents = remember(enabledAgents, conversations, acpProviders) {
-        historyDrawerAgentFilters(enabledAgents, conversations, acpProviders)
+    val preparedCatalog = rememberHistoryDrawerCatalog(owner, conversations, localPinnedIds, enabledAgents, acpProviders, showArchived)
+    val catalog = key(owner, showArchived) { rememberDeferredDuringRouteMotion(preparedCatalog) }
+    var chosenAgent by remember(owner) { mutableStateOf<HistoryDrawerAgentFilter?>(null) }
+    val agentFilterKey = chosenAgent?.key
+    val filterAgents = catalog?.filters ?: (listOf(null) + listOfNotNull(chosenAgent))
+    val agentFilter = filterAgents.firstOrNull { it?.key == agentFilterKey } ?: chosenAgent
+    fun selectAgent(filter: HistoryDrawerAgentFilter?) { chosenAgent = filter }
+    LaunchedEffect(agentFilterKey, showArchived) { quickChatsExpanded = false }
+    LaunchedEffect(agentFilterKey, preparedCatalog) {
+        if (preparedCatalog != null && preparedCatalog.filters.none { it?.key == agentFilterKey }) chosenAgent = null
     }
-    var agentFilterKey by remember { mutableStateOf<String?>(null) }
-    val agentFilter = filterAgents.firstOrNull { it?.key == agentFilterKey }
-    fun selectAgent(filter: HistoryDrawerAgentFilter?) { agentFilterKey = filter?.key }
-    LaunchedEffect(agentFilterKey, agentFilter, showArchived) {
-        if (agentFilter == null) agentFilterKey = null
-        quickChatsExpanded = false
-    }
-
-    val archivedIds = remember(conversations) { archivedConversationIds(conversations) }
-    // Counting, filtering and the All route use one archive projection.
-    val visibleConversations = remember(conversations, archivedIds, showArchived) {
-        conversations.filter { !it.hideFromConversationList && (it.id in archivedIds) == showArchived }
-    }
-    val conversationCounts = remember(visibleConversations, filterAgents) {
-        filterAgents.associateWith { filter ->
-            if (filter == null) visibleConversations.size else visibleConversations.count(filter::matches)
+    val pinnedIds = catalog?.pinnedIds.orEmpty()
+    val conversationCounts = catalog?.counts.orEmpty()
+    val route = HistoryDrawerRoute(owner, agentFilterKey, searchQuery, showProjectsTab, showArchived)
+    val preparedPage = rememberHistoryDrawerPage(
+        route, preparedCatalog, agentFilter, drawerContextVisible, currentConversationId,
+        currentRunConversation, runStates, connectedAcpIds, unavailableNativeAgents,
+        systemConnectionState.isHubOnline, openCodeChildWaits,
+    )
+    val committedPage = key(route) { rememberDeferredDuringRouteMotion(preparedPage) }
+    var lastPage by remember(owner) { mutableStateOf<HistoryDrawerRenderPage?>(null) }
+    var previousPage by remember(owner) { mutableStateOf<HistoryDrawerRenderPage?>(null) }
+    SideEffect {
+        if (committedPage != null && committedPage !== lastPage) {
+            if (lastPage?.route != committedPage.route) previousPage = lastPage
+            lastPage = committedPage
         }
     }
-    val currentPage = rememberHistoryDrawerPage(
-        visibleConversations, agentFilter, searchQuery, pinnedIds, showProjectsTab,
-        drawerContextVisible, showArchived, currentConversationId
-    )
-    var cachedPreviousPageKey by remember { mutableStateOf<String?>(null) }
-    var cachedPreviousPage by remember { mutableStateOf<HistoryDrawerPage?>(null) }
-    var lastObservedPageKey by remember { mutableStateOf<String?>(agentFilter?.key) }
-    var lastObservedPage by remember { mutableStateOf(currentPage) }
-    if (agentFilter?.key != lastObservedPageKey) {
-        cachedPreviousPageKey = lastObservedPageKey
-        cachedPreviousPage = lastObservedPage
-        lastObservedPageKey = agentFilter?.key
-    }
-    lastObservedPage = currentPage
-    var workspaceHistory by remember(drawerContextVisible, groupByWorkspace, showArchived) {
+    fun pageFor(route: HistoryDrawerRoute): HistoryDrawerRenderPage? =
+        matchingHistoryDrawerPage(route, committedPage, lastPage, previousPage)
+    val currentPage = pageFor(route)?.page ?: EmptyHistoryDrawerPage
+    var workspaceHistory by remember(owner, drawerContextVisible, groupByWorkspace, showArchived) {
         mutableStateOf<Pair<String, String>?>(null)
     }
-    var renderedWorkspaceHistory by remember(drawerContextVisible, groupByWorkspace, showArchived) {
+    var renderedWorkspaceHistory by remember(owner, drawerContextVisible, groupByWorkspace, showArchived) {
         mutableStateOf<Pair<String, String>?>(null)
     }
-    var detailEnterGeneration by remember(drawerContextVisible, groupByWorkspace, showArchived) {
+    var detailEnterGeneration by remember(owner, drawerContextVisible, groupByWorkspace, showArchived) {
         mutableIntStateOf(0)
     }
-    val detailProgress = remember(drawerContextVisible, groupByWorkspace, showArchived) {
+    val detailProgress = remember(owner, drawerContextVisible, groupByWorkspace, showArchived) {
         HistoryDetailMotion()
     }
 
     val searching = searchQuery.isNotBlank()
-    var subagentSheetParent by remember(drawerVisible, agentFilterKey, showProjectsTab, showArchived, searchQuery, workspaceHistory?.first) {
+    var subagentSheetParent by remember(owner, drawerVisible, agentFilterKey, showProjectsTab, showArchived, searchQuery, workspaceHistory?.first) {
         mutableStateOf<String?>(null)
     }
 
@@ -281,7 +280,7 @@ fun ChatHistoryDrawer(
     subagentSheetParent?.let { parentId ->
         val parent = currentPage.filtered.firstOrNull { it.id == parentId }
         if (parent == null || currentPage.subagentsByParent[parentId].isNullOrEmpty()) {
-            LaunchedEffect(parentId) { subagentSheetParent = null }
+            if (pageFor(route) != null) LaunchedEffect(parentId) { subagentSheetParent = null }
         } else {
             HistorySubagentSheet(parent, currentPage.subagentsByParent, runStates, systemConnectionState.isHubOnline, onDismiss = { subagentSheetParent = null }) { child ->
                 retainChildOrigin = true
@@ -395,13 +394,11 @@ fun ChatHistoryDrawer(
                                     },
                                     label = "drawer_v5_engine_page_swap",
                                 ) { activeAgent ->
-                                    val page = when (activeAgent?.key) {
-                                        agentFilter?.key -> currentPage
-                                        cachedPreviousPageKey -> cachedPreviousPage ?: currentPage
-                                        else -> currentPage
-                                    }
-                                    val showSkeleton =
-                                        isLoading && conversations.isEmpty() && errorMessage.isNullOrBlank()
+                                    DsRouteMotionToken(active = transition.isRunning)
+                                    val render = pageFor(route.copy(agentKey = activeAgent?.key))
+                                    val page = render?.page ?: EmptyHistoryDrawerPage
+                                    val showSkeleton = render == null ||
+                                        (isLoading && conversations.isEmpty() && errorMessage.isNullOrBlank())
 
                                     val viewState = when {
                                         isEngineConnecting -> "engine_warming"
@@ -410,34 +407,12 @@ fun ChatHistoryDrawer(
                                         page.filtered.isEmpty() -> "empty"
                                         else -> "content"
                                     }
-                                    val runTargets = remember(
-                                        page.scopedConversations, currentConversationId, runStates,
-                                        connectedAcpIds, unavailableNativeAgents, systemConnectionState.isHubOnline,
-                                        openCodeChildWaits
-                                    ) {
-                                        historyDrawerRunTargets(
-                                            page.scopedConversations, currentConversationId, runStates,
-                                            connectedAcpIds,
-                                            if (systemConnectionState.isHubOnline) unavailableNativeAgents else unavailableNativeAgents + AgentKind.AGY,
-                                            openCodeChildWaits = openCodeChildWaits
-                                        )
-                                    }
-                                    val globalRunTargets = remember(
-                                        currentRunConversation, conversations, runStates, connectedAcpIds,
-                                        unavailableNativeAgents, systemConnectionState.isHubOnline,
-                                        openCodeChildWaits,
-                                    ) {
-                                        historyDrawerRunTargets(
-                                            listOfNotNull(currentRunConversation) + conversations, null, runStates, connectedAcpIds,
-                                            if (systemConnectionState.isHubOnline) unavailableNativeAgents else unavailableNativeAgents + AgentKind.AGY,
-                                            openCodeChildWaits = openCodeChildWaits,
-                                        )
-                                    }
-                                    val runningIds = remember(runTargets) {
-                                        runTargets.map { it.conversation.id }.toSet()
-                                    }
+                                    val runTargets = render?.runTargets.orEmpty()
+                                    val globalRunTargets = render?.globalRunTargets
+                                        ?: lastPage?.globalRunTargets.orEmpty()
+                                    val runningIds = render?.runningIds.orEmpty()
 
-                                    val pageListState = remember(activeAgent, showArchived) { LazyListState() }
+                                    val pageListState = remember(owner, activeAgent, showArchived) { LazyListState() }
                                     LaunchedEffect(drawerVisible, searchQuery, groupByWorkspace, pageListState) {
                                         if (drawerVisible && !restoringChildOrigin && pageListState.firstVisibleItemIndex > 0) {
                                             pageListState.scrollToItem(0)
@@ -450,49 +425,7 @@ fun ChatHistoryDrawer(
                                             if (atTop && activeAgent?.key == latestAgentFilter?.key) drawerDockCollapse.expand()
                                         }
                                     }
-                                    val showAgentSections = !showProjectsTab && !showArchived && !searching
-                                    val initialAgentRenderSections = remember {
-                                        if (showAgentSections) {
-                                            val raw = buildAgentViewSections(
-                                                conversations = page.topLevelChats,
-                                                localPinnedIds = pinnedIds,
-                                                runStates = runStates,
-                                                currentConversationId = currentConversationId,
-                                                isHubOnline = systemConnectionState.isHubOnline,
-                                                openCodeChildWaits = openCodeChildWaits,
-                                            )
-                                            buildAgentViewRenderSections(raw, page.subagentsByParent)
-                                        } else {
-                                            emptyList()
-                                        }
-                                    }
-                                    val agentRenderSections by produceState(
-                                        initialValue = initialAgentRenderSections,
-                                        page.topLevelChats,
-                                        page.subagentsByParent,
-                                        pinnedIds,
-                                        runStates,
-                                        currentConversationId,
-                                        systemConnectionState.isHubOnline,
-                                        openCodeChildWaits,
-                                        showAgentSections,
-                                    ) {
-                                        value = if (showAgentSections) {
-                                            withContext(Dispatchers.Default) {
-                                                val raw = buildAgentViewSections(
-                                                    conversations = page.topLevelChats,
-                                                    localPinnedIds = pinnedIds,
-                                                    runStates = runStates,
-                                                    currentConversationId = currentConversationId,
-                                                    isHubOnline = systemConnectionState.isHubOnline,
-                                                    openCodeChildWaits = openCodeChildWaits,
-                                                )
-                                                buildAgentViewRenderSections(raw, page.subagentsByParent)
-                                            }
-                                        } else {
-                                            emptyList()
-                                        }
-                                    }
+                                    val agentRenderSections = render?.agentSections.orEmpty()
                                     LazyColumn(
                                         state = pageListState,
                                         contentPadding = PaddingValues(

@@ -2,6 +2,7 @@ package ai.antigem.ui.chat
 
 import ai.antigem.navigation.appPredictiveBackForeground
 import ai.antigem.navigation.rememberAppPredictiveBackProgress
+import ai.antigem.ui.designsystem.DsRouteMotionHold
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,10 +66,19 @@ internal fun ChatHistoryNavigationDrawer(
         gesturesEnabled = gesturesEnabled && !back.isPreviewActive,
         scrimColor = Color.Transparent,
         drawerContent = {
-            Box(
-                Modifier.onSizeChanged { drawerWidth = it.width }
-                    .appPredictiveBackForeground(back, exitDirection = start)
-            ) { drawerContent() }
+            val moving by remember(drawerState) {
+                derivedStateOf {
+                    val offset = drawerState.currentOffset
+                    drawerState.isAnimationRunning ||
+                        (drawerWidth > 0 && offset.isFinite() && abs(offset) > .5f && abs(offset) < drawerWidth - .5f)
+                }
+            }
+            DsRouteMotionHold(isMoving = moving || back.isPreviewActive) {
+                Box(
+                    Modifier.onSizeChanged { drawerWidth = it.width }
+                        .appPredictiveBackForeground(back, exitDirection = start)
+                ) { drawerContent() }
+            }
         },
     ) {
         // Material's default scrim only follows the drag offset. Include predictive travel in the
