@@ -149,7 +149,6 @@ fun ChatInputBar(
     contextState: ai.antigem.domain.model.ContextWindowState? = null,
     onOpenContextDetails: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    showStopWhileSending: Boolean = false,
     onComposerWidthChanged: ((Int) -> Unit)? = null,
     composerActions: (@Composable () -> Unit)? = null,
     contextAtTop: Boolean = false,
@@ -668,7 +667,7 @@ fun ChatInputBar(
                             Spacer(Modifier.weight(1f))
                         }
 
-                        val showStop = isStreaming && (!canSend || showStopWhileSending || !allowQueueWhileStreaming)
+                        val showStop = isStreaming && (!canSend || !allowQueueWhileStreaming)
                         if (onToggleDictation != null) {
                             VoiceInputControl(isDictating, composerControlFill, chatContentColors().interaction, onToggleDictation)
                             Spacer(Modifier.width(6.dp))
@@ -685,7 +684,6 @@ fun ChatInputBar(
                                 shadowElevation = 0.dp,
                                 border = null
                             )
-                            if (canSend && allowQueueWhileStreaming) Spacer(Modifier.width(8.dp))
                         }
                         if (!canSend && !isStreaming && !isDictating && onStartVoiceMode != null) {
                             DsCircleIconButton(
@@ -699,7 +697,7 @@ fun ChatInputBar(
                                 shadowElevation = 0.dp,
                                 border = null
                             )
-                        } else if (!isDictating && (!showStop || (canSend && allowQueueWhileStreaming))) {
+                        } else if (!isDictating && !showStop) {
                             // Active-turn input uses the chat interaction accent; normal send and stop remain monochrome.
                             val activeTurnInput = isStreaming && canSend && allowQueueWhileStreaming
                             val sendFill = if (activeTurnInput) chatContentColors().interaction else highContrastBg

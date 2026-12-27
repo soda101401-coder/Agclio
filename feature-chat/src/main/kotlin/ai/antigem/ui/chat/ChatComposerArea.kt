@@ -568,7 +568,6 @@ internal fun ChatComposerArea(
                 )
             }
         } else null,
-        showStopWhileSending = canSendWhileRunning,
         allowQueueWhileStreaming = canSendWhileRunning,
         composerActions = null,
         textFieldState = inputState,
