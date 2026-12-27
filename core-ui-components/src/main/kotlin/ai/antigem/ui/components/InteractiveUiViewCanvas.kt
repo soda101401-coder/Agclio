@@ -199,6 +199,7 @@ internal fun InteractiveUiFullscreenDialog(
     session: InteractiveWebPreviewSession,
     title: String,
     html: String,
+    documentLease: String,
     rawHtml: String,
     baseUrl: String,
     allowLocalFileAccess: Boolean,
@@ -365,6 +366,7 @@ internal fun InteractiveUiFullscreenDialog(
                 InteractiveWebCanvas(
                     session = session,
                     html = html,
+                    documentLease = documentLease,
                     baseUrl = baseUrl,
                     allowFileAccess = allowLocalFileAccess,
                     reloadKey = reloadKey,
@@ -387,6 +389,7 @@ internal fun InteractiveUiFullscreenDialog(
 internal fun InteractiveWebCanvas(
     session: InteractiveWebPreviewSession,
     html: String,
+    documentLease: String,
     baseUrl: String,
     allowFileAccess: Boolean,
     reloadKey: Int,
@@ -471,6 +474,7 @@ internal fun InteractiveWebCanvas(
                 onRelease = session::detach,
                 update = updatePreview@{ host ->
                     val preview = session.attach(host, fill) ?: return@updatePreview
+                    preview.bridge.bindDocument(documentLease)
                     preview.bridge.onHeight = if (fill) null else onHeight
                     preview.bridge.onError = onError
                     preview.onLoadFailure = { loadFailure = context.getString(R.string.interactive_ui_view_load_error, it) }
@@ -483,7 +487,7 @@ internal fun InteractiveWebCanvas(
                         }
                     }
                     preview.settings.allowFileAccess = allowFileAccess
-                    preview.loadDocument("$reloadKey:$isDark:$baseUrl:${html.hashCode()}:${html.length}", baseUrl, html)
+                    preview.loadDocument(documentLease, baseUrl, html)
                     preview.setPresentation(fill, radiusPx)
                     if (fill) pageVisible = preview.documentVisible
                 },

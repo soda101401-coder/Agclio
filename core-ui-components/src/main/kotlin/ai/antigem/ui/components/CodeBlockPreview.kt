@@ -160,7 +160,7 @@ internal fun HtmlPreviewWebView(
         AndroidView(
             factory = { ctx ->
                 ChatWebViewCache.ensureWholeDocumentDrawEnabled()
-                WebView(ctx).apply {
+                PreviewWebViewHost(ctx, WebView(ctx).apply {
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
@@ -187,25 +187,27 @@ internal fun HtmlPreviewWebView(
                         ): Boolean {
                             if (view != null) {
                                 controller?.detach(view)
+                                ChatWebViewCache.onRendererGone(view)
                             }
                             return true
                         }
                     }
                     tag = previewHtml
                     loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
-                }
+                })
             },
-            update = { webView ->
+            update = updatePreview@{ host ->
+                val webView = host.mountedWebView() ?: return@updatePreview
                 controller?.attach(webView)
                 if (webView.tag != previewHtml) {
                     webView.tag = previewHtml
                     webView.loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
                 }
             },
-            onRelease = { webView ->
+            onRelease = { host ->
+                val webView = host.releaseWebView()
                 controller?.detach(webView)
-                webView.stopLoading()
-                webView.destroy()
+                ChatWebViewCache.destroyView(webView)
             },
             modifier = Modifier.fillMaxSize()
         )

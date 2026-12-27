@@ -107,12 +107,10 @@ class HtmlLayerEditorController {
     val selectedLayer: HtmlLayerInfo?
         get() = layers.firstOrNull { it.id == selectedLayerId }
 
-    internal val jsBridge = AgclioLayerBridge()
-
     internal fun attach(view: WebView) {
         if (webView === view) return
         webView = view
-        view.addJavascriptInterface(jsBridge, HTML_LAYER_BRIDGE_NAME)
+        view.addJavascriptInterface(AgclioLayerBridge(view), HTML_LAYER_BRIDGE_NAME)
     }
 
     internal fun detach(view: WebView) {
@@ -123,8 +121,9 @@ class HtmlLayerEditorController {
     }
 
     internal fun onPageFinished(view: WebView) {
-        if (webView !== view) attach(view)
+        if (webView !== view) return
         view.evaluateJavascript(HTML_LAYER_EDITOR_JS) {
+            if (webView !== view) return@evaluateJavascript
             syncEditModeToWebView()
             view.evaluateJavascript("window.__agclioStudio && window.__agclioStudio.sync();", null)
         }
@@ -232,16 +231,18 @@ class HtmlLayerEditorController {
     private fun evalStudio(call: String) {
         val view = webView ?: return
         view.post {
+            if (webView !== view) return@post
             view.evaluateJavascript("window.__agclioStudio && window.__agclioStudio.$call;", null)
         }
     }
 
-    internal inner class AgclioLayerBridge {
+    private inner class AgclioLayerBridge(private val origin: WebView) {
         @Suppress("unused")
         @JavascriptInterface
         fun onLayersChanged(payloadJson: String) {
             val parsed = parseHtmlLayerListJson(payloadJson)
             mainHandler.post {
+                if (webView !== origin) return@post
                 layers = parsed.layers
                 selectedLayerId = parsed.selectedId ?: parsed.layers.firstOrNull()?.id
             }
@@ -251,7 +252,8 @@ class HtmlLayerEditorController {
         @JavascriptInterface
         fun onDraggingChanged(dragging: Boolean) {
             mainHandler.post {
-                webView?.parent?.requestDisallowInterceptTouchEvent(dragging)
+                if (webView !== origin) return@post
+                origin.parent?.requestDisallowInterceptTouchEvent(dragging)
             }
         }
     }

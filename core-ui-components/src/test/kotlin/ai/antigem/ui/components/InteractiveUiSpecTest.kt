@@ -41,11 +41,14 @@ class InteractiveUiSpecTest {
     fun injectsResizeAndErrorBridgeIntoFullAndFragmentDocuments() {
         val full = buildInteractiveDocument(
             "<!DOCTYPE html><html><head><title>T</title></head><body><p>ok</p></body></html>",
-            isDark = false
+            isDark = false,
+            documentLease = "document-one"
         )
         assertTrue(full.contains("ResizeObserver"))
-        assertTrue(full.contains("antiGemini.onHeight"))
-        assertTrue(full.contains("antiGemini.onError"))
+        assertTrue(full.contains("var agclioDocumentLease = 'document-one'"))
+        assertTrue(full.contains("onDocumentHeight(agclioDocumentLease, h)"))
+        assertTrue(full.contains("antiGemini.onDocumentHeight"))
+        assertTrue(full.contains("antiGemini.onDocumentError"))
 
         val frag = buildInteractiveDocument("<div>hello</div>", isDark = true)
         assertTrue(frag.contains("<!DOCTYPE html>"))

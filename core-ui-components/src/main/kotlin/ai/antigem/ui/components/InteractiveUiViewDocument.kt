@@ -97,7 +97,8 @@ internal fun resolvePreviewFile(context: Context, absolute: String): File {
  */
 internal fun buildInteractiveDocument(
     htmlCode: String,
-    isDark: Boolean
+    isDark: Boolean,
+    documentLease: String = ""
 ): String {
     val themeName = if (isDark) "dark" else "light"
     val primaryHex = if (isDark) "#60A5FA" else "#2563EB"
@@ -168,6 +169,7 @@ internal fun buildInteractiveDocument(
         (function(){
           window.AGCLIO_THEME = '$themeName';
           try { document.documentElement.dataset.theme = '$themeName'; } catch(_) {}
+          var agclioDocumentLease = '$documentLease';
           var lastH = 0;
           function measure(){
             var b = document.body;
@@ -195,21 +197,21 @@ internal fun buildInteractiveDocument(
           function report(){
             try {
               var h = measure();
-              if (h > 0 && Math.abs(h - lastH) >= 1 && window.antiGemini && window.antiGemini.onHeight) {
+              if (h > 0 && Math.abs(h - lastH) >= 1 && window.antiGemini && window.antiGemini.onDocumentHeight) {
                 lastH = h;
-                window.antiGemini.onHeight(h);
+                window.antiGemini.onDocumentHeight(agclioDocumentLease, h);
               }
             } catch(_) {}
           }
           window.__agclioReportHeight = report;
           window.addEventListener('error', function(ev){
-            try { if (window.antiGemini && window.antiGemini.onError) window.antiGemini.onError(ev.message || 'Script error'); } catch(_) {}
+            try { if (window.antiGemini && window.antiGemini.onDocumentError) window.antiGemini.onDocumentError(agclioDocumentLease, ev.message || 'Script error'); } catch(_) {}
           });
           window.addEventListener('unhandledrejection', function(ev){
             try {
               var r = ev.reason;
               var msg = (r && r.message) ? r.message : String(r || 'Promise rejection');
-              if (window.antiGemini && window.antiGemini.onError) window.antiGemini.onError(msg);
+              if (window.antiGemini && window.antiGemini.onDocumentError) window.antiGemini.onDocumentError(agclioDocumentLease, msg);
             } catch(_) {}
           });
           window.addEventListener('load', function(){ report(); setTimeout(report, 120); setTimeout(report, 400); });

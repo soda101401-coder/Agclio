@@ -29,6 +29,7 @@ open class PreviewWebView(context: Context) : WebView(context) {
     private var documentKey: String? = null
     private var navigationRevision = 0L
     private var navigationFailed = false
+    private var released = false
 
     init {
         setBackgroundColor(Color.TRANSPARENT)
@@ -46,6 +47,7 @@ open class PreviewWebView(context: Context) : WebView(context) {
         webChromeClient = WebChromeClient()
         webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                if (released || rendererGone) return
                 startNavigation()
                 onNavigationStarted?.invoke(url.orEmpty())
             }
@@ -55,6 +57,7 @@ open class PreviewWebView(context: Context) : WebView(context) {
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
+                if (released || rendererGone) return
                 if (!documentVisible) {
                     val revision = navigationRevision
                     postVisualStateCallback(revision, object : WebView.VisualStateCallback() {
@@ -75,6 +78,7 @@ open class PreviewWebView(context: Context) : WebView(context) {
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (released || rendererGone) return true
                 rendererGone = true
                 val callback = onRendererExit
                 ChatWebViewCache.onRendererGone(view)
@@ -85,27 +89,39 @@ open class PreviewWebView(context: Context) : WebView(context) {
     }
 
     fun loadDocument(key: String, baseUrl: String, html: String) {
-        if (rendererGone || key == documentKey) return
+        if (released || rendererGone || key == documentKey) return
         documentKey = key
         startNavigation()
         loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
     }
 
     fun openPreviewUrl(url: String) {
-        if (rendererGone || url.isBlank()) return
+        if (released || rendererGone || url.isBlank()) return
         documentKey = null
         startNavigation()
         loadUrl(url)
     }
 
     fun reloadPreview(): Boolean {
-        if (rendererGone || url.isNullOrBlank()) return false
+        if (released || rendererGone || url.isNullOrBlank()) return false
         startNavigation()
         reload()
         return true
     }
 
     protected open fun onDocumentVisible() = Unit
+
+    internal fun releaseCallbacks() {
+        released = true
+        onNavigationStarted = null
+        onNavigationFinished = null
+        onPageVisible = null
+        onLoadFailure = null
+        onRendererExit = null
+        onPreviewReleased()
+    }
+
+    protected open fun onPreviewReleased() = Unit
 
     private fun startNavigation() {
         navigationRevision++
@@ -114,13 +130,14 @@ open class PreviewWebView(context: Context) : WebView(context) {
     }
 
     private fun reportLoadFailure(error: String) {
+        if (released || rendererGone) return
         navigationFailed = true
         documentVisible = false
         onLoadFailure?.invoke(error)
     }
 
     private fun reportVisible(revision: Long) {
-        if (rendererGone || navigationFailed || documentVisible || revision != navigationRevision) return
+        if (released || rendererGone || navigationFailed || documentVisible || revision != navigationRevision) return
         documentVisible = true
         onDocumentVisible()
         onPageVisible?.invoke()

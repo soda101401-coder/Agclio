@@ -174,8 +174,13 @@ fun InteractiveUiView(
         if (dir != null) android.net.Uri.fromFile(dir).toString().trimEnd('/') + "/" else "https://antigravity.local/"
     }
     val allowLocalFileAccess = watchedFile != null
-    val inlineHtml = remember(effectiveRawHtml, isDark) {
-        if (effectiveRawHtml.isBlank()) "" else buildInteractiveDocument(effectiveRawHtml, isDark)
+    val documentRevision = if (watchedFile == null) reloadKey else loadedRevision
+    // Stable across inline/fullscreen and scroll-away cache reuse, changed on real document reload.
+    val documentLease = remember(effectiveRawHtml, isDark, baseUrl, documentRevision) {
+        java.util.UUID.nameUUIDFromBytes("$isDark:$documentRevision:$baseUrl\u0000$effectiveRawHtml".toByteArray()).toString()
+    }
+    val inlineHtml = remember(effectiveRawHtml, isDark, documentLease) {
+        if (effectiveRawHtml.isBlank()) "" else buildInteractiveDocument(effectiveRawHtml, isDark, documentLease)
     }
     val previewCache = LocalChatWebViewCache.current
     val previewSlot = keptWebViewSlot("interactive_ui")
@@ -252,6 +257,7 @@ fun InteractiveUiView(
                     InteractiveWebCanvas(
                         session = previewSession,
                         html = inlineHtml,
+                        documentLease = documentLease,
                         baseUrl = baseUrl,
                         allowFileAccess = allowLocalFileAccess,
                         reloadKey = if (watchedFile == null) reloadKey else loadedRevision,
@@ -287,6 +293,7 @@ fun InteractiveUiView(
             session = previewSession,
             title = spec.title,
             html = inlineHtml,
+            documentLease = documentLease,
             rawHtml = effectiveRawHtml,
             baseUrl = baseUrl,
             allowLocalFileAccess = allowLocalFileAccess,

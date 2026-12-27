@@ -18,6 +18,7 @@ internal class InteractiveWebPreviewSession(
         if (fullscreen != fill) return null
         val view = page?.takeUnless { it.rendererGone } ?: obtain().also { page = it }
         if (view.parent !== host) {
+            view.clearHostCallbacks()
             (view.parent as? ViewGroup)?.removeView(view)
             host.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }

@@ -12,6 +12,7 @@ import ai.antigem.data.webpreview.WebPreviewScripts
 import ai.antigem.data.webpreview.WebPreviewViewport
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.ChatWebViewCache
+import ai.antigem.ui.components.PreviewWebViewHost
 import ai.antigem.ui.components.PreviewWebView
 import ai.antigem.ui.components.capturePreviewBitmap
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -610,7 +611,7 @@ internal fun WebPreviewPanel(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
                             ChatWebViewCache.ensureWholeDocumentDrawEnabled()
-                            createDevPreviewWebView(
+                            PreviewWebViewHost(ctx, createDevPreviewWebView(
                                 context = ctx,
                                 initialUrl = state.url,
                                 isDesktop = state.viewport == WebPreviewViewport.DESKTOP,
@@ -685,9 +686,10 @@ internal fun WebPreviewPanel(
                                         }
                                     }
                                 },
-                            )
+                            ))
                         },
-                        onRelease = { wv ->
+                        onRelease = { host ->
+                            val wv = host.releaseWebView()
                             if (activeWebView === wv) {
                                 readyPage = null
                                 activeWebView = null

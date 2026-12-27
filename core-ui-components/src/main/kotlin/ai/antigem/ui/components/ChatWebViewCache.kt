@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.view.ViewGroup
 import android.webkit.WebView
+import android.widget.FrameLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
@@ -76,14 +77,13 @@ class ChatWebViewCache(context: Context) {
 
     /**
      * The kept view of [slot] for [owner] (one build of the block), or a new one from [create] (kept under [slot]).
-     * A view is free when it is parked, or when it has no parent: Compose put its item aside for reuse (it detaches
-     * the view but doesn't release it yet), so the block coming back takes it instead of building a second one.
+     * Only a released, detached view can be handed to another host. A still-owned view may have a temporarily
+     * detached Android window during navigation; that is not a cache release.
      */
     fun obtain(slot: String, owner: Any, create: () -> WebView): WebView {
         val entry = entries[slot]
-        if (entry != null && (!entry.inUse || entry.view.parent == null)) {
+        if (entry != null && !entry.inUse && entry.view.parent == null) {
             entry.owner = owner
-            (entry.view.parent as? ViewGroup)?.removeView(entry.view)
             entry.view.onResume()
             return entry.view
         }
@@ -131,7 +131,8 @@ class ChatWebViewCache(context: Context) {
         if (closed) return
         closed = true
         runCatching { appContext.unregisterComponentCallbacks(memoryCallbacks) }
-        entries.values.forEach { destroyView(it.view) }
+        // Active Compose hosts release their child in onRelease; never tear down a mounted owner here.
+        entries.values.filterNot { it.inUse }.forEach { destroyView(it.view) }
         entries.clear()
         heights.clear()
     }
@@ -196,6 +197,7 @@ class ChatWebViewCache(context: Context) {
         fun destroyView(view: WebView, rendererAlive: Boolean = true) {
             if (!destroyed.add(view)) return
             owners.remove(view)
+            (view as? PreviewWebView)?.releaseCallbacks()
             runCatching {
                 (view.parent as? ViewGroup)?.removeView(view)
                 if (rendererAlive) {
@@ -205,6 +207,18 @@ class ChatWebViewCache(context: Context) {
                 view.destroy()
             }
         }
+    }
+}
+
+/** Compose owns this stable AndroidView root; the application owns its WebView child. */
+class PreviewWebViewHost(context: Context, val webView: WebView) : FrameLayout(context) {
+    init { addView(webView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
+
+    fun mountedWebView(): WebView? = webView.takeIf { it.parent === this }
+
+    fun releaseWebView(): WebView {
+        if (webView.parent === this) removeView(webView)
+        return webView
     }
 }
 
@@ -227,10 +241,10 @@ fun KeptWebView(
         AndroidView(
             factory = { ctx ->
                 ChatWebViewCache.ensureWholeDocumentDrawEnabled()
-                factory(ctx)
+                PreviewWebViewHost(ctx, factory(ctx))
             },
-            update = update,
-            onRelease = { ChatWebViewCache.destroyView(it) },
+            update = { host -> host.mountedWebView()?.let(update) },
+            onRelease = { ChatWebViewCache.destroyView(it.releaseWebView()) },
             modifier = modifier
         )
         return
@@ -242,10 +256,10 @@ fun KeptWebView(
         AndroidView(
             factory = { ctx ->
                 ChatWebViewCache.ensureWholeDocumentDrawEnabled()
-                cache.obtain(slot, owner) { factory(ctx) }
+                PreviewWebViewHost(ctx, cache.obtain(slot, owner) { factory(ctx) })
             },
-            update = update,
-            onRelease = { cache.release(slot, it, owner) },
+            update = { host -> host.mountedWebView()?.let(update) },
+            onRelease = { cache.release(slot, it.releaseWebView(), owner) },
             modifier = modifier
         )
     }

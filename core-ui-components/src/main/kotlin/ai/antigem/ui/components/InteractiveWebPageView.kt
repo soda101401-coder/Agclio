@@ -15,17 +15,30 @@ internal class InteractiveUiJsBridge(
     private val onToast: (String) -> Unit
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val callbacks = PreviewCallbackLease()
+    private val documentLease get() = callbacks.document
+
+    fun bindDocument(lease: String) = callbacks.bindDocument(lease)
+    fun invalidateHost() = callbacks.invalidateHost()
+
+    private fun postForLease(lease: String, action: () -> Unit) {
+        val captured = callbacks.capture(lease) ?: return
+        mainHandler.post {
+            if (callbacks.isCurrent(captured)) action()
+        }
+    }
+
     var onHeight: ((Int) -> Unit)? = null
     var onError: ((String) -> Unit)? = null
 
     @JavascriptInterface
     fun showToast(message: String) {
-        mainHandler.post { onToast(message) }
+        postForLease(documentLease) { onToast(message) }
     }
 
     @JavascriptInterface
     fun copyToClipboard(text: String) {
-        mainHandler.post {
+        postForLease(documentLease) {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clip = ClipData.newPlainText("Interactive UI", text)
             clipboard.setPrimaryClip(clip)
@@ -34,18 +47,20 @@ internal class InteractiveUiJsBridge(
     }
 
     @JavascriptInterface
-    fun onHeight(cssHeight: Int) {
-        if (cssHeight > 0) {
-            mainHandler.post { onHeight?.invoke(cssHeight) }
-        }
+    fun onHeight(cssHeight: Int) = onDocumentHeight(documentLease, cssHeight)
+
+    @JavascriptInterface
+    fun onDocumentHeight(lease: String, cssHeight: Int) {
+        if (cssHeight > 0) postForLease(lease) { onHeight?.invoke(cssHeight) }
     }
 
     @JavascriptInterface
-    fun onError(message: String) {
+    fun onError(message: String) = onDocumentError(documentLease, message)
+
+    @JavascriptInterface
+    fun onDocumentError(lease: String, message: String) {
         val clean = message.trim()
-        if (clean.isNotEmpty()) {
-            mainHandler.post { onError?.invoke(clean) }
-        }
+        if (clean.isNotEmpty()) postForLease(lease) { onError?.invoke(clean) }
     }
 }
 
@@ -83,12 +98,15 @@ internal class InteractiveWebPageView(
     }
 
     fun clearHostCallbacks() {
+        bridge.invalidateHost()
         bridge.onHeight = null
         bridge.onError = null
         onLoadFailure = null
         onRendererExit = null
         onPageVisible = null
     }
+
+    override fun onPreviewReleased() { clearHostCallbacks() }
 
     override fun onDocumentVisible() {
         applyPresentation()
