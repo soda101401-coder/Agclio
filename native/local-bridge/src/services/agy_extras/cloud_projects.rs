@@ -70,13 +70,23 @@ fn remote_resources(project: &Value) -> Result<Vec<RemoteResource>, String> {
     resource_map(&items)?;
     Ok(items)
 }
-fn read_project(id: &str, response: Value) -> Result<Value, String> {
+fn omitted_project_id(project: &Value) -> bool { project["id"].is_null() || project["id"] == "" }
+fn omitted_project_backend(project: &Value) -> bool { project["backendType"].is_null() || project["backendType"] == 0 || project["backendType"] == "" || project["backendType"] == "BACKEND_TYPE_UNSPECIFIED" }
+
+fn read_project(id: &str, response: Value, remote_member: bool) -> Result<Value, String> {
     let project = response.get("project").filter(|p| p.is_object()).ok_or_else(||
         response["errorMessage"].as_str().filter(|s| !s.is_empty()).unwrap_or("Native project was not found").to_owned())?;
-    if project["id"] != id || !(project["backendType"] == REMOTE_BACKEND || project["backendType"] == 2) {
+    let omitted_id = omitted_project_id(project);
+    let omitted_backend = omitted_project_backend(project);
+    if (project["id"] != id && !(remote_member && omitted_id)) ||
+        (!(project["backendType"] == REMOTE_BACKEND || project["backendType"] == 2) && !(remote_member && omitted_backend)) {
         return Err("Native project identity or backend changed".into());
     }
-    Ok(project.clone())
+    // Only a confirmed member of this native REMOTE_AICODE inventory may supply omitted proto defaults.
+    let mut project = project.clone();
+    if omitted_id { project["id"] = json!(id); }
+    if omitted_backend { project["backendType"] = json!(REMOTE_BACKEND); }
+    Ok(project)
 }
 
 fn project_dto(project: &Value) -> Result<Value, String> {
@@ -105,7 +115,13 @@ async fn ids(ep: &LiveHubEndpoint) -> Result<Vec<String>, String> {
     Ok(ids)
 }
 async fn project(ep: &LiveHubEndpoint, id: &str) -> Result<Value, String> {
-    read_project(id, read(ep, "ReadProject", json!({"id":id})).await?)
+    let response = read(ep, "ReadProject", json!({"id":id})).await?;
+    let needs_membership = omitted_project_id(&response["project"]) || omitted_project_backend(&response["project"]);
+    let project = read_project(id, response, needs_membership)?;
+    if needs_membership && !ids(ep).await?.iter().any(|member| member == id) {
+        return Err("Native project is absent from the AGY Cloud inventory".into());
+    }
+    Ok(project)
 }
 /// Revalidate a selected project against the current native account. A receipt's
 /// old generation may have slept; the actual live lease and native ReadProject own creation.
@@ -121,12 +137,26 @@ pub(crate) async fn verify_creation(lease: &CloudHubOwner, expected: &Value, pro
     lease.verify().await
 }
 
-async fn inventory(ep: &LiveHubEndpoint) -> Result<Vec<Value>, String> {
+async fn inventory(ep: &LiveHubEndpoint, member_ids: Vec<String>) -> Result<Vec<Value>, String> {
     let mut rows = Vec::new();
-    for id in ids(ep).await? {
-        rows.push(project_dto(&project(ep, &id).await?)?);
+    for id in member_ids {
+        let project = read_project(&id, read(ep, "ReadProject", json!({"id":id})).await?, true)?;
+        rows.push(project_dto(&project)?);
     }
     Ok(rows)
+}
+
+// agy 1.5.3 can defer its account's remote-agent feature flag until the first poll.
+// Retry only this precise read-only ListProjects precondition, never generic policy/auth failures.
+fn cloud_project_list_warming(error: &str) -> bool {
+    let message = error.trim().to_ascii_lowercase().replace("%20", " ");
+    message.strip_prefix("agy listprojects grpc status 9: ").is_some_and(|message|
+        message.trim().trim_end_matches('.') == "cloud conversations are not enabled")
+}
+
+fn same_cloud_endpoint(a: &LiveHubEndpoint, b: &LiveHubEndpoint) -> bool {
+    a.runtime_id == b.runtime_id && a.profile == b.profile && a.generation == b.generation &&
+        a.base_url == b.base_url && a.csrf == b.csrf && a.framed_header == b.framed_header
 }
 
 fn uncertain(err: String) -> String { format!("Native project mutation outcome unconfirmed; refresh before retrying: {err}") }
@@ -216,12 +246,35 @@ async fn apply(ep: &LiveHubEndpoint, account: &str, action: Action) -> Result<St
 pub(super) async fn list(State(state): State<AgyExtrasState>, headers: HeaderMap, Query(query): Query<HubQuery>) -> Response {
     let profile = match resolve_profile(&headers) { Ok(p) => p, Err(e) => return reply_err(e) };
     let endpoint = match ensure_hub_for_profile(state.host.as_ref(), query.runtime_id.as_deref(), query.generation, Some(&profile)).await { Ok(ep)=>ep, Err(response)=>return response };
-    let lease = match CloudHubOwner::acquire(Some(&endpoint.runtime_id),Some(endpoint.generation),&profile).await {
-        Ok(v)=>v,Err(e)=>return reply_msg_code(StatusCode::SERVICE_UNAVAILABLE,"AGY_CLOUD_HUB_UNAVAILABLE",e),
-    };
-    let rows = match inventory(&lease.endpoint).await { Ok(v)=>v,Err(e)=>return reply_msg_code(StatusCode::BAD_GATEWAY,"AGY_CLOUD_INVENTORY_FAILED",e) };
-    if let Err(e) = lease.verify().await { return reply_msg_code(StatusCode::CONFLICT,"AGY_CLOUD_LEASE_CONFLICT",e); }
-    reply_ok(&json!({"success":true,"runtimeId":lease.endpoint.runtime_id,"owner":owner(&lease),"projects":rows}))
+    use tokio::time::{Instant, Duration, timeout_at, sleep_until};
+    let deadline = Instant::now() + Duration::from_secs(75);
+    let mut account: Option<String> = None;
+    loop {
+        let lease = match timeout_at(deadline, CloudHubOwner::acquire(Some(&endpoint.runtime_id),Some(endpoint.generation),&profile)).await {
+            Ok(Ok(v))=>v, Ok(Err(e))=>return reply_msg_code(StatusCode::SERVICE_UNAVAILABLE,"AGY_CLOUD_HUB_UNAVAILABLE",e),
+            Err(_)=>return reply_msg_code(StatusCode::GATEWAY_TIMEOUT,"AGY_CLOUD_INVENTORY_FAILED","AGY cloud project list did not become ready"),
+        };
+        if !same_cloud_endpoint(&endpoint, &lease.endpoint) || account.as_deref().is_some_and(|expected| expected != lease.account.as_str()) {
+            return reply_msg_code(StatusCode::CONFLICT,"AGY_CLOUD_LEASE_CONFLICT","AGY Cloud account or Hub changed while waiting for native projects");
+        }
+        account.get_or_insert_with(|| lease.account.clone());
+        match timeout_at(deadline, ids(&lease.endpoint)).await {
+            Ok(Ok(member_ids)) => {
+                let rows = match inventory(&lease.endpoint, member_ids).await { Ok(v)=>v,Err(e)=>return reply_msg_code(StatusCode::BAD_GATEWAY,"AGY_CLOUD_INVENTORY_FAILED",e) };
+                if let Err(e) = lease.verify().await { return reply_msg_code(StatusCode::CONFLICT,"AGY_CLOUD_LEASE_CONFLICT",e); }
+                return reply_ok(&json!({"success":true,"runtimeId":lease.endpoint.runtime_id,"owner":owner(&lease),"projects":rows}));
+            }
+            Ok(Err(error)) if cloud_project_list_warming(&error) => {
+                if let Err(e) = lease.verify().await { return reply_msg_code(StatusCode::CONFLICT,"AGY_CLOUD_LEASE_CONFLICT",e); }
+                drop(lease);
+                if Instant::now() >= deadline { return reply_msg_code(StatusCode::BAD_GATEWAY,"AGY_CLOUD_INVENTORY_FAILED",error); }
+                // Reacquire and check the exact same native origin on the next explicit read.
+                sleep_until((Instant::now() + Duration::from_secs(3)).min(deadline)).await;
+            }
+            Ok(Err(e)) => return reply_msg_code(StatusCode::BAD_GATEWAY,"AGY_CLOUD_INVENTORY_FAILED",e),
+            Err(_) => return reply_msg_code(StatusCode::GATEWAY_TIMEOUT,"AGY_CLOUD_INVENTORY_FAILED","AGY cloud project list did not become ready"),
+        }
+    }
 }
 
 pub(super) async fn mutate(headers: HeaderMap, Json(command): Json<Command>) -> Response {
@@ -262,7 +315,24 @@ mod tests {
     }
     #[test]
     fn rejected_project_is_not_projection() {
-        assert!(read_project("p",json!({"errorMessage":"native error"})).is_err());
-        assert!(read_project("p",json!({"project":{"id":"p","backendType":"BACKEND_TYPE_LOCAL"}})).is_err());
+        assert!(read_project("p",json!({"errorMessage":"native error"}),true).is_err());
+        assert!(read_project("p",json!({"project":{"id":"p","backendType":"BACKEND_TYPE_LOCAL"}}),true).is_err());
+        assert!(read_project("p",json!({"project":{"id":"other","backendType":0}}),true).is_err());
+    }
+    #[test]
+    fn omitted_native_project_fields_require_remote_membership() {
+        let response=json!({"project":{"name":"Cloud","id":"","backendType":0}});
+        assert!(read_project("p",response.clone(),false).is_err());
+        let row=read_project("p",response,true).unwrap();
+        assert_eq!(row["id"],"p"); assert_eq!(row["backendType"],REMOTE_BACKEND);
+        assert!(read_project("p",json!({"project":{"id":"p","backendType":"BACKEND_TYPE_LOCAL"}}),true).is_err());
+    }
+    #[test]
+    fn only_literal_native_cloud_list_warmup_is_retryable() {
+        assert!(cloud_project_list_warming("AGY ListProjects gRPC status 9: cloud conversations are not enabled"));
+        assert!(cloud_project_list_warming("AGY ListProjects gRPC status 9: Cloud%20conversations%20are%20not%20enabled."));
+        for error in ["AGY ListProjects gRPC status 7: cloud conversations are not enabled", "AGY ListProjects gRPC status 9: account is not eligible", "AGY ReadProject gRPC status 9: cloud conversations are not enabled", "AGY ListProjects gRPC status 9: cloud conversations are not enabled for enterprise accounts"] {
+            assert!(!cloud_project_list_warming(error));
+        }
     }
 }

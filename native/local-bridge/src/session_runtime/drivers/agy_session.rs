@@ -65,6 +65,9 @@ impl ProviderDriver for AgyDriver {
                 "GetCascadeModelConfigs".to_owned(),
                 "GetSlashCommands".to_owned(),
                 "GetTrajectoryFileDiffs".to_owned(),
+                "AskSideQuestion".to_owned(),
+                "WarmUpEnvironment".to_owned(),
+                "FetchSandboxPort".to_owned(),
                 "GetMcpServerStates".to_owned(),
                 "ToggleMcpServer".to_owned(),
                 "RefreshMcpServers".to_owned(),
@@ -563,87 +566,8 @@ impl ProviderDriver for AgyDriver {
         })
     }
 
-    fn fork_session<'a>(
-        &'a self,
-        ctx: &'a DriverContext,
-        key: &'a SessionKey,
-        params: Value,
-    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
-        Box::pin(async move {
-            let target = self.resolve_session_target(ctx, key, &params, false).await?;
-            let target_step = if let Some(step) = params["forkAtStepIndex"]
-                .as_i64()
-                .or_else(|| params["stepIndex"].as_i64())
-            {
-                if step < 0 {
-                    return Err(DriverError::bad_request("forkAtStepIndex must be >= 0"));
-                }
-                i32::try_from(step)
-                    .map_err(|_| DriverError::bad_request("forkAtStepIndex out of range"))?
-            } else {
-                let steps_resp = self
-                    .rpc(
-                        &target,
-                        "GetCascadeTrajectorySteps",
-                        &json!({
-                            "cascadeId": key.conversation_id,
-                            "trajectoryVerbosity": "CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_UNSPECIFIED"
-                        }),
-                        DEFAULT_RPC_TIMEOUT,
-                    )
-                    .await?;
-                let count = steps_resp["steps"].as_array().map(Vec::len).unwrap_or(0);
-                if count == 0 {
-                    return Err(DriverError::conflict(
-                        "Cannot fork AGY conversation with zero trajectory steps",
-                    ));
-                }
-                (count - 1) as i32
-            };
-
-            let mut req = Map::new();
-            req.insert("sourceCascadeId".to_owned(), json!(key.conversation_id));
-            req.insert("forkAtStepIndex".to_owned(), json!(target_step));
-            if let Some(ws_target) = params["targetForkWorkspace"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-            {
-                req.insert("targetForkWorkspace".to_owned(), json!(ws_target));
-            }
-            if let Some(uris) = params["sourceWorkspaceUris"]
-                .as_array()
-                .filter(|a| !a.is_empty())
-            {
-                req.insert("sourceWorkspaceUris".to_owned(), Value::Array(uris.clone()));
-            }
-            let resp = self
-                .rpc(
-                    &target,
-                    "ForkConversation",
-                    &Value::Object(req),
-                    DEFAULT_RPC_TIMEOUT,
-                )
-                .await?;
-            let new_id = resp["newCascadeId"]
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    DriverError::internal("AGY ForkConversation returned no newCascadeId")
-                })?
-                .to_owned();
-            let new_key = SessionKey::validated(&ctx.profile, ProviderId::Agy, new_id)
-                .map_err(DriverError::bad_request)?;
-            let mut snap = SessionSnapshot::empty(new_key);
-            snap.native_ext = json!({
-                "forkedFrom": key.conversation_id,
-                "forkedAtStepIndex": resp["forkedAtStepIndex"].as_i64().unwrap_or(target_step as i64),
-                "newWorkspaceUri": resp["newWorkspaceUri"],
-                "warnings": resp["warnings"],
-            });
-            self.record_hub(ctx, &mut snap, &target).await?;
-            Ok(self.store.replace_snapshot(snap))
-        })
+    fn fork_session<'a>(&'a self, ctx: &'a DriverContext, key: &'a SessionKey, params: Value) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
+        self.fork_session_native(ctx, key, params)
     }
 
     fn revert_session<'a>(

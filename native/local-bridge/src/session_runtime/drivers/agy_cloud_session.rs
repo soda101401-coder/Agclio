@@ -226,4 +226,145 @@ impl AgyDriver {
         })
     }
 
+    pub(super) fn fork_session_native<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        params: Value,
+    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
+        Box::pin(async move {
+            let target = self.resolve_session_target(ctx, key, &params, false).await?;
+            let source_cfg = self.session_config(key);
+            let lease = if source_cfg.cloud {
+                let expected = source_cfg.cloud_account.as_deref().ok_or_else(|| DriverError::conflict("AGY cloud fork source account is unavailable"))?;
+                let (runtime,generation) = target.runtime_binding.as_ref().ok_or_else(|| DriverError::conflict("AGY cloud fork source Hub is unavailable"))?;
+                let lease = CloudHubOwner::acquire(Some(runtime),Some(*generation),&ctx.profile).await.map_err(DriverError::unavailable)?;
+                if lease.account != expected || lease.endpoint.base_url != target.base_url || lease.endpoint.csrf != target.csrf || lease.endpoint.framed_header != target.framed_header { return Err(DriverError::conflict("AGY cloud fork source owner changed")); }
+                Some(lease)
+            } else { None };
+            let target_step = if let Some(step) = params["forkAtStepIndex"]
+                .as_i64()
+                .or_else(|| params["stepIndex"].as_i64())
+            {
+                if step < 0 {
+                    return Err(DriverError::bad_request("forkAtStepIndex must be >= 0"));
+                }
+                i32::try_from(step)
+                    .map_err(|_| DriverError::bad_request("forkAtStepIndex out of range"))?
+            } else {
+                let steps_resp = self
+                    .rpc(
+                        &target,
+                        "GetCascadeTrajectorySteps",
+                        &json!({
+                            "cascadeId": key.conversation_id,
+                            "trajectoryVerbosity": "CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_UNSPECIFIED"
+                        }),
+                        DEFAULT_RPC_TIMEOUT,
+                    )
+                    .await?;
+                let count = steps_resp["steps"].as_array().map(Vec::len).unwrap_or(0);
+                if count == 0 {
+                    return Err(DriverError::conflict(
+                        "Cannot fork AGY conversation with zero trajectory steps",
+                    ));
+                }
+                (count - 1) as i32
+            };
+
+            let req = build_fork_request(key, target_step, &params, source_cfg.cloud);
+            let resp = self
+                .rpc(
+                    &target,
+                    "ForkConversation",
+                    &req,
+                    DEFAULT_RPC_TIMEOUT,
+                )
+                .await.map_err(|mut err| { if source_cfg.cloud && (err.status.is_server_error() || err.outcome.is_none()) { err.outcome=Some("unknown"); } err })?;
+            let new_id = resp["newCascadeId"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    DriverError::internal("AGY ForkConversation returned no newCascadeId")
+                })?
+                .to_owned();
+            let new_key = SessionKey::validated(&ctx.profile, ProviderId::Agy, new_id)
+                .map_err(DriverError::bad_request)?;
+            let mut snap = SessionSnapshot::empty(new_key.clone());
+            snap.native_ext = json!({
+                "forkedFrom": key.conversation_id,
+                "forkedAtStepIndex": resp["forkedAtStepIndex"].as_i64().unwrap_or(target_step as i64),
+                "newWorkspaceUri": resp["newWorkspaceUri"],
+                "warnings": resp["warnings"],
+            });
+            if let Some(lease)=lease.as_ref() {
+                let row = self.list_cloud_summaries(ctx, &target).await.map_err(|e| cloud_fork_unconfirmed(e.message))?
+                    .into_iter().find(|row| row.key == new_key).ok_or_else(|| cloud_fork_unconfirmed("native cloud inventory has not published the fork; refresh history".into()))?;
+                let cfg = cloud_fork_config(&source_cfg, &row.native_ext).map_err(cloud_fork_unconfirmed)?;
+                lease.verify().await.map_err(cloud_fork_unconfirmed)?;
+                snap.native_ext.as_object_mut().unwrap().remove("newWorkspaceUri");
+                cfg.publish_cloud(&mut snap.native_ext);
+                snap.native_ext["config"] = cfg.to_config_summary();
+                snap.config_options = build_config_options(&cfg);
+                self.session_configs.lock().unwrap_or_else(|e|e.into_inner()).insert(new_key, cfg);
+            }
+            self.record_hub(ctx, &mut snap, &target).await.map_err(|mut err| {if source_cfg.cloud {err.outcome=Some("unknown");} err})?;
+            Ok(self.store.replace_snapshot(snap))
+        })
+    }
+
+}
+
+fn build_fork_request(key:&SessionKey, target_step:i32, params:&Value, cloud:bool) -> Value {
+    let mut req = Map::new();
+    req.insert("sourceCascadeId".to_owned(), json!(key.conversation_id));
+    req.insert("forkAtStepIndex".to_owned(), json!(target_step));
+    // Cloud parent owns its execution. Never feed it host/selected local workspace overrides.
+    if !cloud {
+        if let Some(ws_target) = params["targetForkWorkspace"].as_str().filter(|s| !s.is_empty()) {
+            req.insert("targetForkWorkspace".to_owned(), json!(ws_target));
+        }
+        if let Some(uris) = params["sourceWorkspaceUris"].as_array().filter(|a| !a.is_empty()) {
+            req.insert("sourceWorkspaceUris".to_owned(), Value::Array(uris.clone()));
+        }
+    }
+    Value::Object(req)
+}
+
+fn cloud_fork_config(source: &SessionCascadeConfig, native: &Value) -> Result<SessionCascadeConfig,String> {
+    if !source.cloud || native["cloud"] != true || source.cloud_account.is_none() || source.cloud_account.as_deref() != native["cloudAccount"].as_str() {
+        return Err("native fork cloud account was not confirmed".into());
+    }
+    // Project and environment belong to the new native cascade, not the parent.
+    let mut cfg = source.clone();
+    cfg.cloud_project_id=None; cfg.cloud_environment_id=None; cfg.discovered_hub=None;
+    cfg.queued_operations.clear();
+    cfg.observe_cloud(native);
+    if let Some(model)=native["planModel"].as_str().filter(|model|!model.is_empty()) { cfg.model=Some(model.to_owned()); }
+    Ok(cfg)
+}
+
+fn cloud_fork_unconfirmed(message:String) -> DriverError {
+    DriverError { status:axum::http::StatusCode::CONFLICT, message:format!("AGY cloud fork outcome unconfirmed: {message}"), outcome:Some("unknown") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cloud_fork_uses_native_identity_and_never_local_workspace() {
+        let key=SessionKey::validated("work",ProviderId::Agy,"cloud-source").unwrap();
+        let params=json!({"targetForkWorkspace":"file:///local","sourceWorkspaceUris":["file:///local"]});
+        let request=build_fork_request(&key,4,&params,true);
+        assert_eq!(request,json!({"sourceCascadeId":"cloud-source","forkAtStepIndex":4}));
+        assert_eq!(build_fork_request(&key,4,&params,false)["targetForkWorkspace"],"file:///local");
+        let mut source=SessionCascadeConfig::default();
+        source.observe_cloud(&json!({"cloud":true,"cloudProjectId":"old-project","cloudEnvironmentId":"old-env","cloudAccount":"hash","planModel":"MODEL_CLOUD"}));
+        let new=cloud_fork_config(&source,&json!({"cloud":true,"cloudAccount":"hash","cloudEnvironmentId":"new-env"})).unwrap();
+        assert!(new.cloud_project_id.is_none()); assert_eq!(new.cloud_environment_id.as_deref(),Some("new-env"));
+        assert_eq!(new.to_proto_json()["plannerConfig"]["planModel"],"MODEL_CLOUD");
+        assert!(cloud_fork_config(&source,&json!({"cloud":true,"cloudAccount":"other"})).is_err());
+        assert!(cloud_fork_config(&source,&json!({"cloud":false,"cloudAccount":"hash"})).is_err());
+    }
 }
