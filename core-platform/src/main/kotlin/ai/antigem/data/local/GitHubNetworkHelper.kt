@@ -146,6 +146,7 @@ object GitHubNetworkHelper {
     ): Result<String> {
         val routes = buildRoutes(directUrl)
         var lastError: Exception? = null
+        val failures = mutableListOf<String>()
         for (route in routes) {
             try {
                 val builder = Request.Builder()
@@ -157,16 +158,17 @@ object GitHubNetworkHelper {
                     if (resp.isSuccessful) {
                         val text = resp.body?.string()
                         if (text != null) return Result.success(text)
-                        lastError = IllegalStateException("Empty response body from ${route.label}")
+                        lastError = IllegalStateException("Empty response body")
                     } else {
-                        lastError = IllegalStateException("HTTP ${resp.code} (${route.label})")
+                        lastError = IllegalStateException("HTTP ${resp.code}")
                     }
                 }
             } catch (e: Exception) {
                 lastError = e
             }
+            lastError?.let { failures += "${route.label}: ${it.message ?: it.javaClass.simpleName}" }
         }
-        return Result.failure(lastError ?: IllegalStateException("All routes failed for $directUrl"))
+        return Result.failure(IllegalStateException(failures.joinToString("; "), lastError))
     }
 
     fun headProbeWithFailover(
@@ -199,6 +201,7 @@ object GitHubNetworkHelper {
     ) {
         val routes = buildRoutes(directUrl)
         var lastError: Exception? = null
+        val failures = mutableListOf<String>()
         for (route in routes) {
             try {
                 val existing = if (destination.exists() && destination.length() > 0L) destination.length() else 0L
@@ -209,15 +212,15 @@ object GitHubNetworkHelper {
                 downloadClient.newCall(builder.build()).execute().use { resp ->
                     if (resp.code == 416 && destination.exists()) {
                         destination.delete()
-                        lastError = IllegalStateException("HTTP 416 Range mismatch (${route.label})")
+                        lastError = IllegalStateException("HTTP 416 Range mismatch")
                         return@use
                     }
                     if (!resp.isSuccessful) {
-                        lastError = IllegalStateException("HTTP ${resp.code} (${route.label})")
+                        lastError = IllegalStateException("HTTP ${resp.code}")
                         return@use
                     }
                     val body = resp.body ?: run {
-                        lastError = IllegalStateException("Empty response body (${route.label})")
+                        lastError = IllegalStateException("Empty response body")
                         return@use
                     }
                     val isResume = resp.code == 206 && existing > 0L
@@ -247,7 +250,8 @@ object GitHubNetworkHelper {
                 lastError = e
                 Log.w(TAG, "Download route failed (${route.label}): ${e.message}")
             }
+            lastError?.let { failures += "${route.label}: ${it.message ?: it.javaClass.simpleName}" }
         }
-        throw lastError ?: IllegalStateException("All download routes failed for $directUrl")
+        throw IllegalStateException(failures.joinToString("; "), lastError)
     }
 }

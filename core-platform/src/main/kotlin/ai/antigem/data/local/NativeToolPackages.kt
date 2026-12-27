@@ -17,7 +17,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
-import org.json.JSONObject
 
 /** Native packages belong to the target's package database, not the launch PATH. */
 internal object NativeToolPackages {
@@ -387,28 +386,18 @@ internal object NativeToolPackages {
             }
 
             onLine("正在查询 GitHub CLI 最新正式版本…")
-            val releaseJson = fetchUtf8("https://api.github.com/repos/cli/cli/releases/latest")
-            val tag = JSONObject(releaseJson).optString("tag_name").trim()
-            check(tag.matches(Regex("v\\d+\\.\\d+\\.\\d+"))) { "无法解析 GitHub CLI 版本号：$tag" }
-            val version = tag.removePrefix("v")
-            val assetName = "gh_${version}_linux_arm64.tar.gz"
-
-            onLine("正在获取官方校验清单 ($tag)…")
-            val checksums = fetchUtf8("https://github.com/cli/cli/releases/download/$tag/gh_${version}_checksums.txt")
-            val expectedSha = checksums.lineSequence()
-                .map { it.trim().split(Regex("\\s+")) }
-                .firstOrNull { it.size >= 2 && it[1] == assetName }
-                ?.get(0)
-                ?.lowercase()
-                ?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }
-                ?: error("未在官方校验清单中找到 $assetName")
+            val release = GitHubCliRelease.parse(fetchUtf8("https://api.github.com/repos/cli/cli/releases/latest"))
+            val assetName = release.archiveName
+            onLine("正在获取官方 SHA-256 校验值 (${release.tag})…")
+            val expectedSha = release.expectedSha256(::fetchUtf8)
 
             val tempArchive = Files.createTempFile(context.cacheDir.toPath(), "gh-release-", ".tar.gz").toFile()
             val tempBinary = Files.createTempFile(localBin.toPath(), ".gh-", ".tmp").toFile()
             try {
                 onLine("正在下载 $assetName…")
+                onLine(release.archiveUrl)
                 var lastReportMs = 0L
-                downloadFile("https://github.com/cli/cli/releases/download/$tag/$assetName", tempArchive) { downloaded, total ->
+                downloadFile(release.archiveUrl, tempArchive) { downloaded, total ->
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (now - lastReportMs >= 120L || (total > 0L && downloaded >= total)) {
                         lastReportMs = now
@@ -428,7 +417,7 @@ internal object NativeToolPackages {
                     while (true) {
                         val entry = tar.nextEntry ?: break
                         val normalized = entry.name.removePrefix("./")
-                        if (!entry.isDirectory && normalized == "gh_${version}_linux_arm64/bin/gh") {
+                        if (!entry.isDirectory && normalized == release.binaryEntry) {
                             check(entry.size in 1L..(128L * 1024L * 1024L)) { "GitHub CLI 二进制大小异常" }
                             tempBinary.outputStream().buffered().use { out -> tar.copyTo(out) }
                             extracted = true
