@@ -478,35 +478,6 @@ pub fn agy_fork_metadata(message_id: &str) -> Result<Value, AcpFrameError> {
     }))
 }
 
-pub fn is_supported_elicitation(
-    params: &Map<String, Value>,
-    supports_form: bool,
-    supports_url: bool,
-    live_request_ids: &HashSet<i64>,
-) -> bool {
-    let mode_ok = match obj_str(params, "mode") {
-        Some("form") => supports_form,
-        Some("url") => supports_url,
-        _ => false,
-    };
-    if !mode_ok {
-        return false;
-    }
-    if params.contains_key("requestId") {
-        if params.contains_key("sessionId") || params.contains_key("toolCallId") {
-            return false;
-        }
-        return params
-            .get("requestId")
-            .and_then(|v| match v {
-                Value::Number(n) => n.as_i64(),
-                _ => None,
-            })
-            .is_some_and(|id| live_request_ids.contains(&id));
-    }
-    obj_str(params, "sessionId").is_some_and(|s| !s.trim().is_empty())
-}
-
 pub fn validate_session_options_response(result: &Value) -> Result<(), AcpFrameError> {
     let arr = result
         .as_object()
@@ -555,50 +526,6 @@ pub fn encode_response_err(id: &RpcId, code: i64, message: &str) -> Value {
             "message": message,
         }
     })
-}
-
-pub fn encode_initialize(
-    id: i64,
-    supports_subagents: bool,
-    supports_terminal_auth: bool,
-    form_elicitation: bool,
-    url_elicitation: bool,
-) -> Value {
-    let mut client_caps = Map::new();
-    client_caps.insert("plan".into(), json!({}));
-    client_caps.insert(
-        "session".into(),
-        json!({ "configOptions": { "boolean": {} } }),
-    );
-    if supports_terminal_auth {
-        client_caps.insert("auth".into(), json!({ "terminal": true }));
-    }
-    if supports_subagents {
-        client_caps.insert("subagents".into(), json!({}));
-    }
-    if form_elicitation || url_elicitation {
-        let mut elicitation = Map::new();
-        if form_elicitation {
-            elicitation.insert("form".into(), json!({}));
-        }
-        if url_elicitation {
-            elicitation.insert("url".into(), json!({}));
-        }
-        client_caps.insert("elicitation".into(), Value::Object(elicitation));
-    }
-    encode_request(
-        id,
-        "initialize",
-        json!({
-            "protocolVersion": 1,
-            "clientInfo": {
-                "name": "agclio",
-                "title": "Agclio",
-                "version": "1.0.0",
-            },
-            "clientCapabilities": Value::Object(client_caps),
-        }),
-    )
 }
 
 pub fn encode_set_config_option(

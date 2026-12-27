@@ -271,19 +271,6 @@ fn archive_write(req:Archive)->io::Result<Value> {
     if result.is_err(){let _=std::fs::remove_file(&tmp);}
     result
 }
-async fn archive(State(host):State<Host>,Json(req):Json<Archive>)->Response {
-    if *host.shutdown.borrow(){return fail(StatusCode::CONFLICT,"Bridge stopping");}
-    // Serialize against other Rust bind/archive operations. External ownership
-    // must still be handed off before Android enables production mutations.
-    let result=tokio::spawn(async move{
-        let _guard=host.sessions.lock().await;
-        tokio::task::spawn_blocking(move||archive_write(req)).await.map_err(|_|invalid("Archive write stopped"))?
-    }).await;
-    match result {
-        Ok(Ok(v))=>response(StatusCode::OK,v),_=>fail(StatusCode::CONFLICT,"Claude archive update failed or revision changed")
-    }
-}
-
 pub(super) fn validate_resume(plan:&Launch,id:&str)->io::Result<()> {
     let dir=plan.transcript_dir.as_deref().ok_or_else(||invalid("Claude fork/checkpoint requires native transcript mapping"))?;
     let source=plan.fork_from.as_deref().unwrap_or(id);
@@ -483,9 +470,6 @@ fn remote_identity(id:&str)->io::Result<()>{
     if !valid_session(id)||id!=id.to_ascii_lowercase(){return Err(invalid("Invalid Claude session identity"));}
     Ok(())
 }
-async fn mutation(State(host):State<Host>,Path(action):Path<String>,Json(req):Json<Mutation>)->Response{
-    mutation_impl(host,action,req,false).await
-}
 async fn mutation_impl(host:Host,action:String,req:Mutation,remote:bool)->Response{
     let result=tokio::spawn(async move{
         let root=config_dir(&req.config_dir)?;
@@ -672,11 +656,7 @@ pub(super) fn remote_routes(config:super::remote::Config)->Router<Host> {
 
 pub(super) fn routes()->Router<Host> {
     Router::new()
-        .route("/api/local/claude/history/list",post(list))
         .route("/api/local/claude/history/read",post(read))
-        .route("/api/local/claude/history/session",post(read_session))
-        .route("/api/local/claude/history/archive",post(archive))
-        .route("/api/local/claude/history/mutate/{action}",post(mutation))
 }
 #[cfg(test)]
 mod tests {

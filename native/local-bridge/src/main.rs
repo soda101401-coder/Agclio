@@ -25,7 +25,6 @@ mod opencode_models;
 mod paseo_host;
 mod daemon_host;
 mod dsh_host;
-mod cli_controls;
 mod permissions;
 mod server_info;
 pub(crate) mod protocols;
@@ -525,8 +524,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     if let Some(auth) = auth {
         let mut protected = Router::new()
             .route("/api/shutdown", any(request_shutdown))
-            .merge(permissions::routes())
-            .merge(cli_controls::routes());
+            .merge(permissions::routes());
         if component_http {
             protected = protected.merge(components::ComponentsState::new(components_dir, server_managed).routes());
         }

@@ -1,4 +1,4 @@
-//! Pure Paseo request builders, selection persistence, and binary file frame encoder.
+//! Pure Paseo request builders and binary file frame encoder.
 //! Migrated from `core-protocol/src/main/kotlin/ai/antigem/data/agent/paseo/PaseoProtocol.kt`.
 
 use serde::{Deserialize, Serialize};
@@ -24,22 +24,6 @@ impl std::fmt::Display for PaseoFrameError {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PaseoStartupPolicy {
-    DiscoveryOnly,
-    Managed,
-}
-
-impl PaseoStartupPolicy {
-    pub fn from_stored(raw: Option<&str>) -> Self {
-        match raw.map(str::trim) {
-            Some(s) if s.eq_ignore_ascii_case("managed") => Self::Managed,
-            _ => Self::DiscoveryOnly,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PaseoRequestSpec {
     #[serde(rename = "type")]
@@ -55,65 +39,6 @@ impl PaseoRequestSpec {
             request_type: request_type.to_owned(),
             expected_response_type: expected_response_type.to_owned(),
             fields,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PaseoSelectionState {
-    pub selected_host: Option<String>,
-    pub selected_workspace: Option<String>,
-    pub selected_provider: Option<String>,
-    pub selected_model: Option<String>,
-    pub selected_profile: Option<String>,
-    pub selected_mode: Option<String>,
-    pub selected_thinking: Option<String>,
-    pub selected_features_json: String,
-}
-
-impl PaseoSelectionState {
-    pub fn encode(&self) -> Value {
-        let mut map = Map::new();
-        insert_non_blank(&mut map, "selectedHost", self.selected_host.as_deref());
-        insert_non_blank(&mut map, "selectedWorkspace", self.selected_workspace.as_deref());
-        insert_non_blank(&mut map, "selectedProvider", self.selected_provider.as_deref());
-        insert_non_blank(&mut map, "selectedModel", self.selected_model.as_deref());
-        insert_non_blank(&mut map, "selectedProfile", self.selected_profile.as_deref());
-        insert_non_blank(&mut map, "selectedMode", self.selected_mode.as_deref());
-        insert_non_blank(&mut map, "selectedThinking", self.selected_thinking.as_deref());
-        let features = if self.selected_features_json.trim().is_empty() {
-            "{}"
-        } else {
-            self.selected_features_json.trim()
-        };
-        map.insert("selectedFeaturesJson".into(), Value::String(features.to_owned()));
-        Value::Object(map)
-    }
-
-    pub fn decode(value: &Value) -> Self {
-        let Some(map) = value.as_object() else {
-            return Self {
-                selected_features_json: "{}".into(),
-                ..Default::default()
-            };
-        };
-        let get_opt = |k: &str| {
-            map.get(k)
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        };
-        Self {
-            selected_host: get_opt("selectedHost"),
-            selected_workspace: get_opt("selectedWorkspace"),
-            selected_provider: get_opt("selectedProvider"),
-            selected_model: get_opt("selectedModel"),
-            selected_profile: get_opt("selectedProfile"),
-            selected_mode: get_opt("selectedMode"),
-            selected_thinking: get_opt("selectedThinking"),
-            selected_features_json: get_opt("selectedFeaturesJson").unwrap_or_else(|| "{}".into()),
         }
     }
 }
@@ -415,18 +340,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn encodes_selection_and_asymmetric_agent_config_fields() {
-        let state = PaseoSelectionState {
-            selected_provider: Some("codex".into()),
-            selected_model: Some("   ".into()),
-            selected_features_json: "".into(),
-            ..Default::default()
-        };
-        let encoded = state.encode();
-        assert_eq!(encoded["selectedProvider"], "codex");
-        assert!(encoded.get("selectedModel").is_none());
-        assert_eq!(encoded["selectedFeaturesJson"], "{}");
-
+    fn encodes_asymmetric_agent_config_fields() {
         let mut features = Map::new();
         features.insert("fast".into(), Value::Bool(true));
         let settings = PaseoAgentSettings {

@@ -1,12 +1,12 @@
-//! Shared SSE / NDJSON and gRPC-Web background stream pumps with exponential
-//! backoff reconnect, cursor / Last-Event-ID resume, and cancellation.
+//! Shared gRPC-Web background stream pump with exponential backoff, resume cursor
+//! propagation and cancellation.
 
 use crate::agy_hub_rpc::{GrpcWebFrame, GrpcWebFrameDecoder};
 use futures_util::StreamExt;
-use reqwest::{RequestBuilder, Response};
+use reqwest::Response;
 use serde_json::Value;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     future::Future,
     hash::Hash,
     pin::Pin,
@@ -62,75 +62,6 @@ fn remove_finished_keyed_stream<K: Eq + Hash>(
     if guard.get(key).is_some_and(|sender| receiver.same_channel(&sender.subscribe())) {
         guard.remove(key);
     }
-}
-
-/// Backward-compatible SSE / NDJSON line stream pump with exponential backoff
-/// reconnect and `Last-Event-ID` cursor resume (when `RequestBuilder::try_clone` succeeds).
-pub(crate) fn spawn_line_stream_pump<K, F>(
-    dedup: Arc<Mutex<HashSet<K>>>,
-    dedup_key: K,
-    request: RequestBuilder,
-    mut on_event: F,
-) where
-    K: Eq + Hash + Clone + Send + 'static,
-    F: FnMut(&Value) + Send + 'static,
-{
-    {
-        let mut guard = dedup.lock().unwrap_or_else(|e| e.into_inner());
-        if !guard.insert(dedup_key.clone()) {
-            return;
-        }
-    }
-    let policy = ReconnectPolicy::default();
-    tokio::spawn(async move {
-        let template = request.try_clone();
-        let mut first_req = Some(request);
-        let mut last_event_id: Option<String> = None;
-        let mut failures: u32 = 0;
-
-        loop {
-            let req = match first_req.take() {
-                Some(r) => r,
-                None => match template.as_ref().and_then(RequestBuilder::try_clone) {
-                    Some(mut cloned) => {
-                        if let Some(id) = last_event_id.as_deref() {
-                            cloned = cloned.header("last-event-id", id);
-                        }
-                        cloned
-                    }
-                    None => break,
-                },
-            };
-
-            match req.send().await {
-                Ok(resp) if resp.status().is_success() => {
-                    let received =
-                        drain_line_stream(resp, &mut last_event_id, &mut on_event, None).await;
-                    if received > 0 {
-                        failures = 0;
-                    } else {
-                        failures = failures.saturating_add(1);
-                    }
-                }
-                Ok(resp) if resp.status().is_client_error() => {
-                    // 4xx indicates a non-retryable client/auth error.
-                    break;
-                }
-                Ok(_) | Err(_) => {
-                    failures = failures.saturating_add(1);
-                }
-            }
-
-            if template.is_none() || failures >= policy.max_consecutive_errors {
-                break;
-            }
-            tokio::time::sleep(policy.delay_for(failures.saturating_sub(1))).await;
-        }
-        dedup
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&dedup_key);
-    });
 }
 
 /// gRPC-Web server-streaming pump (e.g. AGY `StreamAgentStateUpdates`) with
@@ -273,58 +204,6 @@ where
             }
         }
     }
-}
-
-async fn drain_line_stream<F>(
-    resp: Response,
-    last_event_id: &mut Option<String>,
-    on_event: &mut F,
-    mut stop_rx: Option<&mut watch::Receiver<bool>>,
-) -> usize
-where
-    F: FnMut(&Value),
-{
-    let mut stream = resp.bytes_stream();
-    let mut buf = String::new();
-    let mut received = 0usize;
-
-    loop {
-        let next = match stop_rx.as_deref_mut() {
-            Some(rx) => tokio::select! {
-                chunk = stream.next() => chunk,
-                _ = wait_stopped(rx) => return received,
-            },
-            None => stream.next().await,
-        };
-        let Some(Ok(chunk)) = next else {
-            break;
-        };
-        if let Ok(text) = std::str::from_utf8(&chunk) {
-            buf.push_str(text);
-            while let Some(pos) = buf.find('\n') {
-                let line = buf[..pos].trim_end_matches('\r').trim().to_owned();
-                buf.drain(..=pos);
-                if line.is_empty() || line.starts_with(':') {
-                    continue;
-                }
-                if let Some(id) = line.strip_prefix("id:").map(str::trim) {
-                    if !id.is_empty() {
-                        *last_event_id = Some(id.to_owned());
-                    }
-                    continue;
-                }
-                let payload = line.strip_prefix("data:").map(str::trim).unwrap_or(&line);
-                if payload.is_empty() || payload == "[DONE]" {
-                    continue;
-                }
-                if let Ok(ev) = serde_json::from_str::<Value>(payload) {
-                    received += 1;
-                    on_event(&ev);
-                }
-            }
-        }
-    }
-    received
 }
 
 async fn wait_stopped(stop_rx: &mut watch::Receiver<bool>) {

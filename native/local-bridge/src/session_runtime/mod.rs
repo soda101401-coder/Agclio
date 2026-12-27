@@ -13,7 +13,6 @@ pub mod host_requests;
 pub(crate) mod provider_capabilities;
 mod provider_selection;
 mod external_mcp;
-pub mod screen_view;
 pub(crate) mod design_preview;
 mod queue_projection;
 mod draft_controls;
@@ -269,6 +268,7 @@ impl SessionRuntime {
         out
     }
 
+    #[cfg(test)]
     pub fn ingest_native_event(&self, key: &SessionKey, event: &serde_json::Value) {
         match key.provider {
             ProviderId::Codex => drivers::codex_projection::project_codex_bridge_frame(&self.store, &key.profile, event),
@@ -311,15 +311,10 @@ impl SessionRuntime {
             .route("/api/v2/voice/turn/release", post(voice_turns::release_turn))
             .route("/api/v2/resources", get(get_resources))
             .route("/api/v2/resources/content", get(get_resource_content))
-            .route("/api/v2/sessions/screen", get(get_screen_view))
             .route("/api/v2/design/verify", post(design_preview::verify))
             .route(
                 "/api/v2/sessions/command",
                 post(dispatch_command).layer(DefaultBodyLimit::max(MAX_COMMAND_BYTES)),
-            )
-            .route(
-                "/api/v2/sessions/ingest",
-                post(ingest_event).layer(DefaultBodyLimit::max(MAX_COMMAND_BYTES)),
             )
             .with_state(runtime)
             .merge(
@@ -1420,58 +1415,6 @@ async fn get_snapshot(
         driver.hydrate_offline_snapshot(&mut snapshot);
     }
     Json(json!({ "success": true, "snapshot": snapshot })).into_response()
-}
-
-async fn get_screen_view(
-    State(runtime): State<SessionRuntime>,
-    headers: HeaderMap,
-    Query(query): Query<SnapshotQuery>,
-) -> Response {
-    let ctx = match transport_context(&headers, query.profile, None) {
-        Ok(c) => c,
-        Err(e) => return err_response(e),
-    };
-    let Some(provider) = ProviderId::parse(&query.provider) else {
-        return err_response(DriverError::bad_request("Unsupported provider"));
-    };
-    let key = match SessionKey::validated(&ctx.profile, provider, query.conversation_id) {
-        Ok(k) => k,
-        Err(e) => return err_response(DriverError::bad_request(e)),
-    };
-    let mut snapshot = runtime.store.snapshot_or_empty(&key);
-    let caps = runtime.driver(provider).ok().map(|d| {
-        d.hydrate_offline_snapshot(&mut snapshot);
-        d.session_capabilities(&key).unwrap_or_else(|| d.capabilities())
-    });
-    let screen = screen_view::build_screen_view(&snapshot, caps.as_ref());
-    Json(json!({ "success": true, "screen": screen })).into_response()
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct IngestRequest {
-    profile: Option<String>,
-    provider: ProviderId,
-    conversation_id: String,
-    event: serde_json::Value,
-}
-
-async fn ingest_event(
-    State(runtime): State<SessionRuntime>,
-    headers: HeaderMap,
-    Json(req): Json<IngestRequest>,
-) -> Response {
-    let ctx = match extract_context(&headers, req.profile) {
-        Ok(c) => c,
-        Err(e) => return err_response(e),
-    };
-    let key = match SessionKey::validated(&ctx.profile, req.provider, req.conversation_id) {
-        Ok(k) => k,
-        Err(e) => return err_response(DriverError::bad_request(e)),
-    };
-    runtime.ingest_native_event(&key, &req.event);
-    let revision = runtime.store.snapshot(&key).map_or(0, |s| s.revision);
-    Json(json!({ "success": true, "revision": revision })).into_response()
 }
 
 /// Compose at the native admission point, not in a separate UI round trip.

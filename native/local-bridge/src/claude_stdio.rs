@@ -759,11 +759,6 @@ impl Host {
         if !live || *instance.reaped.borrow() { return None; }
         Some((instance.runtime_id.clone(), instance.generation))
     }
-    pub(crate) async fn session_runtime_owner(&self, id: &str) -> Option<(String,u64)> {
-        let (runtime, generation) = self.live_session_identity(id).await?;
-        Some((runtime?, generation))
-    }
-
     pub(crate) async fn has_live_session(&self, id: &str) -> bool {
         let Some(instance) = self.sessions.lock().await.get(id).cloned() else {
             return false;
