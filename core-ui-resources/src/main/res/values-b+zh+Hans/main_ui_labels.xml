@@ -39,6 +39,7 @@
     <string name="main_ui_exporting_markdown">"正在导出 Markdown…"</string>
     <string name="main_ui_failed_to_load_markdown_file">"无法加载 Markdown 文件"</string>
     <string name="main_ui_failed_to_load_shared_chat_file">"无法加载分享的聊天文件"</string>
+    <string name="main_ui_unsupported_legacy_chat_file">"此旧版聊天格式已不再支持，请使用原生聊天档案或 JSONL 聊天记录。"</string>
     <string name="main_ui_failed_to_open_file_in_ide">"无法在 IDE 中打开文件"</string>
     <string name="main_ui_finish_signing_in_in_your_browser">"请在浏览器中完成登录。"</string>
     <string name="main_ui_finish_signing_in_with_google_in_your">"请在浏览器中完成 Google 登录。"</string>

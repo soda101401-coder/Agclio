@@ -60,6 +60,10 @@ data class SharedConversationData(
     val rawStepCount: Int = 0
 )
 
+/** The retired raw protobuf format cannot be decoded as JSON. */
+class UnsupportedLegacyConversationArchiveException :
+    IllegalArgumentException("Legacy protobuf trajectory archive is not supported")
+
 object ConversationShareHelper {
     private const val TAG = "ConversationShare"
 
@@ -171,7 +175,7 @@ object ConversationShareHelper {
             null
         }
 
-    private fun generateAntigemJsonl(
+    internal fun generateAntigemJsonl(
         title: String,
         conversationId: String,
         encodedSteps: List<String>?,
@@ -182,7 +186,7 @@ object ConversationShareHelper {
 
         // Header Line
         val header = JSONObject().apply {
-            put("version", 1)
+            put("version", if (encodedSteps.isNullOrEmpty()) 1 else 2)
             put("format", "antigem_trajectory")
             put("title", title)
             put("conversation_id", conversationId)
@@ -225,6 +229,7 @@ object ConversationShareHelper {
         var conversationId = "shared_${System.currentTimeMillis()}"
         var exportedAt = ""
         val encodedSteps = mutableListOf<String>()
+        var legacyProtoSteps = false
         val fallbackMessages = mutableListOf<ChatMessage>()
 
         reader.useLines { lines ->
@@ -241,7 +246,9 @@ object ConversationShareHelper {
                     }
 
                     val type = json.optString("type")
-                    if (type == "step_json" && json.has("data")) {
+                    if (type == "proto_step") {
+                        legacyProtoSteps = true
+                    } else if (type == "step_json" && json.has("data")) {
                         encodedSteps.add(json.getString("data"))
                     } else if (type == "chat_message" || json.has("role")) {
                         val id = json.optString("id", "msg_${System.currentTimeMillis()}_${fallbackMessages.size}")
@@ -265,7 +272,12 @@ object ConversationShareHelper {
             }
         }
 
-        val messages = if (encodedSteps.isNotEmpty()) {
+        // Version 1 was also used by protobuf-only archives. They have no
+        // readable transcript without the retired codec; never report an empty import as success.
+        val messages = if (legacyProtoSteps) {
+            if (fallbackMessages.isEmpty()) throw UnsupportedLegacyConversationArchiveException()
+            fallbackMessages
+        } else if (encodedSteps.isNotEmpty()) {
             AgyTrajectoryArchiveCodec.decodeJsonStepsToMessages(encodedSteps, conversationId)
                 .ifEmpty { fallbackMessages }
         } else {

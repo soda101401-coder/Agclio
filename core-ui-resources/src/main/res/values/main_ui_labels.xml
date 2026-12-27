@@ -39,6 +39,7 @@
     <string name="main_ui_exporting_markdown">"Exporting Markdown..."</string>
     <string name="main_ui_failed_to_load_markdown_file">"Failed to load markdown file"</string>
     <string name="main_ui_failed_to_load_shared_chat_file">"Failed to load shared chat file"</string>
+    <string name="main_ui_unsupported_legacy_chat_file">"This legacy chat format is no longer supported. Use a native conversation archive or JSONL chat messages."</string>
     <string name="main_ui_failed_to_open_file_in_ide">"Failed to open file in IDE"</string>
     <string name="main_ui_finish_signing_in_in_your_browser">"Finish signing in in your browser."</string>
     <string name="main_ui_finish_signing_in_with_google_in_your">"Finish signing in with Google in your browser."</string>

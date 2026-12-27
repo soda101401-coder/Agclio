@@ -531,7 +531,13 @@ internal fun ChatViewModel.loadSharedConversationFromUriImpl(context: Context, u
             Log.e("ChatViewModel", "Failed to load shared conversation from uri $uri: ${e.message}", e)
             withContext(Dispatchers.Main) {
                 if (!sharedChatImports.owns(load)) return@withContext
-                ai.antigem.ui.components.AppToastHelper.showToast(getApplication<Application>().getString(R.string.main_ui_failed_to_load_shared_chat_file), ai.antigem.ui.components.ChatToastType.ERROR)
+                val message = if (e is ai.antigem.ui.components.UnsupportedLegacyConversationArchiveException)
+                    R.string.main_ui_unsupported_legacy_chat_file
+                else R.string.main_ui_failed_to_load_shared_chat_file
+                ai.antigem.ui.components.AppToastHelper.showToast(
+                    getApplication<Application>().getString(message),
+                    ai.antigem.ui.components.ChatToastType.ERROR,
+                )
             }
         } finally {
             sharedChatImports.clear(load)
