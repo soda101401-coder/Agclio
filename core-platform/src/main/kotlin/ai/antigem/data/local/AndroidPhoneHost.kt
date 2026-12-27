@@ -43,8 +43,7 @@ internal suspend fun executePhoneRequest(
     val owner = RuntimeBridgeHooks.ownsPhoneThread
     fun admitted() = live() && RuntimeBridgeHooks.ownsPhoneThread === owner && owner(thread, runtime, turn)
     check(admitted() && turn.isNotBlank()) { "Phone session changed" }
-    val readScope = if (tool == "android_get_ui_tree" &&
-        AutomationControl.status.value.mode == AutomationControl.Mode.AUTO) {
+    val readScope = if (tool == "android_get_ui_tree") {
         val epoch = checkNotNull(AutomationControl.automaticUiReadGeneration(context)) { "Unlock the phone before reading" }
         val verify = { admitted() && AutomationControl.automaticUiReadGeneration(context) == epoch }
         verify

@@ -39,7 +39,7 @@ object AndroidAutomation {
         "android_screenshot shows what it looks like. Then act on element ids (android_tap, android_type_text, android_scroll), or on screen-pixel " +
         "coordinates when an element has no id. Ids are only valid for the latest tree, so read it again after the screen changes. " +
         "Set expected_text when available, use android_wait_for or read the screen after an action to verify the expected outcome. " +
-        "Agclio handles approvals according to the user setting. On rejection, pause, stop or timeout, stop and wait for the user. " +
+        "Phone control is authorized by the user in Android settings. On rejection, pause, stop or timeout, stop and wait for the user. " +
         "Use android_get_status to check available system controls. For a short same-screen sequence, " +
         "use android_get_ui_tree(compact=true), then android_batch with that snapshot token and ids. " +
         "Use a wait step to check the outcome. Never replay a halted batch."
@@ -155,8 +155,8 @@ object AndroidAutomation {
         val svc = AutomationAccessibilityService.instance ?: return error(notReadyMessage(context) ?: "Accessibility service not running")
         if (currentAutomaticRead != null && name != "android_get_ui_tree") return error("Read capability only.")
         return try {
-            AutomationControl.execute(svc, name, args, { element(args).second }, admitted) {
-                fun revoked() = error("Automatic foreground UI access is no longer authorized. Unlock the phone and check Phone Control. If its mode changed, open a new local Codex chat so native approvals apply. Do not retry here.")
+            AutomationControl.execute(svc, name, args, admitted) {
+                fun revoked() = error("Automatic foreground UI access is no longer authorized. Unlock the phone and check Phone Control. Do not retry here.")
                 if (currentAutomaticRead != null) {
                     if (!currentAutomaticRead()) return@execute revoked()
                     if (args.optBoolean("all_windows")) return@execute error("Automatic UI reads are limited to the foreground window.")
@@ -285,7 +285,7 @@ object AndroidAutomation {
             put("screenshots", if (canTakeScreenshots()) "yes" else if (adb != null) "via ADB" else "no (needs Android 11+, Shizuku or ADB)")
             put("adb", adb?.serial ?: "not connected")
             put("shizuku", AutomationShell.ready())
-            put("approval", AutomationControl.status.value.mode.name)
+            put("approval", "AUTO")
         }.toString(2))
     }
 

@@ -1,13 +1,6 @@
 <resources>
     <string name="phone_waiting">Phone · Waiting for approval</string>
     <string name="phone_running">Phone · %1$s</string>
-    <string name="phone_policy">Agent permissions</string>
-    <string name="phone_safe">Confirm high-risk actions</string>
-    <string name="phone_auto">Fully automatic</string>
-    <string name="phone_safe_note">Routine actions run directly. Review detected sensitive taps, unknown targets, form submissions, intents, app changes and shell commands in notifications or here within 45 seconds. Detection depends on screen labels.</string>
-    <string name="phone_auto_note">This mode applies immediately to connected agents. Client approvals still apply. In a new or reconnected local Codex chat, foreground UI reads skip the extra prompt.</string>
-    <string name="phone_auto_title">Allow fully automatic phone control?</string>
-    <string name="phone_auto_warning">Agents may send messages, delete data, make purchases and run authorized commands without asking again. This applies to every connected Android MCP client.</string>
     <string name="phone_enable">Enable</string>
     <string name="phone_cancel">Cancel</string>
     <string name="phone_system">System commands via Shizuku</string>
@@ -15,7 +8,7 @@
     <string name="phone_system_offline">Start Shizuku and grant access first</string>
     <string name="phone_preset_old_address">Old phone address. Edit to use the current address.</string>
     <string name="phone_preset_old_address_assigned">Old phone address. Unassign, edit, then reassign.</string>
-    <string name="phone_models_auto_note">Accessibility on: every enabled local model gets the same Android MCP phone tools automatically, with no per-model setup.</string>
+    <string name="phone_models_auto_note">Enabling accessibility allows connected agents to control the phone without per-action confirmation. Pause, stop, or disable control at any time; Android system permissions still apply.</string>
     <string name="phone_controls">Phone control</string>
     <string name="phone_pause">Pause</string>
     <string name="phone_resume">Resume</string>

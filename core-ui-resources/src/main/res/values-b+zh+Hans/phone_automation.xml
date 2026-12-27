@@ -1,13 +1,6 @@
 <resources>
     <string name="phone_waiting">手机操控 · 等待确认</string>
     <string name="phone_running">手机操控 · %1$s</string>
-    <string name="phone_policy">智能体操作权限</string>
-    <string name="phone_safe">高风险操作确认</string>
-    <string name="phone_auto">全自动</string>
-    <string name="phone_safe_note">普通操作直接执行。识别到敏感按钮、未知目标、提交输入、外部跳转、应用管理或系统命令时，在通知或本页确认，45 秒内有效。识别结果取决于界面标签。</string>
-    <string name="phone_auto_note">对已接入的智能体立即生效。客户端自己的确认仍可能出现；本机 Codex 新对话或重新连接后，读取前台界面免重复确认。</string>
-    <string name="phone_auto_title">允许全自动操控手机？</string>
-    <string name="phone_auto_warning">已接入 Android MCP 的所有智能体都可以直接发送消息、删除数据、支付或执行已授权的命令。你可以随时改回高风险操作确认。</string>
     <string name="phone_enable">开启</string>
     <string name="phone_cancel">取消</string>
     <string name="phone_system">通过 Shizuku 执行系统命令</string>
@@ -15,7 +8,7 @@
     <string name="phone_system_offline">请先启动并授权 Shizuku</string>
     <string name="phone_preset_old_address">手机服务地址已变更。编辑后可刷新地址。</string>
     <string name="phone_preset_old_address_assigned">手机服务地址已变更。取消分配、编辑后再分配。</string>
-    <string name="phone_models_auto_note">开启无障碍后，所有已启用的本机模型自动获得同一套 Android MCP 手机工具，无需逐个配置。</string>
+    <string name="phone_models_auto_note">开启无障碍即允许已接入智能体操作手机，不再逐步确认。你可随时暂停、停止或关闭手机操控；Android 系统权限保持不变。</string>
     <string name="phone_controls">手机操控</string>
     <string name="phone_pause">暂停</string>
     <string name="phone_resume">继续</string>

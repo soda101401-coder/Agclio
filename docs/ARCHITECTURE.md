@@ -53,7 +53,7 @@ Rust CLI 核心不扩展为 Android 系统服务；APP 控制系统进程与设�
 
 本地 Codex 新建会话时，宿主在无障碍服务运行且会话允许使用工具时声明 `agclioPhone`。Rust 在 `thread/start` 前消费该字段，通过私有 `session-host` 通道读取 Android 工具目录，合并到 Codex 原生 `dynamicTools`。目录不可用时仍能创建会话。已有会话沿用 Codex 保存的工具集，`thread/resume` 不支持追加工具。其他 Agent 继续使用共享 Android MCP，迁移只解除应用管理的 Codex 旧分配。
 
-Rust 接收原生 `item/tool/call`，核对订阅、运行实例和活动回合，复用宿主请求与回执通道。Android 校验 profile、环境、进程代次、当前会话与回合，沿用无障碍、审批、暂停、停止和批量操作检查。工具失败或结果未知时不重放。截图使用现有 Android 截图能力，连续投屏仍由 Skydive 单独申请 MediaProjection 授权。
+Rust 接收原生 `item/tool/call`，核对订阅、运行实例和活动回合，复用宿主请求与回执通道。Android 校验 profile、环境、进程代次、当前会话与回合，由用户主动开启手机操控授权；宿主不再按动作、坐标或标签逐项审批，暂停、停止、原生会话归属和批量检查保持有效，Android 权限、独立 Shizuku/ADB 授权和各 CLI 自身权限不变。工具失败或结果未知时不重放。截图使用现有 Android 截图能力，连续投屏仍由 Skydive 单独申请 MediaProjection 授权。
 
 性能排查可对照 `AndroidPhoneHost` 日志中的 `roundTripMs`（Rust 收到调用至写回）、`hostMs`（宿主处理，含审批）和 `idleMs`（等待界面稳定）。这些时间互相包含，不累加。日志不记录工具参数和屏幕内容。
 
