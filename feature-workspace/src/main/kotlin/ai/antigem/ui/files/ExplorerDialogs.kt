@@ -105,10 +105,10 @@ internal fun PlacesSheet(
 ) {
     DsBottomSheet(
         onDismiss = onDismiss,
+        title = stringResource(R.string.explorer_components_places),
         skipPartiallyExpanded = true
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-            Text(stringResource(R.string.explorer_components_places), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp))
             DsMorphingContent(
                 targetState = loading && roots.isEmpty() && projects.isEmpty() && recent.isEmpty(),
                 modifier = Modifier.fillMaxWidth(),

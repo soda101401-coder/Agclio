@@ -259,100 +259,63 @@ private fun FileDiffPreviewSheet(
     val canOpenFile = entry.path.isNotBlank() && !isDeleted
     val canOpenDiff = entry.diffPreview.isNotBlank() && links.onOpenAgentDiff != null
 
-    DsBottomSheet(onDismiss = onDismiss) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = fileName,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (entry.path.isNotBlank() && entry.path != fileName) {
-                        Text(
-                            text = entry.path,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (entries.size > 1) {
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(pillBg)
-                            .height(28.dp)
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val hasPrev = currentIndex > 0
-                        val hasNext = currentIndex < entries.lastIndex
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .clickable(enabled = hasPrev) { currentIndex-- }
-                                .alpha(if (hasPrev) 1f else 0.3f),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Left,
-                                contentDescription = stringResource(R.string.agclio_execution_prev_file),
-                                tint = scheme.onSurface,
-                                modifier = Modifier.size(13.dp),
-                            )
-                        }
-                        Text(
-                            text = "${currentIndex + 1}/${entries.size}",
-                            fontSize = 11.sp,
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .clickable(enabled = hasNext) { currentIndex++ }
-                                .alpha(if (hasNext) 1f else 0.3f),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Right,
-                                contentDescription = stringResource(R.string.agclio_execution_next_file),
-                                tint = scheme.onSurface,
-                                modifier = Modifier.size(13.dp),
-                            )
-                        }
-                    }
-                }
-                Box(
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        title = fileName,
+        subtitle = entry.path.takeIf { it.isNotBlank() && it != fileName },
+        headerActions = if (entries.size > 1) {
+            {
+                Row(
                     modifier = Modifier
-                        .size(28.dp)
                         .clip(CircleShape)
                         .background(pillBg)
-                        .clickable(onClick = onDismiss),
-                    contentAlignment = Alignment.Center,
+                        .height(28.dp)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Close,
-                        contentDescription = stringResource(R.string.agclio_execution_close),
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp),
+                    val hasPrev = currentIndex > 0
+                    val hasNext = currentIndex < entries.lastIndex
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = hasPrev) { currentIndex-- }
+                            .alpha(if (hasPrev) 1f else 0.3f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = DsRoundedIcons.Left,
+                            contentDescription = stringResource(R.string.agclio_execution_prev_file),
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    Text(
+                        text = "${currentIndex + 1}/${entries.size}",
+                        fontSize = 11.sp,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp),
                     )
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = hasNext) { currentIndex++ }
+                            .alpha(if (hasNext) 1f else 0.3f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = DsRoundedIcons.Right,
+                            contentDescription = stringResource(R.string.agclio_execution_next_file),
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
                 }
             }
+        } else null,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             DsHairlineDivider(color = dividerColor)
             Box(
                 modifier = Modifier

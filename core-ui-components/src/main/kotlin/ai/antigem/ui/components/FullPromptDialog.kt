@@ -83,25 +83,21 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
 
     DsBottomSheet(
         onDismiss = onDismiss,
+        title = stringResource(R.string.full_prompt_dialog_full_prompt),
+        subtitle = stats,
         skipPartiallyExpanded = true
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.85f)
-                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm)
+                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                .padding(bottom = AgclioDesign.spacing.md)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.full_prompt_dialog_full_prompt), style = MaterialTheme.typography.titleLarge)
-                    Text(stats, style = AgclioDesign.typography.rowSubtitle, color = muted)
-                }
-            }
             Text(
                 if (attachmentCount > 0) stringResource(R.string.full_prompt_dialog_description_with_attachments, attachmentCount)
                 else stringResource(R.string.full_prompt_dialog_description),
                 style = AgclioDesign.typography.rowSubtitle, color = muted,
-                modifier = Modifier.padding(top = AgclioDesign.spacing.xs)
             )
             Spacer(Modifier.height(AgclioDesign.spacing.sm))
             DsInsetBlock(

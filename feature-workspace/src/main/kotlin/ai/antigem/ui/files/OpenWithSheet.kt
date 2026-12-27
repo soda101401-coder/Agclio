@@ -88,28 +88,25 @@ internal fun OpenWithSheet(
     var rememberIt by remember(entry.path) { mutableStateOf(false) }
     val canRemember = ext.isNotBlank() && entry.kind != FileKind.APK
     val visible = if (expanded) options else options.filterNot { it.warn || it.choice == OpenChoice.SHARE }
-    DsBottomSheet(onDismiss = onDismiss, animateContentSize = true) {
+    val parent = entry.path.substringBeforeLast('/', "").takeIf { it.isNotBlank() }
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        title = entry.name,
+        subtitle = parent,
+        headerActions = {
+            DsIconButton(
+                icon = if (expanded) DsRoundedIcons.Up else DsRoundedIcons.More,
+                label = stringResource(if (expanded) R.string.agent_tool_call_card_collapse else R.string.text_selection_more),
+                onClick = { expanded = !expanded; if (!expanded) rememberIt = false }
+            )
+        },
+        animateContentSize = true
+    ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = AgclioDesign.spacing.lg).padding(bottom = AgclioDesign.spacing.xl),
+                .padding(horizontal = AgclioDesign.spacing.screenHorizontal).padding(bottom = AgclioDesign.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-                EntryIcon(entry, 44.dp, thumbnails = false)
-                Column(Modifier.weight(1f)) {
-                    Text(entry.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
-                    val parent = entry.path.substringBeforeLast('/', "")
-                    if (parent.isNotBlank()) Text(
-                        parent, style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.MiddleEllipsis
-                    )
-                }
-                DsIconButton(
-                    icon = if (expanded) DsRoundedIcons.Up else DsRoundedIcons.More,
-                    label = stringResource(if (expanded) R.string.agent_tool_call_card_collapse else R.string.text_selection_more),
-                    onClick = { expanded = !expanded; if (!expanded) rememberIt = false }
-                )
-            }
             Column(Modifier.fillMaxWidth()) {
                 visible.forEachIndexed { index, option ->
                     if (index > 0) DsInsetDivider()

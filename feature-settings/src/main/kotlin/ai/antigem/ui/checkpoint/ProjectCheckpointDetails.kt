@@ -356,16 +356,18 @@ private fun HistoryRow(cp: CheckpointSummary, onClick: () -> Unit) {
 @Composable
 fun TrackProjectDialog(state: CheckpointProjectState, onAnswer: (String?) -> Unit) {
     val name = state.path.trimEnd('/').substringAfterLast('/').ifBlank { state.path }
-    DsBottomSheet(onDismiss = { onAnswer(null) }, skipPartiallyExpanded = true) {
+    DsBottomSheet(
+        onDismiss = { onAnswer(null) },
+        title = stringResource(R.string.project_checkpoints_screen_keep_checkpoints_for, name.toString()),
+        skipPartiallyExpanded = true,
+    ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                .padding(bottom = AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            Text(
-                text = stringResource(R.string.project_checkpoints_screen_keep_checkpoints_for, name.toString()),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
             Text(
                 text = "每条消息发送前，Agclio 都会保存一份该项目文件的隐藏副本。这样每条消息都有一个还原" +
                     "点：可以回到它之前的状态，并预览每个发生变化的文件。你的 git 历史、分支和暂存区不受影响。",

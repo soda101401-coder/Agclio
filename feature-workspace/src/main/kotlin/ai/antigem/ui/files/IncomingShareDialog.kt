@@ -153,21 +153,17 @@ fun IncomingShareDialog(
 
         is ShareStep.Saving -> DsBottomSheet(
             onDismiss = {},
+            title = if (s.total > 1) stringResource(R.string.incoming_share_dialog_saving_of, (s.index + 1).toString(), s.total.toString()) else stringResource(R.string.incoming_share_dialog_saving),
             skipPartiallyExpanded = true,
             dismissible = false
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = AgclioDesign.spacing.lg)
+                    .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
                     .padding(bottom = AgclioDesign.spacing.xl),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    if (s.total > 1) stringResource(R.string.incoming_share_dialog_saving_of, (s.index + 1).toString(), s.total.toString()) else stringResource(R.string.incoming_share_dialog_saving),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
                 DsTransferProgress(
                     label = s.name,
                     progress = s.progress,

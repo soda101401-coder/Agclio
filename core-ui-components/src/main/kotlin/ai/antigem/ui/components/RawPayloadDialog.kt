@@ -68,55 +68,25 @@ fun RawPayloadDialog(
 
     DsBottomSheet(
         onDismiss = onDismiss,
+        title = stringResource(R.string.raw_payload_dialog_raw_request_payload),
+        subtitle = stringResource(R.string.raw_payload_dialog_formatted_json_payload),
+        headerActions = {
+            DsPresetChip(
+                label = if (wrapLines) stringResource(R.string.raw_payload_dialog_wrap_on) else stringResource(R.string.raw_payload_dialog_wrap_off),
+                selected = wrapLines,
+                onClick = { wrapLines = !wrapLines },
+                leadingIcon = DsRoundedIcons.WrapText
+            )
+        },
         skipPartiallyExpanded = true
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.85f)
-                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm)
+                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                .padding(bottom = AgclioDesign.spacing.md)
         ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Code,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(DsRoundedIcons.popoverSize)
-                    )
-                    Spacer(modifier = Modifier.width(AgclioDesign.spacing.sm))
-                    Text(
-                        text = stringResource(R.string.raw_payload_dialog_raw_request_payload),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                // Wrap Lines Toggle Button
-                DsPresetChip(
-                    label = if (wrapLines) stringResource(R.string.raw_payload_dialog_wrap_on) else stringResource(R.string.raw_payload_dialog_wrap_off),
-                    selected = wrapLines,
-                    onClick = { wrapLines = !wrapLines },
-                    leadingIcon = DsRoundedIcons.WrapText
-                )
-            }
-
-            Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
-            Text(
-                text = stringResource(R.string.raw_payload_dialog_formatted_json_payload),
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
 
             // JSON Content Box
             Surface(

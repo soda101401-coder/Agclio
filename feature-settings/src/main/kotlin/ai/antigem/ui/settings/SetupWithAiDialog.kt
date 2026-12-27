@@ -158,15 +158,18 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
     val accent = MaterialTheme.colorScheme.primary
     LaunchedEffect(prompt) { copied = false }
 
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-            Column(Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg)) {
-                Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(DsRoundedIcons.Agent, null, tint = accent, modifier = Modifier.size(AgclioDesign.iconSizes.md))
-                    Spacer(Modifier.width(AgclioDesign.spacing.sm))
-                    Text(stringResource(R.string.setup_with_ai_dialog_set_up_with_ai), style = MaterialTheme.typography.titleLarge)
-                }
-                Spacer(Modifier.height(AgclioDesign.spacing.sm))
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.setup_with_ai_dialog_set_up_with_ai),
+        skipPartiallyExpanded = true,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                .padding(bottom = AgclioDesign.spacing.lg)
+        ) {
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 Text(
                     "Agclio 无法自行添加 ${source.trim()}" + (reason?.takeIf { it.isNotBlank() }?.let { "：$it。" } ?: "。") +
                         "AI 智能体可以阅读它的 README 并帮你完成配置。",

@@ -177,19 +177,19 @@ internal fun UnifiedMcpPresetRow(
     )
 
     if (drawerOpen && !installed) {
-        DsBottomSheet(onDismiss = onCloseDrawer, skipPartiallyExpanded = true) {
+        DsBottomSheet(
+            onDismiss = onCloseDrawer,
+            title = preset.name,
+            skipPartiallyExpanded = true,
+        ) {
             DsSheetScrollColumn(
-                contentPadding = PaddingValues(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                contentPadding = PaddingValues(
+                    start = AgclioDesign.spacing.screenHorizontal,
+                    end = AgclioDesign.spacing.screenHorizontal,
+                    bottom = AgclioDesign.spacing.lg,
+                ),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
-                Text(
-                    text = preset.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
                 DsFormGroup {
                     DsPasswordFormFieldRow(
                         label = stringResource(R.string.ext_plaza_api_key_label),
@@ -262,19 +262,19 @@ internal fun OnlineRegistryRow(
         val required=requiredHeaders.filter{it.isRequired}
         val optional=requiredHeaders.filterNot{it.isRequired}
         val fieldCount=(if(showUrlField)1 else 0)+required.size
-        DsBottomSheet(onDismiss = onToggleDrawer, skipPartiallyExpanded = true) {
+        DsBottomSheet(
+            onDismiss = onToggleDrawer,
+            title = title,
+            skipPartiallyExpanded = true,
+        ) {
             DsSheetScrollColumn(
-                contentPadding = PaddingValues(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                contentPadding = PaddingValues(
+                    start = AgclioDesign.spacing.screenHorizontal,
+                    end = AgclioDesign.spacing.screenHorizontal,
+                    bottom = AgclioDesign.spacing.lg,
+                ),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
                 if (fieldCount > 0) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),

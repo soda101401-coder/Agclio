@@ -115,22 +115,20 @@ internal fun SkillsRepoInstallBottomSheet(
 
     val pickedPaths = selectedPaths.filterValues { it }.keys.toList()
 
-    DsBottomSheet(onDismiss = onDismiss, dismissible = !installing) {
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        title = request.title,
+        subtitle = request.sourceRepo,
+        dismissible = !installing,
+    ) {
         DsSheetScrollColumn(
-            contentPadding = PaddingValues(horizontal = AgclioDesign.spacing.xl, vertical = AgclioDesign.spacing.md),
+            contentPadding = PaddingValues(
+                start = AgclioDesign.spacing.screenHorizontal,
+                end = AgclioDesign.spacing.screenHorizontal,
+                bottom = AgclioDesign.spacing.lg,
+            ),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            Text(
-                text = request.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = request.sourceRepo,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
             when {
                 loading -> DsLoadingRow(label = request.sourceRepo)
                 inspectError != null -> {

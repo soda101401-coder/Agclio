@@ -11,9 +11,10 @@ import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSheetActionRow
+import ai.antigem.ui.designsystem.DsSheetDivider
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.dsSheetHeightCap
 import androidx.compose.foundation.background
@@ -146,7 +147,7 @@ internal fun HistorySubagentSheet(
                     contentPadding = PaddingValues(bottom = AgclioDesign.spacing.lg),
                 ) {
                     visibleChildren.forEachIndexed { idx, child ->
-                        if (idx > 0) DsInsetDivider(startIndent = 58.dp)
+                        if (idx > 0) DsSheetDivider()
                         val readOnlyChild = child.id.isBlank()
                         val descendants = if (child.id in shown || readOnlyChild) emptyList()
                             else byParent[child.id].orEmpty()
@@ -154,17 +155,15 @@ internal fun HistorySubagentSheet(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val rowModifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = AgclioDesign.sizes.listRow)
                             HistorySubagentSummary(
                                 child = child,
                                 snapshot = runStates[child],
                                 isHubOnline = isHubOnline,
                                 showChevron = !readOnlyChild && descendants.isEmpty(),
-                                modifier = if (readOnlyChild) rowModifier else rowModifier.clickable(role = Role.Button) {
-                                    if (shown == resolved) onOpenConversation(child)
+                                onClick = if (readOnlyChild) null else {
+                                    { if (shown == resolved) onOpenConversation(child) }
                                 },
+                                modifier = Modifier.weight(1f),
                             )
                             if (descendants.isNotEmpty()) {
                                 HistorySubagentCountButton(descendants.size) {
@@ -185,9 +184,9 @@ private fun HistorySubagentSummary(
     snapshot: AgentRunSnapshot?,
     isHubOnline: Boolean,
     showChevron: Boolean,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
     val chatColors = chatContentColors()
     val observed = snapshot?.takeIf { it.conversationId == child.id && it.agent == child.agent }
     val phase = observed?.phase
@@ -205,98 +204,49 @@ private fun HistorySubagentSummary(
         phase == AgentRunPhase.WAITING_APPROVAL || phase == AgentRunPhase.WAITING_INPUT -> chatColors.warning
         phase == AgentRunPhase.COMPLETED && observed?.terminalConfirmed == true -> chatColors.success
         isRunning -> chatColors.activity
-        else -> scheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val subtitle = when {
+        child.id.isBlank() -> stringResource(R.string.chat_history_drawer_child_no_session)
+        child.updatedAt > 0L -> historyDate(child.updatedAt)
+        else -> null
     }
 
-    Row(
-        modifier = modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                .background(scheme.onSurface.copy(alpha = AgclioDesign.alpha.subtleBg)),
-            contentAlignment = Alignment.Center,
-        ) {
-            HistoryConversationLogo(child)
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = child.subagentRole?.takeIf(String::isNotBlank) ?: child.title,
-                style = AgclioDesign.typography.rowTitle,
-                fontWeight = FontWeight.Medium,
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (child.id.isBlank()) {
-                Text(
-                    text = stringResource(R.string.chat_history_drawer_child_no_session),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            } else if (child.updatedAt > 0L) {
-                Text(
-                    text = historyDate(child.updatedAt),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-        }
-        if (isRunning) {
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(statusColor.copy(alpha = 0.12f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                DsActivityIndicator(
-                    diameter = 12.dp,
-                    color = statusColor,
-                    delayMillis = 0,
-                )
-                statusRes?.let {
-                    Text(
-                        text = stringResource(it),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = statusColor,
-                        maxLines = 1,
-                    )
+    DsSheetActionRow(
+        title = child.subagentRole?.takeIf(String::isNotBlank) ?: child.title,
+        subtitle = subtitle,
+        onClick = onClick,
+        showChevron = showChevron,
+        modifier = modifier,
+        leading = { HistoryConversationLogo(child) },
+        trailing = if (isRunning || statusRes != null) {
+            {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(statusColor.copy(alpha = 0.12f))
+                        .padding(horizontal = 8.dp, vertical = if (isRunning) 4.dp else 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (isRunning) {
+                        DsActivityIndicator(
+                            diameter = 12.dp,
+                            color = statusColor,
+                            delayMillis = 0,
+                        )
+                    }
+                    statusRes?.let {
+                        Text(
+                            text = stringResource(it),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = statusColor,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
-        } else if (statusRes != null) {
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(statusColor.copy(alpha = 0.12f))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
-                Text(
-                    text = stringResource(statusRes),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = statusColor,
-                    maxLines = 1,
-                )
-            }
-        }
-        if (showChevron) {
-            Icon(
-                imageVector = DsRoundedIcons.Forward,
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant.copy(alpha = 0.55f),
-                modifier = Modifier.size(14.dp),
-            )
-        }
-    }
+        } else null,
+    )
 }

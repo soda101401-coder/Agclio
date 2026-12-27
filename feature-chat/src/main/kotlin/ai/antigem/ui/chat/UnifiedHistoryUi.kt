@@ -18,7 +18,9 @@ import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsChoiceSurface
 import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
 import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsSheetActionRow
+import ai.antigem.ui.designsystem.DsSheetDivider
+import ai.antigem.ui.designsystem.DsSheetFooterNote
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsObjectRow
 import ai.antigem.ui.designsystem.DsSearchField
@@ -298,11 +300,12 @@ internal fun CrossEngineHandoffDialog(
             modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
         ) {
             orderedAgents.forEachIndexed { idx, agent ->
-                if (idx > 0) DsInsetDivider(startIndent = 56.dp)
+                if (idx > 0) DsSheetDivider()
                 val isSame = sourceAgentKey.equals(agent.name, ignoreCase = true)
-                CrossEngineTargetRow(
-                    label = agentKindDisplayName(agent),
-                    isSame = isSame,
+                DsSheetActionRow(
+                    title = agentKindDisplayName(agent),
+                    trailingLabel = stringResource(if (isSame) R.string.thread_history_restart else R.string.thread_history_continue),
+                    trailingLabelMuted = isSame,
                     enabled = !busy,
                     leading = {
                         AgentBrandLogo(
@@ -316,13 +319,14 @@ internal fun CrossEngineHandoffDialog(
                 )
             }
             if (enabledAcpProviders.isNotEmpty()) {
-                if (orderedAgents.isNotEmpty()) DsInsetDivider(startIndent = 56.dp)
+                if (orderedAgents.isNotEmpty()) DsSheetDivider()
                 enabledAcpProviders.forEachIndexed { idx, provider ->
-                    if (idx > 0) DsInsetDivider(startIndent = 56.dp)
+                    if (idx > 0) DsSheetDivider()
                     val isSame = sourceAgentKey.equals("acp:${provider.id}", ignoreCase = true)
-                    CrossEngineTargetRow(
-                        label = "ACP · ${provider.name.ifBlank { provider.id }}",
-                        isSame = isSame,
+                    DsSheetActionRow(
+                        title = "ACP · ${provider.name.ifBlank { provider.id }}",
+                        trailingLabel = stringResource(if (isSame) R.string.thread_history_restart else R.string.thread_history_continue),
+                        trailingLabelMuted = isSame,
                         enabled = !busy,
                         leading = {
                             AcpAgentIcon(
@@ -338,77 +342,11 @@ internal fun CrossEngineHandoffDialog(
                     )
                 }
             }
-            DsSectionFooter(
+            DsSheetFooterNote(
                 text = stringResource(
                     R.string.thread_history_handoff_description,
                     sourceTitle.ifBlank { stringResource(R.string.thread_history_current) },
                 ),
-                modifier = Modifier
-                    .padding(horizontal = AgclioDesign.spacing.xs)
-                    .padding(top = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.lg),
-            )
-        }
-    }
-}
-
-@Composable
-private fun CrossEngineTargetRow(
-    label: String,
-    isSame: Boolean,
-    enabled: Boolean,
-    leading: @Composable () -> Unit,
-    onClick: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val actionLabel = if (isSame) {
-        stringResource(R.string.thread_history_restart)
-    } else {
-        stringResource(R.string.thread_history_continue)
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = AgclioDesign.sizes.listRow)
-            .alpha(if (enabled) 1f else AgclioDesign.alpha.disabled)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(RoundedCornerShape(AgclioDesign.radii.sm))
-                .background(scheme.onSurface.copy(alpha = AgclioDesign.alpha.subtleBg)),
-            contentAlignment = Alignment.Center,
-        ) {
-            leading()
-        }
-        Text(
-            text = label,
-            style = AgclioDesign.typography.rowTitle,
-            fontWeight = FontWeight.Medium,
-            color = scheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = actionLabel,
-                fontSize = 12.5.sp,
-                fontWeight = if (isSame) FontWeight.Normal else FontWeight.SemiBold,
-                color = if (isSame) scheme.onSurfaceVariant else scheme.primary,
-                maxLines = 1,
-            )
-            Icon(
-                imageVector = DsRoundedIcons.Forward,
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
-                modifier = Modifier.size(14.dp),
             )
         }
     }
