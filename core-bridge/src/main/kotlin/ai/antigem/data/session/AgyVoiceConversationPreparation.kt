@@ -1,58 +1,81 @@
 package ai.antigem.data.session
 
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/**
- * Voice requires a real native conversation even before the first text turn.
- * Share First Send's draft creation claim and promote only the Rust receipt.
- */
+/** Provider-native voice follows the same session, not mutable title/run-state projections. */
+fun nativeVoiceConversationMatches(original: Conversation, current: Conversation?, draft: Boolean): Boolean =
+    current != null && current.id == original.id && current.agent == original.agent &&
+        !current.isCloud && !current.readOnly && current.acpProvider == null &&
+        (!draft || (current.workspaceUri == original.workspaceUri && current.workingDirectory == original.workingDirectory))
+
+/** Voice needs a real session before the first text turn. Share First Send's creation claim. */
 suspend fun RustAgentChatBackend.prepareAgyVoiceConversation(
     id: String,
     runtimeId: String?,
     onCreated: (String) -> Unit,
+): String = prepareNativeVoiceConversation(id, runtimeId, ProviderId.AGY, { true }, onCreated)
+
+suspend fun RustAgentChatBackend.prepareCodexVoiceConversation(
+    id: String,
+    runtimeId: String,
+    mayBind: () -> Boolean,
+    onCreated: (String) -> Unit,
+): String = prepareNativeVoiceConversation(id, runtimeId, ProviderId.CODEX, mayBind, onCreated)
+
+private suspend fun RustAgentChatBackend.prepareNativeVoiceConversation(
+    id: String,
+    runtimeId: String?,
+    expectedProvider: ProviderId,
+    mayBind: () -> Boolean,
+    onCreated: (String) -> Unit,
 ): String {
-    val draft = checkNotNull(currentConversation.value?.takeIf {
-        it.id == id && it.agent == AgentKind.AGY && !it.isCloud && it.acpProvider == null
-    }) { "The original AGY voice conversation is no longer active." }
+    val original = checkNotNull(currentConversation.value?.takeIf {
+        it.id == id && it.agent == kind && !it.isCloud && !it.readOnly && it.acpProvider == null
+    }) { "The original voice conversation is no longer active." }
+    check(provider == expectedProvider && mayBind()) { "The original voice conversation is no longer active." }
     if (!isDraft(id)) return id
-    check(claimDraftNativeCreation(id)) { "The AGY voice conversation is already being created." }
+    check(claimDraftNativeCreation(id)) { "The voice conversation is already being created." }
     try {
         val route = currentRoute()
         val owner = checkNotNull(draftControlOwner(id))
-        check(owner.runtimeId == runtimeId && provider == ProviderId.AGY) { "The original AGY runtime changed." }
+        check(owner.runtimeId == runtimeId) { "The original voice runtime changed." }
         val model = selectedModelId.value
         val selection = draftControlSelection.value?.takeIf { it.owner == owner }
-        val params = draftCreateParams(provider, model, owner.cwd, null, draft)
+        val params = draftCreateParams(provider, model, owner.cwd, null, original)
             .withDraftNativeControls(selection?.forModel(model).orEmpty())
         val headers = sessionCommandHeaders(id).filterKeys {
             !it.equals(AgclioSessionClient.INSTANCE_ID_HEADER, ignoreCase = true)
         }
         fun current(): Boolean {
             val currentOwner = draftControlOwner(id) ?: return false
-            return isCurrentRoute(route) && currentConversation.value == draft && isDraft(id) &&
-                currentOwner.runtimeId == owner.runtimeId && currentOwner.profile == owner.profile &&
-                (owner.accountBinding == null || currentOwner.accountBinding == owner.accountBinding) &&
-                selectedModelId.value == model
+            return mayBind() && isCurrentRoute(route) &&
+                nativeVoiceConversationMatches(original, currentConversation.value, draft = true) && isDraft(id) &&
+                owner.copy(
+                    host = owner.host.copy(generation = owner.host.generation ?: currentOwner.host.generation),
+                    accountBinding = owner.accountBinding ?: currentOwner.accountBinding,
+                ) == currentOwner && selectedModelId.value == model
         }
-        check(current()) { "The original AGY voice conversation changed." }
-        val created = client.createSession(route.profile, provider, params, headers, runtimeId)
-            .getOrThrow()
+        check(current()) { "The original voice conversation changed." }
+        val created = client.createSession(route.profile, provider, params, headers, runtimeId).getOrThrow()
         check(created.key.profile == route.profile && created.key.provider == provider &&
             created.key.conversationId.isNotBlank() && created.key.conversationId != id &&
-            created.canonicalMeta.runtimeId == runtimeId) { "AGY did not confirm the native voice conversation." }
+            created.canonicalMeta.runtimeId == runtimeId) { "Native voice creation did not confirm the conversation owner." }
         return withContext(Dispatchers.Main.immediate) {
-            check(current()) { "The original AGY voice conversation changed." }
             val nativeId = created.key.conversationId
-            onCreated(nativeId)
+            val promoted = promoteSessionDraft(created, provider, kind, original, model, "", null)
+            // A real creation receipt belongs in its own catalogue even if focus moved;
+            // never make it the current conversation or start audio after departure.
+            if (isCurrentRoute(route)) upsertCatalogConversation(promoted, route, created.canonicalMeta.runtimeId)
+            check(current()) { "The original voice conversation changed." }
             draftId = null
             val focus = selectFocus(created.key, route)
-            store.currentConversation.value = promoteSessionDraft(
-                created, provider, kind, draft, model, "", null
-            )
+            store.currentConversation.value = promoted
+            onCreated(nativeId)
             attachStream(focus)
             applySnapshot(created)
             nativeId

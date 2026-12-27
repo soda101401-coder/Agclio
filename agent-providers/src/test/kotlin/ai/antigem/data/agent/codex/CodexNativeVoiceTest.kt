@@ -79,6 +79,20 @@ class CodexNativeVoiceTest {
     }
 
     @Test
+    fun leavingOriginalOwnerBeforeOfferCompletesDoesNotStartOrStopAnotherCall() = runBlocking {
+        withTimeout(5_000) {
+            LocalRelay(this, peerAudio = true, mayStart = { false }).use { relay ->
+                assertTrue(relay.bridge.start(relay.observed::add).isFailure)
+                assertFalse(relay.media.enabled)
+                assertTrue(relay.requests.isEmpty())
+                relay.bridge.stop()
+                assertTrue(relay.media.closed)
+                assertTrue(relay.requests.isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun keyAccountKeepsRawPcmAndDoesNotOpenPeer() = runBlocking {
         withTimeout(5_000) {
             assertTrue(codexUsesPeerAudio(Json.parseToJsonElement("{\"account\":{\"type\":\"chatgpt\"}}").jsonObject))
@@ -114,6 +128,7 @@ class CodexNativeVoiceTest {
     private class LocalRelay(
         scope: CoroutineScope, peerAudio: Boolean, nativeError: Boolean = false,
         openSocketOnOffer: Boolean = false,
+        mayStart: () -> Boolean = { true },
     ) : AutoCloseable {
         val observed = CopyOnWriteArrayList<CodexRealtimeEvent>()
         val requests = CopyOnWriteArrayList<JsonObject>()
@@ -156,6 +171,7 @@ class CodexNativeVoiceTest {
             },
             events = { events.receiveAsFlow() },
             mediaFactory = { listener, _ -> media.apply { onEvent = listener } },
+            mayStart = mayStart,
         )
 
         init {

@@ -1141,8 +1141,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         chat: Conversation,
         anchor: ai.antigem.data.agent.BackgroundReadback,
     ) = codexBackend.readBackgroundTurn(chat, anchor)
-    internal suspend fun ensureCodexThreadReadyForVoice(id: String, onThreadReady: (String) -> Unit) =
-        codexBackend.ensureThreadReadyForVoice(id, onThreadReady)
+    internal suspend fun ensureCodexThreadReadyForVoice(
+        id: String, mayBind: (String) -> Boolean, onThreadReady: (String) -> Unit,
+    ) = codexBackend.ensureThreadReadyForVoice(id, mayBind, onThreadReady)
 
     // Unified read-only agent status/goal/children flows & intents for chat UI
     internal val openCodePendingPermissions get() = openCodeBackend.pendingPermissions

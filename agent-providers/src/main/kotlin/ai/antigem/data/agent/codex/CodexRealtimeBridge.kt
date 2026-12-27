@@ -32,6 +32,7 @@ class CodexRealtimeBridge internal constructor(
     private val rpc: suspend (String, JsonObject, Long) -> Unit,
     private val events: () -> Flow<CodexSocketEvent>,
     private val mediaFactory: ((String) -> Unit, (String) -> Unit) -> Media,
+    private val mayStart: () -> Boolean = { true },
 ) : CodexRealtimeTransport {
     internal interface Media : AutoCloseable {
         suspend fun offer(): String
@@ -104,6 +105,7 @@ class CodexRealtimeBridge internal constructor(
         val sdp = peer?.let { withContext(Dispatchers.IO) { it.offer() } }
         withTimeout(5_000) { opened.await() }
         check(!terminal.get()) { "Codex voice ended during connection." }
+        check(mayStart()) { "The original voice conversation is no longer active." }
         startDispatched = true
         rpc("thread/realtime/start", codexVoiceStartParams(threadId, sdp), 20_000L)
         if (peer != null) {
@@ -111,6 +113,7 @@ class CodexRealtimeBridge internal constructor(
             peer.accept(remote)
             withTimeout(8_000) { nativeStarted.await() }
             check(!terminal.get()) { "Codex voice ended during connection." }
+            check(mayStart()) { "The original voice conversation is no longer active." }
             peer.mute(muted)
             peer.enable()
             mediaReady.set(true)
@@ -222,16 +225,19 @@ class CodexRealtimeBridge internal constructor(
             scope: CoroutineScope,
             hardwareAec: Boolean,
         ): CodexRealtimeTransport {
+            check(target.isCurrent()) { "The original voice conversation is no longer active." }
             val client = target.client
             val binding = target.binding
             val account = client.readOnBinding(binding, "account/read", buildJsonObject {
                 put("refreshToken", false)
             }, 8_000L) as? JsonObject
+            check(target.isCurrent()) { "The original voice conversation is no longer active." }
             return CodexRealtimeBridge(
                 target.threadId, scope, codexUsesPeerAudio(account),
                 rpc = { method, params, timeout ->
                     client.rpc(method, params, timeout, binding).getOrThrow()
                 },
+                mayStart = target.isCurrent,
                 events = { client.eventsOnBinding(-1L, binding) },
                 mediaFactory = { onMessage, onFailure ->
                     val audio = RealtimeWebRtcAudio(context, hardwareAec, onMessage, onFailure)

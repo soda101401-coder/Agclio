@@ -9,8 +9,8 @@ import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.session.ProviderId
 import androidx.lifecycle.viewModelScope
 import ai.antigem.data.agent.codex.CodexRealtimeBridge
-import ai.antigem.data.agent.codex.ensureThreadReadyForVoice
 import ai.antigem.data.local.AppVoiceModels
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.PromptExpansion
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
@@ -162,12 +162,15 @@ internal fun rememberChatVoiceBinding(
 
     fun selectedCallEngine(configured: VoiceModeEngine): VoiceModeEngine {
         val conv = viewModel.currentConversation.value
+        val agent = conv?.agent ?: viewModel.newChatAgent.value
         return resolveCallVoiceEngine(
             configured = configured,
-            isAgyConversation = conv?.agent == AgentKind.AGY,
+            isAgyConversation = agent == AgentKind.AGY,
             isCloud = conv?.isCloud == true || !conv?.cloudProjectId.isNullOrBlank(),
             isAcp = conv?.acpProvider != null,
             isLocalHub = ai.antigem.data.local.LocalServerManager.ownsAgyHub(),
+            isCodexConversation = agent == AgentKind.CODEX,
+            isLocalCodex = !AuthPreferences.isRemoteEndpoint(),
         )
     }
 
@@ -274,14 +277,19 @@ internal fun rememberChatVoiceBinding(
             prepareCodexTransport = {
                 val snap = origin
                 val id = snap?.conversationId
-                if (id == null || !atOrigin() || !canSendVoice()) {
+                if (snap == null || id == null || !atOrigin() || !canSendVoice()) {
                     Result.failure(IllegalStateException("The original Codex conversation is not ready for voice."))
                 } else {
-                    viewModel.ensureCodexThreadReadyForVoice(id) { threadId ->
-                        if (origin == snap) {
+                    var boundOrigin = snap
+                    viewModel.ensureCodexThreadReadyForVoice(id, mayBind = { threadId ->
+                        origin === boundOrigin && boundOrigin.conversationId == threadId && isOriginConversation()
+                    }) { threadId ->
+                        if (origin === boundOrigin) {
                             val input = draft.inputState
                             viewModel.setDraft(threadId, TextFieldValue(input.text.toString(), input.selection))
                             nativeVoiceConversationId = threadId
+                            boundOrigin = snap.copy(conversationId = threadId, draftSessionId = null)
+                            origin = boundOrigin
                         }
                     }.mapCatching { target ->
                         CodexRealtimeBridge.bind(
@@ -416,7 +424,9 @@ internal fun rememberChatVoiceBinding(
         val promoted = conversationChanged && conversationId != null &&
             (conversationId == nativeVoiceConversationId || promotedVoiceTurn) &&
             origin?.copy(conversationId = conversationId, draftSessionId = null)?.matchesDestination(viewModel.currentSendOrigin().snapshot()) == true
-        if (promoted) origin = origin?.copy(conversationId = conversationId, draftSessionId = null)
+        if (promoted && origin?.conversationId != conversationId) {
+            origin = origin?.copy(conversationId = conversationId, draftSessionId = null)
+        }
         if (!dotVoiceCallActive && (readOnly || (conversationChanged && !promoted))) {
             pending = null
             pendingIsDot = false
