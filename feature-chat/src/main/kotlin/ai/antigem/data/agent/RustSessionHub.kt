@@ -55,7 +55,6 @@ class RustSessionHub(
     }
     private val dshRuntimeId: () -> String? = ::selectedDshRuntimeId
     private val dshRemoteIdentity: () -> Pair<String, String?>? = dshRemoteRoute::identity
-    private val openCodeDraftOptions: () -> kotlinx.serialization.json.JsonObject = { openCodeBackend.draftOptions() }
     private val profileProvider: () -> String = ::chatStorageProfile
     private val prepareCodexCommand: suspend (String,String,String?,kotlinx.serialization.json.JsonObject) -> AgclioSessionClient.CodexCommandBinding? = { profile,command,id,params ->
         codexBackend.prepareRustCommand(profile,command,id,params)
@@ -130,7 +129,6 @@ class RustSessionHub(
                 attachmentContext = application,
                 prepareChatHost = prepareChatHost,
                 prepareDirectDsh = prepareDirectDsh.takeIf { provider == ProviderId.DSH },
-                openCodeDraftOptions = openCodeDraftOptions.takeIf { provider == ProviderId.OPENCODE },
                 selectedRuntimeIntent = {
                     if (AuthPreferences.isRemoteEndpoint() || (provider == ProviderId.DSH && dshRemoteRoute.configured())) null
                     else if (provider==ProviderId.CODEX) store.currentConversation.value?.id?.let(codexBackend::nativeRuntimeId) ?: RuntimeEnvironments.current(application).id

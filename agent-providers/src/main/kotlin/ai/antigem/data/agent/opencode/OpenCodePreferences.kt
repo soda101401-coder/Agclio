@@ -5,20 +5,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** OpenCode choices the app remembers: the model for new chats, the agent (build / plan) and the approval mode. */
+/** Purely local display preferences. Native chat defaults belong to Rust. */
 class OpenCodePreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("opencode_prefs", Context.MODE_PRIVATE)
-
-    private val _model = MutableStateFlow(prefs.getString(KEY_MODEL, "").orEmpty())
-    /** "provider/model" for new chats; blank = OpenCode's default. */
-    val model: StateFlow<String> = _model.asStateFlow()
-
-    private val _agent = MutableStateFlow(prefs.getString(KEY_AGENT, "build") ?: "build")
-    val agent: StateFlow<String> = _agent.asStateFlow()
-
-    private val _permissionMode = MutableStateFlow(prefs.getString(KEY_MODE, MODE_ASK) ?: MODE_ASK)
-    /** [MODE_DEFAULT], [MODE_ASK] or [MODE_AUTO]. */
-    val permissionMode: StateFlow<String> = _permissionMode.asStateFlow()
 
     private val _hiddenModels = MutableStateFlow(prefs.getStringSet(KEY_HIDDEN_MODELS, null)?.toSet().orEmpty())
     /** "provider/model" ids turned off in Settings → OpenCode → Providers: left out of the model picker. */
@@ -38,36 +27,7 @@ class OpenCodePreferences(context: Context) {
         _hiddenProviders.value = ids.toSet()
     }
 
-    fun setModel(id: String) {
-        prefs.edit().putString(KEY_MODEL, id).apply()
-        _model.value = id
-    }
-
-    fun setAgent(id: String) {
-        prefs.edit().putString(KEY_AGENT, id).apply()
-        _agent.value = id
-    }
-
-    fun setPermissionMode(mode: String) {
-        prefs.edit().putString(KEY_MODE, mode).apply()
-        _permissionMode.value = mode
-    }
-
-    /** A missing key inherits configuration; an empty stored value explicitly selects the default. */
-    fun variantFor(modelId: String): String? = prefs.getString(KEY_VARIANT_PREFIX + modelId, null)?.takeIf { it.isNotEmpty() }
-
-    fun setVariant(modelId: String, variant: String?) {
-        if (modelId.isBlank()) return
-        prefs.edit().apply {
-            putString(KEY_VARIANT_PREFIX + modelId, variant.orEmpty())
-        }.apply()
-    }
-
     companion object {
-        private const val KEY_VARIANT_PREFIX = "variant:"
-        private const val KEY_MODEL = "model"
-        private const val KEY_AGENT = "agent"
-        private const val KEY_MODE = "permission_mode"
         private const val KEY_HIDDEN_MODELS = "hidden_models"
         private const val KEY_HIDDEN_PROVIDERS = "hidden_providers"
 

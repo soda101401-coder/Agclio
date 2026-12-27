@@ -13,6 +13,7 @@ internal data class OpenCodeCatalog(
     val speedBases: Map<String, String> = emptyMap(),
     val agents: List<AgentControlChoice> = emptyList(),
     val connected: List<String> = emptyList(),
+    val native: ai.antigem.data.session.ProviderControlCatalog? = null,
 )
 
 internal fun readOpenCodeCatalog(catalog: ai.antigem.data.session.ProviderControlCatalog): OpenCodeCatalog {
@@ -30,7 +31,7 @@ internal fun readOpenCodeCatalog(catalog: ai.antigem.data.session.ProviderContro
     }.distinctBy(AiModel::id).sortedWith(compareBy({!it.isDefault},{it.baseName.lowercase()},{it.displayName.lowercase()}))
     val agents=options["agent"]?.choices.orEmpty().mapNotNull{ val row=it.obj(); val id=row.str("id")?:return@mapNotNull null;AgentControlChoice(id,row.str("label")?:id,row.str("description").orEmpty()) }
     val connected=catalog.nativeExt.obj().a("connectedProviders").orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
-    return OpenCodeCatalog(models,variants,speeds,agents,connected)
+    return OpenCodeCatalog(models,variants,speeds,agents,connected,catalog)
 }
 
 internal fun readNativeOpenCodeCommands(commands: JsonElement, skills: JsonElement?): List<SlashCommandItem> {

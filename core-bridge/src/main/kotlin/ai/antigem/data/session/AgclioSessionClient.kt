@@ -452,6 +452,7 @@ class AgclioSessionClient(
         modelId: String? = null,
         modelScoped: Boolean? = null,
         extraHeaders: Map<String, String> = emptyMap(),
+        mayDispatch: () -> Boolean = { true },
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val body = buildJsonObject {
@@ -468,7 +469,7 @@ class AgclioSessionClient(
                 .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .applyHeaders(profile, extraHeaders)
                 .build()
-            executeJson(req)
+            executeJson(req, mayDispatch)
             Unit
         }.onFailure { if (it is CancellationException) throw it }
     }

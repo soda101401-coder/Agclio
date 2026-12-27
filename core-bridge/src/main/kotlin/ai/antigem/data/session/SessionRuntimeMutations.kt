@@ -277,3 +277,15 @@ internal fun RustAgentChatBackend.configureFocusedClaudeNative(ownerToken: Any, 
         onResult(if (current()) result else changed)
     }
 }
+
+/** Settings writes keep their original bridge/profile and displayed runtime. */
+suspend fun RustAgentChatBackend.saveScopedProviderDefault(
+    runtimeId: String?, configId: String, value: JsonElement, mayDispatch: () -> Boolean,
+): Result<Unit> = runCatching {
+    val route = currentRoute()
+    fun current() = isCurrentRoute(route) && mayDispatch()
+    check(current()) { "Provider settings scope changed" }
+    client.saveProviderDefault(route.profile, provider, runtimeId, configId, value,
+        extraHeaders = extraHeadersProvider(), mayDispatch = ::current).getOrThrow()
+    check(current()) { "Provider settings scope changed" }
+}.onFailure { if (it is CancellationException) throw it }

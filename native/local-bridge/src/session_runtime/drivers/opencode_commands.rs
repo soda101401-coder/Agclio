@@ -405,7 +405,7 @@ impl ProviderDriver for OpenCodeDriver {
 let prepared=self.resolved_context_with_host(ctx,key).await?;let (base,password,client)=self.upstream(&prepared,key)?; let snap=key.and_then(|k|self.store.snapshot(k)); let dir=snap.as_ref().and_then(session_directory).or(cwd);
 let get=|path:&str|{let url=append_directory_query(&format!("{base}/{path}"),dir);dispatch_simple(&client,Method::GET,url,&password,None,"controls")};
 let (models,default,agents,providers,integrations)=tokio::join!(get("model"),get("model/default"),get("agent"),get("provider"),get("integration")); let models=models?; let default=default.unwrap_or(Value::Null); let agents=agents.unwrap_or(Value::Null); let providers=providers.unwrap_or(Value::Null); let integrations=integrations.unwrap_or(Value::Null);
-let cfg=if let Some(k)=key{self.read_observed_config(k,&base,&password,&client).await?}else{OpenCodeSessionConfig::default()};
+let cfg=if let Some(k)=key{self.read_observed_config(k,&base,&password,&client).await?}else if ctx.has_host_requests(){OpenCodeSessionConfig{agent:Some("build".into()),permission_mode:Some("ask".into()),..OpenCodeSessionConfig::default()}}else{OpenCodeSessionConfig::default()};
 let default_id=default["data"]["providerID"].as_str().zip(default["data"]["id"].as_str()).map(|(p,m)|format!("{p}/{m}")); let selected=cfg.model.clone().or(default_id.clone()); let mut variants=vec![json!({"id":"default","label":"Default","value":null,"nativeSelected":key.is_some()&&cfg.model.is_some()&&cfg.variant.is_none()})]; let mut choices=Vec::new();
 for m in models["data"].as_array().ok_or_else(||DriverError::internal("OpenCode model directory invalid"))? {if m["type"].as_str().unwrap_or("chat")!="chat"||m["enabled"]==false||m["status"]=="deprecated"{continue} let Some((p,id))=m["providerID"].as_str().zip(m["id"].as_str()) else{continue}; let composite=format!("{p}/{id}"); let name=m["name"].as_str().unwrap_or(id); let group=providers["data"].as_array().into_iter().flatten().find(|row|row["id"].as_str()==Some(p)).and_then(|row|row["name"].as_str()).unwrap_or(p); let variant_ids:Vec<_>=m["variants"].as_array().into_iter().flatten().filter_map(|v|v["id"].as_str()).collect();
 if selected.as_deref()==Some(composite.as_str()){for v in &variant_ids{variants.push(json!({"id":v,"value":v,"label":v}));}} choices.push(json!({"id":composite,"value":composite,"label":name,"provider":p,"providerLabel":group,"variants":variant_ids,"speedBase":m["experimental"]["speed"]["base"].as_str().map(|id|format!("{p}/{id}")),"supportsThinking":m["capabilities"]["reasoning"]==true||m["compatibility"]["reasoningField"].as_str().is_some(),"supportsImages":m["capabilities"]["input"].as_array().map(|a|a.iter().any(|v|v.as_str().is_some_and(|s|s.starts_with("image")))),"isDefault":default_id.as_deref()==Some(composite.as_str())})); }
@@ -499,6 +499,12 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
                 if !params["location"].is_object() {
                     params["location"] = json!({ "directory": d });
                 }
+            }
+            // Preserve the Android app's former default choices when no
+            // scoped Rust default or explicit draft selection is supplied.
+            if ctx.has_host_requests() {
+                if params.get("agent").is_none() { params["agent"] = json!("build"); }
+                if params.get("permissionMode").is_none() { params["permissionMode"] = json!("ask"); }
             }
             let config = Self::native_create_config(&mut params)?;
             let url = append_directory_query(&format!("{base}/session"), dir.as_deref());
@@ -728,9 +734,11 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
 
             if let Some(model_val) = obj.get("model") {
                 handled_session_field = true;
+                let (_, next_model_id) = build_model_ref(model_val, None)?;
                 let variant = match obj.get("variant") {
                     Some(value) => value.as_str().map(str::to_owned),
-                    None => cfg.variant.clone(),
+                    None if cfg.model.as_deref() == Some(next_model_id.as_str()) => cfg.variant.clone(),
+                    None => None,
                 };
                 let (model_ref, model_id_str) = build_model_ref(model_val, variant.as_deref())?;
                 cfg.model = Some(model_id_str);

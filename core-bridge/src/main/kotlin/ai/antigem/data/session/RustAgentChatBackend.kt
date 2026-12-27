@@ -77,7 +77,6 @@ class RustAgentChatBackend(
     private val connectionIdentity: () -> Pair<String, String?> = { "" to null },
     private val prepareDirectDsh: (suspend (String?) -> String?)? = null,
     private val selectedRuntimeIntent: () -> String? = { null },
-    private val openCodeDraftOptions: (() -> JsonObject)? = null,
     private val prepareChatHost: (suspend () -> Unit)? = null,
     private val attachmentContext: android.content.Context? = null,
 ) : AgentChatBackend, AgentChatControlBackend, AgentMessageDeliveryBackend {
@@ -518,6 +517,11 @@ class RustAgentChatBackend(
                     modelId = persistedModel,
                     modelScoped = modelScoped,
                     extraHeaders = extraHeadersProvider(),
+                    mayDispatch = {
+                        currentRunHost() == owner.host && profileProvider() == owner.profile &&
+                            selectedRuntimeIntent() == owner.runtimeId &&
+                            RustBridgeControlStore.controlAccountBinding(owner.profile, provider, owner.runtimeId) == owner.accountBinding
+                    },
                 )
             }
         }
@@ -911,7 +915,6 @@ class RustAgentChatBackend(
             onNotSent("当前会话尚未就绪，请重新选择或新建对话后再发送。")
             return false
         }
-        val openCodeDraft = if (focused?.id?.let(::isDraft) == true) openCodeDraftOptions?.invoke() else null
         val claudeDraft = focused?.takeIf {
             provider == ProviderId.CLAUDE && currentKey == null && isDraft(it.id) &&
                 (conversationId.isNullOrBlank() || it.id == conversationId)
@@ -1121,7 +1124,7 @@ class RustAgentChatBackend(
                     return@launch
                 }
                 val draftParams = draftCreateParams(provider, firstTurnModel,
-                    openCodeDraft, resolvedCwd, providerId, focused, text, sessionAttachments)
+                    resolvedCwd, providerId, focused, text, sessionAttachments)
                     .withDraftNativeControls(firstTurnValues)
                     .let { params ->
                         if (provider == ProviderId.ACP && focused != null && isDraft(focused.id) &&

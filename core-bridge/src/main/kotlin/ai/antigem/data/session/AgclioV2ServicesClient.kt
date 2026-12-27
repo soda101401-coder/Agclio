@@ -227,6 +227,22 @@ class AgclioV2ServicesClient(
         }
     }
 
+    suspend fun getProviderDefaults(provider: ProviderId, profile: String, runtimeId: String): Result<JsonObject?> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val url = "${baseUrl()}/api/v2/providers/defaults".toHttpUrl().newBuilder()
+                    .addQueryParameter("provider", provider.wire)
+                    .addQueryParameter("profile", profile).addQueryParameter("runtimeId", runtimeId).build()
+                val request = Request.Builder().url(url).applyHeaders(profile).get().build()
+                val reply = SessionRuntimeJson.parseToJsonElement(executeCheckedEnvelope(request)).jsonObject
+                check(reply["profile"]?.jsonPrimitive?.contentOrNull == profile &&
+                    reply["provider"]?.jsonPrimitive?.contentOrNull == provider.wire) { "Provider default owner changed" }
+                (reply["defaults"] as? JsonObject)?.also { defaults ->
+                    check(defaults["runtimeId"]?.jsonPrimitive?.contentOrNull == runtimeId) { "Provider default runtime changed" }
+                }
+            }.onFailure { if (it is CancellationException) throw it }
+        }
+
     suspend fun resolveAcpProvider(providerId: String, runtimeId: String): Result<AcpProviderConfigDto> =
         withContext(Dispatchers.IO) {
             runCatching {

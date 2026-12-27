@@ -32,7 +32,6 @@ internal fun JsonObject.withAcpDraftRelease(draftId: String): JsonObject =
 internal fun draftCreateParams(
     provider: ProviderId,
     selectedModel: String,
-    openCodeDraft: JsonObject?,
     resolvedCwd: String?,
     providerId: String?,
     focused: Conversation?,
@@ -40,7 +39,6 @@ internal fun draftCreateParams(
     attachments: List<SessionAttachment>,
 ): JsonObject = buildJsonObject {
     if (selectedModel.isNotBlank()) put("model", selectedModel)
-    openCodeDraft?.forEach { (id, value) -> put(id, value) }
     resolvedCwd?.let { put("cwd", it) }
     if (provider == ProviderId.ACP) {
         providerId?.let { put("providerId", it) }

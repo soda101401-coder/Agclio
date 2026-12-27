@@ -10,6 +10,8 @@ import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.data.local.RustOpenCodeRuntime
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.session.AgclioSessionClient
 import ai.antigem.data.session.AgclioV2ServicesClient
@@ -17,6 +19,7 @@ import ai.antigem.data.session.ApprovalItem
 import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
+import ai.antigem.data.session.saveScopedProviderDefault
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
@@ -50,6 +53,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.concurrent.atomic.AtomicBoolean
@@ -162,6 +166,8 @@ class OpenCodeSessionFacade(
     val isStreaming: StateFlow<Boolean> = rustBackend.isStreaming
     val isCurrentChatActivelyRunning: StateFlow<Boolean> = rustBackend.isStreaming
     private val settingsCatalog = MutableStateFlow(OpenCodeCatalog())
+    private var settingsCatalogLocation: OpenCodeBridgeClient.McpLocation? = null
+    private var settingsCatalogScope: String? = null
     private val chatCatalog = MutableStateFlow(OpenCodeCatalog())
     val allModels: StateFlow<List<AiModel>> = settingsCatalog.map { it.models }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -260,18 +266,18 @@ class OpenCodeSessionFacade(
 
 
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
-        combine(rustBackend.configOptions, chatCatalog, prefs.agent, prefs.permissionMode) { native, catalog, agent, permission ->
-            val byId = native.associateBy { it.id }
+        combine(rustBackend.configOptions, chatCatalog) { native, catalog ->
+            val observed = (native.ifEmpty { catalog.native?.configOptions.orEmpty() }).associateBy { it.id }
             val variants = catalog.variants[modelId].orEmpty()
+            fun selected(id: String) = (observed[id]?.value as? JsonPrimitive)?.contentOrNull
             buildList {
                 if (catalog.agents.isNotEmpty()) add(AgentControl("mode", "模式",
-                    (byId["agent"]?.value as? JsonPrimitive)?.content ?: agent, catalog.agents, category = "mode"))
+                    selected("agent"), catalog.agents, category = "mode"))
                 if (variants.isNotEmpty()) add(AgentControl("reasoning", "模型变体",
-                    (byId["variant"]?.value as? JsonPrimitive)?.content ?: prefs.variantFor(modelId) ?: "default-model-variant",
+                    selected("variant") ?: "default-model-variant",
                     listOf(AgentControlChoice("default-model-variant", "默认")) + variants.map { AgentControlChoice(it, it) },
                     category = "model_config"))
-                add(AgentControl("permission", "权限",
-                    (byId["permission"]?.value as? JsonPrimitive)?.content ?: permission,
+                add(AgentControl("permission", "权限", selected("permission"),
                     permissionChoices(), category = "permission"))
             }
         }.distinctUntilChanged()
@@ -279,11 +285,22 @@ class OpenCodeSessionFacade(
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
         val current = focusedOpenCode()
         if (current?.id != conversationId || (current == null && conversationId != null)) return
-        if (current == null || rustBackend.isDraft(current.id)) {
-            if (optionId == "reasoning" && modelId == selectedModelId.value &&
-                (choiceId == "default-model-variant" || choiceId in chatCatalog.value.variants[modelId].orEmpty()))
-                prefs.setVariant(modelId, choiceId.takeUnless { it == "default-model-variant" })
-            else selectDefaultChatOption(optionId, choiceId)
+        val id = when (optionId) {
+            "mode" -> "agent"
+            "permission" -> "permission"
+            "reasoning" -> "variant"
+            else -> return
+        }
+        if (current == null) {
+            selectDefaultChatOption(optionId, choiceId)
+            return
+        }
+        if (rustBackend.isDraft(current.id)) {
+            val owner = rustBackend.draftControlOwner(current.id) ?: return
+            val catalog = chatCatalog.value.native ?: return
+            val option = rustBackend.draftCatalogOptions(owner, catalog, modelId).firstOrNull { it.id == id } ?: return
+            rustBackend.stageDraftControl(owner, option,
+                if (choiceId == "default-model-variant") "default" else choiceId, modelId)
             return
         }
         val wire = when (optionId) {
@@ -298,16 +315,6 @@ class OpenCodeSessionFacade(
         })
     }
 
-    fun draftOptions(): JsonObject = buildJsonObject {
-        val model = selectedModelId.value.ifBlank { prefs.model.value }
-        if (model.isNotBlank()) {
-            put("model", model)
-            prefs.variantFor(model)?.let { put("variant", it) }
-        }
-        prefs.agent.value.takeIf(String::isNotBlank)?.let { put("agent", it) }
-        prefs.permissionMode.value.takeIf(String::isNotBlank)?.let { put("permissionMode", it) }
-    }
-
     private fun permissionChoices() = listOf(
         AgentControlChoice(OpenCodePreferences.MODE_DEFAULT, "跟随 OpenCode 规则"),
         AgentControlChoice(OpenCodePreferences.MODE_ASK, "先询问"),
@@ -315,19 +322,40 @@ class OpenCodeSessionFacade(
     )
 
     fun observeDefaultChatOptions(): Flow<List<AgentControl>> =
-        combine(settingsCatalog, prefs.agent, prefs.permissionMode) { catalog, agent, permission ->
+        settingsCatalog.map { catalog ->
+            val options = catalog.native?.configOptions.orEmpty().associateBy { it.id }
+            fun selected(id: String) = (options[id]?.value as? JsonPrimitive)?.contentOrNull
             buildList {
-                if (catalog.agents.isNotEmpty()) add(AgentControl("mode", "默认模式", agent,
+                if (catalog.agents.isNotEmpty()) add(AgentControl("mode", "默认模式", selected("agent"),
                     catalog.agents, category = "mode", scope = AgentControlScope.GLOBAL))
-                add(AgentControl("permission", "默认审批", permission, permissionChoices(),
-                    category = "permission", scope = AgentControlScope.GLOBAL))
+                if (options.containsKey("permission")) add(AgentControl("permission", "默认审批", selected("permission"),
+                    permissionChoices(), category = "permission", scope = AgentControlScope.GLOBAL))
             }
-        }
+        }.distinctUntilChanged()
 
     fun selectDefaultChatOption(optionId: String, choiceId: String) {
-        when (optionId) {
-            "mode" -> if ((chatCatalog.value.agents + settingsCatalog.value.agents).any { it.id == choiceId }) prefs.setAgent(choiceId)
-            "permission" -> if (permissionChoices().any { it.id == choiceId }) prefs.setPermissionMode(choiceId)
+        val catalog = settingsCatalog.value
+        val location = settingsCatalogLocation ?: return
+        val owner = settingsCatalogScope ?: return
+        val id = when (optionId) {
+            "mode" -> if (catalog.agents.any { it.id == choiceId }) "agent" else return
+            "permission" -> if (permissionChoices().any { it.id == choiceId }) "permission" else return
+            else -> return
+        }
+        if (catalog.native?.configOptions?.none { it.id == id } != false) return
+        fun current() = settingsCatalog.value === catalog && settingsCatalogScope == owner &&
+            settingsCatalogLocation === location && RustPublicServices.sharedBridgeScope() == owner
+        scope.launch {
+            try {
+                client.verifyLocation(location)
+                check(current()) { "OpenCode 设置所属环境已变化，请刷新。" }
+                rustBackend.saveScopedProviderDefault(location.runtimeId, id, JsonPrimitive(choiceId),
+                    mayDispatch = ::current).getOrThrow()
+                if (current()) refreshModels()
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                if (current()) _toasts.tryEmit(failure.message ?: "OpenCode 默认设置保存未确认。")
+            }
         }
     }
     fun observeSpeedBaseIds(): Flow<Map<String, String>> = chatCatalog.map { it.speedBases }
@@ -361,17 +389,7 @@ class OpenCodeSessionFacade(
     fun onDefaultRuntimeChanged() { scope.launch { refreshStatus() } }
     suspend fun markInactiveIfIdle() { if (!isStreaming.value) _state.value = OpenCodeState.INACTIVE }
 
-    fun selectModel(modelId: String) {
-        prefs.setModel(modelId)
-        rustBackend.selectModel(modelId)
-        val conversation = focusedOpenCode()
-        if (conversation != null && !rustBackend.isDraft(conversation.id)) {
-            rustBackend.updateConfig(buildJsonObject {
-                put("model", modelId)
-                put("variant", prefs.variantFor(modelId)?.let(::JsonPrimitive) ?: JsonNull)
-            })
-        }
-    }
+    fun selectModel(modelId: String) = rustBackend.selectModel(modelId)
 
     fun providerOf(modelId: String): String = modelId.substringBefore('/')
     fun nativeRuntimeId(sessionId: String): String? = rustBackend.openCodeRuntimeId(sessionId)
@@ -477,6 +495,7 @@ class OpenCodeSessionFacade(
             }
             try {
                 val location = catalogLocation(conversation, start = !chat)
+                val ownerScope = RustPublicServices.sharedBridgeScope()
                 val realId=conversation?.id?.takeUnless(rustBackend::isDraft)
                 val proof=location.connection?.let { connection -> mapOf("x-agclio-opencode-generation" to connection.generation) }.orEmpty()
                 val reply=rustBackend.readProviderControls(realId,location.runtimeId,proof,cwd=location.directory).getOrThrow()
@@ -484,12 +503,17 @@ class OpenCodeSessionFacade(
                 if (!catalogError.isNullOrBlank() && reply.catalog.configOptions.isEmpty() && reply.catalog.nativeExt == null) error(catalogError)
                 val catalog=readOpenCodeCatalog(reply.catalog)
                 client.verifyLocation(location)
-                if (!current()) return@launch
-                if (chat) chatCatalog.value = catalog else settingsCatalog.value = catalog
+                if (!current() || ownerScope != RustPublicServices.sharedBridgeScope()) return@launch
+                if (chat) chatCatalog.value = catalog else {
+                    settingsCatalogLocation = location
+                    settingsCatalogScope = ownerScope
+                    settingsCatalog.value = catalog
+                }
                 _connectedProviders.value = catalog.connected
                 if (chat && catalog.models.isEmpty()) _chatModelsError.value = "OpenCode 未返回可用模型。"
                 if (selectedModelId.value.isBlank()) {
-                    val suggested = prefs.model.value.takeIf { saved -> catalog.models.any { it.id == saved } }
+                    val selected = (reply.catalog.configOptions.firstOrNull { it.id == "model" }?.value as? JsonPrimitive)?.contentOrNull
+                    val suggested = selected?.takeIf { id -> catalog.models.any { it.id == id } }
                         ?: catalog.models.firstOrNull { it.isDefault }?.id
                     if (suggested != null) rustBackend.selectModel(suggested)
                 }

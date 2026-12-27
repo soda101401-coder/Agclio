@@ -1,6 +1,9 @@
 package ai.antigem.data.agent.acp
 
-import ai.antigem.data.agent.opencode.OpenCodePreferences
+import ai.antigem.data.session.ProviderId
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.AgyLocalSandbox
 import ai.antigem.data.local.RuntimeEnvironment
@@ -40,19 +43,25 @@ suspend fun prepareAcpNativeLaunch(
     check(RuntimeEnvironments.isGuestDirectoryAccessible(app, runtime, directory)) {
         "ACP workspace is not available in the selected runtime"
     }
+    val openCodeMode = if (providerId == "opencode") {
+        val defaults = v2Services.getProviderDefaults(ProviderId.OPENCODE, profile, runtime.id).getOrThrow()
+        ((defaults?.get("options") as? JsonObject)?.get("permission") as? JsonPrimitive)?.contentOrNull ?: "ask"
+    } else null
     val permissions = RustPermissionManager.acpLaunchPermissions(
         context = app,
         providerId = providerId,
         applyPermissionMode = true,
         agyFullAccess = providerId == "agy" && AcpPreferences.get(app).agyFullAccess,
-        openCodeMode = if (providerId == "opencode") OpenCodePreferences(app).permissionMode.value else null,
+        openCodeMode = openCodeMode,
     ).getOrThrow()
     val configured = checkNotNull(provider.command.firstOrNull()) { "Missing native ACP command" }
     val managed = RuntimeEnvironments.resolveManagedCli(runtime, providerId)
     val environment = provider.environment + permissions.extraEnv +
-        AgentPersistentStorage.guestAgentEnvironment(app, runtime, profile)
+        AgentPersistentStorage.guestAgentEnvironment(app, runtime, profile) +
+        if (providerId == "opencode") mapOf("OPENCODE_CONFIG" to
+            AgentPersistentStorage.guestOpenCodeConfigFile(app, runtime, profile)) else emptyMap()
     val executable = managed ?: runtime.resolveExecutable(configured, runtime.homePath, environment)
-    if (providerId == "agy") AgyLocalSandbox.apply(app, runtime)
+    if (providerId == "agy") AgyLocalSandbox.apply(app, runtime, profile)
     check(!AuthPreferences.isRemoteEndpoint() && AgentPersistentStorage.activeProfile(app) == profile &&
         selectedRuntime().identity == runtime.identity) { "ACP launch route changed" }
     val command = listOf(executable) + provider.command.drop(1) + permissions.extraArgs

@@ -233,7 +233,9 @@ class AcpSessionFacade private constructor(
         val profile = if (AuthPreferences.isRemoteEndpoint()) AgentPersistentStorage.DEFAULT_PROFILE
             else AgentPersistentStorage.activeProfile(app)
         val environment = (if(plan.automatic)provider.environment else emptyMap()) +
-            AgentPersistentStorage.guestAgentEnvironment(app, runtime, profile)
+            AgentPersistentStorage.guestAgentEnvironment(app, runtime, profile) +
+            if (plan.automatic && provider.id == "opencode") mapOf("OPENCODE_CONFIG" to
+                AgentPersistentStorage.guestOpenCodeConfigFile(app, runtime, profile)) else emptyMap()
         val managed = if(!plan.automatic) null else when (plan.executable.substringAfterLast('/').lowercase()) {
             "agy" -> RuntimeEnvironments.resolveManagedCli(runtime, "agy")
             "opencode" -> RuntimeEnvironments.resolveManagedCli(runtime, "opencode")
