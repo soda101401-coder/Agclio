@@ -17,11 +17,13 @@
     <string name="voice_model_guide_action">前往下载模型</string>
     <string name="voice_model_guide_dismiss">暂不</string>
     <string name="voice_call_model_guide_body">当前智能体的语音通话需要语音识别引擎支持。请前往「语音设置」下载内置 SenseVoice 模型，或配置云端语音引擎。</string>
-    <string name="voice_ext_section_title">自定义语音 API</string>
-    <string name="voice_ext_section_desc">全平台 5 个智能体通用。可一键套用预设，或填写任意兼容 OpenAI 协议的语音接口。</string>
+    <string name="voice_ext_section_title">语音服务</string>
+    <string name="voice_ext_section_desc">听写与朗读服务独立于聊天模型。可使用原生语音识别、本机模型或兼容 OpenAI 的接口。</string>
     <string name="voice_ext_stt_mode_label">STT 通道</string>
     <string name="voice_ext_mode_auto">自动</string>
     <string name="voice_ext_mode_cloud">云端 API</string>
+    <string name="voice_ext_mode_agy">AGY 原生听写</string>
+    <string name="voice_ext_agy_stt_desc">使用已登录的 AGY Hub 识别语音，可在其他模型的聊天输入和级联通话中使用。AGY、Codex 原生通话仍走各自的实时音频协议。</string>
     <string name="voice_ext_mode_local">本机/本地</string>
     <string name="voice_ext_presets_label">常用预设</string>
     <string name="voice_ext_preset_siliconflow">硅基流动</string>

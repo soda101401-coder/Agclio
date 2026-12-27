@@ -59,7 +59,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -539,17 +538,26 @@ class AgySessionFacade(
         }
     }
 
-    suspend fun ensureAgyHubReadyForDictation(conversationId: String): Result<AgyDictationTarget> = runCatching {
-        val cid = conversationId.trim()
+    suspend fun ensureAgyHubReadyForDictation(conversationId: String?): Result<AgyDictationTarget> = runCatching {
+        val cid = conversationId?.trim()?.takeIf { it.isNotBlank() }
         val manager = LocalServerManager
         val local = manager.ownsAgyHub()
-        val target = if (local) {
-            if (cid.isBlank() || rustBackend.isDraft(cid)) RuntimeEnvironments.current(application).id
-            else nativeRuntimeId(cid) ?: RuntimeEnvironments.current(application).id
-        } else null
+        val draft = cid?.let(rustBackend::isDraft) == true
+        val route = agyDictationServiceRoute(
+            nativeCascadeId = cid,
+            isDraft = draft,
+            local = local,
+            selectedRuntimeId = if (local) RuntimeEnvironments.current(application).id else null,
+            nativeRuntimeId = if (local && cid != null && !draft) {
+                nativeRuntimeId(cid) ?: manager.agyHubCascadeRuntimeId(application, cid)
+            } else null,
+        )
+        val target = route.runtimeId
         if (local && target != null && manager.currentAgyHubRpcBinding(target) == null) {
             manager.prepareLocalChatHost(application)
-            withTimeoutOrNull(20_000L) { manager.prepareAgyChat(application, target) }
+            // The APP already owns the actual 45-second startup and its errors.
+            // A nested 20-second timeout used to abandon a cold AGY service.
+            manager.prepareAgyChat(application, target)
         }
         val pinned = AgyHubPinnedOperation.capture(target)
         val localBinding = if (local) {
@@ -558,8 +566,9 @@ class AgySessionFacade(
             }
         } else null
         val hubUrl = localBinding?.let { "http://127.0.0.1:${it.port}" } ?: activeHubUrl(cid)
-        AgyDictationTarget(hubUrl, pinned, cid.takeUnless { it.isBlank() || rustBackend.isDraft(it) })
-    }
+        pinned.verify()
+        AgyDictationTarget(hubUrl, pinned, route.cascadeId)
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     fun resolveReadyAgyHubForPrewarm(conversationId: String): Pair<String, LocalServerManager.AgyHubRpcBinding?>? {
         val cid = conversationId.trim()

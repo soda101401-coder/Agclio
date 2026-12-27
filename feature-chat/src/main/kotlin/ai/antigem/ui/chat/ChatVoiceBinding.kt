@@ -68,33 +68,36 @@ internal fun rememberChatVoiceBinding(
     }
 
     var origin by remember { mutableStateOf<SendOriginSnapshot?>(null) }
+    var dotVoiceCallActive by remember { mutableStateOf(false) }
 
     val streamViaAgyHub: () -> ai.antigem.core.voice.AgyDictationStream = remember(viewModel) {
         {
             val snap = origin
+            val dot = currentDotVoiceBridge?.takeIf { dotVoiceCallActive }
             val boundStream: ai.antigem.core.voice.AgyDictationStream = { audio, onReady, onPartial ->
-                if (snap == null) {
-                    Result.failure(IllegalStateException("The original AGY dictation destination is unavailable."))
+                // Speech service owner is independent of the chat recipient. The
+                // recipient must still own every partial/final transcript.
+                suspend fun destinationCurrent(): Boolean = withContext(Dispatchers.Main.immediate) {
+                    if (dot != null) dotVoiceCallActive && currentDotVoiceBridge === dot
+                    else snap != null && origin === snap && snap.matchesDestination(viewModel.currentSendOrigin().snapshot())
+                }
+                if (!destinationCurrent()) {
+                    Result.failure(IllegalStateException("The original dictation destination changed."))
                 } else {
                     val nativeId = withContext(Dispatchers.Main.immediate) {
-                        check(origin === snap && snap.matchesDestination(viewModel.currentSendOrigin().snapshot())) {
-                            "The original dictation destination changed."
-                        }
-                        viewModel.currentConversation.value?.takeIf {
-                            it.id == snap.conversationId && it.agent == AgentKind.AGY && it.acpProvider == null &&
-                                !it.isCloud && it.cloudProjectId.isNullOrBlank()
-                        }?.id.orEmpty()
+                        if (!destinationCurrent()) throw CancellationException("The original dictation destination changed.")
+                        if (dot != null) null else nativeAgyDictationCascade(
+                            viewModel.currentConversation.value, snap?.conversationId
+                        )
                     }
-                    streamChatAudioViaAgyHub(viewModel, nativeId, audio, onReady = {
+                    streamChatAudioViaAgyHub(viewModel, nativeId, audio, mayDispatch = ::destinationCurrent, onReady = {
                         withContext(Dispatchers.Main.immediate) {
-                            check(origin === snap && snap.matchesDestination(viewModel.currentSendOrigin().snapshot())) {
-                                "The original dictation destination changed."
-                            }
+                            if (!destinationCurrent()) throw CancellationException("The original dictation destination changed.")
                             onReady()
                         }
                     }, onPartial = { text ->
                         withContext(Dispatchers.Main.immediate) {
-                            if (origin === snap && snap.matchesDestination(viewModel.currentSendOrigin().snapshot())) onPartial(text)
+                            if (destinationCurrent()) onPartial(text)
                             else throw CancellationException("The original dictation destination changed.")
                         }
                     })
@@ -129,7 +132,6 @@ internal fun rememberChatVoiceBinding(
     val dictationState by dictation.state.collectAsStateWithLifecycle()
     val readState by reader.state.collectAsStateWithLifecycle()
     var dotCallConfig by remember { mutableStateOf<TeamDotConfig?>(null) }
-    var dotVoiceCallActive by remember { mutableStateOf(false) }
     var nativeVoiceConversationId by remember { mutableStateOf<String?>(null) }
     var beforeTurn by remember { mutableStateOf<Set<String>?>(null) }
     var voiceTransaction by remember { mutableStateOf<Pair<RustAgentChatBackend,String>?>(null) }

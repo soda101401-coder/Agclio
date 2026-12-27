@@ -1015,7 +1015,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal fun setAgyConversationPinned(id: String, pinned: Boolean) = agyBackend.setPinned(id, pinned)
     internal fun cancelAgyLogin() = agyBackend.cancelAgyLogin()
     internal fun logoutFromAgyHub() = agyBackend.logoutFromAgyHub()
-    internal suspend fun ensureAgyHubReadyForDictation(conversationId: String) =
+    internal suspend fun ensureAgyHubReadyForDictation(conversationId: String?) =
         agyBackend.ensureAgyHubReadyForDictation(conversationId)
     internal suspend fun ensureAgyCascadeStartedForVoice(conversationId: String, onCreated: (String) -> Unit) =
         agyBackend.ensureCascadeStartedForVoice(conversationId, onCreated)

@@ -17,11 +17,13 @@
     <string name="voice_model_guide_action">Open Voice Settings</string>
     <string name="voice_model_guide_dismiss">Not now</string>
     <string name="voice_call_model_guide_body">Voice call needs a speech recognition engine for this agent. Download the built-in SenseVoice model in Voice settings, or configure a cloud voice engine.</string>
-    <string name="voice_ext_section_title">External Voice API (OpenAI-compatible)</string>
-    <string name="voice_ext_section_desc">Works across all agents (AGY, Codex, Claude, OpenCode, DSH). Pick a preset or enter any OpenAI-compatible endpoint.</string>
+    <string name="voice_ext_section_title">Voice services</string>
+    <string name="voice_ext_section_desc">Speech recognition and read-aloud services are independent of the chat model. Choose native recognition, device models, or an OpenAI-compatible endpoint.</string>
     <string name="voice_ext_stt_mode_label">Speech recognition (STT) backend</string>
     <string name="voice_ext_mode_auto">Auto</string>
     <string name="voice_ext_mode_cloud">Cloud API</string>
+    <string name="voice_ext_mode_agy">AGY native recognition</string>
+    <string name="voice_ext_agy_stt_desc">Uses the signed-in AGY Hub for dictation and cascaded calls in any chat. Native AGY and Codex calls keep their own realtime audio transport.</string>
     <string name="voice_ext_mode_local">Device / Local</string>
     <string name="voice_ext_presets_label">Quick presets</string>
     <string name="voice_ext_preset_siliconflow">SiliconFlow</string>

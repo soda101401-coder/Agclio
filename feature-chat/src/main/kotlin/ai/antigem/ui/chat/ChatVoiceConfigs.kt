@@ -2,6 +2,7 @@ package ai.antigem.ui.chat
 
 import ai.antigem.core.voice.AgyVoiceClient
 import ai.antigem.core.voice.AgyVoiceTarget
+import ai.antigem.domain.model.AgentKind
 import ai.antigem.core.voice.DictationRequestConfig
 import ai.antigem.core.voice.OpenAiAudioClient
 import ai.antigem.core.voice.SttProviderKind
@@ -125,15 +126,44 @@ internal suspend fun buildAgyVoiceTarget(
     )
 }
 
+/** Only a genuine AGY chat supplies context to the independent STT service. */
+internal fun nativeAgyDictationCascade(
+    conversation: ai.antigem.domain.model.Conversation?,
+    capturedConversationId: String?,
+): String? = conversation?.takeIf {
+    it.id == capturedConversationId && it.agent == AgentKind.AGY &&
+        it.acpProvider == null && !it.isCloud && !it.id.isBlank()
+}?.id
+
+internal data class AgyDictationServiceRoute(val runtimeId: String?, val cascadeId: String?)
+
+internal fun agyDictationServiceRoute(
+    nativeCascadeId: String?,
+    isDraft: Boolean,
+    local: Boolean,
+    selectedRuntimeId: String?,
+    nativeRuntimeId: String?,
+): AgyDictationServiceRoute {
+    val cascade = nativeCascadeId?.takeIf { it.isNotBlank() && !isDraft && (!local || nativeRuntimeId != null) }
+    // Other providers deliberately use the selected AGY service, never
+    // their own native session ID or their thread's runtime.
+    return AgyDictationServiceRoute(
+        if (local) (if (cascade == null) selectedRuntimeId else nativeRuntimeId) else null,
+        cascade,
+    )
+}
+
 internal suspend fun streamChatAudioViaAgyHub(
     viewModel: ChatViewModel,
-    conversationId: String,
+    conversationId: String?,
     audio: Flow<ByteArray>,
+    mayDispatch: suspend () -> Boolean,
     onReady: suspend () -> Unit,
     onPartial: suspend (String) -> Unit,
 ): Result<String> = withContext(Dispatchers.IO) {
     val target = viewModel.ensureAgyHubReadyForDictation(conversationId)
         .getOrElse { return@withContext Result.failure(it) }
+    if (!mayDispatch()) throw kotlinx.coroutines.CancellationException("The original dictation destination changed.")
     withContext(Dispatchers.IO + target.pinned) {
         streamAgyHubAudio(target.hubUrl, target.cascadeId, audio, onReady, onPartial)
     }

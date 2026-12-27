@@ -100,10 +100,10 @@
     <string name="voice_settings_section_auto_routing">智能模型语音</string>
     <string name="voice_settings_auto_routing_title">随模型自动接通</string>
     <string name="voice_settings_section_experience">通话与朗读体验</string>
-    <string name="voice_settings_auto_routing_desc">本地 AGY 对话自动使用原生通话和原生听写，其他对话使用级联通话。听写与消息朗读仍可独立设置。</string>
+    <string name="voice_settings_auto_routing_desc">本地 AGY、Codex 对话自动使用各自的原生通话，其他对话使用级联通话。听写与消息朗读服务可独立选择。</string>
     <string name="voice_settings_grant_mic">允许使用麦克风</string>
     <string name="voice_settings_agy_voice_label">Antigravity 音色</string>
-    <string name="voice_settings_agy_voice_desc">选择 Antigravity 音色即启用其原生通话引擎。</string>
+    <string name="voice_settings_agy_voice_desc">此音色仅用于 AGY 原生通话，不改变其他模型的通话或语音服务。</string>
     <string name="voice_call_tap_to_interrupt">轻触球体可打断</string>
     <string name="voice_call_quick_text_placeholder">补一句文字…</string>
     <string name="voice_call_quick_text_send">在通话中发送文字</string>

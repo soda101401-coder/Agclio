@@ -51,6 +51,20 @@ class AgyAudioTranscriptionTest {
         }
     }
 
+    @Test fun independentSpeechServiceReturnsFinalTextWithoutAnyChatCascade() = runBlocking<Unit> {
+        Fixture().use { fixture ->
+            val ready = CompletableDeferred<Unit>()
+            val result = fixture.rpc().run(null, flow {
+                assertTrue(ready.isCompleted)
+                emit(ByteArray(3_200) { 5 })
+            }, onReady = { ready.complete(Unit) }, onPartial = {})
+            assertEquals("final transcript", result)
+            assertFalse(fixture.start.has("cascadeId"))
+            assertEquals("native-audio", fixture.chunks.single().getString("sessionId"))
+            assertEquals("native-audio", fixture.ends.single().getString("sessionId"))
+        }
+    }
+
     @Test fun cancellationEndsOnlyOriginalSessionAndCancelsStreamWithoutReplay() = runBlocking<Unit> {
         Fixture().use { fixture ->
             val partial = CompletableDeferred<Unit>()

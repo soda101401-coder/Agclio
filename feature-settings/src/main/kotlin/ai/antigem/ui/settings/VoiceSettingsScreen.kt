@@ -427,6 +427,7 @@ private fun VoiceExternalApiCard(
     val sttOptions = listOf(
         DsSegmentOption(SttProviderKind.AUTO, stringResource(R.string.voice_ext_mode_auto)),
         DsSegmentOption(SttProviderKind.OPENAI_COMPATIBLE, stringResource(R.string.voice_ext_mode_cloud)),
+        DsSegmentOption(SttProviderKind.AGY_NATIVE, stringResource(R.string.voice_ext_mode_agy)),
         DsSegmentOption(SttProviderKind.SYSTEM_OFFLINE, stringResource(R.string.voice_ext_mode_local)),
         DsSegmentOption(SttProviderKind.APP_LOCAL, stringResource(R.string.voice_ext_mode_app))
     )
@@ -434,6 +435,7 @@ private fun VoiceExternalApiCard(
         SttProviderKind.OPENAI_COMPATIBLE -> SttProviderKind.OPENAI_COMPATIBLE
         SttProviderKind.SYSTEM_OFFLINE -> SttProviderKind.SYSTEM_OFFLINE
         SttProviderKind.APP_LOCAL -> SttProviderKind.APP_LOCAL
+        SttProviderKind.AGY_NATIVE -> SttProviderKind.AGY_NATIVE
         else -> SttProviderKind.AUTO
     }
 
@@ -482,7 +484,13 @@ private fun VoiceExternalApiCard(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            if (selectedSttMode != SttProviderKind.SYSTEM_OFFLINE && selectedSttMode != SttProviderKind.APP_LOCAL) {
+            if (selectedSttMode == SttProviderKind.AGY_NATIVE) {
+                Text(
+                    text = stringResource(R.string.voice_ext_agy_stt_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.onSurfaceVariant,
+                )
+            } else if (selectedSttMode != SttProviderKind.SYSTEM_OFFLINE && selectedSttMode != SttProviderKind.APP_LOCAL) {
                 Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 Text(
                     text = stringResource(R.string.voice_ext_presets_label),
