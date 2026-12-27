@@ -5,27 +5,19 @@ import ai.antigem.data.session.AgyCloudOwnerV2
 import ai.antigem.data.session.AgyCloudResourceV2
 import ai.antigem.data.session.AgyCloudMutationV2
 import ai.antigem.data.session.RustBridgeControlStore
-import ai.antigem.data.remote.services.withAgyHubAccount
+import ai.antigem.data.remote.services.withAgyHubJsonAccount
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyAccounts
-import exa.language_server_pb.BackendType
-import exa.language_server_pb.DisconnectRemotePluginRequest
-import exa.language_server_pb.FetchSandboxPortRequest
-import exa.language_server_pb.ListAvailableResourcesRequest
-import exa.language_server_pb.ListRemotePluginsRequest
-import exa.language_server_pb.ListResourceProvidersRequest
-import exa.language_server_pb.RemoteAgentProxyPluginconnection_State
-import exa.language_server_pb.RemoteResource
-import exa.language_server_pb.SandboxHttpHeader
-import exa.language_server_pb.WarmUpEnvironmentRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
-import okio.ByteString.Companion.toByteString
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Base64
 
 /**
  * Antigravity cloud agents (what Antigravity calls Remote Agents): chats that run in a Google-managed VM with the
@@ -36,7 +28,15 @@ import okio.ByteString.Companion.toByteString
  * are run by asking the agent; a port the agent serves can be fetched for a preview ([fetchPort]).
  */
 object AgyCloud {
-    private val BACKEND = BackendType.BACKEND_TYPE_REMOTE_AICODE
+    private const val BACKEND = "BACKEND_TYPE_REMOTE_AICODE"
+    private const val STATE_UNSPECIFIED = "REMOTEAGENTPROXYPLUGINCONNECTION_STATE_STATE_UNSPECIFIED"
+    private const val STATE_CONNECTED = "REMOTEAGENTPROXYPLUGINCONNECTION_STATE_CONNECTED"
+    private const val STATE_EXPIRED = "EXPIRED"
+    private val CONNECTION_STATES_BY_NUMBER = mapOf(
+        0 to STATE_UNSPECIFIED,
+        1 to STATE_CONNECTED,
+        2 to STATE_EXPIRED,
+    )
     const val WEB_URL = "https://antigravity.google.com/remote"
 
     enum class CloudEnvironmentState { UNKNOWN, ACTIVE, PAUSED, RESUMING }
@@ -149,8 +149,30 @@ object AgyCloud {
     /** Called when the cloud project list loaded: the chat list may (re)start its cloud part. */
     @Volatile var onAvailable: (() -> Unit)? = null
 
-    private fun RemoteResource.wireResource() = AgyCloudResourceV2(type, resource_id, display_name,
-        icon_url, url, is_private, default_branch)
+    private fun JSONObject.jsonString(key: String): String =
+        if (isNull(key)) "" else optString(key, "")
+
+    private fun JSONObject.jsonBool(key: String): Boolean =
+        !isNull(key) && optBoolean(key, false)
+
+    private fun JSONArray?.jsonObjects(): List<JSONObject> {
+        val array = this ?: return emptyList()
+        return buildList(array.length()) {
+            for (i in 0 until array.length()) {
+                array.optJSONObject(i)?.let(::add)
+            }
+        }
+    }
+
+    private fun JSONObject.toCloudResource() = AgyCloudResourceV2(
+        type = jsonString("type"),
+        resourceId = jsonString("resourceId"),
+        displayName = jsonString("displayName"),
+        iconUrl = jsonString("iconUrl"),
+        url = jsonString("url"),
+        isPrivate = jsonBool("isPrivate"),
+        defaultBranch = jsonString("defaultBranch"),
+    )
 
     private fun AgyCloudProjectV2.toCloudProject(owner: AgyCloudOwnerV2): CloudProject =
         CloudProject(id = id, name = name.ifBlank { "云端项目" }, repos = resources, owner = owner)
@@ -256,8 +278,8 @@ object AgyCloud {
     }
 
     /**
-     * Resumes a paused cloud conversation environment via the typed Wire RPC
-     * `exa.language_server_pb.LanguageServerService/WarmUpEnvironment`.
+     * Resumes a paused cloud conversation environment via
+     * `LanguageServerService/WarmUpEnvironment`.
      */
     suspend fun resumeEnvironment(conversationId: String): Result<Unit> = withContext(Dispatchers.IO) {
         val id = conversationId.trim()
@@ -266,9 +288,9 @@ object AgyCloud {
         val origin = resourceOrigin()
         _environmentStates.update { it + (id to CloudEnvironmentState.RESUMING) }
         _environmentErrors.update { it - id }
-        val result = withAgyHubAccount(origin.endpoint) { client ->
+        val result = withAgyHubJsonAccount(origin.endpoint) { client ->
             checkOrigin(origin)
-            client.WarmUpEnvironment().execute(WarmUpEnvironmentRequest(cascade_id = id))
+            client.unary("WarmUpEnvironment", JSONObject().put("cascadeId", id))
             checkOrigin(origin)
         }
         result.fold(
@@ -306,13 +328,19 @@ object AgyCloud {
     }
 
     suspend fun resourceProviders(origin: ResourceOrigin): Result<List<ResourceProvider>> =
-        withAgyHubAccount(origin.endpoint) { client ->
+        withAgyHubJsonAccount(origin.endpoint) { client ->
             checkOrigin(origin)
-            val providers = client.ListResourceProviders().execute(ListResourceProvidersRequest(backend = BACKEND))
-                .providers.groupBy { it.type }.values.mapNotNull { entries ->
+            val response = client.unary(
+                method = "ListResourceProviders",
+                body = JSONObject().put("backend", BACKEND),
+                requireBody = true,
+            )
+            val providers = response.optJSONArray("providers").jsonObjects()
+                .groupBy { it.jsonString("type") }.values.mapNotNull { entries ->
                     val provider = entries.singleOrNull() ?: return@mapNotNull null
-                    if (provider.type.isBlank() || provider.type.length > 128) return@mapNotNull null
-                    ResourceProvider(provider.type, provider.display_name.ifBlank { provider.type }.take(256))
+                    val type = provider.jsonString("type")
+                    if (type.isBlank() || type.length > 128) return@mapNotNull null
+                    ResourceProvider(type, provider.jsonString("displayName").ifBlank { type }.take(256))
                 }.take(64)
             checkOrigin(origin)
             providers
@@ -321,19 +349,25 @@ object AgyCloud {
     /** Exposes only resource descriptors. Picker OAuth tokens are deliberately
      * not passed to the app UI, browser or a separate credential store. */
     suspend fun resources(origin: ResourceOrigin, provider: ResourceProvider): Result<List<AgyCloudResourceV2>> =
-        withAgyHubAccount(origin.endpoint) { client ->
+        withAgyHubJsonAccount(origin.endpoint) { client ->
             checkOrigin(origin)
-            val advertised = client.ListResourceProviders().execute(ListResourceProvidersRequest(backend = BACKEND))
-                .providers.count { it.type == provider.type }
+            val advertised = client.unary(
+                method = "ListResourceProviders",
+                body = JSONObject().put("backend", BACKEND),
+                requireBody = true,
+            ).optJSONArray("providers").jsonObjects().count { it.jsonString("type") == provider.type }
             check(advertised == 1) { "资源提供方已变化" }
-            val response = client.ListAvailableResources().execute(
-                ListAvailableResourcesRequest(backend = BACKEND, type = provider.type))
+            val rawResources = client.unary(
+                method = "ListAvailableResources",
+                body = JSONObject().put("backend", BACKEND).put("type", provider.type),
+                requireBody = true,
+            ).optJSONArray("resources").jsonObjects()
             checkOrigin(origin)
             // Use the native resource type, which may be more specific than
             // provider type. Preserve complete descriptors for attachment.
-            val valid = response.resources.filter { it.type.isNotBlank() && it.resource_id.isNotBlank() }
-                .map { it.wireResource() }
-            check(valid.size == response.resources.size && valid.size <= 2000 &&
+            val valid = rawResources.map { it.toCloudResource() }
+                .filter { it.type.isNotBlank() && it.resourceId.isNotBlank() }
+            check(valid.size == rawResources.size && valid.size <= 2000 &&
                 valid.map(::resourceKey).distinct().size == valid.size) { "资源清单不完整或身份不明确" }
             valid.sortedBy { it.displayName.lowercase() }
         }
@@ -348,37 +382,76 @@ object AgyCloud {
 
     // ------------------------------------------------------------------------------------------------ GitHub and plugins
 
-    private fun isConnected(value: exa.language_server_pb.PluginConnection) =
-        value.state == RemoteAgentProxyPluginconnection_State.REMOTEAGENTPROXYPLUGINCONNECTION_STATE_CONNECTED
+    private fun connectionStateName(connection: JSONObject): String {
+        val raw = connection.opt("state") ?: return STATE_UNSPECIFIED
+        if (raw === JSONObject.NULL) return STATE_UNSPECIFIED
+        return when (raw) {
+            is Number -> CONNECTION_STATES_BY_NUMBER[raw.toInt()] ?: STATE_UNSPECIFIED
+            is String -> raw.trim().let { text ->
+                if (text.isEmpty()) STATE_UNSPECIFIED
+                else text.toIntOrNull()?.let { CONNECTION_STATES_BY_NUMBER[it] } ?: text
+            }
+            else -> STATE_UNSPECIFIED
+        }
+    }
 
-    private fun nativeConnections(plugin: exa.language_server_pb.PluginInfo): List<CloudConnection> {
-        val rows = plugin.connections
-        return rows.groupBy { it.connection_id }.values.mapNotNull { matches ->
+    private fun isConnectedState(state: String): Boolean =
+        state == STATE_CONNECTED || state == "CONNECTED" || state == "STATE_CONNECTED"
+
+    private fun isExpiredState(state: String): Boolean =
+        state == STATE_EXPIRED || state.endsWith("_EXPIRED")
+
+    private fun isConnected(value: JSONObject): Boolean = isConnectedState(connectionStateName(value))
+
+    private fun nativeConnections(plugin: JSONObject): List<CloudConnection> {
+        val rows = plugin.optJSONArray("connections").jsonObjects()
+        return rows.groupBy { it.jsonString("connectionId") }.values.mapNotNull { matches ->
             val connection = matches.singleOrNull() ?: return@mapNotNull null
-            val account = connection.account
-            val active = isConnected(connection)
-            CloudConnection(connection.connection_id, account, connection.state.name, active,
-                connection.state == RemoteAgentProxyPluginconnection_State.EXPIRED,
-                active && connection.connection_id.isNotBlank() && account.isNotBlank() &&
-                    rows.count { it.account == account } == 1)
+            val connectionId = connection.jsonString("connectionId")
+            val account = connection.jsonString("account")
+            val state = connectionStateName(connection)
+            val active = isConnectedState(state)
+            CloudConnection(
+                id = connectionId,
+                account = account,
+                state = state,
+                connected = active,
+                expired = isExpiredState(state),
+                canDisconnect = active && connectionId.isNotBlank() && account.isNotBlank() &&
+                    rows.count { it.jsonString("account") == account } == 1,
+            )
         }
     }
 
     suspend fun plugins(): Result<List<CloudPlugin>> {
         val origin = resourceOrigin()
-        return withAgyHubAccount(origin.endpoint) { client ->
+        return withAgyHubJsonAccount(origin.endpoint) { client ->
             checkOrigin(origin)
-            val response = client.ListRemotePlugins().execute(ListRemotePluginsRequest(backend = BACKEND))
+            val response = client.unary(
+                method = "ListRemotePlugins",
+                body = JSONObject().put("backend", BACKEND),
+                requireBody = true,
+            )
             checkOrigin(origin)
-            response.plugins.groupBy { it.plugin_id }.values.mapNotNull { group ->
-                val p = group.singleOrNull() ?: return@mapNotNull null
-                if (p.plugin_id.isBlank()) return@mapNotNull null
-                val live = p.connections.firstOrNull(::isConnected)
-                CloudPlugin(p.plugin_id, p.display_name.ifBlank { p.plugin_id }, p.description, p.logo_uri,
-                    live != null,
-                    live == null && p.connections.any { it.state == RemoteAgentProxyPluginconnection_State.EXPIRED },
-                    live?.account.orEmpty(), nativeConnections(p), origin)
-            }
+            response.optJSONArray("plugins").jsonObjects()
+                .groupBy { it.jsonString("pluginId") }.values.mapNotNull { group ->
+                    val p = group.singleOrNull() ?: return@mapNotNull null
+                    val pluginId = p.jsonString("pluginId")
+                    if (pluginId.isBlank()) return@mapNotNull null
+                    val connections = p.optJSONArray("connections").jsonObjects()
+                    val live = connections.firstOrNull(::isConnected)
+                    CloudPlugin(
+                        id = pluginId,
+                        name = p.jsonString("displayName").ifBlank { pluginId },
+                        description = p.jsonString("description"),
+                        logoUrl = p.jsonString("logoUri"),
+                        connected = live != null,
+                        expired = live == null && connections.any { isExpiredState(connectionStateName(it)) },
+                        account = live?.jsonString("account").orEmpty(),
+                        connections = nativeConnections(p),
+                        origin = origin,
+                    )
+                }
         }
     }
 
@@ -392,19 +465,23 @@ object AgyCloud {
      * Antigravity page. A provider's native HTTPS authorization URL is opened
      * unchanged, without attaching our signed-in Google email. */
     suspend fun connectUrl(pluginId: String, origin: ResourceOrigin = resourceOrigin()): Result<String> =
-        withAgyHubAccount(origin.endpoint) { client ->
+        withAgyHubJsonAccount(origin.endpoint) { client ->
             checkOrigin(origin)
-            val p = client.ListRemotePlugins().execute(ListRemotePluginsRequest(backend = BACKEND))
-                .plugins.singleOrNull { it.plugin_id == pluginId } ?: error("云端插件身份不明确")
-            val page = httpsUrl(p.connect_uri)?.takeIf { it.host == "antigravity.google.com" }
+            val p = client.unary(
+                method = "ListRemotePlugins",
+                body = JSONObject().put("backend", BACKEND),
+                requireBody = true,
+            ).optJSONArray("plugins").jsonObjects()
+                .singleOrNull { it.jsonString("pluginId") == pluginId } ?: error("云端插件身份不明确")
+            val page = httpsUrl(p.jsonString("connectUri"))?.takeIf { it.host == "antigravity.google.com" }
             val destination = if (page != null) {
-                val email = client.GetUserStatus().execute(
-                    exa.language_server_pb.GetUserStatusRequest(metadata = exa.language_server_pb.Metadata()))
-                    .user_status?.email?.takeIf { it.isNotBlank() && it != "null" }
+                val email = client.unary("GetUserStatus", JSONObject().put("metadata", JSONObject()))
+                    .optJSONObject("userStatus")?.jsonString("email")
+                    ?.takeIf { it.isNotBlank() && it != "null" }
                 if (email == null) page.toString() else android.net.Uri.parse("https://accounts.google.com/AccountChooser")
                     .buildUpon().appendQueryParameter("Email", email)
                     .appendQueryParameter("continue", page.toString()).build().toString()
-            } else httpsUrl(p.authorize_uri)?.toString()
+            } else httpsUrl(p.jsonString("authorizeUri"))?.toString()
                 ?: error("未返回可确认的原生授权链接，请使用官方云端页面")
             checkOrigin(origin)
             destination
@@ -415,24 +492,33 @@ object AgyCloud {
      * exact uniqueness and re-read the native list before and after mutation. */
     suspend fun disconnectPlugin(plugin: CloudPlugin, connection: CloudConnection): Result<Unit> {
         val origin = plugin.origin ?: return Result.failure(IllegalStateException("插件连接来源已失效"))
-        return withAgyHubAccount(origin.endpoint) { client ->
+        return withAgyHubJsonAccount(origin.endpoint) { client ->
             checkOrigin(origin)
             check(connection in plugin.connections && connection.canDisconnect)
-            val request = ListRemotePluginsRequest(backend = BACKEND)
-            val before = client.ListRemotePlugins().execute(request).plugins
-                .singleOrNull { it.plugin_id == plugin.id } ?: error("插件身份已变化")
-            val matches = before.connections.filter { it.account == connection.account }
-            check(matches.size == 1 && matches.single().connection_id == connection.id && isConnected(matches.single())) {
+            val request = JSONObject().put("backend", BACKEND)
+            val before = client.unary("ListRemotePlugins", request, requireBody = true)
+                .optJSONArray("plugins").jsonObjects()
+                .singleOrNull { it.jsonString("pluginId") == plugin.id } ?: error("插件身份已变化")
+            val matches = before.optJSONArray("connections").jsonObjects()
+                .filter { it.jsonString("account") == connection.account }
+            check(matches.size == 1 && matches.single().jsonString("connectionId") == connection.id && isConnected(matches.single())) {
                 "原生账户连接已变化"
             }
             checkOrigin(origin)
-            client.DisconnectRemotePlugin().execute(DisconnectRemotePluginRequest(
-                backend = BACKEND, plugin_id = plugin.id, account = connection.account))
+            client.unary(
+                method = "DisconnectRemotePlugin",
+                body = JSONObject()
+                    .put("backend", BACKEND)
+                    .put("pluginId", plugin.id)
+                    .put("account", connection.account),
+            )
             checkOrigin(origin)
-            val after = client.ListRemotePlugins().execute(request).plugins
-            check(after.count { it.plugin_id == plugin.id } <= 1)
-            check(after.singleOrNull { it.plugin_id == plugin.id }?.connections.orEmpty()
-                .none { it.account == connection.account && isConnected(it) }) { "断开尚未获原生确认" }
+            val after = client.unary("ListRemotePlugins", request, requireBody = true)
+                .optJSONArray("plugins").jsonObjects()
+            check(after.count { it.jsonString("pluginId") == plugin.id } <= 1)
+            check(after.singleOrNull { it.jsonString("pluginId") == plugin.id }
+                ?.optJSONArray("connections").jsonObjects()
+                .none { it.jsonString("account") == connection.account && isConnected(it) }) { "断开尚未获原生确认" }
             checkOrigin(origin)
         }
     }
@@ -449,24 +535,31 @@ object AgyCloud {
         body: ByteArray? = null
     ): Result<SandboxPortResponse> = withContext(Dispatchers.IO) {
         val origin = resourceOrigin()
-        withAgyHubAccount(origin.endpoint) { client ->
+        withAgyHubJsonAccount(origin.endpoint) { client ->
             checkOrigin(origin)
-            val response = client.FetchSandboxPort().execute(
-                FetchSandboxPortRequest(
-                    conversation_id = conversationId,
-                    port = port,
-                    method = method,
-                    path = path.ifBlank { "/" },
-                    headers = headers.map { (k, v) -> SandboxHttpHeader(name = k, value_ = v) },
-                    body = body?.toByteString() ?: okio.ByteString.EMPTY
-                )
-            )
+            val headersArray = JSONArray()
+            headers.forEach { (k, v) ->
+                headersArray.put(JSONObject().put("name", k).put("value", v))
+            }
+            val request = JSONObject()
+                .put("conversationId", conversationId)
+                .put("port", port)
+                .put("method", method)
+                .put("path", path.ifBlank { "/" })
+                .put("headers", headersArray)
+            if (body != null && body.isNotEmpty()) {
+                request.put("body", Base64.getEncoder().encodeToString(body))
+            }
+            val response = client.unary("FetchSandboxPort", request, requireBody = true)
             checkOrigin(origin)
+            val encodedBody = response.jsonString("body")
             SandboxPortResponse(
-                statusCode = response.status_code,
-                headers = response.headers.map { h -> SandboxPortHeader(name = h.name, value = h.value_) },
-                body = response.body.toByteArray(),
-                truncated = response.truncated,
+                statusCode = if (response.isNull("statusCode")) 0 else response.optInt("statusCode", 0),
+                headers = response.optJSONArray("headers").jsonObjects().map { h ->
+                    SandboxPortHeader(name = h.jsonString("name"), value = h.jsonString("value"))
+                },
+                body = if (encodedBody.isEmpty()) ByteArray(0) else Base64.getDecoder().decode(encodedBody),
+                truncated = response.jsonBool("truncated"),
             )
         }.onSuccess {
             markEnvironmentActive(conversationId)

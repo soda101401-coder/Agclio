@@ -67,14 +67,11 @@
       "core-bridge/build.gradle.kts"
     ],
     "kotlin_files": [
-      "agent-providers/src/main/kotlin/ai/antigem/data/agent/agy/AgyCloud.kt",
       "agent-providers/src/main/kotlin/ai/antigem/data/agent/agy/AgyHubTeamProvider.kt",
       "core-bridge/src/main/kotlin/ai/antigem/data/remote/AgyHubClient.kt",
       "core-bridge/src/main/kotlin/ai/antigem/data/remote/services/AgyChatService.kt",
       "core-bridge/src/main/kotlin/ai/antigem/data/remote/services/AgyConversationService.kt",
       "core-bridge/src/main/kotlin/ai/antigem/data/remote/services/AgyLanguageService.kt",
-      "core-bridge/src/main/kotlin/ai/antigem/data/remote/services/AgyMcpService.kt",
-      "core-bridge/src/main/kotlin/ai/antigem/data/remote/services/AgyModelService.kt",
       "core-bridge/src/main/kotlin/ai/antigem/domain/chat/AgyTrajectoryArchiveCodec.kt",
       "core-bridge/src/main/kotlin/ai/antigem/domain/chat/ProtoStepTranscriptMapper.kt"
     ]

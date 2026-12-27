@@ -1,11 +1,13 @@
 package ai.antigem.data.remote.services
 
+import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
@@ -147,5 +149,62 @@ class AgyGrpcWebJsonTest {
         assertEquals("2026-12-27T07:00:00Z", obj.protoTimestampIdentity("rfcTs"))
         assertEquals("1700000000:42", obj.protoTimestampIdentity("objTs"))
         assertNull(obj.protoTimestampIdentity("missingTs"))
+    }
+
+    @Test
+    fun decodeStreamEmitsMultipleFramesAndChecksTrailerStatus() = runTest {
+        val f1 = AgyGrpcWebJson.encodeFrame("""{"isLoading":true,"states":[]}""".toByteArray(Charsets.UTF_8))
+        val f2 = AgyGrpcWebJson.encodeFrame("""{"isLoading":false,"states":[{"spec":{"serverName":"demo"}}]}""".toByteArray(Charsets.UTF_8))
+        val trailer = frame(0x80, "grpc-status: 0\r\n".toByteArray(Charsets.UTF_8))
+        val frames = mutableListOf<JSONObject>()
+        AgyGrpcWebJson.decodeStream(
+            input = ByteArrayInputStream(concat(f1, f2, trailer)),
+            headerStatus = null,
+            headerMessage = null,
+            method = "SubscribeToMcpServerStates",
+        ) { frames.add(it) }
+        assertEquals(2, frames.size)
+        assertTrue(frames[0].protoBool("isLoading"))
+        assertFalse(frames[1].protoBool("isLoading"))
+    }
+
+    @Test
+    fun decodeStreamRejectsNonZeroTrailerAndTruncatedHeader() = runTest {
+        val f1 = AgyGrpcWebJson.encodeFrame("""{"ok":true}""".toByteArray(Charsets.UTF_8))
+        val errTrailer = frame(0x80, "grpc-status: 14\r\ngrpc-message: unavailable\r\n".toByteArray(Charsets.UTF_8))
+        val err = runCatching {
+            AgyGrpcWebJson.decodeStream(
+                input = ByteArrayInputStream(concat(f1, errTrailer)),
+                headerStatus = null,
+                headerMessage = null,
+                method = "SubscribeToMcpServerStates",
+            ) {}
+        }.exceptionOrNull()
+        assertTrue(err is IOException)
+        assertTrue(err!!.message!!.contains("gRPC status 14"))
+
+        val truncated = byteArrayOf(0x00, 0x00, 0x05)
+        val truncErr = runCatching {
+            AgyGrpcWebJson.decodeStream(
+                input = ByteArrayInputStream(truncated),
+                headerStatus = 0,
+                headerMessage = null,
+                method = "SubscribeToMcpServerStates",
+            ) {}
+        }.exceptionOrNull()
+        assertTrue(truncErr is IOException)
+    }
+
+    @Test
+    fun modelEnumNumberBijectionMatchesProtoValues() {
+        assertEquals(0, AgyModelService.resolveModelNumber(""))
+        assertEquals(0, AgyModelService.resolveModelNumber("MODEL_UNSPECIFIED"))
+        assertEquals(246, AgyModelService.resolveModelNumber("MODEL_GOOGLE_GEMINI_2_5_PRO"))
+        assertEquals(333, AgyModelService.resolveModelNumber("MODEL_CLAUDE_4_5_SONNET"))
+        assertEquals(1001, AgyModelService.resolveModelNumber("MODEL_PLACEHOLDER_M1"))
+        assertEquals(2650, AgyModelService.resolveModelNumber("MODEL_PLACEHOLDER_M1650"))
+        assertEquals("MODEL_CLAUDE_4_5_SONNET", AgyModelService.modelNameForNumber(333))
+        assertEquals("MODEL_PLACEHOLDER_M47", AgyModelService.modelNameForNumber(1047))
+        assertEquals("MODEL_UNSPECIFIED", AgyModelService.modelNameForNumber(999))
     }
 }

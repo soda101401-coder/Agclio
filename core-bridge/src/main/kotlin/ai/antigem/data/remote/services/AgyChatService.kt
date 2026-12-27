@@ -1,27 +1,7 @@
 package ai.antigem.data.remote.services
 
 import ai.antigem.data.preferences.AuthPreferences
-import exa.language_server_pb.ApprovalInteraction
-import exa.language_server_pb.CascadeBrowserActionInteraction
-import exa.language_server_pb.CascadeCaptureBrowserScreenshotInteraction
-import exa.language_server_pb.CascadeClickBrowserPixelInteraction
-import exa.language_server_pb.CascadeConfirmBrowserSetupInteraction
-import exa.language_server_pb.CascadeDeployInteraction
-import exa.language_server_pb.CascadeExecuteBrowserJavaScriptInteraction
-import exa.language_server_pb.CascadeMcpInteraction
-import exa.language_server_pb.CascadeOpenBrowserSetupInteraction
-import exa.language_server_pb.CascadeOpenBrowserUrlInteraction
-import exa.language_server_pb.CascadeReadUrlContentInteraction
-import exa.language_server_pb.CascadeRunCommandInteraction
-import exa.language_server_pb.CascadeSendCommandInputInteraction
-import exa.language_server_pb.CascadeUserInteraction
 import exa.language_server_pb.ContextScopeItem
-import exa.language_server_pb.DeployTarget
-import exa.language_server_pb.ElicitationInteraction
-import exa.language_server_pb.FilePermissionInteraction
-import exa.language_server_pb.HandleCascadeUserInteractionRequest
-import exa.language_server_pb.PermissionInteraction
-import exa.language_server_pb.PermissionScope
 import exa.language_server_pb.SlashCommandDefinition
 import exa.language_server_pb.SlashCommandScopeItem
 import exa.language_server_pb.SlashCommandType
@@ -30,6 +10,7 @@ import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /**
  * Dedicated RPC service for chat sessions: streaming state frames and handling interactive approvals.
@@ -137,128 +118,90 @@ class AgyChatService {
         sandboxOverride: Boolean = false,
         elicitationAction: String = "",
         elicitationContentJson: String = "",
-        deployTarget: DeployTarget? = null,
+        deployTarget: String? = null,
         deploySubdomain: String = "",
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val permScope = when (scope.uppercase()) {
-            "PERMISSION_SCOPE_CONVERSATION", "CONVERSATION" -> PermissionScope.PERMISSION_SCOPE_CONVERSATION
-            "PERMISSION_SCOPE_WORKSPACE" -> PermissionScope.PERMISSION_SCOPE_WORKSPACE
-            "WORKSPACE", "PERMISSION_SCOPE_PROJECT", "PROJECT" -> PermissionScope.PERMISSION_SCOPE_PROJECT
-            "PERMISSION_SCOPE_GLOBAL", "GLOBAL", "PERMISSION_SCOPE_PERMANENT" -> PermissionScope.PERMISSION_SCOPE_GLOBAL
-            else -> PermissionScope.PERMISSION_SCOPE_ONCE
+            "PERMISSION_SCOPE_CONVERSATION", "CONVERSATION" -> "PERMISSION_SCOPE_CONVERSATION"
+            "PERMISSION_SCOPE_WORKSPACE" -> "PERMISSION_SCOPE_WORKSPACE"
+            "WORKSPACE", "PERMISSION_SCOPE_PROJECT", "PROJECT" -> "PERMISSION_SCOPE_PROJECT"
+            "PERMISSION_SCOPE_GLOBAL", "GLOBAL", "PERMISSION_SCOPE_PERMANENT" -> "PERMISSION_SCOPE_GLOBAL"
+            else -> "PERMISSION_SCOPE_ONCE"
         }
 
-        val interaction = when (interactionType.lowercase()) {
-            "mcp" -> CascadeUserInteraction(
-                trajectory_id = trajectoryId,
-                step_index = stepIndex,
-                mcp = CascadeMcpInteraction(confirm = allow)
+        val interaction = JSONObject()
+            .put("trajectoryId", trajectoryId)
+            .put("stepIndex", stepIndex)
+
+        when (interactionType.lowercase()) {
+            "mcp" -> interaction.put("mcp", JSONObject().put("confirm", allow))
+            "approvalinteraction", "approval_interaction" ->
+                interaction.put("approvalInteraction", JSONObject().put("confirm", allow))
+            "readurlcontent", "read_url_content" ->
+                interaction.put("readUrlContent", JSONObject().put("confirm", allow))
+            "browseraction", "browser_action" ->
+                interaction.put("browserAction", JSONObject().put("confirm", allow))
+            "openbrowserurl", "open_browser_url" ->
+                interaction.put("openBrowserUrl", JSONObject().put("confirm", allow))
+            "executebrowserjavascript", "execute_browser_javascript" ->
+                interaction.put("executeBrowserJavascript", JSONObject().put("confirm", allow))
+            "capturebrowserscreenshot", "capture_browser_screenshot" ->
+                interaction.put("captureBrowserScreenshot", JSONObject().put("confirm", allow))
+            "clickbrowserpixel", "click_browser_pixel" ->
+                interaction.put("clickBrowserPixel", JSONObject().put("confirm", allow))
+            "openbrowsersetup", "open_browser_setup" ->
+                interaction.put("openBrowserSetup", JSONObject().put("confirm", allow))
+            "confirmbrowsersetup", "confirm_browser_setup" ->
+                interaction.put("confirmBrowserSetup", JSONObject().put("confirm", allow))
+            "filepermission", "file_permission" -> interaction.put(
+                "filePermission",
+                JSONObject()
+                    .put("allow", allow)
+                    .put("scope", if (allow) permScope else "PERMISSION_SCOPE_ONCE")
+                    .put("absolutePathUri", absolutePathUri),
             )
-            "approvalinteraction", "approval_interaction" -> CascadeUserInteraction(
-                trajectory_id = trajectoryId,
-                step_index = stepIndex,
-                approval_interaction = ApprovalInteraction(confirm = allow)
+            "elicitation" -> interaction.put(
+                "elicitation",
+                JSONObject()
+                    .put("action", elicitationAction.ifBlank { if (allow) "accept" else "decline" })
+                    .put("contentJson", elicitationContentJson),
             )
-            "readurlcontent", "read_url_content" -> CascadeUserInteraction(
-                trajectory_id = trajectoryId,
-                step_index = stepIndex,
-                read_url_content = CascadeReadUrlContentInteraction(confirm = allow)
+            "runcommand", "run_command" -> interaction.put(
+                "runCommand",
+                JSONObject()
+                    .put("confirm", allow)
+                    .put("proposedCommandLine", proposedCommandLine)
+                    .put("submittedCommandLine", submittedCommandLine.ifBlank { proposedCommandLine })
+                    .put("sandboxOverride", sandboxOverride),
             )
-            "browseraction", "browser_action" -> CascadeUserInteraction(
-                trajectory_id = trajectoryId,
-                step_index = stepIndex,
-                browser_action = CascadeBrowserActionInteraction(confirm = allow)
+            "sendcommandinput", "send_command_input" ->
+                interaction.put("sendCommandInput", JSONObject().put("confirm", allow))
+            "deploy" -> interaction.put(
+                "deploy",
+                JSONObject()
+                    .put("cancel", !allow)
+                    .apply { deployTarget?.takeIf { it.isNotBlank() }?.let { put("deployTarget", it) } }
+                    .put("subdomain", deploySubdomain),
             )
-            "openbrowserurl", "open_browser_url" -> CascadeUserInteraction(
-                trajectory_id = trajectoryId,
-                step_index = stepIndex,
-                open_browser_url = CascadeOpenBrowserUrlInteraction(confirm = allow)
-            )
-            "executebrowserjavascript", "execute_browser_javascript" -> CascadeUserInteraction(
-                trajectory_id = trajectoryId,
-                step_index = stepIndex,
-                execute_browser_javascript = CascadeExecuteBrowserJavaScriptInteraction(confirm = allow)
-            )
-            "capturebrowserscreenshot", "capture_browser_screenshot" -> CascadeUserInteraction(
-                trajectory_id = trajectoryId,
-                step_index = stepIndex,
-                capture_browser_screenshot = CascadeCaptureBrowserScreenshotInteraction(confirm = allow)
-            )
-            "clickbrowserpixel", "click_browser_pixel" -> CascadeUserInteraction(
-                trajectory_id = trajectoryId,
-                step_index = stepIndex,
-                click_browser_pixel = CascadeClickBrowserPixelInteraction(confirm = allow)
-            )
-            "openbrowsersetup", "open_browser_setup" -> CascadeUserInteraction(
-                trajectory_id = trajectoryId,
-                step_index = stepIndex,
-                open_browser_setup = CascadeOpenBrowserSetupInteraction(confirm = allow)
-            )
-            "confirmbrowsersetup", "confirm_browser_setup" -> CascadeUserInteraction(
-                trajectory_id = trajectoryId,
-                step_index = stepIndex,
-                confirm_browser_setup = CascadeConfirmBrowserSetupInteraction(confirm = allow)
-            )
-            "filepermission", "file_permission" -> CascadeUserInteraction(
-                trajectory_id = trajectoryId,
-                step_index = stepIndex,
-                file_permission = FilePermissionInteraction(
-                    allow = allow,
-                    scope = if (allow) permScope else PermissionScope.PERMISSION_SCOPE_ONCE,
-                    absolute_path_uri = absolutePathUri
-                )
-            )
-            "elicitation" -> CascadeUserInteraction(
-                trajectory_id = trajectoryId,
-                step_index = stepIndex,
-                elicitation = ElicitationInteraction(
-                    action = elicitationAction.ifBlank { if (allow) "accept" else "decline" },
-                    content_json = elicitationContentJson
-                )
-            )
-            "runcommand", "run_command" -> CascadeUserInteraction(
-                trajectory_id = trajectoryId,
-                step_index = stepIndex,
-                run_command = CascadeRunCommandInteraction(
-                    confirm = allow,
-                    proposed_command_line = proposedCommandLine,
-                    submitted_command_line = submittedCommandLine.ifBlank { proposedCommandLine },
-                    sandbox_override = sandboxOverride
-                )
-            )
-            "sendcommandinput", "send_command_input" -> CascadeUserInteraction(
-                trajectory_id = trajectoryId,
-                step_index = stepIndex,
-                send_command_input = CascadeSendCommandInputInteraction(confirm = allow)
-            )
-            "deploy" -> CascadeUserInteraction(
-                trajectory_id = trajectoryId,
-                step_index = stepIndex,
-                deploy = CascadeDeployInteraction(
-                    cancel = !allow,
-                    deploy_target = deployTarget,
-                    subdomain = deploySubdomain
-                )
-            )
-            else -> CascadeUserInteraction(
-                trajectory_id = trajectoryId,
-                step_index = stepIndex,
-                permission = PermissionInteraction(
-                    allow = allow,
-                    scope = if (allow) permScope else PermissionScope.PERMISSION_SCOPE_ONCE,
-                    user_deny_instruction = if (!allow) userDenyInstruction.ifBlank { "User rejected this command." } else ""
-                )
+            else -> interaction.put(
+                "permission",
+                JSONObject()
+                    .put("allow", allow)
+                    .put("scope", if (allow) permScope else "PERMISSION_SCOPE_ONCE")
+                    .put(
+                        "userDenyInstruction",
+                        if (!allow) userDenyInstruction.ifBlank { "User rejected this command." } else "",
+                    ),
             )
         }
 
-        val req = HandleCascadeUserInteractionRequest(
-            cascade_id = cascadeId,
-            interaction = interaction
-        )
+        val req = JSONObject()
+            .put("cascadeId", cascadeId)
+            .put("interaction", interaction)
 
         // A rejected or ambiguous approval must not be replaced with a broader
         // resolve-all operation. Only the explicit targeted native request.
-        withAgyHubCascade(hubUrl, cascadeId) { it.HandleCascadeUserInteraction().execute(req); Unit }
+        withAgyHubJsonCascade(hubUrl, cascadeId) { it.unary("HandleCascadeUserInteraction", req); Unit }
     }
 
 }

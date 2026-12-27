@@ -10,6 +10,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 
 /**
  * Bound framed gRPC-Web JSON client targeting a verified AGY Hub endpoint.
@@ -156,15 +157,7 @@ internal object AgyGrpcWebJson {
         body: JSONObject = JSONObject(),
         requireBody: Boolean = false,
     ): JSONObject {
-        val jsonBytes = body.toString().toByteArray(Charsets.UTF_8)
-        val frame = encodeFrame(jsonBytes)
-        val url = "${baseUrl.trimEnd('/')}/$SERVICE_PATH/$method"
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", "antiGem-Android-Native")
-            .header("X-Grpc-Web", "1")
-            .post(frame.toRequestBody(MEDIA_TYPE))
-            .build()
+        val request = buildRequest(baseUrl, method, body)
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IOException("AGY $method HTTP ${response.code}")
@@ -180,6 +173,104 @@ internal object AgyGrpcWebJson {
                 requireBody = requireBody,
             )
         }
+    }
+
+    internal fun buildRequest(baseUrl: String, method: String, body: JSONObject): Request {
+        val jsonBytes = body.toString().toByteArray(Charsets.UTF_8)
+        val frame = encodeFrame(jsonBytes)
+        val url = "${baseUrl.trimEnd('/')}/$SERVICE_PATH/$method"
+        return Request.Builder()
+            .url(url)
+            .header("User-Agent", "antiGem-Android-Native")
+            .header("X-Grpc-Web", "1")
+            .post(frame.toRequestBody(MEDIA_TYPE))
+            .build()
+    }
+
+    internal suspend fun decodeStream(
+        input: InputStream,
+        headerStatus: Int?,
+        headerMessage: String?,
+        method: String,
+        onFrame: suspend (JSONObject) -> Unit,
+    ) {
+        val header = ByteArray(5)
+        var trailerStatus: Int? = null
+        var trailerMessage: String? = null
+        var sawData = false
+
+        while (true) {
+            val headerRead = readExact(input, header, 5)
+            if (headerRead == 0) break
+            if (headerRead < 5) {
+                throw IOException("AGY $method truncated gRPC-Web stream frame header")
+            }
+            val flag = header[0].toInt() and 0xFF
+            val size = ((header[1].toInt() and 0xFF) shl 24) or
+                ((header[2].toInt() and 0xFF) shl 16) or
+                ((header[3].toInt() and 0xFF) shl 8) or
+                (header[4].toInt() and 0xFF)
+            if (size < 0 || size > MAX_BODY_BYTES) {
+                throw IOException("AGY $method gRPC-Web stream frame size $size exceeds limit")
+            }
+            val payload = ByteArray(size)
+            if (size > 0 && readExact(input, payload, size) < size) {
+                throw IOException("AGY $method truncated gRPC-Web stream frame payload")
+            }
+            when (flag) {
+                0x00 -> {
+                    val obj = if (size == 0) {
+                        JSONObject()
+                    } else {
+                        val text = String(payload, Charsets.UTF_8)
+                        try {
+                            JSONObject(text)
+                        } catch (e: JSONException) {
+                            throw IOException("Invalid AGY $method gRPC-Web stream JSON payload", e)
+                        }
+                    }
+                    sawData = true
+                    onFrame(obj)
+                }
+                0x80 -> {
+                    val raw = String(payload, Charsets.UTF_8)
+                    val (status, message) = parseTrailers(raw)
+                    if (status != null) trailerStatus = status
+                    if (message != null) trailerMessage = message
+                }
+                else -> throw IOException(
+                    "Unsupported AGY $method gRPC-Web stream frame flag: 0x${flag.toString(16)}"
+                )
+            }
+        }
+
+        val finalStatus = trailerStatus ?: headerStatus
+        val finalMessage = trailerMessage ?: headerMessage
+        when (finalStatus) {
+            0 -> return
+            null -> {
+                if (!sawData) {
+                    throw IOException("AGY $method stream missing grpc-status trailer")
+                }
+            }
+            else -> throw IOException(
+                if (!finalMessage.isNullOrBlank()) {
+                    "AGY $method gRPC status $finalStatus: $finalMessage"
+                } else {
+                    "AGY $method gRPC status $finalStatus"
+                }
+            )
+        }
+    }
+
+    private fun readExact(input: InputStream, target: ByteArray, length: Int): Int {
+        var total = 0
+        while (total < length) {
+            val read = input.read(target, total, length - total)
+            if (read < 0) break
+            total += read
+        }
+        return total
     }
 
     private fun readBoundedBytes(body: ResponseBody?, maxBytes: Int, method: String): ByteArray {
