@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Base64
@@ -94,9 +96,6 @@ object AgyCloud {
      */
     val enabled: StateFlow<Boolean> get() = RustBridgeControlStore.agyCloudEnabled
 
-    /** Called when cloud agents are switched on or off: the chat list adds or drops its cloud part. */
-    @Volatile var onEnabledChanged: ((Boolean) -> Unit)? = null
-
     fun setEnabled(on: Boolean) {
         if (RustBridgeControlStore.agyCloudEnabled.value == on) return
         RustBridgeControlStore.setAgyCloudEnabled(on)
@@ -105,7 +104,6 @@ object AgyCloud {
             _environmentStates.value = emptyMap()
             _environmentErrors.value = emptyMap()
         }
-        onEnabledChanged?.invoke(on)
     }
 
     fun select(projectId: String?) {
@@ -136,13 +134,10 @@ object AgyCloud {
     fun isWarmingUp(message: String?): Boolean {
         val m = message.orEmpty()
         if (m.isBlank() || isNonRetryablePrecondition(m)) return false
-        return m.contains("FAILED_PRECONDITION", true) || m.contains("not enabled", true) || m.contains("Precondition", true)
+        return m.replace("%20", " ").contains("cloud conversations are not enabled", ignoreCase = true)
     }
 
     // ------------------------------------------------------------------------------------------------ projects
-
-    /** Called when the cloud project list loaded: the chat list may (re)start its cloud part. */
-    @Volatile var onAvailable: (() -> Unit)? = null
 
     private fun JSONObject.jsonString(key: String): String =
         if (isNull(key)) "" else optString(key, "")
@@ -174,7 +169,6 @@ object AgyCloud {
 
     suspend fun refreshProjects(): Result<List<CloudProject>> = withContext(Dispatchers.IO) {
         if (!enabled.value) return@withContext Result.success(emptyList())
-        val wasFailing = error.value != null
         val result = RustBridgeControlStore.refreshAgyCloudProjects(prepare = true)
         if (!enabled.value) return@withContext Result.success(emptyList())
         val list = result.getOrElse { failure ->
@@ -186,7 +180,6 @@ object AgyCloud {
         val owner = RustBridgeControlStore.currentAgyCloudOwner()
             ?: return@withContext Result.failure(IllegalStateException("云端项目来源未确认。"))
         val mapped = list.map { it.toCloudProject(owner) }
-        if (wasFailing || mapped.isNotEmpty()) onAvailable?.invoke()
         Result.success(mapped)
     }
 
@@ -268,14 +261,11 @@ object AgyCloud {
         val id = conversationId.trim()
         if (id.isEmpty()) return@withContext Result.failure(IllegalArgumentException("缺少云端会话 ID。"))
         if (!enabled.value) return@withContext Result.failure(IllegalStateException("云智能体未开启。"))
-        val origin = resourceOrigin()
+        val origin = RustBridgeControlStore.captureAgySessionScope()
         _environmentStates.update { it + (id to CloudEnvironmentState.RESUMING) }
         _environmentErrors.update { it - id }
-        val result = withAgyHubJsonAccount(origin.endpoint) { client ->
-            checkOrigin(origin)
-            client.unary("WarmUpEnvironment", JSONObject().put("cascadeId", id))
-            checkOrigin(origin)
-        }
+        val result = RustBridgeControlStore.agySessionAction(origin, id, "WarmUpEnvironment", JsonObject(emptyMap()))
+        if (RustBridgeControlStore.captureAgySessionScope() != origin) return@withContext result.map { Unit }
         result.fold(
             onSuccess = {
                 markEnvironmentActive(id)
@@ -515,11 +505,10 @@ object AgyCloud {
         path: String,
         method: String = "GET",
         headers: Map<String, String> = emptyMap(),
-        body: ByteArray? = null
+        body: ByteArray? = null,
+        origin: RustBridgeControlStore.AgySessionScope = RustBridgeControlStore.captureAgySessionScope(),
     ): Result<SandboxPortResponse> = withContext(Dispatchers.IO) {
-        val origin = resourceOrigin()
-        withAgyHubJsonAccount(origin.endpoint) { client ->
-            checkOrigin(origin)
+        runCatching {
             val headersArray = JSONArray()
             headers.forEach { (k, v) ->
                 headersArray.put(JSONObject().put("name", k).put("value", v))
@@ -533,8 +522,9 @@ object AgyCloud {
             if (body != null && body.isNotEmpty()) {
                 request.put("body", Base64.getEncoder().encodeToString(body))
             }
-            val response = client.unary("FetchSandboxPort", request, requireBody = true)
-            checkOrigin(origin)
+            val params = ai.antigem.data.session.SessionRuntimeJson.parseToJsonElement(request.toString()).jsonObject
+            val receipt = RustBridgeControlStore.agySessionAction(origin, conversationId, "FetchSandboxPort", params).getOrThrow()
+            val response = JSONObject(receipt.toString())
             val encodedBody = response.jsonString("body")
             SandboxPortResponse(
                 statusCode = if (response.isNull("statusCode")) 0 else response.optInt("statusCode", 0),
@@ -547,6 +537,7 @@ object AgyCloud {
         }.onSuccess {
             markEnvironmentActive(conversationId)
         }.recoverCatching { err ->
+            if (err is kotlinx.coroutines.CancellationException) throw err
             val raw = rpcMessage(err)
             val friendly = friendlyError(raw)
             if (isPausedEnvironmentError(raw)) {

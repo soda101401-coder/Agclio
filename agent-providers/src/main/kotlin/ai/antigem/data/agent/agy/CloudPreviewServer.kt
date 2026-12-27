@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.agy
 
 import android.util.Log
+import ai.antigem.data.session.RustBridgeControlStore
 import kotlinx.coroutines.runBlocking
 import java.io.BufferedInputStream
 import java.io.InputStream
@@ -20,22 +21,23 @@ object CloudPreviewServer {
     private const val TAG = "AgyCloud"
     private const val MAX_BODY = 32 * 1024 * 1024
 
-    private class Running(val server: ServerSocket, val conversationId: String, val vmPort: Int)
+    private class Running(val server: ServerSocket, val conversationId: String, val vmPort: Int, val origin: RustBridgeControlStore.AgySessionScope)
 
-    private val servers = mutableMapOf<String, Running>()
+    private val servers = mutableMapOf<Triple<RustBridgeControlStore.AgySessionScope, String, Int>, Running>()
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "cloud-preview").apply { isDaemon = true } }
 
     /** The local address showing [vmPort] of the chat's VM, valid while the chat exists and the app runs. */
     @Synchronized
     fun urlFor(conversationId: String, vmPort: Int): String {
-        val key = "$conversationId:$vmPort"
-        val running = servers[key]?.takeIf { !it.server.isClosed } ?: start(conversationId, vmPort).also { servers[key] = it }
+        val origin = RustBridgeControlStore.captureAgySessionScope()
+        val key = Triple(origin, conversationId, vmPort)
+        val running = servers[key]?.takeIf { !it.server.isClosed } ?: start(conversationId, vmPort, origin).also { servers[key] = it }
         return "http://127.0.0.1:${running.server.localPort}/"
     }
 
-    private fun start(conversationId: String, vmPort: Int): Running {
+    private fun start(conversationId: String, vmPort: Int, origin: RustBridgeControlStore.AgySessionScope): Running {
         val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
-        val running = Running(server, conversationId, vmPort)
+        val running = Running(server, conversationId, vmPort, origin)
         pool.execute {
             while (!server.isClosed) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break
@@ -72,7 +74,7 @@ object CloudPreviewServer {
                 val body = if (length in 1..MAX_BODY) readExactly(input, length) else null
                 val skip = setOf("host", "origin", "referer", "accept-encoding", "connection", "content-length", "if-none-match", "if-modified-since")
                 val forward = headers.filterKeys { it.lowercase() !in skip } + ("Accept-Encoding" to "identity")
-                val result = runBlocking { AgyCloud.fetchPort(r.conversationId, r.vmPort, target, method, forward, body) }
+                val result = runBlocking { AgyCloud.fetchPort(r.conversationId, r.vmPort, target, method, forward, body, r.origin) }
                 result.fold(
                     onSuccess = { resp ->
                         val hdrs = LinkedHashMap<String, String>()

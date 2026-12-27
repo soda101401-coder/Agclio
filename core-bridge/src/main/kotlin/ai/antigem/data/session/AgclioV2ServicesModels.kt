@@ -191,29 +191,7 @@ data class GlobalContextsResponse(
     val entries: List<GlobalContextEntryDto> = emptyList(),
 )
 
-// ── AGY P1 Extras (/api/v2/agy/btw, config, plugins, cloud/projects) ────────
-
-@Serializable
-data class AgyBtwV2Request(
-    val parentConversationId: String,
-    val question: String,
-    val cascadeId: String? = null,
-    val modelEnum: String? = null,
-    val workspaceUri: String? = null,
-    val cloudProjectId: String? = null,
-    val environmentId: String? = null,
-    val runtimeId: String? = null,
-    val generation: Long? = null,
-)
-
-@Serializable
-data class AgyBtwV2Response(
-    val success: Boolean = false,
-    val parentConversationId: String = "",
-    val sideCascadeId: String = "",
-    val runtimeId: String = "",
-    val accepted: Boolean = false,
-)
+// ── AGY P1 Extras (/api/v2/agy/config, plugins, cloud/projects) ────────
 
 @Serializable
 data class AgyPermissionGrantsV2(

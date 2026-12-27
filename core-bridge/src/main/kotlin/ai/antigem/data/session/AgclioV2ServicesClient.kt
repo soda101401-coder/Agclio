@@ -430,8 +430,8 @@ class AgclioV2ServicesClient(
         )
     }
 
-    private suspend fun executeCheckedEnvelope(request: Request, allowWakeRetry: Boolean = true): String {
-        val raw = executeRawSuccess(request, allowWakeRetry = allowWakeRetry)
+    private suspend fun executeCheckedEnvelope(request: Request, allowWakeRetry: Boolean = true, cancellableRead: Boolean = false): String {
+        val raw = executeRawSuccess(request, allowWakeRetry = allowWakeRetry, cancellableRead = cancellableRead)
         val obj = runCatching { SessionRuntimeJson.parseToJsonElement(raw).jsonObject }.getOrNull()
             ?: throw IOException("Invalid JSON response from bridge")
         if (obj["success"]?.jsonPrimitive?.booleanOrNull != true) {
@@ -463,22 +463,6 @@ class AgclioV2ServicesClient(
             SessionRuntimeJson.decodeFromString(AgyAccountV2Response.serializer(), raw).also {
                 check(it.success) { "AGY Hub account read failed." }
             }
-        }
-    }
-
-    suspend fun agyBtw(
-        request: AgyBtwV2Request,
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<AgyBtwV2Response> = withContext(Dispatchers.IO) {
-        runCatching {
-            val body = SessionRuntimeJson.encodeToString(AgyBtwV2Request.serializer(), request)
-            val req = Request.Builder()
-                .url("${baseUrl()}/api/v2/agy/btw")
-                .applyHeaders(extraHeaders = extraHeaders)
-                .post(body.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            val raw = executeCheckedEnvelope(req)
-            SessionRuntimeJson.decodeFromString(AgyBtwV2Response.serializer(), raw)
         }
     }
 
@@ -615,7 +599,7 @@ class AgclioV2ServicesClient(
                 .applyHeaders(profile = profile, extraHeaders = extraHeaders)
                 .get()
                 .build()
-            val raw = executeCheckedEnvelope(req)
+            val raw = executeCheckedEnvelope(req, cancellableRead = true)
             SessionRuntimeJson.decodeFromString(AgyCloudProjectsV2Response.serializer(), raw).also { receipt ->
                 check(receipt.success && receipt.owner != null && receipt.runtimeId == receipt.owner.runtimeId)
                 check(runtimeId == null || receipt.owner.runtimeId == runtimeId)
@@ -851,25 +835,23 @@ class AgclioV2ServicesClient(
         request: Request,
         authorizer: (suspend (Request) -> Request)? = requestAuthorizer,
         allowWakeRetry: Boolean = true,
+        cancellableRead: Boolean = false,
     ): String {
         val authorized = try {
             authorizer?.invoke(request) ?: request
         } catch (cancelled: CancellationException) {
             throw cancelled
         }
-        val failure: BridgeApiException? = client.newCall(authorized).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            if (response.isSuccessful) return raw
-            val obj = runCatching { SessionRuntimeJson.parseToJsonElement(raw).jsonObject }.getOrNull()
-            parseBridgeFailure(obj, "HTTP ${response.code}", httpStatus = response.code)
+        val call = client.newCall(authorized)
+        val (status, raw) = if (cancellableRead) call.awaitBridgeRead()
+            else call.execute().use { response -> response.code to response.body?.string().orEmpty() }
+        if (status in 200..299) return raw
+        val obj = runCatching { SessionRuntimeJson.parseToJsonElement(raw).jsonObject }.getOrNull()
+        val failure = parseBridgeFailure(obj, "HTTP $status", httpStatus = status)
+        if (allowWakeRetry && failure.isRuntimeSleeping) {
+            val woken = runCatching { onWakeRequired?.invoke(failure) == true }.getOrDefault(false)
+            if (woken) return executeRawSuccess(request, authorizer, allowWakeRetry = false, cancellableRead = cancellableRead)
         }
-        if (failure != null) {
-            if (allowWakeRetry && failure.isRuntimeSleeping) {
-                val woken = runCatching { onWakeRequired?.invoke(failure) == true }.getOrDefault(false)
-                if (woken) return executeRawSuccess(request, authorizer, allowWakeRetry = false)
-            }
-            throw failure
-        }
-        throw IOException("Unexpected empty bridge response")
+        throw failure
     }
 }

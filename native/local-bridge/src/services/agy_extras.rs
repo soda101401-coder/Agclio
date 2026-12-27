@@ -1,5 +1,4 @@
 //! AGY P1 peripheral routes:
-//! - `POST /api/v2/agy/btw`            — ephemeral side-question cascade via AGY Hub
 //! - `GET/POST /api/v2/agy/config`     — AGY Hub global security/planning settings read & write
 //! - `GET/POST /api/v2/agy/plugins`    — AGY native CLI plugin list & mutations
 //! - `GET /api/v2/agy/cloud/projects`  — AGY cloud (Remote Agents) project listing
@@ -57,9 +56,6 @@ const REVIEW_AUTO_EXEC: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF";
 const PLANNING_MODE_ON: &str = "PLANNING_MODE_ON";
 const PLANNING_MODE_OFF: &str = "PLANNING_MODE_OFF";
 const PLANNING_MODE_UNSPECIFIED: &str = "PLANNING_MODE_UNSPECIFIED";
-const SIDE_QUESTION_TRAJECTORY: &str = "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION";
-const CASCADE_SOURCE_CLIENT: &str = "CORTEX_TRAJECTORY_SOURCE_CASCADE_CLIENT";
-const DELIVERY_NEXT_INVOCATION: &str = "MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION";
 const PRESET_NONE: &str = "AGENT_PERMISSION_PRESET_NONE";
 const PRESET_UNSPECIFIED: &str = "AGENT_PERMISSION_PRESET_UNSPECIFIED";
 const POLICY_ALLOW: &str = "AGENT_SETTING_POLICY_ALLOW";
@@ -90,7 +86,6 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     };
     Router::new()
         .route("/api/v2/agy/account", get(account::get_account))
-        .route("/api/v2/agy/btw", post(post_btw))
         .route("/api/v2/agy/config", get(get_config).post(post_config))
         .route("/api/v2/agy/cloud/projects", get(cloud_projects::list).post(cloud_projects::mutate))
         .route("/api/v2/agy/workspaces/security", get(workspace_security::get_workspace).post(workspace_security::post_workspace))
@@ -175,194 +170,6 @@ pub(super) async fn ensure_hub_for_profile(
         .filter(|s| !s.is_empty())
         .or(runtime_id);
     require_hub_for_profile(woken_runtime, None, Some(profile_name)).await
-}
-
-// ============================================================================
-// 1. POST /api/v2/agy/btw
-// ============================================================================
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgyBtwRequest {
-    pub parent_conversation_id: String,
-    pub question: String,
-    #[serde(default)]
-    pub cascade_id: Option<String>,
-    #[serde(default)]
-    pub model_enum: Option<String>,
-    #[serde(default)]
-    pub workspace_uri: Option<String>,
-    #[serde(default)]
-    pub cloud_project_id: Option<String>,
-    #[serde(default)]
-    pub environment_id: Option<String>,
-    #[serde(default)]
-    pub runtime_id: Option<String>,
-    #[serde(default)]
-    pub generation: Option<u64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct AgyBtwResponse {
-    pub success: bool,
-    pub parent_conversation_id: String,
-    pub side_cascade_id: String,
-    pub runtime_id: String,
-    pub accepted: bool,
-}
-
-fn normalize_workspace_uri(raw: Option<&str>, cloud_project_id: Option<&str>) -> Option<String> {
-    if cloud_project_id.is_some() {
-        return None;
-    }
-    let trimmed = raw?.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if trimmed.starts_with("file://") {
-        Some(trimmed.to_owned())
-    } else {
-        Some(format!("file://{trimmed}"))
-    }
-}
-
-async fn post_btw(State(state): State<AgyExtrasState>, headers: HeaderMap, Json(req): Json<AgyBtwRequest>) -> Response {
-    let profile = match resolve_profile(&headers) {
-        Ok(p) => p,
-        Err(err) => return reply_err(err),
-    };
-    let parent_id = req.parent_conversation_id.trim();
-    if parent_id.is_empty() {
-        return reply_msg(
-            StatusCode::BAD_REQUEST,
-            "parentConversationId must not be blank",
-        );
-    }
-    let question = req.question.trim();
-    if question.is_empty() {
-        return reply_msg(StatusCode::BAD_REQUEST, "question must not be blank");
-    }
-
-    let endpoint = match ensure_hub_for_profile(state.host.as_ref(), req.runtime_id.as_deref(), req.generation, Some(&profile)).await {
-        Ok(ep) => ep,
-        Err(resp) => return resp,
-    };
-
-    let side_id = req
-        .cascade_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(generate_ephemeral_id);
-
-    let cloud_pid = req
-        .cloud_project_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let env_id = req.environment_id.as_deref().unwrap_or("").trim();
-    let workspace_uri = normalize_workspace_uri(req.workspace_uri.as_deref(), cloud_pid);
-
-    let mut start_body = json!({
-        "cascadeId": side_id,
-        "source": CASCADE_SOURCE_CLIENT,
-        "trajectoryType": SIDE_QUESTION_TRAJECTORY,
-        "parentConversationId": parent_id,
-        "customAgentSpec": {
-            "builtinAgent": {
-                "defaultAgent": {
-                    "isGoogle": false,
-                    "isInteractive": false
-                }
-            }
-        },
-        "requestedModel": req.model_enum.as_deref().unwrap_or("MODEL_UNSPECIFIED"),
-    });
-    if let Some(uri) = &workspace_uri {
-        start_body["workspaceUris"] = json!([uri]);
-        start_body["overrideWorkspaceUris"] = json!([uri]);
-    }
-    if let Some(pid) = cloud_pid {
-        start_body["backend"] = json!(REMOTE_BACKEND);
-        start_body["projectEnvConfig"] = if env_id.is_empty() {
-            json!({
-                "projectId": pid,
-                "defaultProjectEnvironment": {}
-            })
-        } else {
-            json!({
-                "projectId": pid,
-                "environmentId": env_id
-            })
-        };
-    } else if !env_id.is_empty() {
-        start_body["projectEnvConfig"] = json!({ "environmentId": env_id });
-    }
-
-    if let Err(err) = unary_rpc(
-        &endpoint.base_url,
-        endpoint.framed_header.clone(),
-        &endpoint.csrf,
-        "StartCascade",
-        &start_body,
-        RPC_TIMEOUT,
-    )
-    .await
-    {
-        return reply_msg(StatusCode::BAD_GATEWAY, err);
-    }
-
-    let mut send_body = json!({
-        "cascadeId": side_id,
-        "items": [{ "text": question }],
-        "cascadeConfig": {
-            "autoExecutionPolicy": REVIEW_AUTO_EXEC,
-        },
-        "customAgentSpec": {
-            "builtinAgent": {
-                "defaultAgent": {
-                    "isGoogle": false,
-                    "isInteractive": false
-                }
-            }
-        },
-        "deliveryStrategy": DELIVERY_NEXT_INVOCATION,
-    });
-    if let Some(model) = req
-        .model_enum
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        if cloud_pid.is_some() {
-            send_body["cascadeConfig"]["planModel"] = json!(model);
-        } else {
-            send_body["cascadeConfig"]["requestedModel"] = json!(model);
-        }
-    }
-
-    if let Err(err) = unary_rpc(
-        &endpoint.base_url,
-        endpoint.framed_header,
-        &endpoint.csrf,
-        "SendUserCascadeMessage",
-        &send_body,
-        RPC_TIMEOUT,
-    )
-    .await
-    {
-        return reply_msg(StatusCode::BAD_GATEWAY, err);
-    }
-
-    reply_ok(&AgyBtwResponse {
-        success: true,
-        parent_conversation_id: parent_id.to_owned(),
-        side_cascade_id: side_id,
-        runtime_id: endpoint.runtime_id,
-        accepted: true,
-    })
 }
 
 // ============================================================================

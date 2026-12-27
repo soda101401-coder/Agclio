@@ -21,6 +21,7 @@ import ai.antigem.data.agent.MessageEditOutcome
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.session.AgclioV2ServicesClient
 import ai.antigem.data.session.toAgentControl
+import ai.antigem.data.session.RustBridgeControlStore
 import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.data.session.SessionRuntimeJson
 import ai.antigem.domain.model.AgentKind
@@ -49,6 +50,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -233,29 +235,28 @@ class AgySessionFacade(
             question = cleanQuestion,
             isRunning = true,
         )
+        val submitted = _activeSideQuestion.value
+        val origin = RustBridgeControlStore.captureAgySessionScope()
+        val runtimeId = nativeRuntimeId(parentConversationId)
+        val model = rustBackend.selectedModelId.value
         scope.launch {
-            val runtimeId = nativeRuntimeId(parentConversationId) ?: accountRuntimeId()
-            val generation = runtimeId?.let(LocalServerManager::currentAgyHubRpcBinding)?.generation
-            v2Services.agyBtw(
-                ai.antigem.data.session.AgyBtwV2Request(
-                    parentConversationId = parentConversationId,
-                    question = cleanQuestion,
-                    modelEnum = rustBackend.selectedModelId.value.takeIf { it.isNotBlank() },
-                    workspaceUri = workspaceUri,
-                    cloudProjectId = cloudProjectId,
-                    runtimeId = runtimeId,
-                    generation = generation,
-                )
-            ).onSuccess { resp ->
-                _activeSideQuestion.value = _activeSideQuestion.value?.copy(
-                    sideCascadeId = resp.sideCascadeId.takeIf { it.isNotBlank() },
-                    isRunning = false,
-                    error = if (resp.success && resp.accepted) null else "Side question was not accepted.",
+            RustBridgeControlStore.agySessionAction(origin, parentConversationId, "AskSideQuestion", buildJsonObject {
+                put("question", cleanQuestion)
+                model.takeIf { it.isNotBlank() }?.let { put("modelEnum", it) }
+                workspaceUri?.let { put("workspaceUri", it) }
+                if (cloudProjectId != null) put("cloud", true)
+            }, runtimeId).onSuccess { raw ->
+                if (_activeSideQuestion.value !== submitted) return@onSuccess
+                val receipt = raw as? JsonObject
+                val sideId = (receipt?.get("sideCascadeId") as? JsonPrimitive)?.contentOrNull
+                val accepted = receipt?.get("accepted") == JsonPrimitive(true) && !sideId.isNullOrBlank()
+                _activeSideQuestion.value = submitted?.copy(
+                    sideCascadeId = sideId, isRunning = false,
+                    error = if (accepted) null else "Side question was not accepted.",
                 )
             }.onFailure { err ->
-                _activeSideQuestion.value = _activeSideQuestion.value?.copy(
-                    isRunning = false,
-                    error = err.message ?: "Side question request failed.",
+                if (_activeSideQuestion.value === submitted) _activeSideQuestion.value = submitted?.copy(
+                    isRunning = false, error = err.message ?: "Side question request failed.",
                 )
             }
         }
@@ -273,17 +274,47 @@ class AgySessionFacade(
     fun modelOfChat(@Suppress("UNUSED_PARAMETER") conversationId: String): String =
         rustBackend.selectedModelId.value
 
+    private var cloudHistoryObservation: Job? = null
+    private var cloudHistoryRead: Job? = null
+
+    private fun observeCloudHistory() {
+        if (cloudHistoryObservation?.isActive == true) return
+        cloudHistoryObservation = scope.launch {
+            RustBridgeControlStore.agyCloudLoading.collect { loading ->
+                if (!loading && RustBridgeControlStore.currentAgyCloudOwner() != null) rustBackend.refreshSessions()
+            }
+        }
+    }
+
+    private fun refreshCloudHistoryIfEnabled(prepare: Boolean = false) {
+        if (!RustBridgeControlStore.agyCloudEnabled.value || cloudHistoryRead?.isActive == true) return
+        cloudHistoryRead = scope.launch {
+            // Read-only native flag/project warmup; local history has already been requested independently.
+            RustBridgeControlStore.refreshAgyCloudProjects(prepare = prepare)
+        }
+    }
+
     fun start() {
+        observeCloudHistory()
         rustBackend.refreshSessions()
         checkAgyAuthStatus()
+        refreshCloudHistoryIfEnabled()
     }
-    fun onDrawerOpened() = rustBackend.refreshSessions()
+    fun onDrawerOpened() {
+        rustBackend.refreshSessions()
+        refreshCloudHistoryIfEnabled(prepare = true)
+    }
     fun onAppForegrounded() {
         rustBackend.onAppForegrounded()
         checkAgyAuthStatus()
+        refreshCloudHistoryIfEnabled()
     }
     fun retryConnections() = rustBackend.retryConnections()
-    fun dispose() = rustBackend.detach()
+    fun dispose() {
+        cloudHistoryObservation?.cancel(); cloudHistoryObservation = null
+        cloudHistoryRead?.cancel(); cloudHistoryRead = null
+        rustBackend.detach()
+    }
 
     // Native account/catalog reads also work before a chat exists. A displayed
     // native chat owns its runtime; a draft or account page uses the selected Hub.

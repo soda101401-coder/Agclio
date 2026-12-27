@@ -430,6 +430,24 @@ object RustBridgeControlStore {
         ai.antigem.data.remote.AgyAccounts.executionGeneration,
     )
 
+    /** A cloud VM operation is pinned to its conversation and storage/Bridge scope,
+     * not the Hub corresponding to the currently focused model or workspace. */
+    data class AgySessionScope internal constructor(val profile: String, val bridge: String, val connection: String)
+
+    fun captureAgySessionScope(): AgySessionScope = AgySessionScope(
+        cloudProfile(), RustPublicServices.sharedBridgeScope(), AuthPreferences.currentBridgeHttpUrl,
+    )
+
+    suspend fun agySessionAction(scope: AgySessionScope, conversationId: String, action: String,
+        params: JsonObject, runtimeId: String? = null): Result<kotlinx.serialization.json.JsonElement> {
+        fun current() = captureAgySessionScope() == scope
+        if (!current()) return Result.failure(IllegalStateException("AGY 会话来源已变化"))
+        return sessionClient.nativeAction(SessionKey(scope.profile, ProviderId.AGY, conversationId),
+            action, params, runtimeId = runtimeId, mayDispatch = ::current, prepareHostTransport = false
+        ).mapCatching { check(current()) { "AGY 会话来源已变化" }; it }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
     fun currentAgyCloudOwner(): AgyCloudOwnerV2? =
         reviewedCloudOwner?.takeIf { it.scope == cloudScope(it.scope.runtime) && _agyCloudEnabled.value }?.owner
 

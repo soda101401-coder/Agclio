@@ -4,6 +4,8 @@ use super::*;
 
 #[path = "agy_mcp_actions.rs"]
 mod mcp_actions;
+#[path = "agy_cloud_actions.rs"]
+mod cloud_actions;
 
 impl AgyDriver {
     async fn read_receipt(
@@ -44,6 +46,8 @@ impl AgyDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             match action {
+                "AskSideQuestion" => self.ask_side_question(ctx, key, &params).await,
+                "WarmUpEnvironment" | "FetchSandboxPort" => self.cloud_session_action(ctx, key, action, &params).await,
                 "RewindUserMessage" => {
                     let target = self.resolve_session_target(ctx,key,&params,false).await?;
                     self.recover_message(ctx, key, &target, &params, false).await

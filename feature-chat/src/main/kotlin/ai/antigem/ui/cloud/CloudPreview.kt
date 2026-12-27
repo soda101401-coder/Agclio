@@ -292,7 +292,7 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
     var loading by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableIntStateOf(0) }
     var webView by remember { mutableStateOf<WebView?>(null) }
-    val client = remember { SandboxClient(conversationId) { loading = it } }
+    val client = remember(conversationId) { SandboxClient(conversationId) { loading = it } }
     client.port = port
 
     fun open() {
@@ -409,6 +409,7 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
 
 /** Serves the preview page's requests from the cloud VM (WebView asks on a background thread). */
 private class SandboxClient(private val conversationId: String, private val onLoading: (Boolean) -> Unit) : WebViewClient() {
+    private val origin = ai.antigem.data.session.RustBridgeControlStore.captureAgySessionScope()
     @Volatile var port: Int = 5173
 
     override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) = onLoading(true)
@@ -426,7 +427,7 @@ private class SandboxClient(private val conversationId: String, private val onLo
         // no conditional requests: a 304 cannot be handed to WebView from here
         val skip = setOf("host", "origin", "referer", "accept-encoding", "connection", "if-none-match", "if-modified-since")
         val headers = request.requestHeaders.filterKeys { it.lowercase() !in skip } + ("Accept-Encoding" to "identity")
-        val result = runBlocking { AgyCloud.fetchPort(conversationId, targetPort, path, request.method ?: "GET", headers) }
+        val result = runBlocking { AgyCloud.fetchPort(conversationId, targetPort, path, request.method ?: "GET", headers, origin = origin) }
         return result.fold(
             onSuccess = { r -> toResponse(r, request.isForMainFrame) },
             onFailure = { e ->
