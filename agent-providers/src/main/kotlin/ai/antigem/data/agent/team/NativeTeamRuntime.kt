@@ -219,8 +219,6 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         return ok
     }
 
-    private val _attemptReceiptChanges = MutableStateFlow(0L)
-    val attemptReceiptChanges: StateFlow<Long> = _attemptReceiptChanges.asStateFlow()
     private val orchestrator = TeamOrchestrator(
         directory = this,
         driver = this,
@@ -243,7 +241,6 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     fun receiptBelongsTo(node: TeamSessionNode, scope: String?): Boolean =
         scope != null && node.receiptScope == scope
 
-    suspend fun recoveredAttempts(scope: String): List<TeamAttemptReceipt> = emptyList()
     val sessions: StateFlow<List<TeamSessionNode>> = graphSnapshot.map { snapshot ->
         snapshot?.nodes.orEmpty().mapNotNull { row ->
             val owner = row.nativeOwner ?: return@mapNotNull null

@@ -12,10 +12,8 @@ class DshLocalTeam internal constructor(private val dsh: DshChatBackend) {
     private val runtime: NativeTeamRuntime? get() = app?.let(NativeTeamRuntime::get)
 
     val sessions get() = runtime?.sessions
-    val attemptReceiptChanges get() = runtime?.attemptReceiptChanges
     fun receiptScope(conversation: Conversation) = runtime?.receiptScope(conversation)
     fun receiptBelongsTo(node: TeamSessionNode, scope: String?) = runtime?.receiptBelongsTo(node, scope) == true
-    suspend fun recoveredAttempts(scope: String) = runtime?.recoveredAttempts(scope).orEmpty()
     val statusFeedReady get() = runtime?.statusFeedReady
 
     suspend fun cancelChild(rootId: String, childId: String): Boolean =

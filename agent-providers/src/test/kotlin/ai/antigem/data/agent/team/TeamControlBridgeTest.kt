@@ -21,6 +21,8 @@ class TeamControlBridgeTest {
         private val parents = mutableMapOf<String, String>()
         private val rows = mutableMapOf<String, org.json.JSONObject>()
 
+        override suspend fun subagentSchedule(body: org.json.JSONObject) = schedulerReceipt(body)
+
         override suspend fun admission(body: org.json.JSONObject): org.json.JSONObject? {
             return when (body.getString("action")) {
                 "register_root" -> {

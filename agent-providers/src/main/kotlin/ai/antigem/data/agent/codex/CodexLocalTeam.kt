@@ -41,10 +41,8 @@ import java.util.concurrent.ConcurrentHashMap
 class CodexLocalTeam internal constructor(private val codex: CodexSessionFacade) {
     private val runtime get() = NativeTeamRuntime.get(codex.application)
     val sessions get() = runtime.sessions
-    val attemptReceiptChanges get() = runtime.attemptReceiptChanges
     fun receiptScope(conversation: Conversation) = runtime.receiptScope(conversation)
     fun receiptBelongsTo(node: TeamSessionNode, scope: String?) = runtime.receiptBelongsTo(node, scope)
-    suspend fun recoveredAttempts(scope: String) = runtime.recoveredAttempts(scope)
     val statusFeedReady get() = runtime.statusFeedReady
     val unconfirmedWakeRoots get() = runtime.unconfirmedWakeRoots
     private val resumingThreads = ConcurrentHashMap.newKeySet<String>()

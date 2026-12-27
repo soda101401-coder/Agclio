@@ -38,146 +38,6 @@ class TeamOrchestratorTest {
         val reason: String?,
     )
 
-    private class FakeControlBridge : TeamControlBridge {
-        var nativeObservationUnavailable = false
-        var rootAdmission: suspend (JSONObject, JSONObject) -> JSONObject? = { _, receipt -> receipt }
-        var childAdmission: (JSONObject) -> JSONObject = { it }
-        val admissions = mutableListOf<JSONObject>()
-        val finished = mutableListOf<Pair<String, String>>()
-        var statusUnavailable = false
-        private val statusRows = linkedMapOf<String, JSONObject>()
-        private val nodes = linkedMapOf<String, String?>() // sessionId -> parentSessionId
-        private val epochs = mutableMapOf<String, String>()
-        private val pendingCallers = mutableMapOf<String, String>()
-
-        private fun isStrictDescendant(ancestor: String, target: String): Boolean {
-            var cur = nodes[target]
-            while (cur != null) {
-                if (cur == ancestor) return true
-                cur = nodes[cur]
-            }
-            return false
-        }
-
-        private fun postOrder(rootId: String): List<String> {
-            val out = mutableListOf<String>()
-            fun dfs(id: String) {
-                nodes.entries.filter { it.value == id }.forEach { dfs(it.key) }
-                out += id
-            }
-            dfs(rootId)
-            return out
-        }
-
-        override suspend fun admission(body: JSONObject): JSONObject? {
-            admissions += body
-            return when (body.getString("action")) {
-                "register_root" -> {
-                    val node = body.getJSONObject("node")
-                    val id = node.getString("session_id")
-                    nodes[id] = null
-                    epochs[id] = node.optString("binding_epoch", "ep-1")
-                    val receipt = JSONObject().put("ok", true).put("node", node.put("native_owner", body.getJSONObject("owner")))
-                    statusRows[id] = node
-                    rootAdmission(body, receipt)
-                }
-                "reserve" -> {
-                    pendingCallers[body.getString("attempt_id")] = body.getString("caller")
-                    JSONObject().put("replayed", false)
-                }
-                "commit" -> {
-                    val attemptId = body.getString("attempt_id")
-                    val sid = body.getJSONObject("owner").getString("conversationId")
-                    val caller = pendingCallers.remove(attemptId)
-                    nodes[sid] = caller
-                    epochs[sid] = body.optString("epoch", "ep-1")
-                    val root = generateSequence(sid) { nodes[it] }.last()
-                    val row = JSONObject().put("session_id", sid)
-                        .put("root_session_id", root).put("parent_session_id", caller)
-                        .put("binding_epoch", body.getString("epoch")).put("native_owner", body.getJSONObject("owner"))
-                        .put("status", "PENDING").put("turn_count", 0)
-                    statusRows[sid] = JSONObject(row.toString())
-                    childAdmission(JSONObject().put("node", row)
-                        .put("attempt", JSONObject().put("attemptId", attemptId).put("state", "prepared")))
-                }
-                "refuse" -> {
-                    pendingCallers.remove(body.getString("attempt_id"))
-                    JSONObject().put("ok", true)
-                }
-                "enqueue_send" -> {
-                    val caller = body.getString("caller")
-                    val target = body.getString("target")
-                    val epoch = body.optString("epoch")
-                    if (epochs[caller] != epoch || epochs[target] != epoch || !isStrictDescendant(caller, target)) {
-                        return null
-                    }
-                    JSONObject().put("ok", true).put("mode", body.getString("mode"))
-                }
-                "status" -> {
-                    val caller = body.getString("caller")
-                    val epoch = body.getString("epoch")
-                    if (statusUnavailable || caller !in nodes || epochs[caller] != epoch) return null
-                    val root = generateSequence(caller) { nodes[it] }.last()
-                    val rows = JSONArray()
-                    for ((id, value) in statusRows) {
-                        if (value.optString("root_session_id") != root || epochs[id] != epoch) continue
-                        val row = JSONObject(value.toString())
-                        rows.put(row)
-                    }
-                    val target = body.optString("target", caller)
-                    val active = nodes.keys.any { id ->
-                        isStrictDescendant(target, id) && statusRows[id]?.optString("status") !in terminalStates
-                    } || pendingCallers.values.any { it == target || isStrictDescendant(target, it) }
-                    JSONObject().put("rootSessionId", root).put("nodes", rows).put("hasActiveDescendants", active)
-                }
-                "resolve_cancel" -> {
-                    val caller = body.getString("caller")
-                    val target = body.getString("target")
-                    val epoch = body.optString("epoch")
-                    if (target !in nodes || epochs[caller] != epoch || epochs[target] != epoch || !isStrictDescendant(caller, target)) {
-                        return null
-                    }
-                    val ids = JSONArray()
-                    postOrder(target).forEach { ids.put(it) }
-                    JSONObject().put("sessionIds", ids)
-                }
-                else -> null
-            }
-        }
-
-        private val terminalStates = setOf("COMPLETED", "FAILED", "CANCELLED", "INTERRUPTED")
-
-        override suspend fun observeNodePhase(
-            sessionId: String, status: TeamSessionStatus, summary: String?, triggeredBy: String?,
-        ): ai.antigem.data.local.TeamControlNode? {
-            if (nativeObservationUnavailable) return null
-            val row = statusRows[sessionId] ?: return null
-            val prior = row.optString("status")
-            if (prior in terminalStates) return null
-            if (prior != "CANCEL_REQUESTED" || status == TeamSessionStatus.UNCONFIRMED) {
-                row.put("status", status.toControlNodeStatus().name)
-                if (summary != null) row.put("last_summary", summary)
-            }
-            return ai.antigem.data.local.TeamControlNode.fromJson(row)
-        }
-
-        override suspend fun observeTurnFinished(
-            sessionId: String, status: TeamSessionStatus, summary: String,
-        ): ai.antigem.data.local.TeamControlNode? {
-            if (nativeObservationUnavailable) return null
-            val row = statusRows[sessionId] ?: return null
-            if (row.optString("status") in terminalStates && row.optString("status") != "INTERRUPTED") return null
-            val waiting = nodes.keys.any { id ->
-                isStrictDescendant(sessionId, id) && statusRows[id]?.optString("status") !in terminalStates
-            }
-            val effective = if (status == TeamSessionStatus.COMPLETED && waiting) TeamSessionStatus.IDLE else status
-            row.put("status", effective.toControlNodeStatus().name)
-                .put("last_summary", summary).put("turn_count", row.optInt("turn_count") + 1)
-            if (effective.isTerminal) finished += sessionId to summary
-            return ai.antigem.data.local.TeamControlNode.fromJson(row)
-        }
-    }
-
     private class FakeDriver(
         private val acceptMessage: suspend () -> Boolean = { true },
         private val acceptCancellation: suspend () -> Boolean = { true },
@@ -232,6 +92,19 @@ class TeamOrchestratorTest {
 
     private suspend fun TeamOrchestrator.subtree(rootId: String): List<TeamSessionNode> =
         callbackBindings().filter { it.rootSessionId == rootId }.sortedBy { it.createdAtMs }
+    @Test fun missingRustSchedulerDoesNotLaunchOrRecomputeStatus() = runBlocking {
+        val bridge = FakeControlBridge().apply { scheduleUnavailable = true }
+        val driver = FakeDriver()
+        val team = TeamOrchestrator(FakeDirectory(defaultProfiles), driver, controlPlane = bridge)
+        team.regRoot("root")
+        val created = team.handleMcpToolCall("root", TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            buildJsonObject { put("profile_id", "codex-worker"); put("prompt", "Inspect") })
+        assertFalse(created.ok)
+        assertTrue(driver.spawnRequests.isEmpty())
+        assertFalse(bridge.admissions.any { it.getString("action") == "reserve" })
+        assertFalse(team.handleMcpToolCall("root", TeamOrchestrator.TOOL_GET_AGENT_STATUS, buildJsonObject {}).ok)
+    }
+
     @Test fun rootIsAbsentUntilExactRustAdmissionAndNeverStartsATurn() = runBlocking {
         val reachedRust = CompletableDeferred<Unit>()
         val releaseReceipt = CompletableDeferred<Unit>()
@@ -900,12 +773,12 @@ class TeamOrchestratorTest {
         val prompt = driver.spawnRequests.single().prompt
         assertTrue(prompt.contains("[Role Instructions (Codex Worker / codex-worker)]"))
         assertTrue(prompt.contains("[Handoff Context]"))
-        assertTrue(prompt.contains("Summary: Phase 1 pushed cleanly"))
-        assertTrue(prompt.contains("Decisions:"))
-        assertTrue(prompt.contains("Relevant Files:"))
+        assertTrue(prompt.contains("Phase 1 pushed cleanly"))
+        assertTrue(prompt.contains("decisions"))
+        assertTrue(prompt.contains("files"))
         assertTrue(prompt.contains("TeamOrchestrator.kt"))
-        assertTrue(prompt.contains("Constraints:"))
-        assertTrue(prompt.contains("Open Questions:"))
+        assertTrue(prompt.contains("constraints"))
+        assertTrue(prompt.contains("open_questions"))
         assertTrue(prompt.contains("[Delegated Task]"))
         assertTrue(prompt.indexOf("[Role Instructions (Codex Worker / codex-worker)]") < prompt.indexOf("[Handoff Context]"))
         assertTrue(prompt.indexOf("[Handoff Context]") < prompt.indexOf("[Delegated Task]"))
@@ -963,7 +836,7 @@ class TeamOrchestratorTest {
         assertEquals(2, activeTree.structured!!["active_children"]!!.jsonPrimitive.content.toInt())
         assertEquals(0, activeTree.structured!!["terminal_children"]!!.jsonPrimitive.content.toInt())
         assertEquals(
-            TeamOrchestrator.STATUS_ACTIVE_GUIDANCE,
+            "Active child agents are still running and will report back automatically when finished. Avoid tight status-polling loops.",
             activeTree.structured!!["guidance"]!!.jsonPrimitive.content,
         )
 

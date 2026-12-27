@@ -221,7 +221,7 @@ object RustPublicServices {
         context: Context,
         body: JSONObject,
         expectedHost: RustLocalBridge.Session? = null,
-    ): JSONObject? = teamControlPostImpl(context, "/api/local/team/control/subagent-schedule", body, expectedHost)
+    ): JSONObject? = teamControlPostImpl(context, "/api/local/team/control/subagent-schedule", body, expectedHost, propagateFailure = true)
 
     /** Stable runtime-visible location for a new app-owned attachment. */
     fun chatUploadFolder(id: String, runtimeId: String? = null): String? {

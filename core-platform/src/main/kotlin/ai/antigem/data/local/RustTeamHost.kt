@@ -319,6 +319,7 @@ internal suspend fun RustPublicServices.teamControlPostImpl(
     path: String,
     body: JSONObject,
     expectedHost: RustLocalBridge.Session? = null,
+    propagateFailure: Boolean = false,
 ): JSONObject? = kotlinx.coroutines.withContext(Dispatchers.IO) {
     if (AuthPreferences.isRemoteEndpoint()) return@withContext null
     val appContext = context.applicationContext
@@ -328,7 +329,8 @@ internal suspend fun RustPublicServices.teamControlPostImpl(
         session.call(path, body)
     } catch (e: CancellationException) {
         throw e
-    } catch (_: Throwable) {
+    } catch (failure: Throwable) {
+        if (propagateFailure) throw failure
         null
     }
 }

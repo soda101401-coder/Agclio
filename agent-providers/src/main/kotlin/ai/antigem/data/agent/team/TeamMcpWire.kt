@@ -1,7 +1,6 @@
 package ai.antigem.data.agent.team
 
 import ai.antigem.domain.model.AgentKind
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -33,64 +32,6 @@ private fun TeamProviderCapabilities.toJson(): JsonObject = buildJsonObject {
     put("queue", supportsQueue)
     put("interrupt", supportsInterrupt)
     put("multi_hop", supportsMultiHop)
-}
-
-private fun clipHandoffContext(raw: String): String {
-    val trimmed = raw.trim()
-    if (trimmed.length <= TeamOrchestrator.MAX_HANDOFF_CONTEXT_CHARS) return trimmed
-    return trimmed.take(TeamOrchestrator.MAX_HANDOFF_CONTEXT_CHARS - 14).trimEnd() + " … [truncated]"
-}
-
-internal fun formatHandoffContext(element: kotlinx.serialization.json.JsonElement?): String? {
-    if (element == null) return null
-    val formatted = when (element) {
-        is JsonPrimitive -> element.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
-        is JsonObject -> buildString {
-            fun appendField(label: String, key: String) {
-                val value = element[key] ?: return
-                when (value) {
-                    is JsonPrimitive -> value.contentOrNull?.trim()?.takeIf { it.isNotBlank() }?.let {
-                        if (isNotEmpty()) append("\n")
-                        append("$label: $it")
-                    }
-                    is JsonArray -> {
-                        val items = value.mapNotNull { item ->
-                            (item as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
-                                ?: item.toString().trim().takeIf { it.isNotBlank() && it != "null" }
-                        }
-                        if (items.isNotEmpty()) {
-                            if (isNotEmpty()) append("\n")
-                            append("$label:\n")
-                            items.forEach { append("- $it\n") }
-                            setLength(length - 1)
-                        }
-                    }
-                    else -> value.toString().trim().takeIf { it.isNotBlank() && it != "null" }?.let {
-                        if (isNotEmpty()) append("\n")
-                        append("$label: $it")
-                    }
-                }
-            }
-            appendField("Summary", "summary")
-            appendField("Decisions", "decisions")
-            appendField("Relevant Files", "files")
-            appendField("Constraints", "constraints")
-            appendField("Open Questions", "open_questions")
-            val knownKeys = setOf("summary", "decisions", "files", "constraints", "open_questions")
-            for ((k, v) in element) {
-                if (k !in knownKeys) {
-                    val rendered = (v as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
-                        ?: v.toString().trim().takeIf { it.isNotBlank() && it != "null" }
-                    if (rendered != null) {
-                        if (isNotEmpty()) append("\n")
-                        append("$k: $rendered")
-                    }
-                }
-            }
-        }.trim().takeIf { it.isNotBlank() }
-        else -> null
-    }
-    return formatted?.let(::clipHandoffContext)
 }
 
 internal fun TeamMemberProfile.toJson(): JsonObject = buildJsonObject {

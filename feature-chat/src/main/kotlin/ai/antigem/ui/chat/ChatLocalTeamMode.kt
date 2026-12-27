@@ -13,7 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -25,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.team.TeamAttemptReceipt
 import ai.antigem.data.agent.team.TeamResultDelivery
 import ai.antigem.data.agent.team.TeamSessionNode
 import ai.antigem.data.agent.team.TeamSessionStatus
@@ -112,22 +110,9 @@ internal fun ChatLocalTeamStatus(
         ordered
     }
 
-    // Single source of truth for crash recovery: Rust team-control-v1 when active in local mode,
-    // falling back to legacy team-attempts.json only when remote or on older bridges.
+    // Crash recovery is projected only from Rust control-plane receipts.
     val controlPlaneActive by team.isControlPlaneActive.collectAsStateWithLifecycle()
-    val receiptRevision by team.attemptReceiptChanges.collectAsStateWithLifecycle()
-    val loaded by produceState<Pair<String, List<TeamAttemptReceipt>>?>(null, scope, receiptRevision, controlPlaneActive) {
-        value = if (controlPlaneActive) null else scope?.let { it to team.recoveredAttempts(it) }
-    }
     val controlRecovered by team.recoveredNodes.collectAsStateWithLifecycle()
-    val recovered = remember(loaded, scope, treeRows, controlPlaneActive) {
-        if (controlPlaneActive) return@remember emptyList()
-        val liveAttempts = treeRows.mapNotNull { it.node.attempt?.attemptId }.toSet()
-        val liveSessionIds = treeRows.map { it.node.sessionId }.toSet()
-        loaded?.takeIf { it.first == scope }?.second.orEmpty()
-            .filterNot { it.attemptId in liveAttempts || (it.sessionId != null && it.sessionId in liveSessionIds) }
-            .asReversed()
-    }
     val controlInterrupted = remember(controlRecovered, graphCurrent, treeRows, controlPlaneActive) {
         if (!controlPlaneActive) return@remember emptyList()
         val liveSessionIds = treeRows.map { it.node.sessionId }.toSet()
@@ -136,19 +121,19 @@ internal fun ChatLocalTeamStatus(
             .filterNot { it.sessionId in liveSessionIds }
             .sortedByDescending { it.updatedAtMs }
     }
-    if (treeRows.isEmpty() && recovered.isEmpty() && controlInterrupted.isEmpty()) return
+    if (treeRows.isEmpty() && controlInterrupted.isEmpty()) return
     val statusFeedReady by team.statusFeedReady.collectAsStateWithLifecycle()
 
     var cancelingIds by remember(currentId) { mutableStateOf(emptySet<String>()) }
     val notConfirmed = stringResource(R.string.chat_local_team_cancel_unconfirmed)
     DsSettingsGroup(
-        count = treeRows.size + recovered.size + controlInterrupted.size,
+        count = treeRows.size + controlInterrupted.size,
         modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)
             .heightIn(max = 192.dp).verticalScroll(rememberScrollState()),
         dividerStartIndent = 54.dp,
     ) { index ->
-        if (index >= treeRows.size + recovered.size) {
-            val rec = controlInterrupted[index - treeRows.size - recovered.size]
+        if (index >= treeRows.size) {
+            val rec = controlInterrupted[index - treeRows.size]
             key("ctrl-${rec.sessionId}") {
                 val recAgentKind = AgentKind.entries.firstOrNull {
                     it.name.equals(rec.agentKind, ignoreCase = true)
@@ -180,31 +165,6 @@ internal fun ChatLocalTeamStatus(
                         if (stillShowingOriginal()) {
                             openConversation(rec.sessionId)
                         }
-                    },
-                )
-            }
-            return@DsSettingsGroup
-        }
-        if (index >= treeRows.size) {
-            val receipt = recovered[index - treeRows.size]
-            key(receipt.attemptId) {
-                val subtitle = if (receipt.status == TeamSessionStatus.PENDING && receipt.sessionId == null) {
-                    stringResource(R.string.chat_local_team_dispatch_unconfirmed)
-                } else if (!receipt.status.isTerminal) {
-                    unconfirmedTeamStatus(TeamStatusReceipt(receipt.status, receipt.observedAtMs))
-                } else {
-                    stringResource(R.string.chat_local_team_recovered_status, stringResource(receipt.status.labelRes))
-                }
-                val childId = receipt.sessionId.takeUnless { receipt.status == TeamSessionStatus.PENDING }
-                DsSettingsRow(
-                    title = receipt.agentKind.label(),
-                    subtitle = teamDeliveryText(subtitle, receipt.delivery),
-                    leading = {
-                        AgentBrandLogo(agent = receipt.agentKind, size = 18.dp)
-                    },
-                    showChevron = childId != null,
-                    onClick = childId?.let { id ->
-                        { if (stillShowingOriginal()) openConversation(id) }
                     },
                 )
             }

@@ -32,19 +32,7 @@ internal class TeamOrchestrator(
     private val sessionLanes = ConcurrentHashMap<String, Mutex>()
     private val nodes = LinkedHashMap<String, TeamSessionNode>()
     // Slots include claims whose provider is still preparing outside the registry lock.
-    private val preparing = HashMap<DelegationKey, Preparation>()
-    private data class Preparation(val caller: TeamSessionNode, val attemptId: String)
-
-    private data class DelegationKey(
-        val caller: String,
-        val profile: String,
-        val prompt: String,
-        val path: String?,
-        val readOnly: Boolean,
-        val idempotencyKey: String?,
-        val roleInstructions: String?,
-        val handoffContext: String? = null,
-    )
+    private val preparing = HashSet<String>()
     // Local platform callback registrations, not a second live graph Flow.
     internal suspend fun callbackBindings(): List<TeamSessionNode> = registryMutex.withLock {
         nodes.values.sortedBy { it.createdAtMs }
@@ -230,13 +218,17 @@ internal class TeamOrchestrator(
             nodes[callerSessionId]?.takeIf { expectedBindingEpoch == null || it.bindingEpoch == expectedBindingEpoch }
         } ?: return TeamToolResult(ok = false, text = "Unknown caller session or binding")
 
-        return when (toolName) {
+        return try { when (toolName) {
             TOOL_LIST_PROFILES -> handleListProfiles(caller, arguments)
             TOOL_CREATE_CHILD_AGENT -> handleCreateChildAgent(caller, arguments)
             TOOL_SEND_TO_AGENT -> handleSendToAgent(caller, arguments)
             TOOL_GET_AGENT_STATUS -> handleGetAgentStatus(caller, arguments)
             TOOL_CANCEL_AGENT -> handleCancelAgent(caller, arguments)
             else -> TeamToolResult(ok = false, text = "Unknown team tool: $toolName")
+        } } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            TeamToolResult(false, failure.message ?: "Rust Team request failed")
         }
     }
 
@@ -317,32 +309,15 @@ internal class TeamOrchestrator(
         val readOnly = arguments.booleanArg("read_only") ?: false
 
         val requestKey = (arguments["idempotency_key"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
-        if ("idempotency_key" in arguments && (requestKey == null || !DISPATCH_KEY.matches(requestKey))) {
-            return TeamToolResult(false, "Invalid idempotency_key: use 1–128 letters, digits, dots, dashes or underscores.")
+        if ("idempotency_key" in arguments && requestKey == null) {
+            return TeamToolResult(false, "Invalid idempotency_key: expected a string")
         }
         val scope = callerSnapshot.receiptScope
         val requestedRole = arguments.stringArg("role_instructions")?.trim()
-        val handoffSection = formatHandoffContext(arguments["handoff_context"])
-        val key = DelegationKey(
-            callerSnapshot.sessionId,
-            profileId,
-            rawPrompt,
-            worktreePath,
-            readOnly,
-            requestKey,
-            requestedRole,
-            handoffSection,
-        )
 
         val profile = directory.forSession(callerSnapshot.sessionId, null).firstOrNull { it.id == profileId }
             ?: return TeamToolResult(false, "Profile not found: $profileId")
         if (!profile.available) return TeamToolResult(false, "Profile is unavailable: $profileId")
-        if (readOnly && !profile.capabilities.supportsReadOnly) {
-            return TeamToolResult(
-                ok = false,
-                text = "Profile $profileId (${profile.agentKind.name}) does not support read_only mode. Inspect list_profiles capabilities to pick a read_only-capable profile.",
-            )
-        }
         val prepared = controlPlane.subagentSchedule(
             JSONObject()
                 .put("action", "prepare_delegation")
@@ -357,32 +332,19 @@ internal class TeamOrchestrator(
                 .put("read_only", readOnly)
                 .put("supports_read_only", profile.capabilities.supportsReadOnly)
                 .put("idempotency_key", requestKey ?: JSONObject.NULL),
-        )
-        val title = prepared?.optString("title")?.takeIf { it.isNotBlank() } ?: requestedTitle.ifBlank { profile.displayName }
-        val roleInstructions = prepared?.optString("roleInstructions") ?: (requestedRole ?: profile.roleInstructions.trim())
-        val prompt = prepared?.optString("prompt")?.takeIf { it.isNotBlank() } ?: buildString {
-            if (roleInstructions.isNotEmpty()) {
-                append("[Role Instructions (${profile.displayName} / ${profile.id})]\n")
-                append(roleInstructions)
-                append("\n\n")
-            }
-            if (!handoffSection.isNullOrBlank()) {
-                append("[Handoff Context]\n")
-                append(handoffSection)
-                append("\n\n")
-            }
-            if (roleInstructions.isNotEmpty() || !handoffSection.isNullOrBlank()) {
-                append("[Delegated Task]\n")
-            }
-            append(rawPrompt)
-            if (readOnly) append(READ_ONLY_PROMPT_SUFFIX)
-        }
+        ) ?: return TeamToolResult(false, "Rust Team delegation was not confirmed")
+        val title = prepared.optString("title")?.takeIf { it.isNotBlank() }
+            ?: return TeamToolResult(false, "Rust Team delegation was not confirmed")
+        val roleInstructions = prepared.opt("roleInstructions") as? String
+            ?: return TeamToolResult(false, "Rust Team delegation returned no role receipt")
+        val prompt = prepared.optString("prompt").takeIf { it.isNotBlank() }
+            ?: return TeamToolResult(false, "Rust Team delegation returned no prompt")
         val intent = TeamAttemptReceipt.begin(profile.agentKind, clockMs())
 
         val payload=JSONObject().put("action","reserve").put("caller",callerSnapshot.sessionId).put("epoch",checkNotNull(callerSnapshot.bindingEpoch)).put("attempt_id",intent.attemptId).put("task_id",intent.taskId).put("request_key",requestKey ?: JSONObject.NULL).put("request",JSONObject(arguments.toString())).put("profile_id",profile.id).put("agent_kind",profile.agentKind.name).put("model_id",profile.modelId).put("title",title).put("read_only",readOnly)
         val reply=controlPlane.admission(payload) ?: return TeamToolResult(false,"Rust Team admission was not confirmed; no native launch was issued")
         if(reply.optBoolean("replayed"))return TeamToolResult(true,"Existing Rust dispatch receipt; no new child started",Json.parseToJsonElement(reply.getJSONObject("attempt").toString()) as JsonObject)
-        registryMutex.withLock{preparing[key]=Preparation(callerSnapshot,intent.attemptId)}
+        registryMutex.withLock { preparing.add(intent.attemptId) }
 
         // Preparation may need slow provider/runtime I/O. It does not own the registry or launch the turn.
         val spawned = try {
@@ -400,15 +362,15 @@ internal class TeamOrchestrator(
             ))
         } catch (e: CancellationException) {
             withContext(NonCancellable){controlPlane.admission(JSONObject().put("action","refuse").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("definitely_not_started",false))}
-            releasePreparation(key, intent.attemptId)
+            releasePreparation(intent.attemptId)
             throw e
         } catch (e: TeamDispatchRefused) {
             controlPlane.admission(JSONObject().put("action","refuse").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("definitely_not_started",true))
-            releasePreparation(key, intent.attemptId)
+            releasePreparation(intent.attemptId)
             return TeamToolResult(false, e.message.orEmpty())
         } catch (_: Exception) {
             controlPlane.admission(JSONObject().put("action","refuse").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("definitely_not_started",false))
-            releasePreparation(key, intent.attemptId)
+            releasePreparation(intent.attemptId)
             return TeamToolResult(false, "Team dispatch could not be confirmed. Inspect the parent chat.")
         }
 
@@ -426,9 +388,9 @@ internal class TeamOrchestrator(
             ) && attempt != null && attempt.optString("attemptId") == intent.attemptId && attempt.optString("state") == "prepared"
             if (!admitted) return TeamToolResult(false, "Rust Team child owner was not confirmed; no first turn was issued")
             val createdNode = registryMutex.withLock {
-                val reservation = removePreparationLocked(key, intent.attemptId)
+                val reservation = preparing.remove(intent.attemptId)
                 val current = nodes[callerSnapshot.sessionId]
-                if (reservation == null || current == null || current.status.isTerminal ||
+                if (!reservation || current == null || current.status.isTerminal ||
                     current.bindingEpoch != callerSnapshot.bindingEpoch || spawned.sessionId.isBlank() ||
                     spawned.sessionId in nodes) {
                     return@withLock null
@@ -476,16 +438,13 @@ internal class TeamOrchestrator(
                     spawned.abandon?.invoke()
                 }
             } finally {
-                releasePreparation(key, intent.attemptId)
+                releasePreparation(intent.attemptId)
             }
         }
     }
 
-    private fun removePreparationLocked(key: DelegationKey, attemptId: String): Preparation? =
-        preparing[key]?.takeIf { it.attemptId == attemptId }?.also { preparing.remove(key) }
-
-    private suspend fun releasePreparation(key: DelegationKey, attemptId: String) {
-        withContext(NonCancellable) { registryMutex.withLock { removePreparationLocked(key, attemptId) } }
+    private suspend fun releasePreparation(attemptId: String) {
+        withContext(NonCancellable) { registryMutex.withLock { preparing.remove(attemptId) } }
     }
 
     private suspend fun handleSendToAgent(
@@ -496,21 +455,17 @@ internal class TeamOrchestrator(
             ?: return TeamToolResult(ok = false, text = "Missing required argument: target_session_id")
         val message = arguments.stringArg("message")?.trim().orEmpty()
         val roleInstructions = arguments.stringArg("role_instructions")?.trim()
-        if (message.isBlank() && roleInstructions == null) {
-            return TeamToolResult(ok = false, text = "Missing required argument: message")
-        }
         val formatted = controlPlane.subagentSchedule(
             JSONObject()
                 .put("action", "format_follow_up")
                 .put("message", message)
                 .put("role_instructions", roleInstructions ?: JSONObject.NULL)
                 .put("mode", arguments.stringArg("mode") ?: JSONObject.NULL),
-        )
-        val mode = parseDeliveryMode(formatted?.optString("mode")?.takeIf { it.isNotBlank() } ?: arguments.stringArg("mode") ?: if (roleInstructions != null) "steer" else null)
-            ?: return TeamToolResult(ok = false, text = "Invalid delivery mode: ${arguments.stringArg("mode")}")
-
-        val outgoing = formatted?.optString("outgoing")?.takeIf { it.isNotBlank() }
-            ?: if (roleInstructions == null) message else "[Updated Role Instructions]\n" + roleInstructions + if (message.isBlank()) "" else "\n\n[Follow-up Task]\n$message"
+        ) ?: return TeamToolResult(false, "Rust Team follow-up was not confirmed")
+        val mode = formatted.optString("mode").takeIf { it.isNotBlank() }?.let(::parseDeliveryMode)
+            ?: return TeamToolResult(false, "Rust Team follow-up was not confirmed")
+        val outgoing = formatted.opt("outgoing") as? String
+            ?: return TeamToolResult(false, "Rust Team follow-up returned no message")
         val body=JSONObject().put("action","enqueue_send").put("caller",caller.sessionId).put("target",targetId).put("epoch",caller.bindingEpoch).put("mode",mode.name).put("body",outgoing)
         val reply=controlPlane.admission(body) ?: return TeamToolResult(false,"Rust Team delivery admission was not confirmed")
         return TeamToolResult(true,"Queued by Rust TeamControl; native delivery is not yet confirmed",Json.parseToJsonElement(reply.toString()) as JsonObject)
@@ -539,48 +494,7 @@ internal class TeamOrchestrator(
                 )
             }
         }
-        val reply = controlPlane.admission(
-            JSONObject().put("action", "status").put("caller", caller.sessionId).put("epoch", caller.bindingEpoch),
-        ) ?: return TeamToolResult(false, "Rust Team status is unavailable for this binding")
-        val rootId = reply.optString("rootSessionId")
-        if (rootId != caller.rootSessionId) return TeamToolResult(false, "Rust Team status returned a different root")
-        val rows = reply.optJSONArray("nodes")
-            ?: return TeamToolResult(false, "Rust Team status did not return a graph")
-        val tree = (0 until rows.length()).map { index ->
-            val row = Json.parseToJsonElement(rows.getJSONObject(index).toString()) as JsonObject
-            JsonObject(row - STATUS_INTERNAL_FIELDS)
-        }.sortedBy { it.stringArg("created_at_ms")?.toLongOrNull() }
-        val children = tree.filter { it.stringArg("parent_session_id") != null }
-        val activeCount = children.count { it.stringArg("status") !in STATUS_TERMINAL }
-
-        val targetId = arguments.targetSessionId()
-        if (targetId != null) {
-            val row = tree.firstOrNull { it.stringArg("session_id") == targetId }
-                ?: return TeamToolResult(false, "Target session not found in caller's Team: $targetId")
-            val active = if (targetId == rootId) activeCount > 0 else row.stringArg("status") !in STATUS_TERMINAL
-            val text = buildString {
-                append("$targetId (${row.stringArg("title")}): ${row.stringArg("status")}, turns=${row.stringArg("turn_count")}")
-                row.stringArg("last_summary")?.takeIf(String::isNotBlank)?.let { append('\n').append(it) }
-                if (active) append('\n').append(STATUS_ACTIVE_GUIDANCE)
-            }
-            val structured = if (active) JsonObject(row + ("guidance" to JsonPrimitive(STATUS_ACTIVE_GUIDANCE))) else row
-            return TeamToolResult(true, text, structured)
-        }
-        val structured = buildJsonObject {
-            put("root_session_id", rootId)
-            put("active_children", activeCount)
-            put("terminal_children", children.size - activeCount)
-            if (activeCount > 0) put("guidance", STATUS_ACTIVE_GUIDANCE)
-            put("sessions", JsonArray(tree))
-        }
-        val text = buildString {
-            append(tree.joinToString("\n") { row ->
-                "- ${row.stringArg("session_id")} (depth=${row.stringArg("depth")}, ${row.stringArg("title")}): " +
-                    "${row.stringArg("status")}, turns=${row.stringArg("turn_count")}"
-            })
-            if (activeCount > 0) append('\n').append(STATUS_ACTIVE_GUIDANCE)
-        }
-        return TeamToolResult(true, text, structured)
+        return TeamToolResult(false, "Rust Team status is unavailable for this binding")
     }
 
     private suspend fun handleCancelAgent(
@@ -658,25 +572,8 @@ internal class TeamOrchestrator(
         const val TOOL_GET_AGENT_STATUS = "get_agent_status"
         const val TOOL_CANCEL_AGENT = "cancel_agent"
 
-        private val DISPATCH_KEY = Regex("[A-Za-z0-9._-]{1,128}")
-        private val STATUS_TERMINAL = setOf("COMPLETED", "FAILED", "CANCELLED", "INTERRUPTED")
-        private val STATUS_INTERNAL_FIELDS = setOf("native_owner", "last_native_turn_id", "binding_epoch")
-
-        internal const val READ_ONLY_PROMPT_SUFFIX =
-            "\n\n[READ-ONLY MODE] Do not modify files, run mutating commands, or commit changes. Inspect and report findings only."
-
         internal const val CREATE_CHILD_GUIDANCE =
             "The child agent runs asynchronously and its final result will be delivered back automatically when it finishes. Do not poll get_agent_status in a tight loop; continue independent work or end your turn and wait."
 
-        internal const val SEND_QUEUE_GUIDANCE =
-            "The message is queued and will be processed automatically when the child agent is ready. Do not resend the same message or poll get_agent_status in a tight loop."
-
-        internal const val SEND_ACTIVE_GUIDANCE =
-            "The follow-up was delivered to the child agent. Its updated result will be delivered automatically when the turn finishes; do not poll get_agent_status in a tight loop."
-
-        internal const val MAX_HANDOFF_CONTEXT_CHARS = 8_000
-
-        internal const val STATUS_ACTIVE_GUIDANCE =
-            "Active child agents are still running and will report back automatically when finished. Avoid tight status-polling loops."
     }
 }
