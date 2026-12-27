@@ -393,38 +393,51 @@ internal fun AcpAccountDialog(
             nativeAccount = null
             backend.onTerminalLoginFinished()
         }
-        DarkWorkspaceTheme {
-            DsFullScreenDialog(
-                onDismissRequest = ::closeTerminal,
-                systemBarSurfaceColor = AppColors.current.terminalBg,
+        AcpTerminalLoginDialog(
+            session = session,
+            returnButtonLabel = stringResource(R.string.agclio_acp_dialog_return),
+            onClose = ::closeTerminal,
+        )
+    }
+}
+
+@Composable
+internal fun AcpTerminalLoginDialog(
+    session: LocalPtySession,
+    returnButtonLabel: String,
+    onClose: () -> Unit,
+) {
+    DarkWorkspaceTheme {
+        DsFullScreenDialog(
+            onDismissRequest = onClose,
+            systemBarSurfaceColor = AppColors.current.terminalBg,
+        ) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .background(AppColors.current.terminalBg)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
             ) {
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .background(AppColors.current.terminalBg)
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                        .imePadding()
-                ) {
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        LocalTerminalContent(
-                            onClose = ::closeTerminal,
-                            customSession = session,
-                            showFloatingPill = false,
-                            backgroundColor = AppColors.current.terminalBg,
-                            focusScreenMode = null,
-                        )
-                    }
-                    DsButton(
-                        text = stringResource(R.string.agclio_acp_dialog_return),
-                        onClick = ::closeTerminal,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                            .padding(12.dp),
-                        kind = DsButtonKind.PRIMARY,
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    LocalTerminalContent(
+                        onClose = onClose,
+                        customSession = session,
+                        showFloatingPill = false,
+                        backgroundColor = AppColors.current.terminalBg,
+                        focusScreenMode = null,
                     )
                 }
+                DsButton(
+                    text = returnButtonLabel,
+                    onClick = onClose,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        .padding(12.dp),
+                    kind = DsButtonKind.PRIMARY,
+                )
             }
         }
     }

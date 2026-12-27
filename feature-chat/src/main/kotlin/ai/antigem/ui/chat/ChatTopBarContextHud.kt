@@ -106,11 +106,12 @@ private fun hudBodyAlpha(progress: Float): Float =
     ((progress - 0.16f) / 0.50f).coerceIn(0f, 1f)
 
 @Composable
-internal fun TopBarMorphingContextHudOverlay(
-    state: TopBarContextHudState,
+internal fun TopBarPullDownHudScaffold(
+    pull: HudPull,
     modifier: Modifier = Modifier,
+    header: @Composable () -> Unit,
+    body: @Composable ColumnScope.(dismiss: () -> Unit, inputEnabled: Boolean) -> Unit,
 ) {
-    val pull = state.pull
     DisposableEffect(pull) { onDispose { pull.dispose() } }
     if (!pull.mounted) return
     val scope = rememberCoroutineScope()
@@ -126,11 +127,7 @@ internal fun TopBarMorphingContextHudOverlay(
     val corner = AgclioDesign.radii.popover
     val base = dsElevatedFloatingSurfaceColor()
     val fixedDark = LocalDarkWorkspaceUi.current
-    val surfaceColor = if (fixedDark) {
-        base.copy(alpha = 1f)
-    } else {
-        dsExpandedSurfaceColor(base = base, isDark = dark)
-    }
+    val surfaceColor = if (fixedDark) base.copy(alpha = 1f) else dsExpandedSurfaceColor(base = base, isDark = dark)
 
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(
@@ -165,10 +162,8 @@ internal fun TopBarMorphingContextHudOverlay(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .topBarPullDownContextHud(enabled = true, hudState = state, fromPanel = true)
-                    .graphicsLayer {
-                        pull.applyFluidContainerMorph(this, corner.toPx(), reduced)
-                    }
+                    .topBarPullDownHud(enabled = true, pull = pull, fromPanel = true)
+                    .graphicsLayer { pull.applyFluidContainerMorph(this, corner.toPx(), reduced) }
                     .dsReadableFloatingBackground(shape = panelShape, base = hudBase, isDark = dark || fixedDark),
                 shape = panelShape,
                 color = Color.Transparent,
@@ -176,32 +171,21 @@ internal fun TopBarMorphingContextHudOverlay(
                 shadowElevation = 0.dp,
             ) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = spacing.lg)) {
-                    HudHeader(state)
+                    header()
                     Column(
                         Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false)
-                            .graphicsLayer {
-                                pull.applyFluidContentMotion(this, reduced)
-                            }
+                            .graphicsLayer { pull.applyFluidContentMotion(this, reduced) }
                     ) {
-                        DsHairlineDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
-                        )
+                        DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f))
                         Column(
                             input.weight(1f, fill = false).fillMaxWidth()
                                 .verticalScroll(scroll, enabled = scroll.maxValue > 0)
                                 .padding(top = spacing.sm),
                             verticalArrangement = Arrangement.spacedBy(spacing.md)
                         ) {
-                            HudContext(state, dismiss)
-                            if (state.onOpenMcp != null || state.conversation.hasCodexMcpSessionSummary()) {
-                                DsHairlineDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
-                                )
-                                HudMcpSection(state, dismiss)
-                            }
-                            HudActions(state, dismiss)
+                            body(dismiss, pull.interactive)
                         }
                         Box(
                             Modifier.align(Alignment.CenterHorizontally)
@@ -216,6 +200,25 @@ internal fun TopBarMorphingContextHudOverlay(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun TopBarMorphingContextHudOverlay(
+    state: TopBarContextHudState,
+    modifier: Modifier = Modifier,
+) {
+    TopBarPullDownHudScaffold(
+        pull = state.pull,
+        modifier = modifier,
+        header = { HudHeader(state) },
+    ) { dismiss, _ ->
+        HudContext(state, dismiss)
+        if (state.onOpenMcp != null || state.conversation.hasCodexMcpSessionSummary()) {
+            DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+            HudMcpSection(state, dismiss)
+        }
+        HudActions(state, dismiss)
     }
 }
 

@@ -1,45 +1,28 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.agents.QuestionOptionCard
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpElicitationForm
 import ai.antigem.theme.AgclioDesign
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.AnimatedVisibility
-import ai.antigem.theme.AppMotion
 import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.components.AgentRequestFrame
 import ai.antigem.ui.designsystem.*
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.*
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.ui.text.style.TextOverflow
-import ai.antigem.ui.designsystem.dsOnHighContrastFill
 
 
 /** Render standard MCP/ACP form fields without changing the native response contract. */
@@ -187,7 +170,7 @@ internal fun NativeElicitationFormPanel(
                             }
                             val checked = values[field.id] == JsonPrimitive(true)
                             DsInsetBlock(modifier = Modifier.fillMaxWidth(), radius = AgclioDesign.radii.md) {
-                                ElicitationChoiceRow(
+                                QuestionOptionCard(
                                     label = stringResource(R.string.agclio_chat_eli_external_done),
                                     description = null,
                                     selected = checked,
@@ -251,7 +234,7 @@ internal fun NativeElicitationFormPanel(
                                                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                                             ) {
                                                 pair.forEach { (meta, onPick) ->
-                                                    ElicitationChoiceRow(
+                                                    QuestionOptionCard(
                                                         label = meta.first,
                                                         description = meta.second,
                                                         selected = meta.third,
@@ -266,7 +249,7 @@ internal fun NativeElicitationFormPanel(
                                         }
                                     } else {
                                         entries.forEach { (meta, onPick) ->
-                                            ElicitationChoiceRow(
+                                            QuestionOptionCard(
                                                 label = meta.first,
                                                 description = meta.second,
                                                 selected = meta.third,
@@ -323,7 +306,7 @@ internal fun NativeElicitationFormPanel(
                             ) {
                                 listOf(true, false).forEach { choice ->
                                     val selected = values[field.id] == JsonPrimitive(choice)
-                                    ElicitationChoiceRow(
+                                    QuestionOptionCard(
                                         label = stringResource(if (choice) R.string.agclio_chat_eli_yes else R.string.agclio_chat_eli_no),
                                         description = null,
                                         selected = selected,
@@ -366,102 +349,3 @@ internal fun NativeElicitationFormPanel(
     }
 }
 
-/** Modern adaptive choice chip (Plan D): high-contrast inverted fill + animated trailing check. */
-@Composable
-private fun ElicitationChoiceRow(
-    label: String,
-    description: String?,
-    selected: Boolean,
-    multi: Boolean,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    val reduced = AgclioDesign.reducedMotion
-    val bg by animateColorAsState(
-        targetValue = if (selected) dsHighContrastFill() else colors.surfaceVariant,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
-        label = "elicitation_chip_fill"
-    )
-    val onContrast = dsOnHighContrastFill()
-    val titleColor by animateColorAsState(
-        targetValue = if (selected) {
-            onContrast.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled)
-        } else {
-            colors.onSurface.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled)
-        },
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
-        label = "elicitation_chip_title"
-    )
-    val subtitleColor by animateColorAsState(
-        targetValue = if (selected) {
-            onContrast.copy(alpha = AgclioDesign.alpha.secondaryText)
-        } else {
-            colors.onSurfaceVariant
-        },
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
-        label = "elicitation_chip_subtitle"
-    )
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(AgclioDesign.radii.md))
-            .background(bg)
-            .clickable(
-                interactionSource = interaction,
-                indication = LocalIndication.current,
-                enabled = enabled,
-                role = if (multi) Role.Checkbox else Role.RadioButton,
-                onClick = onClick
-            )
-            .semantics {
-                if (multi) toggleableState = ToggleableState(selected)
-                else this.selected = selected
-            }
-            .heightIn(min = 44.dp)
-            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
-        ) {
-            Text(
-                text = label,
-                style = AgclioDesign.typography.rowTitle.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                ),
-                color = titleColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            description?.takeIf { it.isNotBlank() }?.let {
-                Text(
-                    text = it,
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = subtitleColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        AnimatedVisibility(
-            visible = selected,
-            enter = AppMotion.Transitions.selectionEnter(reduced) +
-                expandHorizontally(AppMotion.Springs.disclosureSize(reduced), expandFrom = Alignment.End),
-            exit = AppMotion.Transitions.selectionExit(reduced) +
-                shrinkHorizontally(AppMotion.Springs.disclosureSize(reduced), shrinkTowards = Alignment.End)
-        ) {
-            Icon(
-                imageVector = DsRoundedIcons.Check,
-                contentDescription = null,
-                tint = titleColor,
-                modifier = Modifier
-                    .padding(start = AgclioDesign.spacing.sm)
-                    .size(AgclioDesign.iconSizes.sm)
-            )
-        }
-    }
-}

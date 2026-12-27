@@ -16,9 +16,7 @@ import ai.antigem.data.local.SharedTools
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
-import ai.antigem.theme.DarkWorkspaceTheme
 import ai.antigem.ui.cloud.OnAppResume
-import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.AutoOpenAgentSignIn
@@ -26,7 +24,6 @@ import ai.antigem.ui.settings.CliIssueSummary
 import ai.antigem.ui.settings.ComponentTransferProgress
 import ai.antigem.ui.settings.SettingsSectionFooter
 import ai.antigem.ui.settings.SettingsSubPage
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
@@ -511,39 +508,10 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             terminalOperation = null
             refresh(liveAuth = true)
         }
-        DarkWorkspaceTheme {
-            DsFullScreenDialog(
-                onDismissRequest = ::closeTerminal,
-                systemBarSurfaceColor = AppColors.current.terminalBg,
-            ) {
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .background(AppColors.current.terminalBg)
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                        .imePadding()
-                ) {
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        LocalTerminalContent(
-                            onClose = { closeTerminal() },
-                            customSession = session,
-                            showFloatingPill = false,
-                            backgroundColor = AppColors.current.terminalBg,
-                            focusScreenMode = null,
-                        )
-                    }
-                    DsButton(
-                        text = stringResource(R.string.agclio_acp_dialog_verify_return),
-                        onClick = { closeTerminal() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                            .padding(12.dp),
-                        kind = DsButtonKind.PRIMARY,
-                    )
-                }
-            }
-        }
+        AcpTerminalLoginDialog(
+            session = session,
+            returnButtonLabel = stringResource(R.string.agclio_acp_dialog_verify_return),
+            onClose = ::closeTerminal,
+        )
     }
 }
