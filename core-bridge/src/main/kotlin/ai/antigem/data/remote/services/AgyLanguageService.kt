@@ -14,8 +14,6 @@ import java.util.Base64
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flowOn
@@ -344,36 +342,5 @@ internal fun boundAgyHubJsonStream(
     onBinding?.invoke(opened.verify)
     onLocalBinding?.invoke(opened.localBinding)
     val call = opened.transport.newCall(AgyGrpcWebJson.buildRequest(opened.baseUrl, method, request))
-    val cancelHandle = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.invokeOnCompletion {
-        call.cancel()
-    }
-    val guard = launch {
-        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-            kotlinx.coroutines.delay(500)
-            try {
-                opened.verify()
-            } catch (failure: Exception) {
-                call.cancel()
-                throw failure
-            }
-        }
-    }
-    try {
-        call.execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("AGY $method HTTP ${response.code}")
-            }
-            val headerStatus = response.header("grpc-status")?.trim()?.toIntOrNull()
-            val headerMessage = response.header("grpc-message")?.trim()?.takeIf { it.isNotEmpty() }
-            val stream = response.body?.byteStream() ?: throw IOException("AGY $method empty stream body")
-            AgyGrpcWebJson.decodeStream(stream, headerStatus, headerMessage, method) { frame ->
-                opened.verify()
-                send(frame)
-            }
-        }
-    } finally {
-        guard.cancel()
-        cancelHandle?.dispose()
-        call.cancel()
-    }
+    AgyGrpcWebJson.stream(call, method, opened.verify) { send(it) }
 }.buffer(64).flowOn(Dispatchers.IO)

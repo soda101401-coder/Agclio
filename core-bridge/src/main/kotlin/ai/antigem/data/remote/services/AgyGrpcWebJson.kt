@@ -1,5 +1,12 @@
 package ai.antigem.data.remote.services
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -185,6 +192,50 @@ internal object AgyGrpcWebJson {
             .header("X-Grpc-Web", "1")
             .post(frame.toRequestBody(MEDIA_TYPE))
             .build()
+    }
+
+    /**
+     * The reader may be blocked in OkHttp with no read timeout. A separately
+     * cancellable guard must close the call as cancellation starts, not wait
+     * for the reader's Job completion. Start it before entering blocking I/O.
+     */
+    internal suspend fun stream(
+        call: Call,
+        method: String,
+        verify: () -> Unit,
+        onFrame: suspend (JSONObject) -> Unit,
+    ) = coroutineScope {
+        val guard = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                while (true) {
+                    delay(500)
+                    verify()
+                }
+            } finally {
+                call.cancel()
+            }
+        }
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IOException("AGY $method HTTP ${response.code}")
+                }
+                val headerStatus = response.header("grpc-status")?.trim()?.toIntOrNull()
+                val headerMessage = response.header("grpc-message")?.trim()?.takeIf { it.isNotEmpty() }
+                val stream = response.body?.byteStream() ?: throw IOException("AGY $method empty stream body")
+                decodeStream(stream, headerStatus, headerMessage, method) { frame ->
+                    verify()
+                    onFrame(frame)
+                }
+            }
+        } catch (failure: IOException) {
+            // A socket exception caused by cancellation is not a new RPC failure.
+            currentCoroutineContext().ensureActive()
+            throw failure
+        } finally {
+            guard.cancel()
+            call.cancel()
+        }
     }
 
     internal suspend fun decodeStream(
