@@ -99,7 +99,6 @@ use std::{
 const DEFAULT_TITLE: &str = "New Chat";
 const MAX_CATALOG_ROWS: usize = 2_000;
 const MAX_ID_LEN: usize = 256;
-const MAX_TITLE_CHARS: usize = 160;
 const MAX_PREVIEW_CHARS: usize = 160;
 const MAX_QUERY_LIMIT: usize = 500;
 const DEFAULT_QUERY_LIMIT: usize = 200;
@@ -355,7 +354,7 @@ fn normalize_row(
     row.acp_provider = normalize_opt_str(row.acp_provider);
     row.provider=inferred_provider(&row);
     row.workspace_uri = row.workspace_uri.trim().to_owned();
-    row.title = truncate_chars(row.title.trim(), MAX_TITLE_CHARS);
+    row.title = row.title.trim().to_owned();
     row.preview = normalize_single_line(&row.preview, MAX_PREVIEW_CHARS);
     row.parent_conversation_id = normalize_opt_str(row.parent_conversation_id);
     row.subagent_role = normalize_opt_str(row.subagent_role);
@@ -572,7 +571,7 @@ fn mutate_in_path(
             changed = deleted;
         }
         ConversationMutation::Rename { title } => {
-            let clean = truncate_chars(title.trim(), MAX_TITLE_CHARS);
+            let clean = title.trim().to_owned();
             if clean.is_empty() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -866,6 +865,18 @@ mod tests {
         seed_session_rows(tmp.path(), "other", vec![row("a", "codex", 400)], separate).unwrap();
         let other = resolve_catalog_path(tmp.path(), "other").unwrap();
         assert_eq!(read_snapshot(&other, "other").unwrap().rows[0].id, "a");
+    }
+
+    #[test]
+    fn manual_titles_are_not_cut_to_automatic_seed_limits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = resolve_catalog_path(tmp.path(), "default").unwrap();
+        let native = row("session", "codex", 100);
+        sync_session_row(tmp.path(), "default", native).unwrap();
+        let title = "Long manual title ".repeat(14);
+        sync_mutate_row(tmp.path(), "default", ProviderId::Codex, "session".into(),
+            ConversationMutation::Rename { title: title.clone() }).unwrap();
+        assert_eq!(read_snapshot(&path, "default").unwrap().rows[0].title, title.trim());
     }
 
     #[test]

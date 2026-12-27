@@ -260,6 +260,14 @@ impl ProviderDriver for AgyDriver {
                     |snapshot| snapshot.map(|snapshot| snapshot.revision) == before_send,
                 );
             }
+            if self.store.inspect_snapshot(key, |snapshot| snapshot.native_ext["agclioFirstTitlePending"] == true) == Some(true) {
+                let seed = input.as_str().map(crate::session_runtime::sync::clean_history_title)
+                    .map(|text| crate::session_runtime::sync::automatic_title_seed(&text))
+                    .filter(|title| crate::session_runtime::sync::has_cjk_title_text(title));
+                self.store.apply_delta_if(key, SessionDelta::NativeExtPatched {
+                    patch: json!({"agclioFirstTitlePending": false, "agclioAutoTitleSeed": seed}),
+                }, |snapshot| snapshot.is_some_and(|s| s.native_ext["agclioFirstTitlePending"] == true));
+            }
             if params["attachStream"].as_bool().unwrap_or(true) {
                 self.ensure_state_stream(ctx, key, &target);
             }
@@ -526,6 +534,55 @@ impl ProviderDriver for AgyDriver {
         })
     }
 
+    fn repair_automatic_title<'a>(
+        &'a self, ctx: &'a DriverContext, summary: &'a SessionSummary,
+    ) -> BoxFuture<'a, Result<(), DriverError>> {
+        Box::pin(async move {
+            let key = &summary.key;
+            let Some(seed) = self.store.inspect_snapshot(key, |s|
+                s.native_ext["agclioAutoTitleSeed"].as_str().map(str::to_owned)).flatten() else { return Ok(()); };
+            let source = summary.native_ext["titleSource"].as_str();
+            if !matches!(source, Some("annotation" | "summary")) { return Ok(()); }
+            // Consume the new-session candidate once. The runtime holds the existing
+            // per-session command lock, so an App rename cannot race this operation.
+            if self.store.apply_delta_if(key, SessionDelta::NativeExtPatched {
+                patch: json!({"agclioAutoTitleSeed": null}),
+            }, |s| s.is_some_and(|s| s.native_ext["agclioAutoTitleSeed"].as_str() == Some(seed.as_str()))).is_none() {
+                return Ok(());
+            }
+            if source != Some("summary") || crate::session_runtime::sync::has_cjk_title_text(&summary.title) {
+                return Ok(());
+            }
+            let target = self.resolve_session_target(ctx, key, &json!({}), false).await?;
+            let request = if self.session_config(key).cloud { json!({"backend":"BACKEND_TYPE_REMOTE_AICODE"}) } else { json!({}) };
+            let read = || agy_hub_rpc::first_stream_frame(&target.base_url, target.framed_header.clone(),
+                &target.csrf, "JetboxSubscribeToSummaries", &request, STREAM_FIRST_FRAME_TIMEOUT);
+            let frame = read().await.map_err(map_rpc_error)?;
+            let Some(native) = frame["updates"].get(&key.conversation_id) else { return Ok(()); };
+            // Never infer automatic provenance from title language. A native annotation
+            // is a custom title; only the unchanged unannotated native summary qualifies.
+            if native["annotations"]["title"].as_str().is_some_and(|s| !s.trim().is_empty())
+                || native["summary"].as_str().map(str::trim) != Some(summary.title.as_str()) {
+                return Ok(());
+            }
+            let live = self.resolve_session_target(ctx, key, &json!({}), false).await?;
+            if live.runtime_binding != target.runtime_binding || live.base_url != target.base_url
+                || live.csrf != target.csrf || live.framed_header != target.framed_header { return Ok(()); }
+            self.update_annotations(&target, key, &json!({"title": seed}), true).await?;
+            let confirmed = read().await.map_err(map_rpc_error)?;
+            let live = self.resolve_session_target(ctx, key, &json!({}), false).await?;
+            if live.runtime_binding == target.runtime_binding && live.base_url == target.base_url
+                && live.csrf == target.csrf && live.framed_header == target.framed_header
+                && confirmed["updates"].get(&key.conversation_id).and_then(|v| v["annotations"]["title"].as_str()) == Some(seed.as_str()) {
+                self.store.apply_delta_if(key, SessionDelta::NativeExtPatched {
+                    patch: json!({"title": seed}),
+                }, |s| s.is_some());
+                if let Some(sync) = self.store.sync() { sync.sync_rename(key, &seed); }
+            }
+            Ok(())
+        })
+    }
+
     fn rename_session<'a>(
         &'a self,
         ctx: &'a DriverContext,
@@ -551,6 +608,9 @@ impl ProviderDriver for AgyDriver {
                 )
                 .await?;
             self.cache_annotations_patch(key, &ann, false);
+            self.store.apply_delta_if(key, SessionDelta::NativeExtPatched {
+                patch: json!({"agclioFirstTitlePending": false, "agclioAutoTitleSeed": null}),
+            }, |s| s.is_some());
             Ok(json!({ "renamed": true, "title": title, "response": resp }))
         })
     }

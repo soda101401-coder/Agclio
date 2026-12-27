@@ -1137,10 +1137,10 @@ async fn provider_auth_stream(State(runtime):State<SessionRuntime>,headers:Heade
     }
 }
 
-pub(crate) fn enrich_session_summary(store: &SessionStore, summary: &mut types::SessionSummary) {
+pub(crate) fn enrich_session_summary(store: &SessionStore, summary: &mut types::SessionSummary) -> bool {
     let Some(snap) = store.snapshot(&summary.key) else {
         summary.canonical_meta.runtime_id = store::canonical_runtime_id(summary.key.provider, &summary.native_ext);
-        return;
+        return false;
     };
     let pending = snap.pending_approvals.len();
     summary.pending_approval_count = pending.min(u32::MAX as usize) as u32;
@@ -1159,6 +1159,8 @@ pub(crate) fn enrich_session_summary(store: &SessionStore, summary: &mut types::
     } else if summary.phase == types::RunPhase::Idle && snap.run_state.phase != types::RunPhase::Idle {
         summary.phase = snap.run_state.phase;
     }
+    summary.key.provider == ProviderId::Agy && snap.native_ext["agclioAutoTitleSeed"].is_string()
+        && matches!(summary.native_ext["titleSource"].as_str(), Some("annotation" | "summary"))
 }
 
 async fn list_sessions(
@@ -1199,7 +1201,22 @@ async fn list_sessions(
         }
     }
     for summary in &mut sessions {
-        enrich_session_summary(&runtime.store, summary);
+        if enrich_session_summary(&runtime.store, summary) {
+            let runtime = runtime.clone();
+            let ctx = ctx.clone();
+            let summary = summary.clone();
+            // A history read must never wait for optional title correction.
+            tokio::spawn(async move {
+                // Do not queue title work ahead of actual user commands. The existing
+                // session lock serializes a manual rename with this optional correction.
+                let Ok(_guard) = runtime.session_locks[runtime.session_lock_shard(&summary.key)].try_lock() else { return; };
+                let _active = runtime.command_lease();
+                if let Ok(driver) = runtime.driver(summary.key.provider) {
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(5),
+                        driver.repair_automatic_title(&ctx, &summary)).await;
+                }
+            });
+        }
     }
     if let (Some(sync), Some(epoch)) = (runtime.store.sync(), catalog_epoch) {
         sync.seed_catalog_summaries(&ctx.profile, &sessions, epoch);

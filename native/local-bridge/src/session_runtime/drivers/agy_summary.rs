@@ -68,7 +68,7 @@ pub(super) fn project_summaries_backend(profile: &str, response: &Value, cloud_b
         let status_code = match phase { RunPhase::Running => "AGY_STATUS_RUNNING", RunPhase::WaitingApproval => "AGY_STATUS_WAITING_APPROVAL", RunPhase::Cancelling => "AGY_STATUS_CANCELING", _ => "AGY_STATUS_IDLE" };
         let native_ext = json!({
             "stepCount": step_count, "trajectoryId": summary_obj["trajectoryId"], "runStatus": summary_obj["status"],
-            "statusCode": status_code, "titleKey": (ann_title.is_none() && raw_summary.is_none()).then_some("session.default_title"),
+            "statusCode": status_code, "titleSource": if ann_title.is_some() {"annotation"} else if raw_summary.is_some() {"summary"} else {"placeholder"}, "titleKey": (ann_title.is_none() && raw_summary.is_none()).then_some("session.default_title"),
             "archived": annotations["archived"].as_bool().unwrap_or(false),
             "pinned": annotations["pinned"].as_bool().unwrap_or(false),
             "markedAsUnread": annotations["markedAsUnread"].as_bool().unwrap_or(false),
@@ -95,3 +95,21 @@ pub(super) fn project_summaries_backend(profile: &str, response: &Value, cloud_b
     rows
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn native_title_source_distinguishes_annotation_summary_and_placeholder() {
+        let rows = project_summaries("default", &json!({"updates":{
+            "manual":{"annotations":{"title":"Manual English"},"summary":"Auto English","stepCount":1},
+            "automatic":{"summary":"Auto English","stepCount":1},
+            "empty":{"stepCount":1}
+        }}));
+        let row = |id: &str| rows.iter().find(|r| r.key.conversation_id == id).unwrap();
+        assert_eq!(row("manual").title, "Manual English");
+        assert_eq!(row("manual").native_ext["titleSource"], "annotation");
+        assert_eq!(row("automatic").native_ext["titleSource"], "summary");
+        assert_eq!(row("empty").native_ext["titleSource"], "placeholder");
+    }
+}

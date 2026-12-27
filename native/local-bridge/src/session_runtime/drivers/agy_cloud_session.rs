@@ -119,7 +119,9 @@ impl AgyDriver {
                         })
                     })
                     .unwrap_or("Antigravity");
-                let cleaned = crate::session_runtime::sync::clean_history_title(raw_title);
+                let cleaned = if snap.canonical_meta.title.as_deref().is_some_and(|title| !title.trim().is_empty()) {
+                    crate::session_runtime::sync::clean_history_title(raw_title)
+                } else { crate::session_runtime::sync::automatic_title_seed(&crate::session_runtime::sync::clean_history_title(raw_title)) };
                 let title = if cleaned.is_empty() { "Antigravity".to_owned() } else { cleaned };
                 let mut native_ext = json!({
                     "archived": snap.canonical_meta.archived,
@@ -188,6 +190,7 @@ impl AgyDriver {
                 "trajectoryType": req_body.get("trajectoryType").cloned().unwrap_or(Value::Null),
                 "projectEnvInfo": resp.get("projectEnvInfo").cloned().unwrap_or(Value::Null),
                 "config": cfg.to_config_summary(),
+                "agclioFirstTitlePending": true,
             });
             cfg.publish_cloud(&mut snap.native_ext);
             self.record_hub(ctx, &mut snap, &target).await.map_err(|mut err| { if lease.is_some() { err.outcome = Some("unknown"); } err })?;

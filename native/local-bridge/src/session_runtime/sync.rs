@@ -274,6 +274,35 @@ pub(crate) fn clean_history_title(title: &str) -> String {
         .unwrap_or("").trim().to_owned()
 }
 
+// A provisional title only, never a rewrite of an authoritative native/user title.
+pub(crate) fn has_cjk_title_text(text: &str) -> bool {
+    text.chars().any(|c| matches!(c as u32, 0x3400..=0x9fff | 0x3040..=0x30ff | 0xac00..=0xd7af | 0x20000..=0x323af))
+}
+
+pub(crate) fn automatic_title_seed(raw: &str) -> String {
+    let line = raw.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
+    let clean = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    if has_cjk_title_text(&clean) {
+        let mut title = String::new();
+        let mut width = 0;
+        for c in clean.chars() {
+            if width >= 12 && !(c.is_ascii_alphanumeric() && title.chars().last().is_some_and(|last| last.is_ascii_alphanumeric())) { break; }
+            if width >= 36 { break; }
+            title.push(c);
+            width += 1;
+        }
+        return title.trim_end().to_owned();
+    }
+    let mut title = String::new();
+    for word in clean.split_whitespace().take(4) {
+        let next_len = title.chars().count() + usize::from(!title.is_empty()) + word.chars().count();
+        if !title.is_empty() && next_len > 24 { break; }
+        if !title.is_empty() { title.push(' '); }
+        title.extend(word.chars().take(36));
+    }
+    title
+}
+
 pub(crate) fn extract_title(snapshot: &SessionSnapshot) -> String {
     if let Some(title) = snapshot.native_ext.get("title").and_then(|v| v.as_str()) {
         let clean = clean_history_title(title);
@@ -282,7 +311,7 @@ pub(crate) fn extract_title(snapshot: &SessionSnapshot) -> String {
     if let Some(first_user) = snapshot.messages.iter().filter(|m| m.role.eq_ignore_ascii_case("user"))
         .find_map(|m| history_display_text(&m.role, &m.text, m.streaming))
     {
-        return clean_history_title(&first_user).chars().take(60).collect();
+        return automatic_title_seed(&clean_history_title(&first_user));
     }
     snapshot.key.conversation_id.clone()
 }
@@ -292,6 +321,15 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::fs;
+
+    #[test]
+    fn automatic_seeds_are_short_and_keep_technical_terms() {
+        assert_eq!(automatic_title_seed("  修复历史对话页面打开后反复刷新和跳动"), "修复历史对话页面打开后反");
+        assert_eq!(automatic_title_seed("Fix Git branch refresh now"), "Fix Git branch refresh");
+        assert_eq!(automatic_title_seed("  AGY 登录问题\nsecond line"), "AGY 登录问题");
+        assert_eq!(automatic_title_seed("  "), "");
+        assert_eq!(automatic_title_seed("𠀀中文"), "𠀀中文");
+    }
 
     #[test]
     fn durable_history_uses_visible_complete_turns_without_mutating_native_messages() {

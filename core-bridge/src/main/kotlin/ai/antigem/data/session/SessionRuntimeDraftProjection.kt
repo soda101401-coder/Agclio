@@ -56,6 +56,33 @@ internal fun draftCreateParams(
 
 }
 
+// Immediate display seed mirrors Rust's automatic_title_seed; native and user titles remain authoritative.
+internal fun automaticTitleSeed(raw: String): String {
+    val line = raw.lineSequence().map(String::trim).firstOrNull(String::isNotEmpty).orEmpty()
+    val clean = line.split(Regex("(?U)\\s+")).filter(String::isNotEmpty).joinToString(" ")
+    val points = clean.codePoints().toArray()
+    val cjk = points.any { it in 0x3400..0x9fff || it in 0x3040..0x30ff || it in 0xac00..0xd7af || it in 0x20000..0x323af }
+    fun asciiAlnum(value: Int) = value in 48..57 || value in 65..90 || value in 97..122
+    if (cjk) {
+        val title = StringBuilder()
+        for ((index, point) in points.withIndex()) {
+            if (index >= 12 && !(asciiAlnum(point) && asciiAlnum(points[index - 1]))) break
+            if (index >= 36) break
+            title.appendCodePoint(point)
+        }
+        return title.toString().trimEnd()
+    }
+    val title = StringBuilder()
+    for (word in clean.split(' ').filter(String::isNotEmpty).take(4)) {
+        val wordPoints = word.codePoints().toArray()
+        val nextLength = title.codePointCount(0, title.length) + (if (title.isEmpty()) 0 else 1) + wordPoints.size
+        if (title.isNotEmpty() && nextLength > 24) break
+        if (title.isNotEmpty()) title.append(' ')
+        wordPoints.take(36).forEach(title::appendCodePoint)
+    }
+    return title.toString()
+}
+
 internal fun promoteSessionDraft(
     created: SessionSnapshot,
     provider: ProviderId,
@@ -68,7 +95,7 @@ internal fun promoteSessionDraft(
     val cloudProject = if (provider == ProviderId.AGY || provider == ProviderId.CODEX) created.nativeExt.agyCloudProjectId() else null
     return Conversation(
         id = created.key.conversationId,
-        title = ai.antigem.data.remote.PromptExpansion.cleanTitle(text).ifEmpty { attachmentName ?: provider.wire }.take(40),
+        title = automaticTitleSeed(ai.antigem.data.remote.PromptExpansion.cleanTitle(text)).ifEmpty { attachmentName ?: provider.wire },
         modelId = modelId,
         sessionId = created.key.conversationId,
         agent = kind,

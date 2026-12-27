@@ -2066,6 +2066,17 @@ class RustAgentChatBackend(
                 if (current != null && current.id == snap.key.conversationId && current.title != updatedTitle) {
                     store.currentConversation.value = current.copy(title = updatedTitle)
                 }
+                // A confirmed native title delta also updates the same history row in place.
+                // Initial/reopened snapshots cannot replace a newer inventory title.
+                if (sameSessionEpoch && previous?.acpSessionTitle() != updatedTitle &&
+                    focus?.takeIf(::isCurrentFocus)?.key == snap.key && catalogRoute?.let(::isCurrentRoute) == true
+                ) {
+                    val id = snap.key.conversationId
+                    localCatalogRows[id]?.let { localCatalogRows[id] = it.copy(title = updatedTitle) }
+                    _conversations.value = _conversations.value.map {
+                        if (it.id == id && it.title != updatedTitle) it.copy(title = updatedTitle) else it
+                    }
+                }
             }
         }
         if (configChanged || canonicalMetaChanged || nativeExtChanged) {
