@@ -1,5 +1,7 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.theme.rememberDsPopupTriggerState
+import ai.antigem.theme.dsJellyPopupRebound
 import ai.antigem.core.resources.R
 import androidx.compose.material3.MaterialTheme
 import ai.antigem.ui.designsystem.DsEmptyStateKind
@@ -126,14 +128,16 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeSessionFacade, direc
                     subtitle = rule.resource.ifBlank { stringResource(R.string.open_code_saved_rules_any_resource) },
                     trailing = {
                         Box {
+                            val popupTrigger = rememberDsPopupTriggerState()
                             DsIconButton(
                                 icon = DsRoundedIcons.More,
                                 label = stringResource(R.string.open_code_saved_rules_more),
                                 enabled = !busy && (canEdit || canRemove),
-                                onClick = { ruleMenuOpen = true }
+                                onClick = { ruleMenuOpen = true },
+                                modifier = Modifier.dsJellyPopupRebound(expanded = ruleMenuOpen, trigger = popupTrigger),
                             )
                             DsAnchoredPopup(
-                                expanded = ruleMenuOpen,
+                                expanded = ruleMenuOpen, trigger = popupTrigger,
                                 onDismissRequest = { ruleMenuOpen = false },
                                 fitContent = true
                             ) {

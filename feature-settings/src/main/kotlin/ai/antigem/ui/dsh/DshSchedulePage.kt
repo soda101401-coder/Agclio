@@ -1,4 +1,6 @@
 package ai.antigem.ui.dsh
+import ai.antigem.theme.rememberDsPopupTriggerState
+import ai.antigem.theme.dsJellyPopupRebound
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Box
 import ai.antigem.ui.designsystem.DsIconButton
@@ -224,14 +226,16 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                     ) {
                         var schedMenuOpen by remember(entry.id) { mutableStateOf(false) }
                         Box {
+                            val popupTrigger = rememberDsPopupTriggerState()
                             DsIconButton(
                                 icon = DsRoundedIcons.More,
                                 label = stringResource(R.string.agclio_dsh_schedule_more),
                                 enabled = !isBusy,
-                                onClick = { schedMenuOpen = true }
+                                onClick = { schedMenuOpen = true },
+                                modifier = Modifier.dsJellyPopupRebound(expanded = schedMenuOpen, trigger = popupTrigger),
                             )
                             DsAnchoredPopup(
-                                expanded = schedMenuOpen,
+                                expanded = schedMenuOpen, trigger = popupTrigger,
                                 onDismissRequest = { schedMenuOpen = false },
                                 fitContent = true
                             ) {

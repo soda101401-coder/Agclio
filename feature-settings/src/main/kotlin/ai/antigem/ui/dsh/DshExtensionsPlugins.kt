@@ -1,5 +1,7 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.theme.rememberDsPopupTriggerState
+import ai.antigem.theme.dsJellyPopupRebound
 import ai.antigem.core.resources.R
 import androidx.compose.ui.platform.LocalResources
 
@@ -372,12 +374,14 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                     modifier = Modifier.weight(1f)
                 )
                 Box {
+                    val popupTrigger = rememberDsPopupTriggerState()
                     DsIconButton(
                         icon = DsRoundedIcons.More,
                         label = resources.getString(R.string.agclio_dsh_plugins_more),
                         onClick = { overflowOpen = true },
+                        modifier = Modifier.dsJellyPopupRebound(expanded = overflowOpen, trigger = popupTrigger),
                     )
-                    DsAnchoredPopup(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                    DsAnchoredPopup(expanded = overflowOpen, trigger = popupTrigger, onDismissRequest = { overflowOpen = false }) {
                         DsActionItem(
                             text = { Text(if (marketLoading) resources.getString(R.string.agclio_dsh_plugins_checking) else resources.getString(R.string.agclio_dsh_plugins_check_updates)) },
                             leadingIcon = { Icon(DsRoundedIcons.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },

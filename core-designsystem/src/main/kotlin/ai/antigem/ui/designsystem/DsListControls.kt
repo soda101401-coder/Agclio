@@ -44,10 +44,11 @@ fun DsObjectRow(
     selectionMode: Boolean = false,
     selected: Boolean = false,
     onSelectedChange: ((Boolean) -> Unit)? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    subtitleMaxLines: Int = 1,
 ) {
     DsListRowLayout(title, onClick, modifier, subtitle, leading, trailing, onLongClick,
-        selectionMode, selected, onSelectedChange, enabled, compact = false)
+        selectionMode, selected, onSelectedChange, enabled, compact = false, subtitleMaxLines = subtitleMaxLines)
 }
 
 /** Compact rows preserve a 48dp touch target; [inputEnabled] gates input without changing tint. */
@@ -86,6 +87,7 @@ private fun DsListRowLayout(
     compact: Boolean,
     titleColor: Color? = null,
     inputEnabled: Boolean = true,
+    subtitleMaxLines: Int = 1,
 ) {
     val design = AgclioDesign.spacing
     val colors = MaterialTheme.colorScheme
@@ -126,7 +128,7 @@ private fun DsListRowLayout(
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, style = AgclioDesign.typography.rowSubtitle,
                     color = colors.onSurfaceVariant.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    maxLines = subtitleMaxLines, overflow = TextOverflow.Ellipsis)
             }
         }
         if (selectionMode) DsCheckbox(selected, onCheckedChange = null, enabled = enabled && onSelectedChange != null)

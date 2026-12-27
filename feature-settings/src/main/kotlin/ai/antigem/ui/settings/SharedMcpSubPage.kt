@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.theme.rememberDsPopupTriggerState
+import ai.antigem.theme.dsJellyPopupRebound
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.extensions.SharedMcpDefinition
 import ai.antigem.data.agent.extensions.SharedMcpManager
@@ -160,14 +162,17 @@ internal fun SharedMcpContent(
                 }
             )
             else -> Box {
+                val popupTrigger = rememberDsPopupTriggerState()
                 DsSettingsRow(
                     title = stringResource(R.string.shared_mcp_presets),
+                    modifier = Modifier.dsJellyPopupRebound(expanded = showPresets, trigger = popupTrigger),
                     icon = DsRoundedIcons.Mcp,
                     enabled = !busy&&!importBusy,
                     onClick = { showPresets = true }
                 )
                 DsAnchoredPopup(
                     expanded = showPresets,
+                    trigger = popupTrigger,
                     onDismissRequest = { showPresets = false },
                     fitContent = true
                 ) {

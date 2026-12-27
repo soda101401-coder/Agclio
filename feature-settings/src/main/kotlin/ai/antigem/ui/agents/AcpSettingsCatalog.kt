@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.theme.rememberDsPopupTriggerState
+import ai.antigem.theme.dsJellyPopupRebound
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpAgentInstaller
 import ai.antigem.data.agent.acp.AcpCatalogEntry
@@ -257,15 +259,16 @@ internal fun AcpOfficialCatalogSection(
 
                                 if (!busy && (installedProvider != null || entry.website != null)) {
                                     Box {
+                                        val popupTrigger = rememberDsPopupTriggerState()
                                         DsIconButton(
                                             icon = DsRoundedIcons.More,
                                             label = stringResource(R.string.agclio_acp_providers_actions, entry.name),
                                             onClick = { menuOpen = true },
-                                            modifier = Modifier.width(32.dp).height(40.dp),
+                                            modifier = Modifier.width(32.dp).height(40.dp).dsJellyPopupRebound(expanded = menuOpen, trigger = popupTrigger),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         DsAnchoredPopup(
-                                            expanded = menuOpen,
+                                            expanded = menuOpen, trigger = popupTrigger,
                                             onDismissRequest = { menuOpen = false },
                                             fitContent = true,
                                         ) {

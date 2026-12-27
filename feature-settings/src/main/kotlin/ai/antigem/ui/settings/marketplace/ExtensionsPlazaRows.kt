@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings.marketplace
 
+import ai.antigem.theme.rememberDsPopupTriggerState
+import ai.antigem.theme.dsJellyPopupRebound
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.extensions.marketplace.McpPlazaPreset
 import ai.antigem.data.agent.extensions.marketplace.McpRegistryEntry
@@ -417,8 +419,10 @@ internal fun UnifiedPluginSourceRow(
                         )
                     }
                     else -> {
+                        val popupTrigger = rememberDsPopupTriggerState()
                         DsButton(
                             text = stringResource(R.string.ext_plaza_plugins_add_source),
+                            modifier = Modifier.dsJellyPopupRebound(expanded = pickerOpen, trigger = popupTrigger),
                             onClick = { pickerOpen = true },
                             kind = DsButtonKind.SECONDARY,
                             size = DsButtonSize.COMPACT,
@@ -426,6 +430,7 @@ internal fun UnifiedPluginSourceRow(
                         )
                         DsAnchoredPopup(
                             expanded = pickerOpen,
+                            trigger = popupTrigger,
                             onDismissRequest = { pickerOpen = false },
                             fitContent = true
                         ) {

@@ -20,7 +20,6 @@ import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -52,6 +51,9 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsObjectRow
+import ai.antigem.theme.rememberDsPopupTriggerState
+import ai.antigem.theme.dsJellyPopupRebound
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -494,20 +496,19 @@ private fun AccountCard(state: GitHubManager.State, cardBg: Color) {
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-        DsSectionHeader(stringResource(R.string.settings_github_development))
         val details = listOfNotNull(
-            stringResource(R.string.settings_github_git_auth) to stringResource(
-                if (state.gitCredentialHelper) R.string.settings_github_enabled else R.string.settings_github_disabled
-            ),
             state.gitProtocol?.let { stringResource(R.string.git_hub_screen_git_protocol) to it.uppercase() },
             state.ghVersion?.let { "GitHub CLI" to it.removePrefix("gh version ").substringBefore(' ') },
-            stringResource(R.string.git_hub_screen_runs_on) to state.runtimeLabel.ifBlank {
+            if (state.runtimeLabel.isBlank()) stringResource(R.string.git_hub_screen_runs_on) to
                 stringResource(if (GitHubManager.remote) R.string.git_hub_screen_server else R.string.git_hub_screen_this_phone)
-            }
+            else null
         )
-        GroupedSettingsSurface(details.size, cardBg) { index ->
-            val (title, value) = details[index]
-            DsSettingsRow(title = title, trailingText = value)
+        if (details.isNotEmpty()) {
+            DsSectionHeader(stringResource(R.string.settings_github_development))
+            GroupedSettingsSurface(details.size, cardBg) { index ->
+                val (title, value) = details[index]
+                DsSettingsRow(title = title, trailingText = value)
+            }
         }
     }
 }
@@ -643,43 +644,48 @@ private fun ReposCard(state: GitHubManager.State, cardBg: Color, onClone: (Strin
         if (q.isEmpty()) state.repos
         else state.repos.filter { it.fullName.contains(q, true) || it.description?.contains(q, true) == true || it.language?.contains(q, true) == true }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-        DsSectionHeader(
-            if (state.reposLoaded) stringResource(R.string.github_screen_repositories_count, state.repos.size)
-            else stringResource(R.string.github_screen_repositories)
-        )
-        DsGroupedCard(
-            containerColor = cardBg,
-            contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-        ) {
-            state.reposError?.let { DsInlineHint(text = it, tone = DsStatusTone.DANGER) }
-            if (state.repos.isNotEmpty()) {
-                DsSearchField(
-                    value = query,
-                    onValueChange = { query = it; shown = REPO_PAGE },
-                    placeholder = stringResource(R.string.git_clone_dialog_search_repositories),
-                    clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                    modifier = Modifier.fillMaxWidth()
+    DsGroupedCard(containerColor = cardBg) {
+        state.reposError?.let {
+            DsInlineHint(text = it, tone = DsStatusTone.DANGER,
+                modifier = Modifier.padding(AgclioDesign.spacing.cardPadding))
+        }
+        if (state.repos.isNotEmpty()) {
+            DsSearchField(
+                value = query,
+                onValueChange = { query = it; shown = REPO_PAGE },
+                placeholder = stringResource(R.string.git_clone_dialog_search_repositories),
+                clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                modifier = Modifier.fillMaxWidth().padding(
+                    horizontal = AgclioDesign.spacing.cardPadding,
+                    vertical = AgclioDesign.spacing.sm,
                 )
-            } else if (state.reposLoaded && !state.reposLoading) {
+            )
+        } else if (state.reposLoaded && !state.reposLoading) {
+            Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
                 Hint(stringResource(R.string.git_hub_screen_no_repositories_yet))
-            } else if (state.reposLoading) {
-                DsLoadingRow(label = stringResource(R.string.git_clone_dialog_loading_your_repositories))
             }
-            filtered.take(shown).forEachIndexed { i, repo ->
-                if (i > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+        } else if (state.reposLoading) {
+            DsLoadingRow(label = stringResource(R.string.git_clone_dialog_loading_your_repositories),
+                modifier = Modifier.padding(AgclioDesign.spacing.cardPadding))
+        }
+        filtered.take(shown).forEachIndexed { i, repo ->
+            key(repo.fullName) {
+                if (i > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg +
+                    AgclioDesign.sizes.topBarCircleButton + AgclioDesign.spacing.md)
                 RepoRow(repo, ownLogin = state.account?.login, onClone = { onClone(repo.cloneUrl) })
             }
-            if (filtered.size > shown) {
-                DsButton(
-                    text = stringResource(R.string.git_hub_screen_show_more_left, (filtered.size - shown).toString()),
-                    onClick = { shown += REPO_PAGE },
-                    kind = DsButtonKind.TEXT,
-                    minHeight = 36.dp
-                )
-            } else if (q.isNotEmpty() && filtered.isEmpty()) {
-                Hint(stringResource(R.string.git_clone_dialog_no_repository_matches, q.toString()))
+        }
+        if (filtered.size > shown) {
+            DsButton(
+                text = stringResource(R.string.git_hub_screen_show_more_left, (filtered.size - shown).toString()),
+                onClick = { shown += REPO_PAGE },
+                kind = DsButtonKind.TEXT,
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.cardPadding),
+                minHeight = 36.dp
+            )
+        } else if (q.isNotEmpty() && filtered.isEmpty()) {
+            Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
+                Hint(stringResource(R.string.git_clone_dialog_no_repository_matches, q))
             }
         }
     }
@@ -690,81 +696,65 @@ private fun RepoRow(repo: GitHubManager.Repo, ownLogin: String?, onClone: () -> 
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var menu by remember { mutableStateOf(false) }
-    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    val popupTrigger = rememberDsPopupTriggerState()
+    var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun closeThen(action: () -> Unit) {
+        afterClose = action
+        menu = false
+    }
+    val meta = listOfNotNull(
+        if (repo.isPrivate) stringResource(R.string.agy_cloud_ui_private) else null,
+        if (repo.isFork) stringResource(R.string.git_hub_screen_fork) else null,
+        if (repo.isArchived) stringResource(R.string.git_hub_screen_archived) else null,
+        repo.language,
+        if (repo.stars > 0) "${repo.stars} stars" else null,
+        repo.pushedAt?.take(10)?.let { "更新于 $it" },
+    ).joinToString(" · ")
+    val subtitle = listOfNotNull(meta.takeIf(String::isNotBlank),
+        repo.description?.takeIf(String::isNotBlank)).joinToString("\n")
     Box {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .clickable { menu = true }
-                .padding(vertical = AgclioDesign.spacing.sm),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
-                contentAlignment = Alignment.Center
-            ) {
+        DsObjectRow(
+            title = if (repo.owner.equals(ownLogin, true)) repo.name else repo.fullName,
+            subtitle = subtitle,
+            subtitleMaxLines = 3,
+            leading = {
                 Icon(
                     if (repo.isPrivate) DsRoundedIcons.Lock else DsRoundedIcons.Repository,
                     contentDescription = null,
-                    tint = dim,
-                    modifier = Modifier.size(18.dp)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(AgclioDesign.iconSizes.md),
                 )
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        if (repo.owner.equals(ownLogin, true)) repo.name else repo.fullName,
-                        style = AgclioDesign.typography.rowTitle,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (repo.isPrivate) Pill(stringResource(R.string.agy_cloud_ui_private), Amber)
-                    if (repo.isFork) Pill(stringResource(R.string.git_hub_screen_fork), MaterialTheme.colorScheme.primary)
-                    if (repo.isArchived) Pill(stringResource(R.string.git_hub_screen_archived), dim)
-                }
-                repo.description?.let {
-                    Text(
-                        it,
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                val meta = listOfNotNull(repo.language, if (repo.stars > 0) "${repo.stars} stars" else null, repo.pushedAt?.take(10)?.let { "更新于 $it" })
-                if (meta.isNotEmpty()) {
-                    Text(
-                        meta.joinToString("  ·  "),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = dim,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-        DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
+            },
+            modifier = Modifier.dsJellyPopupRebound(expanded = menu, trigger = popupTrigger),
+            onClick = {
+                afterClose = null
+                menu = true
+            },
+        )
+        DsAnchoredPopup(
+            expanded = menu,
+            onDismissRequest = { menu = false },
+            trigger = popupTrigger,
+            onClosed = {
+                val action = afterClose
+                afterClose = null
+                action?.invoke()
+            },
+        ) {
             DsActionItem(
                 text = { Text(stringResource(R.string.git_hub_screen_clone_and_open)) },
                 leadingIcon = { Icon(DsRoundedIcons.Download, null) },
-                onClick = { menu = false; onClone() }
+                onClick = { closeThen(onClone) }
             )
             DsActionItem(
                 text = { Text(stringResource(R.string.git_hub_screen_open_on_github)) },
                 leadingIcon = { Icon(DsRoundedIcons.External, null) },
-                onClick = { menu = false; openUrl(context, repo.htmlUrl) }
+                onClick = { closeThen { openUrl(context, repo.htmlUrl) } }
             )
             DsActionItem(
                 text = { Text(stringResource(R.string.git_hub_screen_copy_clone_url)) },
                 leadingIcon = { Icon(DsRoundedIcons.Copy, null) },
-                onClick = { menu = false; clipboard.setText(AnnotatedString(repo.cloneUrl)) }
+                onClick = { closeThen { clipboard.setText(AnnotatedString(repo.cloneUrl)) } }
             )
         }
     }

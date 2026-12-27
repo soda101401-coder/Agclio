@@ -1,5 +1,8 @@
 package ai.antigem.ui.codex
 
+
+import ai.antigem.theme.rememberDsPopupTriggerState
+import ai.antigem.theme.dsJellyPopupRebound
 import ai.antigem.ui.settings.Hint
 import ai.antigem.ui.settings.PluginActionProgress
 import ai.antigem.ui.settings.SettingsContentCard
@@ -446,14 +449,16 @@ private fun CodexPluginsContent(
                                 )
                             }
                             Box {
+                                val popupTrigger = rememberDsPopupTriggerState()
                                 DsIconButton(
                                     icon = DsRoundedIcons.More,
                                     label = stringResource(R.string.agclio_codex_plugins_more),
                                     enabled = ops[p.id] == null,
-                                    onClick = { pluginMenuOpen = true }
+                                    onClick = { pluginMenuOpen = true },
+                                    modifier = Modifier.dsJellyPopupRebound(expanded = pluginMenuOpen, trigger = popupTrigger),
                                 )
                                 DsAnchoredPopup(
-                                    expanded = pluginMenuOpen,
+                                    expanded = pluginMenuOpen, trigger = popupTrigger,
                                     onDismissRequest = { pluginMenuOpen = false },
                                     fitContent = true
                                 ) {
@@ -654,12 +659,14 @@ private fun CodexPluginsContent(
                                     else {
                                         var mktMenuOpen by remember(m.name) { mutableStateOf(false) }
                                         Box {
+                                            val popupTrigger = rememberDsPopupTriggerState()
                                             DsIconButton(
                                                 icon = DsRoundedIcons.More,
                                                 label = stringResource(R.string.agclio_codex_plugins_more),
-                                                onClick = { mktMenuOpen = true }
+                                                onClick = { mktMenuOpen = true },
+                                                modifier = Modifier.dsJellyPopupRebound(expanded = mktMenuOpen, trigger = popupTrigger),
                                             )
-                                            DsAnchoredPopup(expanded = mktMenuOpen, onDismissRequest = { mktMenuOpen = false }, fitContent = true) {
+                                            DsAnchoredPopup(expanded = mktMenuOpen, trigger = popupTrigger, onDismissRequest = { mktMenuOpen = false }, fitContent = true) {
                                                 DsActionItem(
                                                     text = { Text(stringResource(R.string.codex_plugins_page_update_catalog)) },
                                                     leadingIcon = { Icon(DsRoundedIcons.Refresh, contentDescription = null) },

@@ -1,5 +1,7 @@
 package ai.antigem.ui.cloud
 
+import ai.antigem.theme.rememberDsPopupTriggerState
+import ai.antigem.theme.dsJellyPopupRebound
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.DsSpacedColumn
@@ -406,10 +408,15 @@ private fun ProjectCard(
                 Spacer(Modifier.width(8.dp))
                 Text(p.name, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box {
-                    DsIconButton(icon = DsRoundedIcons.More, label = stringResource(R.string.text_selection_more), iconSize = 18.dp, onClick = { menu = true })
-                    DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
-                        DsActionItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, onClick = { menu = false; onRename() })
-                        DsActionItem(text = { Text(stringResource(R.string.browser_screen_delete)) }, destructive = true, onClick = { menu = false; onDelete() })
+                    val popupTrigger = rememberDsPopupTriggerState()
+                    var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
+                    DsIconButton(icon = DsRoundedIcons.More, label = stringResource(R.string.text_selection_more),
+                        iconSize = 18.dp, onClick = { afterClose = null; menu = true },
+                        modifier = Modifier.dsJellyPopupRebound(expanded = menu, trigger = popupTrigger))
+                    DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }, trigger = popupTrigger,
+                        onClosed = { val action = afterClose; afterClose = null; action?.invoke() }) {
+                        DsActionItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, onClick = { afterClose = onRename; menu = false })
+                        DsActionItem(text = { Text(stringResource(R.string.browser_screen_delete)) }, destructive = true, onClick = { afterClose = onDelete; menu = false })
                     }
                 }
             }
