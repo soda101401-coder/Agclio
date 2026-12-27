@@ -241,6 +241,19 @@ object AndroidAutomation {
                 val result = AutomationShell.run(context, "am force-stop $pkg") ?: return error(ADB_NEEDED)
                 if (result.code == 0) text("Force-stopped $pkg.") else error(result.output.ifBlank { "Force stop failed" })
             }
+            "android_live_run" -> {
+                val task = args.optString("task").trim()
+                val timeoutSec = args.optInt("timeout_seconds", 120).coerceIn(10, 600)
+                val res = ai.antigem.data.automation.skydive.SkydiveController.runTask(
+                    context = context,
+                    taskPrompt = task,
+                    timeoutMs = timeoutSec * 1000L,
+                )
+                res.fold(
+                    onSuccess = { msg -> text("$msg ${foreground(svc)}") },
+                    onFailure = { err -> error(err.message ?: "实时控屏执行失败") },
+                )
+            }
             "android_adb_shell" -> {
                 val seconds = args.optInt("timeout_seconds", 30).coerceIn(1, 300)
                 val result = AutomationShell.run(context, args.getString("command"), seconds) ?: return error(ADB_NEEDED)

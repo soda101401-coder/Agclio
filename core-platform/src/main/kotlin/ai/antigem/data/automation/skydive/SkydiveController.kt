@@ -54,4 +54,10 @@ object SkydiveController {
         SkydiveLiveService.activeInstance?.setMuted(muted)
     }
 
+    /** MediaProjection permissions are single use. A new task needs a fresh user-approved capture. */
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun runTask(context: Context, taskPrompt: String, timeoutMs: Long = 120_000L): Result<String> {
+        return Result.failure(IllegalStateException("实时控屏需要本次 Android 系统录屏授权。请在 Agclio 安卓自动化设置中启动实时控屏。"))
+    }
+
 }

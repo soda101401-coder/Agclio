@@ -61,7 +61,7 @@ internal object AutomationTools {
                 put("items", JSONObject().put("type", "object")
                     .put("required", JSONArray(listOf("tool", "args")))
                     .put("properties", JSONObject()
-                        .put("tool", prop("string", "Allowed UI step", listOf("android_tap", "android_type_text", "android_scroll", "android_wait_for")))
+                        .put("tool", prop("string", "Allowed UI step", listOf("android_tap", "android_type_text", "android_scroll", "android_press_key", "android_wait_for")))
                         .put("args", prop("object", "Arguments for this step"))
                         .put("guard", prop("object", "Optional precondition; timeout 100–5000 ms"))))
             },
