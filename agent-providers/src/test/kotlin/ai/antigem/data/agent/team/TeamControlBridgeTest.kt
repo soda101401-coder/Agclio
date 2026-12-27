@@ -122,7 +122,7 @@ class TeamControlBridgeTest {
     }
 
     @Test
-    fun orchestratorDelegatesAdmissionAndMirrorsLifecycleInOrder() = runBlocking {
+    fun orchestratorReceivesAuthoritativeLifecycleInOrder() = runBlocking {
         val bridge = RecordingControlBridge()
         val profile = TeamMemberProfile(
             id = "claude:@openrouter/gemma-4",
@@ -172,10 +172,10 @@ class TeamControlBridgeTest {
 
         bridge.rejectObservations = true
         orchestrator.markChildRunning("child-1")
-        assertEquals(TeamSessionStatus.PENDING, orchestrator.sessions.value.single { it.sessionId == "child-1" }.status)
+        assertEquals(TeamSessionStatus.PENDING, orchestrator.callbackBindings().single { it.sessionId == "child-1" }.status)
         bridge.rejectObservations = false
         orchestrator.markChildRunning("child-1")
-        assertEquals(TeamSessionStatus.RUNNING, orchestrator.sessions.value.single { it.sessionId == "child-1" }.status)
+        assertEquals(TeamSessionStatus.RUNNING, orchestrator.callbackBindings().single { it.sessionId == "child-1" }.status)
         val sendResult = orchestrator.handleMcpToolCall(
             callerSessionId = "root-1",
             toolName = TeamOrchestrator.TOOL_SEND_TO_AGENT,
@@ -268,7 +268,7 @@ class TeamControlBridgeTest {
         assertEquals(1, deliveredResults.size)
         assertEquals("root-1", deliveredResults.single().first)
         assertEquals("[Coalesced] child-1 done", deliveredResults.single().second)
-        val childNode = orchestrator.sessions.value.first { it.sessionId == "child-1" }
+        val childNode = orchestrator.callbackBindings().first { it.sessionId == "child-1" }
         assertEquals(TeamResultDelivery.UNCONFIRMED, childNode.attempt?.delivery)
     }
 }

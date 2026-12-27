@@ -230,8 +230,8 @@ class TeamOrchestratorTest {
         nativeOwner = TeamNativeOwner("profile", kind.name.lowercase(), id, "rt-1"),
     )
 
-    private fun TeamOrchestrator.subtree(rootId: String): List<TeamSessionNode> =
-        sessions.value.filter { it.rootSessionId == rootId }.sortedBy { it.createdAtMs }
+    private suspend fun TeamOrchestrator.subtree(rootId: String): List<TeamSessionNode> =
+        callbackBindings().filter { it.rootSessionId == rootId }.sortedBy { it.createdAtMs }
     @Test fun rootIsAbsentUntilExactRustAdmissionAndNeverStartsATurn() = runBlocking {
         val reachedRust = CompletableDeferred<Unit>()
         val releaseReceipt = CompletableDeferred<Unit>()
@@ -246,13 +246,13 @@ class TeamOrchestratorTest {
         val enrollment = async { team.regRoot("root") }
 
         withTimeout(5_000) { reachedRust.await() }
-        assertTrue(team.sessions.value.isEmpty())
+        assertTrue(team.callbackBindings().isEmpty())
         assertFalse(team.handleMcpToolCall("root", "list_profiles", buildJsonObject {}).ok)
 
         releaseReceipt.complete(Unit)
         val enrolled = withTimeout(5_000) { enrollment.await() }
         assertEquals(TeamSessionStatus.IDLE, enrolled.status)
-        assertEquals(listOf(enrolled), team.sessions.value)
+        assertEquals(listOf(enrolled), team.callbackBindings())
     }
     @Test fun rejectedMismatchedOrRetiredRootDoesNotPublishOrRetry() = runBlocking {
         val bridge = FakeControlBridge()
@@ -271,7 +271,7 @@ class TeamOrchestratorTest {
                 nativeOwner = TeamNativeOwner("profile", "codex", "late", "rt-1"),
                 ownerIsCurrent = { ownerLive })
         }.isFailure)
-        assertTrue(team.sessions.value.isEmpty())
+        assertTrue(team.callbackBindings().isEmpty())
         assertEquals(3, bridge.admissions.count { it.getString("action") == "register_root" })
     }
     @Test fun mismatchedRustChildReceiptAbandonsPreparationWithoutFirstTurn() = runBlocking {
@@ -299,7 +299,7 @@ class TeamOrchestratorTest {
         assertFalse(dispatch.ok)
         assertEquals(0, firstTurns)
         assertEquals(1, abandoned)
-        assertEquals(listOf("root"), team.sessions.value.map { it.sessionId })
+        assertEquals(listOf("root"), team.callbackBindings().map { it.sessionId })
         assertEquals(1, bridge.admissions.count { it.getString("action") == "commit" })
     }
     @Test fun retiresPreparedNativeChildIfOwnerClosesBeforePublication() = runBlocking {
@@ -335,7 +335,7 @@ class TeamOrchestratorTest {
         }
         assertEquals(0, started)
         assertEquals(1, abandoned)
-        assertTrue(team.sessions.value.none { it.sessionId == "native-child" })
+        assertTrue(team.callbackBindings().none { it.sessionId == "native-child" })
     }
     @Test fun nestedDelegationTransitionsParentToIdleUntilDescendantsComplete() = runBlocking {
         var now = 100L
@@ -478,9 +478,9 @@ class TeamOrchestratorTest {
             arguments = buildJsonObject { put("target_session_id", childId) },
         )
         assertTrue(singleStatus.ok)
-        // Rust has only committed preparation so far; the local callback cache says RUNNING.
+        // Rust has only committed preparation; no native running receipt exists yet.
         assertEquals("PENDING", singleStatus.structured!!["status"]!!.jsonPrimitive.content)
-        assertEquals("RUNNING", orchestrator.subtree("root-1").last().status.name)
+        assertEquals("PENDING", orchestrator.subtree("root-1").last().status.name)
         assertFalse(singleStatus.structured!!.containsKey("native_owner"))
         assertFalse(singleStatus.structured!!.containsKey("binding_epoch"))
         bridge.statusUnavailable = true
@@ -675,13 +675,13 @@ class TeamOrchestratorTest {
         now = 3_000
         orchestrator.closeRoot("root")
 
-        val closed = orchestrator.sessions.value.single { it.sessionId == id }
+        val closed = orchestrator.callbackBindings().single { it.sessionId == id }
         assertEquals(TeamSessionStatus.FAILED, closed.status)
         assertEquals(TeamStatusReceipt(TeamSessionStatus.WAITING_INPUT, 2_000), closed.unconfirmedReceipt)
         // Terminal details from the old attempt cannot wake the closed parent.
         now = 4_000
         orchestrator.onChildTurnFinished(id, TeamSessionStatus.COMPLETED, "Old run finished")
-        val ended = orchestrator.sessions.value.single { it.sessionId == id }
+        val ended = orchestrator.callbackBindings().single { it.sessionId == id }
         assertEquals(TeamSessionStatus.FAILED, ended.status)
         assertEquals(TeamStatusReceipt(TeamSessionStatus.COMPLETED, 4_000), ended.endReceiptAfterClose)
     }
@@ -706,12 +706,12 @@ class TeamOrchestratorTest {
             }
             requested.await()
             orchestrator.closeRoot("root", includeChildren = true)
-            val retired = orchestrator.sessions.value.single { it.sessionId == id }
+            val retired = orchestrator.callbackBindings().single { it.sessionId == id }
             assertEquals(TeamSessionStatus.FAILED, retired.status)
             assertEquals(TeamStatusReceipt(TeamSessionStatus.PENDING, retired.unconfirmedReceipt?.observedAtMs ?: 0L), retired.unconfirmedReceipt)
             accepted.complete(true)
             assertFalse(result.await().ok)
-            assertEquals(retired, orchestrator.sessions.value.single { it.sessionId == id })
+            assertEquals(retired, orchestrator.callbackBindings().single { it.sessionId == id })
             assertTrue(driver.delivered.isEmpty())
         }
     }
@@ -724,7 +724,7 @@ class TeamOrchestratorTest {
             buildJsonObject { put("profile_id", "codex-worker"); put("prompt", "Review the task") })
         val id = child.structured!!["session_id"]!!.jsonPrimitive.content
         orchestrator.closeRoot("root", includeChildren = false)
-        val snapshot = orchestrator.sessions.value.single { it.sessionId == id }
+        val snapshot = orchestrator.callbackBindings().single { it.sessionId == id }
         assertEquals(TeamSessionStatus.PENDING, snapshot.status)
         assertEquals(TeamSessionStatus.PENDING, snapshot.unconfirmedReceipt?.status)
         assertEquals(null, snapshot.endReceiptAfterClose)
@@ -744,18 +744,18 @@ class TeamOrchestratorTest {
         orchestrator.closeRoot("root", includeChildren = false)
         now = 2_000
         orchestrator.markChildPhase(id, TeamSessionStatus.WAITING_INPUT)
-        val status = orchestrator.sessions.value.single { it.sessionId == id }
+        val status = orchestrator.callbackBindings().single { it.sessionId == id }
         assertEquals(TeamSessionStatus.CANCEL_REQUESTED, status.status)
         assertEquals(TeamStatusReceipt(TeamSessionStatus.CANCEL_REQUESTED, 2_000), status.unconfirmedReceipt)
 
         orchestrator.regRoot("root", AgentKind.CODEX, "codex", epoch = "ep-new")
         now = 3_000
         orchestrator.onChildTurnFinished(id, TeamSessionStatus.CANCELLED, "Confirmed")
-        assertEquals(TeamSessionStatus.CANCELLED, orchestrator.sessions.value.single { it.sessionId == id }.status)
+        assertEquals(TeamSessionStatus.CANCELLED, orchestrator.callbackBindings().single { it.sessionId == id }.status)
         orchestrator.markChildRunning(id)
         orchestrator.markChildPhase(id, TeamSessionStatus.WAITING_INPUT)
-        assertEquals(TeamSessionStatus.CANCELLED, orchestrator.sessions.value.single { it.sessionId == id }.status)
-        assertEquals("ep-new", orchestrator.sessions.value.single { it.sessionId == "root" }.bindingEpoch)
+        assertEquals(TeamSessionStatus.CANCELLED, orchestrator.callbackBindings().single { it.sessionId == id }.status)
+        assertEquals("ep-new", orchestrator.callbackBindings().single { it.sessionId == "root" }.bindingEpoch)
         assertTrue(driver.delivered.isEmpty())
     }
 

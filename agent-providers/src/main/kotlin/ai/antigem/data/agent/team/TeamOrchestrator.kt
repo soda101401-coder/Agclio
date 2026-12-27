@@ -5,9 +5,6 @@ import ai.antigem.data.local.TeamControlNode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
@@ -48,8 +45,10 @@ internal class TeamOrchestrator(
         val roleInstructions: String?,
         val handoffContext: String? = null,
     )
-    private val _sessions = MutableStateFlow<List<TeamSessionNode>>(emptyList())
-    val sessions: StateFlow<List<TeamSessionNode>> = _sessions.asStateFlow()
+    // Local platform callback registrations, not a second live graph Flow.
+    internal suspend fun callbackBindings(): List<TeamSessionNode> = registryMutex.withLock {
+        nodes.values.sortedBy { it.createdAtMs }
+    }
 
     suspend fun hasActiveDescendants(sessionId: String): Boolean {
         val binding = registryMutex.withLock {
@@ -112,7 +111,6 @@ internal class TeamOrchestrator(
                 "Team root owner changed during admission"
             }
             nodes[sessionId] = node
-            publishSnapshotLocked()
             node
         }
     }
@@ -182,7 +180,6 @@ internal class TeamOrchestrator(
                     nodes[owner.sessionId] = current.copy(
                         endReceiptAfterClose = TeamStatusReceipt(phase, observedAt),
                     ).observeReceipt(phase, observedAt)
-                    publishSnapshotLocked()
                 }
                 return@withLock phase
             }
@@ -197,7 +194,6 @@ internal class TeamOrchestrator(
                 },
             ).observeReceipt(phase, observedAt,
                 if (phase.isTerminal) TeamResultDelivery.UNCONFIRMED else null)
-            publishSnapshotLocked()
             phase
         }
 
@@ -218,7 +214,6 @@ internal class TeamOrchestrator(
                     }
                 }
             }
-            publishSnapshotLocked()
             true
         }
         // NativeTeamRuntime closes the exact Rust root through its pinned host.
@@ -449,7 +444,6 @@ internal class TeamOrchestrator(
                     nativeOwner = spawned.nativeOwner,
                 ).observeReceipt(TeamSessionStatus.PENDING, now)
                 nodes[node.sessionId] = node
-                publishSnapshotLocked()
                 node
             } ?: return TeamToolResult(false, "No child start was issued. Check the original attempt before retrying.")
             spawned.start?.invoke()
@@ -606,10 +600,6 @@ internal class TeamOrchestrator(
 
     private fun laneFor(sessionId: String): Mutex =
         sessionLanes.computeIfAbsent(sessionId) { Mutex() }
-
-    private fun publishSnapshotLocked() {
-        _sessions.value = nodes.values.sortedBy { it.createdAtMs }
-    }
 
     private fun clipSummary(raw: String): String {
         val trimmed = raw.trim()

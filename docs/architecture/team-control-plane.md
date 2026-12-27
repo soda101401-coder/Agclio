@@ -86,9 +86,9 @@ All HTTP endpoints require the bridge's App auth header and return `{ "ok": true
   - **APP / Kotlin owns model providers**: Model catalogs, custom Anthropic-compatible `@provider/model` endpoints (`ClaudeTeamProvider`), built-in ACP, and custom ACP backends (`AcpTeamAdapter`) live solely in the app layer. Rust `team_control` maintains zero provider registries and treats `agent_kind` / `model_id` as opaque labels.
   - **Rust `team-control-v1` owns local team state**: When active on a local bridge, Rust is the sole durable source of truth for node lifecycle, crash recovery (`INTERRUPTED`), and wakeup coalescing.
 - **`TeamControlBridge.kt` & `TeamOrchestrator.kt`**:
-  - Provides capability-gated (`"team-control-v1"`) non-blocking FIFO writes via `RustTeamControlBridge` (`Channel.UNLIMITED` single consumer) outside `registryMutex` / `rootLifecycleMutex`.
+  - Reports native lifecycle observations directly to the pinned Rust authority through `RustTeamControlBridge`; only confirmed native-owner/epoch receipts update local callback records. There is no second live Team graph Flow or asynchronous lifecycle mirror queue.
   - Native completion reports are evidence only. Rust verifies the correlated native receipt, reconciles it from SessionRuntime even if the Android report does not arrive, and coalesces wakeups (2s quiet / 10s max wait). Android does not wake the parent directly when the bridge is unavailable.
-  - `get_agent_status` reads the binding-scoped Rust admission graph. The Android native callback cache is not a status source. If Rust cannot confirm the graph, the tool reports that status is unavailable.
+  - `get_agent_status` and active-descendant/retirement decisions read the binding-scoped Rust admission graph, including reservations. Android retains prepared native callbacks and observes their receipts, not a second business state owner. If Rust cannot confirm the graph, status is unavailable and unknown active work is not treated as finished.
   - `TeamOrchestrator.deliverCoalescedWakeup` delivers only the batch claimed from Rust under `laneFor(recipientSessionId)`. A claimed batch with an unknown native delivery is not a successful wake.
 - **`NativeTeamRuntime.kt`**:
   - Exposes `isControlPlaneActive`, `controlHealth`, and `recoveredNodes`.
