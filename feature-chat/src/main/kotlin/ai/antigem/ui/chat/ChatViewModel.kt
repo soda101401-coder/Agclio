@@ -1,4 +1,5 @@
 package ai.antigem.ui.chat
+import ai.antigem.data.session.selectDraftAgyCloudProject
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.codex.captureBackgroundTurn as captureCodexTurn
 import ai.antigem.data.agent.codex.ensureThreadReadyForVoice
@@ -1104,8 +1105,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val agyAvailableModels get() = agyBackend.availableModels
     internal fun forkAgyConversation(hubConversationId: String, targetStepIndex: Int) =
         agyBackend.forkConversation(hubConversationId, targetStepIndex)
-    internal fun setNewAgyChatCloudProject(projectId: String?) =
+    internal fun setNewAgyChatCloudProject(
+        projectId: String?,
+        owner: ai.antigem.data.session.AgyCloudOwnerV2? = ai.antigem.data.session.RustBridgeControlStore.currentAgyCloudOwner(),
+    ): Boolean {
+        if (!agyBackend.rustBackend.selectDraftAgyCloudProject(projectId, owner)) return false
         ai.antigem.data.session.RustBridgeControlStore.selectAgyCloudProject(projectId)
+        return true
+    }
     internal fun activeAgyHubUrl(conversationId: String) = agyBackend.activeHubUrl(conversationId)
     internal fun setAgyConversationPinned(id: String, pinned: Boolean) = agyBackend.setPinned(id, pinned)
     internal fun cancelAgyLogin() = agyBackend.cancelAgyLogin()

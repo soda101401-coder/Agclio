@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.session.draftCloudTransportRuntimeId
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.LocalServerManager
@@ -288,9 +289,14 @@ class AgySessionFacade(
     // native chat owns its runtime; a draft or account page uses the selected Hub.
     private fun accountRuntimeId(): String? = if (LocalServerManager.ownsAgyHub()) {
         val active = rustBackend.currentConversation.value?.takeIf {
-            it.agent == AgentKind.AGY && it.acpProvider == null && !it.paseo && !it.isCloud && !rustBackend.isDraft(it.id)
+            it.agent == AgentKind.AGY && it.acpProvider == null && !it.paseo && !rustBackend.isDraft(it.id)
         }
-        if (active == null) RuntimeEnvironments.current(application).id else nativeRuntimeId(active.id) ?: RuntimeEnvironments.current(application).id
+        if (active == null) {
+            val draft = rustBackend.currentConversation.value
+            if (draft?.isCloud == true)
+                rustBackend.draftCloudTransportRuntimeId(draft.id)
+            else RuntimeEnvironments.current(application).id
+        } else nativeRuntimeId(active.id) ?: if (active.isCloud) null else RuntimeEnvironments.current(application).id
     } else null
 
     private fun captureAccountTarget(runtimeId: String?, strictAccount: Boolean = true): AgyHubPinnedOperation {

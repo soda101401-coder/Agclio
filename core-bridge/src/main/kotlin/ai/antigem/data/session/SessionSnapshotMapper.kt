@@ -361,6 +361,7 @@ fun SessionSummary.toConversation(): Conversation {
     val ext = nativeExt.objOrNull()
     val runPhase = phase.toAgentRunPhase()
     val isAgy = key.provider == ProviderId.AGY
+    val cloudProject = if (isAgy) nativeExt.agyCloudProjectId() else null
     val pendingApprovals = maxOf(
         pendingApprovalCount,
         ext?.int("pendingApprovalCount") ?: 0,
@@ -379,7 +380,8 @@ fun SessionSummary.toConversation(): Conversation {
         id = key.conversationId,
         title = title.ifBlank { key.provider.wire },
         sessionId = key.conversationId,
-        workingDirectory = cwd,
+        workingDirectory = if (cloudProject != null) null else cwd,
+        cloudProjectId = cloudProject,
         updatedAt = updatedAtMs,
         isRunning = runPhase.isActive,
         notFullyIdle = isAgy && ext?.bool("notFullyIdle") == true,

@@ -73,6 +73,7 @@ internal fun ChatViewModel.applyChatWorkspace(projectPath: String, onError: (Str
     val chat = store.currentConversation.value?.takeUnless { it.readOnly } ?: return false
     val rust = backendRegistry.rustBackendFor(chat) ?: return false
     if (rust.isDraft(chat.id)) return rust.selectDraftWorkspace(chat.id, projectPath)
+    if (chat.isCloud) return false
 
     val desired = projectPath.removePrefix("file://").trimEnd('/')
     val checkDirectory = rust.provider == ProviderId.OPENCODE || rust.provider == ProviderId.CODEX
@@ -94,13 +95,13 @@ internal fun ChatViewModel.canChangeChatWorkspaceImpl(conversation: Conversation
 internal fun ChatViewModel.selectChatWorkspaceImpl(project: ai.antigem.data.daemon.ProjectItem?): Boolean {
     if (store.currentConversation.value == null) startNewChat()
     val conversation = store.currentConversation.value
-    if (conversation?.paseo != true && conversation?.acpProvider == null && conversation?.agent == AgentKind.AGY) {
-        setNewAgyChatCloudProject(null)
-    }
     var failure: String? = null
     if (!applyChatWorkspace(project?.path.orEmpty()) { failure = it }) {
         agentUiHooks.onErrorMessage(failure ?: "当前会话的工作区无法切换，请新建会话或使用原生工作目录设置。")
         return false
+    }
+    if (conversation?.paseo != true && conversation?.acpProvider == null && conversation?.agent == AgentKind.AGY) {
+        ai.antigem.data.session.RustBridgeControlStore.selectAgyCloudProject(null)
     }
     ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(project)
     return true
@@ -143,8 +144,15 @@ internal fun ChatViewModel.startNewAcpChatImpl(provider: ai.antigem.data.agent.a
 
 
 internal fun ChatViewModel.startCloudChatImpl(projectId: String) {
+    val owner = ai.antigem.data.session.RustBridgeControlStore.currentAgyCloudOwner()
+    if (owner == null || projectId.isBlank()) {
+        agentUiHooks.onErrorMessage("云端项目归属尚未确认，请刷新后重新选择。")
+        return
+    }
     startNewChatInternal(AgentKind.AGY, nativeOnly = true)
-    setNewAgyChatCloudProject(projectId)
+    if (!setNewAgyChatCloudProject(projectId, owner)) {
+        agentUiHooks.onErrorMessage("云端项目选择未生效，请重新选择。")
+    }
 }
 
 
