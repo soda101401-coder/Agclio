@@ -134,11 +134,6 @@ object AndroidAutomation {
             val spec = getJSONObject(i)
             val name = spec.getString("name")
             if (name == "android_get_ui_tree") spec.put("description", spec.getString("description") + "\n" + INSTRUCTIONS)
-            if (name in AutomationTools.verifiable) {
-                spec.getJSONObject("inputSchema").getJSONObject("properties")
-                    .put("include_final_snapshot", JSONObject().put("type", "boolean").put("description",
-                        "Return a fresh compact foreground tree after success. Use to avoid a separate read when continuing."))
-            }
         }
     }
 
@@ -178,7 +173,8 @@ object AndroidAutomation {
                     if (args.optBoolean("all_windows")) return@execute error("Compact snapshots require the active window only.")
                     AutomationControl.foregroundReadGeneration(svc) ?: return@execute error("Unlock the phone before reading.")
                 } else null
-                val observe = admitted != null && name in AutomationTools.verifiable && args.optBoolean("include_final_snapshot")
+                val observe = name in AutomationTools.verifiable && args.optBoolean("include_final_snapshot")
+                val observeEpoch = if (observe) AutomationControl.foregroundReadGeneration(svc) else null
                 val result = if (name == "android_get_ui_tree") {
                     text(uiTree(svc, args, compact))
                 } else if (name == "android_screenshot") {
@@ -199,9 +195,8 @@ object AndroidAutomation {
                     result.getJSONArray("content").put(verification.getJSONArray("content").get(0))
                 }
                 if (observe) {
-                    val readEpoch = AutomationControl.foregroundReadGeneration(svc)
-                    fun valid() = readEpoch != null && AutomationControl.foregroundReadGeneration(svc) == readEpoch &&
-                        AutomationAccessibilityService.instance === svc && admitted?.invoke() == true
+                    fun valid() = observeEpoch != null && AutomationControl.foregroundReadGeneration(svc) == observeEpoch &&
+                        AutomationAccessibilityService.instance === svc && admitted?.invoke() != false
                     val tree = if (valid()) runCatching { uiTree(svc, JSONObject(), compact = true) }.getOrNull() else null
                     val feedback = if (tree != null && valid()) tree else {
                         forgetElements()

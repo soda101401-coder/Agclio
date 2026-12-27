@@ -50,11 +50,7 @@ impl Codex {
         let thread = p["threadId"].as_str()?;
         let turn = p["turnId"].as_str()?;
         let tool = p["tool"].as_str()?;
-        if !p["namespace"].is_null()
-            || !tool.starts_with("android_")
-            || !p["arguments"].is_object()
-            || !self.is_running_fast()
-        {
+        if !p["namespace"].is_null() || !p["arguments"].is_object() || !self.is_running_fast() {
             return None;
         }
         {
@@ -113,9 +109,7 @@ fn append_tools(params: &mut Value, catalog: Value) {
         return;
     };
     for mut spec in entries {
-        if !spec["name"]
-            .as_str()
-            .is_some_and(|s| s.starts_with("android_"))
+        if !spec["name"].as_str().is_some_and(|s| !s.is_empty())
             || tools.iter().any(|t| t["name"] == spec["name"])
         {
             continue;
@@ -230,6 +224,9 @@ mod tests {
         }
         assert!(codex.run_phone_call(&params).await.is_none());
         params["turnId"] = json!("live");
+        params["tool"] = json!("android_not_registered");
+        assert!(codex.run_phone_call(&params).await.is_none());
+        params["tool"] = json!("android_screenshot");
         let respond = async {
             let msg = ws.next().await.unwrap().unwrap();
             let command: Value = serde_json::from_str(msg.to_text().unwrap()).unwrap();

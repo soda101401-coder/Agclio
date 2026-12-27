@@ -19,8 +19,12 @@ internal object AutomationTools {
             put("type", "object")
             put("properties", JSONObject().apply {
                 props.forEach { (k, v) -> put(k, v) }
-                if (name in verifiable) put("expected_text",
-                    prop("string", "Visible text to check after acting. Waits up to five seconds without repeating the action."))
+                if (name in verifiable) {
+                    put("expected_text", prop("string",
+                        "Visible text to check after acting. Waits up to five seconds without repeating the action."))
+                    put("include_final_snapshot", prop("boolean",
+                        "Return a fresh compact foreground tree after success. Use to avoid a separate read when continuing. Default false."))
+                }
             })
             if (required.isNotEmpty()) put("required", JSONArray(required))
         })

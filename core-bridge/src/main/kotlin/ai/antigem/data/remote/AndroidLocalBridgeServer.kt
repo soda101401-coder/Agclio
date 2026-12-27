@@ -543,9 +543,12 @@ class AndroidLocalBridgeServer private constructor() {
         return res
     }
 
+    // Built-in schemas are static. Keep provider-supplied catalogs live.
+    private val phoneCatalog by lazy { ai.antigem.data.automation.AndroidAutomation.tools() }
+
     private suspend fun getMcpToolsList(endpoint: McpEndpoint): JSONArray {
         LocalMcpRegistry.providerFor(endpoint)?.let { return it.tools(appContext!!) }
-        if (endpoint == McpEndpoint.ANDROID) return ai.antigem.data.automation.AndroidAutomation.tools()
+        if (endpoint == McpEndpoint.ANDROID) return phoneCatalog
         val tools = JSONArray()
         if (endpoint == McpEndpoint.TERMINAL) {
             tools.put(JSONObject().apply {

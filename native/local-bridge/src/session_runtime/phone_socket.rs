@@ -131,7 +131,14 @@ impl HostRequests {
 
     pub(crate) async fn phone_call(&self, request: HostRequest) -> Option<Value> {
         let link = self.inner.phone.active.borrow().clone()?;
-        if request.profile != link.profile
+        // Route only tools actually advertised by this connection, independent of naming.
+        let tool = request.intent["tool"].as_str()?;
+        if !link
+            .tools
+            .as_array()?
+            .iter()
+            .any(|spec| spec["name"].as_str() == Some(tool))
+            || request.profile != link.profile
             || !request
                 .conversation_id
                 .as_deref()
