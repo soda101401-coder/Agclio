@@ -123,6 +123,9 @@ private suspend fun CodexSessionFacade.codexLaunchIntent(
                 ?: throw IOException("Codex 权限作用域已改变，请重新确认。"))
         }
         mapped.putIfAbsent("serviceName",JsonPrimitive("Agclio"))
+        if (focused?.readOnly != true && ai.antigem.data.automation.AndroidAutomation.isServiceRunning()) {
+            mapped["agclioPhone"] = JsonPrimitive(true)
+        }
         creationTier = focused?.let { conv -> nativeServiceTierChoice.value?.takeIf { staged ->
             staged.modelId == model && staged.scope.matches(conv.id,sessionControlsKey(conv.id)?.owner,conv.workspaceUri,conv.workingDirectory) &&
                 model?.let { nativeServiceTiers.value[it] }.orEmpty().any { it.id == staged.tierId }

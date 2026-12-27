@@ -14,6 +14,8 @@ object RuntimeBridgeHooks {
     @Volatile var nativeMemoryChanges: kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.emptyFlow()
     fun confirmedDetachedMemoryPolicy(): NativeMemoryPolicy? = RuntimeSharedBridgeScope.selected.value?.memoryPolicy
 
+    @Volatile var ownsPhoneThread: (thread: String, runtime: String, turn: String) -> Boolean = { _, _, _ -> false }
+
     data class SessionHostReceipt(val result: org.json.JSONObject, val releaseIfUnclaimed: suspend () -> Unit = {})
     @Volatile var executeSessionHostCapability: suspend (Context, org.json.JSONObject) -> SessionHostReceipt = { _, _ ->
         throw java.io.IOException("Platform host capability is not registered")

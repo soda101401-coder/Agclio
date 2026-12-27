@@ -154,7 +154,7 @@ object AutomationControl {
                     AutomationAccessibilityService.instance === svc && admitted?.invoke() != false) { "Automation paused, stopped or changed. Wait for the user." }
             }
             checkActive()
-            val batch = if (tool == "android_batch") AndroidAutomation.prepareBatch(svc, args, epoch) else null
+            val batch = if (tool == "android_batch") AndroidAutomation.prepareBatch(svc, args, epoch, admitted) else null
             val title = AutomationNotice.title(svc, tool)
             val manual = mutable.value.mode == Mode.CONFIRM_RISK
             val before = if (batch == null && manual && AutomationRisk.needsApproval(tool, submit = args.optBoolean("submit")))

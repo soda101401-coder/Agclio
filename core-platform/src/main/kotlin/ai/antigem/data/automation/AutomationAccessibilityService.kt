@@ -219,6 +219,7 @@ class AutomationAccessibilityService : AccessibilityService() {
         val start = System.currentTimeMillis()
         delay(quietMs)
         while (System.currentTimeMillis() - lastEventAt < quietMs && System.currentTimeMillis() - start < maxMs) delay(80)
+        android.util.Log.d("AndroidPhoneHost", "idleMs=${System.currentTimeMillis() - start}")
     }
 
     @RequiresApi(Build.VERSION_CODES.R)

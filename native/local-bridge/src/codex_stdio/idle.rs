@@ -4,6 +4,8 @@ use super::{io, BTreeMap, BTreeSet, Codex, Value};
 #[derive(Default)]
 pub(super) struct TurnGate {
     starting: BTreeMap<u64, String>,
+    restricted_starts: BTreeSet<u64>,
+    restricted_turns: BTreeSet<(String, String)>,
     active: BTreeSet<(String, String)>,
     completed_while_starting: BTreeSet<(String, String)>,
     uncertain: bool,
@@ -30,8 +32,16 @@ impl TurnGate {
         Ok(turn)
     }
 
+    pub(super) fn owns_phone_turn(&self, thread: &str, turn: &str) -> bool {
+        self.interrupt_candidate(thread).ok().flatten().as_deref() == Some(turn)
+            && !self.restricted_turns.contains(&(thread.to_owned(), turn.to_owned()))
+    }
+
     pub(super) fn admit(&mut self, id: u64, params: &Value) {
         if let Some(thread) = identifier(&params["threadId"]).filter(|_| self.starting.len() < 4096) {
+            if crate::permissions::codex::restricts_device_tools(params) {
+                self.restricted_starts.insert(id);
+            }
             self.starting.insert(id, thread.to_owned());
         } else {
             self.uncertain = true;
@@ -40,12 +50,15 @@ impl TurnGate {
 
     /// Rolls back admission state ONLY when zero bytes were written to Codex stdin.
     pub(super) fn cancel_unwritten(&mut self, id: u64) {
+        self.restricted_starts.remove(&id);
         self.starting.remove(&id);
         self.goal_mutations.remove(&id);
         self.completed_while_starting.retain(|(thread, _)| self.starting.values().any(|t| t == thread));
     }
 
     pub(super) fn clear_on_exit(&mut self) {
+        self.restricted_starts.clear();
+        self.restricted_turns.clear();
         self.starting.clear();
         self.active.clear();
         self.completed_while_starting.clear();
@@ -95,12 +108,14 @@ impl TurnGate {
     pub(super) fn reply(&mut self, id: u64, reply: &Value) {
         self.goal_reply(id, reply);
         let Some(thread) = self.starting.remove(&id) else { return };
+        let restricted = self.restricted_starts.remove(&id);
         if !reply["error"].is_null() && !reply["error"]["code"].is_number() {
             self.uncertain = true;
         } else if reply["error"].is_null() {
             if let Some(turn) = identifier(&reply["result"]["turn"]["id"]) {
                 let key = (thread, turn.to_owned());
                 if !self.completed_while_starting.contains(&key) {
+                    if restricted { self.restricted_turns.insert(key.clone()); }
                     self.active.insert(key);
                 }
             } else {
@@ -141,6 +156,7 @@ impl TurnGate {
         if method == "turn/started" {
             self.active.insert(key);
         } else {
+            self.restricted_turns.remove(&key);
             self.active.remove(&key);
             if self.starting.values().any(|id| id == thread) {
                 if self.completed_while_starting.len() < 4096 {
@@ -194,6 +210,21 @@ impl Codex {
 mod tests {
     use super::TurnGate;
     use serde_json::json;
+
+    #[test]
+    fn phone_calls_require_matching_unrestricted_live_turn() {
+        let mut gate = TurnGate::default();
+        for (id, policy, allowed) in [(1, "readOnly", false), (2, "workspaceWrite", true)] {
+            gate.admit(id, &json!({"threadId":"a","sandboxPolicy":{"type":policy}}));
+            assert!(!gate.owns_phone_turn("a", "t"));
+            gate.reply(id, &json!({"result":{"turn":{"id":"t"}}}));
+            assert_eq!(gate.owns_phone_turn("a", "t"), allowed);
+            assert!(!gate.owns_phone_turn("b", "t"));
+            assert!(!gate.owns_phone_turn("a", "old"));
+            gate.event("turn/completed", &json!({"threadId":"a","turn":{"id":"t"}}));
+            assert!(!gate.owns_phone_turn("a", "t"));
+        }
+    }
 
     #[test]
     fn acknowledges_only_the_matching_turn() {

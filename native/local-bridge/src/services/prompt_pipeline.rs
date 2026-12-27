@@ -146,11 +146,11 @@ impl Default for ProfilePromptStore {
 pub fn builtin_slash_commands() -> Vec<SlashCommandEntry> {
     vec![SlashCommandEntry {
         name: "automation".to_owned(),
-        description: "使用安卓自动化 MCP 控制此手机（读取屏幕、点击、输入、打开应用）".to_owned(),
+        description: "使用安卓自动化工具控制此手机（读取屏幕、点击、输入、打开应用）".to_owned(),
         template: concat!(
             "Use Android Automation to do this on the user's phone: $ARGUMENTS\n",
             "If that is empty or unclear, first ask the user what they want done, then continue.\n\n",
-            "1. Verify Android Automation MCP (android_automation_mcp: android_get_ui_tree, android_screenshot, android_tap).\n",
+            "1. Verify Android Automation tools (android_get_ui_tree, android_screenshot, android_tap).\n",
             "2. Start with android_get_status; if off/locked, ask the user to unlock.\n",
             "3. Inspect UI tree/screenshot before acting, use latest element ids, and verify after each step.\n",
             "4. Respect permission mode; stop on refusal, timeout, pause or stop, and report final phone state."

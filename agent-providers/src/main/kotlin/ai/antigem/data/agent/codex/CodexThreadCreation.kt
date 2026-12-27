@@ -61,14 +61,17 @@ internal suspend fun CodexSessionFacade.createThread(
         }
         null
     }
-    val r = startThreadWithPhoneRead(conv, newSessionBinding, buildJsonObject {
+    val r = localTeam.start(conv, newSessionBinding, buildJsonObject {
+        if (!pureChat && !conv.isCloud && !conv.readOnly && conv.acpProvider == null &&
+            newSessionBinding != null && newSessionBinding.sharedServerUrl == null &&
+            ai.antigem.data.automation.AndroidAutomation.isServiceRunning()) put("agclioPhone", true)
         cwd?.let { put("cwd", it) }
         _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
         threadPermParams.forEach { (k, v) -> put(k, v) }
         put("serviceName", "Agclio")
         dotProfile?.systemPrompt?.takeIf { it.isNotBlank() }?.let { put("developerInstructions", it) }
         dotConfig?.let { put("config", it) }
-    }) { permissionError() }
+    }, validatePermission = { permissionError() }, allowTeam = !pureChat)
     val tid = r.getOrNull().obj().o("thread").str("id")
     if (tid == null) {
         Log.w(TAG, "Codex startThread failed: ${r.exceptionOrNull()?.message}", r.exceptionOrNull())

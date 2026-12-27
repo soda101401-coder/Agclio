@@ -108,6 +108,9 @@ impl Host {
             codex.stop().await?;
             return Err(io::Error::other("Bridge is stopping"));
         }
+        if let Some(broker) = self.host_requests.get() {
+            codex.attach_phone_host(id, broker);
+        }
         let result = codex.binding();
         *instance.child.write().unwrap() = Some(codex);
         Ok(result)

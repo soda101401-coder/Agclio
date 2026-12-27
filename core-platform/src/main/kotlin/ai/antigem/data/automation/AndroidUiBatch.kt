@@ -14,6 +14,7 @@ internal class AndroidUiBatch(
     private val epoch: Long,
     args: JSONObject,
     private val snapshot: UiSnapshot,
+    private val admitted: (() -> Boolean)?,
     private val resolve: (String) -> AccessibilityNodeInfo?,
     private val readTree: (AccessibilityNodeInfo) -> String
 ) {
@@ -23,7 +24,7 @@ internal class AndroidUiBatch(
     )
 
     private fun checkAccess() {
-        if (AutomationAccessibilityService.instance !== service ||
+        if (admitted?.invoke() == false || AutomationAccessibilityService.instance !== service ||
             AutomationControl.foregroundReadGeneration(service) != epoch) {
             throw GuiBatchStop("Control changed or phone locked. Do not retry.")
         }

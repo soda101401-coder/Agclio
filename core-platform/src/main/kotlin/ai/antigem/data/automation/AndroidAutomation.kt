@@ -138,9 +138,9 @@ object AndroidAutomation {
     private fun error(message: String) = text(message).put("isError", true)
     private fun staleElement(id: String) = error("Element $id isn't in the latest UI tree (the screen changed). Call android_get_ui_tree again.")
 
-    internal fun prepareBatch(svc: AutomationAccessibilityService, args: JSONObject, epoch: Long): AndroidUiBatch {
+    internal fun prepareBatch(svc: AutomationAccessibilityService, args: JSONObject, epoch: Long, admitted: (() -> Boolean)?): AndroidUiBatch {
         val snapshot = previousSnapshot ?: throw GuiBatchStop("Read a compact snapshot first.")
-        return AndroidUiBatch(svc, epoch, args, snapshot, { id ->
+        return AndroidUiBatch(svc, epoch, args, snapshot, admitted, { id ->
             elements[id]?.takeIf { it.refresh() && it.isVisibleToUser }
         }) { root ->
             uiTree(svc, JSONObject().put("since_snapshot", snapshot.token), compact = true, checkedRoot = root)

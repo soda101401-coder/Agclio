@@ -85,7 +85,7 @@ fn local_default_changes_only_inherited_execution_scope() {
     assert_eq!(read, json!({"threadId":"id"}));
 }
 
-fn test_codex() -> Codex {
+pub(super) fn test_codex() -> Codex {
     let (events, _) = broadcast::channel(128);
     let (stop_requested, _) = watch::channel(false);
     let (_, reaped) = watch::channel(false);
@@ -98,13 +98,14 @@ fn test_codex() -> Codex {
             profile: "default".into(),
             label: "test-codex".into(), rollout: None, execution_id: None,
             shared_server_url: None, component_version: None,
-            local_sandbox_enabled: false,
+            local_sandbox_enabled: false, cloud_launch: None,
         }),
         model_instructions_gate: Arc::new(Mutex::new(())),
         generation: next_generation(),
         subscription_gates: Arc::new(std::sync::Mutex::new(BTreeMap::new())),
         stop_requested,
         reaped,
+        phone: Arc::default(),
         last_activity: Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
     }
 }

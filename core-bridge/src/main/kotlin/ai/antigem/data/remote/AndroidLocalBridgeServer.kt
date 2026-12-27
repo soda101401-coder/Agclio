@@ -313,10 +313,9 @@ class AndroidLocalBridgeServer private constructor() {
                 return
             }
 
-            val managedPhone = headers[PhoneAgentMcp.HEADER.lowercase()]
-            val clientDeviceId = headers["x-device-id"]
-            val authorized = if (managedPhone == null) clientDeviceId == cachedDeviceId
-                else path == AndroidAutomationMcpPreset.PATH && PhoneAgentMcp.accepts(appContext!!, managedPhone)
+            // Never upgrade retired, restricted Codex credentials to ordinary MCP access.
+            val authorized = headers["x-device-id"] == cachedDeviceId &&
+                "x-agclio-local-phone" !in headers && "x-agclio-phone-read-scope" !in headers
             if (!authorized) {
                 Log.w(TAG, "Blocked unauthorized request to $path (missing or invalid X-Device-Id header)")
                 sendResponse(out, 401, "application/json", "{\"error\": \"Unauthorized: Invalid or missing X-Device-Id header\"}")
@@ -326,8 +325,7 @@ class AndroidLocalBridgeServer private constructor() {
             runBlocking {
                 when {
                     path == "/terminal" -> handleMcpHttp(McpEndpoint.TERMINAL, method, body, out)
-                    path == AndroidAutomationMcpPreset.PATH -> handleMcpHttp(McpEndpoint.ANDROID, method, body, out,
-                        headers[AndroidPhoneReadScope.HEADER.lowercase()].takeIf { managedPhone == null }, managedPhone)
+                    path == AndroidAutomationMcpPreset.PATH -> handleMcpHttp(McpEndpoint.ANDROID, method, body, out)
                     path == "/theme" -> handleMcpHttp(McpEndpoint.THEME, method, body, out)
                     path == ai.antigem.data.webpreview.WebPreviewMcp.PATH -> handleMcpHttp(McpEndpoint.WEB_PREVIEW, method, body, out)
                     path == "/api/health" -> {
@@ -382,8 +380,7 @@ class AndroidLocalBridgeServer private constructor() {
         }
     }
 
-    private suspend fun handleMcpHttp(endpoint: McpEndpoint, method: String, body: String, out: OutputStream,
-                                      phoneReadScope: String? = null, managedPhone: String? = null) {
+    private suspend fun handleMcpHttp(endpoint: McpEndpoint, method: String, body: String, out: OutputStream) {
         if (method != "POST") {
             sendResponse(out, 405, "application/json", jsonRpcError(null, -32600, "Use POST for MCP requests").toString(), allow = "POST, OPTIONS")
             return
@@ -403,7 +400,7 @@ class AndroidLocalBridgeServer private constructor() {
                     continue
                 }
                 if (!item.has("id")) continue
-                responses.put(runMcpRequest(item, endpoint, phoneReadScope, managedPhone))
+                responses.put(runMcpRequest(item, endpoint))
             }
             if (responses.length() == 0) sendResponse(out, 202, "application/json", "")
             else sendResponse(out, 200, "application/json", responses.toString())
@@ -414,22 +411,14 @@ class AndroidLocalBridgeServer private constructor() {
             req == null -> sendResponse(out, 200, "application/json", jsonRpcError(null, -32700, "Parse error").toString())
             !req.has("id") -> sendResponse(out, 202, "application/json", "")
             else -> {
-                val result = runMcpRequest(req, endpoint, phoneReadScope, managedPhone).toString()
+                val result = runMcpRequest(req, endpoint).toString()
                 sendResponse(out, 200, "application/json", result)
             }
         }
     }
 
-    private suspend fun runMcpRequest(req: JSONObject, endpoint: McpEndpoint, phoneReadScope: String?,
-                                      managedPhone: String?): JSONObject = try {
-        val admitted = managedPhone?.let { token -> { PhoneAgentMcp.accepts(appContext!!, token) } }
-        if (admitted?.invoke() == false) jsonRpcError(req.opt("id"), -32001, "Phone access is no longer enabled")
-        else handleMcpJsonRpc(req.toString(), endpoint, phoneReadScope, admitted).also { response ->
-            if (managedPhone != null && req.optString("method") == "tools/list" &&
-                (response.optJSONObject("result")?.optJSONArray("tools")?.length() ?: 0) > 0) {
-                PhoneAgentMcp.toolsListed(appContext!!, managedPhone)
-            }
-        }
+    private suspend fun runMcpRequest(req: JSONObject, endpoint: McpEndpoint): JSONObject = try {
+        handleMcpJsonRpc(req, endpoint)
     } catch (e: CancellationException) {
         throw e
     } catch (t: Throwable) {
@@ -482,9 +471,7 @@ class AndroidLocalBridgeServer private constructor() {
         out.flush()
     }
 
-    private suspend fun handleMcpJsonRpc(body: String, endpoint: McpEndpoint, phoneReadScope: String?,
-                                         admitted: (() -> Boolean)?): JSONObject {
-        val req = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
+    private suspend fun handleMcpJsonRpc(req: JSONObject, endpoint: McpEndpoint): JSONObject {
         val id = req.opt("id")
         val jsonrpc = req.optString("jsonrpc", "2.0")
         val method = req.optString("method", "")
@@ -541,12 +528,7 @@ class AndroidLocalBridgeServer private constructor() {
                 } else {
                     val args = params.optJSONObject("arguments") ?: JSONObject()
                     val result = if (endpoint == McpEndpoint.ANDROID) {
-                        val scopedRead = if (phoneReadScope != null && toolName == AndroidPhoneReadScope.TOOL) {
-                            val threadId = params.optJSONObject("_meta")?.optString("threadId")
-                            val verify = { AndroidPhoneReadScope.allows(phoneReadScope, threadId) }
-                            verify
-                        } else null
-                        ai.antigem.data.automation.AndroidAutomation.call(appContext!!, toolName, args, scopedRead, admitted)
+                        ai.antigem.data.automation.AndroidAutomation.call(appContext!!, toolName, args)
                     } else executeMcpToolCall(toolName, args)
                     res.put("result", result)
                 }

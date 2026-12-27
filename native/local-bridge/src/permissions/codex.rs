@@ -9,6 +9,13 @@ use serde_json::{Map, Value, json};
 
 use super::PermissionOption;
 
+pub(crate) fn restricts_device_tools(params: &Value) -> bool {
+    let sandbox = params["sandboxPolicy"]["type"].as_str().or_else(|| params["sandbox"].as_str());
+    matches!(sandbox, Some("readOnly" | "read-only" | "externalSandbox"))
+        || params["permissions"].as_str().is_some_and(|name| name == ":read-only")
+        || params["collaborationMode"]["mode"].as_str() == Some("plan")
+}
+
 pub(crate) const NATIVE_PREFIX: &str = "native:";
 
 pub(crate) const LEGACY_MODES: &[&str] = &["read-only", "ask", "auto", "full"];

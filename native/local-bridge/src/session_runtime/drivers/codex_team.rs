@@ -6,12 +6,7 @@ pub(super) struct TeamLaunch {
     lease: Option<NativeTeamRootLease>,
 }
 
-pub(super) fn turn_denies_team(params: &Value) -> bool {
-    let sandbox = params["sandboxPolicy"]["type"].as_str().or_else(|| params["sandbox"].as_str());
-    matches!(sandbox, Some("readOnly" | "read-only" | "externalSandbox"))
-        || params["permissions"].as_str().is_some_and(|name| name == ":read-only")
-        || params["collaborationMode"]["mode"].as_str() == Some("plan")
-}
+pub(super) use crate::permissions::codex::restricts_device_tools as turn_denies_team;
 
 impl CodexDriver {
     pub(super) async fn team_launch_rpc(
@@ -23,6 +18,10 @@ impl CodexDriver {
         }
         let codex = self.resolve_codex(ctx)?;
         let mut launch = self.prepare_team_root(&codex, ctx, params);
+        let phone = launch.params.as_object_mut().and_then(|p| p.remove("agclioPhone"));
+        if method == "thread/start" && phone == Some(Value::Bool(true)) && !turn_denies_team(&launch.params) {
+            codex.register_phone_tools(&mut launch.params).await;
+        }
         let reply = codex.dispatch(method.to_owned(), std::mem::take(&mut launch.params), Duration::from_secs(60)).await;
         Ok((reply, Some((codex, launch))))
     }

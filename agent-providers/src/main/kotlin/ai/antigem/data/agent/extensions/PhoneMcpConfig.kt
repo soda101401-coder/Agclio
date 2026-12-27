@@ -18,20 +18,10 @@ internal fun hasPhoneMcpBinding(config: JsonObject, name: String? = config.strin
 
 private fun JsonObject.string(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
 
-/** Never offer phone connection headers to an environment that might proxy loopback. */
-internal fun phoneMcpDirectLoopback(environment: Map<String, String>): Boolean {
-    val exclusions = environment.filterKeys { it.equals("NO_PROXY", ignoreCase = true) }
-    if (exclusions.values.any { value -> value.split(',').none { it.trim() in setOf("127.0.0.1", "*") } }) return false
-    val proxies = environment.any { (key, value) ->
-        key.uppercase() in setOf("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY") && value.isNotBlank()
-    }
-    return !proxies || exclusions.isNotEmpty()
-}
-
 /**
  * Syncs the built-in Android automation MCP entry across every enabled local native backend that
  * cannot receive process-only session grants (AGY Hub, Claude, OpenCode, DSH) plus generic ACP
- * providers. Codex and AGY ACP receive process-only credentials directly via `PhoneAgentMcp`.
+ * providers. Local Codex uses native dynamic tools through the Rust host.
  *
  * @return true when every requested target is actually configured, false when a backend is still
  * unavailable or a write failed and the caller should retry.
@@ -45,8 +35,9 @@ suspend fun SharedMcpManager.syncPhoneAutomation(
     val existing = snap.definitions.firstOrNull {
         AndroidAutomationMcpPreset.isAppPreset(it.url, it.headers) || it.name == AndroidAutomationMcpPreset.SERVER
     }
+    if (existing != null && !AndroidAutomationMcpPreset.isAppPreset(existing.url, existing.headers)) return true
     if (!enabled) {
-        if (existing == null || !AndroidAutomationMcpPreset.isAppPreset(existing.url, existing.headers)) return true
+        if (existing == null) return true
         if (!detachPhoneDefinition(existing, snap)) return false
         if (existing.name == AndroidAutomationMcpPreset.SERVER) {
             try {
@@ -97,6 +88,17 @@ suspend fun SharedMcpManager.syncPhoneAutomation(
         if (currentSnap.nativeAgyScope) remove(AgentKind.AGY)
     }
     val currentStates = currentSnap.states[activeDef.id].orEmpty()
+    // Retire only the app-owned legacy Codex assignment. Never rewrite custom servers.
+    if (currentStates[AgentKind.CODEX] in setOf(SharedMcpState.ASSIGNED, SharedMcpState.PENDING_SESSION, SharedMcpState.MISSING) &&
+        AndroidAutomationMcpPreset.isAppPreset(activeDef.url, activeDef.headers)) {
+        try {
+            assign(activeDef.id, AgentKind.CODEX, false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return false
+        }
+    }
     val skipped = mutableSetOf<AgentKind>()
     var failed = false
     for (agent in diskTargets) {

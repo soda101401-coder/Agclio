@@ -3,9 +3,9 @@ package ai.antigem.ui.chat
 import ai.antigem.data.agent.extensions.SharedMcpManager
 import ai.antigem.data.agent.extensions.syncPhoneAutomation
 import ai.antigem.data.automation.AutomationControl
+import ai.antigem.data.local.RuntimeBridgeHooks
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AndroidLocalBridgeServer
-import ai.antigem.data.remote.PhoneAgentMcp
 import ai.antigem.domain.model.AgentKind
 import android.app.Application
 import androidx.lifecycle.viewModelScope
@@ -21,13 +21,25 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val PHONE_SYNC_ATTEMPTS = 6
 
 /**
- * One reconciliation loop owns the shared Android MCP preset for every enabled local agent.
+ * Codex uses Rust dynamic tools. Reconcile the shared preset for the other local agents.
  * It runs after share-toggle, agent-selection and backend-ready changes, retrying transient
  * backend startup failures instead of silently leaving one model behind.
  */
 internal fun ChatViewModel.installPhoneAutomationSync() {
     val app = getApplication<Application>()
     AutomationControl.initialize(app)
+    val owner: (String, String, String) -> Boolean = { thread, runtime, turn ->
+        val run = codexBackend.runState.value
+        store.currentConversation.value?.let {
+            it.id == thread && it.agent == AgentKind.CODEX && !it.readOnly && !it.isCloud &&
+                it.acpProvider == null && codexBackend.nativeRuntimeId(thread) == runtime &&
+                run.conversationId == thread && run.turnId == turn && !run.isCanceling && !run.terminalConfirmed
+        } == true
+    }
+    RuntimeBridgeHooks.ownsPhoneThread = owner
+    viewModelScope.coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion {
+        if (RuntimeBridgeHooks.ownsPhoneThread === owner) RuntimeBridgeHooks.ownsPhoneThread = { _, _, _ -> false }
+    }
     viewModelScope.launch {
         merge(
             AutomationControl.accessibilityRunning.map { Unit },
@@ -53,7 +65,6 @@ private suspend fun ChatViewModel.reconcilePhoneAutomation(app: Application) {
         dshBackend,
     )
     if (!AutomationControl.accessibilityRunning.value) {
-        PhoneAgentMcp.invalidate()
         repeat(PHONE_SYNC_ATTEMPTS) { attempt ->
             val done = try {
                 manager.syncPhoneAutomation(false, null, AgentKind.entries.toSet())

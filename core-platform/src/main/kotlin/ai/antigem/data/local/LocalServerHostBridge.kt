@@ -194,7 +194,9 @@ private suspend fun LocalServerManager.dispatchSessionHostRequest(
         val reqKind = request.optString("kind")
         val reqProvider = request.optString("provider")
         withTimeout(remaining) {
-            prepared = if (reqKind == "prepare" && reqProvider.isNotBlank()) {
+            prepared = if (reqKind == "androidPhone") {
+                executePhoneRequest(context, session, request, ::current)
+            } else if (reqKind == "prepare" && reqProvider.isNotBlank()) {
                 LocalProviderWakeCoordinator.ensureReady(
                     context = context,
                     provider = reqProvider,
