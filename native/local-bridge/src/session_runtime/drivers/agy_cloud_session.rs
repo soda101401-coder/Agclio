@@ -52,7 +52,11 @@ impl AgyDriver {
             let target = self.resolve_target(ctx, &empty).await?;
             let local = agy_hub_rpc::first_stream_frame(&target.base_url, target.framed_header.clone(), &target.csrf, "JetboxSubscribeToSummaries", &empty, STREAM_FIRST_FRAME_TIMEOUT);
             let (local, remote) = tokio::join!(local, self.list_cloud_summaries(ctx, &target));
-            let mut summaries = project_summaries(&ctx.profile, &local.map_err(map_rpc_error)?);
+            let mut summaries = match local {
+                Ok(frame) => project_summaries(&ctx.profile, &frame),
+                Err(error) if remote.is_err() => return Err(map_rpc_error(error)),
+                Err(_) => Vec::new(),
+            };
             // Never relabel rows from the local feed as confirmed cloud history if the cloud feed fails.
             summaries.retain(|row| row.native_ext["cloud"] != true);
             if let Ok(cloud) = remote {

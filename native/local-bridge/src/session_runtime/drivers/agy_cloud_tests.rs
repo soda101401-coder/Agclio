@@ -75,3 +75,22 @@ fn native_cloud_start_never_sends_local_workspace() {
     assert_eq!(body["projectEnvConfig"],json!({"projectId":"project","environmentId":"environment"}));
     assert!(body["workspaceUris"].is_null() && body["overrideWorkspaceUris"].is_null());
 }
+
+#[tokio::test]
+async fn failed_local_history_does_not_hide_native_cloud_and_double_failure_reports_error() {
+    let ctx=DriverContext { profile:"work".to_owned(), ..Default::default() };
+    for cloud_success in [true,false] {
+        let rows = if cloud_success { json!({"updates":{"cloud-only":{"summary":"Cloud","stepCount":1}}}) } else { Value::Null };
+        let state=MockHubState {local_summary_error:true,cloud_summaries:Some(rows),..Default::default()};
+        let (target,server)=spawn_mock_hub(state).await;
+        let driver=AgyDriver::with_resolver(SessionStore::new(),Arc::new(StaticResolver {target}));
+        let listed=driver.list_sessions(&ctx).await;
+        if cloud_success {
+            let listed=listed.unwrap();
+            assert_eq!(listed.len(),1);
+            assert_eq!(listed[0].key.conversation_id,"cloud-only");
+            assert_eq!(listed[0].native_ext["cloud"],true);
+        } else { assert!(listed.is_err()); }
+        server.abort();
+    }
+}

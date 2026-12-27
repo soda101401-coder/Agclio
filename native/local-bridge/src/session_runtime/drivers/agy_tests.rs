@@ -28,14 +28,13 @@ struct MockHubState {
     discovery_empty: bool,
     auth_status: Option<Value>,
     cloud_summaries: Option<Value>,
+    local_summary_error: bool,
 }
-
 fn grpc_web_ok(payload: &Value) -> Vec<u8> {
     let mut out = encode_grpc_web_frame(&serde_json::to_vec(payload).unwrap());
     out.extend_from_slice(b"\x80\0\0\0\x10grpc-status: 0\r\n");
     out
 }
-
 fn grpc_web_err(code: i32, msg: &str) -> Vec<u8> {
     let trailer = format!("grpc-status: {code}\r\ngrpc-message: {msg}\r\n");
     let mut out = vec![0x80];
@@ -114,6 +113,7 @@ async fn handle_mock_rpc(
 
     let bytes = match method.as_str() {
         "JetboxSubscribeToSummaries" if req_json["backend"] == "BACKEND_TYPE_REMOTE_AICODE" => match &state.cloud_summaries { Some(Value::Null) => grpc_web_err(9,"cloud unavailable"), Some(rows) => grpc_web_ok(rows), None => grpc_web_ok(&json!({"updates":{}})) },
+        "JetboxSubscribeToSummaries" if state.local_summary_error => grpc_web_err(9,"local history unavailable"),
         "JetboxSubscribeToSummaries" => grpc_web_ok(&json!({
             "updates": {
                 "cas-1": {
