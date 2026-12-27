@@ -276,7 +276,7 @@ object ChatFeedCache {
                 val isolatedRawFailure = (msgItems.singleOrNull() as? ChatFeedItem.Structured)?.block.let {
                     it is StructuredBlock.RawEventFallback && it.status == ExecutionState.FAILED
                 }
-                if (!isStreaming && (msg.attachments.isNotEmpty() ||
+                if (!isStreaming && (msg.attachments.isNotEmpty() || !msg.isReplyFragment &&
                     (isolatedRawFailure || msgItems.any { !it.isExecutionStep() }) &&
                     (msg.content.isNotEmpty() || msg.structuredBlocks.isNotEmpty()))) {
                     val diagnostic = msgItems.mapNotNull { item ->

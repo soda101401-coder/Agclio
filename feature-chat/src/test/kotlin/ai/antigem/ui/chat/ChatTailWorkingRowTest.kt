@@ -375,4 +375,17 @@ class ChatTailWorkingRowTest {
             )
         )
     }
+
+    @Test
+    fun interleavedTextKeepsItsOrderWithJustOneCompletedReplyFooter() {
+        val note = message("checking", MessageRole.ASSISTANT).copy(nativeTurnId = "t", isReplyFragment = true)
+        val answer = note.copy(id = "answer", content = "done")
+        val prompt = message("prompt")
+        val running = ChatFeedCache.buildFeedItems(listOf(prompt, note, answer), "model")
+        assertTrue(running.none { it is ChatFeedItem.AssistantFooter })
+        val completed = answer.copy(isReplyFragment = false, responseDurationMs = 4200L)
+        val feed = ChatFeedCache.buildFeedItems(listOf(prompt, note, completed), "model")
+        assertEquals(listOf("checking", "answer"), feed.filterIsInstance<ChatFeedItem.AssistantBlock>().map { it.messageId })
+        assertEquals(completed, feed.filterIsInstance<ChatFeedItem.AssistantFooter>().single().message)
+    }
 }

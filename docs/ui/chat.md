@@ -15,6 +15,7 @@
 - 顶栏中央胶囊支持左右横滑切换 Agent 与下拉展开 `TopBarMorphingContextHudOverlay`（上下文进度、会话用量、可折叠会话级 MCP 状态 `HudMcpSection` 及 Diff/终端/服务日志入口）；服务日志入口在调试版本或当前错误、中断时显示；会话遥测详情共用 `ChatTelemetryContent`，切换会话时关闭；原生 CLI 入口留在输入框加号菜单。
 - 聊天正文内所有可点击行内引用（本地文件/目录、Git Commit、会话链接 `conversation://`、网页链接 `https://`）统一通过 `MarkdownReferencePills.kt` 渲染为「语义彩色图标 + `hairline` 描边 + 圆角胶囊」，与不可点击的普通无边框浅灰底行内代码（如 `` `main` ``）明确区分；裸网页 URL 自动缩为域名标签，点击打开原地址。
 - 聊天内嵌的状态与结果汇总卡片（更改文件汇总 `TurnFileDiffSummaryBar`、上下文记忆 `ActiveContextSummaryCard`、正在压缩 `LiveSummarizingCard`、上下文断点 `ContextSummaryCheckpointBanner`）统一共用 `ChatInlineStatusCard`（`16.dp` 左右外边距、`14.dp` 圆角、`38.dp` 最小行高、`16.dp` 前置图标、`onSurface` 轻透叠底 + `hairline` 描边，运行态统一配 Shimmer 扫光）；思考与工具执行过程（`TurnExecutionSummaryCard`）保持透明行 + 展开左侧竖轨。
+- Codex 同一轮的过程说明和分段输出保留原顺序，执行中不显示回复底栏。整轮结束后只在最终回复显示一次操作与整轮耗时，自动网页预览沿用菜单操作并在下方显示可用耗时。
 - 单条回复底栏（`AssistantMessageFooter`）为单行紧凑布局，使用 `onSurface` 颜色与 `DsRoundedIcons.messageSize`（`20.dp`）公共图标（复制、朗读、二次确认重新生成），右下角通过 `ReplyFooterDurationLink`（波形图标 + 实际耗时 + 箭头；无耗时时回退为波形图标）统一打开 `ReplyActionsAndDetailsSheet`（全文选择、产物、原始载荷及单轮 Token/耗时明细）。
 - Dot 用户气泡使用主题 primaryContainer 和 onPrimaryContainer，模型气泡使用中性表面。群聊中同一发送者连续发言只在首条气泡上方显示头像和身份；引用用公共 Reply 图标与单行摘要，放在对应气泡下方。长按菜单共用公共操作行及矢量。聊天信息依次展示成员、共享内容、发言规则和管理操作，共享内容使用带分隔线的平面设置行。
 - Dot 单聊与群聊在原生回合完成后显示正文，并沿用原气泡的输入中动效。工具命令、输出和授权通过工作模式的执行详情及请求面板查看。

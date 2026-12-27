@@ -118,8 +118,18 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
             } else {
                 RunState::default()
             };
+            let native_turn = params["turn"]["id"].as_str()
+                .or_else(|| params["turnId"].as_str())
+                .filter(|id| !id.is_empty());
+            if let Some(id) = native_turn {
+                let turn = &params["turn"];
+                if let Some(message) = store.inspect_snapshot(&key, |snapshot| {
+                    reply::completed_reply(snapshot, id, turn)
+                }).flatten() {
+                    apply(&key, SessionDelta::MessageUpsert { message });
+                }
+            }
             apply(&key, SessionDelta::RunStateChanged { run_state });
-            let native_turn=params["turn"]["id"].as_str().or_else(||params["turnId"].as_str()).filter(|id|!id.is_empty());
             let terminal=params["turn"]["status"].as_str().or_else(||params["status"].as_str()).and_then(|status|match status{"completed"=>Some("COMPLETED"),"failed"=>Some("FAILED"),"interrupted"|"cancelled"=>Some("CANCELLED"),_=>None});
             if let (Some(turn),Some(status),Some((runtime,generation)))=(native_turn,terminal,owner){
                 let owns=|s:&SessionSnapshot|s.native_ext["codexOwner"]["runtimeId"].as_str()==Some(runtime)&&s.native_ext["codexOwner"]["generation"].as_u64()==Some(generation);
@@ -191,6 +201,18 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
         }
         "item/started" => {
             let item = &params["item"];
+            // Carry commentary through the first text delta, before item/completed.
+            if item["type"] == "agentMessage" && item["phase"] == "commentary" {
+                if let Some(mut message) = parse_codex_text_item_with_store(
+                    Some(store), Some(&key), item, params["turnId"].as_str(),
+                ) {
+                    let exists = store.inspect_snapshot(&key, |s| s.messages.iter().any(|m| m.id == message.id));
+                    if exists != Some(true) {
+                        message.streaming = true;
+                        apply(&key, SessionDelta::MessageUpsert { message });
+                    }
+                }
+            }
             if item["type"].as_str() == Some("contextCompaction") {
                 apply(
                     &key,

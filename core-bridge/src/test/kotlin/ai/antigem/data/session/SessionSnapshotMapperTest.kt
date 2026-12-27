@@ -417,4 +417,47 @@ class SessionSnapshotMapperTest {
         )
         assertEquals(null, claudeFinishedHook.claudeActiveHookNotice())
     }
+
+    @Test
+    fun codexOnlyExposesOneFooterAndItsNativeDurationAfterTheTurnStops() {
+        val key = SessionKey("default", ProviderId.CODEX, "c")
+        val note = SessionMessage("n", "assistant", "checking", turnId = "t",
+            meta = SessionRuntimeJson.parseToJsonElement("""{"phase":"commentary","replyFinal":false}"""))
+        val answer = SessionMessage("a", "assistant", "done", turnId = "t",
+            meta = SessionRuntimeJson.parseToJsonElement("""{"replyFinal":true,"responseDurationMs":4210}"""))
+        val tools = SessionMessage("tools", "assistant", "", turnId = "t",
+            toolCalls = listOf(ToolRecord("cmd", "commandExecution", "shell", "completed")))
+        val active = SessionSnapshot(key, messages = listOf(note, tools, answer), runState = RunState(RunPhase.RUNNING, "t"))
+        val pending = active.projectChatMessages()
+        assertTrue(pending.all { it.isReplyFragment && it.replyDurationMs == null })
+        assertTrue((pending.first().structuredBlocks.single() as ai.antigem.domain.model.StructuredBlock.Text).isIntermediate)
+        val done = active.copy(runState = RunState()).projectChatMessages()
+        assertEquals(listOf("checking", "", "done"), done.map { it.content })
+        assertEquals("cmd", done[1].toolCalls.single().id)
+        assertEquals(4210L, done.single { !it.isReplyFragment }.replyDurationMs)
+
+        val legacy = listOf(note, answer).map { it.copy(meta = kotlinx.serialization.json.JsonNull) }
+        val replay = SessionSnapshot(key, messages = legacy).projectChatMessages()
+        assertEquals("a", replay.single { !it.isReplyFragment }.id)
+        assertEquals(null, replay.last().replyDurationMs)
+    }
+
+    @Test
+    fun elapsedTimeNeedsBothRunBoundariesInTheSameBridgeEpoch() {
+        val key = SessionKey("default", ProviderId.CODEX, "c")
+        val start = SessionDelta.RunStateChanged(RunState(RunPhase.RUNNING, "t"))
+        val finish = SessionDelta.RunStateChanged(RunState())
+        val answer = SessionDelta.MessageUpsert(SessionMessage("a", "assistant", "done", turnId = "t"))
+        val active = SessionSnapshot(key)
+            .applyEnvelope(SessionEventEnvelope(key, 1, 1, 1000, start))
+            .applyEnvelope(SessionEventEnvelope(key, 1, 2, 1500, start))
+            .applyEnvelope(SessionEventEnvelope(key, 1, 3, 2000, answer))
+        val stop = SessionEventEnvelope(key, 1, 4, 3400, finish)
+        assertEquals(null, active.projectChatMessages().single().replyDurationMs)
+        assertEquals(2400L, active.applyEnvelope(stop).projectChatMessages().single().replyDurationMs)
+        val reset = active.applyEnvelope(SessionEventEnvelope(key, 2, 1, 2100, answer))
+        assertEquals(null, reset.applyEnvelope(stop.copy(bridgeEpoch = 2)).projectChatMessages().single().replyDurationMs)
+        val late = SessionSnapshot(key, messages = active.messages, runState = active.runState)
+        assertEquals(null, late.applyEnvelope(stop).projectChatMessages().single().replyDurationMs)
+    }
 }

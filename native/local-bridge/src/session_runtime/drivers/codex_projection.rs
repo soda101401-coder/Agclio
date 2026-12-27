@@ -14,6 +14,9 @@ use crate::session_runtime::{
 };
 use serde_json::{json, Value};
 
+#[path = "codex_reply.rs"]
+mod reply;
+
 #[allow(dead_code)]
 pub(crate) fn build_codex_snapshot(
     key: &SessionKey,
@@ -43,6 +46,7 @@ pub(crate) fn build_codex_snapshot_with_store(
                 };
             }
             if let Some(items) = turn["items"].as_array() {
+                let first = snapshot.messages.len();
                 let mut turn_msg: Option<SessionMessage> = None;
                 let mut seen_user_in_turn = false;
                 for item in items {
@@ -78,6 +82,7 @@ pub(crate) fn build_codex_snapshot_with_store(
                 if let Some(prev) = turn_msg.take() {
                     snapshot.messages.push(prev);
                 }
+                reply::settle_history(&mut snapshot.messages[first..], turn);
             }
         }
     }
@@ -276,15 +281,10 @@ pub(crate) fn parse_codex_text_item_with_store(
             };
             ("user", text, meta)
         }
-        "agentMessage" => (
+        "agentMessage" | "plan" => (
             "assistant",
             item["text"].as_str().unwrap_or("").to_owned(),
-            Value::Null,
-        ),
-        "plan" => (
-            "assistant",
-            item["text"].as_str().unwrap_or("").to_owned(),
-            json!({ "itemType": "plan" }),
+            reply::text_meta(item),
         ),
         "contextCompaction" => (
             "summary",

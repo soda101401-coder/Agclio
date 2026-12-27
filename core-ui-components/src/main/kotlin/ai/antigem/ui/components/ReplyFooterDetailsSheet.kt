@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.dp
  * Displays the telemetry waveform, formatted duration, and chevron; tapping opens [ChatTelemetryContent].
  */
 @Composable
-internal fun ReplyFooterDurationLink(
+fun ReplyFooterDurationLink(
     durationMs: Long,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,

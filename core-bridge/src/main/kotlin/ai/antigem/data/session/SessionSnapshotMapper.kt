@@ -249,6 +249,10 @@ fun SessionMessage.toChatMessage(
         toolCalls = mappedToolCalls,
         structuredBlocks = mappedBlocks,
         isStreaming = streaming,
+        isReplyFragment = isReplyFragment,
+        responseDurationMs = if (mappedRole == MessageRole.ASSISTANT && !streaming && !isReplyFragment) {
+            metaObj?.long("responseDurationMs")?.takeIf { it > 0L } ?: observedDurationMs
+        } else null,
         createdAt = updatedAtMs,
         voiceLine = metaObj?.str("voiceLine"),
         checkpointKey = metaObj?.str("checkpointKey"),
@@ -288,12 +292,14 @@ private fun SessionMessage.projectPresentedDeliverables(
 }
 
 private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCall>): List<StructuredBlock> {
-    if (blocks.isEmpty()) return emptyList()
+    val commentary = meta.objOrNull()?.str("phase") == "commentary"
+    val source = if (blocks.isEmpty() && commentary && text.isNotBlank()) listOf(MessageBlock.Text(text)) else blocks
+    if (source.isEmpty()) return emptyList()
     val toolsById = mappedToolCalls.associateBy(ToolCall::id)
     val recordsById = toolCalls.associateBy(ToolRecord::id)
     val seenToolIds = LinkedHashSet<String>()
-    val lastIndex = blocks.lastIndex
-    val result = ArrayList<StructuredBlock>(blocks.size)
+    val lastIndex = source.lastIndex
+    val result = ArrayList<StructuredBlock>(source.size)
     var seq = 0
     fun appendToolBlocks(tool: ToolCall) {
         result.add(
@@ -320,7 +326,7 @@ private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCal
             )
         }
     }
-    blocks.forEachIndexed { index, block ->
+    source.forEachIndexed { index, block ->
         val isTailStreaming = streaming && index == lastIndex
         when (block) {
             is MessageBlock.Reasoning -> {
@@ -336,7 +342,7 @@ private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCal
                 )
             }
             is MessageBlock.Text -> {
-                val hasLaterTool = blocks.subList(index + 1, blocks.size).any { it is MessageBlock.ToolCall }
+                val hasLaterTool = source.subList(index + 1, source.size).any { it is MessageBlock.ToolCall }
                 result.add(
                     StructuredBlock.Text(
                         id = "$id:text:$seq",
@@ -344,8 +350,8 @@ private fun SessionMessage.projectStructuredBlocks(mappedToolCalls: List<ToolCal
                         timestampMs = updatedAtMs,
                         status = if (isTailStreaming) ExecutionState.RUNNING else ExecutionState.SUCCESS,
                         markdown = block.text,
-                        isIntermediate = hasLaterTool,
-                        isFinal = !streaming && !hasLaterTool && index == lastIndex,
+                        isIntermediate = commentary || hasLaterTool,
+                        isFinal = !streaming && !isReplyFragment && !commentary && !hasLaterTool && index == lastIndex,
                         isStreaming = isTailStreaming,
                     )
                 )
@@ -762,5 +768,6 @@ internal fun SessionSnapshot.projectChatMessages(): List<ChatMessage> {
     val agyApprovals = if (key.provider == ProviderId.AGY) pendingApprovals.associateBy(ApprovalItem::requestId) else null
     val agyCloudPresentation = key.provider == ProviderId.AGY && nativeExt.agyCloudProjectId() != null
     val projected = messages.map { it.toChatMessage(key.conversationId, agyApprovals, key.provider, agyCloudPresentation) }
+    if (key.provider == ProviderId.CODEX) return codexReplyFooters(projected)
     return foldClaudeSubagentMessages(messages, projected, key.provider)
 }

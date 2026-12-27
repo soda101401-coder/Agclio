@@ -549,7 +549,8 @@ internal fun ChatTimeline(
                                                 )
                                             }
                                             val autoPreviewWorkspace = state.currentConv?.workingDirectory ?: state.currentConv?.workspaceUri
-                                            val previewState = rememberFooterPreview(feedItem.message, autoPreviewWorkspace)
+                                            val previewState = if (feedItem.message.isReplyFragment) null
+                                                else rememberFooterPreview(feedItem.message, autoPreviewWorkspace)
                                             val canRetry = !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null } != false)
                                             val diagnosticText = feedItem.diagnosticText.takeIf { feedItem.message.id in diagnosticFooterIds }
                                             val previewMatch = previewState?.match
@@ -618,6 +619,17 @@ internal fun ChatTimeline(
                                                             complete = true,
                                                             filePath = previewMatch.htmlFilePath,
                                                             extraMenuActions = foldedActions
+                                                        )
+                                                    }
+                                                }
+                                                feedItem.message.replyDurationMs?.let { duration ->
+                                                    Box(
+                                                        Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.lg),
+                                                        contentAlignment = Alignment.CenterEnd
+                                                    ) {
+                                                        ai.antigem.ui.components.ReplyFooterDurationLink(
+                                                            durationMs = duration,
+                                                            onClick = { callbacks.onOpenReplyTelemetry(feedItem.message) }
                                                         )
                                                     }
                                                 }

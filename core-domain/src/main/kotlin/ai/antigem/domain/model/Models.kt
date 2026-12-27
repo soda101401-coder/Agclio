@@ -151,6 +151,8 @@ data class ChatMessage(
     @kotlinx.serialization.Transient val deliveryFeedback: MessageDeliveryFeedback? = null,
     /** An explicit provider-echoed client ID for rendering continuity, not a durable receipt. */
     @kotlinx.serialization.Transient val renderClientId: String? = null,
+    /** A native text item that does not own the turn's reply actions or elapsed time. */
+    @kotlinx.serialization.Transient val isReplyFragment: Boolean = false,
 ) {
     val replyDurationMs: Long?
         get() = responseDurationMs?.takeIf { it > 0L }

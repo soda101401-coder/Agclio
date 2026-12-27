@@ -235,3 +235,77 @@ fn native_compaction_started_and_terminal_events_keep_status_truthful() {
     assert_eq!(store.snapshot(&key).unwrap().run_state.phase, RunPhase::Error);
     assert!(store.snapshot(&other).is_none());
 }
+
+#[test]
+fn only_turn_completion_settles_the_codex_reply() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "thr").unwrap();
+    let notify = |method: &str, mut params: Value| {
+        params["threadId"] = json!("thr");
+        project_codex_bridge_frame(
+            &store,
+            "default",
+            &json!({"type":"bridge_line", "payload":{"method":method, "params":params}}),
+        );
+    };
+    notify("turn/started", json!({"turn":{"id":"t"}}));
+    notify(
+        "item/started",
+        json!({"turnId":"t","item":{"id":"note","type":"agentMessage","phase":"commentary"}}),
+    );
+    notify(
+        "item/agentMessage/delta",
+        json!({"turnId":"t","itemId":"note","delta":"checking"}),
+    );
+    let live = store.snapshot(&key).unwrap();
+    assert_eq!(live.messages[0].meta["phase"], "commentary");
+    assert_eq!(live.messages[0].text, "checking");
+    for (id, phase) in [
+        ("note", "commentary"),
+        ("partial", "partial_answer"),
+        ("answer", "final_answer"),
+    ] {
+        notify(
+            "item/completed",
+            json!({"turnId":"t","item":{"id":id,"type":"agentMessage","text":id,"phase":phase}}),
+        );
+    }
+    let pending = store.snapshot(&key).unwrap();
+    assert!(pending.messages.iter().all(|m| m.meta["replyFinal"] == false
+        && m.meta["responseDurationMs"].is_null()));
+    notify(
+        "turn/completed",
+        json!({"turn":{"id":"t","status":"completed","durationMs":4210,"startedAt":10,"completedAt":14}}),
+    );
+    let done = store.snapshot(&key).unwrap();
+    let mut replies = done.messages.iter().filter(|m| m.meta["replyFinal"] == true);
+    let reply = replies.next().unwrap();
+    assert_eq!(reply.id, "answer");
+    assert_eq!(reply.meta["responseDurationMs"], 4210);
+    assert!(replies.next().is_none());
+}
+
+#[test]
+fn history_settles_only_a_finished_turn_with_an_answer() {
+    let key = SessionKey::validated("default", ProviderId::Codex, "thr").unwrap();
+    let snapshot = build_codex_snapshot(
+        &key,
+        &json!({"turns":[
+            {"id":"a","status":"completed","startedAt":10,"completedAt":15,"items":[
+                {"type":"agentMessage","id":"first","text":"one"},
+                {"type":"agentMessage","id":"second","text":"two"}
+            ]},
+            {"id":"b","status":"interrupted","items":[
+                {"type":"agentMessage","id":"note","text":"checking","phase":"commentary"}
+            ]},
+            {"id":"c","status":"inProgress","items":[
+                {"type":"agentMessage","id":"pending","text":"writing","phase":"final_answer"}
+            ]}
+        ]}),
+    );
+    assert_eq!(snapshot.messages.len(), 4);
+    for message in &snapshot.messages {
+        assert_eq!(message.meta["replyFinal"], message.id == "second");
+    }
+    assert_eq!(snapshot.messages[1].meta["responseDurationMs"], 5000);
+}

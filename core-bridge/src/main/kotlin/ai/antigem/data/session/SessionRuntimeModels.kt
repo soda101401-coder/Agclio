@@ -106,6 +106,7 @@ data class SessionMessage(
     val streaming: Boolean = false,
     val meta: JsonElement = JsonNull,
     val updatedAtMs: Long = 0L,
+    @kotlinx.serialization.Transient val observedDurationMs: Long? = null,
 )
 
 @Serializable
@@ -244,25 +245,6 @@ data class SessionAttachment(
     val isImage: Boolean = false,
     val isAudio: Boolean = false,
     val reference: Boolean = false,
-)
-
-@Serializable
-data class SessionSnapshot(
-    val key: SessionKey,
-    val bridgeEpoch: Long = 0L,
-    val revision: Long = 0L,
-    val messages: List<SessionMessage> = emptyList(),
-    val runState: RunState = RunState(),
-    val contextState: ContextWindowState = ContextWindowState(),
-    val usage: UsageSummary = UsageSummary(),
-    val pendingApprovals: List<ApprovalItem> = emptyList(),
-    val configOptions: List<ConfigOption> = emptyList(),
-    val slashCommands: List<SlashCommand> = emptyList(),
-    val canonicalMeta: SessionCanonicalMeta = SessionCanonicalMeta(),
-    val nativeExt: JsonElement = JsonNull,
-    val updatedAtMs: Long = 0L,
-    val plans: List<SessionPlan> = emptyList(),
-    val subagents: List<SessionSubagent> = emptyList(),
 )
 
 /**
@@ -667,35 +649,7 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             }
             copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
         }
-        is SessionDelta.RunStateChanged -> {
-            val isTerminal = (delta.runState.phase == RunPhase.IDLE || delta.runState.phase == RunPhase.ERROR) &&
-                delta.runState.activeTurnId == null
-            if (isTerminal) {
-                val markAborted = delta.runState.phase == RunPhase.ERROR
-                val sealedMessages = messages.map { msg ->
-                    if (msg.streaming) {
-                        val nextMeta = if (markAborted) {
-                            mergeJson(msg.meta, buildJsonObject { put("aborted", JsonPrimitive(true)) })
-                        } else msg.meta
-                        msg.copy(streaming = false, meta = nextMeta, updatedAtMs = ts)
-                    } else msg
-                }
-                copy(
-                    revision = envelope.revision,
-                    runState = delta.runState,
-                    messages = sealedMessages,
-                    pendingApprovals = emptyList(),
-                    canonicalMeta = canonicalMeta.copy(compacting = false),
-                    updatedAtMs = ts,
-                )
-            } else {
-                copy(
-                    revision = envelope.revision,
-                    runState = delta.runState,
-                    updatedAtMs = ts,
-                )
-            }
-        }
+        is SessionDelta.RunStateChanged -> applyRunState(envelope, delta.runState, epochChanged)
         is SessionDelta.ApprovalAdded -> {
             val next = pendingApprovals.toMutableList()
             val idx = next.indexOfFirst { it.requestId == delta.approval.requestId }
@@ -771,7 +725,11 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             updatedAtMs = ts,
         )
     }
-    return updated.copy(bridgeEpoch = nextEpoch, canonicalMeta = envelope.canonicalMeta ?: updated.canonicalMeta)
+    return updated.copy(
+        bridgeEpoch = nextEpoch,
+        canonicalMeta = envelope.canonicalMeta ?: updated.canonicalMeta,
+        observedReply = if (epochChanged && envelope.delta !is SessionDelta.RunStateChanged) null else updated.observedReply,
+    )
 }
 
 @Serializable
@@ -781,7 +739,7 @@ data class McpToolProgress(
     val turnId: String? = null,
 )
 
-private fun mergeJson(target: JsonElement, patch: JsonElement): JsonElement {
+internal fun mergeJson(target: JsonElement, patch: JsonElement): JsonElement {
     if (patch !is JsonObject) return patch
     val base = target as? JsonObject ?: JsonObject(emptyMap())
     return buildJsonObject {
