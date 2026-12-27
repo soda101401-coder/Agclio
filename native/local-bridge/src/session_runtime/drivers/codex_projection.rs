@@ -211,7 +211,7 @@ pub(crate) fn parse_codex_text_item(item: &Value, turn_id: Option<&str>) -> Opti
                 .or_else(|| item["text"].as_str())
                 .unwrap_or("Context compacted")
                 .to_owned(),
-            json!({ "itemType": "contextCompaction" }),
+            json!({ "itemType": "contextCompaction", "labelKey": "session.context_compacted" }),
         ),
         "enteredReviewMode" | "exitedReviewMode" => (
             "system",
@@ -220,7 +220,10 @@ pub(crate) fn parse_codex_text_item(item: &Value, turn_id: Option<&str>) -> Opti
                 .or_else(|| item["text"].as_str())
                 .unwrap_or(item_type)
                 .to_owned(),
-            json!({ "itemType": item_type }),
+            json!({
+                "itemType": item_type,
+                "labelKey": if item_type == "enteredReviewMode" { "session.review_entered" } else { "session.review_exited" }
+            }),
         ),
         _ => return None,
     };

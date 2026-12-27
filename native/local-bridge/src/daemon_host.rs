@@ -361,6 +361,7 @@ impl<M: DaemonMetadata> DaemonHost<M> {
         let tail = Arc::new(Mutex::new(P::READINESS_FROM_OUTPUT.then(VecDeque::new)));
         let mut log_task = tokio::spawn(capture_output(
             log,
+            spec.log.clone(),
             stdout,
             stderr,
             spec.log_max_bytes,
@@ -988,21 +989,29 @@ fn flush_stream_bytes<P: ReadinessProbe>(
     }
 }
 
+#[path = "daemon_host_log.rs"]
+mod log_rotation;
+use log_rotation::{drain_redacted_chunk, flush_redacted_pending, write_rotating_log};
+
 async fn capture_output<P: ReadinessProbe>(
     log: fs::File,
+    log_path: PathBuf,
     mut stdout: impl AsyncRead + Unpin,
     mut stderr: impl AsyncRead + Unpin,
     log_max_bytes: usize,
     probe: Arc<P>,
     tail: Arc<Mutex<Option<VecDeque<String>>>>,
 ) {
-    let mut log = tokio::fs::File::from_std(log);
+    let mut log = Some(tokio::fs::File::from_std(log));
     let mut out = [0u8; 4096];
     let mut err = [0u8; 4096];
     let mut out_line = Vec::new();
     let mut err_line = Vec::new();
+    let mut out_redact = Vec::new();
+    let mut err_redact = Vec::new();
     let (mut output, mut errors) = (true, true);
-    let mut remaining = log_max_bytes;
+    let max_segment_bytes = if log_max_bytes == 0 { 0 } else { (log_max_bytes / 2).max(1) };
+    let mut written: usize = 0;
 
     while output || errors {
         let (is_stdout, count) = tokio::select! {
@@ -1013,6 +1022,8 @@ async fn capture_output<P: ReadinessProbe>(
                     if P::READINESS_FROM_OUTPUT {
                         flush_stream_bytes(&mut out_line, probe.as_ref(), &tail);
                     }
+                    let flushed = flush_redacted_pending(&mut out_redact);
+                    write_rotating_log(&mut log, &log_path, &mut written, max_segment_bytes, &flushed).await;
                     continue;
                 }
             },
@@ -1023,43 +1034,31 @@ async fn capture_output<P: ReadinessProbe>(
                     if P::READINESS_FROM_OUTPUT {
                         flush_stream_bytes(&mut err_line, probe.as_ref(), &tail);
                     }
+                    let flushed = flush_redacted_pending(&mut err_redact);
+                    write_rotating_log(&mut log, &log_path, &mut written, max_segment_bytes, &flushed).await;
                     continue;
                 }
             },
         };
-        let data = if is_stdout {
+        let redacted_bytes = if is_stdout {
             if P::READINESS_FROM_OUTPUT {
                 push_stream_bytes(&mut out_line, &out[..count], probe.as_ref(), &tail);
             }
-            &out[..count]
+            drain_redacted_chunk(&mut out_redact, &out[..count])
         } else {
             if P::READINESS_FROM_OUTPUT {
                 push_stream_bytes(&mut err_line, &err[..count], probe.as_ref(), &tail);
             }
-            &err[..count]
+            drain_redacted_chunk(&mut err_redact, &err[..count])
         };
-        if remaining > 0 {
-            let redacted = redact_secrets(&String::from_utf8_lossy(data));
-            let redacted_bytes = redacted.as_bytes();
-            let retained = remaining.min(redacted_bytes.len());
-            remaining -= retained;
-            if log.write_all(&redacted_bytes[..retained]).await.is_err() {
-                remaining = 0;
-            }
-            if remaining == 0 && retained < redacted_bytes.len() {
-                let notice = if log_max_bytes == DEFAULT_LOG_MAX_BYTES {
-                    "\n[Agclio: startup output truncated at 2 MiB]\n".to_owned()
-                } else {
-                    format!("\n[Agclio: startup output truncated at {log_max_bytes} bytes]\n")
-                };
-                let _ = log.write_all(notice.as_bytes()).await;
-            }
-        }
+        write_rotating_log(&mut log, &log_path, &mut written, max_segment_bytes, &redacted_bytes).await;
     }
     if P::READINESS_FROM_OUTPUT {
         probe.on_output_closed();
     }
-    let _ = log.flush().await;
+    if let Some(active) = log.as_mut() {
+        let _ = active.flush().await;
+    }
 }
 
 #[cfg(test)]

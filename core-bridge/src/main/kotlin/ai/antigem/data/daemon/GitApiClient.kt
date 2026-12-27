@@ -200,7 +200,7 @@ object GitApiClient {
                 )
             }
         } catch (e: Exception) {
-            Log.e(TAG, "getStatus failed: ${e.message}")
+            Log.d(TAG, "getStatus failed: ${e.message}")
             null
         }
     }
@@ -226,7 +226,7 @@ object GitApiClient {
                 )
             }
         } catch (e: Exception) {
-            Log.e(TAG, "initRepo failed: ${e.message}")
+            Log.d(TAG, "initRepo failed: ${e.message}")
             GitActionResult(success = false, error = e.message ?: "Init failed")
         }
     }
@@ -251,7 +251,7 @@ object GitApiClient {
                 )
             }
         } catch (e: Exception) {
-            Log.e(TAG, "getConfig failed: ${e.message}")
+            Log.d(TAG, "getConfig failed: ${e.message}")
             null
         }
     }
@@ -289,7 +289,7 @@ object GitApiClient {
                 )
             }
         } catch (e: Exception) {
-            Log.e(TAG, "setConfig failed: ${e.message}")
+            Log.d(TAG, "setConfig failed: ${e.message}")
             GitActionResult(success = false, error = e.message ?: "Failed to set config")
         }
     }
@@ -326,7 +326,7 @@ object GitApiClient {
                 val bodyStr = response.body?.string() ?: return@withContext emptyList()
                 val json = JSONObject(bodyStr)
                 if (!response.isSuccessful || !json.optBoolean("success", true)) {
-                    Log.e(TAG, "getBranches failed: ${json.optString("error").ifBlank { response.code.toString() }}")
+                    Log.d(TAG, "getBranches failed: ${json.optString("error").ifBlank { response.code.toString() }}")
                     return@withContext emptyList()
                 }
                 val arr = json.optJSONArray("branches") ?: return@withContext emptyList()
@@ -344,7 +344,7 @@ object GitApiClient {
                 list
             }
         } catch (e: Exception) {
-            Log.e(TAG, "getBranches failed: ${e.message}")
+            Log.d(TAG, "getBranches failed: ${e.message}")
             emptyList()
         }
     }
@@ -368,7 +368,7 @@ object GitApiClient {
                 response.isSuccessful && json.optBoolean("success", false)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "checkoutBranch failed: ${e.message}")
+            Log.d(TAG, "checkoutBranch failed: ${e.message}")
             false
         }
     }
@@ -391,7 +391,7 @@ object GitApiClient {
                 response.isSuccessful && json.optBoolean("success", false)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "stage failed: ${e.message}")
+            Log.d(TAG, "stage failed: ${e.message}")
             false
         }
     }
@@ -414,7 +414,7 @@ object GitApiClient {
                 response.isSuccessful && json.optBoolean("success", false)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "unstage failed: ${e.message}")
+            Log.d(TAG, "unstage failed: ${e.message}")
             false
         }
     }
@@ -438,7 +438,7 @@ object GitApiClient {
                 response.isSuccessful && json.optBoolean("success", false)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "discard failed: ${e.message}")
+            Log.d(TAG, "discard failed: ${e.message}")
             false
         }
     }
@@ -471,7 +471,7 @@ object GitApiClient {
                 )
             }
         } catch (e: Exception) {
-            Log.e(TAG, "commit failed: ${e.message}")
+            Log.d(TAG, "commit failed: ${e.message}")
             GitActionResult(success = false, error = e.message ?: "Commit network error")
         }
     }
@@ -572,7 +572,7 @@ object GitApiClient {
                 response.isSuccessful && json.optBoolean("success", false)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "stash failed: ${e.message}")
+            Log.d(TAG, "stash failed: ${e.message}")
             false
         }
     }
@@ -594,7 +594,7 @@ object GitApiClient {
                 response.isSuccessful && json.optBoolean("success", false)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "stashPop failed: ${e.message}")
+            Log.d(TAG, "stashPop failed: ${e.message}")
             false
         }
     }
@@ -624,7 +624,7 @@ object GitApiClient {
                 )
             }
         } catch (e: Exception) {
-            Log.e(TAG, "getDiff failed: ${e.message}")
+            Log.d(TAG, "getDiff failed: ${e.message}")
             null
         }
     }
@@ -642,7 +642,7 @@ object GitApiClient {
                 val bodyStr = response.body?.string() ?: return@withContext emptyList()
                 val json = JSONObject(bodyStr)
                 if (!response.isSuccessful || !json.optBoolean("success", true)) {
-                    Log.e(TAG, "getLog failed: ${json.optString("error").ifBlank { response.code.toString() }}")
+                    Log.d(TAG, "getLog failed: ${json.optString("error").ifBlank { response.code.toString() }}")
                     return@withContext emptyList()
                 }
                 val arr = json.optJSONArray("commits") ?: return@withContext emptyList()
@@ -663,7 +663,7 @@ object GitApiClient {
                 list
             }
         } catch (e: Exception) {
-            Log.e(TAG, "getLog failed: ${e.message}")
+            Log.d(TAG, "getLog failed: ${e.message}")
             emptyList()
         }
     }
@@ -705,7 +705,7 @@ object GitApiClient {
                 )
             }
         } catch (e: Exception) {
-            Log.e(TAG, "getCommitDetails failed: ${e.message}")
+            Log.d(TAG, "getCommitDetails failed: ${e.message}")
             null
         }
     }
@@ -727,7 +727,7 @@ object GitApiClient {
                 json.optString("diff", "")
             }
         } catch (e: Exception) {
-            Log.e(TAG, "getCommitFileDiff failed: ${e.message}")
+            Log.d(TAG, "getCommitFileDiff failed: ${e.message}")
             null
         }
     }
@@ -749,7 +749,7 @@ object GitApiClient {
                 json.optString("content", "")
             }
         } catch (e: Exception) {
-            Log.e(TAG, "getCommitFileContent failed: ${e.message}")
+            Log.d(TAG, "getCommitFileContent failed: ${e.message}")
             null
         }
     }

@@ -452,7 +452,7 @@ object RustOpenCodeRuntime {
                         host.call("/api/local/opencode/bind", body, timeoutSeconds = 65)
                     }
                     val bindMs = android.os.SystemClock.elapsedRealtime() - bindStartMs
-                    android.util.Log.i("RustOpenCodeRuntime",
+                    android.util.Log.d("RustOpenCodeRuntime",
                         "[OpenCodeTiming] runtime=${runtime.id} resolveMs=$resolveMs planMs=$planMs hostWaitMs=$hostWaitMs bindMs=$bindMs reused=${lease.reused} totalMs=${android.os.SystemClock.elapsedRealtime() - startMs}")
                     projectBinding(runtime, host, lease.result, exited, observationEnded).connection
                 }

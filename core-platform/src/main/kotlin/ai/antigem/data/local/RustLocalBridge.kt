@@ -532,7 +532,7 @@ object RustLocalBridge {
                 val ready = readReady(handle.process, nonce, 25_000)
                 val readyMs = SystemClock.elapsedRealtime() - readyStartMs
                 val totalMs = SystemClock.elapsedRealtime() - startMs
-                Log.i(TAG, "[RustHostTiming] spawnMs=$spawnMs readyMs=$readyMs totalMs=$totalMs port=${ready.getInt("port")}")
+                Log.d(TAG, "[RustHostTiming] spawnMs=$spawnMs readyMs=$readyMs totalMs=$totalMs port=${ready.getInt("port")}")
                 val header = AuthPreferences.buildFramedHeader(token)
                 val mode = ready.optString("mode")
                 val caps = ready.optJSONArray("capabilities")

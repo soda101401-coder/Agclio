@@ -160,9 +160,9 @@ pub(crate) async fn finish_native(home:Option<&PathBuf>,txn:Option<NativeTxn>,ke
     let owner=native_owner(key,snapshot);
     if txn.owner.profile!=owner.profile||txn.owner.provider!=owner.provider||!txn.creating&&txn.owner!=owner{return false;}
     let op=if txn.creating{Operation::CommitCreated{txn:txn.txn,owner}}else{Operation::Commit{txn:txn.txn,owner}};
-    match native_async(home.clone(),op).await{Ok(_)=>true,Err(e)=>{eprintln!("Native resource receipt pending: {e}");false}}
+    match native_async(home.clone(),op).await{Ok(_)=>true,Err(e)=>{eprintln!("[agclio:attachments] native resource receipt pending: {e}");false}}
 }
-pub(crate) async fn abort_native(home:Option<&PathBuf>,txn:Option<NativeTxn>,not_dispatched:bool){if not_dispatched {if let (Some(home),Some(txn))=(home,txn){if let Err(e)=native_async(home.clone(),Operation::Abort{txn:txn.txn}).await{eprintln!("Native resource abort pending: {e}");}}}}
+pub(crate) async fn abort_native(home:Option<&PathBuf>,txn:Option<NativeTxn>,not_dispatched:bool){if not_dispatched {if let (Some(home),Some(txn))=(home,txn){if let Err(e)=native_async(home.clone(),Operation::Abort{txn:txn.txn}).await{eprintln!("[agclio:attachments] native resource abort pending: {e}");}}}}
 pub(crate) async fn release_native(home:Option<&PathBuf>,key:&SessionKey,snapshot:Option<&SessionSnapshot>)->bool{let Some(home)=home else{return true};if !home.join("chat_resource_index/index-v1.json").is_file(){return true;}native_async(home.clone(),Operation::Release{owner:native_owner(key,snapshot)}).await.is_ok()}
 pub(crate) async fn fork_native(home:Option<&PathBuf>,source:&SessionKey,snapshot:Option<&SessionSnapshot>,fork:&SessionSnapshot)->bool{let Some(home)=home else{return true};if !home.join("chat_resource_index/index-v1.json").is_file(){return true;}native_async(home.clone(),Operation::Share{from:native_owner(source,snapshot),to:native_owner(&fork.key,Some(fork))}).await.is_ok()}
 pub(crate) async fn list_native(home:Option<&PathBuf>,key:&SessionKey,snapshot:Option<&SessionSnapshot>)->io::Result<Value>{match home{Some(home)=>native_async(home.clone(),Operation::List{owner:native_owner(key,snapshot)}).await,None=>Ok(json!({"success":true,"references":[]}))}}

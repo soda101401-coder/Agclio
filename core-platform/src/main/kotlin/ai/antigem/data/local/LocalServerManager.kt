@@ -187,8 +187,8 @@ object LocalServerManager {
     fun ownsAgyHub(): Boolean = !AuthPreferences.isRemoteEndpoint()
 
     internal fun localAgyEnabled(context: Context): Boolean = ownsAgyHub() &&
-        (!ai.antigem.data.agent.AgentPreferences.hasChosenSync(context) ||
-            ai.antigem.domain.model.AgentKind.AGY in ai.antigem.data.agent.AgentPreferences.enabledSync(context))
+        ai.antigem.data.agent.AgentPreferences.hasChosenSync(context) &&
+        ai.antigem.domain.model.AgentKind.AGY in ai.antigem.data.agent.AgentPreferences.enabledSync(context)
 
     fun currentAgyHubRpcBinding(runtimeId: String? = null): AgyHubRpcBinding? =
         currentAgyHubRpcBindingImpl(runtimeId)

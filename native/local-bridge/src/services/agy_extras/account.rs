@@ -1,4 +1,4 @@
-use super::{ensure_hub_for_profile, require_hub_for_profile, reply_err, reply_msg, reply_ok, resolve_profile, unary_rpc, AgyExtrasState, LiveHubEndpoint, RPC_TIMEOUT};
+use super::{ensure_hub_for_profile, require_hub_for_profile, reply_err, reply_msg_code, reply_ok, resolve_profile, unary_rpc, AgyExtrasState, LiveHubEndpoint, RPC_TIMEOUT};
 use axum::{extract::{Query, State}, http::{HeaderMap, StatusCode}, response::Response};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -32,11 +32,11 @@ pub(super) async fn get_account(
     };
     let auth = match query(&hub, "GetAuthStatus", json!({})).await {
         Ok(auth) => auth,
-        Err(_) => return reply_msg(StatusCode::BAD_GATEWAY, "AGY Hub authentication state unavailable"),
+        Err(_) => return reply_msg_code(StatusCode::BAD_GATEWAY, "AGY_HUB_AUTH_UNAVAILABLE", "AGY Hub authentication state unavailable"),
     };
     let auth = &auth["authResult"];
     let Some(signed_in) = auth["hasValidAuth"].as_bool() else {
-        return reply_msg(StatusCode::BAD_GATEWAY, "AGY Hub did not confirm authentication state");
+        return reply_msg_code(StatusCode::BAD_GATEWAY, "AGY_HUB_AUTH_UNCONFIRMED", "AGY Hub did not confirm authentication state");
     };
     let mut account = json!({
         "isLoggedIn": signed_in,
@@ -67,7 +67,7 @@ pub(super) async fn get_account(
         Err(response) => return response,
     };
     if current.base_url != hub.base_url || current.framed_header != hub.framed_header || current.csrf != hub.csrf {
-        return reply_msg(StatusCode::CONFLICT, "AGY Hub account binding changed");
+        return reply_msg_code(StatusCode::CONFLICT, "AGY_HUB_BINDING_CHANGED", "AGY Hub account binding changed");
     }
     reply_ok(&json!({"success":true,"account":account,"models":models,"quotaSummary":quota}))
 }
@@ -134,13 +134,13 @@ pub(crate) fn project_models(response: &Value, configs: &Value) -> Option<Vec<Va
                     json!({"name":name,"description":text(&option["description"]),"expensive":option["expensive"]==true})
                 })
             }).collect::<Vec<_>>();
-        let (base_name, tier) = tiered_label(label);
+        let (base_name, tier, tier_key) = tiered_label(label);
         let lower = format!("{label} {key}").to_ascii_lowercase();
         let family = if lower.contains("claude") { "CLAUDE" } else if lower.contains("gemini") { "GEMINI" } else { "OTHER" };
         let image = model["supportsImages"] == true || config.is_some_and(|c| c["supportsImages"] == true);
         let limit = |name| signed_number(&model[name]).filter(|n| *n > 0 && i32::try_from(*n).is_ok());
         Some(json!({
-            "id":id,"key":key,"displayName":label,"family":family,"baseName":base_name,"tier":tier,
+            "id":id,"key":key,"displayName":label,"family":family,"baseName":base_name,"tier":tier,"labelKey":tier_key,
             "supportsThinking":model["supportsThinking"]==true,"supportsImages":image.then_some(true),
             "description":text(&model["description"]),"isDefault":response["defaultAgentModelId"]==key,
             "nativeMaxTokens":limit("maxTokens"),"nativeMaxOutputTokens":limit("maxOutputTokens"),
@@ -149,17 +149,24 @@ pub(crate) fn project_models(response: &Value, configs: &Value) -> Option<Vec<Va
     }).collect())
 }
 
-fn tiered_label(label: &str) -> (&str, Option<&'static str>) {
+fn tiered_label(label: &str) -> (&str, Option<&'static str>, Option<&'static str>) {
     let Some((base, tier)) = label.strip_suffix(')').and_then(|label| label.rsplit_once(" (")) else {
-        return (label, None);
+        return (label, None, None);
     };
-    let tier = match tier.to_ascii_lowercase().as_str() {
-        "extra low" => "Extra Low", "extra high" => "Extra High", "xhigh" => "XHigh",
-        "extra" => "Extra", "max" => "Max", "high" => "High", "medium" => "Medium",
-        "low" => "Low", "med" => "Med", "thinking" => "Thinking",
-        _ => return (label, None),
+    let (tier, key) = match tier.to_ascii_lowercase().as_str() {
+        "extra low" => ("Extra Low", "effort.extra_low"),
+        "extra high" => ("Extra High", "effort.extra_high"),
+        "xhigh" => ("XHigh", "effort.xhigh"),
+        "extra" => ("Extra", "effort.extra"),
+        "max" => ("Max", "effort.max"),
+        "high" => ("High", "effort.high"),
+        "medium" => ("Medium", "effort.medium"),
+        "low" => ("Low", "effort.low"),
+        "med" => ("Med", "effort.med"),
+        "thinking" => ("Thinking", "mode.thinking"),
+        _ => return (label, None, None),
     };
-    (base.trim(), Some(tier))
+    (base.trim(), Some(tier), Some(key))
 }
 
 fn project_quota(response: &Value) -> Option<Value> {

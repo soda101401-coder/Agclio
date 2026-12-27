@@ -19,7 +19,6 @@ private fun LocalPtySession.requestInitialHistory() {
                 val target = assignedPaneId ?: (tmuxWindowIndex?.let { "$tmuxSessionName:$it" } ?: "")
                 val targetArg = if (target.isNotEmpty()) "-t $target " else ""
                 val cmd = "capture-pane ${targetArg}-e -p -J -S -500\n"
-                Log.d(TAG, "[$id] Requesting initial history ($target): $cmd")
                 sshOut?.write(cmd.toByteArray(Charsets.UTF_8))
                 sshOut?.flush()
             } catch (e: Exception) {
@@ -127,9 +126,6 @@ private fun containsClearScreenSequence(data: ByteArray): Boolean {
 
 internal fun LocalPtySession.createTmuxParser(): TmuxControlParser = TmuxControlParser(
     onPaneOutput = { paneId, data ->
-        if (Log.isLoggable(TAG, Log.DEBUG)) {
-            Log.d(TAG, "[$id] pane output: pane=$paneId bytes=${data.size}")
-        }
 
         val targetPane = assignedPaneId
         if (targetPane != null && paneId.trim() != targetPane.trim()) {
@@ -142,7 +138,6 @@ internal fun LocalPtySession.createTmuxParser(): TmuxControlParser = TmuxControl
         }
         if (paneId == assignedPaneId && data.isNotEmpty()) {
             if (!isInitialHistoryRestored) {
-                Log.d(TAG, "[$id] Buffering ${data.size} bytes into earlyOutputBuffer")
                 synchronized(earlyOutputBuffer) {
                     earlyOutputBuffer.write(data)
                 }
@@ -180,7 +175,6 @@ internal fun LocalPtySession.createTmuxParser(): TmuxControlParser = TmuxControl
     onRawFallbackOutput = { data, offset, length ->
         if (!tmuxParser.isControlModeActive) {
             val chunk = data.copyOfRange(offset, offset + length)
-            if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "[$id] fallback output: bytes=${chunk.size}")
             sessionScope.launch(Dispatchers.Main) {
                 terminalSession.emulator?.append(chunk, chunk.size)
                 notifyTextChanged()
@@ -231,9 +225,6 @@ internal fun LocalPtySession.createTmuxParser(): TmuxControlParser = TmuxControl
         notifySessionClosed(reason ?: "进程已退出")
     },
     onCommandResponse = { cmdNum, data, isError ->
-        val preview =
-            String(data.take(80).toByteArray(), Charsets.ISO_8859_1).replace("\n", "\\n").replace("\r", "\\r")
-        Log.d(TAG, "[$id] CMD_RESP: num=$cmdNum, err=$isError, len=${data.size} -> \"$preview\"")
         if (isError) {
             val str = String(data, Charsets.UTF_8).trim()
             val target = assignedPaneId ?: assignedWindowId
@@ -259,10 +250,7 @@ internal fun LocalPtySession.createTmuxParser(): TmuxControlParser = TmuxControl
             } else if (!isInitialHistoryRestored) {
                 isInitialHistoryRestored = true
                 val formatted = normalizeHistoryNewlines(data)
-                val formattedPreview =
-                    String(formatted.take(80).toByteArray(), Charsets.ISO_8859_1).replace("\n", "\\n")
-                        .replace("\r", "\\r")
-                Log.d(TAG, "[$id] Restoring initial history (${formatted.size} bytes): \"$formattedPreview\"")
+                Log.d(TAG, "[$id] Restoring initial history (${formatted.size} bytes)")
                 // capture-pane is the authoritative snapshot of the pane; discard earlyOutputBuffer
                 synchronized(earlyOutputBuffer) {
                     earlyOutputBuffer.reset()
@@ -297,7 +285,6 @@ internal fun LocalPtySession.createTmuxParser(): TmuxControlParser = TmuxControl
                 Log.d(TAG, "[$id] Bound session to pane $assignedPaneId from unhandled event")
             }
         }
-        Log.d(TAG, "[$id] Tmux -CC event: $event")
     }
 )
 

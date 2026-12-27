@@ -1,5 +1,6 @@
 package ai.antigem.data.local
 
+import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
@@ -51,6 +52,8 @@ object OnboardingBootstrapCoordinator {
     var onKeepAliveRequested: ((Context) -> Unit)? = null
 
     private var activeJob: Job? = null
+    @Volatile
+    private var activeDistro: LinuxTerminalRuntime = LinuxTerminalRuntime.UBUNTU
 
     fun hasActiveDownloads(): Boolean {
         if (_state.value.active) return true
@@ -84,6 +87,11 @@ object OnboardingBootstrapCoordinator {
     ) {
         val app = context.applicationContext
         if (activeJob?.isActive == true) return
+        activeDistro = distro
+        // Persist target distro immediately so cold-start selection, MainActivity observer,
+        // installCli(), and drainQueuedClis() all resolve the exact same Linux environment.
+        AuthPreferences.getInstance(app)
+            .saveEnvironmentTypeSync(RuntimeEnvironments.independentSelection(distro))
         requestKeepAlive(app)
 
         activeJob = scope.launch {
@@ -199,6 +207,10 @@ object OnboardingBootstrapCoordinator {
         SharedTools.installNative(app, SharedTool.GIT, runtime = runtime)
         withTimeoutOrNull(2_000) { SharedTools.states.first { it[SharedTool.GIT]?.running == true } }
         SharedTools.states.first { it[SharedTool.GIT]?.running != true }
+        val finalState = SharedTools.states.value[SharedTool.GIT]
+        if (finalState?.failed == true) {
+            error(finalState.message.ifBlank { "${SharedTool.GIT.title} installation failed" })
+        }
     }
 
     fun installCli(context: Context, cliId: String) {
@@ -207,7 +219,8 @@ object OnboardingBootstrapCoordinator {
         if (cliId == "dsh") {
             scope.launch { DshLocalRuntime.install(app) }
         } else if (LocalCliJobs.available(app)) {
-            val runtime = RuntimeEnvironments.current(app)
+            val runtime = RuntimeEnvironments.byId(app, "app:linux:${activeDistro.container}")
+                ?: RuntimeEnvironments.current(app)
             LocalCliJobs.start(app, cliId, "install", runtime.identity)
         }
     }
@@ -215,7 +228,8 @@ object OnboardingBootstrapCoordinator {
     private fun drainQueuedClis(app: Context) {
         val queued = _state.value.queuedClis
         if (queued.isEmpty()) return
-        val runtime = RuntimeEnvironments.current(app)
+        val runtime = RuntimeEnvironments.byId(app, "app:linux:${activeDistro.container}")
+            ?: RuntimeEnvironments.current(app)
         if (!runtime.isInstalled) return
         _state.value = _state.value.copy(queuedClis = emptySet())
         queued.forEach { cliId -> installCli(app, cliId) }

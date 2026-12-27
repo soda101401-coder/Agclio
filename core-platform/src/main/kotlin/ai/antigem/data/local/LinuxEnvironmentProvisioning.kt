@@ -14,6 +14,7 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.currentCoroutineContext
@@ -113,9 +114,7 @@ internal suspend fun LinuxEnvironmentManager.provision(context: Context, distro:
             matchedArchives + matchedRegistries
         }
 
-    val (routes, fallback) = if (explicitRoutes.isNotEmpty()) {
-        explicitRoutes to null
-    } else if (LinuxImageSources.isChinaTimeZone()) {
+    val (autoRoutes, autoFallback) = if (LinuxImageSources.preferDomestic()) {
         (domesticOfficial.map(::archive) + domesticLxc.map(::archive) +
             registries(allRegistries) + internationalArchives.drop(1).map(::archive)) to
             archive(internationalArchives.first())
@@ -123,6 +122,14 @@ internal suspend fun LinuxEnvironmentManager.provision(context: Context, distro:
         (internationalArchives.dropLast(1).map(::archive) + registries(allRegistries) +
             listOf(archive(internationalArchives.last())) + domesticOfficial.map(::archive)) to
             domesticLxc.firstOrNull()?.let(::archive)
+    }
+
+    val (routes, fallback) = if (explicitRoutes.isNotEmpty()) {
+        val preferredLabels = explicitRoutes.mapTo(mutableSetOf()) { it.label }
+        (explicitRoutes + autoRoutes.filterNot { it.label in preferredLabels }) to
+            autoFallback?.takeUnless { it.label in preferredLabels }
+    } else {
+        autoRoutes to autoFallback
     }
 
     val testingDetail = if (explicitRoutes.size == 1) "${explicitRoutes.first().label} · connecting"
@@ -240,12 +247,27 @@ private suspend fun LinuxEnvironmentManager.receiveImage(
         val pct = if (total > 0L) ((received * 100L) / total).toInt().coerceIn(0, 100) else 0
         progress(pct, received, total)
     }
-    try {
-        downloadVerified(url, token, digest, size, archive, client = http, onBytes = reportBytes) {}
-    } catch (failure: RegistryTransportFailure) {
-        currentCoroutineContext().ensureActive()
-        if (partial.length() <= before) throw failure
-        downloadVerified(url, token, digest, size, archive, client = http, onBytes = reportBytes) {}
+    var zeroByteRetries = 0
+    var resumeRetries = 0
+    var lastBefore = before
+    while (true) {
+        try {
+            downloadVerified(url, token, digest, size, archive, client = http, onBytes = reportBytes) {}
+            return@imageStage
+        } catch (failure: RegistryTransportFailure) {
+            currentCoroutineContext().ensureActive()
+            val after = partial.length()
+            if (after > lastBefore && resumeRetries < 2) {
+                resumeRetries++
+                lastBefore = after
+                delay(500L * resumeRetries)
+            } else if (after <= lastBefore && zeroByteRetries < 2) {
+                zeroByteRetries++
+                delay(700L * zeroByteRetries)
+            } else {
+                throw failure
+            }
+        }
     }
 }
 

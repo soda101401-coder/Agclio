@@ -118,7 +118,7 @@ impl ControlStore {
             Ok(parsed) => parsed,
             Err(err) => {
                 // Quarantine corrupt state file instead of crashing the entire bridge.
-                eprintln!("Team control state corrupt, backing up: {err}");
+                eprintln!("[agclio:team_control] state corrupt, backing up: {err}");
                 let backup = self.dir.join(format!("state.corrupt-{now_ms}.json"));
                 if fs::rename(&path, &backup).is_ok() {
                     sync_dir(&self.dir);
@@ -147,6 +147,9 @@ impl ControlStore {
                 }
                 if node.error.is_none() {
                     node.error = Some("Interrupted by bridge restart".to_owned());
+                }
+                if node.error_code.is_none() {
+                    node.error_code = Some("TEAM_NODE_INTERRUPTED_BRIDGE_RESTART".to_owned());
                 }
                 stats.recovered_nodes += 1;
             }

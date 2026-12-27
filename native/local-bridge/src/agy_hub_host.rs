@@ -150,20 +150,19 @@ fn reply(status: StatusCode, body: Value) -> Response {
     (status, [(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
 }
 
-fn failure(status: StatusCode, message: &str) -> Response {
-    reply(status, json!({"success": false, "error": message}))
-}
+#[path = "agy_hub_codes.rs"] mod codes;
+fn failure(status: StatusCode, message: &str) -> Response { reply(status, json!({"success": false, "errorCode": codes::infer_hub_error_code(status, message), "error": message})) }
 
 fn snapshot_with_prepare(status: HubStatus, image_prepare_ms: Option<u64>) -> Value {
-    let (phase, exit_code) = match status.phase {
-        HubPhase::Starting => ("starting", None),
-        HubPhase::Stopped => ("stopped", None),
-        HubPhase::Exited(code) => ("exited", Some(code)),
-        HubPhase::Failed => ("failed", None),
+    let (phase, status_code, exit_code) = match status.phase {
+        HubPhase::Starting => ("starting", "AGY_HUB_STARTING", None),
+        HubPhase::Stopped => ("stopped", "AGY_HUB_STOPPED", None),
+        HubPhase::Exited(code) => ("exited", "AGY_HUB_EXITED", Some(code)),
+        HubPhase::Failed => ("failed", "AGY_HUB_FAILED", None),
     };
     let mut value = json!({
         "success": true, "bound": true, "generation": status.generation,
-        "port": status.port, "phase": phase, "exitCode": exit_code,
+        "port": status.port, "phase": phase, "statusCode": status_code, "exitCode": exit_code,
         "ownerPid": status.owner_pid,
         "coreHandshakeMs": status.core_handshake_ms,
         "startedAtMs": status.started_at_ms, "exitedAtMs": status.exited_at_ms,

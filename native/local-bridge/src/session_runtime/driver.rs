@@ -68,6 +68,53 @@ impl DriverError {
         {
             return "AUTH_REQUIRED";
         }
+        if lower.contains("client transaction id is already bound") {
+            return "TURN_RECEIPT_ID_MISMATCH";
+        }
+        if lower.contains("native send delivery is unconfirmed") {
+            return "TURN_RECEIPT_UNCONFIRMED";
+        }
+        if lower.contains("claude storage profile changed") {
+            return "CLAUDE_PROFILE_CHANGED";
+        }
+        if lower.contains("claude session runtime owner is not established")
+            || lower.contains("claude historical runtime is not established")
+        {
+            return "CLAUDE_RUNTIME_OWNER_UNESTABLISHED";
+        }
+        if lower.contains("claude session belongs to another runtime")
+            || lower.contains("claude native owner changed")
+            || lower.contains("claude host runtime changed")
+        {
+            return "CLAUDE_RUNTIME_MISMATCH";
+        }
+        if lower.contains("claude trusted host is unavailable")
+            || lower.contains("claude host runtime missing")
+            || lower.contains("claude host generation missing")
+            || lower.contains("claude auth needs its trusted host")
+        {
+            return "CLAUDE_HOST_UNAVAILABLE";
+        }
+        if lower.contains("open the claude session before sending") {
+            return "CLAUDE_SESSION_NOT_OPEN";
+        }
+        if lower.contains("claude generation changed") {
+            return "CLAUDE_GENERATION_CHANGED";
+        }
+        if lower.contains("claude resume requires its working directory") {
+            return "CLAUDE_RESUME_CWD_REQUIRED";
+        }
+        if lower.contains("claude did not confirm authentication") {
+            return "CLAUDE_AUTH_UNCONFIRMED";
+        }
+        if lower.contains("unsupported claude auth action") {
+            return "CLAUDE_AUTH_ACTION_UNSUPPORTED";
+        }
+        if lower.contains("claude login-code requires")
+            || lower.contains("claude login continuation requires")
+        {
+            return "CLAUDE_LOGIN_CODE_REQUIRED";
+        }
         if lower.contains("cleanup not confirmed") {
             return "CLEANUP_UNCONFIRMED";
         }

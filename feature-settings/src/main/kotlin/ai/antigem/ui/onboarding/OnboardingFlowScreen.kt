@@ -12,14 +12,16 @@ import ai.antigem.data.local.OnboardingBootstrapCoordinator
 import ai.antigem.data.local.OnboardingBootstrapStage
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.SharedTools
+import ai.antigem.data.preferences.AppBuildConfig
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.theme.AppColors
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.components.PermissionUtils
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsChoiceRow
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
@@ -123,6 +125,8 @@ fun OnboardingFlowScreen(
 
     var remoteUrl by rememberSaveable { mutableStateOf("") }
     var remoteToken by rememberSaveable { mutableStateOf("") }
+    var remoteUrlError by remember { mutableStateOf<String?>(null) }
+    var savingRemote by remember { mutableStateOf(false) }
 
     var hasNotification by remember { mutableStateOf(PermissionUtils.hasNotificationPermission(context)) }
     var hasStorage by remember { mutableStateOf(PermissionUtils.hasStoragePermission(context)) }
@@ -184,7 +188,8 @@ fun OnboardingFlowScreen(
             return@produceState
         }
         value = withContext(Dispatchers.IO) {
-            val runtime = RuntimeEnvironments.current(context)
+            val runtime = RuntimeEnvironments.byId(context, "app:linux:${distro.container}")
+                ?: RuntimeEnvironments.current(context)
             val target = SharedTools.installedEnvironment(context, runtime.id) ?: return@withContext emptyMap()
             runCatching {
                 SharedTools.inspectEnvironment(context, target)
@@ -220,6 +225,52 @@ fun OnboardingFlowScreen(
                     state = bootstrapState,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
+                if (bootstrapState.stage == OnboardingBootstrapStage.FAILED) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        DsButton(
+                            text = stringResource(R.string.agclio_chat_shell_retry),
+                            onClick = {
+                                OnboardingBootstrapCoordinator.start(
+                                    context = context,
+                                    distro = distro,
+                                    executor = selectedExecutor,
+                                    imageSource = selectedMirror,
+                                    includePython = includePython,
+                                    localArchiveUri = localArchiveUri?.let(Uri::parse),
+                                )
+                            },
+                            kind = DsButtonKind.PRIMARY,
+                            size = DsButtonSize.COMPACT,
+                        )
+                        if (selectedMirror != LinuxImageSourcePreference.AUTO) {
+                            DsButton(
+                                text = stringResource(R.string.linux_image_source_auto),
+                                onClick = {
+                                    selectedMirror = LinuxImageSourcePreference.AUTO
+                                    LinuxEnvironmentManager.setImageSourcePreference(
+                                        context,
+                                        LinuxImageSourcePreference.AUTO,
+                                    )
+                                    OnboardingBootstrapCoordinator.start(
+                                        context = context,
+                                        distro = distro,
+                                        executor = selectedExecutor,
+                                        imageSource = LinuxImageSourcePreference.AUTO,
+                                        includePython = includePython,
+                                        localArchiveUri = localArchiveUri?.let(Uri::parse),
+                                    )
+                                },
+                                kind = DsButtonKind.SECONDARY,
+                                size = DsButtonSize.COMPACT,
+                            )
+                        }
+                    }
+                }
             }
 
             Column(
@@ -229,23 +280,41 @@ fun OnboardingFlowScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 when (step) {
-                    1 -> OnboardingStep1Runtime(
-                        mode = mode,
-                        onModeChange = { mode = it },
-                        rootAvailable = rootAvailable,
-                        selectedExecutor = selectedExecutor,
-                        onSelectExecutor = { selectedExecutor = it },
-                        selectedMirror = selectedMirror,
-                        onOpenMirrorSheet = { showMirrorSheet = true },
-                        localArchiveName = localArchiveName,
-                        onPickArchive = { archivePicker.launch(arrayOf("*/*")) },
-                        includePython = includePython,
-                        onTogglePython = { includePython = !includePython },
-                        remoteUrl = remoteUrl,
-                        onRemoteUrlChange = { remoteUrl = it },
-                        remoteToken = remoteToken,
-                        onRemoteTokenChange = { remoteToken = it },
-                    )
+                    1 -> {
+                        OnboardingStep1Runtime(
+                            mode = mode,
+                            onModeChange = {
+                                mode = it
+                                remoteUrlError = null
+                            },
+                            rootAvailable = rootAvailable,
+                            selectedExecutor = selectedExecutor,
+                            onSelectExecutor = { selectedExecutor = it },
+                            selectedMirror = selectedMirror,
+                            onOpenMirrorSheet = { showMirrorSheet = true },
+                            localArchiveName = localArchiveName,
+                            onPickArchive = { archivePicker.launch(arrayOf("*/*")) },
+                            includePython = includePython,
+                            onTogglePython = { includePython = !includePython },
+                            remoteUrl = remoteUrl,
+                            onRemoteUrlChange = {
+                                remoteUrl = it
+                                remoteUrlError = null
+                            },
+                            remoteToken = remoteToken,
+                            onRemoteTokenChange = { remoteToken = it },
+                        )
+                        val urlError = remoteUrlError
+                        if (mode == OnboardingMode.REMOTE && !urlError.isNullOrBlank()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = urlError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AppColors.danger,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        }
+                    }
                     2 -> OnboardingStep2Permissions(
                         hasNotification = hasNotification,
                         hasStorage = hasStorage,
@@ -320,6 +389,7 @@ fun OnboardingFlowScreen(
                 when (step) {
                     1 -> DsButton(
                         text = stringResource(R.string.onboarding_step_continue),
+                        enabled = !savingRemote,
                         onClick = {
                             if (mode == OnboardingMode.LOCAL) {
                                 OnboardingBootstrapCoordinator.start(
@@ -330,19 +400,34 @@ fun OnboardingFlowScreen(
                                     includePython = includePython,
                                     localArchiveUri = localArchiveUri?.let(Uri::parse),
                                 )
+                                step = 2
                             } else {
-                                val trimmedUrl = remoteUrl.trim()
-                                if (trimmedUrl.isNotEmpty()) {
-                                    scope.launch {
-                                        authPreferences.saveRemoteModeSync(true)
-                                        authPreferences.saveAgyBridgeHttpUrl(trimmedUrl)
+                                if (savingRemote) return@DsButton
+                                val normalizedUrl = AuthPreferences.normalizeServerUrl(
+                                    remoteUrl.trim(),
+                                    AppBuildConfig.bridgePort,
+                                )
+                                if (normalizedUrl == null) {
+                                    remoteUrlError = context.getString(R.string.agclio_dsh_models_invalid_url)
+                                    return@DsButton
+                                }
+                                remoteUrlError = null
+                                savingRemote = true
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            authPreferences.saveRemoteModeSync(true)
+                                        }
+                                        authPreferences.saveAgyBridgeHttpUrl(normalizedUrl)
                                         if (remoteToken.isNotBlank()) {
                                             authPreferences.saveSecurityToken(remoteToken.trim())
                                         }
+                                        step = 2
+                                    } finally {
+                                        savingRemote = false
                                     }
                                 }
                             }
-                            step = 2
                         },
                         kind = DsButtonKind.PRIMARY,
                         modifier = Modifier.fillMaxWidth(),
@@ -381,7 +466,7 @@ fun OnboardingFlowScreen(
                 },
             )
             DsSheetScrollColumn {
-                DsGroupedCard(modifier = Modifier.selectableGroup(), contentPadding = PaddingValues(10.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
                     options.forEach { option ->
                         DsChoiceRow(
                             title = linuxImageSourceLabel(option),

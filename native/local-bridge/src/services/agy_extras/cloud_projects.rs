@@ -1,5 +1,5 @@
 //! Existing AGY Cloud project CRUD, all through the selected native Hub.
-use super::{generate_ephemeral_id, reply_err, reply_msg, reply_ok, resolve_profile, HubQuery, REMOTE_BACKEND, RPC_TIMEOUT};
+use super::{generate_ephemeral_id, reply_err, reply_msg_code, reply_ok, resolve_profile, HubQuery, REMOTE_BACKEND, RPC_TIMEOUT};
 use crate::{agy_hub_host::{CloudHubOwner, LiveHubEndpoint}, agy_hub_rpc::{unary_rpc, unary_rpc_with_body}};
 use axum::{extract::Query, http::{HeaderMap, StatusCode}, response::Response, Json};
 use serde::{Deserialize, Serialize};
@@ -202,16 +202,16 @@ async fn apply(ep: &LiveHubEndpoint, account: &str, action: Action) -> Result<St
 pub(super) async fn list(headers: HeaderMap, Query(query): Query<HubQuery>) -> Response {
     let profile = match resolve_profile(&headers) { Ok(p) => p, Err(e) => return reply_err(e) };
     let lease = match CloudHubOwner::acquire(query.runtime_id.as_deref(),query.generation,&profile).await {
-        Ok(v)=>v,Err(e)=>return reply_msg(StatusCode::SERVICE_UNAVAILABLE,e),
+        Ok(v)=>v,Err(e)=>return reply_msg_code(StatusCode::SERVICE_UNAVAILABLE,"AGY_CLOUD_HUB_UNAVAILABLE",e),
     };
-    let rows = match inventory(&lease.endpoint).await { Ok(v)=>v,Err(e)=>return reply_msg(StatusCode::BAD_GATEWAY,e) };
-    if let Err(e) = lease.verify().await { return reply_msg(StatusCode::CONFLICT,e); }
+    let rows = match inventory(&lease.endpoint).await { Ok(v)=>v,Err(e)=>return reply_msg_code(StatusCode::BAD_GATEWAY,"AGY_CLOUD_INVENTORY_FAILED",e) };
+    if let Err(e) = lease.verify().await { return reply_msg_code(StatusCode::CONFLICT,"AGY_CLOUD_LEASE_CONFLICT",e); }
     reply_ok(&json!({"success":true,"runtimeId":lease.endpoint.runtime_id,"owner":owner(&lease),"projects":rows}))
 }
 
 pub(super) async fn mutate(headers: HeaderMap, Json(command): Json<Command>) -> Response {
     let profile = match resolve_profile(&headers) { Ok(p) => p, Err(e) => return reply_err(e) };
-    if command.owner.profile != profile { return reply_msg(StatusCode::CONFLICT,"AGY cloud profile changed"); }
+    if command.owner.profile != profile { return reply_msg_code(StatusCode::CONFLICT,"AGY_CLOUD_PROFILE_CHANGED","AGY cloud profile changed"); }
     // The admitted native operation retains its lease until it settles, even if Android cancels its HTTP call.
     let result = tokio::spawn(async move {
         let lease = CloudHubOwner::acquire(Some(&command.owner.runtime_id),Some(command.owner.generation),&profile).await?;
@@ -222,8 +222,8 @@ pub(super) async fn mutate(headers: HeaderMap, Json(command): Json<Command>) -> 
     }).await;
     match result {
         Ok(Ok(id))=>reply_ok(&json!({"success":true,"projectId":id})),
-        Ok(Err(e))=>reply_msg(StatusCode::CONFLICT,e),
-        Err(_)=>reply_msg(StatusCode::BAD_GATEWAY,"Native project mutation outcome unconfirmed; refresh before retrying"),
+        Ok(Err(e))=>reply_msg_code(StatusCode::CONFLICT,"AGY_CLOUD_MUTATION_CONFLICT",e),
+        Err(_)=>reply_msg_code(StatusCode::BAD_GATEWAY,"AGY_CLOUD_MUTATION_UNCONFIRMED","Native project mutation outcome unconfirmed; refresh before retrying"),
     }
 }
 

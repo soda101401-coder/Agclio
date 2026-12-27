@@ -30,6 +30,7 @@ fn sample_node(session_id: &str, root: &str, parent: Option<&str>, status: TeamN
         last_native_turn_id: None,
         last_summary: String::new(),
         error: None,
+        error_code: None,
         capabilities: TeamProviderCapabilities {
             read_only: true,
             worktree: true,

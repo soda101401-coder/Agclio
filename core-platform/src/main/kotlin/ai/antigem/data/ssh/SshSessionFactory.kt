@@ -151,7 +151,7 @@ object SshSessionFactory {
             val saved = store.getString(id, null)
             if (saved == null) {
                 store.edit().putString(id, "key|$presented").apply()
-                Log.i(TAG, "Pinned host key for $id")
+                Log.d(TAG, "Pinned host key for $id")
                 return HostKeyRepository.OK
             }
             val savedKey = saved.substringAfter('|')

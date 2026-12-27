@@ -34,6 +34,9 @@ class UniversalCodeAnalyzer(private val fileExt: String) : AsyncIncrementalAnaly
         private const val TAG = "CodeEditorDebug"
     }
 
+    @Volatile
+    private var spanErrorLogged = false
+
     override fun getInitialState(): Int = 0
     override fun stateEquals(p0: Int, p1: Int): Boolean = p0 == p1
 
@@ -71,7 +74,10 @@ class UniversalCodeAnalyzer(private val fileExt: String) : AsyncIncrementalAnaly
             }
             return spans
         } catch (e: Throwable) {
-            Log.e(TAG, "generateSpansForLine ERROR", e)
+            if (!spanErrorLogged) {
+                spanErrorLogged = true
+                Log.d(TAG, "generateSpansForLine fallback ($fileExt): ${e.javaClass.simpleName}")
+            }
             return listOf(SpanFactory.obtain(0, TextStyle.makeStyle(EditorColorScheme.TEXT_NORMAL)))
         }
     }

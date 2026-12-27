@@ -135,6 +135,7 @@ fn apply_node_action(plane:&TeamControlPlane,req:NodeAction)->Response {
                 last_native_turn_id: existing.as_ref().and_then(|n|n.last_native_turn_id.clone()),
                 last_summary: existing.as_ref().map(|e| e.last_summary.clone()).unwrap_or_default(),
                 error: existing.as_ref().and_then(|e| e.error.clone()),
+                error_code: existing.as_ref().and_then(|e| e.error_code.clone()),
                 capabilities,
                 checkpoints: existing.as_ref().map(|e| e.checkpoints.clone()).unwrap_or_default(),
                 last_triggered_by: existing.as_ref().and_then(|e| e.last_triggered_by.clone()),

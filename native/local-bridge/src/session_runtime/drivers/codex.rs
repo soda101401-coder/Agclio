@@ -167,6 +167,7 @@ impl CodexDriver {
         let attached = self.attached_generations.clone();
         let queue_refreshing=self.queue_refreshing.clone();let native=codex.clone();
         tokio::spawn(async move {
+            let (mut last_lag_warn, mut suppressed_lag_frames) = (None::<std::time::Instant>, 0u64);
             loop {
                 match rx.recv().await {
                     Ok(raw) => {
@@ -192,10 +193,7 @@ impl CodexDriver {
                                     metered_usage = tokio::task::spawn_blocking(move || {
                                         let still_owned = certifier.as_ref().is_some_and(|(host, runtime)|
                                             host.runtime_for_generation(key).as_deref() == Some(runtime.as_str()));
-                                        if !still_owned { capture.invalidate(); }
-                                        else if capture.accept(&frame, observed_at).is_err() {
-                                            eprintln!("[codex_usage] private native observation was not persisted");
-                                        }
+                                        if !still_owned { capture.invalidate(); } else { let _ = capture.accept(&frame, observed_at); }
                                         capture
                                     }).await.ok();
                                 }
@@ -209,7 +207,8 @@ impl CodexDriver {
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
                         if let Some(capture) = metered_usage.as_mut() { capture.invalidate(); }
-                        eprintln!("[codex_driver] event bridge lagged by {skipped} frames (gen={key})");
+                        suppressed_lag_frames = suppressed_lag_frames.saturating_add(skipped);
+                        if last_lag_warn.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) { eprintln!("[agclio:codex] event bridge lagged by {suppressed_lag_frames} frames (gen={key})"); suppressed_lag_frames = 0; last_lag_warn = Some(std::time::Instant::now()); }
                         continue;
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,

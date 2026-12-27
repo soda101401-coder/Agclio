@@ -101,13 +101,9 @@ fn reply_ok<T: Serialize>(body: &T) -> Response {
     (StatusCode::OK, Json(body)).into_response()
 }
 
-fn reply_msg(status: StatusCode, message: impl Into<String>) -> Response {
-    (
-        status,
-        Json(json!({ "success": false, "error": message.into() })),
-    )
-        .into_response()
-}
+fn reply_msg(status: StatusCode, message: impl Into<String>) -> Response { (status, Json(json!({ "success": false, "error": message.into() }))).into_response() }
+
+fn reply_msg_code(status: StatusCode, error_code: &'static str, message: impl Into<String>) -> Response { (status, Json(json!({ "success": false, "errorCode": error_code, "error": message.into() }))).into_response() }
 
 fn generate_ephemeral_id() -> String {
     let nanos = SystemTime::now()

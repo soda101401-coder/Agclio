@@ -361,7 +361,7 @@ internal class RustManagedDaemon(
 
                 val session = bound.session
                 publishState(runningState(session, installed = true, binaryPath = launchBinary, recentLogs = readRecentLogs(bound.logFile).ifEmpty { snapshotLogs() }))
-                Log.i(tag, "${spec.processLabel} ready at ${session.baseUrl} (runtime=${session.runtimeId}, reused=${bound.reused})")
+                Log.d(tag, "${spec.processLabel} ready at ${session.baseUrl} (runtime=${session.runtimeId}, reused=${bound.reused})")
                 session
             } catch (failure: CancellationException) {
                 publishState(disconnectedCopy(Phase.STOPPED, error = null, recentLogs = snapshotLogs()))
@@ -564,7 +564,7 @@ internal class RustManagedDaemon(
                     }
                     throw failure
                 }
-                Log.i(tag, "[Timing] runtime=${runtime.id} prepMs=$prepMs bindMs=$bindMs reused=${lease.reused} totalMs=${SystemClock.elapsedRealtime() - startMs}")
+                Log.d(tag, "[Timing] runtime=${runtime.id} prepMs=$prepMs bindMs=$bindMs reused=${lease.reused} totalMs=${SystemClock.elapsedRealtime() - startMs}")
                 BindResult(host, session, lease.reused, logFile)
             } catch (failure: Throwable) {
                 if (failure is CancellationException) throw failure

@@ -146,7 +146,7 @@ internal object LinuxImageSources {
     /** Verified selectable sources for a given distro, ordered by time zone with Auto first. */
     fun availablePreferences(
         distro: LinuxTerminalRuntime,
-        chinaTimeZone: Boolean = isChinaTimeZone(),
+        chinaTimeZone: Boolean = preferDomestic(),
     ): List<LinuxImageSourcePreference> {
         val chinaSources = buildList {
             domestic(distro).forEach { add(it.preference) }

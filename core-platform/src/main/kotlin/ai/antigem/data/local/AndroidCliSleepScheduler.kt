@@ -406,7 +406,7 @@ internal suspend fun LocalServerManager.runAndroidCliSleepScheduler(
                     anyBusy = true
                 } else if (result.stopped > 0) {
                     engine.markStopped(provider)
-                    Log.i(SLEEP_TAG, "Idle-stopped $provider (stopped=${result.stopped})")
+                    Log.d(SLEEP_TAG, "Idle-stopped $provider (stopped=${result.stopped})")
                 } else if (result.busy) {
                     engine.markBusy(provider, SystemClock.elapsedRealtime())
                     anyBusy = true

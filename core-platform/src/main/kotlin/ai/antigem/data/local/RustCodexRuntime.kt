@@ -320,7 +320,7 @@ object RustCodexRuntime {
                         }
                     }
                     val bindMs = android.os.SystemClock.elapsedRealtime() - bindStartMs
-                    android.util.Log.i("RustCodexRuntime",
+                    android.util.Log.d("RustCodexRuntime",
                         "[CodexTiming] runtime=$id resolveMs=$resolveMs planMs=$planMs hostWaitMs=$hostWaitMs bindMs=$bindMs reused=${lease.reused} totalMs=${android.os.SystemClock.elapsedRealtime() - startMs}")
                     val native = lease.result
                     Binding(session, runtime, native.executable, environment, native.componentVersion,

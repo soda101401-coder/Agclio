@@ -223,7 +223,7 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     context.startActivity(intent)
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "Failed requesting battery optimization ignore: ${e.message}")
+                Log.d(TAG, "Failed requesting battery optimization ignore: ${e.message}")
             }
         }
     }
@@ -547,7 +547,7 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             try {
                 wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS)
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to refresh WakeLock timeout: ${e.message}")
+                Log.d(TAG, "Failed to refresh WakeLock timeout: ${e.message}")
             }
         }
 

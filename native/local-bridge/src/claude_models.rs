@@ -258,7 +258,7 @@ async fn test(req:Request)->io::Result<Value>{
     let start=Instant::now();
     let reply=http.post(u).headers(h).json(&json!({"model":model,"max_tokens":32,"messages":[{"role":"user","content":"Reply with the single word: ok"}]})).send().await;
     result["latency_ms"]=json!(start.elapsed().as_millis() as u64);
-    let resp=match reply{Ok(v)=>v,Err(_)=>{result["error"]=json!("Cannot reach provider");return Ok(result);}};
+    let resp=match reply{Ok(v)=>v,Err(_)=>{result["error"]=json!("Cannot reach provider");result["error_code"]=json!("CLAUDE_PROVIDER_UNREACHABLE");return Ok(result);}};
     let status=resp.status();result["status"]=json!(status.as_u16());
     let bytes=body(resp,1024*1024).await?;
     let doc:Value=serde_json::from_slice(&bytes).unwrap_or(Value::Null);
@@ -268,13 +268,24 @@ async fn test(req:Request)->io::Result<Value>{
     }else{
         let error=doc["error"]["message"].as_str().or_else(||doc["error"].as_str()).unwrap_or("Not a successful Anthropic-style response");
         result["error"]=json!(format!("HTTP {}: {}",status.as_u16(),redact(&p,error).chars().take(300).collect::<String>()));
-        result["hint"]=json!(match status.as_u16(){401|403=>"Check key and authentication mode.",404=>"Check base URL and model id.",429=>"Rate limited or out of credit.",400|422=>"Check model and experimental beta support.",_=>"Check provider compatibility."});
+        let (error_code, hint_key, hint) = match status.as_u16() {
+            401 | 403 => ("CLAUDE_PROVIDER_AUTH_FAILED", "claude_provider.hint.auth", "Check key and authentication mode."),
+            404 => ("CLAUDE_PROVIDER_NOT_FOUND", "claude_provider.hint.not_found", "Check base URL and model id."),
+            429 => ("CLAUDE_PROVIDER_RATE_LIMITED", "claude_provider.hint.rate_limited", "Rate limited or out of credit."),
+            400 | 422 => ("CLAUDE_PROVIDER_INVALID_REQUEST", "claude_provider.hint.invalid_request", "Check model and experimental beta support."),
+            _ => ("CLAUDE_PROVIDER_INCOMPATIBLE", "claude_provider.hint.incompatible", "Check provider compatibility."),
+        };
+        result["error_code"]=json!(error_code);
+        result["hint_key"]=json!(hint_key);
+        result["hint"]=json!(hint);
     }
     Ok(result)
 }
 async fn fetch_route(State(_):State<Host>,Json(req):Json<Request>)->Response{
     let data=match timeout(Duration::from_secs(90),fetch(req)).await{
-        Ok(Ok(v))=>v,Ok(Err(e))=>json!({"success":false,"error":e.to_string()}),Err(_)=>json!({"success":false,"error":"Provider discovery timed out"})
+        Ok(Ok(v))=>v,
+        Ok(Err(e))=>json!({"success":false,"error_code":"CLAUDE_DISCOVERY_FAILED","error":e.to_string()}),
+        Err(_)=>json!({"success":false,"error_code":"CLAUDE_DISCOVERY_TIMEOUT","error":"Provider discovery timed out"})
     };
     response(StatusCode::OK,json!({"success":true,"data":data}))
 }

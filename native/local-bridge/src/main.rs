@@ -561,7 +561,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             capabilities.push("mcp-team");
             let tc_plane = services::team_control::TeamControlPlane::new(home_dir.clone(), services.ws_hub.clone());
             if let Err(err) = tc_plane.load_and_recover() {
-                eprintln!("Team control plane recovery warning: {err}");
+                eprintln!("[agclio:main] team control plane recovery warning: {err}");
             }
             let tc_handle = tc_plane.start_supervisor(shutdown_requested.subscribe());
             protected = protected.merge(tc_plane.routes());

@@ -103,7 +103,7 @@ object AppStoragePermissionManager {
                 }
             }
 
-            Log.i(TAG, "App storage symlinks setup successfully at ${storageDir.absolutePath}")
+            Log.d(TAG, "App storage symlinks setup successfully at ${storageDir.absolutePath}")
             true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to setup storage symlinks: ${e.message}", e)

@@ -257,7 +257,7 @@ class LocalPtySession(
     }
 
     override fun logInfo(tag: String, message: String) {
-        Log.i(TAG, "[$id][TermuxInfo] $message")
+        Log.d(TAG, "[$id][TermuxInfo] $message")
     }
 
     override fun logDebug(tag: String, message: String) {

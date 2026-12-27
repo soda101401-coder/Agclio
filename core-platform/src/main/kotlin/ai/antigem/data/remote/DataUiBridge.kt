@@ -12,7 +12,7 @@ object DataUiBridge {
 
     @Volatile
     var showToast: (message: String, isError: Boolean, isSuccess: Boolean) -> Unit = { message, isError, _ ->
-        if (isError) Log.w(TAG, message) else Log.i(TAG, message)
+        if (isError) Log.w(TAG, message) else Log.d(TAG, message)
     }
 
     @Volatile

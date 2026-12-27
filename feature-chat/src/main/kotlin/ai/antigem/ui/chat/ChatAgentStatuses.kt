@@ -162,7 +162,9 @@ internal data class ChatAgentStatuses(
     val openClaudeSetup: () -> Unit = { openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
 
     fun engineStatus(mode: ChatAgentMode): ai.antigem.ui.agents.AgentStatusEntry? {
+        val isRemote = AuthPreferences.isRemoteEndpoint() || (mode.isDsh && dshRemote)
         if (ownerSetup != null) return ownerSetup
+        if (!isRemote && localRuntimeEntry != null) return localRuntimeEntry
         if (agentChoiceEntry != null) return agentChoiceEntry
         if (isAgyAcpChat && agyEntry?.requiresSetup == true) return agyEntry
         val raw = when (mode.nativeAgent) {
@@ -173,7 +175,6 @@ internal data class ChatAgentStatuses(
             AgentKind.DSH -> dshEntry
             null -> null
         } ?: return null
-        val isRemote = AuthPreferences.isRemoteEndpoint() || (mode.isDsh && dshRemote)
         val filtered = raw.suppressStaleSignedOut(focusedRustAuth?.phase == AuthPhase.SIGNED_IN) ?: return null
         // In local Rust-hosted mode, CLIs wake transparently on send; never block the chat
         // screen with manual "offline / start server / restart" prompts. Only surface
@@ -672,19 +673,12 @@ internal fun rememberChatAgentStatuses(
             onOpenSettings = openOwnerSettings,
         )
     } else codexEntry
-    val isLocalRuntimeMissing = false
-    val openDshAccountSettings = {
-        onOpenSettings(ChatSettingsRequest(
-            section = ai.antigem.ui.settings.SettingsSection.DSH_PAGE,
-            dshPage = ai.antigem.ui.dsh.DshSettingsPage.ACCOUNT
-        ))
-    }
-    val openDshServerSettings = {
-        onOpenSettings(ChatSettingsRequest(
-            section = ai.antigem.ui.settings.SettingsSection.DSH_PAGE,
-            dshPage = ai.antigem.ui.dsh.DshSettingsPage.SERVER
-        ))
-    }
+    val linuxStates by ai.antigem.data.local.LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
+    val currentLinuxInstall = ai.antigem.data.local.LinuxTerminalRuntime.entries.firstOrNull { "app:linux:${it.container}" == runtimeSelection.id }?.let { linuxStates[it] }
+    val isLocalRuntimeMissing = localEndpoint && currentConv?.isCloud != true && !(mode.isDsh && dshRemote) && !mode.isPaseo && (!runtimeSelection.isInstalled || !runtimeSelection.supportsStdio)
+    val openRuntimeSetup = { onOpenSettings(ChatSettingsRequest(section = SettingsSection.SERVERS)) }
+    val openDshAccountSettings = { onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.DSH_PAGE, dshPage = ai.antigem.ui.dsh.DshSettingsPage.ACCOUNT)) }
+    val openDshServerSettings = { onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.DSH_PAGE, dshPage = ai.antigem.ui.dsh.DshSettingsPage.SERVER)) }
     val dshEntry = if (mode.isDsh || AgentKind.DSH in enabledAgents) {
         ai.antigem.ui.agents.dshStatusEntry(
             runtimeStatus = dshRuntimeStatus,
@@ -699,7 +693,19 @@ internal fun rememberChatAgentStatuses(
             authStatus = dshRustAuth,
         )
     } else null
-    val localRuntimeEntry: ai.antigem.ui.agents.AgentStatusEntry? = null
+    val localRuntimeEntry: ai.antigem.ui.agents.AgentStatusEntry? = if (isLocalRuntimeMissing) {
+        val busy = currentLinuxInstall?.phase?.busy == true; val pct = currentLinuxInstall?.percent ?: 0
+        val agentTitle = when (mode.nativeAgent) { AgentKind.AGY -> "Antigravity"; AgentKind.CLAUDE -> "Claude Code"; AgentKind.OPENCODE -> "OpenCode"; AgentKind.CODEX -> "Codex"; AgentKind.DSH -> "DeepSeek Harness"; null -> "Agclio" }
+        AgentStatusEntry(
+            agent = mode.nativeAgent ?: AgentKind.AGY,
+            label = stringResource(if (busy) R.string.agclio_chat_connection_runtime_installing else R.string.agclio_chat_connection_runtime_missing),
+            color = if (busy) MaterialTheme.colorScheme.onSurfaceVariant else AppColors.warning,
+            detail = if (busy) (if (pct > 0) stringResource(R.string.agclio_chat_connection_runtime_initialize_progress, pct) else stringResource(R.string.agclio_chat_connection_runtime_initialize)) else stringResource(R.string.agclio_chat_connection_runtime_required, agentTitle),
+            action = AgentStatusAction(stringResource(if (busy) R.string.agclio_chat_connection_runtime_progress else R.string.agclio_chat_connection_runtime_install), openRuntimeSetup),
+            secondaryAction = if (!busy) AgentStatusAction(stringResource(R.string.agclio_chat_connection_connect_remote), openRuntimeSetup) else null,
+            pending = busy, isReady = false, needsInstall = !busy,
+        )
+    } else null
     val agentEntries = listOfNotNull(agyEntry, claudeEntry, openCodeEntry, codexSessionEntry, dshEntry)
         .filter { it.agent in enabledAgents }
 
@@ -721,7 +727,7 @@ internal fun rememberChatAgentStatuses(
         },
         secondaryAction = null,
     )
-    val agentChoiceEntry = if (!hasChosenAgents && currentConv?.acpProvider == null && !mode.isPaseo) AgentStatusEntry(
+    val agentChoiceEntry = if (localRuntimeEntry == null && !hasChosenAgents && currentConv?.acpProvider == null && !mode.isPaseo) AgentStatusEntry(
         agent = AgentKind.AGY, label = stringResource(R.string.main_ui_choose_your_agents), color = AppColors.warning,
         detail = stringResource(R.string.agent_management_choose_first),
         action = AgentStatusAction(stringResource(R.string.agent_management_open)) { onOpenSettings(ChatSettingsRequest(section = SettingsSection.AGENTS)) },

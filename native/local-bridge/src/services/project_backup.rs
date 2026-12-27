@@ -192,7 +192,7 @@ fn publish_zip(parent: &Path, name: &OsStr, cwd: &Path, roots: &[&str],
     // Info-ZIP 18 means some files were unreadable; retain the standalone
     // bootstrap export's warning semantics, but verify the result below.
     if bootstrap && status.code() == Some(18) {
-        eprintln!("Warning: some files were unreadable and are absent from the backup.");
+        eprintln!("[agclio:backup] some files were unreadable and omitted from backup");
     } else { checked(status, "zip")?; }
     let mut test = Command::new("unzip");
     test.arg("-tqq");
@@ -497,7 +497,7 @@ fn publish_restore(prepared: &PreparedRestore, overwrite: bool) -> io::Result<()
     }
     if existed && overwrite {
         if let Err(e) = remove_entry(&prepared.parent, OsStr::from_bytes(prepared.backup.as_bytes()), 0, &mut 100_001) {
-            eprintln!("Restore succeeded; old directory cleanup incomplete: {e}");
+            eprintln!("[agclio:backup] restore succeeded; old directory cleanup incomplete: {e}");
         }
     }
     Ok(())

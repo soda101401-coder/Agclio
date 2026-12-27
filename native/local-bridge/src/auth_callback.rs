@@ -252,23 +252,23 @@ async fn handle_forward_callback(
         if !host_val.to_str().is_ok_and(crate::auth::is_loopback_host) {
             return no_store_json(
                 StatusCode::FORBIDDEN,
-                json!({ "success": false, "error": "Non-loopback Host header is not allowed" }),
+                json!({ "success": false, "error_code": "AUTH_CALLBACK_NON_LOOPBACK", "error": "Non-loopback Host header is not allowed" }),
             );
         }
     }
     let target = match validate_loopback_callback(&body.url) {
         Ok(url) => url,
-        Err(err) => return no_store_json(StatusCode::OK, json!({ "success": false, "error": err })),
+        Err(err) => return no_store_json(StatusCode::OK, json!({ "success": false, "error_code": "AUTH_CALLBACK_INVALID_URL", "error": err })),
     };
     if let Err(err) = verify_and_consume_pending(&target, body.attempt_id.as_deref()) {
-        return no_store_json(StatusCode::OK, json!({ "success": false, "error": err }));
+        return no_store_json(StatusCode::OK, json!({ "success": false, "error_code": "AUTH_CALLBACK_INVALID_URL", "error": err }));
     }
     let client = match crate::loopback_proxy::loopback_client() {
         Ok(c) => c,
         Err(err) => {
             return no_store_json(
                 StatusCode::OK,
-                json!({ "success": false, "error": format!("HTTP client error: {err}") }),
+                json!({ "success": false, "error_code": "AUTH_CALLBACK_CLIENT_ERROR", "error": format!("HTTP client error: {err}") }),
             )
         }
     };
@@ -278,18 +278,18 @@ async fn handle_forward_callback(
             if resp.status().is_success() || resp.status().is_redirection() {
                 no_store_json(
                     StatusCode::OK,
-                    json!({ "success": true, "status": status, "message": "Sign-in forwarded" }),
+                    json!({ "success": true, "status": status, "status_code": "AUTH_CALLBACK_FORWARDED", "message": "Sign-in forwarded" }),
                 )
             } else {
                 no_store_json(
                     StatusCode::OK,
-                    json!({ "success": false, "status": status, "error": format!("Callback endpoint returned HTTP {status}") }),
+                    json!({ "success": false, "status": status, "error_code": "AUTH_CALLBACK_UPSTREAM_ERROR", "error": format!("Callback endpoint returned HTTP {status}") }),
                 )
             }
         }
         Err(err) => no_store_json(
             StatusCode::OK,
-            json!({ "success": false, "error": format!("Failed to reach local callback: {err}") }),
+            json!({ "success": false, "error_code": "AUTH_CALLBACK_UNREACHABLE", "error": format!("Failed to reach local callback: {err}") }),
         ),
     }
 }

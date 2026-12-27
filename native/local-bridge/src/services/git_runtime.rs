@@ -125,8 +125,8 @@ impl GitRuntime {
                     let state=state.clone();
                     match tokio::task::spawn_blocking(move||super::mcp_memory::checkpoint_maintenance(&state,binding)).await{
                         Ok(Ok(()))=>{},
-                        Ok(Err(e))=>eprintln!("checkpoint maintenance: {e}"),
-                        Err(e)=>eprintln!("checkpoint maintenance worker: {e}"),
+                        Ok(Err(e))=>eprintln!("[agclio:git] checkpoint maintenance: {e}"),
+                        Err(e)=>eprintln!("[agclio:git] checkpoint maintenance worker: {e}"),
                     }
                 }
                 tokio::time::sleep(Duration::from_secs(600)).await;

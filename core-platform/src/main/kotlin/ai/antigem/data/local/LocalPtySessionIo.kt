@@ -24,10 +24,8 @@ internal fun LocalPtySession.sendRawToSshImpl(bytes: ByteArray, offset: Int = 0,
                     val target = assignedPaneId ?: (tmuxWindowIndex?.let { "$tmuxSessionName:$it" } ?: "")
                     val hex = TmuxControlParser.encodeToHex(copy)
                     val cmd = if (target.isNotEmpty()) "send-keys -t $target -H $hex\n" else "send-keys -H $hex\n"
-                    Log.d(TAG, "[$id] SSH write (control): $count bytes")
                     sshOut?.write(cmd.toByteArray(Charsets.UTF_8))
                 } else {
-                    Log.d(TAG, "[$id] SSH write (raw): $count bytes")
                     sshOut?.write(copy)
                 }
                 sshOut?.flush()
@@ -150,8 +148,6 @@ internal suspend fun LocalPtySession.connectSsh() = withContext(Dispatchers.IO) 
                 "targetWin=\$(if [ -n \"$winIdx\" ] && tmux list-windows -t $tmuxSessionName -F \"#{window_index}\" 2>/dev/null | grep -qx \"$winIdx\"; then echo \"$winIdx\"; else tmux list-windows -t $tmuxSessionName -F \"#{window_index}\" 2>/dev/null | head -n 1; fi); " +
                 "tmux -CC new-session -A -t $tmuxSessionName -s ${tmuxSessionName}_\${targetWin} \\; select-window -t $tmuxSessionName:\$targetWin \\; display-message -p -t $tmuxSessionName:\$targetWin \"ANTIGEM_INFO:#{window_index}|#{window_name}|#{pane_current_path}|#{pane_id}|#{alternate_on}|#{mouse_any_flag}|#{mouse_sgr_flag}|#{window_id}\"; " +
                 "else \${SHELL:-sh}; fi"
-
-        Log.d(TAG, "[$id] Executing SSH command: $tmuxCmd")
 
         val channel = session.openChannel("exec") as ChannelExec
         channel.setCommand(tmuxCmd)
@@ -330,7 +326,6 @@ internal fun LocalPtySession.writeImpl(text: String) {
 
 internal fun LocalPtySession.writeCodePointImpl(prependEscape: Boolean, codePoint: Int) {
     if (_isExited.value) return
-    if (!externalEmulator) Log.d(TAG, "[$id] writeCodePoint: prependEscape=$prependEscape, codePoint=$codePoint")
     val str = if (prependEscape) {
         "\u001B" + String(Character.toChars(codePoint))
     } else {

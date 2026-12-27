@@ -629,7 +629,7 @@ private fun LocalServerManager.refreshLocalServicesForNetworkChange(app: Context
     RuntimeBridgeHooks.evictHttpConnections()
     val host = activeRustHost()
     if (host == null || host.processExited) {
-        Log.i(TAG, "[ServerManager] Network environment changed; ensuring the local host")
+        Log.d(TAG, "[ServerManager] Network environment changed; ensuring the local host")
         startServerImpl(app, automaticStart = true)
         return
     }

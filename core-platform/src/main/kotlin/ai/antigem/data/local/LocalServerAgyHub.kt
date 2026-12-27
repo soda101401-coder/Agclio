@@ -192,7 +192,7 @@ internal fun LocalServerManager.attachRunningAgyHubLocked(
         publishAgyHubPreview(AgyHubPreviewPhase.STARTING, attached, instance = instance)
     }
     observeAgyHubPreview(attached)
-    Log.i(TAG, "[AgyHub] Attached to live Rust Hub runtime=${runtime.id} gen=${attached.generation} port=${attached.port} rpcReady=${rpc != null}")
+    Log.d(TAG, "[AgyHub] Attached to live Rust Hub runtime=${runtime.id} gen=${attached.generation} port=${attached.port} rpcReady=${rpc != null}")
     return true
 }
 
@@ -306,7 +306,7 @@ private suspend fun LocalServerManager.restartStandaloneHubLocked(
                     hostWaitMs = hostWaitMs,
                 )
                 instance.binding = binding
-                Log.i(
+                Log.d(
                     TAG,
                     "[AgyHubTiming] bound runtime=${plan.runtimeLabel} exec=${plan.executor} " +
                         "cli=${plan.cliPath} cliResolveMs=$prepareMs " +
@@ -397,7 +397,7 @@ internal fun LocalServerManager.observeAgyHubPreview(initial: RustAgyHubRuntime.
                                 instance.startupMetrics = instance.startupMetrics?.let { m ->
                                     m.copy(readyMs = (now - instance.boundElapsedMs).coerceAtLeast(0L), totalMs = totalMs)
                                 }?.also { m ->
-                                    Log.i(TAG, "[AgyHubTiming] ready runtime=${initial.plan.runtimeLabel} totalMs=${m.totalMs} readyMs=${m.readyMs}")
+                                    Log.d(TAG, "[AgyHubTiming] ready runtime=${initial.plan.runtimeLabel} totalMs=${m.totalMs} readyMs=${m.readyMs}")
                                 }
                             }
                             publishAgyHubPreview(AgyHubPreviewPhase.READY, initial, rpc, instance = instance, observation = status)

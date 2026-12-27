@@ -145,7 +145,7 @@ class MainActivity : ComponentActivity() {
         // Temporary-file maintenance does not compete with first-frame or CLI startup I/O.
         window.decorView.doOnPreDraw { view ->
             val firstPreDrawMs = android.os.SystemClock.elapsedRealtime() - createStartMs
-            android.util.Log.i("MainActivity", "[AppStartupTiming] firstPreDrawMs=$firstPreDrawMs")
+            if (BuildConfig.DEBUG) android.util.Log.d("MainActivity", "[AppStartupTiming] firstPreDrawMs=$firstPreDrawMs")
             runCatching { reportFullyDrawn() }
             view.post {
                 runStartupStep("ChatCompletionMonitor") { ai.antigem.data.agent.ChatCompletionMonitor.start(application, chatViewModel) }
@@ -159,7 +159,7 @@ class MainActivity : ComponentActivity() {
         }
         // An Activity recreation restores navigation; the original launch intent is not a new request.
         if (savedInstanceState == null && !openChatRunIntent(intent)) handleIncomingFileIntent(intent)
-        android.util.Log.i("MainActivity", "[AppStartupTiming] onCreateBeforeSetContentMs=${android.os.SystemClock.elapsedRealtime() - createStartMs}")
+        if (BuildConfig.DEBUG) android.util.Log.d("MainActivity", "[AppStartupTiming] onCreateBeforeSetContentMs=${android.os.SystemClock.elapsedRealtime() - createStartMs}")
 
         setContent {
             val initialThemeMode = remember { appAuthPrefs.getThemeModeSync() }

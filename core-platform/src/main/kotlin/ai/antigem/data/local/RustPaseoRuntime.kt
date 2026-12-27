@@ -161,7 +161,7 @@ object RustPaseoRuntime {
             throw RustHostProcessLease.enrichStartupFailure(failure, log)
         }
         val bindMs = SystemClock.elapsedRealtime() - bindStartMs
-        Log.i(TAG, "[PaseoTiming] runtime=${runtime.id} prepMs=$prepMs bindMs=$bindMs totalMs=${SystemClock.elapsedRealtime() - startMs}")
+        Log.d(TAG, "[PaseoTiming] runtime=${runtime.id} prepMs=$prepMs bindMs=$bindMs totalMs=${SystemClock.elapsedRealtime() - startMs}")
         try {
             ready()
         } catch (failure: Throwable) {

@@ -280,7 +280,7 @@ private suspend fun LocalTerminalManager.probeRemoteTmuxWindows(
             session.disconnect()
         }
     } catch (e: Exception) {
-        Log.w(TAG, "[Probe] Error probing tmux windows (may not exist yet)", e)
+        Log.d(TAG, "[Probe] Error probing tmux windows (may not exist yet)", e)
         return@withContext emptyList()
     }
 }

@@ -317,7 +317,7 @@ impl OpenCodeDriver {
                 match req.send().await {
                     Ok(resp) if !resp.status().is_success() => {
                         let status = resp.status();
-                        eprintln!("[opencode_driver] SSE bridge rejected with HTTP {status}");
+                        eprintln!("[agclio:opencode] SSE bridge rejected with HTTP {status}");
                         if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
                             break;
                         }
@@ -333,8 +333,7 @@ impl OpenCodeDriver {
                             .is_some_and(|v| v.to_ascii_lowercase().contains("gzip"));
                         let mut gz_decoder = is_gzip.then(|| flate2::write::GzDecoder::new(Vec::<u8>::new()));
                         let mut stream = resp.bytes_stream();
-                        let mut buf = Vec::new();
-                        let mut data_buf = Vec::new();
+                        let (mut buf, mut data_buf, mut last_sse_warn) = (Vec::new(), Vec::new(), None::<std::time::Instant>);
                         let recover = subscribed;
                         subscribed = true;
                         let recovery = async {
@@ -358,7 +357,7 @@ impl OpenCodeDriver {
                             let decoded_chunk: Vec<u8>;
                             let bytes: &[u8] = if let Some(decoder) = gz_decoder.as_mut() {
                                 if decoder.write_all(&chunk).is_err() || decoder.flush().is_err() {
-                                    eprintln!("[opencode_driver] SSE gzip decode failed; closing stream");
+                                    eprintln!("[agclio:opencode] SSE gzip decode failed; closing stream");
                                     break;
                                 }
                                 decoded_chunk = std::mem::take(decoder.get_mut());
@@ -367,7 +366,7 @@ impl OpenCodeDriver {
                                 &chunk
                             };
                             if buf.len().saturating_add(bytes.len()) > MAX_SSE_BUFFER_BYTES {
-                                eprintln!("[opencode_driver] SSE line buffer exceeded limit; dropping frame");
+                                if last_sse_warn.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) { eprintln!("[agclio:opencode] SSE line buffer exceeded limit; dropping frame"); last_sse_warn = Some(std::time::Instant::now()); }
                                 buf.clear();
                                 data_buf.clear();
                                 usage_capture::gap(&mut usage);
@@ -397,7 +396,7 @@ impl OpenCodeDriver {
                                     let data = std::str::from_utf8(data)
                                         .map_or(data, |text| text.trim().as_bytes());
                                     if data_buf.len().saturating_add(data.len()) > MAX_SSE_BUFFER_BYTES {
-                                        eprintln!("[opencode_driver] SSE data frame exceeded limit; dropping frame");
+                                        if last_sse_warn.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) { eprintln!("[agclio:opencode] SSE data frame exceeded limit; dropping frame"); last_sse_warn = Some(std::time::Instant::now()); }
                                         data_buf.clear();
                                         usage_capture::gap(&mut usage);
                                         continue;

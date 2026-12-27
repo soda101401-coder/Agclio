@@ -105,7 +105,7 @@ class AndroidLocalBridgeServer private constructor() {
                         boundPort = it.localPort
                     }
                 }
-                Log.i(TAG, "Bridge MCP / REST Server running on http://127.0.0.1:$boundPort")
+                Log.d(TAG, "Bridge MCP / REST Server running on http://127.0.0.1:$boundPort")
                 // A remote server reaches this MCP server through an SSH reverse tunnel.
                 RemoteServerManager.resyncTunnels()
 
@@ -178,7 +178,7 @@ class AndroidLocalBridgeServer private constructor() {
         serverSocket = null
         clientThreadPool?.shutdownNow()
         clientThreadPool = null
-        Log.i(TAG, "Bridge Server stopped")
+        Log.d(TAG, "Bridge Server stopped")
     }
 
     /** One HTTP/1.1 request; [body] is the raw body bytes decoded as UTF-8. */

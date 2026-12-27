@@ -204,7 +204,8 @@ pub struct UsageSummary {
 /// First-class typed decision option on an `ApprovalItem`, aligned with
 /// ACP v2 `PermissionOption` (`allow_once` / `allow_always` / `reject_once` / `reject_always`)
 /// and provider-native decision IDs (Codex `availableDecisions`, OpenCode `once`/`always`/`reject`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[path = "types_wire.rs"] mod wire;
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalOption {
     pub id: String,
@@ -213,7 +214,7 @@ pub struct ApprovalOption {
     pub kind: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalItem {
     pub request_id: String,
@@ -227,7 +228,7 @@ pub struct ApprovalItem {
     pub payload: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigOption {
     pub id: String,
@@ -235,7 +236,6 @@ pub struct ConfigOption {
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// Optional control kind aligned with ACP v2 `SessionConfigOption.type` (`"select"` or `"boolean"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control_type: Option<String>,
     pub value: Value,

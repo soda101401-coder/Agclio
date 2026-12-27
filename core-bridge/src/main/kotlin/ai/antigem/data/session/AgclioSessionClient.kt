@@ -931,7 +931,7 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
                     is WsServerFrame.Resync -> {
                         if (frame.key != expectedKey || frame.snapshot.key != expectedKey) return
                         frame.reason.takeIf { it.isNotBlank() }?.let { reason ->
-                            android.util.Log.i("AgclioSessionClient", "Session resync (${frame.key.conversationId}): $reason")
+                            android.util.Log.d("AgclioSessionClient", "Session resync (${frame.key.conversationId}): $reason")
                         }
                         val cur = _snapshot.value
                         val epochChanged = cur != null &&

@@ -446,8 +446,14 @@ async fn serve_native(
     };
     let diagnostics = async {
         const MAX_STDERR_LINE: usize = 8 * 1024;
+        const MAX_LOG_CHARS: usize = 512;
+        const WINDOW: Duration = Duration::from_secs(10);
+        const MAX_LINES_PER_WINDOW: usize = 20;
         let mut reader = BufReader::new(stderr);
         let mut buf = Vec::new();
+        let mut window_start = std::time::Instant::now();
+        let mut emitted_in_window: usize = 0;
+        let mut suppressed: usize = 0;
         loop {
             buf.clear();
             let mut bounded = (&mut reader).take(MAX_STDERR_LINE as u64 + 1);
@@ -456,11 +462,30 @@ async fn serve_native(
                 Ok(_) => {
                     let raw = String::from_utf8_lossy(&buf);
                     let trimmed = raw.trim_end_matches(['\r', '\n']);
-                    if !trimmed.is_empty() {
-                        eprintln!("[acp:{id}] stderr: {trimmed}");
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    if window_start.elapsed() >= WINDOW {
+                        if suppressed > 0 {
+                            eprintln!("[agclio:acp:{id}] stderr: suppressed {suppressed} line(s)");
+                            suppressed = 0;
+                        }
+                        window_start = std::time::Instant::now();
+                        emitted_in_window = 0;
+                    }
+                    if emitted_in_window < MAX_LINES_PER_WINDOW {
+                        let redacted = crate::daemon_host::redact_secrets(trimmed);
+                        let clipped: String = redacted.chars().take(MAX_LOG_CHARS).collect();
+                        eprintln!("[agclio:acp:{id}] stderr: {clipped}");
+                        emitted_in_window += 1;
+                    } else {
+                        suppressed += 1;
                     }
                 }
             }
+        }
+        if suppressed > 0 {
+            eprintln!("[agclio:acp:{id}] stderr: suppressed {suppressed} line(s)");
         }
         std::future::pending::<()>().await;
     };

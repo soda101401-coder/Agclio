@@ -313,7 +313,7 @@ pub(super) fn checkpoint_maintenance(state:&SharedStoreState,binding:Option<std:
         legacy_persistence::checkpoint_scope(state,binding,env,identity,||legacy_persistence::locked(state,||{
             if let Some(result)=legacy_persistence::checkpoint_cleanup(state)?{
                 if let Some(errors)=result["errors"].as_array().filter(|v|!v.is_empty()){
-                    eprintln!("checkpoint maintenance: {} store(s) require attention",errors.len());
+                    eprintln!("[agclio:memory] checkpoint maintenance: {} store(s) require attention",errors.len());
                 }
             }
             Ok(())

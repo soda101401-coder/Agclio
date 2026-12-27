@@ -219,7 +219,7 @@ pub(super) fn project_part_updated(store: &SessionStore, key: &SessionKey, props
                         tool_calls: Vec::new(),
                         turn_id: None,
                         streaming: false,
-                        meta: json!({ "itemType": "compaction" }),
+                        meta: json!({ "itemType": "compaction", "labelKey": "session.context_compacted" }),
                         updated_at_ms: now_ms(),
                         blocks: Vec::new(),
                         content_rev: 0,

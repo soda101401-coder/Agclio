@@ -100,10 +100,10 @@ pub(crate) fn project_summaries(profile: &str, response: &Value) -> Vec<SessionS
             .map(|a| a.len())
             .unwrap_or(0);
         let phase = parse_run_phase(summary_obj["status"].as_str(), waiting_steps > 0);
+        let status_code = match phase { RunPhase::Running => "AGY_STATUS_RUNNING", RunPhase::WaitingApproval => "AGY_STATUS_WAITING_APPROVAL", RunPhase::Cancelling => "AGY_STATUS_CANCELING", _ => "AGY_STATUS_IDLE" };
         let native_ext = json!({
-            "stepCount": step_count,
-            "trajectoryId": summary_obj["trajectoryId"],
-            "runStatus": summary_obj["status"],
+            "stepCount": step_count, "trajectoryId": summary_obj["trajectoryId"], "runStatus": summary_obj["status"],
+            "statusCode": status_code, "titleKey": (ann_title.is_none() && raw_summary.is_none()).then_some("session.default_title"),
             "archived": annotations["archived"].as_bool().unwrap_or(false),
             "pinned": annotations["pinned"].as_bool().unwrap_or(false),
             "markedAsUnread": annotations["markedAsUnread"].as_bool().unwrap_or(false),
