@@ -29,7 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-private fun ComposerOptionGroup.persistentChoice() = options.firstOrNull {
+internal fun ComposerOptionGroup.persistentChoice() = options.firstOrNull {
     id == "effort" && category == AgentControlCategory.REASONING && it.id == "persistent"
 }
 
@@ -91,11 +91,14 @@ internal fun rememberModelChoiceTools(
         groups.firstOrNull { it.category == AgentControlCategory.MODEL }?.let(::modelSpeedGroup)?.let(secondary::add)
     }
     val effort = groups.firstOrNull { provider == ProviderId.CODEX && it.persistentChoice() != null }
-    if (secondary.isEmpty() && effort == null) return ModelChoiceTools(open)
+    if (secondary.isEmpty() && effort == null && draft?.retry == null) return ModelChoiceTools(open)
     return ModelChoiceTools(open) {
         Column(Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsHairlineDivider()
+            draft?.retry?.let { retry ->
+                DsButton(text = stringResource(R.string.chat_screen_retry), kind = DsButtonKind.SECONDARY, onClick = retry)
+            }
             secondary.forEach { group ->
                 UnifiedControlsList(listOf(group))
                 if (provider == ProviderId.CODEX && group.category == AgentControlCategory.SPEED) {

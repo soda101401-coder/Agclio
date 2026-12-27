@@ -95,14 +95,11 @@ internal fun ComposerModelCardPopover(
     composerSpan: IntRange,
     anchor: IntRect,
     trigger: DsPopupTriggerState,
-    quotaWindows: List<QuotaWindowUi>,
-    quotaSections: List<Pair<String, List<QuotaWindowUi>>> = emptyList(),
+    quotaSections: PanelQuotas,
     accountBalance: ComposerBalanceUi? = null,
-    quotaLoading: Boolean = false,
-    quotaError: String? = null,
+    balanceDeadline: Long,
     controlGroups: List<ComposerOptionGroup>,
     onOpenFullPicker: () -> Unit,
-    retryControlRead: Pair<String, () -> Unit>? = null,
     onDismiss: () -> Unit,
 ) {
     var exit by remember { mutableStateOf<PopoverExit?>(null) }
@@ -183,18 +180,17 @@ internal fun ComposerModelCardPopover(
                         .verticalScroll(scroll, enabled = scroll.maxValue > 0)
                         .padding(horizontal = 10.dp, vertical = 10.dp)
                 ) {
-                    val sections = remember(quotaSections, quotaWindows) {
-                        quotaSections.ifEmpty {
-                            if (quotaWindows.isEmpty()) emptyList() else listOf("" to quotaWindows)
-                        }
-                    }
-                    if (sections.isNotEmpty() || accountBalance != null || quotaLoading || !quotaError.isNullOrBlank()) {
+                    val sections = quotaSections
+                    if (sections.isNotEmpty() || accountBalance != null) {
                         Column(
                             Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (accountBalance != null) {
-                                ComposerBalanceRow(accountBalance, actionsEnabled = exit == null) { url ->
+                                val balance = if (deadlinePassed(balanceDeadline)) {
+                                    accountBalance.copy(totalText = null, isLow = false)
+                                } else accountBalance
+                                ComposerBalanceRow(balance, actionsEnabled = exit == null) { url ->
                                     if (exit == null && openAgentSignInBrowser(context, url)) {
                                         exit = PopoverExit.DISMISS
                                     }
@@ -203,49 +199,14 @@ internal fun ComposerModelCardPopover(
                             if (sections.isNotEmpty()) {
                                 ComposerQuotaRows(sections)
                             }
-                            if (quotaLoading || !quotaError.isNullOrBlank()) {
-                                if (quotaLoading) {
-                                    Text(
-                                        stringResource(R.string.composer_panel_quota_refreshing),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = composerPanelSecondaryTextColor()
-                                    )
-                                } else {
-                                    var showQuotaErrorDetails by remember(quotaError) { mutableStateOf(false) }
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            stringResource(R.string.onboarding_chat_quota_refresh_failed),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = composerPanelSecondaryTextColor()
-                                        )
-                                        ai.antigem.ui.designsystem.DsDisclosureHeader(
-                                            title = stringResource(R.string.onboarding_chat_view_reason),
-                                            expanded = showQuotaErrorDetails,
-                                            onToggle = { showQuotaErrorDetails = !showQuotaErrorDetails },
-                                            compact = true,
-                                            contentColor = MaterialTheme.colorScheme.error,
-                                            minHeight = 32.dp
-                                        )
-                                        ai.antigem.ui.designsystem.DsExpandableContent(expanded = showQuotaErrorDetails) {
-                                            Text(
-                                                quotaError.orEmpty(),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.error,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
                         }
                         DsHairlineDivider(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                     }
 
-                    val unifiedControls = remember(controlGroups) { projectQuickComposerControlGroups(controlGroups) }
-                    if (unifiedControls.isNotEmpty()) {
-                        UnifiedControlsList(unifiedControls, allowBooleanSwitch = false)
+                    if (controlGroups.isNotEmpty()) {
+                        UnifiedControlsList(controlGroups, allowBooleanSwitch = false)
                         DsHairlineDivider(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         )
@@ -318,30 +279,6 @@ internal fun ComposerModelCardPopover(
                             )
                         }
                     }
-
-                    retryControlRead?.let { (actionLabel, onAction) ->
-                        DsHairlineDivider(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-                        )
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.md))
-                                .clickable(enabled = exit == null, role = Role.Button, onClick = onAction).padding(horizontal = 6.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = actionLabel,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                DsRoundedIcons.Right,
-                                contentDescription = null,
-                                tint = composerPanelSecondaryTextColor(),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -381,6 +318,7 @@ internal fun UnifiedControlsList(
                     options = group.options,
                     compactPermissionLabels = group.category == AgentControlCategory.PERMISSION,
                     thinkingToggle = group.thinkingToggle,
+                    enabled = group.enabled,
                     type = group.type,
                     allowBooleanSwitch = allowBooleanSwitch,
                     status = composerControlStatus(group.transition, group.options),
@@ -398,7 +336,7 @@ internal fun composerPanelSecondaryTextColor(): Color {
     return lerp(colors.onSurfaceVariant, colors.onSurface, if (ai.antigem.theme.isAppInDarkTheme()) 0.62f else 0.64f)
 }
 
-private fun isInternalPlaceholderModelId(id: String): Boolean =
+internal fun isInternalPlaceholderModelId(id: String): Boolean =
     id.startsWith("MODEL_PLACEHOLDER_", ignoreCase = true) ||
         id.startsWith("PLACEHOLDER_", ignoreCase = true)
 
@@ -489,7 +427,8 @@ private fun ComposerBalanceRow(
 private data class ComposerQuotaRow(
     val window: QuotaWindowUi,
     val percent: String,
-    val reset: String
+    val reset: String,
+    val expired: Boolean,
 )
 
 private data class QuotaRowMetrics(
@@ -503,7 +442,17 @@ private data class QuotaRowMetrics(
 )
 
 @Composable
-private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>) {
+private fun deadlinePassed(deadline: Long): Boolean {
+    var expired by remember(deadline) { mutableStateOf(System.currentTimeMillis() >= deadline) }
+    LaunchedEffect(deadline) {
+        kotlinx.coroutines.delay((deadline - System.currentTimeMillis()).coerceAtLeast(0L))
+        expired = true
+    }
+    return expired
+}
+
+@Composable
+private fun ComposerQuotaRows(sections: PanelQuotas) {
     val colors = MaterialTheme.colorScheme
     val labelStyle = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
     val valueStyle = MaterialTheme.typography.bodySmall.copy(
@@ -514,9 +463,10 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val rows = sections.map { (title, windows) ->
-        title to windows.map { window ->
-            ComposerQuotaRow(window.copy(label = localizedQuotaWindowLabel(window.label)), quotaPercentText(window.remaining, oneDecimal = false),
-                formatCleanCountdown(window.resetIso, window.countdown))
+        title to windows.map { (window, deadline) ->
+            ComposerQuotaRow(window.copy(label = localizedQuotaWindowLabel(window.label)),
+                quotaPercentText(window.remaining, oneDecimal = false),
+                formatCleanCountdown(window.resetIso, window.countdown), deadlinePassed(deadline))
         }
     }
     val allRows = remember(rows) { rows.flatMap { it.second } }
@@ -567,11 +517,11 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(entry.window.label, style = labelStyle, color = secondaryColor)
-                                    Text(entry.percent, style = headlineStyle, color = colors.onSurface)
+                                    Text(if (entry.expired) "—" else entry.percent, style = headlineStyle, color = colors.onSurface)
                                 }
-                                ComposerQuotaTrack(entry.window, Modifier.fillMaxWidth())
+                                ComposerQuotaTrack(entry.window, entry.expired, Modifier.fillMaxWidth())
                                 if (entry.reset.isNotBlank()) {
-                                    Text(entry.reset, style = resetStyle, color = secondaryColor)
+                                    Text(if (entry.expired) "—" else entry.reset, style = resetStyle, color = secondaryColor)
                                 }
                             }
                         }
@@ -585,11 +535,11 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
                         ) {
                             Text(entry.window.label, Modifier.width(labelWidth), style = labelStyle,
                                 color = secondaryColor, maxLines = 1)
-                            ComposerQuotaTrack(entry.window, Modifier.weight(1f))
-                            Text(entry.percent, Modifier.width(percentWidth), style = valueStyle,
+                            ComposerQuotaTrack(entry.window, entry.expired, Modifier.weight(1f))
+                            Text(if (entry.expired) "—" else entry.percent, Modifier.width(percentWidth), style = valueStyle,
                                 color = colors.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.End)
                             if (hasReset) {
-                                Text(entry.reset, Modifier.width(resetWidth), style = resetStyle,
+                                Text(if (entry.expired) "—" else entry.reset, Modifier.width(resetWidth), style = resetStyle,
                                     color = secondaryColor, textAlign = androidx.compose.ui.text.style.TextAlign.End)
                             }
                         }
@@ -600,11 +550,11 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Text(entry.window.label, Modifier.weight(1f), style = labelStyle,
                                     color = secondaryColor)
-                                Text(entry.percent, style = valueStyle, color = colors.onSurface)
+                                Text(if (entry.expired) "—" else entry.percent, style = valueStyle, color = colors.onSurface)
                             }
-                            ComposerQuotaTrack(entry.window, Modifier.fillMaxWidth())
+                            ComposerQuotaTrack(entry.window, entry.expired, Modifier.fillMaxWidth())
                             if (entry.reset.isNotBlank()) {
-                                Text(entry.reset, style = resetStyle, color = secondaryColor)
+                                Text(if (entry.expired) "—" else entry.reset, style = resetStyle, color = secondaryColor)
                             }
                         }
                     }
@@ -615,12 +565,12 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
 }
 
 @Composable
-private fun ComposerQuotaTrack(window: QuotaWindowUi, modifier: Modifier) {
+private fun ComposerQuotaTrack(window: QuotaWindowUi, expired: Boolean, modifier: Modifier) {
     Box(
         modifier = modifier.height(4.dp).clip(CircleShape)
             .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
     ) {
-        Box(
+        if (!expired) Box(
             Modifier.fillMaxHeight().fillMaxWidth(window.remaining.coerceIn(0f, 1f))
                 .clip(CircleShape).background(quotaLeftColor(window.remaining))
         )

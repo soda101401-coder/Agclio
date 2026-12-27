@@ -20,7 +20,6 @@ import ai.antigem.data.session.toProviderId
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.AgentControl
-import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentQuotaStatus
 import ai.antigem.ui.components.AgentControlText
 import ai.antigem.domain.model.AgentKind
@@ -48,10 +47,8 @@ import androidx.compose.ui.unit.IntRect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 
 @Composable
@@ -157,13 +154,44 @@ internal fun ChatComposerModelControls(
     hasBackendControls: Boolean,
     isUploadingAttachment: Boolean,
 ) {
-    if (!state.isModelPopoverOpen || state.isReadOnlyChat || composerSpan.isEmpty() || activeModelAnchor == null) return
+    val provider = state.currentConv?.toProviderId() ?: state.draftAgent.toProviderId()
+    val backend = viewModel.backendRegistry.rustBackend(provider)
+    val panel = rememberComposerPanel(viewModel, state, backend) {
+        if (!state.isModelPopoverOpen || state.isReadOnlyChat || composerSpan.isEmpty() || activeModelAnchor == null) null
+        else readComposerPanel(viewModel, state, activeControls, unifiedControls, hasBackendControls, provider)
+    } ?: return
+    val anchor = activeModelAnchor ?: return
+    // Keep model-variant changes inside the same selector animation.
+    key(provider) {
+        ComposerModelCardPopover(
+            currentModel = panel.model,
+            composerSpan = composerSpan,
+            anchor = anchor,
+            trigger = modelMenuTrigger,
+            quotaSections = panel.quotas,
+            accountBalance = panel.balance,
+            balanceDeadline = panel.balanceDeadline,
+            controlGroups = panel.groups,
+            onOpenFullPicker = { callbacks.onOpenModelSelector() },
+            onDismiss = { callbacks.onSetModelPopoverOpen(false) },
+        )
+    }
+}
+
+@Composable
+private fun readComposerPanel(
+    viewModel: ChatViewModel,
+    state: ChatComposerUiState,
+    activeControls: AgentChatControls?,
+    unifiedControls: AgentChatControls?,
+    hasBackendControls: Boolean,
+    provider: ProviderId,
+): ComposerPanelSnapshot {
     val context = LocalContext.current
     val currentConv = state.currentConv
     val draftAgent = state.draftAgent
     val selectedModelId = state.selectedModelId
     val currentModel = state.currentModel
-    fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
     val primaryAgent = currentConv?.agent ?: draftAgent
     val chatControlQuotaFlow = remember(viewModel, currentConv?.id, primaryAgent) {
         viewModel.observeChatControlQuota(currentConv?.id, primaryAgent)
@@ -201,32 +229,28 @@ internal fun ChatComposerModelControls(
             viewModel, checkNotNull(nativeOptionsBackend), currentConv?.id, currentModel, selectedModelId, state.showModelQuota,
         )
     }
-    val provider = currentConv?.toProviderId() ?: primaryAgent.toProviderId()
     val draftControls = rememberDraftQuickPanelControls(viewModel, currentConv, selectedModelId, state.rustAuthStatus,
         provider, sections.controlGroups.isNotEmpty())
 
-    // Keep selectedModelId out of the popover key so switching reasoning tiers
-    // (including AGY Hub model-variant tiers) preserves DsSlidingSelector spring
-    // animations instead of tearing down and recreating the popup on every slide.
-    key(provider) {
-        ComposerModelCardPopover(
-            currentModel = currentModel,
-            composerSpan = composerSpan,
-            anchor = activeModelAnchor,
-            trigger = modelMenuTrigger,
-            quotaWindows = sections.quotaWindows.takeIf { state.showModelQuota }.orEmpty(),
-            quotaSections = sections.quotaSections.takeIf { state.showModelQuota }.orEmpty(),
-            accountBalance = sections.accountBalance.takeIf { state.showModelQuota },
-            quotaLoading = state.showModelQuota && source == ComposerControlSource.ROUTED && chatControlQuota?.loading == true,
-            quotaError = chatControlQuota?.error.takeIf { state.showModelQuota && source == ComposerControlSource.ROUTED },
-            controlGroups = (draftControls?.groups ?: sections.controlGroups).let { groups ->
-                if (provider == ProviderId.CODEX) groups.withoutPersistentEffort() else groups
-            },
-            retryControlRead = draftControls?.retry?.let { stringResource(R.string.chat_screen_retry) to it },
-            onOpenFullPicker = { callbacks.onOpenModelSelector() },
-            onDismiss = { callbacks.onSetModelPopoverOpen(false) },
-        )
+    val all = draftControls?.groups ?: sections.controlGroups
+    val groups = if (provider == ProviderId.CODEX) all.withoutPersistentEffort() else all
+    val quotas = sections.quotaSections.ifEmpty {
+        if (sections.quotaWindows.isEmpty()) emptyList() else listOf("" to sections.quotaWindows)
     }
+    val status = chatControlQuota.takeIf { nativeOptionsBackend == null && source == ComposerControlSource.ROUTED }
+    val windows = remember(quotas, status?.observedAtMs, status?.nativeBuckets) {
+        panelQuotas(quotas, status, System.currentTimeMillis())
+    }
+    return ComposerPanelSnapshot(
+        model = currentModel,
+        groups = projectQuickComposerControlGroups(groups),
+        quotas = windows.takeIf { state.showModelQuota }.orEmpty(),
+        balance = sections.accountBalance.takeIf { state.showModelQuota },
+        balanceDeadline = remember(sections.accountBalance) { System.currentTimeMillis() + AgentQuotaStatus.NATIVE_FRESHNESS_MS },
+        persistent = provider == ProviderId.CODEX && all.any { group ->
+            group.persistentChoice()?.let { it.selected || it.prepared || group.options.size == 1 } == true
+        },
+    )
 }
 
 /** One immutable presentation of the existing model card; native state remains in its backend. */
@@ -250,7 +274,7 @@ private fun routedComposerSections(
         LaunchedEffect(observed) {
             if (observed == null || chatControlQuota.nativeBuckets.isEmpty()) return@LaunchedEffect
             quotaNow = System.currentTimeMillis()
-            while (quotaNow - observed <= 300_000L) {
+            while (quotaNow - observed <= AgentQuotaStatus.NATIVE_FRESHNESS_MS) {
                 delay(1000)
                 quotaNow = System.currentTimeMillis()
             }
@@ -416,13 +440,8 @@ internal fun rememberDraftQuickPanelControls(
     val handoff = painting?.takeIf { owner == null && !hasNativeOptions &&
         backend.isDraftControlPromotion(it.first, currentConv?.id) }
     val target = owner ?: handoff?.first ?: return null
-    val status = if (owner == null || catalog != null) null else if (resolving) stringResource(R.string.main_ui_loading_models) else failure
-    val statusGroups = status?.let {
-        listOf(ComposerOptionGroup(AgentControlCategory.OTHER, it,
-            emptyList(), advanced = false, id = "rust-controls-status", type = ai.antigem.data.agent.AgentControlType.READ_ONLY))
-    }.orEmpty()
     val retryAction: (() -> Unit)? = if (catalog == null && failure != null && !resolving) ({ retry++ }) else null
-    val currentCatalog = catalog ?: handoff?.second ?: return DraftQuickPanelPresentation(statusGroups, retryAction)
+    val currentCatalog = catalog ?: handoff?.second ?: return DraftQuickPanelPresentation(emptyList(), retryAction)
     val staged = selection?.takeIf { it.owner == target }?.choices.orEmpty()
     fun visibleModel(): String = currentModel.ifBlank {
         backend.selectedModelId.value.ifBlank { currentConv?.modelId.orEmpty() }
@@ -456,7 +475,7 @@ internal fun rememberDraftQuickPanelControls(
             backend.selectPromotedDraftControl(target, nativeConversation, control.id, choice)
         }
     }
-    return DraftQuickPanelPresentation(groups + statusGroups, retryAction)
+    return DraftQuickPanelPresentation(groups, retryAction)
 }
 
 @Composable
@@ -477,7 +496,7 @@ private fun nativeComposerSections(
         }
     }
     return key(backend, conversationId) {
-        val windows = if (showQuota) {
+        val windows = if (showQuota) key(currentModel.id) {
             val quotaFlow = remember(viewModel, backend, currentModel) { viewModel.observeNativeComposerQuota(backend, currentModel) }
             quotaFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
         } else emptyList()
@@ -485,10 +504,8 @@ private fun nativeComposerSections(
             val balanceFlow = remember(viewModel, backend) { viewModel.observeNativeComposerBalance(backend) }
             balanceFlow.collectAsStateWithLifecycle(initialValue = null).value
         } else null
-        val controlGroups = if (includeControlGroups) {
-            val modelIdFlow = remember { MutableStateFlow(selectedModelId) }
-            SideEffect { if (modelIdFlow.value != selectedModelId) modelIdFlow.value = selectedModelId }
-            val optionsFlow = remember { modelIdFlow.flatMapLatest { id -> backend.observeChatOptions(id) } }
+        val controlGroups = if (includeControlGroups) key(selectedModelId) {
+            val optionsFlow = remember { backend.observeChatOptions(selectedModelId) }
             val options by optionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
             val surface = viewModel.nativeControlSurface(backend, conversationId, selectedModelId)
             if (surface != null) liveComposerControlGroups(viewModel, surface, options) else emptyList()

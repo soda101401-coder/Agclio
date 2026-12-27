@@ -50,6 +50,7 @@ internal fun ControlBlock(
     status: String? = null,
     unmatchedSelection: Boolean = false,
     thinkingToggle: ComposerOptionGroup? = null,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -70,7 +71,7 @@ internal fun ControlBlock(
                 if (status != null) Text(status, style = MaterialTheme.typography.labelSmall,
                     color = composerPanelSecondaryTextColor())
             }
-            ControlSelector(options, Modifier, booleanToggle = true)
+            ControlSelector(options, Modifier, booleanToggle = true, enabled = enabled)
         }
         return
     }
@@ -88,25 +89,17 @@ internal fun ControlBlock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = secondaryColor)
-            if (status != null) Text(status, style = MaterialTheme.typography.labelSmall, color = secondaryColor)
+            (status ?: hintText)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = secondaryColor, maxLines = 1) }
             thinkingToggle?.let { toggle ->
                 val selected = toggle.options.firstOrNull { it.selected }?.id
                 val known = toggle.type.canRenderSwitch(selected, toggle.options.map { it.id })
                 val toggleStatus = composerControlStatus(toggle.transition, toggle.options)
-                if (toggleStatus != null) Text(toggleStatus, style = MaterialTheme.typography.labelSmall, color = secondaryColor)
+                if (toggleStatus != null) Text(toggleStatus, style = MaterialTheme.typography.labelSmall, color = secondaryColor, maxLines = 1)
                 ControlSelector(toggle.options, (if (known) Modifier else Modifier.fillMaxWidth(0.5f))
-                    .semantics { contentDescription = toggle.title }, booleanToggle = known)
+                    .semantics { contentDescription = toggle.title }, booleanToggle = known, enabled = toggle.enabled)
             }
         }
-        ControlSelector(options, Modifier.fillMaxWidth(), compactPermissionLabels)
-        hintText?.let { hint ->
-            Text(
-                text = hint,
-                style = MaterialTheme.typography.labelSmall,
-                color = secondaryColor.copy(alpha = 0.90f),
-                modifier = Modifier.padding(start = 2.dp)
-            )
-        }
+        ControlSelector(options, Modifier.fillMaxWidth(), compactPermissionLabels, enabled = enabled)
     }
 }
 
@@ -120,6 +113,7 @@ internal fun ControlSelector(
     modifier: Modifier,
     compactPermissionLabels: Boolean = false,
     booleanToggle: Boolean = false,
+    enabled: Boolean = true,
 ) {
     if (options.isEmpty()) return
     val selectedId = options.firstOrNull { it.selected }?.id
@@ -133,14 +127,16 @@ internal fun ControlSelector(
     val latestOptions by rememberUpdatedState(options)
     val latestSelectedId by rememberUpdatedState(selectedId)
     val latestRequestedId by rememberUpdatedState(requestedId)
+    val canSelect by rememberUpdatedState(enabled)
     fun select(id: String) {
+        if (!canSelect) return
         val currentId = latestRequestedId ?: latestSelectedId
         if (id == currentId) return
         val option = latestOptions.firstOrNull { it.id == id } ?: return
         option.onSelect()
     }
     if (booleanToggle) {
-        DsSwitch(checked = selectedId == "true", enabled = true, modifier = modifier,
+        DsSwitch(checked = selectedId == "true", enabled = enabled, modifier = modifier,
             onCheckedChange = { select(it.toString()) })
         return
     }
@@ -216,6 +212,7 @@ internal fun ControlSelector(
         }
         DsSlidingSelector(
             options = segmentOptions,
+            enabled = enabled,
             selected = sliderSelectionId,
             allowReselect = requestedId != null && requestedId != sliderSelectionId,
             onSelect = { id -> id?.let(::select) },

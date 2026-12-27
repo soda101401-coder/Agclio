@@ -258,6 +258,7 @@ internal data class ComposerOptionGroup(
     val transition: AgentControlTransition? = null,
     val unmatchedSelection: Boolean = false,
     val thinkingToggle: ComposerOptionGroup? = null,
+    val enabled: Boolean = true,
 ) {
     val acp: Boolean get() = sessionKey != null
 }
