@@ -16,7 +16,6 @@ pub mod model;
 mod dispatch;
 mod admission;
 mod nodes;
-mod rooms;
 mod group_files;
 mod chat_routing;
 mod chat_context;
@@ -365,7 +364,6 @@ impl TeamControlPlane {
                 "/api/local/team/control/checkpoints",
                 post(handle_checkpoints),
             )
-            .route("/api/local/team/control/rooms", post(rooms::handle_rooms))
             .route("/api/local/team/control/rooms/chat-routing", post(chat_routing::handle))
             .route("/api/local/team/control/rooms/chat-context",
                 post(chat_context::handle).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)))
@@ -461,33 +459,6 @@ async fn handle_snapshot(
         .filter(|b| root_filter.is_none() || node_ids.contains(b.parent_session_id.as_str()))
         .collect();
 
-    let room_configs: Vec<&model::RoomConfigRecord> = guard
-        .state
-        .room_configs
-        .values()
-        .filter(|r| match root_filter {
-            Some(root) => r.root_session_id == root,
-            None => true,
-        })
-        .collect();
-    let mut room_messages: std::collections::BTreeMap<String, Vec<model::RoomMessageRecord>> =
-        std::collections::BTreeMap::new();
-    for (root, msgs) in &guard.state.room_messages {
-        if root_filter.is_none() || root_filter == Some(root.as_str()) {
-            room_messages.insert(root.clone(), msgs.clone());
-        }
-    }
-    let member_read_cursors: std::collections::BTreeMap<String, u64> = guard
-        .state
-        .member_read_cursors
-        .iter()
-        .filter(|(k, _)| match root_filter {
-            Some(root) => k.starts_with(&format!("{root}:")),
-            None => true,
-        })
-        .map(|(k, v)| (k.clone(), *v))
-        .collect();
-
     let root_receipt_scopes:std::collections::BTreeMap<_,_>=guard.state.roots.iter().filter(|(id,_)|root_filter.is_none()||root_filter==Some(id.as_str())).map(|(id,scope)|(id,&scope.receipt_scope)).collect();
     ok_json(json!({
         "epoch": guard.events.epoch(),
@@ -498,9 +469,6 @@ async fn handle_snapshot(
         "pending_wakeups": pending_wakeups,
         "subscriptions": subscriptions,
         "tasks": tasks,
-        "room_configs": room_configs,
-        "room_messages": room_messages,
-        "member_read_cursors": member_read_cursors,
         "recovery": guard.recovery,
     }))
 }

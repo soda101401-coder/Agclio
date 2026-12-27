@@ -8,9 +8,7 @@ pub const MAX_MAILBOX_PER_RECIPIENT: usize = 100;
 pub const WAKEUP_QUIET_WINDOW_MS: u64 = 2_000;
 pub const WAKEUP_MAX_WAIT_MS: u64 = 10_000;
 pub const MAX_SUMMARY_CHARS: usize = 4_000;
-pub const MAX_ROOM_MESSAGES_PER_ROOT: usize = 500;
 pub const DEFAULT_MAX_AUTO_ROUNDS: u32 = 3;
-pub const MAX_ALLOWED_AUTO_ROUNDS: u32 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -408,6 +406,9 @@ pub struct PersistedControlState {
     pub subscriptions: Vec<SubscriptionEdge>,
     #[serde(default)]
     pub tasks: BTreeMap<String, TaskDagNode>,
+    // Inert legacy room records: keep serde round-trip compatibility so a normal control-plane
+    // save does not discard existing room history. The Dot transcript is a separate live owner.
+    // No runtime route, event projection or mutation consumes these fields.
     #[serde(default)]
     pub room_configs: BTreeMap<String, RoomConfigRecord>,
     #[serde(default)]

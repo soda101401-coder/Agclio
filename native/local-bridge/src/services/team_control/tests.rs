@@ -368,7 +368,7 @@ fn recovery_sets_error_on_interrupted_nodes() {
 }
 
 #[test]
-fn persisted_state_backward_compatible_with_legacy_b_stack_and_roundtrips_room_configs() {
+fn retired_room_records_survive_control_store_roundtrip() {
     let legacy_json = r#"{
         "schema_version": 1,
         "updated_at_ms": 1000,
@@ -424,10 +424,51 @@ fn persisted_state_backward_compatible_with_legacy_b_stack_and_roundtrips_room_c
     let (reloaded, _) = store.load_and_recover(2_000).unwrap();
     assert_eq!(reloaded.room_configs.len(), 1);
     assert_eq!(reloaded.room_messages.len(), 1);
+    assert_eq!(reloaded.room_messages["room-1"][0].content, "What do you all think?");
     let cfg = reloaded.room_configs.get("room-1").unwrap();
     assert_eq!(cfg.mode, RoomMode::GroupChat);
     assert_eq!(cfg.routing_policy, GroupRoutingPolicy::MentionOnly);
     assert_eq!(reloaded.member_read_cursors.get("room-1:codex"), Some(&1));
+}
+
+#[tokio::test]
+async fn retired_room_endpoint_and_snapshot_fields_are_not_live() {
+    use super::{TeamControlPlane, WsHub};
+    use serde_json::{Value, json};
+
+    let dir = TempDir::new().unwrap();
+    let store = ControlStore::new(dir.path());
+    let mut state = PersistedControlState::default();
+    state.member_read_cursors.insert("legacy-room:member".to_owned(), 42);
+    store.save(&state).unwrap();
+    let plane = TeamControlPlane::new(dir.path().to_path_buf(), WsHub::new());
+    plane.load_and_recover().unwrap();
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = plane.routes::<()>();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let client = reqwest::Client::new();
+    let base = format!("http://{address}/api/local/team/control");
+    let retired = client.post(format!("{base}/rooms"))
+        .json(&json!({"action":"get_config","root_session_id":"legacy-room"}))
+        .send().await.unwrap();
+    assert_eq!(retired.status(), reqwest::StatusCode::NOT_FOUND);
+    let snapshot: Value = client.get(format!("{base}/snapshot"))
+        .send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    assert!(snapshot["nodes"].is_array());
+    assert!(snapshot.get("room_configs").is_none());
+    assert!(snapshot.get("room_messages").is_none());
+    assert!(snapshot.get("member_read_cursors").is_none());
+    // Malformed requests still reach the two active stateless routes rather than a 404.
+    for suffix in ["chat-routing", "chat-context"] {
+        let response = client.post(format!("{base}/rooms/{suffix}"))
+            .json(&json!({})).send().await.unwrap();
+        assert_ne!(response.status(), reqwest::StatusCode::NOT_FOUND);
+    }
+    server.abort();
+    let (saved, _) = store.load_and_recover(2_000).unwrap();
+    assert_eq!(saved.member_read_cursors.get("legacy-room:member"), Some(&42));
 }
 
 #[test]

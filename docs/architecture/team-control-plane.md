@@ -66,7 +66,8 @@ All HTTP endpoints require the bridge's App auth header and return `{ "ok": true
 - `POST /api/local/team/control/subscriptions` — Tagged `action`: `subscribe`, `unsubscribe`, `waiting_on`.
 - `POST /api/local/team/control/tasks` — Tagged `action`: `upsert`, `transition`, `ready`, `list`.
 - `POST /api/local/team/control/checkpoints` — Tagged `action`: `record`, `list`.
-- `POST /api/local/team/control/rooms` — Compatibility endpoint for earlier clients. The snapshot still exposes stored room configs, messages, and cursors.
+- `POST /api/local/team/control/rooms/chat-routing` — Stateless speaker plan for the current Dot room.
+- `POST /api/local/team/control/rooms/chat-context` — Stateless prompt/context projection from the Dot transcript.
 - `WS /ws` — Emits `{ "type": "team_control_event", "epoch": "...", "seq": N, "kind": "...", "root_session_id": "...", "payload": {...}, "timestamp_ms": ... }`.
 
 ---
@@ -111,4 +112,4 @@ The explicit `PURE_CHAT` / `WORK` selection is carried to both the native member
 
 WORK turns observe the exact member native session's v2 snapshot and event stream, pinned to its profile, runtime, provider, conversation, execution/generation and bridge epoch. The group displays native tool progress and uses the existing request panels; an answer is dispatched only to the still-current request publication on that member's native route. The local transcript keeps display summaries, not permission state or complete tool logs. WORK waits for a native terminal result or user cancellation rather than the short IM reply timeout.
 
-The Rust control plane retains the legacy room API and persisted room fields for compatibility. Current Dot group turns use the Android transcript directly. Dot coordinator teams continue using the existing Team Control channel for native team state, approvals, mailbox operations, and wakeups.
+The obsolete mutating `/rooms` API and the redundant room fields in live control-plane snapshots are retired. The three legacy persisted room fields are inert and still round-trip on disk so normal saves do not erase historical data. Current Dot group turns use the Android transcript directly through the existing stateless routing and context APIs; neither the group transcript nor CLI-native histories are removed. Dot coordinator teams continue using the existing Team Control channel for native team state, approvals, mailbox operations, and wakeups.
