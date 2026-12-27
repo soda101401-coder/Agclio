@@ -30,6 +30,7 @@ internal fun isUrgentSessionSnapshotTransition(
     if (previous.runState.error != next.runState.error) return true
     if (previous.pendingApprovals != next.pendingApprovals) return true
     if (previous.plans != next.plans) return true
+    if (previous.subagents != next.subagents) return true
     if (previous.configOptions != next.configOptions) return true
     if (previous.canonicalMeta != next.canonicalMeta) return true
     return false

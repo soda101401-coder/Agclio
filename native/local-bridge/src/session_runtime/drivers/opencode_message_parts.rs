@@ -96,21 +96,23 @@ pub(super) fn project_v2_tool_event(store: &SessionStore, key: &SessionKey, ev_t
     if name == "todowrite" && input.get("todos").is_some() {
         project_opencode_todos(store, key, input.get("todos"));
     }
+    let tool = ToolRecord {
+        id: tool_id.to_owned(),
+        kind: classify_tool_kind(&name).to_owned(),
+        name,
+        status,
+        command,
+        output,
+        exit_code,
+        meta: input,
+    };
+    crate::session_runtime::drivers::subagent_projection::project_tool_subagent(store, key, &tool, None);
     store.apply_delta(
         key,
         SessionDelta::ToolRecordUpsert {
             message_id: msg_id,
             turn_id: None,
-            tool: ToolRecord {
-                id: tool_id.to_owned(),
-                kind: classify_tool_kind(&name).to_owned(),
-                name,
-                status,
-                command,
-                output,
-                exit_code,
-                meta: input,
-            },
+            tool,
         },
     );
 }
@@ -176,6 +178,7 @@ pub(super) fn project_part_updated(store: &SessionStore, key: &SessionKey, props
                 if tool.name == "todowrite" && tool.meta.get("todos").is_some() {
                     project_opencode_todos(store, key, tool.meta.get("todos"));
                 }
+                crate::session_runtime::drivers::subagent_projection::project_tool_subagent(store, key, &tool, None);
                 store.apply_delta(
                     key,
                     SessionDelta::ToolRecordUpsert {

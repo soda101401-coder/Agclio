@@ -18,6 +18,7 @@ mod queue_projection;
 mod draft_controls;
 pub mod store;
 pub mod stream;
+pub mod subagent_types;
 pub mod sync;
 pub mod types;
 pub(crate) mod voice_turns;

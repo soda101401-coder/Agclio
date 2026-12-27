@@ -259,6 +259,7 @@ data class SessionSnapshot(
     val nativeExt: JsonElement = JsonNull,
     val updatedAtMs: Long = 0L,
     val plans: List<SessionPlan> = emptyList(),
+    val subagents: List<SessionSubagent> = emptyList(),
 )
 
 /**
@@ -294,6 +295,8 @@ object SessionDeltaSerializer : KSerializer<SessionDelta> {
             "slashCommandsUpdated" -> json.decodeFromJsonElement(SessionDelta.SlashCommandsUpdated.serializer(), payload)
             "planUpdated" -> json.decodeFromJsonElement(SessionDelta.PlanUpdated.serializer(), payload)
             "planRemoved" -> json.decodeFromJsonElement(SessionDelta.PlanRemoved.serializer(), payload)
+            "subagentUpdated" -> json.decodeFromJsonElement(SessionDelta.SubagentUpdated.serializer(), payload)
+            "subagentRemoved" -> json.decodeFromJsonElement(SessionDelta.SubagentRemoved.serializer(), payload)
             "canonicalMetaUpdated" -> json.decodeFromJsonElement(SessionDelta.CanonicalMetaUpdated.serializer(), payload)
             "nativeExtPatched" -> json.decodeFromJsonElement(SessionDelta.NativeExtPatched.serializer(), payload)
             "snapshotReplaced" -> json.decodeFromJsonElement(SessionDelta.SnapshotReplaced.serializer(), payload)
@@ -325,6 +328,8 @@ object SessionDeltaSerializer : KSerializer<SessionDelta> {
             is SessionDelta.SlashCommandsUpdated -> "slashCommandsUpdated" to json.encodeToJsonElement(SessionDelta.SlashCommandsUpdated.serializer(), value)
             is SessionDelta.PlanUpdated -> "planUpdated" to json.encodeToJsonElement(SessionDelta.PlanUpdated.serializer(), value)
             is SessionDelta.PlanRemoved -> "planRemoved" to json.encodeToJsonElement(SessionDelta.PlanRemoved.serializer(), value)
+            is SessionDelta.SubagentUpdated -> "subagentUpdated" to json.encodeToJsonElement(SessionDelta.SubagentUpdated.serializer(), value)
+            is SessionDelta.SubagentRemoved -> "subagentRemoved" to json.encodeToJsonElement(SessionDelta.SubagentRemoved.serializer(), value)
             is SessionDelta.CanonicalMetaUpdated -> "canonicalMetaUpdated" to json.encodeToJsonElement(SessionDelta.CanonicalMetaUpdated.serializer(), value)
             is SessionDelta.NativeExtPatched -> "nativeExtPatched" to json.encodeToJsonElement(SessionDelta.NativeExtPatched.serializer(), value)
             is SessionDelta.SnapshotReplaced -> "snapshotReplaced" to json.encodeToJsonElement(SessionDelta.SnapshotReplaced.serializer(), value)
@@ -414,13 +419,10 @@ sealed class SessionDelta {
     @SerialName("slashCommandsUpdated")
     data class SlashCommandsUpdated(@SerialName("slash_commands") val slashCommands: List<SlashCommand>) : SessionDelta()
 
-    @Serializable
-    @SerialName("planUpdated")
-    data class PlanUpdated(val plan: SessionPlan) : SessionDelta()
-
-    @Serializable
-    @SerialName("planRemoved")
-    data class PlanRemoved(@SerialName("plan_id") val planId: String) : SessionDelta()
+    @Serializable @SerialName("planUpdated") data class PlanUpdated(val plan: SessionPlan) : SessionDelta()
+    @Serializable @SerialName("planRemoved") data class PlanRemoved(@SerialName("plan_id") val planId: String) : SessionDelta()
+    @Serializable @SerialName("subagentUpdated") data class SubagentUpdated(val subagent: SessionSubagent) : SessionDelta()
+    @Serializable @SerialName("subagentRemoved") data class SubagentRemoved(@SerialName("subagent_id") val subagentId: String) : SessionDelta()
 
     @Serializable
     @SerialName("canonicalMetaUpdated")
@@ -740,17 +742,11 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             val next = plans.toMutableList()
             val idx = next.indexOfFirst { it.planId == delta.plan.planId }
             if (idx >= 0) next[idx] = delta.plan else next.add(delta.plan)
-            copy(
-                revision = envelope.revision,
-                plans = next,
-                updatedAtMs = ts,
-            )
+            copy(revision = envelope.revision, plans = next, updatedAtMs = ts)
         }
-        is SessionDelta.PlanRemoved -> copy(
-            revision = envelope.revision,
-            plans = plans.filterNot { it.planId == delta.planId },
-            updatedAtMs = ts,
-        )
+        is SessionDelta.PlanRemoved -> copy(revision = envelope.revision, plans = plans.filterNot { it.planId == delta.planId }, updatedAtMs = ts)
+        is SessionDelta.SubagentUpdated -> copy(revision = envelope.revision, subagents = subagents.upsertCanonicalSubagent(delta.subagent), updatedAtMs = ts)
+        is SessionDelta.SubagentRemoved -> copy(revision = envelope.revision, subagents = subagents.filterNot { it.subagentId == delta.subagentId }, updatedAtMs = ts)
         is SessionDelta.CanonicalMetaUpdated -> copy(
             revision = envelope.revision,
             canonicalMeta = delta.canonicalMeta,

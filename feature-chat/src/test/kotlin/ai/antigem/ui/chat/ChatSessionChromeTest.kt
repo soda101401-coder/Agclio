@@ -10,6 +10,7 @@ import ai.antigem.data.session.RunPhase
 import ai.antigem.data.session.RunState
 import ai.antigem.data.session.SessionKey
 import ai.antigem.data.session.SessionSnapshot
+import ai.antigem.data.session.SessionSubagent
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -104,5 +105,28 @@ class ChatSessionChromeTest {
         assertNull(removed.canonicalPlan)
         assertFalse(removed.nextProjection(null).hasCanonicalPlan)
         assertFalse(removed.nextProjection(updated.copy(bridgeEpoch = 42L, plans = emptyList())).hasCanonicalPlan)
+    }
+
+    @Test
+    fun projectsCanonicalRustSubagentsDirectlyIntoChrome() {
+        val snap = snapshot(ProviderId.CODEX, "{}").copy(
+            subagents = listOf(
+                SessionSubagent(
+                    subagentId = "thr-child-7",
+                    childSessionId = "thr-child-7",
+                    role = "Explorer",
+                    agentType = "explorer",
+                    status = "running",
+                    taskPrompt = "Audit store.rs",
+                    updatedAtMs = 900L,
+                    canCancel = true,
+                )
+            )
+        )
+        val chrome = snap.toChatSessionChrome()
+        assertEquals(1, chrome.canonicalSubagents.size)
+        assertEquals("thr-child-7", chrome.canonicalSubagents[0].childConversationId)
+        assertEquals("Explorer", chrome.canonicalSubagents[0].role)
+        assertEquals(ExecutionState.RUNNING, chrome.canonicalSubagents[0].status)
     }
 }

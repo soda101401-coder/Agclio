@@ -504,9 +504,8 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,ow
                         patch.insert(k.to_owned(), v.clone());
                     }
                 }
-                if !patch.is_empty() {
-                    store.apply_delta(key, SessionDelta::NativeExtPatched { patch: Value::Object(patch) });
-                }
+                if !patch.is_empty() { store.apply_delta(key, SessionDelta::NativeExtPatched { patch: Value::Object(patch) }); }
+                if let Some(todos) = values.get("todos") { super::subagent_projection::project_dsh_todos(store, key, todos); }
                 if let Some(cp) = values.get("contextPressure").and_then(Value::as_object) {
                     let max_t = cp.get("contextWindow").and_then(Value::as_u64).unwrap_or(0);
                     let used_t = cp.get("projectedTokens").or_else(|| cp.get("pressureTokens")).and_then(Value::as_u64).unwrap_or(0);

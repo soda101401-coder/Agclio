@@ -1437,7 +1437,7 @@ pub(crate) fn project_acp_update_turn(store:&SessionStore,key:&SessionKey,update
         }
         Some("subagent_update") => {
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "lastSubagentUpdate": update }) });
-        }
+            super::subagent_projection::project_acp_subagent(store, key, update); }
         Some("compaction_update") => {
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "compaction": update }) });
         }

@@ -200,11 +200,15 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
                 );
             }
             if let Some(tool) = parse_codex_tool_item(item) {
+                let tid = params["turnId"].as_str();
+                if let Some(subagent) = crate::session_runtime::drivers::subagent_projection::build_tool_subagent(&tool, tid) {
+                    apply(&key, SessionDelta::SubagentUpdated { subagent });
+                }
                 apply(
                     &key,
                     SessionDelta::ToolRecordUpsert {
                         message_id: turn_message_id(params),
-                        turn_id: params["turnId"].as_str().map(str::to_owned),
+                        turn_id: tid.map(str::to_owned),
                         tool,
                     },
                 );
@@ -394,6 +398,9 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
             if let Some(msg) = parse_codex_text_item(item, turn_id) {
                 apply(&key, SessionDelta::MessageUpsert { message: msg });
             } else if let Some(tool) = parse_codex_tool_item(item) {
+                if let Some(subagent) = crate::session_runtime::drivers::subagent_projection::build_tool_subagent(&tool, turn_id) {
+                    apply(&key, SessionDelta::SubagentUpdated { subagent });
+                }
                 apply(
                     &key,
                     SessionDelta::ToolRecordUpsert {

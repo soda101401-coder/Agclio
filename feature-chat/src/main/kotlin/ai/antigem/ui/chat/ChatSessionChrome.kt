@@ -3,6 +3,7 @@ package ai.antigem.ui.chat
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.SessionKey
 import ai.antigem.data.session.SessionSnapshot
+import ai.antigem.data.session.toSubagentActivity
 import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.PlanStepItem
 import ai.antigem.domain.model.QueuedMessage
@@ -37,6 +38,7 @@ internal data class ChatSessionChrome(
     val queuedCount: Int = 0,
     val hasCanonicalPlan: Boolean = false,
     val canonicalPlan: StructuredBlock.PlanProgress? = null,
+    val canonicalSubagents: List<StructuredBlock.SubagentActivity> = emptyList(),
 ) {
     fun forSession(selected: SessionKey?): ChatSessionChrome =
         if (key == selected) this else ChatSessionChrome()
@@ -64,6 +66,7 @@ internal fun SessionSnapshot?.toChatSessionChrome(): ChatSessionChrome {
         queuedCount = if (canonicalMeta.queueDetailsComplete) queuedMessages.size else maxOf(queuedMessages.size, canonicalMeta.queuedCount),
         hasCanonicalPlan = plans.isNotEmpty(),
         canonicalPlan = toCanonicalPlan(),
+        canonicalSubagents = subagents.mapIndexed { idx, s -> s.toSubagentActivity(sequence = idx) },
     )
 }
 

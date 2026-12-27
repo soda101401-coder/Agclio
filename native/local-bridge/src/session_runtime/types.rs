@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+pub use super::subagent_types::SessionSubagent;
 use std::fmt;
 
 pub(crate) const CAPABILITY: &str = "session-runtime-v2";
@@ -416,6 +417,8 @@ pub struct SessionSnapshot {
     pub slash_commands: Vec<SlashCommand>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plans: Vec<SessionPlan>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subagents: Vec<SessionSubagent>,
     #[serde(default, skip_serializing_if = "SessionCanonicalMeta::is_empty")]
     pub canonical_meta: SessionCanonicalMeta,
     #[serde(default, skip_serializing_if = "Value::is_null")]
@@ -437,6 +440,7 @@ impl SessionSnapshot {
             config_options: Vec::new(),
             slash_commands: Vec::new(),
             plans: Vec::new(),
+            subagents: Vec::new(),
             canonical_meta: SessionCanonicalMeta::default(),
             native_ext: Value::Null,
             updated_at_ms: now_ms(),
@@ -492,30 +496,16 @@ pub enum SessionDelta {
     ContextUpdated {
         context_state: ContextWindowState,
     },
-    UsageUpdated {
-        usage: UsageSummary,
-    },
-    ConfigUpdated {
-        config_options: Vec<ConfigOption>,
-    },
-    SlashCommandsUpdated {
-        slash_commands: Vec<SlashCommand>,
-    },
-    PlanUpdated {
-        plan: SessionPlan,
-    },
-    PlanRemoved {
-        plan_id: String,
-    },
-    CanonicalMetaUpdated {
-        canonical_meta: SessionCanonicalMeta,
-    },
-    NativeExtPatched {
-        patch: Value,
-    },
-    SnapshotReplaced {
-        snapshot: Box<SessionSnapshot>,
-    },
+    UsageUpdated { usage: UsageSummary },
+    ConfigUpdated { config_options: Vec<ConfigOption> },
+    SlashCommandsUpdated { slash_commands: Vec<SlashCommand> },
+    PlanUpdated { plan: SessionPlan },
+    PlanRemoved { plan_id: String },
+    SubagentUpdated { subagent: SessionSubagent },
+    SubagentRemoved { subagent_id: String },
+    CanonicalMetaUpdated { canonical_meta: SessionCanonicalMeta },
+    NativeExtPatched { patch: Value },
+    SnapshotReplaced { snapshot: Box<SessionSnapshot> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

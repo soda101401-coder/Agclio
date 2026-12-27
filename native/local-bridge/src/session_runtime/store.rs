@@ -1077,15 +1077,11 @@ pub(super) fn apply_delta_to_snapshot(
             snapshot.slash_commands = slash_commands.clone();
         }
         SessionDelta::PlanUpdated { plan } => {
-            if let Some(existing) = snapshot.plans.iter_mut().find(|p| p.plan_id == plan.plan_id) {
-                *existing = plan.clone();
-            } else {
-                snapshot.plans.push(plan.clone());
-            }
+            if let Some(existing) = snapshot.plans.iter_mut().find(|p| p.plan_id == plan.plan_id) { *existing = plan.clone(); } else { snapshot.plans.push(plan.clone()); }
         }
-        SessionDelta::PlanRemoved { plan_id } => {
-            snapshot.plans.retain(|p| p.plan_id != *plan_id);
-        }
+        SessionDelta::PlanRemoved { plan_id } => snapshot.plans.retain(|p| p.plan_id != *plan_id),
+        SessionDelta::SubagentUpdated { subagent } => super::subagent_types::upsert_subagent(&mut snapshot.subagents, subagent.clone()),
+        SessionDelta::SubagentRemoved { subagent_id } => snapshot.subagents.retain(|s| s.subagent_id != *subagent_id),
         SessionDelta::CanonicalMetaUpdated { canonical_meta } => {
             snapshot.canonical_meta = canonical_meta.clone();
         }

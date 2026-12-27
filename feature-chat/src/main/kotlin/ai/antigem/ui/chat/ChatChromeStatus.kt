@@ -130,6 +130,47 @@ internal fun mergeRunSnapshotPlan(
 }
 
 /**
+ * Merges canonical Rust `SessionSnapshot.subagents` entries into projected subagent rows,
+ * preferring canonical status/summary while preserving turn-projected metadata when omitted.
+ */
+internal fun mergeCanonicalSubagents(
+    projected: List<StructuredBlock.SubagentActivity>,
+    canonical: List<StructuredBlock.SubagentActivity>,
+): List<StructuredBlock.SubagentActivity> {
+    if (canonical.isEmpty()) return projected
+    val merged = projected.toMutableList()
+    canonical.forEach { entry ->
+        val keys = listOfNotNull(
+            entry.childConversationId?.trim()?.takeIf { it.isNotEmpty() },
+            entry.nativeEventId?.trim()?.takeIf { it.isNotEmpty() },
+        )
+        val existingIdx = merged.indexOfFirst { prev ->
+            keys.any { k -> prev.childConversationId == k || prev.nativeEventId == k }
+        }
+        if (existingIdx >= 0) {
+            val prev = merged[existingIdx]
+            val mergedStatus = if (entry.status == ExecutionState.UNKNOWN) prev.status else entry.status
+            merged[existingIdx] = prev.copy(
+                timestampMs = maxOf(prev.timestampMs, entry.timestampMs),
+                status = mergedStatus,
+                childConversationId = entry.childConversationId?.takeIf { it.isNotBlank() } ?: prev.childConversationId,
+                role = entry.role.ifBlank { prev.role },
+                agentType = entry.agentType.ifBlank { prev.agentType },
+                taskPrompt = entry.taskPrompt.ifBlank { prev.taskPrompt },
+                resultSummary = entry.resultSummary.ifBlank { prev.resultSummary },
+            )
+        } else {
+            val visible = entry.status.isActive ||
+                entry.status == ExecutionState.WAITING_APPROVAL ||
+                entry.status == ExecutionState.WAITING_INPUT ||
+                entry.status == ExecutionState.FAILED
+            if (visible) merged += entry.copy(sequence = merged.size)
+        }
+    }
+    return merged
+}
+
+/**
  * Overlays live subagent activity text from AgentRunSnapshot onto the unified subagent list
  * consumed by the shared execution status capsule/popover across all models.
  */

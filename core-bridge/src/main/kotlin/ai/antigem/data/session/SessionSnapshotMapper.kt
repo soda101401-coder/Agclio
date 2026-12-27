@@ -750,8 +750,7 @@ fun SessionSnapshot.toSessionUsageSummary(fallbackModelId: String = ""): Session
 }
 
 internal fun SessionSnapshot.projectChatMessages(): List<ChatMessage> {
-    val agyApprovals = if (key.provider == ProviderId.AGY) {
-        pendingApprovals.associateBy(ApprovalItem::requestId)
-    } else null
-    return messages.map { it.toChatMessage(key.conversationId, agyApprovals, key.provider) }
+    val agyApprovals = if (key.provider == ProviderId.AGY) pendingApprovals.associateBy(ApprovalItem::requestId) else null
+    val projected = messages.map { it.toChatMessage(key.conversationId, agyApprovals, key.provider) }
+    return foldClaudeSubagentMessages(messages, projected, key.provider)
 }

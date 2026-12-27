@@ -138,6 +138,7 @@ internal fun ChatScreenScaffold(
         liveRunSnapshot,
         focusedRustChrome.hasCanonicalPlan,
         focusedRustChrome.canonicalPlan,
+        focusedRustChrome.canonicalSubagents,
         isReadOnlyChat,
     ) {
         if (isReadOnlyChat) {
@@ -153,7 +154,8 @@ internal fun ChatScreenScaffold(
             val hubChildren = hubSubagentConversations(currentConv?.id, conversations)
             val projectedSubagents = activeSessionSubagents(taskMessages)
             val subagentsWithHubState = mergeHubSubagentConversations(projectedSubagents, hubChildren)
-            val subagents = mergeRunSnapshotSubagents(subagentsWithHubState, liveRunSnapshot)
+            val subagentsWithCanonical = mergeCanonicalSubagents(subagentsWithHubState, focusedRustChrome.canonicalSubagents)
+            val subagents = mergeRunSnapshotSubagents(subagentsWithCanonical, liveRunSnapshot)
             plan to subagents
         }
     }

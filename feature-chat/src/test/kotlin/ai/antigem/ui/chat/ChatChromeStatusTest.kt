@@ -121,4 +121,44 @@ class ChatChromeStatusTest {
         assertEquals("Inspector", merged[1].role)
         assertEquals(ExecutionState.RUNNING, merged[1].status)
     }
+
+    @Test
+    fun mergeCanonicalSubagentsOverlaysStatusAndAppendsActiveCanonicalEntries() {
+        val projected = listOf(
+            StructuredBlock.SubagentActivity(
+                id = "tool:sa-1",
+                timestampMs = 100L,
+                status = ExecutionState.RUNNING,
+                nativeEventId = "sa-1",
+                childConversationId = "child-1",
+                role = "Explorer",
+                taskPrompt = "Inspect store",
+            )
+        )
+        val canonical = listOf(
+            StructuredBlock.SubagentActivity(
+                id = "rust-subagent:sa-1",
+                timestampMs = 250L,
+                status = ExecutionState.SUCCESS,
+                nativeEventId = "sa-1",
+                childConversationId = "child-1",
+                resultSummary = "Done",
+            ),
+            StructuredBlock.SubagentActivity(
+                id = "rust-subagent:sa-2",
+                timestampMs = 300L,
+                status = ExecutionState.RUNNING,
+                nativeEventId = "sa-2",
+                childConversationId = "child-2",
+                role = "Verifier",
+            ),
+        )
+        val merged = mergeCanonicalSubagents(projected, canonical)
+        assertEquals(2, merged.size)
+        assertEquals(ExecutionState.SUCCESS, merged[0].status)
+        assertEquals("Explorer", merged[0].role)
+        assertEquals("Done", merged[0].resultSummary)
+        assertEquals("child-2", merged[1].childConversationId)
+        assertEquals(ExecutionState.RUNNING, merged[1].status)
+    }
 }
