@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.domain.model.ChatDisplayPolicy
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.StructuredBlock
@@ -64,5 +65,30 @@ class ChatFeedPrefixTest {
         build(parser, emptyList())
         val reloaded = build(parser, listOf(prompt("second"), reply("live", "new transcript")))
         assertEquals(listOf("second"), reloaded.filterIsInstance<ChatFeedItem.User>().map { it.message.id })
+    }
+
+    @Test
+    fun replacedHistoryPrefixDoesNotReuseStaleRowsOnReplayAndNextTurn() {
+        val parser = ChatFeedCache.SessionParser()
+        val policy = ChatDisplayPolicy()
+        fun display(messages: List<ChatMessage>): List<ChatFeedItem> {
+            val raw = build(parser, messages)
+            val projected = parser.applyDisplayPolicy(raw, policy, emptySet(), 1)
+            val fresh = applyDisplayPolicyAndFolding(raw, policy, emptySet(), 1)
+            assertEquals(fresh, projected)
+            assertEquals(projected.size, projected.map { it.key }.toSet().size)
+            return projected
+        }
+        val first = prompt("first", "same text")
+        val second = prompt("second", "same text")
+        val third = prompt("third")
+        display(listOf(first, second, third))
+        // Reconnect may restore older history before the live turn, growing but replacing the prefix.
+        val restored = listOf(prompt("restored"), first, second, third)
+        val rows = display(restored)
+        assertEquals(listOf("restored", "first", "second", "third"), rows.filterIsInstance<ChatFeedItem.User>().map { it.message.id })
+        display(restored + prompt("fourth"))
+        display(restored + prompt("fourth") + prompt("second", supplement = true))
+        display(restored.map { if (it.id == "first") it.copy(content = "native receipt") else it } + prompt("fourth"))
     }
 }

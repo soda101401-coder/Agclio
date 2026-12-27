@@ -167,8 +167,7 @@ object ChatFeedCache {
                 prev != null &&
                     prev.raw.feed.size < raw.feed.size &&
                     raw.feed[prev.raw.feed.size].let { it is ChatFeedItem.User || it is ChatFeedItem.Divider } &&
-                    (prev.raw.version < raw.version ||
-                        prev.raw.feed.indices.all { i -> prev.raw.feed[i] === raw.feed[i] || prev.raw.feed[i] == raw.feed[i] }) -> {
+                    prev.raw.feed.indices.all { i -> prev.raw.feed[i] === raw.feed[i] || prev.raw.feed[i] == raw.feed[i] } -> {
                     val delta = applyDisplayPolicyAndFolding(
                         raw.feed.subList(prev.raw.feed.size, raw.feed.size), policy, expandedKeys, foldMinimum
                     )
