@@ -140,7 +140,7 @@ internal fun OpenCodeSessionFacade.settleNativeRevertImpl(
             val state = _nativeRevert.value ?: return@withLock
             val location = revertScope ?: locationForNativeSession(sessionId)
             val expected = revertRecord
-            if (!isCurrentNativeSession(sessionId) || state.sessionId != sessionId || state.messageId != messageId ||
+            if (expected == null || !isCurrentNativeSession(sessionId) || state.sessionId != sessionId || state.messageId != messageId ||
                 state.reviewId != reviewId || state.unavailable || state.busy || isStreaming.value
             ) {
                 _toasts.tryEmit("回退状态已变化或会话忙碌，请重新查看。")
@@ -148,17 +148,16 @@ internal fun OpenCodeSessionFacade.settleNativeRevertImpl(
             }
             _nativeRevert.value = state.copy(busy = true)
             try {
-                val current = client.get("/session/$sessionId", location).getOrThrow().obj().o("data")
-                if (!isCurrentNativeSession(sessionId) || current.str("id") != sessionId ||
-                    _nativeRevert.value?.reviewId != reviewId || isStreaming.value ||
-                    (expected != null && current.o("revert") != expected)
-                ) {
-                    publishNativeRevert(sessionId, location, current)
-                    _toasts.tryEmit("回退状态已变化，请重新查看。")
-                    return@withLock
-                }
-                val result = if (commit) client.post("/session/$sessionId/revert/commit", location = location)
-                else client.api("DELETE", "/session/$sessionId/revert", location = location)
+                client.verifyLocation(location)
+                fun stillCurrent(): Boolean = isCurrentNativeSession(sessionId) &&
+                    _nativeRevert.value?.reviewId == reviewId && !isStreaming.value &&
+                    revertRecord == expected && client.sameServer(revertScope, location)
+                check(stillCurrent()) { "回退状态已变化，请重新查看。" }
+                val result = rustBackend.revertCurrentOpenCode(sessionId, buildJsonObject {
+                    put("action", if (commit) "commit" else "cancel")
+                    put("expectedRevert", expected)
+                }, runtimeId = location.runtimeId, generation = location.connection?.generation,
+                    mayDispatch = ::stillCurrent)
                 result.onFailure { _toasts.tryEmit("回退操作未确认：${it.message}") }
                 refreshNativeRevert(sessionId, location)
                 if (isCurrentNativeSession(sessionId)) rustBackend.selectConversation(sessionId)

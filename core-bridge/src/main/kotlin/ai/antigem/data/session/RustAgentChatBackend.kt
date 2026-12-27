@@ -1473,8 +1473,10 @@ class RustAgentChatBackend(
         compactNativeConversation(id, params, onFailure)
 
 
-    suspend fun revertCurrentOpenCode(id: String, params: JsonElement): Result<JsonElement> =
-        revertFocusedOpenCodeNative(id, params)
+    suspend fun revertCurrentOpenCode(
+        id: String, params: JsonElement, runtimeId: String? = null, generation: String? = null,
+        mayDispatch: () -> Boolean = { true },
+    ): Result<JsonElement> = revertFocusedOpenCodeNative(id, params, runtimeId, generation, mayDispatch)
 
     suspend fun readOpenCodeMessages(id: String): Result<List<ChatMessage>> =
         readNativeOpenCodeHistory(id)
