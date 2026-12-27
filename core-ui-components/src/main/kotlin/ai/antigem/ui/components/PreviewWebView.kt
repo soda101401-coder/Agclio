@@ -21,6 +21,8 @@ open class PreviewWebView(context: Context) : WebView(context) {
     var onPageVisible: (() -> Unit)? = null
     var onLoadFailure: ((String) -> Unit)? = null
     var onRendererExit: (() -> Unit)? = null
+    @Volatile
+    var onInterceptRequest: ((WebView, WebResourceRequest) -> WebResourceResponse?)? = null
 
     var documentVisible = false
         private set
@@ -46,6 +48,10 @@ open class PreviewWebView(context: Context) : WebView(context) {
         }
         webChromeClient = WebChromeClient()
         webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                return onInterceptRequest?.invoke(view, request) ?: super.shouldInterceptRequest(view, request)
+            }
+
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 if (released || rendererGone) return
                 startNavigation()
@@ -88,8 +94,8 @@ open class PreviewWebView(context: Context) : WebView(context) {
         }
     }
 
-    fun loadDocument(key: String, baseUrl: String, html: String) {
-        if (released || rendererGone || key == documentKey) return
+    fun loadDocument(key: String, baseUrl: String, html: String, forceReload: Boolean = false) {
+        if (released || rendererGone || (!forceReload && key == documentKey)) return
         documentKey = key
         startNavigation()
         loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
@@ -118,6 +124,7 @@ open class PreviewWebView(context: Context) : WebView(context) {
         onPageVisible = null
         onLoadFailure = null
         onRendererExit = null
+        onInterceptRequest = null
         onPreviewReleased()
     }
 

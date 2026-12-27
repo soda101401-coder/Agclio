@@ -87,8 +87,32 @@ fun CodeBlock(
     var isExpanded by remember(codeKey) {
         mutableStateOf(CodeBlockExpansionCache.isExpanded(codeKey, default = false))
     }
+    val isPreviewable = remember(code, language, readOnly) {
+        !readOnly && isPreviewableCode(code, language)
+    }
+    val previewCache = LocalChatWebViewCache.current
+    val previewSlot = keptWebViewSlot("code_preview_$codeKey")
+    val previewSession = remember(isPreviewable, context, previewCache, previewSlot) {
+        if (isPreviewable) InteractiveWebPreviewSession(context, previewCache, previewSlot) else null
+    }
+    val layerController = rememberHtmlLayerEditorController()
+    DisposableEffect(previewSession) {
+        onDispose {
+            layerController.clearHost()
+            previewSession?.close()
+        }
+    }
+    val openFullscreen = {
+        previewSession?.fullscreen = true
+        isFullscreen = true
+    }
+    val closeFullscreen = {
+        layerController.setEditMode(false)
+        previewSession?.fullscreen = false
+        isFullscreen = false
+    }
     val toggleExpand = {
-        if (readOnly) isFullscreen = true else {
+        if (readOnly) openFullscreen() else {
             val next = !isExpanded
             isExpanded = next
             CodeBlockExpansionCache.setExpanded(codeKey, next)
@@ -178,9 +202,6 @@ fun CodeBlock(
     val lineCount = cachedCode.lineCount
     val isLongCode = cachedCode.isLongCode
 
-    val isPreviewable = remember(code, language, readOnly) {
-        !readOnly && isPreviewableCode(code, language)
-    }
     val isShellCode = remember(language, readOnly) {
         !readOnly && language.lowercase().trim() in setOf("bash", "sh", "shell", "zsh", "console", "shellsession", "terminal")
     }
@@ -266,7 +287,7 @@ fun CodeBlock(
             DsIconButton(
                 icon = DsRoundedIcons.Fullscreen,
                 label = stringResource(R.string.code_block_fullscreen),
-                onClick = { isFullscreen = true },
+                onClick = openFullscreen,
                 tint = AppColors.codeText.copy(alpha = 0.7f),
                 iconSize = DsRoundedIcons.messageSize,
                 modifier = Modifier.size(28.dp)
@@ -317,7 +338,7 @@ fun CodeBlock(
 
         // Body Content (keep AndroidView(WebView) out of AnimatedContent)
         val activeTab = if (isPreviewable) selectedTab else 0
-        if (activeTab == 1 && isPreviewable) {
+        if (activeTab == 1 && isPreviewable && previewSession != null) {
             // Live Interactive Preview Runner
             Box(
                 modifier = Modifier
@@ -325,7 +346,15 @@ fun CodeBlock(
                     .heightIn(min = 220.dp, max = 450.dp)
                     .background(MaterialTheme.colorScheme.surface)
             ) {
-                HtmlPreviewWebView(code = code, isDark = isDark, reloadKey = reloadKey)
+                HtmlPreviewWebView(
+                    session = previewSession,
+                    code = code,
+                    isDark = isDark,
+                    reloadKey = reloadKey,
+                    fill = false,
+                    active = !isFullscreen,
+                    controller = layerController
+                )
             }
         } else {
             // Ultra-fast windowed syntax-highlighted code rendering (0.5ms layout, zero frame drops)
@@ -420,10 +449,9 @@ fun CodeBlock(
 
     if (isFullscreen) {
         DsFullScreenDialog(
-            onDismissRequest = { isFullscreen = false },
+            onDismissRequest = closeFullscreen,
             systemBarSurfaceColor = MaterialTheme.colorScheme.background
         ) {
-            val layerController = rememberHtmlLayerEditorController()
             val studioScope = rememberCoroutineScope()
             var showExportSheet by remember { mutableStateOf(false) }
 
@@ -446,7 +474,7 @@ fun CodeBlock(
                         },
                         navigationIcon = DsRoundedIcons.Close,
                         navigationDescription = stringResource(R.string.accounts_ui_close),
-                        onNavigateBack = { isFullscreen = false },
+                        onNavigateBack = closeFullscreen,
                         centerContent = if (isPreviewable) {
                             {
                                 CodePreviewSelector(
@@ -527,7 +555,7 @@ fun CodeBlock(
             ) {
                 val headerHeight = LocalPageHeaderHeight.current
                 val fullscreenTab = if (isPreviewable) selectedTab else 0
-                if (fullscreenTab == 1 && isPreviewable) {
+                if (fullscreenTab == 1 && isPreviewable && previewSession != null) {
                     // Fullscreen WebView preview with lightweight layer editor dock
                     Box(
                         modifier = Modifier
@@ -536,9 +564,11 @@ fun CodeBlock(
                             .background(MaterialTheme.colorScheme.surface)
                     ) {
                         HtmlPreviewWebView(
+                            session = previewSession,
                             code = code,
                             isDark = isDark,
                             reloadKey = reloadKey,
+                            fill = true,
                             controller = layerController
                         )
                         HtmlLayerEditDock(

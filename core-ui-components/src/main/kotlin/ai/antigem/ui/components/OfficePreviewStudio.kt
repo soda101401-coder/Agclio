@@ -19,13 +19,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.os.Build
 import android.os.Environment
-import android.print.PrintAttributes
-import android.print.PrintManager
 import android.provider.MediaStore
-import android.view.ViewGroup
-import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -134,12 +129,7 @@ internal class OfficeStudioController {
 
     fun printToPdf(context: Context, jobTitle: String): Result<Unit> {
         val view = webView ?: return Result.failure(IllegalStateException("WebView unavailable"))
-        return runCatching {
-            val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
-                ?: error("PrintManager unavailable")
-            val adapter = view.createPrintDocumentAdapter(jobTitle)
-            printManager.print(jobTitle, adapter, PrintAttributes.Builder().build())
-        }
+        return printPreviewWebViewToPdf(context, view, jobTitle)
     }
 
     private suspend fun evalJson(script: String): String? {
@@ -444,48 +434,31 @@ fun OfficeStudioDialog(
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.surface)
             ) {
+                val documentKey = remember(studioHtml) { "office_studio:${studioHtml.hashCode()}" }
                 AndroidView(
                     factory = { ctx ->
-                        WebView(ctx).apply {
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            )
-                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
+                        PreviewWebViewHost(ctx, PreviewWebView(ctx).apply {
                             settings.loadWithOverviewMode = true
-                            settings.useWideViewPort = true
                             controller.attach(this)
-                            webViewClient = object : WebViewClient() {
-                                override fun onPageFinished(view: WebView?, url: String?) {
-                                    super.onPageFinished(view, url)
-                                    controller.setMode(if (selectedMode == 0) "excel" else "word")
-                                }
-
-                                override fun onRenderProcessGone(
-                                    view: WebView?,
-                                    detail: RenderProcessGoneDetail?
-                                ): Boolean {
-                                    if (view != null) controller.detach(view)
-                                    return true
-                                }
+                            onNavigationFinished = {
+                                controller.setMode(if (selectedMode == 0) "excel" else "word")
                             }
-                            tag = studioHtml
-                            loadDataWithBaseURL("https://localhost", studioHtml, "text/html", "UTF-8", null)
-                        }
+                            onRendererExit = { controller.detach(this) }
+                            loadDocument(documentKey, "https://localhost", studioHtml)
+                        })
                     },
-                    update = { webView ->
+                    update = updatePreview@{ host ->
+                        val webView = host.mountedWebView() as? PreviewWebView ?: return@updatePreview
                         controller.attach(webView)
-                        if (webView.tag != studioHtml) {
-                            webView.tag = studioHtml
-                            webView.loadDataWithBaseURL("https://localhost", studioHtml, "text/html", "UTF-8", null)
+                        webView.onNavigationFinished = {
+                            controller.setMode(if (selectedMode == 0) "excel" else "word")
                         }
+                        webView.loadDocument(documentKey, "https://localhost", studioHtml)
                     },
-                    onRelease = { webView ->
+                    onRelease = { host ->
+                        val webView = host.releaseWebView()
                         controller.detach(webView)
-                        webView.stopLoading()
-                        webView.destroy()
+                        ChatWebViewCache.destroyView(webView)
                     },
                     modifier = Modifier.fillMaxSize()
                 )

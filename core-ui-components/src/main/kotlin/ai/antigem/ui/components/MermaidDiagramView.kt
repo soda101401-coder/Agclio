@@ -280,7 +280,7 @@ fun MermaidFullscreenDialog(
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var isCopied by remember { mutableStateOf(false) }
-    var webViewRef by remember { mutableStateOf<android.webkit.WebView?>(null) }
+    var webViewRef by remember { mutableStateOf<PreviewWebView?>(null) }
 
     LaunchedEffect(isCopied) {
         if (isCopied) {
@@ -339,48 +339,32 @@ fun MermaidFullscreenDialog(
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
                 ) {
+                    val documentKey = remember(htmlContent) { "mermaid:${htmlContent.hashCode()}" }
                     AndroidView(
                         factory = { ctx ->
-                            android.webkit.WebView(ctx).apply {
-                                layoutParams = android.view.ViewGroup.LayoutParams(
-                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            PreviewWebViewHost(ctx, PreviewWebView(ctx).apply {
                                 setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                                 isVerticalScrollBarEnabled = true
                                 isHorizontalScrollBarEnabled = true
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
                                 settings.loadWithOverviewMode = true
-                                settings.useWideViewPort = true
                                 settings.setSupportZoom(true)
                                 settings.builtInZoomControls = true
-                                settings.displayZoomControls = false
-                                webViewClient = RenderBundle.webViewClient(allowNetwork = true)
                                 webViewRef = this
-                                tag = htmlContent
-                                loadDataWithBaseURL(
-                                    "https://cdn.jsdelivr.net",
-                                    htmlContent,
-                                    "text/html",
-                                    "UTF-8",
-                                    null
-                                )
-                            }
+                                onRendererExit = {
+                                    if (webViewRef === this) webViewRef = null
+                                }
+                                loadDocument(documentKey, "https://cdn.jsdelivr.net", htmlContent)
+                            })
                         },
-                        update = { webView ->
+                        update = updatePreview@{ host ->
+                            val webView = host.mountedWebView() as? PreviewWebView ?: return@updatePreview
                             webViewRef = webView
-                            if (webView.tag != htmlContent) {
-                                webView.tag = htmlContent
-                                webView.loadDataWithBaseURL(
-                                    "https://cdn.jsdelivr.net",
-                                    htmlContent,
-                                    "text/html",
-                                    "UTF-8",
-                                    null
-                                )
-                            }
+                            webView.loadDocument(documentKey, "https://cdn.jsdelivr.net", htmlContent)
+                        },
+                        onRelease = { host ->
+                            val webView = host.releaseWebView()
+                            if (webViewRef === webView) webViewRef = null
+                            ChatWebViewCache.destroyView(webView)
                         },
                         modifier = Modifier.fillMaxSize()
                     )
@@ -403,12 +387,11 @@ fun MermaidFullscreenDialog(
                                 icon = DsRoundedIcons.Refresh,
                                 contentDescription = resetZoomDesc,
                                 onClick = {
-                                    webViewRef?.loadDataWithBaseURL(
+                                    webViewRef?.loadDocument(
+                                        "mermaid:${htmlContent.hashCode()}",
                                         "https://cdn.jsdelivr.net",
                                         htmlContent,
-                                        "text/html",
-                                        "UTF-8",
-                                        null
+                                        forceReload = true
                                     )
                                 }
                             )

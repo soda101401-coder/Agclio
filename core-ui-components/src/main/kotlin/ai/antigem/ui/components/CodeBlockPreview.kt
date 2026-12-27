@@ -7,10 +7,7 @@ import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsTopBarSelector
 import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
-import android.view.ViewGroup
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -148,66 +145,58 @@ internal fun CodePreviewSelector(
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun HtmlPreviewWebView(
+    session: InteractiveWebPreviewSession,
     code: String,
     isDark: Boolean,
     reloadKey: Int,
+    fill: Boolean,
+    active: Boolean = true,
     controller: HtmlLayerEditorController? = null
 ) {
-    key(reloadKey) {
-        val previewHtml = remember(code, isDark) {
-            prepareHtmlForPreview(code, isDark = isDark)
-        }
+    if (!active) {
+        Box(modifier = Modifier.fillMaxSize())
+        return
+    }
+    val previewHtml = remember(code, isDark) {
+        prepareHtmlForPreview(code, isDark = isDark)
+    }
+    val documentKey = remember(previewHtml, reloadKey) {
+        "code_preview:${previewHtml.hashCode()}:$reloadKey"
+    }
+    var rendererRetry by remember(documentKey) { mutableIntStateOf(0) }
+    var studioSyncedKey by remember(session, fill) { mutableStateOf<String?>(null) }
+    val syncToken = "$documentKey#$rendererRetry"
+    key(rendererRetry) {
         AndroidView(
-            factory = { ctx ->
-                PreviewWebViewHost(ctx, WebView(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.loadWithOverviewMode = true
-                    settings.useWideViewPort = true
-                    settings.builtInZoomControls = true
-                    settings.displayZoomControls = false
-                    controller?.attach(this)
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            super.onPageFinished(view, url)
-                            if (view != null) {
-                                controller?.onPageFinished(view)
-                            }
-                        }
-
-                        override fun onRenderProcessGone(
-                            view: WebView?,
-                            detail: RenderProcessGoneDetail?
-                        ): Boolean {
-                            if (view != null) {
-                                controller?.detach(view)
-                                ChatWebViewCache.onRendererGone(view)
-                            }
-                            return true
-                        }
-                    }
-                    tag = previewHtml
-                    loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
-                })
-            },
+            factory = { FrameLayout(it) },
             update = updatePreview@{ host ->
-                val webView = host.mountedWebView() ?: return@updatePreview
-                controller?.attach(webView)
-                if (webView.tag != previewHtml) {
-                    webView.tag = previewHtml
-                    webView.loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
+                val preview = session.attach(host, fill) ?: return@updatePreview
+                preview.settings.loadWithOverviewMode = true
+                preview.settings.builtInZoomControls = true
+                preview.isVerticalScrollBarEnabled = true
+                preview.isHorizontalScrollBarEnabled = true
+                controller?.attach(preview)
+                preview.onNavigationFinished = if (fill && controller != null) {
+                    {
+                        studioSyncedKey = syncToken
+                        controller.onPageFinished(preview)
+                    }
+                } else {
+                    null
+                }
+                preview.onRendererExit = {
+                    studioSyncedKey = null
+                    controller?.detach(preview)
+                    session.forgetDead(preview)
+                    if (rendererRetry == 0) rendererRetry++
+                }
+                preview.loadDocument(documentKey, "https://localhost", previewHtml)
+                if (fill && controller != null && preview.documentVisible && studioSyncedKey != syncToken) {
+                    studioSyncedKey = syncToken
+                    controller.onPageFinished(preview)
                 }
             },
-            onRelease = { host ->
-                val webView = host.releaseWebView()
-                controller?.detach(webView)
-                ChatWebViewCache.destroyView(webView)
-            },
+            onRelease = session::detach,
             modifier = Modifier.fillMaxSize()
         )
     }

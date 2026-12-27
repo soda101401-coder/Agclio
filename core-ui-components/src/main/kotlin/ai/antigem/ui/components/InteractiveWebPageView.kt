@@ -113,6 +113,8 @@ internal class InteractiveWebPageView(
         }
         bridge.onHeight = null
         bridge.onError = null
+        onNavigationStarted = null
+        onNavigationFinished = null
         onLoadFailure = null
         onRendererExit = null
         onPageVisible = null

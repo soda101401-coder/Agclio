@@ -5,6 +5,9 @@ import ai.antigem.data.agent.agy.AgyCloud
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.components.ChatWebViewCache
+import ai.antigem.ui.components.PreviewWebView
+import ai.antigem.ui.components.PreviewWebViewHost
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -33,7 +36,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -51,7 +53,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -291,13 +292,13 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
     var path by remember { mutableStateOf("/") }
     var loading by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableIntStateOf(0) }
-    var webView by remember { mutableStateOf<WebView?>(null) }
-    val client = remember(conversationId) { SandboxClient(conversationId) { loading = it } }
-    client.port = port
+    var webView by remember { mutableStateOf<PreviewWebView?>(null) }
+    val proxy = remember(conversationId) { SandboxProxy(conversationId) }
+    proxy.port = port
 
     fun open() {
         val p = path.trim().ifBlank { "/" }.let { if (it.startsWith("/")) it else "/$it" }
-        webView?.loadUrl("https://$PREVIEW_HOST$p")
+        webView?.openPreviewUrl("https://$PREVIEW_HOST$p")
     }
 
     DsFullScreenDialog(onDismissRequest = onDismiss) {
@@ -357,7 +358,7 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
                         onValueChange = { v -> portText = v.filter { it.isDigit() }.take(5) },
                         label = stringResource(R.string.cloud_preview_port),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { portText.toIntOrNull()?.let { port = it; client.port = it; open() } }),
+                        keyboardActions = KeyboardActions(onGo = { portText.toIntOrNull()?.let { port = it; proxy.port = it; open() } }),
                         modifier = Modifier.width(96.dp)
                     )
                     DsTextField(
@@ -365,7 +366,7 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
                         onValueChange = { path = it },
                         label = stringResource(R.string.cloud_preview_path),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { portText.toIntOrNull()?.let { port = it; client.port = it }; open() }),
+                        keyboardActions = KeyboardActions(onGo = { portText.toIntOrNull()?.let { port = it; proxy.port = it }; open() }),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -374,7 +375,7 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
                         DsPresetChip(
                             label = ":$p" + if (p in suggestedPorts) " ·" else "",
                             selected = p == port,
-                            onClick = { port = p; portText = p.toString(); client.port = p; open() }
+                            onClick = { port = p; portText = p.toString(); proxy.port = p; open() }
                         )
                     }
                 }
@@ -387,34 +388,38 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
                 AndroidView(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     factory = { ctx ->
-                        WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
+                        PreviewWebViewHost(ctx, PreviewWebView(ctx).apply {
                             settings.loadWithOverviewMode = true
-                            settings.useWideViewPort = true
                             // the page is https://preview…; calls of the page to http://localhost:<port> are served too
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                            webViewClient = client
+                            onInterceptRequest = proxy::intercept
+                            onNavigationStarted = { loading = true }
+                            onNavigationFinished = { loading = false }
+                            onRendererExit = {
+                                loading = false
+                                if (webView === this) webView = null
+                            }
                             webView = this
-                            loadUrl("https://$PREVIEW_HOST/")
-                        }
+                            openPreviewUrl("https://$PREVIEW_HOST/")
+                        })
+                    },
+                    onRelease = { host ->
+                        val view = host.releaseWebView()
+                        if (webView === view) webView = null
+                        ChatWebViewCache.destroyView(view)
                     }
                 )
             }
         }
     }
-    DisposableEffect(Unit) { onDispose { webView?.destroy(); webView = null } }
 }
 
 /** Serves the preview page's requests from the cloud VM (WebView asks on a background thread). */
-private class SandboxClient(private val conversationId: String, private val onLoading: (Boolean) -> Unit) : WebViewClient() {
+private class SandboxProxy(private val conversationId: String) {
     private val origin = ai.antigem.data.session.RustBridgeControlStore.captureAgySessionScope()
     @Volatile var port: Int = 5173
 
-    override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) = onLoading(true)
-    override fun onPageFinished(view: WebView?, url: String?) = onLoading(false)
-
-    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+    fun intercept(@Suppress("UNUSED_PARAMETER") view: WebView, request: WebResourceRequest): WebResourceResponse? {
         val url = request.url
         val host = url.host ?: return null
         val targetPort = when {
