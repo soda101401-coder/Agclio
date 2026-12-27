@@ -21,6 +21,28 @@ impl AgyDriver {
         Ok(rows)
     }
 
+    /// Recover the account identity of legacy cloud rows without trusting UI route flags or an old cache.
+    pub(super) async fn confirm_cloud_identity(&self, ctx: &DriverContext, key: &SessionKey, target: &AgyHubTarget) -> Result<(), DriverError> {
+        let row = self.list_cloud_summaries(ctx, target).await?.into_iter().find(|row| row.key == *key)
+            .ok_or_else(|| DriverError::unavailable("AGY cloud history did not confirm this conversation"))?;
+        if !self.observe_inventory_hub(key, target) { return Err(DriverError::conflict("AGY cloud owner changed")); }
+        let saved = self.saved_session_config(key);
+        let cfg = {
+            let mut configs = self.session_configs.lock().unwrap_or_else(|e| e.into_inner());
+            let cfg = configs.entry(key.clone()).or_insert(saved);
+            if cfg.cloud_account.as_deref().zip(row.native_ext["cloudAccount"].as_str()).is_some_and(|(old, new)| old != new) {
+                return Err(DriverError::conflict("AGY cloud session belongs to another account"));
+            }
+            cfg.observe_cloud(&row.native_ext);
+            cfg.clone()
+        };
+        let mut patch = json!({"config":cfg.to_config_summary()});
+        cfg.publish_cloud(&mut patch);
+        for field in ["cwd","directory","workspaceUris"] { patch[field] = Value::Null; }
+        let _ = self.store.apply_delta_if(key, SessionDelta::NativeExtPatched { patch }, |snapshot| snapshot.is_some());
+        Ok(())
+    }
+
     pub(super) fn list_sessions_native<'a>(
         &'a self,
         ctx: &'a DriverContext,
@@ -127,12 +149,8 @@ impl AgyDriver {
         Box::pin(async move {
             let scoped=self.ready_session_context(ctx,key,&params).await?;let ctx=&scoped;
             let target = self.resolve_session_target(ctx, key, &params, true).await?;
-            if params["cloud"] == true && !self.session_config(key).cloud {
-                let row = self.list_cloud_summaries(ctx, &target).await?.into_iter().find(|row| row.key == *key)
-                    .ok_or_else(|| DriverError::unavailable("AGY cloud history did not confirm this conversation"))?;
-                if !self.observe_inventory_hub(key, &target) { return Err(DriverError::conflict("AGY cloud owner changed")); }
-                let saved = self.saved_session_config(key);
-                self.session_configs.lock().unwrap_or_else(|e| e.into_inner()).entry(key.clone()).or_insert(saved).observe_cloud(&row.native_ext);
+            if params["cloud"] == true && self.session_config(key).cloud_account.is_none() {
+                self.confirm_cloud_identity(ctx, key, &target).await?;
             }
             let mut req = Map::new();
             req.insert("cascadeId".to_owned(), json!(key.conversation_id));

@@ -34,8 +34,16 @@ async fn cloud_history_is_a_separate_native_feed_and_preserves_project_and_plan_
     assert_eq!(resumed.native_ext["planModel"],"MODEL_CLOUD_FIXTURE");
     assert!(resumed.canonical_meta.cwd.is_none());
     // A new adapter instance must recover the accepted cloud identity and model from the snapshot.
-    let restarted = AgyDriver::with_resolver(store, Arc::new(StaticResolver { target }));
+    let restarted = AgyDriver::with_resolver(store, Arc::new(StaticResolver { target:target.clone() }));
     restarted.send_turn(&ctx,&cloud.key,json!("Continue"),Vec::new(),json!({"cloud":false,"attachStream":false}),None).await.unwrap();
+    // A prior release could persist cloud=true without a native account identity.
+    let legacy_store=SessionStore::new();
+    let mut legacy=resumed.clone();
+    legacy.native_ext.as_object_mut().unwrap().remove("cloudAccount");
+    legacy_store.replace_snapshot(legacy);
+    let legacy_driver=AgyDriver::with_resolver(legacy_store.clone(),Arc::new(StaticResolver { target }));
+    legacy_driver.send_turn(&ctx,&cloud.key,json!("Legacy cloud"),Vec::new(),json!({"attachStream":false}),None).await.unwrap();
+    assert_eq!(legacy_store.snapshot(&cloud.key).unwrap().native_ext["cloudAccount"].as_str().unwrap().len(),64);
     let calls = state.calls.lock().unwrap();
     assert!(calls.iter().any(|(method, body)| method=="JetboxSubscribeToSummaries" && body==&json!({})));
     assert!(calls.iter().any(|(method, body)| method=="JetboxSubscribeToSummaries" && body["backend"]=="BACKEND_TYPE_REMOTE_AICODE"));

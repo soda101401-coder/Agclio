@@ -311,8 +311,11 @@ impl AgyDriver {
             *actual_runtime != runtime || (!resuming && *actual_generation != old_generation)) {
             return Err(DriverError::conflict("AGY Hub does not own this session"));
         }
-        if let Some(expected) = self.session_config(key).cloud_account {
+        let cloud = self.session_config(key);
+        if let Some(expected) = cloud.cloud_account {
             if Self::cloud_account_at_target(&target).await? != expected { return Err(DriverError::conflict("AGY cloud session belongs to another account")); }
+        } else if cloud.cloud {
+            self.confirm_cloud_identity(ctx, key, &target).await?;
         }
         Ok(target)
     }
