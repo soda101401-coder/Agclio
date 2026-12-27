@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -89,26 +90,27 @@ internal fun CliRepositoryImportSection(
             SharedTools.installedEnvironments(context)
         }
     }
-    val envStatuses by produceState<Map<String, List<SharedTools.EnvToolStatus>>?>(
-        null, environments, executorRevision, refreshTick, refreshRevision, revisions, dshCompletion,
-    ) {
-        value = null
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val ids = SharedTools.cliTools.map { it.id }.toSet()
-            environments.mapNotNull { env ->
-                try {
-                    env.id to SharedTools.inspectEnvironment(context, env).filter { it.toolId in ids }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    // Failed inspection cannot be shown as “not installed”.
-                    null
-                }
-            }.toMap()
+    // Same-environment inspections replace the previous result only when they finish.
+    val envStatuses by key(runtime.identity) {
+        produceState<Map<String, List<SharedTools.EnvToolStatus>>?>(
+            null, environments, executorRevision, refreshTick, refreshRevision, revisions, dshCompletion,
+        ) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val ids = SharedTools.cliTools.map { it.id }.toSet()
+                environments.mapNotNull { env ->
+                    try {
+                        env.id to SharedTools.inspectEnvironment(context, env).filter { it.toolId in ids }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Failed inspection cannot be shown as “not installed”.
+                        null
+                    }
+                }.toMap()
+            }
         }
     }
     val cliInventoryResult by produceState<Result<Map<String, SharedToolInventory>>?>(null, refreshTick, refreshRevision, revisions, dshCompletion) {
-        value = null
         try {
             value = Result.success(SharedTools.cliInventories(context))
         } catch (cancelled: kotlinx.coroutines.CancellationException) {

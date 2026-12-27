@@ -53,6 +53,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -77,8 +78,8 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
     // Completion revisions survive StateFlow conflation for very short version changes.
     val revisions = states.mapValues { it.value.inventoryRevision }
     var inventoryRetry by remember { mutableStateOf(0) }
+    // Keep the last real repository inventory while a same-scope refresh is in flight.
     val inventoryResult by produceState<Result<Map<SharedTool, ai.antigem.data.local.SharedToolInventory>>?>(null, revisions, inventoryRetry) {
-        value = null
         try {
             value = Result.success(SharedTools.inventory(context))
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -88,16 +89,20 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
         }
     }
     val inventory = inventoryResult?.getOrNull()
-    val sdkStatus by produceState<SharedAndroidSdk.SdkStatus?>(null, revisions, runtime.id) {
-        value = SharedAndroidSdk.prepare(context, runtime.id)
+    val sdkStatus by key(runtime.identity) {
+        produceState<SharedAndroidSdk.SdkStatus?>(null, revisions, runtime.id) {
+            value = SharedAndroidSdk.prepare(context, runtime.id)
+        }
     }
-    val currentEnvDevTools by produceState<Map<SharedTool, SharedTools.EnvToolStatus>>(emptyMap(), revisions, inventoryRetry, runtime.id) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val currentId = runtime.id
-            val env = SharedTools.installedEnvironment(context, currentId)
-                ?: return@withContext emptyMap()
-            val statuses=SharedTools.inspectEnvironment(context,env).associateBy{it.toolId}
-            SharedTool.entries.filterNot{it.sdkData}.mapNotNull{tool->statuses[tool.id]?.let{tool to it}}.toMap()
+    val currentEnvDevTools by key(runtime.identity) {
+        produceState<Map<SharedTool, SharedTools.EnvToolStatus>>(emptyMap(), revisions, inventoryRetry, runtime.id) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val currentId = runtime.id
+                val env = SharedTools.installedEnvironment(context, currentId)
+                    ?: return@withContext emptyMap()
+                val statuses=SharedTools.inspectEnvironment(context,env).associateBy{it.toolId}
+                SharedTool.entries.filterNot{it.sdkData}.mapNotNull{tool->statuses[tool.id]?.let{tool to it}}.toMap()
+            }
         }
     }
     val toolMenu = remember(runtime.identity) { SharedToolMenuState<SharedTool>() }
@@ -206,7 +211,17 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                 val missing = sdk?.missing.orEmpty()
                 val canImportSdk = SharedTools.canImportAndroidSdk(context, runtime.id)
                 val importingSdk = states[SharedTool.ANDROID_BUILD_TOOLS]?.running == true
-                DsSettingsGroup(if (canImportSdk) 3 else 2, containerColor = cardBg) { index ->
+                DsSettingsGroup(
+                    count = if (canImportSdk) 3 else 2,
+                    containerColor = cardBg,
+                    itemKey = { index ->
+                        when {
+                            index == 0 -> "sdk-status"
+                            canImportSdk && index == 1 -> "sdk-import"
+                            else -> "sdk-terms"
+                        }
+                    },
+                ) { index ->
                     when {
                         index == 0 -> DsSettingsRow(
                             title = stringResource(R.string.shared_tools_sdk_view),
