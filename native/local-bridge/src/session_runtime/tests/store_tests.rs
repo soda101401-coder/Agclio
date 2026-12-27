@@ -498,3 +498,39 @@ fn evicted_owner_is_not_available_for_rebinding() {
     assert_eq!(after.revision, stored.revision);
     assert_eq!(after.canonical_meta.runtime_id.as_deref(), Some("app:linux:a"));
 }
+
+#[test]
+fn message_upsert_replay_and_live_events_match_canonical_snapshot() {
+    use crate::session_runtime::types::SessionMessage;
+
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Claude, "claude-live-fold").unwrap();
+    let (mut receiver, _) = store.subscribe(&key, None);
+    let mut message: SessionMessage = serde_json::from_value(json!({
+        "id":"parent", "role":"assistant", "text":"",
+        "toolCalls":[{"id":"agent-tu-1","kind":"subagent","name":"Agent","status":"running",
+            "meta":{"description":"Inspect bridge","prompt":"Find all delta handlers"}}],
+        "updatedAtMs":1000
+    })).unwrap();
+    assert!(message.blocks.is_empty());
+    let first = store.apply_delta(&key, SessionDelta::MessageUpsert { message: message.clone() });
+    let snap = store.snapshot(&key).unwrap();
+    assert!(!snap.messages[0].blocks.is_empty());
+    let wire = serde_json::to_value(&*first).unwrap();
+    assert_eq!(wire["delta"]["message"], serde_json::to_value(&snap.messages[0]).unwrap());
+    assert_eq!(receiver.try_recv().unwrap().revision, first.revision);
+
+    message.text = "updated".into();
+    message.updated_at_ms = 2000;
+    let second = store.apply_delta(&key, SessionDelta::MessageUpsert { message });
+    let snap = store.snapshot(&key).unwrap();
+    assert!(snap.messages[0].content_rev > 1);
+    let (.., replay) = store.subscribe_with_epoch(&key, Some(first.revision), Some(first.bridge_epoch));
+    let ReplayResult::Events(replayed) = replay else { panic!("expected replay delta") };
+    assert_eq!(replayed.len(), 1);
+    assert_eq!(replayed[0].revision, second.revision);
+    let second_wire = serde_json::to_value(&*second).unwrap();
+    assert_eq!(second_wire["delta"]["message"], serde_json::to_value(&snap.messages[0]).unwrap());
+    assert_eq!(serde_json::to_value(&*replayed[0]).unwrap(), second_wire);
+    assert_eq!(serde_json::to_value(&*receiver.try_recv().unwrap()).unwrap(), second_wire);
+}

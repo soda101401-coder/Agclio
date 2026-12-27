@@ -385,7 +385,7 @@ impl SessionStore {
                 Some(snapshot) => SessionSlot::from_snapshot(snapshot, self.bridge_epoch),
                 None => SessionSlot::new(key.clone(), self.bridge_epoch),
             });
-            let delta = bound_tool_delta(&slot.snapshot, delta);
+            let delta = prepare_wire_delta(&slot.snapshot, delta);
             let ts = now_ms();
             let next_rev = slot.snapshot.revision.saturating_add(1);
             slot.snapshot.bridge_epoch = epoch;
@@ -821,8 +821,15 @@ fn truncate_tool_output(buf: &mut String) {
 }
 
 // Keep replayed and live clients on the same revision and output as the stored snapshot.
-fn bound_tool_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta) -> SessionDelta {
+fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta) -> SessionDelta {
     match &mut delta {
+        SessionDelta::MessageUpsert { message } => {
+            // Live/replay clients must receive exactly the same content order and
+            // revision as a fresh snapshot, including native adapters' legacy empty blocks.
+            let prev_rev = snapshot.messages.iter().find(|msg| msg.id == message.id)
+                .map(|msg| msg.content_rev).unwrap_or(0);
+            normalize_message_blocks(message, prev_rev);
+        }
         SessionDelta::ToolRecordUpsert { tool, .. } => truncate_tool_output(&mut tool.output),
         SessionDelta::ToolOutputAppend { message_id, tool_id, delta: chunk } => {
             let Some(msg) = snapshot.messages.iter().find(|msg| msg.id == *message_id) else {
