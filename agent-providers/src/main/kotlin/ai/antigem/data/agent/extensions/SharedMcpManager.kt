@@ -10,6 +10,10 @@ import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.sharedBridgeScope
+import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import java.net.URI
@@ -62,6 +66,8 @@ data class SharedMcpDefinition(
 
 enum class SharedMcpState { OFF, ASSIGNED, PENDING_SESSION, MISSING, CONFLICT, UNAVAILABLE }
 
+data class SharedMcpReadOwner(val scope: String, val runtimeId: String?, val profile: String, val enabledAgents: Set<AgentKind>, val agyAcp: String?, val workspace: String?)
+
 data class SharedMcpSnapshot(
     val definitions: List<SharedMcpDefinition>,
     val states: Map<String, Map<AgentKind, SharedMcpState>>,
@@ -76,6 +82,14 @@ data class SharedMcpSnapshot(
 class SharedMcpManager(context:Context,private val agy:AgyMcpManager,private val claude:ClaudeConfigManager?,private val codex:CodexSessionFacade?,private val openCode:OpenCodeSessionFacade?,private val enabledAgents:Set<AgentKind>,private val dsh:DshChatBackend?=null){
     private val app=context.applicationContext
     private val json=Json{ignoreUnknownKeys=false;encodeDefaults=true}
+    fun readOwner(workspace: String? = null): SharedMcpReadOwner {
+        val runtime = if (AuthPreferences.isRemoteEndpoint()) null else RuntimeEnvironments.current(app)
+        val scope = RustPublicServices.sharedBridgeScope() +
+            (runtime?.let { "\u0000" + RustPublicServices.memoryScope(it.id) + "\u0000" + LinuxEnvironmentManager.executorChanges.value } ?: "")
+        return SharedMcpReadOwner(scope, runtime?.id, runCatching { SharedMcpCatalogStore.currentProfile(app) }.getOrDefault("unavailable") + "\u0000" + AgentPersistentStorage.activeProfile(app),
+            enabledAgents.toSet(), AcpPreferences.get(app).provider(AgentKind.AGY)?.id, workspace)
+    }
+
     private fun scopeId():String{check(!AuthPreferences.isRemoteEndpoint()){"Shared MCP assignment requires local runtime"};return RuntimeEnvironments.current(app).id}
     private fun checkScope(scope:String){check(scopeId()==scope){"Agent runtime changed; reopen shared MCP settings"}}
     private fun agyAcpSelected()=AcpPreferences.get(app).provider(AgentKind.AGY)?.id=="agy"

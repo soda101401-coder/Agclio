@@ -11,7 +11,6 @@ import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.rememberRouteMotionSettled
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -68,16 +67,16 @@ internal fun McpSettingsScreen(
     var nativeMcp by remember(origin, online, streamRevision, ownerStatus.accountRevision, accountEmail) {
         mutableStateOf<ai.antigem.data.remote.services.AgyMcpService.Snapshot?>(null)
     }
-    val routeSettled by rememberRouteMotionSettled()
-    LaunchedEffect(routeSettled, origin, online) {
-        if (!routeSettled) return@LaunchedEffect
-        mcpManager.loadMcpServers()
+    var observedRead by remember { mutableStateOf<Pair<ai.antigem.data.agent.agy.AgyMcpManager.ReadOrigin, Boolean>?>(null) }
+    LaunchedEffect(origin, online) {
+        val firstEntry = observedRead == null
+        observedRead = origin to online
+        mcpManager.loadMcpServers(onlyIfMissing = firstEntry)
     }
-    LaunchedEffect(routeSettled, origin, online, streamRevision, ownerStatus.accountRevision, accountEmail) {
-        if (!routeSettled) return@LaunchedEffect
+    LaunchedEffect(origin, online, streamRevision, ownerStatus.accountRevision, accountEmail) {
         if (online) mcpManager.observeNativeMcp { nativeMcp = it }
     }
-    val lastFetch = configAndLastFetch.takeIf { loadedOrigin == origin && !accountBusy }.orEmpty()
+    val lastFetch = configAndLastFetch.takeIf { loadedOrigin == origin }.orEmpty()
     val cached = lastFetch.map {
         it.copy(status = "MCP_SERVER_STATUS_UNKNOWN", error = null, hasAuthToken = false,
             oauthAvailable = online && it.oauthAvailable, needsPluginSignIn = online && it.needsPluginSignIn)
@@ -99,13 +98,8 @@ internal fun McpSettingsScreen(
     val cascadePluginsError by mcpManager.cascadePluginsError.collectAsStateWithLifecycle()
     val installingCascadePluginId by mcpManager.installingCascadePluginId.collectAsStateWithLifecycle()
 
-    if (accountBusy) {
-        Box(Modifier.padding(top = LocalPageHeaderHeight.current)) {
-            DsLoadingRow(label = stringResource(R.string.agy_mcp_checking_account))
-        }
-        return
-    }
     val nativeNotice = when {
+        accountBusy -> stringResource(R.string.agy_mcp_checking_account)
         !online -> stringResource(R.string.agy_mcp_hub_offline)
         nativeMcp == null -> stringResource(
             R.string.agy_mcp_cached_state,
@@ -116,7 +110,7 @@ internal fun McpSettingsScreen(
     key(origin, online, accountEmail) {
         McpSubScreen(
             mcpServers = mcpServers,
-            isLoading = isMcpLoading || nativeMcp?.loading == true,
+            isLoading = isMcpLoading || nativeMcp?.loading == true || (accountBusy && lastFetch.isEmpty()),
             isRefreshing = isMcpRefreshing,
             nativeStateNotice = nativeNotice,
             refreshingServerName = refreshingMcpServer,

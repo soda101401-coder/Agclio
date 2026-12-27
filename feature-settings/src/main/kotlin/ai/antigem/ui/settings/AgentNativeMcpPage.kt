@@ -63,19 +63,23 @@ internal fun AgentNativeMcpPage(
     }
 
     val scope = rememberCoroutineScope()
-    var snapshot by remember(manager, agent) { mutableStateOf<SharedMcpSnapshot?>(null) }
-    var busy by remember(manager, agent) { mutableStateOf(false) }
-    var failed by remember(manager, agent) { mutableStateOf(false) }
-    var showAddMenu by remember(manager, agent) { mutableStateOf(false) }
-    var addDraft by remember(manager, agent) { mutableStateOf<McpDraft?>(null) }
-    var addError by remember(manager, agent) { mutableStateOf<String?>(null) }
-    var showImportSheet by remember(manager, agent) { mutableStateOf(false) }
-    var showMountSheet by remember(manager, agent) { mutableStateOf(false) }
-    var importBusy by remember(manager, agent) { mutableStateOf(false) }
-    var inspectingId by remember(manager, agent) { mutableStateOf<String?>(null) }
+    observedSettingsReadEpoch(context)
+    val owner = manager.readOwner()
+    val readState = settingsReadDisplay(SharedMcpSettingsRead.projection, owner)
+    val snapshot = readState?.snapshot
+    var requestedOwner by remember { mutableStateOf<ai.antigem.data.agent.extensions.SharedMcpReadOwner?>(null) }
+    var busy by remember(owner, agent) { mutableStateOf(false) }
+    var failed by remember(owner, agent) { mutableStateOf(false) }
+    var showAddMenu by remember(owner, agent) { mutableStateOf(false) }
+    var addDraft by remember(owner, agent) { mutableStateOf<McpDraft?>(null) }
+    var addError by remember(owner, agent) { mutableStateOf<String?>(null) }
+    var showImportSheet by remember(owner, agent) { mutableStateOf(false) }
+    var showMountSheet by remember(owner, agent) { mutableStateOf(false) }
+    var importBusy by remember(owner, agent) { mutableStateOf(false) }
+    var inspectingId by remember(owner, agent) { mutableStateOf<String?>(null) }
 
-    suspend fun refresh() {
-        snapshot = manager.snapshot()
+    suspend fun refresh(force: Boolean = true) {
+        SharedMcpSettingsRead.refresh(manager, owner, force).getOrThrow()
     }
 
     fun runMutation(action: suspend () -> Unit) {
@@ -103,11 +107,14 @@ internal fun AgentNativeMcpPage(
         }
     }
 
-    LaunchedEffect(manager, agent) {
-        busy = true
+    LaunchedEffect(owner, agent) {
+        val firstEntry = requestedOwner == null
+        requestedOwner = owner
+        if (firstEntry && SharedMcpSettingsRead.projection.states.value[owner]?.snapshot != null) return@LaunchedEffect
+        busy = snapshot == null
         failed = false
         try {
-            refresh()
+            refresh(false)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -314,10 +321,10 @@ internal fun AgentNativeMcpPage(
     }
 
     SettingsPageBody {
-        if (busy && snapshot == null) {
+        if ((busy || readState?.refreshing != false) && snapshot == null) {
             DsLoadingRow(label = stringResource(R.string.shared_mcp_loading))
         }
-        if (failed) {
+        if (failed || readState?.error != null) {
             DsHintBanner(text = stringResource(R.string.shared_mcp_failure), tone = DsStatusTone.DANGER)
         }
         if (!busy && snapshot != null && definitions.isEmpty()) {

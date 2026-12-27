@@ -57,27 +57,35 @@ fun AgentMemoryScreen(
 ) {
     val storageScope = ai.antigem.ui.components.observedPersistenceStorageScope()
     val cleanNs = MemoryBridgeClient.normalizeNamespace(namespace)
-    key(storageScope, cleanNs) {
-        AgentMemoryScopedScreen(storageScope, cleanNs, onOpenClaudeMemory, onOpenCodexMemory)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val epoch = observedSettingsReadEpoch(context)
+    val owner = remember(context, storageScope, cleanNs, epoch) { MemorySettingsRead.owner(context, storageScope, cleanNs) }
+    key(owner) {
+        AgentMemoryScopedScreen(owner, onOpenClaudeMemory, onOpenCodexMemory)
     }
 }
 
 @Composable
 private fun AgentMemoryScopedScreen(
-    storageScope: String,
-    namespace: String,
+    owner: MemorySettingsRead.Owner,
     onOpenClaudeMemory: (() -> Unit)?,
     onOpenCodexMemory: (() -> Unit)?
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val storageScope = owner.storageScope
+    val namespace = owner.namespace
     val isDotNamespace = namespace == MemoryBridgeClient.DOT_NAMESPACE
     val resources = LocalResources.current
     val changes by AgentMemory.changes.collectAsStateWithLifecycle()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     var reload by remember { mutableIntStateOf(0) }
-    var loading by remember { mutableStateOf(true) }
-    var loadError by remember { mutableStateOf<String?>(null) }
-    var memories by remember { mutableStateOf<List<MemoryBridgeClient.Memory>>(emptyList()) }
+    val readState = settingsReadDisplay(MemorySettingsRead.projection, owner)
+    val loading = readState?.refreshing ?: true
+    val loadError = readState?.error?.let { it.message ?: resources.getString(R.string.agclio_memory_ui_bridge_unreachable) }
+    val memories = readState?.snapshot.orEmpty()
+    val initialLoading = loading && readState?.snapshot == null
+    var requestedRevision by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     var search by remember { mutableStateOf(AgentMemorySearch<MemoryBridgeClient.SearchResult>()) }
     val query = search.query
@@ -87,16 +95,13 @@ private fun AgentMemoryScopedScreen(
     // A memory with a blank id is a new one.
     var editing by remember { mutableStateOf<MemoryBridgeClient.Memory?>(null) }
 
-    LaunchedEffect(changes, reload) {
-        loading = true
-        val r = MemoryBridgeClient.list(storageScope, namespace = namespace)
-        ensureActive()
-        r.onSuccess { (_, list) -> memories = list; loadError = null }
-            .onFailure {
-                loadError = it.message ?: resources.getString(R.string.agclio_memory_ui_bridge_unreachable)
-                // Retain the last display for context, but never treat it as a fresh inventory.
-            }
-        loading = false
+    LaunchedEffect(owner, changes, reload) {
+        val revision = changes to reload
+        val force = requestedRevision != null && requestedRevision != revision
+        requestedRevision = revision
+        if (force || isDotNamespace || MemorySettingsRead.projection.states.value[owner]?.snapshot == null) {
+            MemorySettingsRead.refresh(context, owner, force)
+        }
     }
 
     LaunchedEffect(query, changes) {
@@ -138,8 +143,6 @@ private fun AgentMemoryScopedScreen(
         }
         return
     }
-
-    val context = androidx.compose.ui.platform.LocalContext.current
 
     val memEnabled by AgentMemory.enabled.collectAsStateWithLifecycle()
     val memAgents by AgentMemory.agents.collectAsStateWithLifecycle()
@@ -218,7 +221,7 @@ private fun AgentMemoryScopedScreen(
                 )
             }
         )
-        if (if (query.isEmpty()) loading else search.pending) {
+        if (if (query.isEmpty()) initialLoading else search.pending) {
             DsLoadingRow(stringResource(R.string.bridge_ui_checking))
         }
         Spacer(Modifier.height(AgclioDesign.spacing.sm))

@@ -141,18 +141,29 @@ class AgyMcpManager(
     }
 
     private var loadMcpJob: Job? = null
-    fun loadMcpServers() {
+    private var loadMcpOrigin: ReadOrigin? = null
+    private val loadGeneration = java.util.concurrent.atomic.AtomicLong()
+
+    @Synchronized
+    fun loadMcpServers(onlyIfMissing: Boolean = false) {
+        val origin = readOrigin()
+        if (loadMcpJob?.isActive == true && loadMcpOrigin == origin) return
+        if (onlyIfMissing && _mcpReadOrigin.value == origin) return
         loadMcpJob?.cancel()
-        loadMcpJob = backendScope.launch { loadMcpServersNow() }
+        loadMcpOrigin = origin
+        loadMcpJob = backendScope.launch { loadMcpServersNow(origin) }
     }
 
-    private suspend fun loadMcpServersNow(): List<McpServerState>? {
+    private suspend fun loadMcpServersNow(origin: ReadOrigin = readOrigin()): List<McpServerState>? {
+        if (readOrigin() != origin) return null
+        val request = loadGeneration.incrementAndGet()
         _isMcpLoading.value = true
         _mcpErrorMessage.value = null
-        _mcpReadOrigin.value = null
-        _mcpServers.value = emptyList()
-        _adminDisabledServers.value = emptySet()
-        val origin = readOrigin()
+        if (_mcpReadOrigin.value != origin) {
+            _mcpReadOrigin.value = null
+            _mcpServers.value = emptyList()
+            _adminDisabledServers.value = emptySet()
+        }
         val hubUrl = origin.hub
         try {
             // 1. Fetch live states from AGY daemon
@@ -175,9 +186,11 @@ class AgyMcpManager(
                 fetchError = failure.message ?: "无法读取原生 MCP 配置。"
                 null
             }
+            var configReadConfirmed = false
             if (!configRaw.isNullOrBlank()) {
                 try {
                     val cfgJson = JSONObject(configRaw)
+                    configReadConfirmed = true
                     val serversObj = cfgJson.optJSONObject("mcpServers")
                     if (serversObj != null) {
                         val keys = serversObj.keys()
@@ -246,18 +259,17 @@ class AgyMcpManager(
                         }
                     }
                 } catch (e: Exception) {
+                    configReadConfirmed = false
+                    fetchError = e.message ?: "无法读取原生 MCP 配置。"
                     Log.e(TAG, "Error parsing mcp_config.json: ${e.message}")
                 }
             }
 
-            if (fetchError != null) {
-                _mcpErrorMessage.value = fetchError
-            }
-
             currentCoroutineContext().ensureActive()
-            check(readOrigin() == origin) {
-                "Hub 已切换，请刷新。"
-            }
+            if (readOrigin() != origin || loadGeneration.get() != request) return null
+            if (fetchError != null) _mcpErrorMessage.value = fetchError
+            // A failed read must not empty a previously confirmed same-owner directory.
+            if (!configReadConfirmed && nativeRows == null) return null
             val sorted = sanitizeAndSortServers(liveList)
             _mcpServers.value = sorted
             _adminDisabledServers.value = sorted.filter { it.disabledByAdmin }.map { it.name }.toSet()
@@ -266,12 +278,12 @@ class AgyMcpManager(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
-            _mcpServers.value = emptyList()
-            _adminDisabledServers.value = emptySet()
-            _mcpErrorMessage.value = e.message
+            if (readOrigin() == origin && loadGeneration.get() == request) {
+                _mcpErrorMessage.value = e.message
+            }
             return null
         } finally {
-            _isMcpLoading.value = false
+            if (loadGeneration.get() == request) _isMcpLoading.value = false
         }
     }
 

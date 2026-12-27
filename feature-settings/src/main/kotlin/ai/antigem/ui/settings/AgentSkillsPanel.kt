@@ -123,24 +123,32 @@ internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boole
     val auth = remember(context) { AuthPreferences.getInstance(context) }
     val remote by remember(auth) { auth.observeRemoteMode() }.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentRemoteMode)
     val endpoint by auth.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentBridgeHttpUrl)
-    key(agent, runtime.id, remote, endpoint) {
-        val target = remember(runtime.id, remote, endpoint) {
-            AgentSkillsClient.Target(if (remote) null else runtime.id, if (remote) endpoint.trimEnd('/') else null)
-        }
-        AgentSkillsScopedContent(agent,accent,showAdd,showInstalled,target,inventoryRevision,onChanged,onBusyChanged)
+    val target = remember(runtime.id, remote, endpoint) {
+        AgentSkillsClient.Target(if (remote) null else runtime.id, if (remote) endpoint.trimEnd('/') else null)
+    }
+    val epoch = observedSettingsReadEpoch(context)
+    val owner = remember(context, agent, target, epoch) { SkillsSettingsRead.owner(context, agent, target) }
+    key(owner) {
+        AgentSkillsScopedContent(agent,accent,showAdd,showInstalled,owner,inventoryRevision,onChanged,onBusyChanged)
     }
 }
 
 @Composable
 private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean,
-    skillsTarget: AgentSkillsClient.Target,inventoryRevision:Int,onChanged:()->Unit,onBusyChanged:(Boolean)->Unit) {
+    owner: SkillsSettingsRead.Owner,inventoryRevision:Int,onChanged:()->Unit,onBusyChanged:(Boolean)->Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val skillsTarget = owner.target
     var skillQuery by remember(agent) { mutableStateOf("") }
-    var skills by remember { mutableStateOf<List<AgentSkillDto>?>(null) }
-    var dir by remember { mutableStateOf("") }
-    var loadError by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(false) }
+    val readState = settingsReadDisplay(SkillsSettingsRead.projection, owner)
+    val skills = readState?.snapshot?.skills
+    val dir = readState?.snapshot?.dir.orEmpty()
+    val loadError = readState?.error?.let {
+        if (AgentSkillsClient.isDiscoveryTimeout(it)) context.getString(R.string.agent_skills_panel_discovery_timed_out)
+        else it.message ?: context.getString(R.string.agent_skills_panel_read_failed)
+    }
+    val loading = readState?.refreshing ?: true
+    var requestedRevision by remember { mutableStateOf<Int?>(null) }
     val busy = remember { mutableStateMapOf<String, String>() } // skill id → update | remove
     var confirmRemove by remember { mutableStateOf<AgentSkillDto?>(null) }
 
@@ -177,20 +185,14 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         fileOwner=runtime to runCatching{LocalSkillImportStage.captureProfile(context)}.getOrElse{return false};return true
     }
 
-    suspend fun reload() {
-        loading = true
-        AgentSkillsClient.list(agent, skillsTarget)
-            .onSuccess { skills = it.skills; dir = it.dir; loadError = null }
-            .onFailure {
-                loadError = if (AgentSkillsClient.isDiscoveryTimeout(it)) {
-                    context.getString(R.string.agent_skills_panel_discovery_timed_out)
-                } else {
-                    it.message ?: context.getString(R.string.agent_skills_panel_read_failed)
-                }
-            }
-        loading = false
+    suspend fun reload(force: Boolean = true) {
+        SkillsSettingsRead.refresh(context, owner, force)
     }
-    LaunchedEffect(agent, inventoryRevision) { reload() }
+    LaunchedEffect(owner, inventoryRevision) {
+        val force = requestedRevision != null && requestedRevision != inventoryRevision
+        requestedRevision = inventoryRevision
+        if (force || SkillsSettingsRead.projection.states.value[owner]?.snapshot == null) reload(force)
+    }
 
     fun find() {
         val text = source.trim()
@@ -416,7 +418,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         }
         val list = skills
         when {
-            loading || (list == null && loadError == null) ->
+            list == null && (loading || loadError == null) ->
                 DsLoadingRow(label = stringResource(R.string.agclio_skills_loading))
             list != null && list.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.Skills, title = stringResource(R.string.agent_skills_panel_empty))
         }

@@ -75,21 +75,25 @@ internal fun SharedMcpContent(
     val nativeAgy = usesNativeAgySettings()
     var workspaceScope by remember(projectPath, nativeAgy) { mutableStateOf(false) }
     val agyWorkspace = projectPath.takeIf { nativeAgy && workspaceScope }
-    var snapshot by remember(manager, agyWorkspace) { mutableStateOf<SharedMcpSnapshot?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var importBusy by remember { mutableStateOf(false) }
-    var mutating by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf<McpDraft?>(null) }
-    var editing by remember { mutableStateOf<SharedMcpDefinition?>(null) }
-    var removing by remember { mutableStateOf<SharedMcpDefinition?>(null) }
-    var selectedDefId by remember { mutableStateOf<String?>(null) }
-    var showPresets by remember { mutableStateOf(false) }
-    var showAdvanced by remember(selectedDefId) { mutableStateOf(false) }
-    var enableSelection by remember { mutableStateOf<SharedMcpDefinition?>(null) }
-    var lastReceipt by remember(manager,agyWorkspace) { mutableStateOf<ai.antigem.data.agent.extensions.SharedMcpBatchResult?>(null) }
+    observedSettingsReadEpoch(context)
+    val owner = manager.readOwner(agyWorkspace)
+    val readState = settingsReadDisplay(SharedMcpSettingsRead.projection, owner)
+    val snapshot = readState?.snapshot
+    var requested by remember { mutableStateOf<Pair<ai.antigem.data.agent.extensions.SharedMcpReadOwner, Int>?>(null) }
+    var busy by remember(owner) { mutableStateOf(false) }
+    var importBusy by remember(owner) { mutableStateOf(false) }
+    var mutating by remember(owner) { mutableStateOf(false) }
+    var failed by remember(owner) { mutableStateOf(false) }
+    var draft by remember(owner) { mutableStateOf<McpDraft?>(null) }
+    var editing by remember(owner) { mutableStateOf<SharedMcpDefinition?>(null) }
+    var removing by remember(owner) { mutableStateOf<SharedMcpDefinition?>(null) }
+    var selectedDefId by remember(owner) { mutableStateOf<String?>(null) }
+    var showPresets by remember(owner) { mutableStateOf(false) }
+    var showAdvanced by remember(owner, selectedDefId) { mutableStateOf(false) }
+    var enableSelection by remember(owner) { mutableStateOf<SharedMcpDefinition?>(null) }
+    var lastReceipt by remember(owner) { mutableStateOf<ai.antigem.data.agent.extensions.SharedMcpBatchResult?>(null) }
 
-    suspend fun refresh() { snapshot = manager.snapshot(agyWorkspace) }
+    suspend fun refresh(force: Boolean = true) { SharedMcpSettingsRead.refresh(manager, owner, force).getOrThrow() }
     fun perform(onSkipped: () -> Unit = {}, action: suspend () -> Unit) {
         if (busy || importBusy) {
             onSkipped()
@@ -112,10 +116,14 @@ internal fun SharedMcpContent(
             }
         }
     }
-    LaunchedEffect(manager, agyWorkspace, inventoryRevision) {
-        busy = true
+    LaunchedEffect(owner, inventoryRevision) {
+        val previous = requested
+        requested = owner to inventoryRevision
+        val force = previous != null && previous.first == owner && previous.second != inventoryRevision
+        if (previous == null && SharedMcpSettingsRead.projection.states.value[owner]?.snapshot != null) return@LaunchedEffect
+        busy = snapshot == null
         failed = false
-        try { refresh() }
+        try { refresh(force) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { failed = true }
         finally { busy = false }
@@ -210,8 +218,8 @@ internal fun SharedMcpContent(
             }
         }
     }
-    if (busy) DsLoadingRow(label = stringResource(R.string.shared_mcp_loading))
-    if (failed) DsHintBanner(text = stringResource(R.string.shared_mcp_failure), tone = DsStatusTone.DANGER)
+    if ((busy || readState?.refreshing != false) && snapshot == null) DsLoadingRow(label = stringResource(R.string.shared_mcp_loading))
+    if (failed || readState?.error != null) DsHintBanner(text = stringResource(R.string.shared_mcp_failure), tone = DsStatusTone.DANGER)
     lastReceipt?.let { receipt ->
         val text=receipt.receiptSummary(context)
         if(text.isNotBlank())DsHintBanner(text, tone=if(receipt.hasUnconfirmedTargets())DsStatusTone.WARNING else DsStatusTone.NEUTRAL)

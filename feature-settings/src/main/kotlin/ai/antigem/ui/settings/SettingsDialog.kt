@@ -189,6 +189,14 @@ fun SettingsDialog(
     fun providerReady(kind: ai.antigem.domain.model.AgentKind): Boolean =
         hasChosenAgents && kind in enabledAgents
 
+    PrefetchSettingsRoute(
+        isActive, currentSection, activationContext, activationRuntime, sharedMcpManager, mcpManager,
+        claudePage, codexPage, openCodePage, dshPage,
+        if (currentSection == SettingsSection.MCP) agySettingsUseAcp ?: usesNativeAgySettings() else false,
+        observedSettingsReadEpoch(activationContext),
+        ::providerReady,
+    )
+
     // The existing parent contract determines the destinations; only committed Back changes it.
     // Server settings own a pending-changes confirmation before leaving.
     val entryRoot = if (returnToCaller && entrySection != SettingsSection.SERVERS) entrySection else SettingsSection.MAIN
