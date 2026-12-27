@@ -1071,4 +1071,74 @@ async fn agy_discovery_native_unsupported_is_not_an_empty_success() {
         hub.abort();
     }
 }
+
+#[tokio::test]
+async fn agy_resume_preserves_running_live_snapshot_on_same_hub() {
+    let state = MockHubState { recovery_steps: Some(Vec::new()), ..Default::default() };
+    let (target, server) = spawn_mock_hub(state).await;
+    let store = SessionStore::new();
+    let driver = AgyDriver::with_resolver(store.clone(), Arc::new(StaticResolver { target }));
+    let ctx = DriverContext { profile: "work".to_owned(), ..Default::default() };
+    let created = driver.create_session(&ctx, json!({"cascadeId":"cas-live-run"})).await.unwrap();
+    let key = created.key;
+    let mut live = store.snapshot(&key).unwrap();
+    live.run_state.phase = RunPhase::Running;
+    live.run_state.active_turn_id = Some("turn-agy-1".into());
+    live.messages.push(crate::session_runtime::types::SessionMessage {
+        id: "u-agy-1".into(),
+        role: "user".into(),
+        text: "Run live Agy task".into(),
+        thought: None,
+        tool_calls: Vec::new(),
+        blocks: Vec::new(),
+        content_rev: 1,
+        turn_id: Some("turn-agy-1".into()),
+        streaming: false,
+        meta: json!({}),
+        updated_at_ms: 1700000010000,
+    });
+    store.replace_snapshot(live);
+
+    let resumed = driver.resume_session(&ctx, &key, json!({"attachStream":false})).await.unwrap();
+    assert_eq!(resumed.run_state.phase, RunPhase::Running);
+    assert_eq!(resumed.run_state.active_turn_id.as_deref(), Some("turn-agy-1"));
+    assert_eq!(resumed.messages.len(), 1);
+    assert_eq!(resumed.messages[0].text, "Run live Agy task");
+    server.abort();
+}
+
+#[tokio::test]
+async fn agy_list_sessions_merges_active_store_snapshot() {
+    let state = MockHubState::default();
+    let (target, server) = spawn_mock_hub(state).await;
+    let store = SessionStore::new();
+    let driver = AgyDriver::with_resolver(store.clone(), Arc::new(StaticResolver { target }));
+    let ctx = DriverContext { profile: "work".to_owned(), ..Default::default() };
+    let created = driver.create_session(&ctx, json!({"cascadeId":"cas-unindexed-live"})).await.unwrap();
+    let key = created.key;
+    let mut live = store.snapshot(&key).unwrap();
+    live.run_state.phase = RunPhase::Running;
+    live.updated_at_ms = 1700000099000;
+    live.messages.push(crate::session_runtime::types::SessionMessage {
+        id: "u-agy-2".into(),
+        role: "user".into(),
+        text: "<antigem-expansion command=\"\">hidden</antigem-expansion>\n\nLive Agy background turn".into(),
+        thought: None,
+        tool_calls: Vec::new(),
+        blocks: Vec::new(),
+        content_rev: 1,
+        turn_id: Some("turn-agy-2".into()),
+        streaming: false,
+        meta: json!({}),
+        updated_at_ms: 1700000099000,
+    });
+    store.replace_snapshot(live);
+
+    let rows = driver.list_sessions(&ctx).await.unwrap();
+    let found = rows.iter().find(|r| r.key.conversation_id == "cas-unindexed-live").expect("active Agy session should be merged into list_sessions");
+    assert_eq!(found.title, "Live Agy background turn");
+    assert_eq!(found.phase, RunPhase::Running);
+    server.abort();
+}
+
 include!("agy_cloud_tests.rs");

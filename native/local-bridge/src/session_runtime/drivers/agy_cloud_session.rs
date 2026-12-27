@@ -85,6 +85,61 @@ impl AgyDriver {
                 let annotations = row.native_ext["annotations"].as_object().cloned().unwrap_or_default();
                 self.cache_annotations_patch(&row.key, &Value::Object(annotations), true);
             }
+            let seen_ids: std::collections::HashSet<String> = summaries.iter().map(|s| s.key.conversation_id.clone()).collect();
+            for key in self.store.list_keys_for(&ctx.profile, Some(ProviderId::Agy)) {
+                if seen_ids.contains(&key.conversation_id) {
+                    continue;
+                }
+                let Some(snap) = self.store.snapshot(&key) else {
+                    continue;
+                };
+                let is_active = matches!(
+                    snap.run_state.phase,
+                    RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval | RunPhase::Cancelling
+                );
+                if !is_active && (snap.messages.is_empty() || snap.canonical_meta.archived) {
+                    continue;
+                }
+                if target.runtime_binding.is_some() && self.persisted_binding(&key) != target.runtime_binding {
+                    continue;
+                }
+                let cfg = self.session_config(&key);
+                let raw_title = snap
+                    .canonical_meta
+                    .title
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| {
+                        snap.messages.iter().find_map(|m| {
+                            if m.role == "user" && !m.text.trim().is_empty() {
+                                Some(m.text.as_str())
+                            } else {
+                                None
+                            }
+                        })
+                    })
+                    .unwrap_or("Antigravity");
+                let cleaned = crate::session_runtime::sync::clean_history_title(raw_title);
+                let title = if cleaned.is_empty() { "Antigravity".to_owned() } else { cleaned };
+                let mut native_ext = json!({
+                    "archived": snap.canonical_meta.archived,
+                    "config": cfg.to_config_summary(),
+                });
+                cfg.publish_cloud(&mut native_ext);
+                if let Some((runtime, generation)) = target.runtime_binding.as_ref() {
+                    native_ext["agyHub"] = json!({"runtimeId": runtime, "generation": generation});
+                }
+                summaries.push(SessionSummary {
+                    key,
+                    title,
+                    cwd: if cfg.cloud { None } else { snap.canonical_meta.cwd.clone() },
+                    updated_at_ms: snap.updated_at_ms,
+                    phase: snap.run_state.phase,
+                    native_ext,
+                    pending_approval_count: snap.pending_approvals.len() as u32,
+                    canonical_meta: snap.canonical_meta.clone(),
+                });
+            }
             summaries.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
             Ok(summaries)
         })
@@ -171,6 +226,17 @@ impl AgyDriver {
                 req.insert("disableRehydration".to_owned(), json!(dr));
             }
             let existing = self.store.snapshot(key);
+            if let Some(live) = existing.as_ref().filter(|s| {
+                matches!(
+                    s.run_state.phase,
+                    RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval | RunPhase::Cancelling
+                ) && self.persisted_binding(key) == target.runtime_binding
+            }) {
+                if params["attachStream"].as_bool().unwrap_or(true) {
+                    self.ensure_state_stream(ctx, key, &target);
+                }
+                return Ok(live.clone());
+            }
             let expected = existing.as_ref().map_or(0, |s| s.revision);
             let resp = self
                 .rpc(
@@ -214,8 +280,20 @@ impl AgyDriver {
                 return Err(DriverError::conflict("AGY session owner changed during resume"));
             }
             self.record_hub(ctx, &mut snapshot, &target).await?;
-            let stored = self.store.replace_snapshot_at_revision(snapshot, Some(expected))
-                .ok_or_else(|| DriverError::conflict("AGY live history advanced during resume; retain newer session"))?;
+            let stored = match self.store.replace_snapshot_at_revision(snapshot, Some(expected)) {
+                Some(stored) => stored,
+                None => {
+                    if current_binding == target.runtime_binding {
+                        if let Some(live) = self.store.snapshot(key) {
+                            if params["attachStream"].as_bool().unwrap_or(true) {
+                                self.ensure_state_stream(ctx, key, &target);
+                            }
+                            return Ok(live);
+                        }
+                    }
+                    return Err(DriverError::conflict("AGY live history advanced during resume; retain newer session"));
+                }
+            };
             if current_binding != target.runtime_binding {
                 stop_keyed_stream(&self.active_streams, key);
             }
