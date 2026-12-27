@@ -17,6 +17,7 @@ dependencies {
     api(project(":core-prefs"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.okhttp)
+    implementation("com.k2fsa.sherpa.onnx:sherpa-onnx-static-link-onnxruntime:2.0.4@aar")
     implementation(libs.webrtc.android)
     implementation("com.github.mwiede:jsch:0.2.20")
     implementation("com.github.termux.termux-app:terminal-emulator:v0.118.3")

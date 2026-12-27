@@ -1,6 +1,7 @@
 package ai.antigem.core.voice
 
 import android.content.Context
+import ai.antigem.data.local.AndroidVoiceInference
 import android.os.Handler
 import android.os.Looper
 import android.speech.SpeechRecognizer
@@ -141,14 +142,14 @@ class VoiceDictationController(
                     SttProviderKind.SYSTEM_OFFLINE -> startSystemRecognizer(resolved)
                     SttProviderKind.AGY_NATIVE -> startAgyCapture(resolved)
                     SttProviderKind.CLAUDE_NATIVE -> startClaudeCapture(resolved)
-                    SttProviderKind.OPENAI_COMPATIBLE -> startBufferedCapture(resolved)
+                    SttProviderKind.APP_LOCAL, SttProviderKind.OPENAI_COMPATIBLE -> startBufferedCapture(resolved)
                     SttProviderKind.AUTO -> startSystemRecognizer(resolved.copy(provider = SttProviderKind.SYSTEM_OFFLINE))
                 }
             }
             SttProviderKind.SYSTEM_OFFLINE -> startSystemRecognizer(config)
             SttProviderKind.AGY_NATIVE -> startAgyCapture(config)
             SttProviderKind.CLAUDE_NATIVE -> startClaudeCapture(config)
-            SttProviderKind.OPENAI_COMPATIBLE -> startBufferedCapture(config)
+            SttProviderKind.APP_LOCAL, SttProviderKind.OPENAI_COMPATIBLE -> startBufferedCapture(config)
         }
     }
 
@@ -169,7 +170,7 @@ class VoiceDictationController(
 
             SttProviderKind.CLAUDE_NATIVE -> finalizeClaudeCapture(config)
             SttProviderKind.AGY_NATIVE -> finishAgyCapture()
-            SttProviderKind.OPENAI_COMPATIBLE -> finalizeBufferedCapture(config)
+            SttProviderKind.APP_LOCAL, SttProviderKind.OPENAI_COMPATIBLE -> finalizeBufferedCapture(config)
         }
     }
 
@@ -590,17 +591,17 @@ class VoiceDictationController(
 
         transcribeJob?.cancel()
         transcribeJob = scope.launch(Dispatchers.IO) {
-            val wav = WavEncoder.encodePcm16ToWav(pcmBytes, sampleRate = CAPTURE_SAMPLE_RATE, channels = 1)
-            val apiKey = VoicePreferences.getApiKey(appContext, config.apiKeySlot)
-            val result = audioClient.transcribe(
-                baseUrl = config.baseUrl,
-                apiKey = apiKey,
-                model = config.model,
-                wavBytes = wav,
-                language = config.language,
-                prompt = config.promptHint,
-                slot = config.apiKeySlot
-            )
+            val result = if (config.provider == SttProviderKind.APP_LOCAL) {
+                runCatching { AndroidVoiceInference.transcribe(appContext, pcmBytes, config.language) }
+                    .onFailure { if (it is CancellationException) throw it }
+            } else {
+                val wav = WavEncoder.encodePcm16ToWav(pcmBytes, sampleRate = CAPTURE_SAMPLE_RATE, channels = 1)
+                val apiKey = VoicePreferences.getApiKey(appContext, config.apiKeySlot)
+                audioClient.transcribe(
+                    baseUrl = config.baseUrl, apiKey = apiKey, model = config.model, wavBytes = wav,
+                    language = config.language, prompt = config.promptHint, slot = config.apiKeySlot
+                )
+            }
             if (!isActive) return@launch
             withContext(Dispatchers.Main.immediate) {
                 result.onSuccess { text ->

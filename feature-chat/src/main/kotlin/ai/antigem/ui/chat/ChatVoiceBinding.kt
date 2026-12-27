@@ -10,7 +10,7 @@ import ai.antigem.data.session.ProviderId
 import androidx.lifecycle.viewModelScope
 import ai.antigem.data.agent.codex.CodexRealtimeBridge
 import ai.antigem.data.agent.codex.ensureThreadReadyForVoice
-import ai.antigem.data.local.LocalVoiceServerManager
+import ai.antigem.data.local.AppVoiceModels
 import ai.antigem.data.remote.PromptExpansion
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
@@ -67,49 +67,20 @@ internal fun rememberChatVoiceBinding(
         { resolveClaudeVoiceAccess(context.applicationContext) }
     }
 
-    var origin by remember { mutableStateOf<SendOriginSnapshot?>(null) }
-
-    val streamViaAgyHub: () -> ai.antigem.core.voice.AgyDictationStream = remember(viewModel) {
-        {
-            val snap = origin
-            val boundStream: ai.antigem.core.voice.AgyDictationStream = { audio, onReady, onPartial ->
-                if (snap == null) {
-                    Result.failure(IllegalStateException("The original AGY dictation destination is unavailable."))
-                } else {
-                    val nativeId = withContext(Dispatchers.Main.immediate) {
-                        check(origin === snap && snap.matchesDestination(viewModel.currentSendOrigin().snapshot())) {
-                            "The original dictation destination changed."
-                        }
-                        viewModel.currentConversation.value?.takeIf {
-                            it.id == snap.conversationId && it.agent == AgentKind.AGY && it.acpProvider == null &&
-                                !it.isCloud && it.cloudProjectId.isNullOrBlank()
-                        }?.id.orEmpty()
-                    }
-                    streamChatAudioViaAgyHub(viewModel, nativeId, audio, onReady = {
-                        withContext(Dispatchers.Main.immediate) {
-                            check(origin === snap && snap.matchesDestination(viewModel.currentSendOrigin().snapshot())) {
-                                "The original dictation destination changed."
-                            }
-                            onReady()
-                        }
-                    }, onPartial = { text ->
-                        withContext(Dispatchers.Main.immediate) {
-                            if (origin === snap && snap.matchesDestination(viewModel.currentSendOrigin().snapshot())) onPartial(text)
-                            else throw CancellationException("The original dictation destination changed.")
-                        }
-                    })
-                }
-            }
-            boundStream
+    val transcribeViaAgyHub: suspend (ByteArray, String) -> Result<String> = remember(viewModel) {
+        { wavBytes, _ ->
+            transcribeChatAudioViaAgyHub(viewModel, currentConversationId.orEmpty(), wavBytes)
         }
     }
+
+    var origin by remember { mutableStateOf<SendOriginSnapshot?>(null) }
 
     val dictation = remember(context, viewModel) {
         VoiceDictationController(
             context = context,
             scope = scope,
             resolveClaudeAccessToken = resolveClaudeToken,
-            streamViaAgyHub = streamViaAgyHub,
+            transcribeViaAgyHub = transcribeViaAgyHub,
             resolveAutoConfig = {
                 val conv = viewModel.currentConversation.value
                 resolveAutoSttConfig(context, it, useNativeAgy =
@@ -283,12 +254,9 @@ internal fun rememberChatVoiceBinding(
                             viewModel.setDraft(threadId, TextFieldValue(input.text.toString(), input.selection))
                             nativeVoiceConversationId = threadId
                         }
-                    }.mapCatching { target ->
-                        CodexRealtimeBridge.bind(
-                            context.applicationContext, target, scope,
-                            VoicePreferences.settings.value.hardwareAecEnabled,
-                        )
-                    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    }.map { target ->
+                        CodexRealtimeBridge(target.client, target.threadId, scope, target.binding)
+                    }
                 }
             },
             onExecuteAgentTask = { instruction ->
@@ -317,7 +285,7 @@ internal fun rememberChatVoiceBinding(
                     }
             },
             resolveClaudeAccessToken = resolveClaudeToken,
-            streamViaAgyHub = streamViaAgyHub,
+            transcribeViaAgyHub = transcribeViaAgyHub,
             resolveAutoSttConfig = { resolveAutoSttConfig(context, it) },
             resolveFallbackSttConfig = ::resolveFallbackSttConfig,
             resolveAutoTtsConfig = { resolveAutoTtsConfig(context, it) },
@@ -731,7 +699,7 @@ internal fun rememberChatVoiceBinding(
             }
         }
     }
-    val localVoiceState by LocalVoiceServerManager.state.collectAsStateWithLifecycle()
+    val localVoiceState by AppVoiceModels.state.collectAsStateWithLifecycle()
     val cascadedCallActive = session.engine == VoiceModeEngine.AGENT_CASCADED &&
         session.phase != VoiceSessionPhase.IDLE && session.phase != VoiceSessionPhase.ERROR &&
         isOriginConversation()
@@ -757,7 +725,8 @@ internal fun rememberChatVoiceBinding(
         localVoiceState.hasTtsModel,
         settings.ttsProvider,
         settings.ttsBaseUrl,
-        settings.ttsVoice
+        settings.ttsVoice,
+        settings.localTtsVoice
     ) {
         resolveAvailableVoices(context, session.engine, localVoiceState, settings)
     }

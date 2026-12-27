@@ -7,7 +7,7 @@ import android.speech.SpeechRecognizer
 import androidx.core.content.ContextCompat
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.LocalServerManager
-import ai.antigem.data.local.LocalVoiceServerManager
+import ai.antigem.data.local.AppVoiceModels
 import ai.antigem.data.local.RustVoiceAudioHost
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -24,19 +24,19 @@ internal object VoiceDeviceObservation {
         val app=context.applicationContext
         scope.launch {
             val heartbeat=flow<Unit>{while(currentCoroutineContext().isActive){delay(30_000);emit(Unit)}}
-            merge(heartbeat,LocalSpeechModelManager.status.map{Unit},LocalVoiceServerManager.state.map{Unit},tts.map{Unit},
+            merge(heartbeat,LocalSpeechModelManager.status.map{Unit},AppVoiceModels.state.map{Unit},tts.map{Unit},
                 LocalServerManager.rustHostStatus.map{Unit},AgentPersistentStorage.observeActiveProfile(app).map{Unit})
                 .conflate().collect {
                     if(!LocalServerManager.hasActiveLocalRuntime())return@collect
                     try {
                         val system=LocalSpeechModelManager.status.value
-                        val models=LocalVoiceServerManager.observedVoiceCapability()
+                        val models=AppVoiceModels.observe(app)
                         val report=JSONObject().put("microphoneGranted",ContextCompat.checkSelfPermission(app,Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
                             .put("onDeviceAsrSupported",SpeechRecognizer.isOnDeviceRecognitionAvailable(app))
                             .put("systemTtsOfflineAvailable",tts.value?:JSONObject.NULL)
                             .put("systemAsr",JSONObject().put("language",system.language).put("phase",if(system.language.isBlank())"UNKNOWN" else system.phase.name)
                                 .put("progress",system.progress?:JSONObject.NULL).put("errorCode",system.errorCode?:JSONObject.NULL))
-                            .put("localModels",JSONObject().put("runtimeId",models.runtimeId?:JSONObject.NULL).put("phase",models.phase.name)
+                            .put("localModels",JSONObject().put("runtimeId",JSONObject.NULL).put("phase",models.phase.name)
                                 .put("modelId",models.modelId).put("ttsModelId",models.ttsModelId).put("hasEngine",models.hasEngine)
                                 .put("hasModel",models.hasModel).put("hasTtsModel",models.hasTtsModel).put("activeTarget",models.activeTarget?.name?:JSONObject.NULL)
                                 .put("progress",models.progress?:JSONObject.NULL).put("downloadedBytes",models.downloadedBytes?:JSONObject.NULL).put("totalBytes",models.totalBytes?:JSONObject.NULL))

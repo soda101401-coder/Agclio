@@ -21,7 +21,7 @@ import kotlinx.coroutines.sync.withLock
  * Orchestrates full-duplex Voice Mode across five interchangeable engines:
  * - AGENT_CASCADED: local/API/Hub STT -> Agclio coding agent -> streaming sentence-by-sentence TTS
  * - AGY_NATIVE: Antigravity Hub native `jetski-voice-proto` WebSocket (16kHz-in / 24kHz-out)
- * - CODEX_NATIVE: Codex CLI experimental `thread/realtime` with WebRTC or API-key PCM
+ * - CODEX_NATIVE: Codex CLI experimental `thread/realtime` WebSocket bridge
  * - OPENAI_REALTIME: GA OpenAI Realtime 24kHz PCM WebSocket with server_vad barge-in
  * - GEMINI_LIVE: Gemini Live BidiGenerateContent 16kHz-in / 24kHz-out WebSocket
  */
@@ -48,7 +48,7 @@ class VoiceModeSessionController(
     resolveClaudeAccessToken: suspend () -> Result<ClaudeVoiceAccess> = {
         Result.failure(IllegalStateException("Claude Code OAuth is not configured."))
     },
-    streamViaAgyHub: (() -> AgyDictationStream)? = null,
+    transcribeViaAgyHub: (suspend (wavBytes: ByteArray, language: String) -> Result<String>)? = null,
     private val resolveAutoSttConfig: ((autoStopOnSilence: Boolean) -> DictationRequestConfig)? = null,
     private val resolveFallbackSttConfig: ((autoStopOnSilence: Boolean) -> DictationRequestConfig)? = null,
     private val resolveAutoTtsConfig: ((VoiceSettings) -> TtsRequestConfig)? = null,
@@ -60,7 +60,7 @@ class VoiceModeSessionController(
         context = appContext,
         scope = scope,
         resolveClaudeAccessToken = resolveClaudeAccessToken,
-        streamViaAgyHub = streamViaAgyHub,
+        transcribeViaAgyHub = transcribeViaAgyHub,
         resolveAutoConfig = resolveAutoSttConfig,
         resolveFallbackConfig = resolveFallbackSttConfig
     )
@@ -82,7 +82,6 @@ class VoiceModeSessionController(
     fun stopVoicePreview() = agyPreview.stop()
     internal var agyPrepareJob: Job? = null
     internal var codexJob: Job? = null
-    internal var codexTransport: CodexRealtimeTransport? = null
     internal var codexPlaybackJob: Job? = null
 
     internal val _state = MutableStateFlow(VoiceSessionState())
@@ -130,7 +129,7 @@ class VoiceModeSessionController(
         VoiceModeEngine.AGY_NATIVE -> AgyVoiceClient.sanitizeVoiceName(settings.agyVoiceName)
         VoiceModeEngine.GEMINI_LIVE -> settings.geminiLiveVoice.ifBlank { "Puck" }
         VoiceModeEngine.OPENAI_REALTIME -> settings.realtimeVoice.ifBlank { "marin" }
-        VoiceModeEngine.AGENT_CASCADED -> settings.ttsVoice.ifBlank { "marin" }
+        VoiceModeEngine.AGENT_CASCADED -> readAloudController.resolveEffectiveTtsConfig(settings).voice
         VoiceModeEngine.CODEX_NATIVE -> ""
         VoiceModeEngine.AUTO -> ""
     }
@@ -192,7 +191,9 @@ class VoiceModeSessionController(
                 VoiceModeEngine.AGY_NATIVE -> current.copy(agyVoiceName = AgyVoiceClient.sanitizeVoiceName(clean))
                 VoiceModeEngine.GEMINI_LIVE -> current.copy(geminiLiveVoice = clean)
                 VoiceModeEngine.OPENAI_REALTIME -> current.copy(realtimeVoice = clean)
-                VoiceModeEngine.AGENT_CASCADED -> current.copy(ttsVoice = clean)
+                VoiceModeEngine.AGENT_CASCADED ->
+                    if (readAloudController.resolveEffectiveTtsConfig(current).provider == TtsProviderKind.APP_LOCAL)
+                        current.copy(localTtsVoice = clean) else current.copy(ttsVoice = clean)
                 VoiceModeEngine.CODEX_NATIVE,
                 VoiceModeEngine.AUTO -> current
             }
@@ -272,7 +273,6 @@ class VoiceModeSessionController(
         agyPrepareJob = null
         agyVoiceClient.disconnect()
         codexJob?.cancel()
-        codexTransport = null
         codexPlaybackJob?.cancel()
         codexPlaybackJob = null
         engineToStop?.stop()
@@ -339,7 +339,6 @@ class VoiceModeSessionController(
         }
         if (nextMuted) _inputAmplitude.value = 0f
         synchronized(engineLock) { duplexEngine }?.setMuted(nextMuted)
-        codexTransport?.setMuted(nextMuted)
 
         if (activeEngine == VoiceModeEngine.AGENT_CASCADED) {
             if (nextMuted) {
@@ -394,11 +393,6 @@ class VoiceModeSessionController(
             VoiceModeEngine.AGY_NATIVE,
             VoiceModeEngine.CODEX_NATIVE,
             VoiceModeEngine.GEMINI_LIVE -> {
-                val peer = codexTransport?.takeIf { activeEngine == VoiceModeEngine.CODEX_NATIVE && it.usesPeerAudio }
-                if (peer != null) {
-                    peer.interruptOutput()
-                    return // The provider's output-buffer event confirms that remote playback stopped.
-                }
                 synchronized(engineLock) { duplexEngine }?.flushPlayback()
                 _outputAmplitude.value = 0f
                 _state.update {
@@ -656,11 +650,11 @@ class VoiceModeSessionController(
                         continue
                     }
                     val config = readAloudController.resolveEffectiveTtsConfig(activeSettings)
-                    if (config.provider == TtsProviderKind.OPENAI_COMPATIBLE) {
+                    if (config.provider == TtsProviderKind.OPENAI_COMPATIBLE || config.provider == TtsProviderKind.APP_LOCAL) {
                         val chunks = Channel<ByteArray>(capacity = 32)
                         val synthesisError = CompletableDeferred<Throwable?>()
                         playback.send(
-                            CascadedPlaybackItem.OpenAiStream(
+                            CascadedPlaybackItem.PcmStream(
                                 turnGen = entry.turnGen,
                                 sentence = entry.text,
                                 config = config,
@@ -669,7 +663,7 @@ class VoiceModeSessionController(
                             )
                         )
                         try {
-                            readAloudController.synthesizeOpenAiPcm(entry.text, config) { pcm ->
+                            readAloudController.synthesizePcm(entry.text, config) { pcm ->
                                 if (entry.turnGen == ttsTurnGeneration.get()) {
                                     chunks.send(pcm)
                                 }
@@ -704,7 +698,7 @@ class VoiceModeSessionController(
             for (item in playback) {
                 if (!isActive || !sessionActive) break
                 if (item.turnGen != ttsTurnGeneration.get()) {
-                    if (item is CascadedPlaybackItem.OpenAiStream) item.chunks.cancel()
+                    if (item is CascadedPlaybackItem.PcmStream) item.chunks.cancel()
                     continue
                 }
                 when (item) {
@@ -724,7 +718,7 @@ class VoiceModeSessionController(
                         }
                     }
 
-                    is CascadedPlaybackItem.OpenAiStream -> {
+                    is CascadedPlaybackItem.PcmStream -> {
                         _state.update { it.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = null) }
                         var submittedAudio = false
                         try {

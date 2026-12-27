@@ -14,9 +14,8 @@ import ai.antigem.core.voice.VoicePreferences
 import ai.antigem.core.voice.VoiceSessionState
 import ai.antigem.core.voice.VoiceSettings
 import ai.antigem.data.local.LocalServerManager
-import ai.antigem.data.local.LocalVoiceServerManager
-import ai.antigem.data.local.LocalVoiceServerPhase
-import ai.antigem.data.local.LocalVoiceServerState
+import ai.antigem.data.local.AppVoiceModels
+import ai.antigem.data.local.LocalVoiceModelState
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.AgyHubClient
@@ -161,13 +160,13 @@ internal fun resolveAutoTtsConfig(context: Context, s: VoiceSettings): TtsReques
             allowSystemFallback = true,
         )
     }
-    val localVoice = LocalVoiceServerManager.state.value
-    if (localVoice.phase == LocalVoiceServerPhase.RUNNING && localVoice.hasTtsModel) {
+    val localVoice = AppVoiceModels.state.value
+    if (localVoice.hasTtsModel) {
         return TtsRequestConfig(
-            provider = TtsProviderKind.OPENAI_COMPATIBLE,
-            baseUrl = localVoice.endpoint,
+            provider = TtsProviderKind.APP_LOCAL,
+            baseUrl = "",
             model = localVoice.ttsModelId,
-            voice = s.ttsVoice.ifBlank { "zf_xiaobei" },
+            voice = s.localTtsVoice,
             speed = s.ttsSpeed,
             allowSystemFallback = false,
         )
@@ -184,11 +183,11 @@ internal fun resolveAutoTtsConfig(context: Context, s: VoiceSettings): TtsReques
 
 internal fun resolveFallbackSttConfig(autoStopOnSilence: Boolean): DictationRequestConfig {
     val s = VoicePreferences.settings.value
-    val localVoice = LocalVoiceServerManager.state.value
-    if (localVoice.phase == LocalVoiceServerPhase.RUNNING && localVoice.hasModel) {
+    val localVoice = AppVoiceModels.state.value
+    if (localVoice.hasModel) {
         return DictationRequestConfig(
-            provider = SttProviderKind.OPENAI_COMPATIBLE,
-            baseUrl = localVoice.endpoint,
+            provider = SttProviderKind.APP_LOCAL,
+            baseUrl = "",
             model = localVoice.modelId,
             apiKeySlot = VoiceCredentialSlot.DICTATION_STT,
             language = s.dictationLanguage,
@@ -247,19 +246,22 @@ internal fun resolveAutoSttConfig(
 internal fun resolveAvailableVoices(
     context: Context,
     engine: VoiceModeEngine,
-    localVoiceState: LocalVoiceServerState,
+    localVoiceState: LocalVoiceModelState,
     settings: VoiceSettings,
 ): List<String> = when (engine) {
     VoiceModeEngine.AGY_NATIVE -> VoiceSettings.AGY_OFFICIAL_VOICES
     VoiceModeEngine.GEMINI_LIVE -> VoiceSettings.GEMINI_LIVE_VOICES
     VoiceModeEngine.OPENAI_REALTIME -> VoiceSettings.OPENAI_REALTIME_VOICES
     VoiceModeEngine.AGENT_CASCADED -> when {
-        hasExternalTtsConfigured(context, settings) ->
+        settings.ttsProvider == TtsProviderKind.APP_LOCAL ->
+            if (localVoiceState.hasTtsModel) VoiceSettings.LOCAL_TTS_VOICES else emptyList()
+        settings.ttsProvider == TtsProviderKind.SYSTEM_OFFLINE -> emptyList()
+        settings.ttsProvider == TtsProviderKind.OPENAI_COMPATIBLE ||
+            hasExternalTtsConfigured(context, settings) ->
             (VoiceSettings.OPENAI_REALTIME_VOICES + settings.ttsVoice.trim())
                 .filter { it.isNotBlank() }
                 .distinct()
-        localVoiceState.phase == LocalVoiceServerPhase.RUNNING && localVoiceState.hasTtsModel ->
-            VoiceSettings.LOCAL_TTS_VOICES
+        localVoiceState.hasTtsModel -> VoiceSettings.LOCAL_TTS_VOICES
         else -> emptyList()
     }
     else -> emptyList()

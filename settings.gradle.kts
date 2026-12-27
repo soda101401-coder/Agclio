@@ -39,6 +39,13 @@ dependencyResolutionManagement {
         }
         mavenCentral()
         maven("https://jitpack.io")
+        // Official sherpa-onnx maintainer AAR, pinned to the verified immutable HF revision.
+        ivy {
+            url = uri("https://huggingface.co/csukuangfj2/sherpa-onnx-libs/resolve/d2e4f6a8643cdea2dab344d7df59fbfc360788a8/android/aar/2.0.4")
+            patternLayout { artifact("[artifact]-[revision].[ext]") }
+            metadataSources { artifact() }
+            content { includeModule("com.k2fsa.sherpa.onnx", "sherpa-onnx-static-link-onnxruntime") }
+        }
     }
 }
 

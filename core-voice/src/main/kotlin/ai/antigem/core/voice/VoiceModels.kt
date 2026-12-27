@@ -1,11 +1,13 @@
 package ai.antigem.core.voice
 
 import kotlinx.serialization.Serializable
+import ai.antigem.data.local.AppVoiceModels
 
 @Serializable
 enum class SttProviderKind {
     AUTO,
     SYSTEM_OFFLINE,
+    APP_LOCAL,
     AGY_NATIVE,
     CLAUDE_NATIVE,
     OPENAI_COMPATIBLE
@@ -15,6 +17,7 @@ enum class SttProviderKind {
 enum class TtsProviderKind {
     AUTO,
     SYSTEM_OFFLINE,
+    APP_LOCAL,
     OPENAI_COMPATIBLE
 }
 
@@ -62,6 +65,7 @@ data class VoiceSettings(
     val ttsBaseUrl: String = "https://api.openai.com/v1",
     val ttsModel: String = "gpt-4o-mini-tts",
     val ttsVoice: String = "marin",
+    val localTtsVoice: String = AppVoiceModels.DEFAULT_TTS_VOICE,
     val ttsSpeed: Float = 1.0f,
     val speakableCodeFilterEnabled: Boolean = true,
     val voiceModeEngine: VoiceModeEngine = VoiceModeEngine.AUTO,
@@ -129,16 +133,7 @@ data class VoiceSettings(
             "shimmer",
             "verse"
         )
-        val LOCAL_TTS_VOICES = listOf(
-            "zf_xiaobei",
-            "zf_xiaoni",
-            "zf_xiaoxiao",
-            "zf_xiaoyi",
-            "zm_yunjian",
-            "zm_yunxi",
-            "zm_yunxia",
-            "zm_yunyang"
-        )
+        val LOCAL_TTS_VOICES: List<String> get() = AppVoiceModels.KOKORO_VOICES
     }
 }
 

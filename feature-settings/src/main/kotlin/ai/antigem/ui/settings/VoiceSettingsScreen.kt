@@ -349,7 +349,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
         }
 
         // 3. Offline models & local SenseVoice / Kokoro server
-        VoiceLocalServerCard(settings, cardBg)
+        VoiceLocalModelCard(settings, cardBg)
         VoiceOfflineModels(settings.dictationLanguage, cardBg)
         }
     }
@@ -426,18 +426,21 @@ private fun VoiceExternalApiCard(
     val sttOptions = listOf(
         DsSegmentOption(SttProviderKind.AUTO, stringResource(R.string.voice_ext_mode_auto)),
         DsSegmentOption(SttProviderKind.OPENAI_COMPATIBLE, stringResource(R.string.voice_ext_mode_cloud)),
-        DsSegmentOption(SttProviderKind.SYSTEM_OFFLINE, stringResource(R.string.voice_ext_mode_local))
+        DsSegmentOption(SttProviderKind.SYSTEM_OFFLINE, stringResource(R.string.voice_ext_mode_local)),
+        DsSegmentOption(SttProviderKind.APP_LOCAL, stringResource(R.string.voice_ext_mode_app))
     )
     val selectedSttMode = when (settings.dictationProvider) {
         SttProviderKind.OPENAI_COMPATIBLE -> SttProviderKind.OPENAI_COMPATIBLE
         SttProviderKind.SYSTEM_OFFLINE -> SttProviderKind.SYSTEM_OFFLINE
+        SttProviderKind.APP_LOCAL -> SttProviderKind.APP_LOCAL
         else -> SttProviderKind.AUTO
     }
 
     val ttsOptions = listOf(
         DsSegmentOption(TtsProviderKind.AUTO, stringResource(R.string.voice_ext_mode_auto)),
         DsSegmentOption(TtsProviderKind.OPENAI_COMPATIBLE, stringResource(R.string.voice_ext_mode_cloud)),
-        DsSegmentOption(TtsProviderKind.SYSTEM_OFFLINE, stringResource(R.string.voice_ext_tts_mode_system))
+        DsSegmentOption(TtsProviderKind.SYSTEM_OFFLINE, stringResource(R.string.voice_ext_tts_mode_system)),
+        DsSegmentOption(TtsProviderKind.APP_LOCAL, stringResource(R.string.voice_ext_mode_app))
     )
 
     val sttOkMsg = stringResource(R.string.voice_ext_test_stt_ok)
@@ -478,7 +481,7 @@ private fun VoiceExternalApiCard(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            if (selectedSttMode != SttProviderKind.SYSTEM_OFFLINE) {
+            if (selectedSttMode != SttProviderKind.SYSTEM_OFFLINE && selectedSttMode != SttProviderKind.APP_LOCAL) {
                 Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 Text(
                     text = stringResource(R.string.voice_ext_presets_label),

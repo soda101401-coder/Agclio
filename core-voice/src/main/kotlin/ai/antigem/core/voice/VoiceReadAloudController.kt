@@ -1,6 +1,8 @@
 package ai.antigem.core.voice
 
 import android.content.Context
+import ai.antigem.data.local.AndroidVoiceInference
+import kotlinx.coroutines.flow.collect
 import android.media.AudioTrack
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -36,7 +38,7 @@ data class TtsRequestConfig(
 internal sealed class CascadedPlaybackItem {
     abstract val turnGen: Long
 
-    data class OpenAiStream(
+    data class PcmStream(
         override val turnGen: Long,
         val sentence: String,
         val config: TtsRequestConfig,
@@ -255,6 +257,7 @@ class VoiceReadAloudController(
         speakJob = null
         stopSystemTts()
         releaseActiveTrack()
+        AndroidVoiceInference.releaseAfterUse()
         _state.value = ReadAloudState(speakingMessageId = null, isSpeaking = false, error = null)
     }
 
@@ -272,11 +275,15 @@ class VoiceReadAloudController(
         completeAllUtterances()
     }
 
-    internal suspend fun synthesizeOpenAiPcm(
+    internal suspend fun synthesizePcm(
         sentence: String,
         config: TtsRequestConfig,
         onChunk: suspend (ByteArray) -> Unit
     ) {
+        if (config.provider == TtsProviderKind.APP_LOCAL) {
+            AndroidVoiceInference.synthesize(appContext, sentence, config.voice, config.speed).collect(onChunk)
+            return
+        }
         val apiKey = VoicePreferences.getApiKey(appContext, VoiceCredentialSlot.VOICE_MODE_TTS)
         audioClient.synthesizeToStream(
             baseUrl = config.baseUrl,
@@ -311,7 +318,7 @@ class VoiceReadAloudController(
             provider = settings.ttsProvider,
             baseUrl = settings.ttsBaseUrl,
             model = settings.ttsModel,
-            voice = settings.ttsVoice,
+            voice = if (settings.ttsProvider == TtsProviderKind.APP_LOCAL) settings.localTtsVoice else settings.ttsVoice,
             speed = settings.ttsSpeed,
             allowSystemFallback = false
         )
@@ -325,9 +332,10 @@ class VoiceReadAloudController(
         when (config.provider) {
             TtsProviderKind.AUTO,
             TtsProviderKind.SYSTEM_OFFLINE -> speakViaSystemTts(sentences, config.speed)
+            TtsProviderKind.APP_LOCAL -> speakViaPcmTts(sentences, config, onAmplitude)
             TtsProviderKind.OPENAI_COMPATIBLE -> {
                 try {
-                    speakViaOpenAiTts(sentences, config, onAmplitude)
+                    speakViaPcmTts(sentences, config, onAmplitude)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (err: Throwable) {
@@ -428,27 +436,18 @@ class VoiceReadAloudController(
         }
     }
 
-    private suspend fun speakViaOpenAiTts(
+    private suspend fun speakViaPcmTts(
         sentences: List<String>,
         config: TtsRequestConfig,
         onAmplitude: (Float) -> Unit = {}
     ) {
-        val apiKey = VoicePreferences.getApiKey(appContext, VoiceCredentialSlot.VOICE_MODE_TTS)
         val track = CascadedTtsSession()
         activeTrack = track
         try {
             for (sentence in sentences) {
-                val res = audioClient.synthesizeToStream(
-                    baseUrl = config.baseUrl,
-                    apiKey = apiKey,
-                    model = config.model,
-                    voice = config.voice,
-                    text = sentence,
-                    speed = config.speed
-                ) { chunk ->
+                synthesizePcm(sentence, config) { chunk ->
                     track.writePcm(chunk, 0L, { 0L }, onAmplitude)
                 }
-                res.getOrThrow()
             }
             track.awaitDrained(0L) { 0L }
         } finally {
