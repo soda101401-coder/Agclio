@@ -386,7 +386,11 @@ internal fun Modifier.dsFrostedSurface(
     return if (rim) surface.dsFrostedOpticalRim(shape = shape, isDark = isDark) else surface
 }
 
-/** Background for a text-heavy floating surface with caller-owned content and shadow. */
+/**
+ * Background for a text-heavy floating surface (e.g. message composer, context HUD) with
+ * caller-owned content and shadow. Keeps both FROSTED and LIQUID_GLASS on the high-legibility
+ * non-warping frosted backdrop while matching each tier's optical rim; SOLID stays opaque.
+ */
 @Composable
 fun Modifier.dsReadableFloatingBackground(
     shape: Shape,
@@ -395,10 +399,26 @@ fun Modifier.dsReadableFloatingBackground(
     rim: Boolean = true,
 ): Modifier {
     val backdrop = dsFrostedCardBackdrop()
-    return if (backdrop != null) {
-        dsFrostedSurface(backdrop, shape, base, isDark, rim)
+    if (backdrop == null) {
+        return background(base, shape).dsSurfaceInnerRim(shape, DsSurfaceRimTier.FLOATING, enabled = rim)
+    }
+    val blurRadius = ThemeManager.glassBlurRadius.coerceIn(6, 28).dp
+    val readableFloor = DsMaterialPreset.frostedExpandedFloor.resolve(isDark)
+    val tintAlpha = (base.alpha * (1f - ThemeManager.cardTransparency / 100f))
+        .coerceIn(readableFloor, DsMaterialPreset.frostedTintMax.resolve(isDark))
+    val surface = dsDrawFrostedBackdrop(
+        backdrop = backdrop,
+        shape = shape,
+        blurRadius = blurRadius,
+        tintColor = base.copy(alpha = tintAlpha),
+        isDark = isDark,
+        fallback = Color.Transparent,
+    )
+    if (!rim) return surface
+    return if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS) {
+        surface.dsLiquidOpticalRim(shape = shape, isDark = isDark)
     } else {
-        background(base, shape).dsSurfaceInnerRim(shape, DsSurfaceRimTier.FLOATING, enabled = rim)
+        surface.dsFrostedOpticalRim(shape = shape, isDark = isDark)
     }
 }
 
