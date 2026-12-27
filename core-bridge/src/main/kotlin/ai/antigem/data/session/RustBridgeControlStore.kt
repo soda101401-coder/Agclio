@@ -54,18 +54,13 @@ object RustBridgeControlStore {
     private const val MIN_REFRESH_INTERVAL_MS = 3_000L
     private const val REFOCUS_STALE_MS = 5 * 60_000L
     private const val PERIODIC_REFRESH_MS = 15 * 60_000L
-    private const val TYPING_PREWARM_COOLDOWN_MS = 15_000L
-    @Volatile private var startupSweptScope: String = ""
     private val pendingAuthRefresh = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val startupSweepMutex = Mutex()
 
     fun markPendingAuthRefresh() {
         pendingAuthRefresh.set(true)
     }
 
     fun consumePendingAuthRefresh(): Boolean = pendingAuthRefresh.getAndSet(false)
-    private val lastTypingPrewarmAtMs = java.util.concurrent.ConcurrentHashMap<Triple<String, String, ProviderId>, Long>()
-    private val selectedPrepareLocks = java.util.concurrent.ConcurrentHashMap<Triple<String, String, ProviderId>, Mutex>()
 
     private val client: AgclioV2ServicesClient by lazy {
         AgclioV2ServicesClient(
@@ -127,9 +122,6 @@ object RustBridgeControlStore {
 
     private val _preflight = MutableStateFlow<PreflightResponse?>(null)
     val preflight: StateFlow<PreflightResponse?> = _preflight.asStateFlow()
-
-    private val _lifecyclePolicy = MutableStateFlow(RuntimeLifecyclePolicy())
-    val lifecyclePolicy: StateFlow<RuntimeLifecyclePolicy> = _lifecyclePolicy.asStateFlow()
 
     private val _runtimeSlots = MutableStateFlow<Map<String, RuntimeSlotState>>(emptyMap())
     val runtimeSlots: StateFlow<Map<String, RuntimeSlotState>> = _runtimeSlots.asStateFlow()
@@ -203,104 +195,8 @@ object RustBridgeControlStore {
         }
     }
 
-    /**
-     * Startup sequential warm-and-park sweep for enabled providers that lack a fresh Rust
-     * At-Rest control/auth snapshot. Runs at most once per bridge scope (concurrency = 1
-     * inside Rust) and parks each non-focused CLI immediately after capturing its snapshot.
-     */
-    suspend fun sweepStartupAtRestCatalogs(
-        profile: String? = null,
-        providers: Set<AgentKind> = emptySet(),
-        activeProvider: AgentKind? = null,
-        force: Boolean = false,
-    ) {
-        if (!canQueryBridgeNow()) return
-        val scopeKey = currentScopeKey()
-        if (!force && startupSweptScope == scopeKey) return
-        startupSweepMutex.withLock {
-            if (!canQueryBridgeNow()) return
-            val lockedScope = currentScopeKey()
-            if (!force && startupSweptScope == lockedScope) return
-            val ordered = buildList {
-                activeProvider?.toProviderId()?.let(::add)
-                val pool = if (providers.isNotEmpty()) providers.map { it.toProviderId() } else listOf(
-                    ProviderId.AGY, ProviderId.CLAUDE, ProviderId.CODEX, ProviderId.OPENCODE, ProviderId.DSH
-                )
-                pool.forEach { if (it !in this) add(it) }
-            }
-            if (ordered.isEmpty()) return
-            val resp = client.prewarmProviders(
-                providers = ordered,
-                mode = "sweep",
-                profile = profile,
-                force = force,
-            ).getOrNull() ?: return
-            val failedDetails = resp.results.mapNotNull { item ->
-                when {
-                    item.status.equals("failed", ignoreCase = true) || !item.error.isNullOrBlank() ->
-                        "${item.provider.wire}: ${item.error?.takeIf { it.isNotBlank() } ?: item.status}"
-                    item.status.equals("skippedPressure", ignoreCase = true) ->
-                        "${item.provider.wire}: skippedPressure"
-                    else -> null
-                }
-            }
-            if (failedDetails.isNotEmpty()) {
-                _lastControlError.value = failedDetails.joinToString("; ")
-            }
-            if (resp.stoppedReason == null && resp.results.none { it.status.equals("failed", ignoreCase = true) }) {
-                startupSweptScope = lockedScope
-            }
-            if (resp.warmedCount > 0) {
-                refreshAll(force = true, profile = profile)
-            }
-        }
-    }
-
-    /**
-     * Speculatively wakes only the currently selected CLI when the user starts typing a
-     * non-trivial message, hiding cold-start latency inside typing time without waking peers.
-     */
-    suspend fun prewarmForTyping(kind: AgentKind, profile: String, runtimeId: String, cwd: String? = null) {
-        if (!canQueryBridgeNow() || AuthPreferences.isRemoteEndpoint()) return
-        val scope = RustPublicServices.localSharedBridgeScope(AgclioSessionClient.CAPABILITY) ?: return
-        val connection = currentScopeKey()
-        val pid = kind.toProviderId()
-        val key = Triple(scope, "$connection\u0000$profile\u0000$runtimeId\u0000${cwd.orEmpty()}", pid)
-        // The visible-chat request and explicit panel request await the same scoped
-        // native prepare. A cache-only GET never enters this method.
-        selectedPrepareLocks.computeIfAbsent(key) { Mutex() }.withLock {
-            val now = System.currentTimeMillis()
-            val prev = lastTypingPrewarmAtMs[key] ?: 0L
-            if (now - prev < TYPING_PREWARM_COOLDOWN_MS) return@withLock
-            val localUrl = AuthPreferences.currentBridgeHttpUrl
-            val routeBound = AgclioV2ServicesClient(baseUrlProvider = { localUrl }, requestAuthorizer = { request ->
-                check(!AuthPreferences.isRemoteEndpoint() && currentScopeKey() == connection &&
-                    RustPublicServices.localSharedBridgeScope(AgclioSessionClient.CAPABILITY) == scope) {
-                    "Typing prewarm route changed"
-                }
-                RustPublicServices.routeSharedBridge(request, scope, AgclioSessionClient.CAPABILITY)
-            })
-            val resp = routeBound.prewarmProviders(
-                providers = listOf(pid),
-                mode = "typing",
-                profile = profile,
-                runtimeId = runtimeId,
-                cwd = cwd,
-            ).getOrNull() ?: return@withLock
-            currentCoroutineContext().ensureActive()
-            if (resp.warmedCount > 0 && currentScopeKey() == connection &&
-                RustPublicServices.localSharedBridgeScope(AgclioSessionClient.CAPABILITY) == scope) {
-                lastTypingPrewarmAtMs[key] = System.currentTimeMillis()
-                refreshLifecycle()
-            }
-        }
-    }
-
     fun clear() {
         lastRefreshScope = ""
-        startupSweptScope = ""
-        lastTypingPrewarmAtMs.clear()
-        selectedPrepareLocks.clear()
         publishAuthCatalog(ScopedRustAuthCatalog())
         _preflight.value = null
         _runtimeSlots.value = emptyMap()
@@ -355,7 +251,6 @@ object RustBridgeControlStore {
                         preflightDef.await().onSuccess { resp ->
                             if (isSameScope(captured)) {
                                 if (_preflight.value != resp) _preflight.value = resp
-                                if (_lifecyclePolicy.value != resp.lifecycle) _lifecyclePolicy.value = resp.lifecycle
                                 anySuccess = true
                             }
                         }.onFailure { err -> if (firstError == null) firstError = err.message }
@@ -364,7 +259,6 @@ object RustBridgeControlStore {
                             .onFailure { err -> if (firstError == null) firstError = err.message }
                         lifecycleDef.await().onSuccess { resp ->
                             if (isSameScope(captured)) {
-                                if (_lifecyclePolicy.value != resp.lifecycle) _lifecyclePolicy.value = resp.lifecycle
                                 if (_runtimeSlots.value != resp.runtimes) _runtimeSlots.value = resp.runtimes
                                 anySuccess = true
                             }
@@ -467,41 +361,6 @@ object RustBridgeControlStore {
                 _lastUpdatedAtMs.value = System.currentTimeMillis()
             }
         }
-    }
-
-    suspend fun refreshLifecycle(): Result<RuntimeLifecycleResponse> {
-        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
-        val captured = captureScope()
-        return client.getRuntimeLifecycleWithStatus().onSuccess { resp ->
-            if (isSameScope(captured)) {
-                _lifecyclePolicy.value = resp.lifecycle
-                _runtimeSlots.value = resp.runtimes
-                _lastUpdatedAtMs.value = System.currentTimeMillis()
-            }
-        }
-    }
-
-    suspend fun updateLifecyclePolicy(
-        mode: RuntimeLifecycleMode? = null,
-        idleReapSecs: Long? = null,
-        strategy:String?=null,
-    ): Result<RuntimeLifecyclePolicy> {
-        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
-        val captured = captureScope()
-        val result = client.setRuntimeLifecycle(RuntimeLifecycleUpdateRequest(mode = mode, idleReapSecs = idleReapSecs,strategy=strategy))
-        result.onSuccess { updated ->
-            if (isSameScope(captured)) {
-                _lifecyclePolicy.value = updated
-                client.getRuntimeLifecycleWithStatus().onSuccess { resp ->
-                    if (isSameScope(captured)) {
-                        _lifecyclePolicy.value = resp.lifecycle
-                        _runtimeSlots.value = resp.runtimes
-                    }
-                }
-                _lastUpdatedAtMs.value = System.currentTimeMillis()
-            }
-        }
-        return result
     }
 
     // Native login/logout remain provider-specific. The catalog-only V2 API is

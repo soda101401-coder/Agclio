@@ -144,13 +144,6 @@ object AgyAccounts {
         if (!_busy.value) refresh()
     }
 
-    internal fun onNativeRuntimeChanged() {
-        refreshRevision.incrementAndGet()
-        _state.value = null
-        _error.value = null
-        refresh()
-    }
-
     fun refresh(context: Context? = null) {
         if (context != null) lastContext = context.applicationContext
         if (_busy.value) return

@@ -637,13 +637,6 @@ data class RuntimeLifecyclePolicy(
 )
 
 @Serializable
-data class RuntimeLifecycleUpdateRequest(
-    val mode: RuntimeLifecycleMode? = null,
-    val idleReapSecs: Long? = null,
-    val strategy: String? = null,
-)
-
-@Serializable
 data class RuntimeSlotState(
     val activeCount: Int = 0,
     val state: String = "sleeping",
@@ -707,32 +700,4 @@ data class PreflightResponse(
     val lifecycle: RuntimeLifecyclePolicy = RuntimeLifecyclePolicy(),
     val environment: PreflightEnvironment = PreflightEnvironment(),
     val providers: List<PreflightProviderStatus> = emptyList(),
-)
-
-@Serializable
-data class PrewarmProvidersRequest(
-    val providers: List<ProviderId>,
-    val mode: String = "sweep",
-    val profile: String? = null,
-    val runtimeId: String? = null,
-    val cwd: String? = null,
-    val force: Boolean = false,
-)
-
-@Serializable
-data class PrewarmProviderResultDto(
-    val provider: ProviderId,
-    val status: String = "",
-    val parked: Boolean = false,
-    val error: String? = null,
-)
-
-@Serializable
-data class PrewarmProvidersResponse(
-    val success: Boolean = false,
-    val mode: String = "sweep",
-    val profile: String = "default",
-    val warmedCount: Int = 0,
-    val stoppedReason: String? = null,
-    val results: List<PrewarmProviderResultDto> = emptyList(),
 )

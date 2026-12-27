@@ -324,12 +324,6 @@ class PaseoV2Controller(
     fun selectConversation(id: String) { rustBackendProvider()?.selectConversation(id) }
     fun detach() { rustBackendProvider()?.detach() }
 
-    fun setDraftProject(path: String) {
-        val rust = rustBackendProvider() ?: return
-        val currentId = rust.currentConversation.value?.id ?: return
-        rust.selectDraftWorkspace(currentId, path)
-    }
-
     fun answerPermission(displayed: PaseoPermission, action: PaseoPermissionAction) {
         if (displayed.isQuestion || action !in displayed.actions) return
         val response = JSONObject().put("behavior", action.behavior)

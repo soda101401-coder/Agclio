@@ -985,36 +985,6 @@ class AgclioV2ServicesClient(
         }
     }
 
-    suspend fun prewarmProviders(
-        providers: List<ProviderId>,
-        mode: String = "sweep",
-        profile: String? = null,
-        runtimeId: String? = null,
-        cwd: String? = null,
-        force: Boolean = false,
-    ): Result<PrewarmProvidersResponse> = withContext(Dispatchers.IO) {
-        runCatching {
-            val payload = SessionRuntimeJson.encodeToString(
-                PrewarmProvidersRequest.serializer(),
-                PrewarmProvidersRequest(
-                    providers = providers,
-                    mode = mode,
-                    profile = profile,
-                    runtimeId = runtimeId,
-                    cwd = cwd,
-                    force = force,
-                ),
-            )
-            val request = Request.Builder()
-                .url("${baseUrl()}/api/v2/providers/prewarm")
-                .applyHeaders(profile = profile)
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            val raw = executeRawSuccess(request, allowWakeRetry = false)
-            SessionRuntimeJson.decodeFromString(PrewarmProvidersResponse.serializer(), raw)
-        }
-    }
-
     // ---- Preflight & Runtime Lifecycle (/api/v2/preflight, /api/v2/runtime/lifecycle) ----
 
     suspend fun getPreflight(
@@ -1034,9 +1004,6 @@ class AgclioV2ServicesClient(
         }
     }
 
-    private val _runtimeSlots = MutableStateFlow<Map<String, RuntimeSlotState>>(emptyMap())
-    val runtimeSlots: StateFlow<Map<String, RuntimeSlotState>> = _runtimeSlots.asStateFlow()
-
     suspend fun getRuntimeLifecycleWithStatus(
         extraHeaders: Map<String, String> = emptyMap(),
     ): Result<RuntimeLifecycleResponse> = withContext(Dispatchers.IO) {
@@ -1047,25 +1014,7 @@ class AgclioV2ServicesClient(
                 .get()
                 .build()
             val raw = executeCheckedEnvelope(req)
-            val decoded = SessionRuntimeJson.decodeFromString(RuntimeLifecycleResponse.serializer(), raw)
-            if (decoded.runtimes.isNotEmpty()) _runtimeSlots.value = decoded.runtimes
-            decoded
-        }
-    }
-
-    suspend fun setRuntimeLifecycle(
-        request: RuntimeLifecycleUpdateRequest,
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<RuntimeLifecyclePolicy> = withContext(Dispatchers.IO) {
-        runCatching {
-            val body = SessionRuntimeJson.encodeToString(RuntimeLifecycleUpdateRequest.serializer(), request)
-            val req = Request.Builder()
-                .url("${baseUrl()}/api/v2/runtime/lifecycle")
-                .applyHeaders(extraHeaders = extraHeaders)
-                .post(body.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            val raw = executeCheckedEnvelope(req)
-            SessionRuntimeJson.decodeFromString(RuntimeLifecycleResponse.serializer(), raw).lifecycle
+            SessionRuntimeJson.decodeFromString(RuntimeLifecycleResponse.serializer(), raw)
         }
     }
 

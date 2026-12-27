@@ -228,11 +228,6 @@ class AcpPreferences private constructor(context: Context) {
     }
 
     @Synchronized
-    fun selectIfUnset(agent: AgentKind, provider: String) {
-        if (!prefs.contains(agent.name)) select(agent, provider)
-    }
-
-    @Synchronized
     fun select(agent: AgentKind, provider: String) {
         require(agent != AgentKind.AGY || provider in setOf("", "acp")) { "AGY supports official ACP or Hub only" }
         require(registered(provider)?.usesManagedAgyAccount != true) { "Use the built-in AGY ACP provider" }

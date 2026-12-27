@@ -51,17 +51,6 @@ object DshProtocol {
         return DshLaunchUrl(baseUrl = baseUrl, authority = "$host$portPart", token = token)
     }
 
-    /**
-     * Computes the authority-bound cookie name minted by `dsh web`:
-     * `dsh-auth-<base64url(sha256(authority))>`.
-     */
-    fun expectedCookieName(authority: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(authority.toByteArray(StandardCharsets.UTF_8))
-        val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
-        return "dsh-auth-$encoded"
-    }
-
     /** Decodes an `approval/request` waterfall payload into [DshApprovalRequest]. */
     fun decodeApprovalRequest(eventId: String, agentId: String, payload: JsonObject): DshApprovalRequest {
         val displayReason = (payload["displayReason"] as? JsonObject)?.entries
