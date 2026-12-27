@@ -34,14 +34,9 @@ pub(super) async fn get_account(
         Ok(auth) => auth,
         Err(_) => return reply_msg_code(StatusCode::BAD_GATEWAY, "AGY_HUB_AUTH_UNAVAILABLE", "AGY Hub authentication state unavailable"),
     };
-    let auth = &auth["authResult"];
-    let Some(signed_in) = auth["hasValidAuth"].as_bool() else {
+    let Some((signed_in, mut account)) = project_auth_account(&auth) else {
         return reply_msg_code(StatusCode::BAD_GATEWAY, "AGY_HUB_AUTH_UNCONFIRMED", "AGY Hub did not confirm authentication state");
     };
-    let mut account = json!({
-        "isLoggedIn": signed_in,
-        "grantedScopes": auth["grantedScopes"].as_array().cloned().unwrap_or_default()
-    });
     let (models, quota) = if signed_in {
         let refresh = json!({"forceRefresh": req.force_refresh});
         let (user, local, models, configs, quota) = tokio::join!(
@@ -70,6 +65,14 @@ pub(super) async fn get_account(
         return reply_msg_code(StatusCode::CONFLICT, "AGY_HUB_BINDING_CHANGED", "AGY Hub account binding changed");
     }
     reply_ok(&json!({"success":true,"account":account,"models":models,"quotaSummary":quota}))
+}
+
+fn project_auth_account(response: &Value) -> Option<(bool, Value)> {
+    let signed_in = crate::agy_hub_rpc::auth_result(response)?;
+    Some((signed_in, json!({
+        "isLoggedIn": signed_in,
+        "grantedScopes": response["authResult"]["grantedScopes"].as_array().cloned().unwrap_or_default()
+    })))
 }
 
 fn text(value: &Value) -> &str {
@@ -202,6 +205,28 @@ fn project_quota(response: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projects_native_proto3_empty_result_as_signed_out_not_unknown() {
+        for input in [
+            json!({"authResult": {}}),
+            json!({"authResult": {"hasValidAuth": false}}),
+            json!({"authResult": {"verificationRequired": {"verificationUrl": "https://example.invalid"}}}),
+        ] {
+            let (signed_in, account) = project_auth_account(&input).unwrap();
+            assert!(!signed_in);
+            assert_eq!(account, json!({"isLoggedIn": false, "grantedScopes": []}));
+        }
+        let (signed_in, account) = project_auth_account(&json!({"authResult": {"hasValidAuth": true,"grantedScopes":["scope-a"]}})).unwrap();
+        assert!(signed_in);
+        assert_eq!(account, json!({"isLoggedIn": true, "grantedScopes": ["scope-a"]}));
+        for input in [
+            json!({}), json!({"authResult": null}), json!({"authResult": []}),
+            json!({"authResult": {"hasValidAuth": "false"}}),
+        ] {
+            assert!(project_auth_account(&input).is_none());
+        }
+    }
 
     #[test]
     fn uses_native_model_order_ids_and_limits() {

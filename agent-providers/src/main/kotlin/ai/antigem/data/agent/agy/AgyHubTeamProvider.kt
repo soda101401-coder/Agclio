@@ -17,16 +17,17 @@ import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustPublicServices
-import ai.antigem.data.local.AgentPersistentStorage
-import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.session.AgclioV2ServicesClient
 import ai.antigem.data.session.AgclioSessionClient
 import ai.antigem.data.session.TeamControlClient
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.SessionKey
+import ai.antigem.data.session.SessionRuntimeJson
 import ai.antigem.data.session.toSessionAttachment
 import ai.antigem.data.local.RustLocalBridge
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import ai.antigem.data.preferences.AuthPreferences
@@ -36,6 +37,7 @@ import ai.antigem.data.remote.services.AgyHubPinnedOperation
 import ai.antigem.domain.chat.ProtoStepTranscriptMapper
 import ai.antigem.data.agent.team.formatTeamPromptWithAttachments
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.MessageRole
@@ -65,18 +67,12 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
         supportsMultiHop = true,
     )
 
-    private suspend fun ensureLocalAgyHubReady(binding: TeamRuntimeBinding): Boolean {
-        val runtimeId = binding.runtime.id
-        if (LocalServerManager.currentAgyHubRpcBinding(runtimeId)?.loggedIn == true) return true
-        if (!LocalServerManager.agyHubSelectionAvailable(app, binding.runtime)) return false
-        LocalServerManager.ensureAgyHubStarted(app, runtimeId, restart = false)
-        return withTimeoutOrNull(15_000L) {
-            while (binding.isLive()) {
-                if (LocalServerManager.currentAgyHubRpcBinding(runtimeId)?.loggedIn == true) return@withTimeoutOrNull true
-                delay(250L)
-            }
-            false
-        } ?: false
+    private suspend fun prepareLocalAgyHub(binding: TeamRuntimeBinding) {
+        // Same host/transport preparation as an ordinary chat; auth is decided
+        // by native requests, not by the background account observation.
+        LocalServerManager.prepareLocalChatHost(app)
+        LocalServerManager.prepareAgyChat(app, binding.runtime.id)
+        check(binding.isLive()) { "The original runtime is unavailable." }
     }
 
     override fun supports(profile: TeamMemberProfile): Boolean =
@@ -92,34 +88,40 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
             return emptyList()
         }
         val ownsLocal = LocalServerManager.ownsAgyHub()
-        if (ownsLocal) {
-            if (!ensureLocalAgyHubReady(binding)) return emptyList()
-        } else if (!AgyBridgeService.instance.systemConnectionState.value.canSend) {
+        if (!ownsLocal && !AgyBridgeService.instance.systemConnectionState.value.canSend) {
             return emptyList()
         }
 
-        val models = try { withTimeoutOrNull(4_000) {
-            val runtimeId = binding.runtime.id.takeIf { ownsLocal }
-            val pinned = AgyHubPinnedOperation.capture(runtimeId)
-            withContext(Dispatchers.IO + pinned) {
-                if (ownsLocal) {
-                    val owner = LocalServerManager.currentAgyHubRpcBinding(binding.runtime.id)
-                        ?: return@withContext null
-                    val route = RustPublicServices.sharedBridgeScope()
-                    val profile = AgentPersistentStorage.activeProfile(app)
-                    val response = catalog.agyAccount(route, profile, owner.runtimeId, owner.generation, false)
-                        .getOrThrow()
-                    pinned.verify()
-                    if (!binding.isLive() || route != RustPublicServices.sharedBridgeScope() ||
-                        profile != AgentPersistentStorage.activeProfile(app)) return@withContext null
-                    if (response.account.isLoggedIn) response.models.orEmpty() else null
-                } else {
-                    // Unmanaged remote Hubs retain their native catalog protocol.
-                    AgyHubClient().getAvailableModels(forceRefresh = false, hubUrl = AuthPreferences.currentHubUrl)
-                        .getOrThrow().also { pinned.verify() }
+        val models = try {
+            if (ownsLocal) prepareLocalAgyHub(binding)
+            withTimeoutOrNull(4_000) {
+                val runtimeId = binding.runtime.id.takeIf { ownsLocal }
+                val pinned = AgyHubPinnedOperation.capture(runtimeId)
+                withContext(Dispatchers.IO + pinned) {
+                    if (ownsLocal) {
+                        val owner = LocalServerManager.currentAgyHubRpcBinding(binding.runtime.id)
+                            ?: return@withContext null
+                        val host = currentHost()?.takeIf { it.isAlive && it.generation == owner.hostGeneration }
+                            ?: return@withContext null
+                        val response = AgclioSessionClient({host.baseUrl},{mapOf(host.authHeaderName to "1")})
+                            .providerControls(binding.profile, ProviderId.AGY, runtimeId = owner.runtimeId)
+                            .getOrThrow()
+                        pinned.verify()
+                        if (!binding.isLive() || currentHost() !== host ||
+                            !LocalServerManager.isCurrentAgyHubRpcBinding(owner)) return@withContext null
+                        // Do not admit another account's cached native model list.
+                        if (response.source != "native") return@withContext null
+                        val models = (response.catalog.nativeExt as? JsonObject)?.get("models")
+                            ?: return@withContext null
+                        SessionRuntimeJson.decodeFromJsonElement<List<AiModel>>(models)
+                    } else {
+                        // Unmanaged remote Hubs retain their native catalog protocol.
+                        AgyHubClient().getAvailableModels(forceRefresh = false, hubUrl = AuthPreferences.currentHubUrl)
+                            .getOrThrow().also { pinned.verify() }
+                    }
                 }
             }
-        } } catch (cancelled: CancellationException) { throw cancelled }
+        } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { null } ?: return emptyList()
         if (!binding.isLive()) return emptyList()
         if (models.isNotEmpty()) {
@@ -165,10 +167,10 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
         val ownsLocal = LocalServerManager.ownsAgyHub()
         val pinned = try {
             val runtimeId = binding.runtime.id.takeIf { ownsLocal }
-            if (runtimeId != null && !ensureLocalAgyHubReady(binding)) {
-                throw TeamDispatchRefused("AGY Hub is not authenticated on this runtime.")
-            }
+            if (runtimeId != null) prepareLocalAgyHub(binding)
             AgyHubPinnedOperation.capture(runtimeId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (refused: TeamDispatchRefused) {
             throw refused
         } catch (failure: Exception) {
