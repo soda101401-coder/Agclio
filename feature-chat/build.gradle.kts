@@ -27,7 +27,6 @@ dependencies {
     implementation(project(":core-terminal-view"))
     implementation(project(":feature-workspace"))
     implementation(project(":feature-settings"))
-    implementation(project(":protocol-agy-proto"))
 
     val composeBom = platform(libs.androidx.compose.bom)
     api(composeBom)

@@ -10,8 +10,11 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.withContext
 import ai.antigem.data.remote.core.AgyOkHttpClient
 import com.squareup.wire.GrpcClient
+import exa.language_server_pb.GetTranscriptionRequest
 import exa.language_server_pb.GrpcLanguageServerServiceClient
 import exa.language_server_pb.LanguageServerServiceClient
+import exa.language_server_pb.Metadata
+import okio.ByteString.Companion.toByteString
 
 import com.squareup.wire.GrpcStreamingCall
 import kotlinx.coroutines.CancellationException
@@ -34,6 +37,17 @@ internal suspend fun <T> withAgyHub(hubUrl: String, block: suspend (LanguageServ
 
 suspend fun <T> withAgyHubAccount(hubUrl: String, block: suspend (LanguageServerServiceClient) -> T): Result<T> =
     withAgyHubTimeout(hubUrl, 25, strictAccount = true, block = block)
+
+/** Transcribes WAV audio through the authenticated AGY Hub RPC without exposing Wire types to UI modules. */
+suspend fun transcribeAgyHubAudio(hubUrl: String, wavBytes: ByteArray): Result<String> =
+    withAgyHubAccount(hubUrl) { client ->
+        client.GetTranscription().execute(
+            GetTranscriptionRequest(
+                metadata = Metadata(),
+                audio_data = wavBytes.toByteString(),
+            )
+        ).transcribed_text.trim()
+    }
 
 private data class AgyHubPoolSlot(
     val rustOwned: Boolean,

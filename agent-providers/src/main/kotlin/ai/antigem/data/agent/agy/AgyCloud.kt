@@ -1,6 +1,5 @@
 package ai.antigem.data.agent.agy
 
-import android.content.Context
 import ai.antigem.data.session.AgyCloudProjectV2
 import ai.antigem.data.session.AgyCloudOwnerV2
 import ai.antigem.data.session.AgyCloudResourceV2
@@ -13,22 +12,14 @@ import ai.antigem.data.remote.AgyAccounts
 import exa.language_server_pb.BackendType
 import exa.language_server_pb.DisconnectRemotePluginRequest
 import exa.language_server_pb.FetchSandboxPortRequest
-import exa.language_server_pb.FetchSandboxPortResponse
-import exa.language_server_pb.GetAuthStatusRequest
 import exa.language_server_pb.ListAvailableResourcesRequest
 import exa.language_server_pb.ListRemotePluginsRequest
 import exa.language_server_pb.ListResourceProvidersRequest
-import exa.language_server_pb.Project
 import exa.language_server_pb.RemoteAgentProxyPluginconnection_State
 import exa.language_server_pb.RemoteResource
-import exa.language_server_pb.Resource
-import exa.language_server_pb.Resources
 import exa.language_server_pb.SandboxHttpHeader
 import exa.language_server_pb.WarmUpEnvironmentRequest
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,7 +41,16 @@ object AgyCloud {
 
     enum class CloudEnvironmentState { UNKNOWN, ACTIVE, PAUSED, RESUMING }
 
-    data class CloudProject(val id: String, val name: String, val repos: List<RemoteResource>, val raw: Project, val owner: AgyCloudOwnerV2)
+    data class CloudProject(val id: String, val name: String, val repos: List<AgyCloudResourceV2>, val owner: AgyCloudOwnerV2)
+
+    data class SandboxPortHeader(val name: String, val value: String)
+
+    class SandboxPortResponse(
+        val statusCode: Int,
+        val headers: List<SandboxPortHeader>,
+        val body: ByteArray,
+        val truncated: Boolean,
+    )
 
     data class CloudConnection(val id: String, val account: String, val state: String,
         val connected: Boolean, val expired: Boolean, val canDisconnect: Boolean)
@@ -152,15 +152,8 @@ object AgyCloud {
     private fun RemoteResource.wireResource() = AgyCloudResourceV2(type, resource_id, display_name,
         icon_url, url, is_private, default_branch)
 
-    private fun AgyCloudResourceV2.nativeResource() = RemoteResource(type = type, resource_id = resourceId,
-        display_name = displayName, icon_url = iconUrl, url = url, is_private = isPrivate, default_branch = defaultBranch)
-
-    private fun AgyCloudProjectV2.toCloudProject(owner: AgyCloudOwnerV2): CloudProject {
-        val remote = resources.map { it.nativeResource() }
-        val proto = Project(id = id, name = name.ifBlank { "云端项目" }, backend_type = BACKEND,
-            project_resources = Resources(resources = remote.map { Resource(remote_resource = it) }))
-        return CloudProject(id = id, name = proto.name, repos = remote, raw = proto, owner = owner)
-    }
+    private fun AgyCloudProjectV2.toCloudProject(owner: AgyCloudOwnerV2): CloudProject =
+        CloudProject(id = id, name = name.ifBlank { "云端项目" }, repos = resources, owner = owner)
 
     suspend fun refreshProjects(): Result<List<CloudProject>> = withContext(Dispatchers.IO) {
         if (!enabled.value) return@withContext Result.success(emptyList())
@@ -204,11 +197,11 @@ object AgyCloud {
         }
     }
 
-    suspend fun createProject(name: String, repos: List<RemoteResource>, origin: ResourceOrigin = projectOrigin(),
+    suspend fun createProject(name: String, repos: List<AgyCloudResourceV2>, origin: ResourceOrigin = projectOrigin(),
         projectId: String = java.util.UUID.randomUUID().toString()): Result<String> {
         val owner = origin.cloudOwner ?: return Result.failure(IllegalStateException("云端账户未确认，请刷新。"))
         return submitProject(AgyCloudMutationV2(owner, "create", projectId, name.trim().ifBlank { "云端项目" },
-            resources = repos.map { it.wireResource() }), origin)
+            resources = repos), origin)
     }
 
     suspend fun rename(projectId: String, name: String, expectedOwner: AgyCloudOwnerV2? = null): Result<Unit> {
@@ -306,7 +299,7 @@ object AgyCloud {
             status.accountRevision, AgyAccounts.executionGeneration)
     }
     fun projectOrigin(): ResourceOrigin = resourceOrigin().copy(cloudOwner = RustBridgeControlStore.currentAgyCloudOwner())
-    fun resourceKey(resource: RemoteResource) = ResourceKey(resource.type, resource.resource_id)
+    fun resourceKey(resource: AgyCloudResourceV2) = ResourceKey(resource.type, resource.resourceId)
     private fun checkOrigin(origin: ResourceOrigin) {
         check(enabled.value && resourceOrigin() == origin.copy(cloudOwner = null) &&
             (origin.cloudOwner == null || projectOrigin() == origin)) { "云端账户或 Hub 已变化，请重新打开项目。" }
@@ -327,7 +320,7 @@ object AgyCloud {
 
     /** Exposes only resource descriptors. Picker OAuth tokens are deliberately
      * not passed to the app UI, browser or a separate credential store. */
-    suspend fun resources(origin: ResourceOrigin, provider: ResourceProvider): Result<List<RemoteResource>> =
+    suspend fun resources(origin: ResourceOrigin, provider: ResourceProvider): Result<List<AgyCloudResourceV2>> =
         withAgyHubAccount(origin.endpoint) { client ->
             checkOrigin(origin)
             val advertised = client.ListResourceProviders().execute(ListResourceProvidersRequest(backend = BACKEND))
@@ -339,17 +332,18 @@ object AgyCloud {
             // Use the native resource type, which may be more specific than
             // provider type. Preserve complete descriptors for attachment.
             val valid = response.resources.filter { it.type.isNotBlank() && it.resource_id.isNotBlank() }
+                .map { it.wireResource() }
             check(valid.size == response.resources.size && valid.size <= 2000 &&
                 valid.map(::resourceKey).distinct().size == valid.size) { "资源清单不完整或身份不明确" }
-            valid.sortedBy { it.display_name.lowercase() }
+            valid.sortedBy { it.displayName.lowercase() }
         }
 
     /** Rust edits the reviewed native resources without replacing third-party or local folders. */
-    suspend fun setRemoteResources(projectId: String, baseline: List<RemoteResource>,
-        selected: List<RemoteResource>, origin: ResourceOrigin): Result<Unit> {
+    suspend fun setRemoteResources(projectId: String, baseline: List<AgyCloudResourceV2>,
+        selected: List<AgyCloudResourceV2>, origin: ResourceOrigin): Result<Unit> {
         val owner = origin.cloudOwner ?: return Result.failure(IllegalStateException("云端账户未确认，请刷新。"))
         return submitProject(AgyCloudMutationV2(owner, "resources", projectId,
-            baseline = baseline.map { it.wireResource() }, selected = selected.map { it.wireResource() }), origin).map { Unit }
+            baseline = baseline, selected = selected), origin).map { Unit }
     }
 
     // ------------------------------------------------------------------------------------------------ GitHub and plugins
@@ -453,20 +447,27 @@ object AgyCloud {
         method: String = "GET",
         headers: Map<String, String> = emptyMap(),
         body: ByteArray? = null
-    ): Result<FetchSandboxPortResponse> = withContext(Dispatchers.IO) {
+    ): Result<SandboxPortResponse> = withContext(Dispatchers.IO) {
         val origin = resourceOrigin()
         withAgyHubAccount(origin.endpoint) { client ->
             checkOrigin(origin)
-            client.FetchSandboxPort().execute(
-            FetchSandboxPortRequest(
-                conversation_id = conversationId,
-                port = port,
-                method = method,
-                path = path.ifBlank { "/" },
-                headers = headers.map { (k, v) -> SandboxHttpHeader(name = k, value_ = v) },
-                body = body?.toByteString() ?: okio.ByteString.EMPTY
+            val response = client.FetchSandboxPort().execute(
+                FetchSandboxPortRequest(
+                    conversation_id = conversationId,
+                    port = port,
+                    method = method,
+                    path = path.ifBlank { "/" },
+                    headers = headers.map { (k, v) -> SandboxHttpHeader(name = k, value_ = v) },
+                    body = body?.toByteString() ?: okio.ByteString.EMPTY
+                )
             )
-            ).also { checkOrigin(origin) }
+            checkOrigin(origin)
+            SandboxPortResponse(
+                statusCode = response.status_code,
+                headers = response.headers.map { h -> SandboxPortHeader(name = h.name, value = h.value_) },
+                body = response.body.toByteArray(),
+                truncated = response.truncated,
+            )
         }.onSuccess {
             markEnvironmentActive(conversationId)
         }.recoverCatching { err ->

@@ -28,14 +28,12 @@
     "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatTimeline.kt": 861,
     "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatViewModel.kt": 1515,
     "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatViewModelSending.kt": 845,
-    "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatVoiceBinding.kt": 1007,
     "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatVoiceOverlayHost.kt": 949,
     "feature-chat/src/main/kotlin/ai/antigem/ui/drawer/ChatHistoryDrawer.kt": 881,
     "feature-chat/src/main/kotlin/ai/antigem/ui/team/TeamDotBubbles.kt": 1285,
     "feature-chat/src/main/kotlin/ai/antigem/ui/team/TeamDotGroupInfoSheet.kt": 809,
     "feature-chat/src/main/kotlin/ai/antigem/ui/team/TeamDotScreen.kt": 1027,
     "feature-settings/src/main/kotlin/ai/antigem/ui/checkpoint/ProjectCheckpointsScreen.kt": 848,
-    "feature-settings/src/main/kotlin/ai/antigem/ui/cloud/AgyCloudUi.kt": 804,
     "feature-settings/src/main/kotlin/ai/antigem/ui/codex/CodexPluginsPage.kt": 957,
     "feature-settings/src/main/kotlin/ai/antigem/ui/onboarding/OnboardingFlowScreen.kt": 936,
     "feature-settings/src/main/kotlin/ai/antigem/ui/settings/ServersSettingsScreen.kt": 851,
@@ -90,16 +88,8 @@
     "native/xtask/src/executors.rs": 1145
   },
   "ui_proto_boundary": {
-    "gradle_deps": [
-      "core-ui-components/build.gradle.kts",
-      "feature-chat/build.gradle.kts",
-      "feature-settings/build.gradle.kts"
-    ],
-    "kotlin_files": [
-      "core-ui-components/src/main/kotlin/ai/antigem/ui/components/ConversationShareHelper.kt",
-      "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatVoiceBinding.kt",
-      "feature-settings/src/main/kotlin/ai/antigem/ui/cloud/AgyCloudUi.kt"
-    ]
+    "gradle_deps": [],
+    "kotlin_files": []
   },
   "provider_branch_leak": {
     "core-bridge/src/main/kotlin/ai/antigem/data/session/RustAgentChatBackend.kt": 56,

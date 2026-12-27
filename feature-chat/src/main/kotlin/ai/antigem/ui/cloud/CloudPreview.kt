@@ -440,14 +440,14 @@ private class SandboxClient(private val conversationId: String, private val onLo
         )
     }
 
-    private fun toResponse(r: exa.language_server_pb.FetchSandboxPortResponse, mainFrame: Boolean): WebResourceResponse {
+    private fun toResponse(r: AgyCloud.SandboxPortResponse, mainFrame: Boolean): WebResourceResponse {
         val hdrs = LinkedHashMap<String, String>()
         r.headers.forEach { h ->
             val k = h.name
             if (k.lowercase() in setOf("content-length", "content-encoding", "transfer-encoding", "connection")) return@forEach
-            hdrs[k] = hdrs[k]?.let { "$it, ${h.value_}" } ?: h.value_
+            hdrs[k] = hdrs[k]?.let { "$it, ${h.value}" } ?: h.value
         }
-        val status = r.status_code
+        val status = r.statusCode
         if (status in 300..399) {
             // WebView cannot take a redirect from here: send the page there instead
             val loc = hdrs.entries.firstOrNull { it.key.equals("location", true) }?.value.orEmpty()
@@ -462,7 +462,7 @@ private class SandboxClient(private val conversationId: String, private val onLo
         val charset = Regex("charset=([^;]+)", RegexOption.IGNORE_CASE).find(type)?.groupValues?.get(1)?.trim()
         val code = if (status in 100..299 || status in 400..599) status else 200
         if (r.truncated && mainFrame) android.util.Log.w("AgyCloud", "preview body truncated")
-        return WebResourceResponse(mime, charset, code, reason(code), hdrs, r.body.toByteArray().inputStream())
+        return WebResourceResponse(mime, charset, code, reason(code), hdrs, r.body.inputStream())
     }
 
     private fun pausedPage(detail: String, mainFrame: Boolean): WebResourceResponse =

@@ -10,14 +10,8 @@ import ai.antigem.data.session.ProviderId
 import androidx.lifecycle.viewModelScope
 import ai.antigem.data.agent.codex.CodexRealtimeBridge
 import ai.antigem.data.agent.codex.ensureThreadReadyForVoice
-import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalVoiceServerManager
-import ai.antigem.data.local.LocalVoiceServerPhase
-import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.remote.AgyBridgeService
-import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.PromptExpansion
-import ai.antigem.data.remote.services.withAgyHubAccount
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
@@ -38,82 +32,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import exa.language_server_pb.GetTranscriptionRequest
-import exa.language_server_pb.Metadata
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import okio.ByteString.Companion.toByteString
-
-/**
- * Lightweight internal holder exposing the active [VoiceModeSessionController]'s high-frequency
- * amplitude flows to [ChatVoiceOverlayHost] without changing [ChatScreen]'s call signature.
- */
-internal object VoiceAmplitudeBus {
-    private val zeroFlow: StateFlow<Float> = MutableStateFlow(0f).asStateFlow()
-
-    @Volatile
-    private var owner: VoiceModeSessionController? = null
-
-    private val _inputFlow = MutableStateFlow(zeroFlow)
-    val inputFlow: StateFlow<StateFlow<Float>> = _inputFlow.asStateFlow()
-
-    private val _outputFlow = MutableStateFlow(zeroFlow)
-    val outputFlow: StateFlow<StateFlow<Float>> = _outputFlow.asStateFlow()
-
-    fun bind(controller: VoiceModeSessionController) {
-        owner = controller
-        _inputFlow.value = controller.inputAmplitudeFlow
-        _outputFlow.value = controller.outputAmplitudeFlow
-    }
-
-    fun unbind(controller: VoiceModeSessionController) {
-        if (owner === controller) {
-            owner = null
-            _inputFlow.value = zeroFlow
-            _outputFlow.value = zeroFlow
-        }
-    }
-}
-
-internal class DotVoiceBridge(
-    val canSend: () -> Boolean,
-    val dispatchTurn: (
-        prompt: String,
-        directive: String?,
-        onStreamingText: (String, Boolean) -> Unit,
-        onEndedWithoutReply: () -> Unit,
-    ) -> Boolean,
-    val interruptTurn: () -> Unit,
-)
-
-internal class ChatVoiceBinding(
-    val dictating: Boolean,
-    val speakingId: String?,
-    val session: VoiceSessionState,
-    val controller: VoiceModeSessionController,
-    val toggleSpeech: (ChatMessage, String) -> Unit,
-    val toggleDictation: (() -> Unit)?,
-    val startSession: (() -> Unit)?,
-    val startCascadedSession: (() -> Unit)? = null,
-    val minimized: Boolean,
-    val setMinimized: (Boolean) -> Unit,
-    val activeVoiceName: String,
-    val availableVoices: List<String>,
-    val selectVoice: (String) -> Unit,
-    val captionsVisible: Boolean,
-    val toggleCaptions: () -> Unit,
-    val voiceEnabled: Boolean = true,
-    val needsVoiceModelSetup: Boolean = false,
-    val dismissVoiceModelGuide: () -> Unit = {},
-    val toggleDiscussOnly: () -> Unit = {}
-)
 
 @Composable
 internal fun rememberChatVoiceBinding(
@@ -144,170 +68,13 @@ internal fun rememberChatVoiceBinding(
         { resolveClaudeVoiceAccess(context.applicationContext) }
     }
 
-    suspend fun buildAgyVoiceTarget(
-        cid: String,
-        modelId: String,
-        hubUrl: String,
-        localBinding: LocalServerManager.AgyHubRpcBinding?,
-        isCurrent: () -> Boolean,
-    ): AgyVoiceTarget {
-        val headers = linkedMapOf<String, String>()
-        if (localBinding != null) {
-            val framed = localBinding.framedHeader.ifBlank { AuthPreferences.currentFramedHeader }
-            headers[framed] = localBinding.csrf
-        } else {
-            val framed = AuthPreferences.currentFramedHeader
-            val csrf = AgyHubClient.cachedCsrfToken().takeIf { it.isNotBlank() } ?: runCatching {
-                AgyBridgeService.instance.fetchServerStatus(AuthPreferences.currentBridgeHttpUrl)?.csrfToken
-            }.getOrNull()?.takeIf { it.isNotBlank() }
-            if (csrf != null) headers[framed] = csrf
-            AuthPreferences.edgeHeader()?.let { (name, value) -> headers[name] = value }
-        }
-        val currentSettings = VoicePreferences.settings.value
-        val acceptLang = AgyVoiceClient.buildAcceptLanguage(currentSettings.dictationLanguage)
-        if (acceptLang.isNotBlank()) headers["Accept-Language"] = acceptLang
-        return AgyVoiceTarget(
-            hubUrl = hubUrl,
-            conversationId = cid,
-            planModelNumber = AgyHubClient.resolveModelNumber(modelId),
-            voiceName = AgyVoiceClient.sanitizeVoiceName(currentSettings.agyVoiceName),
-            headers = headers,
-            isCurrent = isCurrent,
-        )
-    }
-
     val transcribeViaAgyHub: suspend (ByteArray, String) -> Result<String> = remember(viewModel) {
         { wavBytes, _ ->
-            withContext(Dispatchers.IO) {
-                val target = viewModel.ensureAgyHubReadyForDictation(currentConversationId.orEmpty())
-                    .getOrElse { return@withContext Result.failure(it) }
-                val auth = viewModel.agyAuthInfo.value
-                val enabled = viewModel.agyEnabledModels.value
-                val available = viewModel.agyAvailableModels.value
-                val modelsLoaded = available.isNotEmpty() || enabled.isNotEmpty()
-                val modelIds = (enabled.ifEmpty { available }).map { it.id }
-                val ready = AgyVoiceClient.isAgyDictationAvailable(
-                    isLoggedIn = auth.isLoggedIn || auth.status == AgyHubClient.AgyAuthStatus.AUTHENTICATED,
-                    isOffline = auth.status == AgyHubClient.AgyAuthStatus.OFFLINE,
-                    teamsTier = auth.teamsTier,
-                    userTier = auth.userTier,
-                    planName = auth.planName,
-                    enabledModelIds = modelIds,
-                    modelsLoaded = modelsLoaded
-                )
-                if (!ready) {
-                    val reason = when {
-                        auth.status == AgyHubClient.AgyAuthStatus.OFFLINE -> AgyVoiceFailureReason.NETWORK_OR_PROXY
-                        !auth.isLoggedIn && auth.status != AgyHubClient.AgyAuthStatus.AUTHENTICATED -> AgyVoiceFailureReason.ACCESS_DENIED
-                        else -> AgyVoiceFailureReason.MODEL_UNAVAILABLE
-                    }
-                    Result.failure(IllegalStateException(AgyVoiceClient.formatFailureMessage(reason)))
-                } else {
-                    withContext(Dispatchers.IO + target.pinned) {
-                        withAgyHubAccount(target.hubUrl) { client ->
-                            client.GetTranscription().execute(
-                                GetTranscriptionRequest(
-                                    metadata = Metadata(),
-                                    audio_data = wavBytes.toByteString()
-                                )
-                            ).transcribed_text.trim()
-                        }
-                    }
-                }
-            }
+            transcribeChatAudioViaAgyHub(viewModel, currentConversationId.orEmpty(), wavBytes)
         }
-    }
-
-    fun hasExternalSttConfigured(s: VoiceSettings): Boolean =
-        s.dictationBaseUrl.isNotBlank() &&
-            !OpenAiAudioClient.isLoopbackUrl(s.dictationBaseUrl) &&
-            VoicePreferences.hasApiKey(context, VoiceCredentialSlot.DICTATION_STT)
-
-    fun hasExternalTtsConfigured(s: VoiceSettings): Boolean =
-        s.ttsBaseUrl.isNotBlank() &&
-            !OpenAiAudioClient.isLoopbackUrl(s.ttsBaseUrl) &&
-            VoicePreferences.hasApiKey(context, VoiceCredentialSlot.VOICE_MODE_TTS)
-
-    fun resolveAutoTtsConfig(s: VoiceSettings): TtsRequestConfig {
-        if (hasExternalTtsConfigured(s)) {
-            return TtsRequestConfig(
-                provider = TtsProviderKind.OPENAI_COMPATIBLE,
-                baseUrl = s.ttsBaseUrl,
-                model = s.ttsModel,
-                voice = s.ttsVoice.ifBlank { "marin" },
-                speed = s.ttsSpeed,
-                allowSystemFallback = true
-            )
-        }
-        val localVoice = LocalVoiceServerManager.state.value
-        if (localVoice.phase == LocalVoiceServerPhase.RUNNING && localVoice.hasTtsModel) {
-            return TtsRequestConfig(
-                provider = TtsProviderKind.OPENAI_COMPATIBLE,
-                baseUrl = localVoice.endpoint,
-                model = localVoice.ttsModelId,
-                voice = s.ttsVoice.ifBlank { "zf_xiaobei" },
-                speed = s.ttsSpeed,
-                allowSystemFallback = true
-            )
-        }
-        return TtsRequestConfig(
-            provider = TtsProviderKind.SYSTEM_OFFLINE,
-            baseUrl = s.ttsBaseUrl,
-            model = s.ttsModel,
-            voice = s.ttsVoice,
-            speed = s.ttsSpeed,
-            allowSystemFallback = false
-        )
-    }
-
-    fun resolveFallbackSttConfig(autoStopOnSilence: Boolean): DictationRequestConfig {
-        val s = VoicePreferences.settings.value
-        val localVoice = LocalVoiceServerManager.state.value
-        if (localVoice.phase == LocalVoiceServerPhase.RUNNING && localVoice.hasModel) {
-            return DictationRequestConfig(
-                provider = SttProviderKind.OPENAI_COMPATIBLE,
-                baseUrl = localVoice.endpoint,
-                model = localVoice.modelId,
-                apiKeySlot = VoiceCredentialSlot.DICTATION_STT,
-                language = s.dictationLanguage,
-                promptHint = s.dictationPromptHint,
-                hardwareAecEnabled = s.hardwareAecEnabled,
-                autoStopOnSilence = autoStopOnSilence,
-                allowAutoFallback = false
-            )
-        }
-        return DictationRequestConfig(
-            provider = SttProviderKind.SYSTEM_OFFLINE,
-            baseUrl = s.dictationBaseUrl,
-            model = s.dictationModel,
-            apiKeySlot = VoiceCredentialSlot.DICTATION_STT,
-            language = s.dictationLanguage,
-            promptHint = s.dictationPromptHint,
-            hardwareAecEnabled = s.hardwareAecEnabled,
-            autoStopOnSilence = autoStopOnSilence,
-            allowAutoFallback = false
-        )
     }
 
     var origin by remember { mutableStateOf<SendOriginSnapshot?>(null) }
-
-    fun resolveAutoSttConfig(autoStopOnSilence: Boolean): DictationRequestConfig {
-        val s = VoicePreferences.settings.value
-        if (hasExternalSttConfigured(s)) {
-            return DictationRequestConfig(
-                provider = SttProviderKind.OPENAI_COMPATIBLE,
-                baseUrl = s.dictationBaseUrl,
-                model = s.dictationModel,
-                apiKeySlot = VoiceCredentialSlot.DICTATION_STT,
-                language = s.dictationLanguage,
-                promptHint = s.dictationPromptHint,
-                hardwareAecEnabled = s.hardwareAecEnabled,
-                autoStopOnSilence = autoStopOnSilence,
-                allowAutoFallback = false
-            )
-        }
-        return resolveFallbackSttConfig(autoStopOnSilence)
-    }
 
     val dictation = remember(context, viewModel) {
         VoiceDictationController(
@@ -315,12 +82,12 @@ internal fun rememberChatVoiceBinding(
             scope = scope,
             resolveClaudeAccessToken = resolveClaudeToken,
             transcribeViaAgyHub = transcribeViaAgyHub,
-            resolveAutoConfig = ::resolveAutoSttConfig,
+            resolveAutoConfig = { resolveAutoSttConfig(context, it) },
             resolveFallbackConfig = ::resolveFallbackSttConfig
         )
     }
     val reader = remember(context, viewModel) {
-        VoiceReadAloudController(context, scope, ::resolveAutoTtsConfig) { code ->
+        VoiceReadAloudController(context, scope, { resolveAutoTtsConfig(context, it) }) { code ->
             if (code == null) context.getString(R.string.voice_read_aloud_failed)
             else context.getString(R.string.voice_read_aloud_failed_with_code, code)
         }
@@ -359,9 +126,6 @@ internal fun rememberChatVoiceBinding(
     fun canSendVoice() = isOriginConversation() && viewModel.currentConversation.value?.readOnly != true &&
         viewModel.attachments.value.isEmpty() && viewModel.pendingThreadContexts.value.isEmpty() &&
         !viewModel.isCurrentChatActivelyRunning.value
-
-    fun resolveEffectiveVoiceEngine(configured: VoiceModeEngine): VoiceModeEngine =
-        if (configured == VoiceModeEngine.AUTO) VoiceModeEngine.AGENT_CASCADED else configured
 
     val reasoning = remember(viewModel) { PhoneCallReasoning(viewModel) }
     val controller = remember(viewModel, lifecycle) {
@@ -493,9 +257,9 @@ internal fun rememberChatVoiceBinding(
             },
             resolveClaudeAccessToken = resolveClaudeToken,
             transcribeViaAgyHub = transcribeViaAgyHub,
-            resolveAutoSttConfig = ::resolveAutoSttConfig,
+            resolveAutoSttConfig = { resolveAutoSttConfig(context, it) },
             resolveFallbackSttConfig = ::resolveFallbackSttConfig,
-            resolveAutoTtsConfig = ::resolveAutoTtsConfig,
+            resolveAutoTtsConfig = { resolveAutoTtsConfig(context, it) },
             canFallbackToCascaded = {
                 if (dotVoiceCallActive) currentDotVoiceBridge?.canSend() == true else canSendVoice()
             },
@@ -934,23 +698,7 @@ internal fun rememberChatVoiceBinding(
         settings.ttsBaseUrl,
         settings.ttsVoice
     ) {
-        when (session.engine) {
-            VoiceModeEngine.AGY_NATIVE -> VoiceSettings.AGY_OFFICIAL_VOICES
-            VoiceModeEngine.GEMINI_LIVE -> VoiceSettings.GEMINI_LIVE_VOICES
-            VoiceModeEngine.OPENAI_REALTIME -> VoiceSettings.OPENAI_REALTIME_VOICES
-            VoiceModeEngine.AGENT_CASCADED -> {
-                when {
-                    hasExternalTtsConfigured(settings) ->
-                        (VoiceSettings.OPENAI_REALTIME_VOICES + settings.ttsVoice.trim())
-                            .filter { it.isNotBlank() }
-                            .distinct()
-                    localVoiceState.phase == LocalVoiceServerPhase.RUNNING && localVoiceState.hasTtsModel ->
-                        VoiceSettings.LOCAL_TTS_VOICES
-                    else -> emptyList()
-                }
-            }
-            else -> emptyList()
-        }
+        resolveAvailableVoices(context, session.engine, localVoiceState, settings)
     }
     val dictationSupported = settings.voiceEnabled && settings.dictationEnabled && !readOnly &&
         (settings.dictationProvider != SttProviderKind.AGY_NATIVE || agyDictationAvailable)
@@ -985,23 +733,4 @@ internal fun rememberChatVoiceBinding(
         dismissVoiceModelGuide = { dictation.clearNeedsModelSetup() },
         toggleDiscussOnly = controller::toggleDiscussOnly
     )
-}
-
-private fun joinDictationText(base: String, segment: String): String {
-    if (base.isEmpty()) return segment
-    val last = base.last()
-    val first = segment.first()
-    val noSpaceNeeded = last.isWhitespace() ||
-        first in ",.!?;:，。！？；：、)" ||
-        (isCjk(last) && isCjk(first))
-    return if (noSpaceNeeded) base + segment else "$base $segment"
-}
-
-private fun isCjk(ch: Char): Boolean {
-    val block = Character.UnicodeBlock.of(ch)
-    return block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS ||
-        block == Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS ||
-        block == Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION ||
-        block == Character.UnicodeBlock.HIRAGANA ||
-        block == Character.UnicodeBlock.KATAKANA
 }

@@ -3,16 +3,14 @@ package ai.antigem.ui.components
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.util.Base64
 import android.util.Log
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.core.content.FileProvider
 import ai.antigem.data.remote.AgyHubClient
-import ai.antigem.domain.chat.ProtoStepTranscriptMapper
+import ai.antigem.domain.chat.AgyTrajectoryArchiveCodec
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
-import exa.language_server_pb.Step
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,22 +33,22 @@ internal suspend fun resolveConversationExportContent(
     activeMessages: List<ChatMessage>?,
     allowAgyFallback: Boolean,
     agyHubClient: AgyHubClient
-): Pair<List<Step>?, List<ChatMessage>>? {
+): Pair<List<String>?, List<ChatMessage>>? {
     if (!allowAgyFallback || !activeMessages.isNullOrEmpty()) {
         return null to activeMessages.orEmpty()
     }
-    val stepsRes = agyHubClient.getCascadeTrajectorySteps(conversationId)
-    if (stepsRes.isFailure) {
+    val fallbackRes = AgyTrajectoryArchiveCodec.loadEncodedTrajectoryFallback(agyHubClient, conversationId)
+    if (fallbackRes.isFailure) {
         withContext(Dispatchers.Main) {
             AppToastHelper.showToast(
-                context.getString(ai.antigem.core.resources.R.string.conversation_export_failed_load, stepsRes.exceptionOrNull()?.message.orEmpty()),
+                context.getString(ai.antigem.core.resources.R.string.conversation_export_failed_load, fallbackRes.exceptionOrNull()?.message.orEmpty()),
                 ChatToastType.ERROR
             )
         }
         return null
     }
-    val steps = stepsRes.getOrThrow()
-    return steps to ProtoStepTranscriptMapper.projectSteps(steps, conversationId)
+    val fallback = fallbackRes.getOrThrow()
+    return fallback.encodedStepsBase64 to fallback.messages
 }
 
 data class SharedConversationData(
@@ -59,7 +57,7 @@ data class SharedConversationData(
     val exportedAt: String,
     val modelId: String = "gemini",
     val messages: List<ChatMessage>,
-    val rawSteps: List<Step> = emptyList()
+    val rawStepCount: Int = 0
 )
 
 object ConversationShareHelper {
@@ -176,7 +174,7 @@ object ConversationShareHelper {
     private fun generateAntigemJsonl(
         title: String,
         conversationId: String,
-        rawSteps: List<Step>?,
+        encodedSteps: List<String>?,
         messages: List<ChatMessage>
     ): String {
         val sb = StringBuilder()
@@ -189,14 +187,12 @@ object ConversationShareHelper {
             put("title", title)
             put("conversation_id", conversationId)
             put("exported_at", dateStr)
-            put("step_count", rawSteps?.size ?: messages.size)
+            put("step_count", encodedSteps?.size ?: messages.size)
         }
         sb.append(header.toString()).append("\n")
 
-        if (!rawSteps.isNullOrEmpty()) {
-            rawSteps.forEachIndexed { idx, step ->
-                val encodedBytes = Step.ADAPTER.encode(step)
-                val base64 = Base64.encodeToString(encodedBytes, Base64.NO_WRAP)
+        if (!encodedSteps.isNullOrEmpty()) {
+            encodedSteps.forEachIndexed { idx, base64 ->
                 val lineObj = JSONObject().apply {
                     put("type", "proto_step")
                     put("index", idx)
@@ -228,7 +224,7 @@ object ConversationShareHelper {
         var title = "分享的对话"
         var conversationId = "shared_${System.currentTimeMillis()}"
         var exportedAt = ""
-        val steps = mutableListOf<Step>()
+        val encodedSteps = mutableListOf<String>()
         val fallbackMessages = mutableListOf<ChatMessage>()
 
         reader.useLines { lines ->
@@ -246,10 +242,7 @@ object ConversationShareHelper {
 
                     val type = json.optString("type")
                     if (type == "proto_step" && json.has("data")) {
-                        val base64 = json.getString("data")
-                        val bytes = Base64.decode(base64, Base64.NO_WRAP)
-                        val step = Step.ADAPTER.decode(bytes)
-                        steps.add(step)
+                        encodedSteps.add(json.getString("data"))
                     } else if (type == "chat_message" || json.has("role")) {
                         val id = json.optString("id", "msg_${System.currentTimeMillis()}_${fallbackMessages.size}")
                         val roleStr = json.optString("role", "ASSISTANT")
@@ -272,8 +265,9 @@ object ConversationShareHelper {
             }
         }
 
-        val messages = if (steps.isNotEmpty()) {
-            ProtoStepTranscriptMapper.projectSteps(steps, conversationId)
+        val messages = if (encodedSteps.isNotEmpty()) {
+            AgyTrajectoryArchiveCodec.decodeProtoStepsToMessages(encodedSteps, conversationId)
+                .ifEmpty { fallbackMessages }
         } else {
             fallbackMessages
         }
@@ -283,7 +277,7 @@ object ConversationShareHelper {
             conversationId = conversationId,
             exportedAt = exportedAt,
             messages = messages,
-            rawSteps = steps
+            rawStepCount = encodedSteps.size
         )
     }
 }

@@ -44,7 +44,6 @@ dependencies {
     implementation(project(":core-bridge"))
     implementation(project(":core-prefs"))
     implementation(project(":core-platform"))
-    implementation(project(":protocol-agy-proto"))
 
     val composeBom = platform(libs.androidx.compose.bom)
     api(composeBom)

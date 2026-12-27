@@ -79,13 +79,13 @@ object CloudPreviewServer {
                         resp.headers.forEach { h ->
                             val k = h.name
                             if (k.lowercase() in setOf("content-length", "content-encoding", "transfer-encoding", "connection")) return@forEach
-                            var v = h.value_
+                            var v = h.value
                             // a redirect to the VM's own address stays on this preview
                             if (k.equals("location", true)) v = localLocation(v)
                             hdrs[k] = hdrs[k]?.let { "$it, $v" } ?: v
                         }
-                        val code = resp.status_code.takeIf { it in 100..599 } ?: 200
-                        write(out, code, reason(code), hdrs, resp.body.toByteArray())
+                        val code = resp.statusCode.takeIf { it in 100..599 } ?: 200
+                        write(out, code, reason(code), hdrs, resp.body)
                     },
                     onFailure = { e ->
                         val html = "<html><body style=\"font-family:sans-serif;padding:24px\"><h3>Could not reach port ${r.vmPort} in the cloud VM</h3>" +

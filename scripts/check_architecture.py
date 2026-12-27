@@ -61,7 +61,10 @@ HOST_CLI_SINGLETONS = re.compile(
     r"DshLocalRuntime|RustPaseoRuntime|RustAgyHubRuntime|RustAcpRuntime)\b"
 )
 
-UI_PROTO_IMPORT = re.compile(r"^\s*import\s+(?:exa\.|com\.squareup\.wire\.)", re.MULTILINE)
+UI_PROTO_REF = re.compile(
+    r"(?:^\s*import\s+(?:exa\.|com\.squareup\.wire\.)|\bexa\.[a-z0-9_]+_pb\.)",
+    re.MULTILINE,
+)
 GRADLE_PROTO_DEP = re.compile(r'project\(\s*":protocol-agy-proto"\s*\)')
 
 RUST_BACKEND_PATH = "core-bridge/src/main/kotlin/ai/antigem/data/session/RustAgentChatBackend.kt"
@@ -154,8 +157,8 @@ def collect_ui_proto_boundary() -> dict[str, Any]:
         main_dir = child / "src" / "main"
         if main_dir.is_dir():
             for kt in sorted(main_dir.rglob("*.kt")):
-                text = kt.read_text(encoding="utf-8", errors="ignore")
-                if UI_PROTO_IMPORT.search(text):
+                code = strip_kotlin_comments(kt.read_text(encoding="utf-8", errors="ignore"))
+                if UI_PROTO_REF.search(code):
                     kotlin_files.append(kt.relative_to(ROOT).as_posix())
     return {
         "gradle_deps": sorted(gradle_deps),
