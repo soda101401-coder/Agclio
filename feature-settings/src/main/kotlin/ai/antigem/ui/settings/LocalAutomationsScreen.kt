@@ -161,7 +161,7 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
                     onAction = { openEditor() }
                 )
             } else {
-                DsSettingsGroup(count = tasks.size, containerColor = cardBg) { index ->
+                DsSettingsGroup(count = tasks.size, containerColor = cardBg, itemKey = { tasks[it].id }) { index ->
                     val task = tasks[index]
                     LocalAutomationTaskCard(
                         task = task,

@@ -55,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,7 +94,7 @@ internal fun AcpBuiltInModesCard(
 
             val managedAgy = LocalCliJobs.available(context) &&
                 RuntimeEnvironments.independentDistro(runtime)?.libc == RuntimeLibc.GLIBC
-            enabledList.forEachIndexed { index, agent ->
+            for ((index, agent) in enabledList.withIndex()) key(agent) {
                 val builtIn = AcpPreferences.builtIn(agent)
                 var selected by remember(preferences, agent) { mutableStateOf(preferences.selection(agent)) }
                 val builtInInstalled = builtIn?.command?.firstOrNull()?.let { command ->
@@ -201,7 +202,7 @@ internal fun AcpInstalledProvidersSection(
 
     DsSectionHeader(stringResource(R.string.agclio_acp_providers_added_count, providers.size))
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-        providers.forEach { provider ->
+        for (provider in providers) key(provider.id) {
             val catalogEntry = provider.registryId?.let { catalogById[it] }
             val running = runningSessionsByProvider[provider.id] ?: 0
             val hasUpdate = catalogEntry != null &&

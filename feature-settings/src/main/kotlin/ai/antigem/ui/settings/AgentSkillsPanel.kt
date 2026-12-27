@@ -434,7 +434,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 Hint(stringResource(R.string.settings_search_no_skills), Modifier.padding(top = AgclioDesign.spacing.sm))
             }
         }
-        visibleSkills.forEachIndexed { index, s ->
+        for ((index, s) in visibleSkills.withIndex()) key(s.id) {
             if (index > 0) DsHairlineDivider()
             val op = busy[s.id]
             Column(Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm)) {

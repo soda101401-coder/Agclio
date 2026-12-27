@@ -153,7 +153,7 @@ internal fun AcpOfficialCatalogSection(
                     )
                 }
             } else {
-                DsSettingsGroup(visibleCatalog.size) { index ->
+                DsSettingsGroup(visibleCatalog.size, itemKey = { visibleCatalog[it].id }) { index ->
                     val entry = visibleCatalog[index]
                     val installedProvider = providersByRegistryId[entry.id]
                     val installState = installStates[entry.id]

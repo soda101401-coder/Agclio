@@ -248,7 +248,7 @@ internal fun AgentNativeMcpPage(
             if (availableDefs.isEmpty()) {
                 SettingsSectionFooter(stringResource(R.string.agent_mcp_mount_empty))
             } else {
-                DsSettingsGroup(availableDefs.size, dividerStartIndent = 54.dp) { index ->
+                DsSettingsGroup(availableDefs.size, dividerStartIndent = 54.dp, itemKey = { availableDefs[it].id }) { index ->
                     val def = availableDefs[index]
                     val state = stateOf(def)
                     val canEnable = state != SharedMcpState.CONFLICT && state != SharedMcpState.UNAVAILABLE
@@ -334,7 +334,7 @@ internal fun AgentNativeMcpPage(
         }
         if (enabledDefs.isNotEmpty()) {
             DsSectionHeader(title = stringResource(R.string.agent_mcp_section_enabled))
-            DsSettingsGroup(enabledDefs.size, dividerStartIndent = 54.dp) { index ->
+            DsSettingsGroup(enabledDefs.size, dividerStartIndent = 54.dp, itemKey = { enabledDefs[it].id }) { index ->
                 val def = enabledDefs[index]
                 val state = stateOf(def)
                 AgentMcpServerRow(
@@ -348,7 +348,7 @@ internal fun AgentNativeMcpPage(
         }
         if (availableDefs.isNotEmpty()) {
             DsSectionHeader(title = stringResource(R.string.agent_mcp_section_available))
-            DsSettingsGroup(availableDefs.size, dividerStartIndent = 54.dp) { index ->
+            DsSettingsGroup(availableDefs.size, dividerStartIndent = 54.dp, itemKey = { availableDefs[it].id }) { index ->
                 val def = availableDefs[index]
                 val state = stateOf(def)
                 AgentMcpServerRow(
