@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.team
 
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.data.local.TeamControlNode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -50,8 +51,17 @@ internal class TeamOrchestrator(
     private val _sessions = MutableStateFlow<List<TeamSessionNode>>(emptyList())
     val sessions: StateFlow<List<TeamSessionNode>> = _sessions.asStateFlow()
 
-    suspend fun hasActiveDescendants(sessionId: String): Boolean = registryMutex.withLock {
-        hasActiveDescendantsLocked(sessionId)
+    suspend fun hasActiveDescendants(sessionId: String): Boolean {
+        val binding = registryMutex.withLock {
+            val child = nodes[sessionId] ?: return@withLock null
+            val root = nodes[child.rootSessionId]?.takeUnless { it.status.isTerminal } ?: return@withLock null
+            root.rootSessionId to checkNotNull(root.bindingEpoch)
+        } ?: return false
+        val reply = controlPlane.admission(JSONObject().put("action", "status")
+            .put("caller", binding.first).put("epoch", binding.second).put("target", sessionId))
+        // An unavailable authority does not prove that a running native child can be retired.
+        return reply?.takeIf { it.optString("rootSessionId") == binding.first }
+            ?.opt("hasActiveDescendants") as? Boolean ?: true
     }
 
     suspend fun registerRootSession(
@@ -126,70 +136,73 @@ internal class TeamOrchestrator(
             value(native, "executionId") == owner.executionId
     }
 
-    suspend fun markChildRunning(id: String, attemptId: String? = null) {
-        val updated = registryMutex.withLock {
-            val current = nodes[id] ?: return@withLock false
-            if (attemptId != null && current.attempt?.attemptId != attemptId) return@withLock false
-            if (current.parentSessionId == null || current.status.isTerminal) return@withLock false
-            if (current.status == TeamSessionStatus.CANCEL_REQUESTED || current.status == TeamSessionStatus.RUNNING) {
-                return@withLock false
-            }
-            val observedAt = clockMs()
-            nodes[id] = current.copy(
-                status = TeamSessionStatus.RUNNING,
-                updatedAtMs = observedAt,
-                unconfirmedReceipt = current.unconfirmedReceipt?.let { TeamStatusReceipt(TeamSessionStatus.RUNNING, observedAt) },
-            ).observeReceipt(TeamSessionStatus.RUNNING, observedAt)
-            publishSnapshotLocked()
-            true
-        }
-        if (updated) {
-            controlPlane.mirrorNodePhase(id, TeamSessionStatus.RUNNING)
-        }
-    }
+    suspend fun markChildRunning(id: String, attemptId: String? = null) =
+        markChildPhase(id, TeamSessionStatus.RUNNING, attemptId)
 
     suspend fun markChildPhase(id: String, phase: TeamSessionStatus, attemptId: String? = null) {
-        val phaseChanged = registryMutex.withLock {
-            val current = nodes[id] ?: return@withLock false
-            if (attemptId != null && current.attempt?.attemptId != attemptId) return@withLock false
-            if (current.parentSessionId == null || current.status.isTerminal || phase.isTerminal) return@withLock false
-            val retiredReceipt = current.unconfirmedReceipt
-            val changed = current.status != TeamSessionStatus.CANCEL_REQUESTED && current.status != phase
-            val receiptChanged = retiredReceipt != null && retiredReceipt.status != phase
-            if (!changed && !receiptChanged) return@withLock false
-            val observedAt = clockMs()
-            nodes[id] = current.copy(
-                status = if (changed) phase else current.status,
-                updatedAtMs = if (changed) observedAt else current.updatedAtMs,
-                // A confirmed phase from this child can refresh the last known receipt, not its retired ownership.
-                unconfirmedReceipt = retiredReceipt?.let { TeamStatusReceipt(phase, observedAt) },
-            ).observeReceipt(phase, observedAt)
-            publishSnapshotLocked()
-            changed
-        }
-        if (phaseChanged) {
-            controlPlane.mirrorNodePhase(id, phase)
-        }
+        if (phase.isTerminal) return
+        val owner = currentChild(id, attemptId) ?: return
+        if (owner.status == phase && owner.unconfirmedReceipt == null) return
+        val receipt = controlPlane.observeNodePhase(id, phase) ?: return
+        applyNativeObservation(owner, receipt)
     }
 
     suspend fun markChildNotStarted(id: String, attemptId: String?) {
-        val updated = registryMutex.withLock {
-            val current = nodes[id]?.takeIf { it.parentSessionId != null && it.attempt?.attemptId == attemptId }
-                ?: return@withLock false
-            if (current.status.isTerminal && current.unconfirmedReceipt == null) return@withLock false
-            val time = clockMs()
-            nodes[id] = current.copy(status = TeamSessionStatus.FAILED, updatedAtMs = time, unconfirmedReceipt = null)
-                .observeReceipt(TeamSessionStatus.FAILED, time)
-            publishSnapshotLocked()
-            true
-        }
-        if (updated) {
-            controlPlane.mirrorNodePhase(id, TeamSessionStatus.UNCONFIRMED)
-        }
+        val owner = currentChild(id, attemptId) ?: return
+        // No accepted native turn was observed; Rust retains an uncertain receipt.
+        val receipt = controlPlane.observeNodePhase(id, TeamSessionStatus.UNCONFIRMED) ?: return
+        applyNativeObservation(owner, receipt)
     }
 
+    private suspend fun currentChild(id: String, attemptId: String?): TeamSessionNode? =
+        registryMutex.withLock {
+            nodes[id]?.takeIf {
+                it.parentSessionId != null && (attemptId == null || it.attempt?.attemptId == attemptId)
+            }
+        }
+
+    /** The local map binds native callbacks. A business phase enters it only after Rust confirms it. */
+    private suspend fun applyNativeObservation(owner: TeamSessionNode, receipt: TeamControlNode): TeamSessionStatus? =
+        registryMutex.withLock {
+            val current = nodes[owner.sessionId] ?: return@withLock null
+            val native = receipt.nativeOwner ?: return@withLock null
+            val expected = current.nativeOwner ?: return@withLock null
+            if (current.bindingEpoch != owner.bindingEpoch || current.attempt?.attemptId != owner.attempt?.attemptId ||
+                receipt.sessionId != current.sessionId || receipt.rootSessionId != current.rootSessionId ||
+                receipt.parentSessionId != current.parentSessionId || receipt.bindingEpoch != current.bindingEpoch ||
+                native.profile != expected.profile || native.provider != expected.provider ||
+                native.conversationId != expected.conversationId || native.runtimeId != expected.runtimeId ||
+                native.generation != expected.generation || native.executionId != expected.executionId
+            ) return@withLock null
+            val phase = receipt.status.toSessionStatus()
+            val observedAt = receipt.updatedAtMs.takeIf { it > 0 } ?: clockMs()
+            // A late native receipt is useful, but cannot revive a retired platform callback.
+            if (current.unconfirmedReceipt != null && current.status.isTerminal) {
+                if (phase.isTerminal && current.endReceiptAfterClose == null) {
+                    nodes[owner.sessionId] = current.copy(
+                        endReceiptAfterClose = TeamStatusReceipt(phase, observedAt),
+                    ).observeReceipt(phase, observedAt)
+                    publishSnapshotLocked()
+                }
+                return@withLock phase
+            }
+            if (observedAt < current.updatedAtMs) return@withLock current.status
+            nodes[owner.sessionId] = current.copy(
+                status = phase,
+                lastSummary = receipt.lastSummary,
+                updatedAtMs = observedAt,
+                turnCount = receipt.turnCount,
+                unconfirmedReceipt = current.unconfirmedReceipt?.takeUnless { phase.isTerminal }?.let {
+                    TeamStatusReceipt(phase, observedAt)
+                },
+            ).observeReceipt(phase, observedAt,
+                if (phase.isTerminal) TeamResultDelivery.UNCONFIRMED else null)
+            publishSnapshotLocked()
+            phase
+        }
+
     suspend fun closeRoot(id: String, includeChildren: Boolean = true) {
-        val closed = registryMutex.withLock {
+        registryMutex.withLock {
             nodes[id]?.takeIf { it.parentSessionId == null } ?: return@withLock false
             nodes.replaceAll { _, node ->
                 when {
@@ -208,9 +221,8 @@ internal class TeamOrchestrator(
             publishSnapshotLocked()
             true
         }
-        if (closed && includeChildren) {
-            controlPlane.mirrorCloseRoot(id)
-        }
+        // NativeTeamRuntime closes the exact Rust root through its pinned host.
+        // This method retires only local platform callbacks, including on host loss.
     }
 
     suspend fun handleMcpToolCall(
@@ -239,57 +251,17 @@ internal class TeamOrchestrator(
         rawSummary: String,
         attemptId: String? = null,
     ) {
-        val clipped = clipSummary(rawSummary)
-        var mirroredPhase: Pair<TeamSessionStatus, String>? = null
-        var mirroredFinished: Pair<TeamSessionStatus, String>? = null
+        if (!status.isTerminal) return
         laneFor(sessionId).withLock {
-            registryMutex.withLock observe@{
-                val existing = nodes[sessionId] ?: return@observe
-                if (attemptId != null && existing.attempt?.attemptId != attemptId) return@observe
-                if (existing.parentSessionId == null || !status.isTerminal) return@observe
-                if (existing.status.isTerminal) {
-                    // A late explicit end updates the row only. It never wakes a retired parent.
-                    if (existing.unconfirmedReceipt != null && existing.endReceiptAfterClose == null &&
-                        status != TeamSessionStatus.FAILED
-                    ) {
-                        val now = clockMs()
-                        nodes[sessionId] = existing.copy(endReceiptAfterClose = TeamStatusReceipt(status, now))
-                            .observeReceipt(status, now)
-                        publishSnapshotLocked()
-                        mirroredFinished = status to clipped
-                    }
-                    return@observe
-                }
-                if (status == TeamSessionStatus.COMPLETED && hasActiveDescendantsLocked(sessionId)) {
-                    val now = clockMs()
-                    val idleNode = existing.copy(
-                        status = TeamSessionStatus.IDLE,
-                        lastSummary = clipped.ifBlank { existing.lastSummary },
-                        updatedAtMs = now,
-                    ).observeReceipt(TeamSessionStatus.IDLE, now)
-                    nodes[sessionId] = idleNode
-                    publishSnapshotLocked()
-                    mirroredPhase = TeamSessionStatus.IDLE to idleNode.lastSummary
-                    return@observe
-                }
-                val updated = existing.copy(
-                    status = status,
-                    lastSummary = clipped,
-                    updatedAtMs = clockMs(),
-                    unconfirmedReceipt = existing.unconfirmedReceipt.takeIf { status == TeamSessionStatus.FAILED },
-                )
-                val recorded = if (existing.unconfirmedReceipt != null && status == TeamSessionStatus.FAILED) updated
-                    else updated.observeReceipt(status, updated.updatedAtMs, TeamResultDelivery.UNCONFIRMED)
-                nodes[sessionId] = recorded
-                publishSnapshotLocked()
-                mirroredFinished = status to clipped
-            }
-        }
-        mirroredPhase?.let { (phase, summary) ->
-            controlPlane.mirrorNodePhase(sessionId, phase, summary)
-        }
-        mirroredFinished?.let { (terminalStatus, summary) ->
-            controlPlane.mirrorTurnFinished(sessionId, terminalStatus, summary)
+            val owner = currentChild(sessionId, attemptId) ?: return@withLock
+            // Rust checks the native terminal receipt, decides IDLE vs terminal using its
+            // dependency graph, and alone decides whether to notify the parent.
+            val receipt = if (status == TeamSessionStatus.UNCONFIRMED) {
+                controlPlane.observeNodePhase(sessionId, TeamSessionStatus.UNCONFIRMED)
+            } else {
+                controlPlane.observeTurnFinished(sessionId, status, clipSummary(rawSummary))
+            } ?: return@withLock
+            applyNativeObservation(owner, receipt)
         }
     }
 
@@ -451,7 +423,7 @@ internal class TeamOrchestrator(
                     spawned.sessionId in nodes) {
                     return@withLock null
                 }
-                val now = clockMs()
+                val now = receipt.optJSONObject("node")?.optLong("updated_at_ms", 0)?.takeIf { it > 0 } ?: clockMs()
                 val node = TeamSessionNode(
                     sessionId = spawned.sessionId,
                     parentSessionId = current.sessionId,
@@ -463,9 +435,9 @@ internal class TeamOrchestrator(
                     title = title,
                     worktreePath = spawned.worktreePath ?: worktreePath,
                     readOnly = readOnly,
-                    status = spawned.initialStatus,
+                    status = TeamSessionStatus.PENDING,
                     lastSummary = "",
-                    turnCount = 1,
+                    turnCount = receipt.optJSONObject("node")?.optInt("turn_count", 0) ?: 0,
                     createdAtMs = now,
                     updatedAtMs = now,
                     attempt = intent.copy(sessionId = spawned.sessionId),
@@ -475,7 +447,7 @@ internal class TeamOrchestrator(
                     roleInstructions = roleInstructions,
                     capabilities = spawned.capabilities ?: profile.capabilities,
                     nativeOwner = spawned.nativeOwner,
-                ).observeReceipt(spawned.initialStatus, now)
+                ).observeReceipt(TeamSessionStatus.PENDING, now)
                 nodes[node.sessionId] = node
                 publishSnapshotLocked()
                 node
@@ -491,7 +463,7 @@ internal class TeamOrchestrator(
             try {
                 if (!handedOff) withContext(NonCancellable) {
                     // Prepared is not running, and without a native turn receipt cannot be marked failed.
-                    if (admitted) controlPlane.mirrorNodePhase(spawned.sessionId, TeamSessionStatus.UNCONFIRMED)
+                    if (admitted) controlPlane.observeNodePhase(spawned.sessionId, TeamSessionStatus.UNCONFIRMED)
                     spawned.abandon?.invoke()
                 }
             } finally {
@@ -587,53 +559,37 @@ internal class TeamOrchestrator(
         val toCancel = reply.getJSONArray("sessionIds").let{ids->(0 until ids.length()).map(ids::getString)}
 
         val cancelledIds = mutableListOf<String>()
+        val unconfirmed = mutableListOf<String>()
         for (id in toCancel) {
             laneFor(id).withLock {
-                val before = registryMutex.withLock {
-                    nodes[id]?.takeIf {
-                        !it.status.isTerminal && it.status != TeamSessionStatus.CANCEL_REQUESTED &&
-                            it.bindingEpoch == caller.bindingEpoch && it.unconfirmedReceipt == null
-                    }
+                val binding = registryMutex.withLock {
+                    nodes[id]?.takeIf { it.bindingEpoch == caller.bindingEpoch && it.unconfirmedReceipt == null }
                 } ?: return@withLock
+                // Rust's resolve_cancel supplied the eligible descendant IDs. The host only
+                // reports whether the actual provider accepted the cancellation.
                 if (!driver.cancelSession(id, reason)) return@withLock
-                val committedSummary: String? = registryMutex.withLock commit@{
-                    val current = nodes[id] ?: return@commit null
-                    // Root retirement does not use the child lane and may win while native cancellation suspends.
-                    if (current.status.isTerminal || current.unconfirmedReceipt != null ||
-                        current.bindingEpoch != before.bindingEpoch ||
-                        current.attempt?.attemptId != before.attempt?.attemptId) return@commit null
-                    val summary = current.lastSummary.ifBlank {
-                        reason?.let { clipSummary("Cancellation requested: $it") } ?: "Cancellation requested"
-                    }
-                    val now = clockMs()
-                    nodes[id] = current.copy(
-                        status = TeamSessionStatus.CANCEL_REQUESTED,
-                        lastSummary = summary,
-                        updatedAtMs = now,
-                    ).observeReceipt(TeamSessionStatus.CANCEL_REQUESTED, now)
-                    publishSnapshotLocked()
-                    summary
-                }
-                if (committedSummary != null) {
-                    controlPlane.mirrorNodePhase(
-                        sessionId = id,
-                        status = TeamSessionStatus.CANCEL_REQUESTED,
-                        summary = committedSummary,
-                        triggeredBy = caller.sessionId,
-                    )
-                    cancelledIds.add(id)
-                }
+                if (registryMutex.withLock {
+                        nodes[id]?.let { it.bindingEpoch == binding.bindingEpoch &&
+                            it.attempt?.attemptId == binding.attempt?.attemptId && it.unconfirmedReceipt == null } != true
+                    }) return@withLock
+                cancelledIds.add(id)
+                val receipt = controlPlane.observeNodePhase(
+                    id, TeamSessionStatus.CANCEL_REQUESTED, reason?.let(::clipSummary), caller.sessionId,
+                )
+                if (receipt == null || applyNativeObservation(binding, receipt) == null) unconfirmed.add(id)
             }
         }
 
         val structured = buildJsonObject {
             put("target_session_id", targetId)
             put("cancellation_requested_session_ids", JsonArray(cancelledIds.map { JsonPrimitive(it) }))
+            put("unconfirmed_control_receipts", JsonArray(unconfirmed.map { JsonPrimitive(it) }))
         }
         val text = if (cancelledIds.isEmpty()) {
             "Cancellation was not accepted by the native session."
         } else {
-            "Cancellation requested for ${cancelledIds.size} session(s)."
+            "Cancellation requested for ${cancelledIds.size} session(s)." +
+                if (unconfirmed.isNotEmpty()) " Rust control receipt is unconfirmed for ${unconfirmed.size}." else ""
         }
         return TeamToolResult(ok = cancelledIds.isNotEmpty(), text = text, structured = structured)
     }
@@ -653,22 +609,6 @@ internal class TeamOrchestrator(
 
     private fun publishSnapshotLocked() {
         _sessions.value = nodes.values.sortedBy { it.createdAtMs }
-    }
-
-    private fun hasActiveDescendantsLocked(sessionId: String): Boolean =
-        nodes.values.any { node ->
-            !node.status.isTerminal && isStrictDescendantLocked(sessionId, node.sessionId)
-        } || preparing.values.any { prep ->
-            prep.caller.sessionId == sessionId || isStrictDescendantLocked(sessionId, prep.caller.sessionId)
-        }
-
-    private fun isStrictDescendantLocked(ancestorId: String, targetId: String): Boolean {
-        var cursor = nodes[targetId]?.parentSessionId
-        while (cursor != null) {
-            if (cursor == ancestorId) return true
-            cursor = nodes[cursor]?.parentSessionId
-        }
-        return false
     }
 
     private fun clipSummary(raw: String): String {

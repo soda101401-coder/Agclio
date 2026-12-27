@@ -6,6 +6,7 @@ import ai.antigem.data.agent.claude.ClaudeTeamProvider
 import ai.antigem.data.agent.codex.CodexTeamProvider
 import ai.antigem.data.agent.dsh.DshTeamProvider
 import ai.antigem.data.agent.opencode.OpenCodeTeamProvider
+import ai.antigem.data.local.TeamControlNodeStatus
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
@@ -186,7 +187,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
 
     private val selectedProfile=AgentPersistentStorage.observeActiveProfile(app).stateIn(jobScope,SharingStarted.Eagerly,null)
     val controlChannel: TeamControlChannel = TeamControlChannel.get(app)
-    private val controlBridge = RustTeamControlBridge(controlChannel.client, jobScope) { ready.value }
+    private val controlBridge = RustTeamControlBridge(controlChannel.client) { ready.value }
     val controlHealth: StateFlow<TeamControlHealthState?> = controlChannel.health
     val isControlPlaneActive: StateFlow<Boolean> = controlChannel.connected
     val graphSnapshot: StateFlow<TeamControlSnapshot?> =
@@ -531,11 +532,11 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             id in _unconfirmedWakeRoots.value || id in pendingWakeRecipients ||
             id in inFlightWakeRecipients || orchestrator.hasActiveDescendants(id)
         ) return false
-        if (orchestrator.sessions.value.any {
-                it.rootSessionId == id && it.parentSessionId != null && it.bindingEpoch == root.bindingEpoch &&
-                    (it.status == TeamSessionStatus.UNCONFIRMED || it.unconfirmedReceipt != null)
-            }) return false
         val snapshot = controlChannel.snapshot.value
+        if (snapshot.nodes.any {
+                it.rootSessionId == id && it.parentSessionId != null && it.bindingEpoch == root.bindingEpoch &&
+                    it.status == TeamControlNodeStatus.INTERRUPTED
+            }) return false
         return !snapshot.pendingWakeups.any { it.parentSessionId == id } &&
             !snapshot.mailbox.any { it.recipientSessionId == id &&
                 it.status != ai.antigem.data.local.TeamControlMailboxStatus.DELIVERED &&

@@ -86,7 +86,17 @@ fn mutate(plane:&TeamControlPlane,action:Action,max_depth:Option<u32>)->Result<V
    event=Some(("mailbox_enqueued",root,json!(enqueued.message)));json!({"message":enqueued.message,"effectiveMode":enqueued.message.effective_mode})
   }
   Action::ResolveCancel{caller,target,epoch}=>{caller_scope(state,&caller,&epoch)?;if !descendant(state,&caller,&target,&epoch){return Err(conflict("Target is outside caller's team descendants"))}let mut ids=Vec::new();postorder(state,&target,&epoch,&mut ids);return Ok(json!({"sessionIds":ids}))}
-  Action::Status{caller,epoch,target}=>{let(n,_)=caller_scope(state,&caller,&epoch)?;let rows=state.nodes.values().filter(|row|row.root_session_id==n.root_session_id&&row.binding_epoch==epoch&&target.as_ref().is_none_or(|id|id==&row.session_id)).cloned().collect::<Vec<_>>();if target.is_some()&&rows.is_empty(){return Err(conflict("Target is outside caller's team"))}return Ok(json!({"rootSessionId":n.root_session_id,"nodes":rows}))}
+  Action::Status{caller,epoch,target}=>{
+    let (n,_)=caller_scope(state,&caller,&epoch)?;
+    let rows=state.nodes.values().filter(|row|row.root_session_id==n.root_session_id&&row.binding_epoch==epoch&&target.as_ref().is_none_or(|id|id==&row.session_id)).cloned().collect::<Vec<_>>();
+    if target.is_some()&&rows.is_empty(){return Err(conflict("Target is outside caller's team"))}
+    let ancestor=target.as_deref().unwrap_or(&n.session_id);
+    let active=state.nodes.values().any(|row|row.binding_epoch==epoch&&!row.status.is_terminal()&&descendant(state,ancestor,&row.session_id,&epoch))
+      ||state.attempts.values().any(|attempt|attempt.epoch==epoch&&attempt.root==n.root_session_id
+        &&matches!(attempt.state.as_str(),"reserved"|"prepared"|"uncertain")
+        &&(attempt.caller==ancestor||descendant(state,ancestor,&attempt.caller,&epoch)));
+    return Ok(json!({"rootSessionId":n.root_session_id,"nodes":rows,"hasActiveDescendants":active}))
+  }
  };
  plane.persist_locked_mutation(&mut inner,before,ts).map_err(|_|offline("Team authority could not be durably committed"))?;if let Some((kind,root,payload))=event{inner.events.emit(kind,Some(root),payload,ts,Some(&plane.ws_hub));}Ok(value)
 }
@@ -102,6 +112,10 @@ pub(super) async fn handle(State(plane):State<TeamControlPlane>,Json(action):Jso
  fn owner(profile:&str,provider:ProviderId)->NativeOwner {NativeOwner{profile:profile.into(),provider,conversation_id:"same-id".into(),runtime_id:Some("app:linux:debian".into()),generation:Some("1".into()),execution_id:None}}
  fn root(owner:&NativeOwner,epoch:&str)->TeamNodeRecord {let id=node_id(owner,epoch);TeamNodeRecord{session_id:id.clone(),root_session_id:id,parent_session_id:None,depth:0,profile_id:"root".into(),agent_kind:"CODEX".into(),model_id:"".into(),title:"Root".into(),status:TeamNodeStatus::Running,turn_count:0,read_only:false,worktree_path:None,binding_epoch:epoch.into(),native_owner:Some(owner.clone()),last_native_turn_id:None,last_summary:String::new(),error:None,capabilities:TeamProviderCapabilities::default(),checkpoints:vec![],last_triggered_by:None,last_heartbeat_ms:1,created_at_ms:1,updated_at_ms:1}}
  #[test]fn same_native_id_is_distinct_and_reservation_replay_survives_restart(){let d=tempfile::tempdir().unwrap();let plane=TeamControlPlane::new(d.path().to_path_buf(),WsHub::new());plane.load_and_recover().unwrap();let a=owner("work",ProviderId::Codex);let b=owner("work",ProviderId::Claude);let c=owner("personal",ProviderId::Codex);let root_a=root(&a,"e");assert_ne!(node_id(&a,"e"),node_id(&b,"e"));assert_ne!(node_id(&a,"e"),node_id(&c,"e"));assert_ne!(node_id(&a,"e"),node_id(&a,"next"));for (o,scope) in [(&a,"a".repeat(64)),(&b,"b".repeat(64)),(&c,"c".repeat(64))]{mutate(&plane,Action::RegisterRoot{node:root(o,"e"),owner:o.clone(),receipt_scope:scope},None).unwrap();}assert_eq!(plane.inner.lock().unwrap().state.nodes.len(),3);
- let reserve=|id:&str|Action::Reserve{caller:root_a.session_id.clone(),epoch:"e".into(),attempt_id:id.into(),task_id:format!("task-{id}"),request_key:Some("request-1".into()),request:json!({"prompt":"test"}),profile_id:"codex".into(),agent_kind:"CODEX".into(),model_id:"model".into(),title:"Child".into(),read_only:false};assert_eq!(mutate(&plane,reserve("a1"),Some(3)).unwrap()["replayed"],false);assert_eq!(mutate(&plane,reserve("a2"),Some(3)).unwrap()["replayed"],true);assert_eq!(plane.inner.lock().unwrap().state.attempts.len(),1);drop(plane);
+ let reserve=|id:&str|Action::Reserve{caller:root_a.session_id.clone(),epoch:"e".into(),attempt_id:id.into(),task_id:format!("task-{id}"),request_key:Some("request-1".into()),request:json!({"prompt":"test"}),profile_id:"codex".into(),agent_kind:"CODEX".into(),model_id:"model".into(),title:"Child".into(),read_only:false};assert_eq!(mutate(&plane,reserve("a1"),Some(3)).unwrap()["replayed"],false);assert_eq!(mutate(&plane,reserve("a2"),Some(3)).unwrap()["replayed"],true);assert_eq!(plane.inner.lock().unwrap().state.attempts.len(),1);
+  let status=|id:&str|Action::Status{caller:id.into(),epoch:"e".into(),target:Some(id.into())};
+  assert_eq!(mutate(&plane,status(&root_a.session_id),None).unwrap()["hasActiveDescendants"],true);
+  assert_eq!(mutate(&plane,status(&root_b.session_id),None).unwrap()["hasActiveDescendants"],false);
+  drop(plane);
  let recovered=TeamControlPlane::new(d.path().to_path_buf(),WsHub::new());recovered.load_and_recover().unwrap();let g=recovered.inner.lock().unwrap();assert_eq!(g.state.attempts["a1"].state,"uncertain");assert_eq!(g.state.nodes.len(),3);assert!(g.state.nodes.values().all(|n|n.status==TeamNodeStatus::Interrupted));}
 }

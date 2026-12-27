@@ -167,7 +167,14 @@ fn apply_node_action(plane:&TeamControlPlane,req:NodeAction)->Response {
             let Some(node) = inner.state.nodes.get_mut(&session_id) else {
                 return err_json(StatusCode::NOT_FOUND, format!("Session not found: {session_id}"));
             };
-            if node.native_owner.is_some(){if node.status.is_terminal(){return err_json(StatusCode::CONFLICT,"Native Team node already settled")}if status.is_terminal()&&status!=TeamNodeStatus::Interrupted{return err_json(StatusCode::CONFLICT,"Native terminal requires correlated receipt")}}
+            if node.native_owner.is_some(){
+                if node.status.is_terminal(){return err_json(StatusCode::CONFLICT,"Native Team node already settled")}
+                if status.is_terminal()&&status!=TeamNodeStatus::Interrupted{return err_json(StatusCode::CONFLICT,"Native terminal requires correlated receipt")}
+                // A delayed native running/approval observation does not retract an accepted cancel.
+                if node.status == TeamNodeStatus::CancelRequested && status != TeamNodeStatus::Interrupted {
+                    return ok_json(json!({"node":node}));
+                }
+            }
             node.status = status;
             if let Some(s) = summary {
                 node.last_summary = clip_summary(&s);

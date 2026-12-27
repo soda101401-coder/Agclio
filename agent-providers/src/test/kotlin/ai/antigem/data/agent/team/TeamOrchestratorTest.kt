@@ -39,7 +39,7 @@ class TeamOrchestratorTest {
     )
 
     private class FakeControlBridge : TeamControlBridge {
-        override val ownsOrchestration: Boolean = true
+        var nativeObservationUnavailable = false
         var rootAdmission: suspend (JSONObject, JSONObject) -> JSONObject? = { _, receipt -> receipt }
         var childAdmission: (JSONObject) -> JSONObject = { it }
         val admissions = mutableListOf<JSONObject>()
@@ -124,7 +124,11 @@ class TeamOrchestratorTest {
                         val row = JSONObject(value.toString())
                         rows.put(row)
                     }
-                    JSONObject().put("rootSessionId", root).put("nodes", rows)
+                    val target = body.optString("target", caller)
+                    val active = nodes.keys.any { id ->
+                        isStrictDescendant(target, id) && statusRows[id]?.optString("status") !in terminalStates
+                    } || pendingCallers.values.any { it == target || isStrictDescendant(target, it) }
+                    JSONObject().put("rootSessionId", root).put("nodes", rows).put("hasActiveDescendants", active)
                 }
                 "resolve_cancel" -> {
                     val caller = body.getString("caller")
@@ -141,22 +145,37 @@ class TeamOrchestratorTest {
             }
         }
 
-        override fun mirrorUpsertNode(node: TeamSessionNode) {}
-        override fun mirrorNodePhase(sessionId: String, status: TeamSessionStatus, summary: String?, triggeredBy: String?) {
-            statusRows[sessionId]?.put("status", status.name)?.put("last_summary", summary)
+        private val terminalStates = setOf("COMPLETED", "FAILED", "CANCELLED", "INTERRUPTED")
+
+        override suspend fun observeNodePhase(
+            sessionId: String, status: TeamSessionStatus, summary: String?, triggeredBy: String?,
+        ): ai.antigem.data.local.TeamControlNode? {
+            if (nativeObservationUnavailable) return null
+            val row = statusRows[sessionId] ?: return null
+            val prior = row.optString("status")
+            if (prior in terminalStates) return null
+            if (prior != "CANCEL_REQUESTED" || status == TeamSessionStatus.UNCONFIRMED) {
+                row.put("status", status.toControlNodeStatus().name)
+                if (summary != null) row.put("last_summary", summary)
+            }
+            return ai.antigem.data.local.TeamControlNode.fromJson(row)
         }
-        override fun mirrorTurnFinished(sessionId: String, status: TeamSessionStatus, summary: String) {
-            finished += sessionId to summary
-            mirrorNodePhase(sessionId, status, summary, null)
+
+        override suspend fun observeTurnFinished(
+            sessionId: String, status: TeamSessionStatus, summary: String,
+        ): ai.antigem.data.local.TeamControlNode? {
+            if (nativeObservationUnavailable) return null
+            val row = statusRows[sessionId] ?: return null
+            if (row.optString("status") in terminalStates && row.optString("status") != "INTERRUPTED") return null
+            val waiting = nodes.keys.any { id ->
+                isStrictDescendant(sessionId, id) && statusRows[id]?.optString("status") !in terminalStates
+            }
+            val effective = if (status == TeamSessionStatus.COMPLETED && waiting) TeamSessionStatus.IDLE else status
+            row.put("status", effective.toControlNodeStatus().name)
+                .put("last_summary", summary).put("turn_count", row.optInt("turn_count") + 1)
+            if (effective.isTerminal) finished += sessionId to summary
+            return ai.antigem.data.local.TeamControlNode.fromJson(row)
         }
-        override fun mirrorCloseRoot(rootSessionId: String) {}
-        override fun mirrorDeliveredMessage(
-            recipientSessionId: String,
-            senderSessionId: String,
-            mode: TeamDeliveryMode,
-            body: String,
-            sourceTurn: Int?,
-        ) {}
     }
 
     private class FakeDriver(
@@ -213,7 +232,6 @@ class TeamOrchestratorTest {
 
     private fun TeamOrchestrator.subtree(rootId: String): List<TeamSessionNode> =
         sessions.value.filter { it.rootSessionId == rootId }.sortedBy { it.createdAtMs }
-
     @Test fun rootIsAbsentUntilExactRustAdmissionAndNeverStartsATurn() = runBlocking {
         val reachedRust = CompletableDeferred<Unit>()
         val releaseReceipt = CompletableDeferred<Unit>()
@@ -236,7 +254,6 @@ class TeamOrchestratorTest {
         assertEquals(TeamSessionStatus.IDLE, enrolled.status)
         assertEquals(listOf(enrolled), team.sessions.value)
     }
-
     @Test fun rejectedMismatchedOrRetiredRootDoesNotPublishOrRetry() = runBlocking {
         val bridge = FakeControlBridge()
         val team = TeamOrchestrator(FakeDirectory(defaultProfiles), FakeDriver(), controlPlane = bridge)
@@ -257,7 +274,6 @@ class TeamOrchestratorTest {
         assertTrue(team.sessions.value.isEmpty())
         assertEquals(3, bridge.admissions.count { it.getString("action") == "register_root" })
     }
-
     @Test fun mismatchedRustChildReceiptAbandonsPreparationWithoutFirstTurn() = runBlocking {
         var firstTurns = 0
         var abandoned = 0
@@ -286,7 +302,6 @@ class TeamOrchestratorTest {
         assertEquals(listOf("root"), team.sessions.value.map { it.sessionId })
         assertEquals(1, bridge.admissions.count { it.getString("action") == "commit" })
     }
-
     @Test fun retiresPreparedNativeChildIfOwnerClosesBeforePublication() = runBlocking {
         val resumed = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
@@ -322,7 +337,6 @@ class TeamOrchestratorTest {
         assertEquals(1, abandoned)
         assertTrue(team.sessions.value.none { it.sessionId == "native-child" })
     }
-
     @Test fun nestedDelegationTransitionsParentToIdleUntilDescendantsComplete() = runBlocking {
         var now = 100L
         val driver = FakeDriver()
@@ -402,7 +416,6 @@ class TeamOrchestratorTest {
             available = false,
         ),
     )
-
     @Test
     fun endToEndFiveToolsWorkAndRespectReadOnlyPromptSuffix() = runBlocking {
         var now = 1_000L
@@ -496,7 +509,6 @@ class TeamOrchestratorTest {
         assertEquals(1, driver.cancelled.size)
         assertEquals(TeamSessionStatus.CANCEL_REQUESTED, orchestrator.subtree("root-1").last().status)
     }
-
     @Test
     fun rejectsUnauthorizedCrossTreeAndUpwardAccess() = runBlocking {
         val driver = FakeDriver()
@@ -559,7 +571,6 @@ class TeamOrchestratorTest {
         assertTrue(driver.delivered.isEmpty())
         assertTrue(driver.cancelled.isEmpty())
     }
-
     @Test
     fun cancelAgentCascadesToAllActiveDescendants() = runBlocking {
         var now = 10L
@@ -612,7 +623,6 @@ class TeamOrchestratorTest {
         assertEquals(TeamSessionStatus.CANCEL_REQUESTED, byId["child-1"]?.status)
         assertEquals(TeamSessionStatus.CANCEL_REQUESTED, byId["child-2"]?.status)
     }
-
     @Test
     fun onChildTurnFinishedReportsOnceWithoutDirectWakeWhenBridgeIsUnavailable() = runBlocking {
         val driver = FakeDriver()
@@ -652,7 +662,6 @@ class TeamOrchestratorTest {
         assertTrue(orchestrator.deliverCoalescedWakeup("root-1", "Rust replay: ${child.lastSummary}"))
         assertEquals("Rust replay: ${child.lastSummary}", driver.delivered.single().message)
     }
-
     @Test
     fun retiringRootPreservesLastConfirmedChildStatusWithoutChangingProtocolFailure() = runBlocking {
         var now = 1_000L
@@ -699,7 +708,7 @@ class TeamOrchestratorTest {
             orchestrator.closeRoot("root", includeChildren = true)
             val retired = orchestrator.sessions.value.single { it.sessionId == id }
             assertEquals(TeamSessionStatus.FAILED, retired.status)
-            assertEquals(TeamStatusReceipt(TeamSessionStatus.RUNNING, retired.unconfirmedReceipt?.observedAtMs ?: 0L), retired.unconfirmedReceipt)
+            assertEquals(TeamStatusReceipt(TeamSessionStatus.PENDING, retired.unconfirmedReceipt?.observedAtMs ?: 0L), retired.unconfirmedReceipt)
             accepted.complete(true)
             assertFalse(result.await().ok)
             assertEquals(retired, orchestrator.sessions.value.single { it.sessionId == id })
@@ -716,8 +725,8 @@ class TeamOrchestratorTest {
         val id = child.structured!!["session_id"]!!.jsonPrimitive.content
         orchestrator.closeRoot("root", includeChildren = false)
         val snapshot = orchestrator.sessions.value.single { it.sessionId == id }
-        assertEquals(TeamSessionStatus.RUNNING, snapshot.status)
-        assertEquals(TeamSessionStatus.RUNNING, snapshot.unconfirmedReceipt?.status)
+        assertEquals(TeamSessionStatus.PENDING, snapshot.status)
+        assertEquals(TeamSessionStatus.PENDING, snapshot.unconfirmedReceipt?.status)
         assertEquals(null, snapshot.endReceiptAfterClose)
     }
 
@@ -737,7 +746,7 @@ class TeamOrchestratorTest {
         orchestrator.markChildPhase(id, TeamSessionStatus.WAITING_INPUT)
         val status = orchestrator.sessions.value.single { it.sessionId == id }
         assertEquals(TeamSessionStatus.CANCEL_REQUESTED, status.status)
-        assertEquals(TeamStatusReceipt(TeamSessionStatus.WAITING_INPUT, 2_000), status.unconfirmedReceipt)
+        assertEquals(TeamStatusReceipt(TeamSessionStatus.CANCEL_REQUESTED, 2_000), status.unconfirmedReceipt)
 
         orchestrator.regRoot("root", AgentKind.CODEX, "codex", epoch = "ep-new")
         now = 3_000

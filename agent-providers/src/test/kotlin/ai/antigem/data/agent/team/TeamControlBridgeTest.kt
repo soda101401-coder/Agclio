@@ -13,20 +13,21 @@ import org.junit.Test
 
 class TeamControlBridgeTest {
 
-    private class RecordingControlBridge(private val active: Boolean = false) : TeamControlBridge {
-        override fun isActive(): Boolean = active
-        override val ownsOrchestration: Boolean = true
+    private class RecordingControlBridge : TeamControlBridge {
 
         val events = mutableListOf<String>()
+        var rejectObservations = false
         private val callers = mutableMapOf<String, String>()
         private val parents = mutableMapOf<String, String>()
+        private val rows = mutableMapOf<String, org.json.JSONObject>()
 
         override suspend fun admission(body: org.json.JSONObject): org.json.JSONObject? {
             return when (body.getString("action")) {
                 "register_root" -> {
                     val node = body.getJSONObject("node")
                     events += "register_root:${node.getString("session_id")}"
-                    org.json.JSONObject().put("ok", true).put("node", node.put("native_owner", body.getJSONObject("owner")))
+                    rows[node.getString("session_id")] = node.put("native_owner", body.getJSONObject("owner"))
+                    org.json.JSONObject().put("ok", true).put("node", node)
                 }
                 "reserve" -> {
                     callers[body.getString("attempt_id")] = body.getString("caller")
@@ -41,10 +42,12 @@ class TeamControlBridgeTest {
                     parents[sid] = caller
                     val root = generateSequence(sid) { parents[it] }.last()
                     events += "commit:$sid"
-                    org.json.JSONObject().put("node", org.json.JSONObject().put("session_id", sid)
+                    val row = org.json.JSONObject().put("session_id", sid)
                         .put("root_session_id", root).put("parent_session_id", caller)
                         .put("binding_epoch", body.getString("epoch")).put("native_owner", owner)
-                        .put("status", "PENDING"))
+                        .put("status", "PENDING")
+                    rows[sid] = row
+                    org.json.JSONObject().put("node", row)
                         .put("attempt", org.json.JSONObject().put("attemptId", attemptId).put("state", "prepared"))
                 }
                 "refuse" -> {
@@ -64,39 +67,29 @@ class TeamControlBridgeTest {
             }
         }
 
-        override fun mirrorUpsertNode(node: TeamSessionNode) {
-            events += "upsert:${node.sessionId}:${node.status.toControlNodeStatus().name}"
-        }
-
-        override fun mirrorNodePhase(
+        override suspend fun observeNodePhase(
             sessionId: String,
             status: TeamSessionStatus,
             summary: String?,
             triggeredBy: String?,
-        ) {
+        ): ai.antigem.data.local.TeamControlNode? {
+            if (rejectObservations) return null
             events += "phase:$sessionId:${status.toControlNodeStatus().name}"
+            return rows[sessionId]?.let {
+                ai.antigem.data.local.TeamControlNode.fromJson(it.put("status", status.toControlNodeStatus().name).put("last_summary", summary))
+            }
         }
 
-        override fun mirrorTurnFinished(
+        override suspend fun observeTurnFinished(
             sessionId: String,
             status: TeamSessionStatus,
             summary: String,
-        ) {
+        ): ai.antigem.data.local.TeamControlNode? {
+            if (rejectObservations) return null
             events += "finished:$sessionId:${status.toControlNodeStatus().name}:$summary"
-        }
-
-        override fun mirrorCloseRoot(rootSessionId: String) {
-            events += "close_root:$rootSessionId"
-        }
-
-        override fun mirrorDeliveredMessage(
-            recipientSessionId: String,
-            senderSessionId: String,
-            mode: TeamDeliveryMode,
-            body: String,
-            sourceTurn: Int?,
-        ) {
-            events += "msg:$senderSessionId->$recipientSessionId:${mode.toControlDeliveryMode().name}"
+            return rows[sessionId]?.let {
+                ai.antigem.data.local.TeamControlNode.fromJson(it.put("status", status.toControlNodeStatus().name).put("last_summary", summary))
+            }
         }
     }
 
@@ -177,7 +170,12 @@ class TeamControlBridgeTest {
         )
         assertTrue(createResult.ok)
 
+        bridge.rejectObservations = true
         orchestrator.markChildRunning("child-1")
+        assertEquals(TeamSessionStatus.PENDING, orchestrator.sessions.value.single { it.sessionId == "child-1" }.status)
+        bridge.rejectObservations = false
+        orchestrator.markChildRunning("child-1")
+        assertEquals(TeamSessionStatus.RUNNING, orchestrator.sessions.value.single { it.sessionId == "child-1" }.status)
         val sendResult = orchestrator.handleMcpToolCall(
             callerSessionId = "root-1",
             toolName = TeamOrchestrator.TOOL_SEND_TO_AGENT,
@@ -200,7 +198,6 @@ class TeamControlBridgeTest {
                 "phase:child-1:RUNNING",
                 "msg:root-1->child-1:STEER",
                 "finished:child-1:COMPLETED:All checks passed",
-                "close_root:root-1",
             ),
             bridge.events,
         )
@@ -209,7 +206,7 @@ class TeamControlBridgeTest {
 
     @Test
     fun activeControlPlaneDelegatesWakeupCoalescing() = runBlocking {
-        val bridge = RecordingControlBridge(active = true)
+        val bridge = RecordingControlBridge()
         val profile = TeamMemberProfile(
             id = "codex:gpt-5",
             displayName = "Codex",
