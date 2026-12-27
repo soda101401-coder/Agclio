@@ -1,13 +1,13 @@
 use crate::model::EditStyle;
 
-/// Deterministic pacing, breathing-room, and anti-flicker parameters per editing style.
+/// Deterministic pacing, breathing-room, punch-in cooldown, and anti-flicker parameters.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StyleRules {
     /// Pause longer than this (ms) is eligible for compression.
     pub pause_cut_ms: u64,
-    /// Natural breath retained inside a sentence when compressing a long pause.
+    /// Natural breath retained inside a sentence when compressing a long pause (60/40 split).
     pub mid_sentence_beat_ms: u64,
-    /// Natural breath retained after sentence-ending punctuation.
+    /// Natural breath retained after sentence-ending punctuation (60/40 split).
     pub end_sentence_beat_ms: u64,
     /// Skip cuts that would save less than this (ms) to avoid choppy micro-cuts.
     pub min_cut_worth_ms: u64,
@@ -17,8 +17,12 @@ pub struct StyleRules {
     pub pad_before_ms: u64,
     /// Breath padding after a kept span (clamped against adjacent deleted tokens).
     pub pad_after_ms: u64,
-    /// Punch-in zoom scale alternating across jump cuts (1.0 disables punch-in).
+    /// Punch-in zoom scale alternating across cooldown-gated jump cuts (capped <= 1.20).
     pub punch_in_scale: f32,
+    /// Minimum output time (ms) between punch-in toggles unless a large cut (>=1000ms) occurs.
+    pub punch_in_hold_ms: u64,
+    /// Audio declick micro-fade (ms) at cut boundaries (clamped to dur / 2).
+    pub audio_fade_ms: u32,
     /// Loudness normalization target in LUFS.
     pub target_lufs: f32,
     /// Max visual width units per subtitle line.
@@ -37,6 +41,8 @@ impl StyleRules {
                 pad_before_ms: 35,
                 pad_after_ms: 55,
                 punch_in_scale: 1.15,
+                punch_in_hold_ms: 2_500,
+                audio_fade_ms: 8,
                 target_lufs: -14.0,
                 max_caption_chars: 14,
             },
@@ -49,6 +55,8 @@ impl StyleRules {
                 pad_before_ms: 45,
                 pad_after_ms: 65,
                 punch_in_scale: 1.10,
+                punch_in_hold_ms: 4_000,
+                audio_fade_ms: 8,
                 target_lufs: -14.0,
                 max_caption_chars: 16,
             },
@@ -61,6 +69,8 @@ impl StyleRules {
                 pad_before_ms: 55,
                 pad_after_ms: 80,
                 punch_in_scale: 1.0,
+                punch_in_hold_ms: 0,
+                audio_fade_ms: 10,
                 target_lufs: -16.0,
                 max_caption_chars: 18,
             },

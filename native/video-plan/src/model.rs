@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Source media metadata probed by the native media layer (Android Media3 / FFmpeg).
+/// Source media metadata probed by the native media layer (Android Media3 / SAF).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaProbe {
@@ -12,6 +12,10 @@ pub struct MediaProbe {
     pub fps: f32,
     #[serde(default)]
     pub has_audio: bool,
+    #[serde(default)]
+    pub is_hdr: bool,
+    #[serde(default)]
+    pub rotation_degrees: u16,
     #[serde(default)]
     pub file_name: String,
     #[serde(default)]
@@ -97,6 +101,36 @@ pub enum CaptionPreset {
     BoldCard,
     Minimal,
     Off,
+}
+
+/// Normalized platform safe-zone margins (`0.0..1.0` fraction of frame width/height).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SafeZone {
+    pub top: f32,
+    pub bottom: f32,
+    pub left: f32,
+    pub right: f32,
+}
+
+impl SafeZone {
+    pub fn for_aspect(aspect: AspectRatio) -> Self {
+        match aspect {
+            // Conservative union clearing short-video bottom captions/progress and right action rail.
+            AspectRatio::Portrait9x16 => Self {
+                top: 0.15,
+                bottom: 0.22,
+                left: 0.06,
+                right: 0.17,
+            },
+            AspectRatio::Landscape16x9 | AspectRatio::Square1x1 | AspectRatio::Original => Self {
+                top: 0.06,
+                bottom: 0.08,
+                left: 0.05,
+                right: 0.05,
+            },
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -298,8 +332,14 @@ pub struct KeptSegment {
     pub src_end_ms: u64,
     pub out_start_ms: u64,
     pub out_end_ms: u64,
-    /// Visual scale factor (e.g. `1.0` or `1.10` punch-in on jump cuts).
+    /// Visual scale factor (e.g. `1.0` or `1.10` punch-in on cooldown-gated jump cuts).
     pub scale: f32,
+    /// Normalized horizontal crop anchor (`0.5` = center).
+    pub focus_x: f32,
+    /// Normalized vertical crop anchor (`0.38` = natural talking-head eye line).
+    pub focus_y: f32,
+    /// Clamped audio micro-fade (ms) at cut boundaries to prevent clicks/pops.
+    pub audio_fade_ms: u32,
 }
 
 /// A caption cue retimed to the output timeline.
@@ -327,6 +367,9 @@ pub struct PlanStats {
     pub pause_cuts: usize,
     pub manual_cuts: usize,
     pub merged_islands: usize,
+    /// Non-blocking quality advisories (e.g. >45% cut ratio or unusually dense pacing).
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 /// Immutable, versioned editing plan compiled from `(MediaProbe, Transcript, EditRequest)`.
@@ -338,6 +381,7 @@ pub struct EditPlan {
     pub style: EditStyle,
     pub aspect_ratio: AspectRatio,
     pub caption_preset: CaptionPreset,
+    pub safe_zone: SafeZone,
     pub target_lufs: f32,
     pub probe: MediaProbe,
     pub tokens: Vec<Token>,

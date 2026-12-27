@@ -2,13 +2,16 @@ use std::collections::BTreeSet;
 
 use crate::captions::build_captions;
 use crate::model::{
-    EditPlan, EditRequest, KeptSegment, MediaProbe, PlanStats, Token, TokenKind, Transcript,
+    EditPlan, EditRequest, KeptSegment, MediaProbe, PlanStats, SafeZone, Token, TokenKind,
+    Transcript,
 };
 use crate::rules::{is_filler_token, is_retake_cue, is_sentence_end, StyleRules};
 
 const MAX_RETAKE_LOOKBACK_TOKENS: usize = 32;
 const MAX_RETAKE_LOOKBACK_MS: u64 = 12_000;
 const RETAKE_SENTENCE_PAUSE_MS: u64 = 1_500;
+const EYE_LINE_FOCUS_Y: f32 = 0.38;
+const LARGE_CUT_PUNCH_MS: u64 = 1_000;
 
 #[derive(Debug, Clone)]
 struct RawSpan {
@@ -128,7 +131,7 @@ pub fn build_plan(
         }
     }
 
-    // Step 4: Build kept spans with neighbor-clamped breath padding & beat-aware pause compression.
+    // Step 4: Build kept spans with neighbor-clamped breath padding & 60/40 beat-aware pause compression.
     let max_dur = probe
         .duration_ms
         .max(tokens.last().map(|t| t.end_ms).unwrap_or(0));
@@ -176,12 +179,11 @@ pub fn build_plan(
         if !has_deleted_between {
             let raw_gap_ms = tok.start_ms.saturating_sub(prev_tok.end_ms);
             if !req.remove_pauses || raw_gap_ms <= rules.pause_cut_ms {
-                // Keep natural pause continuously inside the same segment.
                 let last = spans.last_mut().expect("spans non-empty");
                 last.src_end_ms = last.src_end_ms.max(padded_end);
                 last.last_tok_idx = tok_idx;
             } else {
-                // Compress long pause while preserving natural mid/end-of-sentence beat.
+                // Compress long pause while preserving natural 60/40 decay/attack beat.
                 let target_beat = if is_sentence_end(&prev_tok.text) {
                     rules.end_sentence_beat_ms
                 } else {
@@ -189,12 +191,12 @@ pub fn build_plan(
                 };
                 let cut_saved = raw_gap_ms.saturating_sub(target_beat);
                 if cut_saved < rules.min_cut_worth_ms {
-                    // Not worth a jump cut; keep continuously.
                     let last = spans.last_mut().expect("spans non-empty");
                     last.src_end_ms = last.src_end_ms.max(padded_end);
                     last.last_tok_idx = tok_idx;
                 } else {
-                    let tail_beat = target_beat / 2;
+                    // 60% after previous word (decay), 40% before next word (attack).
+                    let tail_beat = (target_beat * 3) / 5;
                     let head_beat = target_beat - tail_beat;
                     let last = spans.last_mut().expect("spans non-empty");
                     let new_prev_end = (prev_tok.end_ms + tail_beat).min(tok.start_ms).min(max_dur);
@@ -214,7 +216,6 @@ pub fn build_plan(
                 }
             }
         } else {
-            // There are deleted tokens between prev_idx and tok_idx -> hard cut boundary.
             let prev_end = spans.last().map(|s| s.src_end_ms).unwrap_or(0);
             let safe_start = padded_start.max(prev_end);
             spans.push(RawSpan {
@@ -227,8 +228,6 @@ pub fn build_plan(
     }
 
     // Step 5: Active anti-flicker pass (`min_kept_island_ms`).
-    // Bridges tiny kept islands into an adjacent span when no deleted tokens separate them
-    // (or when the cut gap is smaller than `min_cut_worth_ms`), avoiding jarring micro-flashes.
     let mut merged: Vec<RawSpan> = Vec::with_capacity(spans.len());
     for span in spans {
         if let Some(prev) = merged.last_mut() {
@@ -253,20 +252,40 @@ pub fn build_plan(
         merged.push(span);
     }
 
-    // Step 6: Assign continuous output timeline offsets and jump-cut punch-in scale.
+    // Step 6: Assign continuous output timeline offsets, cooldown-gated punch-in, and clamped audio fade.
     let mut kept_segments = Vec::with_capacity(merged.len());
     let mut out_cursor = 0u64;
-    let enable_punch = req.punch_in && rules.punch_in_scale > 1.01;
-    for (idx, span) in merged.into_iter().enumerate() {
+    let punch_scale = rules.punch_in_scale.clamp(1.0, 1.20);
+    let enable_punch = req.punch_in && punch_scale > 1.01;
+    let mut zoomed_in = false;
+    let mut last_toggle_out_ms = 0u64;
+    let mut prev_src_end_ms: Option<u64> = None;
+
+    for span in merged {
         let dur = span.src_end_ms.saturating_sub(span.src_start_ms);
         if dur == 0 {
             continue;
         }
-        let scale = if enable_punch && idx % 2 == 1 {
-            rules.punch_in_scale
+        if enable_punch {
+            if let Some(prev_end) = prev_src_end_ms {
+                let removed_ms = span.src_start_ms.saturating_sub(prev_end);
+                let elapsed_ms = out_cursor.saturating_sub(last_toggle_out_ms);
+                if removed_ms >= LARGE_CUT_PUNCH_MS
+                    || (elapsed_ms >= rules.punch_in_hold_ms
+                        && removed_ms >= rules.min_cut_worth_ms)
+                {
+                    zoomed_in = !zoomed_in;
+                    last_toggle_out_ms = out_cursor;
+                }
+            }
+        }
+        let scale = if enable_punch && zoomed_in {
+            punch_scale
         } else {
             1.0
         };
+        let audio_fade_ms = (rules.audio_fade_ms as u64).min(dur / 2) as u32;
+
         kept_segments.push(KeptSegment {
             index: kept_segments.len(),
             src_start_ms: span.src_start_ms,
@@ -274,8 +293,30 @@ pub fn build_plan(
             out_start_ms: out_cursor,
             out_end_ms: out_cursor + dur,
             scale,
+            focus_x: 0.5,
+            focus_y: EYE_LINE_FOCUS_Y,
+            audio_fade_ms,
         });
         out_cursor += dur;
+        prev_src_end_ms = Some(span.src_end_ms);
+    }
+
+    // Fallback for silent/no-transcript clips (e.g. screen recordings or B-roll):
+    // preserve the full source range so crop/aspect/HDR export still works cleanly.
+    if kept_segments.is_empty() && tokens.is_empty() && probe.duration_ms > 0 {
+        let dur = probe.duration_ms;
+        kept_segments.push(KeptSegment {
+            index: 0,
+            src_start_ms: 0,
+            src_end_ms: dur,
+            out_start_ms: 0,
+            out_end_ms: dur,
+            scale: 1.0,
+            focus_x: 0.5,
+            focus_y: EYE_LINE_FOCUS_Y,
+            audio_fade_ms: 0,
+        });
+        out_cursor = dur;
     }
 
     stats.output_duration_ms = out_cursor;
@@ -286,6 +327,13 @@ pub fn build_plan(
         0.0
     };
     stats.segment_count = kept_segments.len();
+
+    if stats.saved_ratio > 0.45 && stats.source_duration_ms >= 5_000 {
+        stats.warnings.push(format!(
+            "High removal ratio ({:.0}%): review kept segments to confirm no key speech was dropped.",
+            stats.saved_ratio * 100.0
+        ));
+    }
 
     let captions = build_captions(
         &tokens,
@@ -300,6 +348,7 @@ pub fn build_plan(
         style: req.style,
         aspect_ratio: req.aspect_ratio,
         caption_preset: req.caption_preset,
+        safe_zone: SafeZone::for_aspect(req.aspect_ratio),
         target_lufs: rules.target_lufs,
         probe: probe.clone(),
         tokens,

@@ -4,9 +4,10 @@
 //! snapshots with:
 //! - True retake-pair deletion (cue + aborted preceding sentence)
 //! - Neighbor-clamped breath padding (never bleeds into adjacent deleted tokens)
-//! - Mid-sentence vs. end-of-sentence beat preservation on compressed pauses
-//! - Anti-flicker kept-island merging (`min_kept_island_ms`)
-//! - BudouX `zh-hans` Chinese subtitle phrase wrapping & output-timeline SRT retiming
+//! - Asymmetric 60/40 mid-sentence vs. end-of-sentence beat preservation on compressed pauses
+//! - Cooldown-gated jump-cut punch-in anchored to natural eye line (`0.38`)
+//! - Anti-flicker kept-island merging (`min_kept_island_ms`) & clamped audio declick fade
+//! - BudouX `zh-hans` Chinese subtitle phrase wrapping, platform safe zones, and SRT retiming
 //! - Incremental `EditPatch` merging so partial UI/Agent edits never clobber prior state
 
 pub mod breaks;
@@ -20,7 +21,7 @@ pub use breaks::{apart, split_phrases, visual_units};
 pub use captions::{build_captions, map_src_to_out, render_srt, wrap_caption_lines};
 pub use model::{
     AspectRatio, CaptionEvent, CaptionPreset, EditPatch, EditPlan, EditRequest, EditStyle,
-    KeptSegment, MediaProbe, PlanStats, Token, TokenKind, Transcript,
+    KeptSegment, MediaProbe, PlanStats, SafeZone, Token, TokenKind, Transcript,
 };
 pub use pack::{pack_transcript, PackedTranscript};
 pub use planner::build_plan;
@@ -38,6 +39,8 @@ mod tests {
             height: 1920,
             fps: 30.0,
             has_audio: true,
+            is_hdr: false,
+            rotation_degrees: 0,
             file_name: "demo.mp4".to_owned(),
             content_uri: Some("content://media/external/video/media/42".to_owned()),
         }
@@ -90,19 +93,17 @@ mod tests {
         };
         let plan = build_plan("p2", 1, &sample_probe(), &transcript, &EditRequest::default());
         assert_eq!(plan.kept_segments.len(), 2);
-        // Segment 0 must stop at or before filler start (510ms).
         assert!(plan.kept_segments[0].src_end_ms <= 510);
-        // Segment 1 must start at or after filler end (750ms).
         assert!(plan.kept_segments[1].src_start_ms >= 750);
     }
 
     #[test]
-    fn long_pause_keeps_natural_beat_instead_of_zero_ms_jump() {
+    fn long_pause_keeps_asymmetric_60_40_beat() {
         let transcript = Transcript {
             language: "zh".to_owned(),
             tokens: vec![
                 tok(0, "第一句。", 0, 800),
-                // 2000ms pause after sentence end -> Natural keeps 450ms beat.
+                // 2000ms pause after sentence end -> Natural keeps 450ms beat (270ms tail / 180ms head).
                 tok(1, "第二句。", 2800, 3600),
             ],
         };
@@ -111,7 +112,29 @@ mod tests {
         assert_eq!(plan.kept_segments.len(), 2);
         let kept_tail = plan.kept_segments[0].src_end_ms - 800;
         let kept_head = 2800 - plan.kept_segments[1].src_start_ms;
-        assert_eq!(kept_tail + kept_head, 450);
+        assert_eq!(kept_tail, 270);
+        assert_eq!(kept_head, 180);
+        assert_eq!(plan.kept_segments[0].audio_fade_ms, 8);
+        assert_eq!(plan.safe_zone, SafeZone::for_aspect(AspectRatio::Portrait9x16));
+    }
+
+    #[test]
+    fn punch_in_respects_cooldown_and_large_cuts() {
+        let transcript = Transcript {
+            language: "zh".to_owned(),
+            tokens: vec![
+                tok(0, "第一段", 0, 600),
+                tok(1, "嗯", 620, 900),       // small 280ms cut, elapsed 600ms < 4000ms -> no punch-in
+                tok(2, "第二段", 920, 1500),
+                tok(3, "重来", 1600, 2900),   // large cut >= 1000ms -> triggers punch-in!
+                tok(4, "第三段", 3000, 4200),
+            ],
+        };
+        let plan = build_plan("p_punch", 1, &sample_probe(), &transcript, &EditRequest::default());
+        assert!(plan.kept_segments.len() >= 2);
+        assert_eq!(plan.kept_segments[0].scale, 1.0);
+        assert_eq!(plan.kept_segments[1].scale, 1.0, "short cut inside cooldown must not twitch zoom");
+        assert!((plan.kept_segments.last().unwrap().focus_y - 0.38).abs() < 1e-4);
     }
 
     #[test]
@@ -119,7 +142,7 @@ mod tests {
         let transcript = Transcript {
             language: "zh".to_owned(),
             tokens: vec![
-                tok(0, "开场", 0, 200), // 200ms < 400ms min_kept_island_ms
+                tok(0, "开场", 0, 200),
                 tok(1, "正文很长一段内容。", 1400, 3000),
             ],
         };
@@ -138,7 +161,6 @@ mod tests {
             merge_replace_terms: BTreeMap::from([("阿克里奥".to_owned(), "Agclio".to_owned())]),
             ..Default::default()
         });
-        // Second partial patch only changes caption preset and restores token 5.
         req.apply_patch(EditPatch {
             caption_preset: Some(CaptionPreset::BoldCard),
             add_restore_token_ids: vec![5],
@@ -166,5 +188,16 @@ mod tests {
             let first = line.chars().next().unwrap();
             assert!(!breaks::never_first(first), "line started with forbidden mark: {line}");
         }
+    }
+
+    #[test]
+    fn silent_clip_without_tokens_keeps_full_source_segment() {
+        let mut probe = sample_probe();
+        probe.has_audio = false;
+        let plan = build_plan("p_silent", 1, &probe, &Transcript::default(), &EditRequest::default());
+        assert_eq!(plan.kept_segments.len(), 1);
+        assert_eq!(plan.kept_segments[0].src_start_ms, 0);
+        assert_eq!(plan.kept_segments[0].src_end_ms, probe.duration_ms);
+        assert_eq!(plan.kept_segments[0].audio_fade_ms, 0);
     }
 }
