@@ -3,7 +3,6 @@ package ai.antigem.ui.chat
 import ai.antigem.core.resources.R
 import ai.antigem.data.git.GitRepoSnapshot
 import ai.antigem.data.git.WorkspaceGitRepository
-import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.theme.AgclioDesign
@@ -36,7 +35,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,51 +44,37 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 
-/** The runtime instance is a binding epoch, not just a distro ID shared by different executors. */
-internal class WorkspaceGitPreviewKey(val runtimeBinding: Any, val path: String) {
-    override fun equals(other: Any?): Boolean =
-        other is WorkspaceGitPreviewKey && runtimeBinding === other.runtimeBinding && path == other.path
-
-    override fun hashCode(): Int = 31 * System.identityHashCode(runtimeBinding) + path.hashCode()
-}
-
-/** Only the current open popover owns one preview. Closed or replaced targets cannot seed a new view. */
+/** Show the last confirmed owner snapshot immediately and start a refresh on workspace entry. */
 @Composable
 internal fun rememberWorkspaceGitPreview(
     workspacePath: String,
     runtimeId: String?,
     expanded: Boolean,
-    delayMs: Long,
-    isGitTabSelected: () -> Boolean,
 ): Result<GitRepoSnapshot>? {
     val context = LocalContext.current
     val runtimeFlow = remember(context) { RuntimeEnvironments.observeCurrent(context) }
-    val selectedRuntime by runtimeFlow.collectAsStateWithLifecycle<RuntimeEnvironment?>(initialValue = null)
+    val selectedRuntime by runtimeFlow.collectAsStateWithLifecycle<RuntimeEnvironment?>(initialValue = remember(context) { RuntimeEnvironments.current(context) })
     val executorRevision by ai.antigem.data.local.LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
-    val remote=ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
-    val runtime=remember(context,selectedRuntime,runtimeId,executorRevision,remote){
-        if(remote) selectedRuntime else runtimeId?.let{RuntimeEnvironments.byId(context,it)}
+    val remote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+    val runtime = remember(context, selectedRuntime, runtimeId, executorRevision, remote) {
+        if (remote) selectedRuntime else runtimeId?.let { RuntimeEnvironments.byId(context, it) }
     }
-    val bridgeScope=ai.antigem.data.local.RustPublicServices.sharedBridgeScope()
-    val key = runtime?.let { WorkspaceGitPreviewKey(it, workspacePath+"\u0000"+bridgeScope) }
-    var result by remember(expanded, key) { mutableStateOf<Result<GitRepoSnapshot>?>(null) }
-    LaunchedEffect(expanded, key) {
+    val owner = runtime?.let { WorkspaceGitRepository.projectionOwner(context, workspacePath, it) }
+    val state = if (owner != null) androidx.compose.runtime.key(owner) {
+        val current by remember(owner) { WorkspaceGitRepository.projection.observe(owner) }
+            .collectAsStateWithLifecycle(initialValue = WorkspaceGitRepository.projection.states.value[owner])
+        current
+    } else null
+    var requestedOwner by remember { mutableStateOf<ai.antigem.data.git.GitProjectionOwner?>(null) }
+    LaunchedEffect(owner, expanded) {
         val boundRuntime = runtime ?: return@LaunchedEffect
-        if (!expanded || key == null) return@LaunchedEffect
-        // Let the initial panel motion settle unless the user already opened the Git tab.
-        if (delayMs > 0) {
-            withTimeoutOrNull(delayMs) { snapshotFlow(isGitTabSelected).first { it } }
-        }
-        val snapshot = WorkspaceGitRepository.inspect(context, workspacePath, boundRuntime)
-        currentCoroutineContext().ensureActive()
-        result = snapshot
+        val boundOwner = owner ?: return@LaunchedEffect
+        if (!expanded && requestedOwner == boundOwner) return@LaunchedEffect
+        requestedOwner = boundOwner
+        WorkspaceGitRepository.refreshProjection(context, workspacePath, boundRuntime, owner = boundOwner)
     }
-    return result
+    return state?.snapshot?.let { Result.success(it) } ?: state?.error?.let { Result.failure(it) }
 }
 
 /**
@@ -110,7 +94,7 @@ internal fun WorkspaceGitTabPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(androidx.compose.runtime.key(snapshot?.repoRoot, snapshot?.repositoryId, snapshot?.ownerScope) { rememberScrollState() })
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -166,6 +150,7 @@ internal fun WorkspaceGitTabPanel(
                                     ) {
                                         Text(
                                             text = wt.branch,
+                                            modifier = Modifier.weight(1f, fill = false),
                                             style = AgclioDesign.typography.rowTitle,
                                             fontWeight = if (wt.isCurrent) FontWeight.SemiBold else FontWeight.Medium,
                                             maxLines = 1,
@@ -174,6 +159,8 @@ internal fun WorkspaceGitTabPanel(
                                         Text(
                                             text = if (wt.isMain) stringResource(R.string.workspace_tab_git_primary) else stringResource(R.string.workspace_tab_git_linked),
                                             style = AgclioDesign.typography.monoBadge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(5.dp))

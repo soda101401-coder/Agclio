@@ -228,8 +228,6 @@ internal fun ChatComposerWorkspaceControl(
             workspacePath = activeLocalWorkspacePath.orEmpty(),
             runtimeId = workspaceRuntimeId,
             expanded = workspaceExpanded,
-            delayMs = AppMotion.Durations.resolve(240, reducedMotion).toLong(),
-            isGitTabSelected = { activeTab == WorkspacePopoverTab.GIT },
         )
     } else null
     val capsuleOverlayAlphaState = animateFloatAsState(

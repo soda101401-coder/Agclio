@@ -264,6 +264,7 @@ internal fun GitWorktreesTabContent(
                         ) {
                             Text(
                                 text = wt.branch,
+                                modifier = Modifier.weight(1f, fill = false),
                                 style = AgclioDesign.typography.rowTitle,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -271,6 +272,8 @@ internal fun GitWorktreesTabContent(
                             Text(
                                 text = if (wt.isMain) stringResource(R.string.agclio_git_workbench_main_repo) else stringResource(R.string.agclio_git_workbench_isolated),
                                 style = AgclioDesign.typography.monoBadge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
@@ -283,6 +286,8 @@ internal fun GitWorktreesTabContent(
                                 Text(
                                     text = stringResource(R.string.agclio_git_workbench_current),
                                     style = AgclioDesign.typography.monoBadge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     color = dsReadableForeground(currentTint.compositeOver(cardFill), currentColor),
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))

@@ -30,6 +30,8 @@
     <string name="agclio_git_workbench_remove_failed">移除失败</string>
     <string name="agclio_git_workbench_change_count">变更（%1$d）</string>
     <string name="agclio_git_workbench_worktree_count">并行分支（%1$d）</string>
+    <string name="agclio_git_workbench_changes_label">变更</string>
+    <string name="agclio_git_workbench_worktrees_label">分支工作区</string>
     <string name="agclio_git_workbench_created">已创建并行分支：%1$s</string>
     <string name="agclio_git_workbench_discard_message">将不可逆地还原「%1$s」的未提交修改。</string>
     <string name="agclio_git_workbench_discarded">已丢弃 %1$s 的改动</string>

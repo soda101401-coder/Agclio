@@ -5,6 +5,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.daemon.GitApiClient
 import ai.antigem.data.daemon.GitFileStatus
 import android.content.Context
@@ -66,6 +67,27 @@ sealed class GitInspectException(message: String, val rawDetail: String? = null)
  * Guest-private reads use the native worktree owner; legacy write paths remain explicit.
  */
 object WorkspaceGitRepository {
+    val projection = GitReadProjection<GitProjectionOwner, GitRepoSnapshot>()
+
+    fun projectionOwner(context: Context, workspacePath: String, runtime: RuntimeEnvironment): GitProjectionOwner =
+        GitProjectionOwner(
+            RustPublicServices.gitConnectionScope(runtime.id) + "\\u0000" + RustPublicServices.sharedBridgeScope(),
+            runtime.id,
+            RuntimeEnvironments.appWorkspacePath(context, workspacePath).ifBlank { workspacePath.removePrefix("file://") },
+        )
+
+    suspend fun refreshProjection(context: Context, workspacePath: String, runtime: RuntimeEnvironment, force: Boolean = false,
+        owner: GitProjectionOwner = projectionOwner(context, workspacePath, runtime),
+    ): Result<GitRepoSnapshot> {
+        if (projectionOwner(context, workspacePath, runtime) != owner) return Result.failure(IllegalStateException("Git 所属连接或工作区已切换"))
+        return projection.refresh(owner, force) {
+            inspect(context.applicationContext, workspacePath, runtime).mapCatching { snapshot ->
+                check(projectionOwner(context, workspacePath, runtime) == owner) { "Git 所属连接或工作区已切换" }
+                snapshot
+            }
+        }
+    }
+
     private fun connection(runtime: RuntimeEnvironment) =
         RustPublicServices.GitConnection(RustPublicServices.gitConnectionScope(runtime.id), runtime.id)
 

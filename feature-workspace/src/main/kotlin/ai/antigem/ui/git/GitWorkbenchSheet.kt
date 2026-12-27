@@ -67,6 +67,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -137,73 +139,87 @@ fun GitWorkbenchSheet(
     var activeTab by remember(openWorktreesInitially,worktreesOnly) {
         mutableStateOf(if (openWorktreesInitially||worktreesOnly) GitWorkbenchTab.WORKTREES else GitWorkbenchTab.CHANGES)
     }
-    var snapshot by remember { mutableStateOf<GitRepoSnapshot?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var errorKind by remember { mutableStateOf<GitWorkbenchErrorKind?>(null) }
-    var errorRawDetail by remember { mutableStateOf<String?>(null) }
-    var diagnosticsExpanded by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    var noticeTone by remember { mutableStateOf(DsStatusTone.SUCCESS) }
+    fun runtime() = boundRuntime ?: RuntimeEnvironments.current(context)
+    val comparisonRuntime = runtime()
+    val owner = WorkspaceGitRepository.projectionOwner(context, workspacePath, comparisonRuntime)
+    val projection = key(owner) {
+        val current by remember(owner) { WorkspaceGitRepository.projection.observe(owner) }
+            .collectAsStateWithLifecycle(initialValue = WorkspaceGitRepository.projection.states.value[owner])
+        current
+    }
+    val snapshot = projection?.snapshot
+    val loading = projection?.refreshing ?: true
+    val failure = projection?.error
+    val error = failure?.message ?: failure?.let { context.getString(R.string.agclio_git_workbench_read_failed) }
+    val errorDetails = failure?.let(::classifyGitWorkbenchError)
+    val errorKind = errorDetails?.first
+    val errorRawDetail = errorDetails?.second
+    val currentOwner by rememberUpdatedState(owner)
+    fun targetCurrent() = isTargetCurrent() && currentOwner == owner &&
+        WorkspaceGitRepository.projectionOwner(context, workspacePath, comparisonRuntime) == owner
+    var busy by remember(owner) { mutableStateOf(false) }
+    var diagnosticsExpanded by remember(owner) { mutableStateOf(false) }
+    var notice by remember(owner) { mutableStateOf<String?>(null) }
+    var noticeTone by remember(owner) { mutableStateOf(DsStatusTone.SUCCESS) }
 
-    var expandedPath by remember { mutableStateOf<String?>(null) }
-    val diffCache = remember { mutableStateMapOf<String, String>() }
-    val diffErrors = remember { mutableStateMapOf<String, String>() }
-    var loadingDiffPath by remember { mutableStateOf<String?>(null) }
-    var pendingDiscard by remember { mutableStateOf<Pair<GitRepoSnapshot,GitFileChange>?>(null) }
-    var pendingRemoveWt by remember { mutableStateOf<GitWorktreeEntry?>(null) }
-    var reviewScope by remember(workspacePath) { mutableStateOf<SharedProjectGitScope?>(null) }
-    var review by remember(workspacePath) { mutableStateOf<GitDetachedReviewRepository.Review?>(null) }
+    var expandedPath by remember(owner) { mutableStateOf<String?>(null) }
+    val diffCache = remember(owner) { mutableStateMapOf<String, String>() }
+    val diffErrors = remember(owner) { mutableStateMapOf<String, String>() }
+    var loadingDiffPath by remember(owner) { mutableStateOf<String?>(null) }
+    var pendingDiscard by remember(owner) { mutableStateOf<Pair<GitRepoSnapshot,GitFileChange>?>(null) }
+    var pendingRemoveWt by remember(owner) { mutableStateOf<GitWorktreeEntry?>(null) }
+    var reviewScope by remember(owner) { mutableStateOf<SharedProjectGitScope?>(null) }
+    var review by remember(owner) { mutableStateOf<GitDetachedReviewRepository.Review?>(null) }
     val reviewScroll = remember(review) { ScrollState(0) }
 
-    var commitMsg by remember { mutableStateOf("") }
-    var newBranch by remember { mutableStateOf("") }
+    var commitMsg by remember(owner) { mutableStateOf("") }
+    var newBranch by remember(owner) { mutableStateOf("") }
 
-    fun runtime() = boundRuntime ?: RuntimeEnvironments.current(context)
-
-    val comparisonRuntime = runtime()
     val comparisonDraft = remember(
-        workspacePath, comparisonRuntime.id, snapshot?.repositoryId, snapshot?.ownerScope, snapshot?.ownerBinding,
+        owner, snapshot?.repositoryId, snapshot?.ownerScope, snapshot?.ownerBinding,
     ) { ComparisonDraft() }
 
     var fullDiff by remember(
-        workspacePath, comparisonRuntime.id, snapshot?.repositoryId, snapshot?.ownerScope, snapshot?.ownerBinding,
+        owner, snapshot?.repositoryId, snapshot?.ownerScope, snapshot?.ownerBinding,
     ) { mutableStateOf<Pair<String, String>?>(null) }
     val openFileDiff: (String, String) -> Unit = { path, diff ->
-        if (isTargetCurrent()) fullDiff = path to diff
+        if (targetCurrent()) fullDiff = path to diff
     }
 
-    suspend fun reload() {
-        if (!isTargetCurrent()) return
-        loading = true
-        error = null
-        errorKind = null
-        errorRawDetail = null
+    suspend fun reload(force: Boolean = false) {
+        if (!targetCurrent()) return
         diagnosticsExpanded = false
-        val capturedReviewScope = if(worktreesOnly)null else withContext(Dispatchers.IO) {
+        val result = WorkspaceGitRepository.refreshProjection(context, workspacePath, comparisonRuntime, force, owner)
+        if (!targetCurrent()) return
+        result.onSuccess { snap ->
+            // Retain the expanded file and its rendered diff while the real replacement is read.
+            val path = expandedPath
+            diffCache.keys.toList().filter { it != path }.forEach { diffCache.remove(it) }
+            diffErrors.clear()
+            val change = snap.changes.firstOrNull { it.path == path }
+            if (path != null && change == null) {
+                expandedPath = null
+                diffCache.remove(path)
+            } else if (path != null && change != null) {
+                if (path !in diffCache) loadingDiffPath = path
+                WorkspaceGitRepository.fileDiff(context, snap.repoRoot, change, comparisonRuntime, snap.repositoryId, snap.ownerScope, snap.ownerBinding)
+                    .onSuccess { if (targetCurrent()) diffCache[path] = it }
+                    .onFailure { if (targetCurrent()) diffErrors[path] = it.message ?: context.getString(R.string.agclio_git_workbench_diff_failed) }
+                if (loadingDiffPath == path) loadingDiffPath = null
+            }
+        }
+    }
+
+    LaunchedEffect(owner) {
+        if (snapshot == null || loading) reload()
+    }
+    LaunchedEffect(owner, snapshot?.repositoryId) {
+        if (snapshot == null || worktreesOnly) return@LaunchedEffect
+        val captured = withContext(Dispatchers.IO) {
             runCatching { SharedProjectGitScope.capture(context, workspacePath) }.getOrNull()
         }
-        if (!isTargetCurrent()) return
-        WorkspaceGitRepository.inspect(context, workspacePath, runtime())
-            .onSuccess {
-                snapshot = it
-                reviewScope = capturedReviewScope
-                diffCache.clear()
-                diffErrors.clear()
-            }
-            .onFailure {
-                snapshot = null
-                reviewScope = null
-                val (kind, raw) = classifyGitWorkbenchError(it)
-                errorKind = kind
-                errorRawDetail = raw
-                error = it.message ?: context.getString(R.string.agclio_git_workbench_read_failed)
-            }
-        loading = false
+        if (targetCurrent()) reviewScope = captured
     }
-
-    LaunchedEffect(workspacePath) { reload() }
 
     DsBottomSheet(onDismiss = onDismiss, animateContentSize = true) {
         BackHandler(enabled = diagnosticsExpanded || (review != null && activeTab == GitWorkbenchTab.WORKTREES)) {
@@ -227,7 +243,7 @@ fun GitWorkbenchSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(stringResource(R.string.agclio_git_workbench_title), style = AgclioDesign.typography.pageTitle)
+                        Text(stringResource(R.string.agclio_git_workbench_title), style = AgclioDesign.typography.pageTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         snapshot?.let { snap ->
                             val syncTag = buildString {
                                 append(snap.branch)
@@ -236,9 +252,12 @@ fun GitWorkbenchSheet(
                             }
                             Text(
                                 text = syncTag,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 style = AgclioDesign.typography.monoBadge,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
+                                    .weight(1f, fill = false)
                                     .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
                                     .padding(horizontal = 8.dp, vertical = 2.dp),
@@ -262,12 +281,10 @@ fun GitWorkbenchSheet(
             }
 
             // M15 Sliding Selector
-            val changeCount = snapshot?.changes?.size ?: 0
-            val wtCount = snapshot?.worktrees?.size ?: 0
             if(!worktreesOnly)DsAdaptiveSlidingSelector(
                 options = listOf(
-                    DsSegmentOption(GitWorkbenchTab.CHANGES, stringResource(R.string.agclio_git_workbench_change_count, changeCount)),
-                    DsSegmentOption(GitWorkbenchTab.WORKTREES, stringResource(R.string.agclio_git_workbench_worktree_count, wtCount)),
+                    DsSegmentOption(GitWorkbenchTab.CHANGES, if (snapshot == null || !snapshot.statusKnown) stringResource(R.string.agclio_git_workbench_changes_label) else stringResource(R.string.agclio_git_workbench_change_count, snapshot.changes.size)),
+                    DsSegmentOption(GitWorkbenchTab.WORKTREES, if (snapshot == null) stringResource(R.string.agclio_git_workbench_worktrees_label) else stringResource(R.string.agclio_git_workbench_worktree_count, snapshot.worktrees.size)),
                 ),
                 selected = activeTab,
                 onSelect = { activeTab = it },
@@ -278,16 +295,17 @@ fun GitWorkbenchSheet(
             )
 
             notice?.let { DsHintBanner(text = it, tone = noticeTone) }
+            if (snapshot != null && error != null) DsHintBanner(text = error, tone = DsStatusTone.WARNING)
             snapshot?.let { snap ->
                 val ciCwd = if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) snap.repoRoot
-                    else RuntimeEnvironments.projectPathForRuntime(context, runtime(), snap.repoRoot)
-                GitHubCiRepairSection(ciCwd, isTargetCurrent)
+                    else RuntimeEnvironments.projectPathForRuntime(context, comparisonRuntime, snap.repoRoot)
+                GitHubCiRepairSection(ciCwd, ::targetCurrent)
             }
 
 
             when {
-                loading -> DsLoadingRow(stringResource(R.string.agclio_git_workbench_loading_status))
-                error != null -> {
+                loading && snapshot == null -> DsLoadingRow(stringResource(R.string.agclio_git_workbench_loading_status))
+                error != null && snapshot == null -> {
                     val kind = errorKind ?: GitWorkbenchErrorKind.OTHER
                     val title = when (kind) {
                         GitWorkbenchErrorKind.RUNTIME_MISSING -> stringResource(R.string.workspace_guidance_git_runtime_missing_title)
@@ -388,7 +406,7 @@ fun GitWorkbenchSheet(
                         modifier = Modifier.fillMaxWidth(),
                         label = "git_workbench_tab",
                     ) { tab ->
-                        val tabScroll = rememberScrollState()
+                        val tabScroll = key(owner, tab) { rememberScrollState() }
                         val scroll = if (review != null && tab == GitWorkbenchTab.WORKTREES) reviewScroll else tabScroll
                         Column(
                             modifier = Modifier
@@ -416,8 +434,8 @@ fun GitWorkbenchSheet(
                                                 loadingDiffPath = change.path
                                                 diffErrors.remove(change.path)
                                                 scope.launch {
-                                                    if (!isTargetCurrent()) return@launch
-                                                    WorkspaceGitRepository.fileDiff(context, snap.repoRoot, change, runtime(), snap.repositoryId, snap.ownerScope, snap.ownerBinding)
+                                                    if (!targetCurrent()) return@launch
+                                                    WorkspaceGitRepository.fileDiff(context, snap.repoRoot, change, comparisonRuntime, snap.repositoryId, snap.ownerScope, snap.ownerBinding)
                                                         .onSuccess { diffCache[change.path] = it }
                                                         .onFailure { diffErrors[change.path] = it.message ?: context.getString(R.string.agclio_git_workbench_diff_failed) }
                                                     if (loadingDiffPath == change.path) loadingDiffPath = null
@@ -431,14 +449,14 @@ fun GitWorkbenchSheet(
                                         busy = true
                                         notice = null
                                         scope.launch {
-                                            if (!isTargetCurrent()) return@launch
-                                            WorkspaceGitRepository.commit(context, snap.repoRoot, commitMsg, push, runtime(), snap)
+                                            if (!targetCurrent()) return@launch
+                                            WorkspaceGitRepository.commit(context, snap.repoRoot, commitMsg, push, comparisonRuntime, snap)
                                                 .onSuccess { msg ->
                                                     commitMsg = ""
                                                     expandedPath = null
                                                     noticeTone = DsStatusTone.SUCCESS
                                                     notice = msg
-                                                    reload()
+                                                    reload(force = true)
                                                 }
                                                 .onFailure { err ->
                                                     noticeTone = DsStatusTone.DANGER
@@ -469,9 +487,9 @@ fun GitWorkbenchSheet(
                                             onSelectWorktree = { wt ->
                                                 busy=true;notice=null
                                                 scope.launch { try{
-                                                    if (!isTargetCurrent()) return@launch
-                                                    WorkspaceGitRepository.selectWorktree(context,snap.repoRoot,wt.path,runtime(),snap.repositoryId).onSuccess { selected->
-                                                        if(isTargetCurrent()&&onSelectWorkspace?.invoke(selected.path,selected.path.substringAfterLast('/').ifBlank{selected.branch})==true)onDismiss()
+                                                    if (!targetCurrent()) return@launch
+                                                    WorkspaceGitRepository.selectWorktree(context,snap.repoRoot,wt.path,comparisonRuntime,snap.repositoryId).onSuccess { selected->
+                                                        if(targetCurrent()&&onSelectWorkspace?.invoke(selected.path,selected.path.substringAfterLast('/').ifBlank{selected.branch})==true)onDismiss()
                                                     }.onFailure{ noticeTone=DsStatusTone.DANGER;notice=it.message }
                                                 }finally{busy=false} }
                                             },
@@ -481,7 +499,7 @@ fun GitWorkbenchSheet(
                                                 busy = true
                                                 notice = null
                                                 scope.launch {
-                                                    if (!isTargetCurrent()) return@launch
+                                                    if (!targetCurrent()) return@launch
                                                     GitDetachedReviewRepository.open(context, pinned, snap.repoRoot, wt.path)
                                                         .onSuccess { review = it }
                                                         .onFailure { noticeTone = DsStatusTone.WARNING; notice = it.message }
@@ -494,10 +512,10 @@ fun GitWorkbenchSheet(
                                                 busy = true
                                                 notice = null
                                                 scope.launch {
-                                                    if (!isTargetCurrent()) return@launch
+                                                    if (!targetCurrent()) return@launch
                                                     GitDetachedReviewRepository.create(context, pinned, snap.repoRoot, head)
                                                         .onSuccess {
-                                                            reload()
+                                                            reload(force = true)
                                                             review = it
                                                         }
                                                         .onFailure { noticeTone = DsStatusTone.WARNING; notice = it.message }
@@ -508,11 +526,11 @@ fun GitWorkbenchSheet(
                                                 busy = true
                                                 notice = null
                                                 scope.launch {
-                                                    if (!isTargetCurrent()) return@launch
-                                                    WorkspaceGitRepository.createWorktree(context, snap.repoRoot, newBranch, runtime(),snap.repositoryId)
+                                                    if (!targetCurrent()) return@launch
+                                                    WorkspaceGitRepository.createWorktree(context, snap.repoRoot, newBranch, comparisonRuntime,snap.repositoryId)
                                                         .onSuccess { created ->
                                                             newBranch = ""
-                                                            if (!isTargetCurrent()) return@onSuccess
+                                                            if (!targetCurrent()) return@onSuccess
                                                             if (onSelectWorkspace?.invoke(
                                                                     created.path,
                                                                     created.path.substringAfterLast('/').ifBlank { created.branch },
@@ -521,7 +539,7 @@ fun GitWorkbenchSheet(
                                                             } else {
                                                                 noticeTone = DsStatusTone.SUCCESS
                                                                 notice = context.getString(R.string.agclio_git_workbench_created, created.branch)
-                                                                reload()
+                                                                reload(force = true)
                                                             }
                                                         }
                                                         .onFailure { err ->
@@ -534,7 +552,7 @@ fun GitWorkbenchSheet(
                                         )
                                     }
                                 }
-                                GitComparisonContent(snap, comparisonRuntime, isTargetCurrent, onOpenComparisonSession, comparisonDraft)
+                                GitComparisonContent(snap, comparisonRuntime, ::targetCurrent, onOpenComparisonSession, comparisonDraft)
                             }
                         }
                     }
@@ -561,13 +579,13 @@ fun GitWorkbenchSheet(
                 if (root.isNotBlank()) {
                     busy = true
                     scope.launch {
-                        if (!isTargetCurrent()) return@launch
-                        WorkspaceGitRepository.discardFile(context, root, change, runtime(), selected)
+                        if (!targetCurrent()) return@launch
+                        WorkspaceGitRepository.discardFile(context, root, change, comparisonRuntime, selected)
                             .onSuccess {
                                 if (expandedPath == change.path) expandedPath = null
                                 noticeTone = DsStatusTone.SUCCESS
                                 notice = context.getString(R.string.agclio_git_workbench_discarded, change.path.substringAfterLast('/'))
-                                reload()
+                                reload(force = true)
                             }
                             .onFailure { err ->
                                 noticeTone = DsStatusTone.DANGER
@@ -594,12 +612,12 @@ fun GitWorkbenchSheet(
                 if (root != null) {
                     busy = true
                     scope.launch {
-                        if (!isTargetCurrent()) return@launch
-                        WorkspaceGitRepository.removeWorktree(context, root, wt.path, runtime(),wt.repositoryId,wt.head)
+                        if (!targetCurrent()) return@launch
+                        WorkspaceGitRepository.removeWorktree(context, root, wt.path, comparisonRuntime,wt.repositoryId,wt.head)
                             .onSuccess {
                                 noticeTone = DsStatusTone.SUCCESS
                                 notice = context.getString(R.string.agclio_git_workbench_removed, wt.branch)
-                                reload()
+                                reload(force = true)
                             }
                             .onFailure { err ->
                                 noticeTone = DsStatusTone.DANGER

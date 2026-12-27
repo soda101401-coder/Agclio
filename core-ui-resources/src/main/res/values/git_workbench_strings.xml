@@ -30,6 +30,8 @@
     <string name="agclio_git_workbench_remove_failed">Could not remove the worktree</string>
     <string name="agclio_git_workbench_change_count">Changes (%1$d)</string>
     <string name="agclio_git_workbench_worktree_count">Worktrees (%1$d)</string>
+    <string name="agclio_git_workbench_changes_label">Changes</string>
+    <string name="agclio_git_workbench_worktrees_label">Worktrees</string>
     <string name="agclio_git_workbench_created">Created isolated worktree: %1$s</string>
     <string name="agclio_git_workbench_discard_message">This permanently discards uncommitted changes to %1$s.</string>
     <string name="agclio_git_workbench_discarded">Discarded changes to %1$s</string>
