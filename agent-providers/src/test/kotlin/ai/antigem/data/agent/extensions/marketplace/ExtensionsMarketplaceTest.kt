@@ -48,7 +48,7 @@ class ExtensionsMarketplaceTest {
 
     @Test
     fun aPickCanOnlyInstallItsReviewedFolderAndRevision() {
-        for (pin in listOf(PlazaPicks.frontendDesign, PlazaPicks.verifyWork)) {
+        for (pin in listOf(PlazaPicks.frontendDesign, PlazaPicks.verifyWork, PlazaPicks.marpSlides)) {
             assertTrue(pin.revision.matches(Regex("[0-9a-f]{40}")))
             assertEquals("https://github.com/${pin.repo}/tree/${pin.revision}/skills/${pin.id}", pin.source)
             assertTrue(pin.matches(pin.repo, pin.revision, pin.path, pin.id))
@@ -106,13 +106,19 @@ class ExtensionsMarketplaceTest {
 
     @Test
     fun pinnedChinesePicksSelectOnlyTheReviewedRootSkill() {
-        for (pin in listOf(PlazaPicks.chineseEditing, PlazaPicks.htmlSlides)) {
+        for (pin in listOf(PlazaPicks.chineseEditing, PlazaPicks.htmlSlides, PlazaPicks.posterGenerator)) {
             assertTrue(pin.revision.matches(Regex("[0-9a-f]{40}")))
             assertEquals("https://github.com/${pin.repo}/tree/${pin.revision}", pin.source)
             assertTrue(pin.matches(pin.repo, pin.revision, "", pin.id))
             assertFalse(pin.matches(pin.repo, pin.revision, "skills/${pin.id}", pin.id))
             assertFalse(pin.matches(pin.repo, pin.revision, "", "other"))
         }
+        val uiUx = PlazaPicks.uiUxProMax
+        assertTrue(uiUx.revision.matches(Regex("[0-9a-f]{40}")))
+        assertEquals("https://github.com/${uiUx.repo}/tree/${uiUx.revision}/.claude/skills/${uiUx.id}", uiUx.source)
+        assertTrue(uiUx.matches(uiUx.repo, uiUx.revision, ".claude/skills/${uiUx.id}", uiUx.id))
+        assertFalse(uiUx.matches(uiUx.repo, uiUx.revision, "skills/${uiUx.id}", uiUx.id))
+        assertFalse(uiUx.matches(uiUx.repo, "main", uiUx.path, uiUx.id))
     }
 
     @Test

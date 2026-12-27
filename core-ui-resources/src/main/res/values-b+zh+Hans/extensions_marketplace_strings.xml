@@ -79,6 +79,9 @@
     <string name="ext_plaza_nuxt">查找 Nuxt UI 组件和示例，查询内容会发送到远端。</string>
     <string name="ext_plaza_humanizer">润色中文表达，保留原意。MIT 许可。</string>
     <string name="ext_plaza_html_ppt">制作网页演示（HTML，不是 PPTX）。校验用 Node，配图可能需要其他服务。AGPL-3.0 许可。</string>
+    <string name="ext_plaza_marp_slide">用 Markdown 生成多主题幻灯片，自带 7 套样式，无脚本依赖。MIT 许可。</string>
+    <string name="ext_plaza_poster_generator">74 套中英文与节日海报视觉构图规范，可配生图或 HTML 分层排版。MIT 许可。</string>
+    <string name="ext_plaza_ui_ux_pro_max">含 Compose 与 HTML 配色、字体及交互规范；可选本地检索需 Python。MIT 许可。</string>
     <string name="ext_plaza_aihot">查中文 AI 资讯、专题和日报。查询内容会发送给 AIHOT。</string>
     <string name="ext_plaza_setup">读取项目并推荐工具，使用 Claude 账号和模型额度。</string>
     <string name="ext_plaza_simplify">使用 Opus 精简代码，可修改文件，消耗 Claude 额度。</string>

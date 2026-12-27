@@ -30,6 +30,16 @@ object PlazaPicks {
     val htmlSlides = PinnedPlazaSkill(
         "op7418/guizang-ppt-skill", "93d21bf4a73a851907a6eb00acbf30618236667a", "guizang-ppt-skill", path = ""
     )
+    val marpSlides = PinnedPlazaSkill(
+        "softaworks/agent-toolkit", "3027f20f3181758385a1bb8c022d4041dfb4de84", "marp-slide"
+    )
+    val posterGenerator = PinnedPlazaSkill(
+        "howardz27/poster-generator-skill", "a4758bd3d63838c471e9d5a4d374aca2e61679a6", "poster-generator", path = ""
+    )
+    val uiUxProMax = PinnedPlazaSkill(
+        "nextlevelbuilder/ui-ux-pro-max-skill", "6232af2d96dd32274d7fbbac67c3ae3f3fffc71d",
+        "ui-ux-pro-max", path = ".claude/skills/ui-ux-pro-max"
+    )
 
     val aiHot = McpPlazaPreset(
         id = "aihot", slug = "aihot", name = "AIHOT",
