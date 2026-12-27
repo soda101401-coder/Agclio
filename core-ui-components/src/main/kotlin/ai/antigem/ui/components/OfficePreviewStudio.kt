@@ -767,7 +767,7 @@ private fun parseDelimitedRow(line: String, delimiter: Char): List<String> {
     return cells
 }
 
-private val TABLE_SEPARATOR_REGEX = Regex("^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$")
+private val TABLE_SEPARATOR_REGEX = Regex("""^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$""")
 
 internal fun extractMarkdownTables(markdown: String): List<OfficeSheetData> {
     val lines = markdown.lines()

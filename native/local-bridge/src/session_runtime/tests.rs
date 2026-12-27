@@ -69,7 +69,7 @@ impl ProviderDriver for MockDriver {
             let key = SessionKey::validated(&ctx.profile, self.provider, id)
                 .map_err(DriverError::bad_request)?;
             let mut snapshot=SessionSnapshot::empty(key);
-            if let Some(id)=ctx.runtime_id.as_ref() {snapshot.native_ext=match self.provider {ProviderId::Codex=>json!({"codexOwner":{"runtimeId":id}}),ProviderId::Claude=>json!({"claudeOwner":{"runtimeId":id}}),ProviderId::Agy=>json!({"agyHub":{"runtimeId":id}}),ProviderId::Dsh=>json!({"dshOwner":{"runtimeId":id}}),ProviderId::Opencode=>json!({"openCodeRuntimeId":id}),ProviderId::Acp=>json!({"runtimeId":id})}; snapshot.config_options=vec![fixture_effort(json!("low"))];}
+            if let Some(id)=ctx.runtime_id.as_ref() {snapshot.native_ext=match self.provider {ProviderId::Codex=>json!({"codexOwner":{"runtimeId":id}}),ProviderId::Claude=>json!({"claudeOwner":{"runtimeId":id}}),ProviderId::Agy=>json!({"agyHub":{"runtimeId":id}}),ProviderId::Dsh=>json!({"dshOwner":{"runtimeId":id}}),ProviderId::Opencode=>json!({"openCodeRuntimeId":id}),ProviderId::Acp=>json!({"runtimeId":id,"acpProvider":"fixture-agent","cwd":"/work"})}; snapshot.config_options=vec![fixture_effort(json!("low"))];}
             Ok(self.store.replace_snapshot(snapshot))
         })
     }
@@ -1211,16 +1211,43 @@ async fn shell_independent_wire_contract_all_six_providers() {
         let miss:Value=get(&passive).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
         assert_eq!(miss["source"],"atRestMiss");
         assert_eq!(miss["catalog"]["configOptions"],json!([]));
-        let catalog:Value=get(&path).send().await.unwrap().error_for_status().unwrap().json().await.unwrap(); assert_eq!(catalog["source"],"native");assert_eq!(catalog["catalog"]["configOptions"][0]["choices"][1]["value"],"high");
+        let catalog:Value=get(&path).send().await.unwrap().error_for_status().unwrap().json().await.unwrap(); assert_eq!(catalog["source"],if provider==ProviderId::Acp{"sessionCached"}else{"native"});assert_eq!(catalog["catalog"]["configOptions"][0]["choices"][1]["value"],"high");
         let still_miss:Value=get(&passive).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
         assert_eq!(still_miss["source"],"atRestMiss", "a live session cannot seed draft permissions or selected model");
-        get(&draft_path).send().await.unwrap().error_for_status().unwrap();
-        let other_cwd = format!("/api/v2/providers/controls?profile=work&runtimeId=rt-work&provider={wire}&cwd=%2Felsewhere&cacheOnly=true");
-        let other_cwd:Value=get(&other_cwd).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
-        assert_eq!(other_cwd["source"], "atRestMiss");
-        let hit:Value=get(&passive).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
-        assert_eq!(hit["source"],"atRestCached");
-        assert_eq!(hit["catalog"]["configOptions"][0]["id"],"effort");
+        if provider==ProviderId::Acp {
+            // ACP catalogs come from a genuinely negotiated session; a generic
+            // provider-only read must not populate an agent/account-less cache.
+            let generic:Value=get(&draft_path).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+            assert_eq!(generic["source"],"atRestMiss");
+            let native_key=SessionKey::validated("work",provider,"native-preview").unwrap();
+            let draft_key=SessionKey::validated("work",provider,"draft-preview").unwrap();
+            let mut native=SessionSnapshot::empty(native_key);
+            native.native_ext=json!({"runtimeId":"rt-work","acpProvider":"fixture-agent","cwd":"/work","executionId":"exec-preview",
+                "acpDraftLifecycle":{"draftId":"draft-preview","state":"prepared"}});
+            native.config_options=vec![fixture_effort(json!("low"))];
+            store.replace_snapshot(native);
+            let mut draft=SessionSnapshot::empty(draft_key);
+            draft.native_ext=json!({"acpNativeDraftAlias":{"nativeId":"native-preview","runtimeId":"rt-work",
+                "providerId":"fixture-agent","cwd":"/work","executionId":"exec-preview"}});
+            store.replace_snapshot(draft);
+            let draft_path=format!("{draft_path}&conversationId=draft-preview&acpProviderId=fixture-agent&cacheOnly=true");
+            let hit:Value=get(&draft_path).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+            assert_eq!(hit["source"],"atRestCached");
+            assert_eq!(hit["catalog"]["configOptions"][0]["id"],"effort");
+            for wrong in [draft_path.replace("fixture-agent","another-agent"),draft_path.replace("%2Fwork","%2Felsewhere"),draft_path.replace("&acpProviderId=fixture-agent",""),draft_path.replace("profile=work","profile=personal")] {
+                let miss:Value=get(&wrong).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+                assert_eq!(miss["source"],"atRestMiss");
+                assert_eq!(miss["catalog"]["configOptions"],json!([]));
+            }
+        }else{
+            get(&draft_path).send().await.unwrap().error_for_status().unwrap();
+            let other_cwd = format!("/api/v2/providers/controls?profile=work&runtimeId=rt-work&provider={wire}&cwd=%2Felsewhere&cacheOnly=true");
+            let other_cwd:Value=get(&other_cwd).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+            assert_eq!(other_cwd["source"], "atRestMiss");
+            let hit:Value=get(&passive).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+            assert_eq!(hit["source"],"atRestCached");
+            assert_eq!(hit["catalog"]["configOptions"][0]["id"],"effort");
+        }
         for (other_profile, other_runtime) in [("personal","rt-work"),("work","rt-personal")] {
             let other=format!("/api/v2/providers/controls?profile={other_profile}&runtimeId={other_runtime}&provider={wire}&cwd=%2Fwork&cacheOnly=true");
             let miss:Value=get(&other).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();

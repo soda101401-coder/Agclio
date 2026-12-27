@@ -315,8 +315,8 @@ fun VideoStudioScreen(
         }
         VideoStudioSheet.AI_EDIT -> {
             val activePlan = state.plan
-            val durationSec = ((activePlan?.outputDurationMs ?: 0L) / 1000.0)
-            val savedSec = ((activePlan?.savedDurationMs ?: 0L) / 1000.0)
+            val durationSec = ((activePlan?.stats?.outputDurationMs ?: 0L) / 1000.0)
+            val savedSec = ((activePlan?.stats?.savedMs ?: 0L) / 1000.0)
             VideoAiEditSheet(
                 planVersion = state.activeVersion.coerceAtLeast(activePlan?.version ?: 1),
                 durationLabel = String.format("%.1fs", durationSec),
