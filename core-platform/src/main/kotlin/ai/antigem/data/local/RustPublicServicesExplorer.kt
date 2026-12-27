@@ -2,6 +2,7 @@ package ai.antigem.data.local
 
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -12,11 +13,27 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
+private val jsonMediaType = "application/json".toMediaType()
+
+private fun Request.Builder.forwardToLocalFileService(
+    target: HttpUrl.Builder,
+    session: RustLocalBridge.Session,
+): Request.Builder {
+    val address = session.baseUrl.toHttpUrl()
+    return url(target.scheme(address.scheme).host(address.host).port(address.port).build())
+        .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
+        .removeHeader("Authorization").removeHeader("Cookie")
+        .header(session.authHeaderName, "1")
+}
+
 /** Only the current local guest may open these read-only explorer scopes.
  * Guest symlinks are not mapped to host paths; use the terminal for them. */
 private val guestSystemScopes = mapOf("/etc" to "etc", "/var/log" to "logs",
     "/etc/apt" to "apt", "/etc/apk" to "apk", "/etc/yum.repos.d" to "rpm",
     "/root/.config" to "config", "/opt/agclio" to "tools")
+
+private fun guestPathPrefix(runtime: RuntimeEnvironment.IndependentLinux, homeIdentity: String): String =
+    "/@agclio-guest/" + runtime.distro.container + "/" + homeIdentity
 
 private fun guestRootIdentity(context: Context, runtime: RuntimeEnvironment.IndependentLinux): String {
     val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).absoluteFile
@@ -44,7 +61,7 @@ private fun RustPublicServices.guestExplorerPath(
     require(!AuthPreferences.isRemoteEndpoint() && localServicesAvailable(context, runtime)) { "本地文件服务暂不可用" }
     val distro = runtime.distro
     LinuxEnvironmentLease.use(context, distro).use {
-        val base = "/@agclio-guest/" + distro.container + "/" + persistenceHomeIdentity(context, runtime)
+        val base = guestPathPrefix(runtime, persistenceHomeIdentity(context, runtime))
         if (guestPath == "/root") return base + "/root"
         val scope = requireNotNull(guestSystemScopes[guestPath]) { "当前文件服务不支持访问此目录" }
         val root = LinuxEnvironmentManager.rootfs(context, distro).absoluteFile
@@ -77,7 +94,7 @@ internal fun RustPublicServices.chatFilePathImpl(context: Context, path: String,
         return termuxHomePath(context, cleanInput)
     }
     if (cleanInput.startsWith("/@agclio-guest/")) {
-        val owner = "/@agclio-guest/" + linux.distro.container + "/" + persistenceHomeIdentity(context, linux) + "/"
+        val owner = guestPathPrefix(linux, persistenceHomeIdentity(context, linux)) + "/"
         if (!cleanInput.startsWith(owner)) throw IOException("文件不属于当前会话，请切回原会话后打开。")
         return cleanInput
     }
@@ -105,7 +122,7 @@ internal fun RustPublicServices.guestExplorerRoute(
     val runtime = guestRuntime(context, input) ?: throw IOException("Linux 文件所属环境不可用。")
     if (!localServicesAvailable(context, runtime)) throw IOException("Linux 文件所属环境或 Rust 服务不可用。")
     val identity = persistenceHomeIdentity(context, runtime)
-    val base = "/@agclio-guest/" + runtime.distro.container + "/" + identity
+    val base = guestPathPrefix(runtime, identity)
     val rootIdentity = if (input?.startsWith(base + "/system/") == true) guestRootIdentity(context, runtime) else null
     val systemBase = rootIdentity?.let { base + "/system/" + it + "/" }
     val systemScope = systemBase?.let { prefix ->
@@ -126,14 +143,11 @@ internal fun RustPublicServices.guestExplorerRoute(
         persistenceHomeIdentity(context, runtime) != identity || !localServicesAvailable(context, runtime) ||
         (rootIdentity != null && guestRootIdentity(context, runtime) != rootIdentity))
         throw IOException("Linux 文件所属环境已变化。")
-    val address = session.baseUrl.toHttpUrl()
-    val url = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
+    val target = request.url.newBuilder()
         .encodedPath("/api/fs/guest/" + operation).removeAllQueryParameters("dir")
-    if (input != null) url.setQueryParameter("path", input)
-    val builder = request.newBuilder().url(url.build()).removeHeader("Host")
-        .removeHeader(AuthPreferences.currentFramedHeader).removeHeader("Authorization").removeHeader("Cookie")
+    if (input != null) target.setQueryParameter("path", input)
+    val builder = request.newBuilder().forwardToLocalFileService(target, session)
         .removeHeader("X-Agclio-Guest-System-Scope").removeHeader("X-Agclio-Guest-Root-Identity")
-        .header(session.authHeaderName, "1")
         .header("X-Agclio-Persistence-Environment", runtime.distro.container)
         .header("X-Agclio-Persistence-Home-Identity", identity)
     if (systemScope != null) builder.header("X-Agclio-Guest-System-Scope", systemScope)
@@ -194,13 +208,11 @@ internal fun RustPublicServices.termuxHomeRoute(
     validateEditorConnection(request)
     if (!managesLocal(context) || RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux ||
         termuxHomeRoot(context) != root || statFileIdentity(root) != before) throw IOException("Termux 环境已切换。")
-    val address = session.baseUrl.toHttpUrl()
-    val url = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
+    val target = request.url.newBuilder()
         .encodedPath("/api/fs/termux/" + operation).removeAllQueryParameters("dir")
-    if (mapped != null) url.setQueryParameter("path", mapped)
-    return request.newBuilder().url(url.build()).removeHeader("Host")
-        .removeHeader(AuthPreferences.currentFramedHeader).removeHeader("Authorization").removeHeader("Cookie")
-        .header(session.authHeaderName, "1").header("X-Agclio-Termux-Home-Identity", before).build()
+    if (mapped != null) target.setQueryParameter("path", mapped)
+    return request.newBuilder().forwardToLocalFileService(target, session)
+        .header("X-Agclio-Termux-Home-Identity", before).build()
 }
 
 private val homeReadMethods = setOf("GET", "HEAD")
@@ -296,7 +308,7 @@ internal fun RustPublicServices.scopedHomeMutation(
     }
     val input = homeInput ?: throw IOException("缺少 HOME 路径。")
     val mapped = request.newBuilder().removeHeader("X-Agclio-Home-Mutation")
-        .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
+        .post(payload.toString().toRequestBody(jsonMediaType)).build()
     return if (marker == "guest") guestExplorerRoute(context, mapped, operation, input)
     else {
         validateTermuxMarker(context, marker)
@@ -373,7 +385,7 @@ internal fun RustPublicServices.explorerRoute(context: Context, request: Request
             }
             else -> payload.put("path", projectPath(context, payload.getString("path"), false))
         }
-        builder.method(request.method, payload.toString().toRequestBody("application/json".toMediaType()))
+        builder.method(request.method, payload.toString().toRequestBody(jsonMediaType))
     } else if (path != "/api/fs/roots") {
         val isDirectory = path in setOf("/api/fs/browse", "/api/fs/search")
         val input = request.url.queryParameter("dir") ?: request.url.queryParameter("path")
@@ -381,11 +393,131 @@ internal fun RustPublicServices.explorerRoute(context: Context, request: Request
             ?: throw IOException("缺少文件路径。")
         target.removeAllQueryParameters("dir").setQueryParameter("path", projectPath(context, value, isDirectory || path == "/api/fs/stat"))
     }
-    val session = host(context)
-    val address = session.baseUrl.toHttpUrl()
     // Binary RequestBody is left untouched; only JSON operations are mapped.
-    return builder.url(target.scheme(address.scheme).host(address.host).port(address.port).build())
-        .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
-        .removeHeader("Authorization").removeHeader("Cookie")
-        .header(session.authHeaderName, "1").build()
+    return builder.forwardToLocalFileService(target, host(context)).build()
+}
+
+private val editorReads = setOf("/api/health", "/api/projects", "/api/tree", "/api/file/read", "/api/fs/browse", "/api/search")
+private val editorWrites = setOf(
+    "/api/projects/add", "/api/projects/remove", "/api/projects/create",
+    "/api/file/save", "/api/file/patch", "/api/file/create", "/api/file/delete", "/api/file/rename", "/api/file/copy", "/api/fs/mkdir",
+)
+
+internal fun RustPublicServices.workspaceEditorRoute(
+    context: Context,
+    request: Request,
+    homeMarker: String?,
+): Request {
+    val url = request.url
+    val path = url.encodedPath
+    if (request.method == "GET") {
+        val operation = when (path) {
+            "/api/file/read" -> "ide-read"
+            "/api/tree" -> "ide-tree"
+            "/api/search" -> "ide-search"
+            "/api/fs/browse" -> "browse"
+            else -> null
+        }
+        val input = url.queryParameter("dir") ?: url.queryParameter("path")
+        if (operation != null && input != null) {
+            if (input.startsWith("/@agclio-guest/")) return guestExplorerRoute(context, request, operation, input)
+            if (isReadOnlyTermuxPath(input) && input != "~" && !input.startsWith("~/"))
+                return termuxHomeRoute(context, request, operation, input, homeMarker)
+        }
+    }
+    if (homeMarker != null && request.method == "POST") {
+        val operation = when (path) {
+            "/api/file/save" -> "ide-save"
+            "/api/file/patch" -> "ide-patch"
+            "/api/file/create", "/api/fs/mkdir" -> "ide-create"
+            "/api/file/delete" -> "ide-delete"
+            "/api/file/rename" -> "ide-rename"
+            "/api/file/copy" -> "ide-copy"
+            else -> throw IOException("此 HOME IDE 操作尚不支持。")
+        }
+        return scopedHomeMutation(context, request, operation, homeMarker)
+    }
+    if (homeMarker != null) throw IOException("HOME 所属范围已切换。")
+    val read = request.method == "GET" && path in editorReads
+    val write = request.method == "POST" && path in editorWrites
+    if (!read && !write) {
+        if (path == "/api/mcp/config" && request.method in setOf("GET", "POST")) {
+            return mcpConfigRoute(context, request)
+        }
+        throw IOException("Rust IDE 服务不支持此请求。")
+    }
+    val root = LocalEnvironmentManager.getProjectsDir(context).canonicalPath
+    val target = url.newBuilder()
+    val builder = request.newBuilder()
+    if (read) {
+        // Preserve the IDE tree shape and the editor's byte-preserving file response.
+        if (path == "/api/tree" || path == "/api/file/read") target.setQueryParameter("android_compat", "true")
+        when (path) {
+            "/api/tree", "/api/fs/browse", "/api/search" -> {
+                val dir = url.queryParameter("dir") ?: url.queryParameter("path") ?: root
+                target.removeAllQueryParameters("dir").setQueryParameter("path", projectPath(context, dir, true))
+            }
+            "/api/file/read" -> {
+                val value = url.queryParameter("path") ?: throw IOException("缺少文件路径。")
+                target.setQueryParameter("path", projectPath(context, value, false))
+            }
+        }
+        target.removeAllQueryParameters("project")
+    } else {
+        val body = request.body ?: throw IOException("缺少请求参数。")
+        if (path in setOf("/api/file/save", "/api/file/patch")) {
+            val rewritten = rewriteLargeJsonBody(
+                body = body,
+                maxBytes = 32L * 1024 * 1024,
+                tooLargeMessage = "请求内容过大。",
+                invalidMessage = "无效请求参数。",
+                pathKeys = setOf("path"),
+                requiredPathKeys = setOf("path"),
+                removeKeys = setOf("project", "paths"),
+                allowRoot = false,
+                context = context,
+            )
+            builder.method(request.method, rewritten)
+        } else {
+            val maxBody = 2L * 1024 * 1024
+            if (body.contentLength() > maxBody) throw IOException("请求内容过大。")
+            val buffer = Buffer()
+            body.writeTo(buffer)
+            if (buffer.size > maxBody) throw IOException("请求内容过大。")
+            val payload = try { JSONObject(buffer.readUtf8()) } catch (e: Exception) {
+                throw IOException("无效请求参数。", e)
+            }
+            if (path == "/api/projects/create") {
+                val template = payload.optString("template")
+                if (template !in setOf("", "empty", "blank", "python", "node", "web", "cpp", "kotlin"))
+                    throw IOException("不支持的项目模板。")
+                val parent = payload.optString("path")
+                val mapped = if (parent.isBlank()) root else projectPath(context, parent, true)
+                payload.put("path", mapped)
+                val name = payload.optString("name").trim()
+                if (name.isEmpty() || name == "." || name == ".." || '/' in name || '\\' in name)
+                    throw IOException("无效项目名称。")
+                val targetDir = if (File(mapped).name == name && mapped != root) File(mapped) else File(mapped, name)
+                projectPath(context, targetDir.absolutePath, false)
+            } else {
+                val keys = when (path) {
+                    "/api/file/rename" -> listOf("path", "newPath")
+                    "/api/file/copy" -> listOf("sourcePath", "targetPath")
+                    else -> listOf("path")
+                }
+                for (key in keys) {
+                    val value = payload.optString(key)
+                    if (value.isBlank()) throw IOException("缺少路径参数。")
+                    payload.put(key, projectPath(context, value, false))
+                }
+                payload.remove("project")
+                // These are single-file IDE operations, not a bulk explorer API.
+                payload.remove("paths")
+            }
+            builder.method(request.method, payload.toString().toRequestBody(jsonMediaType))
+        }
+    }
+    val session = host(context)
+    validateEditorConnection(request)
+    return builder.forwardToLocalFileService(target, session).build()
 }
