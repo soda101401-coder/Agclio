@@ -88,7 +88,12 @@ internal fun ChatWorkspacePicker(
         nativeCodex && !AuthPreferences.currentRemoteMode -> fun androidx.compose.foundation.lazy.LazyListScope.() {
             codexCloudSection(
                 envs = codexCloudEnvs,
+                selectedId = currentConv?.takeIf { it.isCloud && it.agent == ai.antigem.domain.model.AgentKind.CODEX }?.cloudProjectId,
                 error = codexCloudCatalog.error,
+                onSelect = { envId ->
+                    viewModel.selectCodexCloudEnvironment(envId)
+                    onDismissProjectPicker()
+                },
             )
         }
         nativeClaude -> fun androidx.compose.foundation.lazy.LazyListScope.() {

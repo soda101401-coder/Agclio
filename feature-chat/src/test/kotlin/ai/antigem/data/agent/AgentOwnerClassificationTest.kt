@@ -30,7 +30,7 @@ class AgentOwnerClassificationTest {
     fun providerUiPolicyCapturesDeclarativeTurnRules() {
         assertEquals(true, ProviderUiPolicy.forAgent(AgentKind.DSH).appendTurnContext)
         assertEquals(false, ProviderUiPolicy.forAgent(AgentKind.CODEX).appendTurnContext)
-        assertEquals(false, ProviderUiPolicy.forAgent(AgentKind.CODEX).allowsCloudSend)
+        assertEquals(true, ProviderUiPolicy.forAgent(AgentKind.CODEX).allowsCloudSend)
         assertEquals(true, ProviderUiPolicy.forAgent(AgentKind.AGY).allowsCloudSend)
         assertEquals(true, ProviderUiPolicy.forAgent(AgentKind.CODEX).matchesNativeSlashAlias("/COMPACT"))
         assertEquals(true, ProviderUiPolicy.forAgent(AgentKind.AGY).matchesNativeSlashAlias("/btw"))

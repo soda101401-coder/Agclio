@@ -51,8 +51,17 @@ internal fun rememberCodexCloudCatalog(active: Boolean): CodexCloudWorkspace.Cat
     return CodexCloudWorkspace.currentCatalog(context, catalog)
 }
 
-/** Preserve the saved environment catalog without presenting it as a send destination. */
-internal fun LazyListScope.codexCloudSection(envs: List<CodexCloudEnv>, error: String? = null) {
+/** Present Codex Cloud default environment + discovered/saved environments as one-click send targets. */
+internal fun LazyListScope.codexCloudSection(
+    envs: List<CodexCloudEnv>,
+    selectedId: String? = null,
+    error: String? = null,
+    onSelect: (String) -> Unit,
+) {
+    val allEnvs = buildList {
+        add(CodexCloudEnv(CodexCloudWorkspace.DEFAULT_ENV_ID, ""))
+        addAll(envs.filterNot { it.id == CodexCloudWorkspace.DEFAULT_ENV_ID })
+    }
     item(key = "codex_cloud_header") {
         DsSectionHeader(
             title = stringResource(R.string.codex_cloud_saved_header),
@@ -64,16 +73,23 @@ internal fun LazyListScope.codexCloudSection(envs: List<CodexCloudEnv>, error: S
         DsHintBanner(text = error, tone = DsStatusTone.DANGER,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
     }
-    itemsIndexed(envs, key = { _, env -> "codex_cloud_${env.id}" }) { index, env ->
+    itemsIndexed(allEnvs, key = { _, env -> "codex_cloud_${env.id}" }) { index, env ->
+        val isDefault = env.id == CodexCloudWorkspace.DEFAULT_ENV_ID
+        val isSelected = selectedId == env.id
         WorkspacePickerRow(
-            title = env.label,
-            description = stringResource(R.string.codex_cloud_saved_id, env.id),
+            title = if (isDefault) stringResource(R.string.codex_cloud_default_env_label) else env.label,
+            description = if (isDefault) {
+                stringResource(R.string.codex_cloud_default_env_desc)
+            } else {
+                stringResource(R.string.codex_cloud_saved_id, env.id)
+            },
             icon = DsRoundedIcons.Cloud,
-            selected = false,
-            enabled = false,
+            selected = isSelected,
+            enabled = true,
             index = index,
-            count = envs.size,
-        ) {}
+            count = allEnvs.size,
+            onClick = { onSelect(env.id) },
+        )
     }
     item(key = "codex_cloud_add_env") {
         CodexCloudAddEnvRow()

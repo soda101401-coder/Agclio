@@ -166,6 +166,17 @@ fun RustAgentChatBackend.selectDraftAgyCloudProject(
     return true
 }
 
+fun RustAgentChatBackend.selectDraftCodexCloudEnvironment(envId: String?): Boolean {
+    val current = currentConversation.value ?: return false
+    if (provider != ProviderId.CODEX || current.toProviderId() != provider || !isDraft(current.id) || current.readOnly) return false
+    val normalized = envId?.trim()?.ifBlank { "asenvcfg_base" }
+    store.currentConversation.updateFocusedConversation(current.id) {
+        if (normalized == null) it.copy(cloudProjectId = null)
+        else it.copy(cloudProjectId = normalized, workspaceUri = "", workingDirectory = null)
+    }
+    return true
+}
+
 internal fun RustAgentChatBackend.draftAgyCloudOwner(conversation: Conversation?): AgyCloudOwnerV2? =
     agyCloudDraftOwner?.takeIf { conversation?.isCloud == true && conversation.id == it.first }?.second
 

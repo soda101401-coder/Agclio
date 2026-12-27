@@ -674,6 +674,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun startNewChat(agent: AgentKind) = startNewChatInternal(agent, nativeOnly = false)
     fun startNewAcpChat(provider: ai.antigem.data.agent.acp.AcpProvider) = startNewAcpChatImpl(provider)
     fun startCloudChat(projectId: String) = startCloudChatImpl(projectId)
+    fun selectCodexCloudEnvironment(envId: String) = selectCodexCloudEnvironmentImpl(envId)
     fun openOpenCodeChild(parentId: String, childId: String) = openOpenCodeChildImpl(parentId, childId)
     /** Staged cross-engine handoff (`mode = "continue"`) or `@thread` reference (`mode = "reference"`). */
     data class PendingThreadContext(

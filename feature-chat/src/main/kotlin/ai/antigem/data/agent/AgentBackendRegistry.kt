@@ -163,7 +163,7 @@ data class ProviderUiPolicy(
         private val DEFAULT = ProviderUiPolicy()
         private val BY_AGENT: Map<AgentKind, ProviderUiPolicy> = mapOf(
             AgentKind.CODEX to ProviderUiPolicy(
-                allowsCloudSend = false,
+                allowsCloudSend = true,
                 nativeSlashAliases = setOf("/compact"),
             ),
             AgentKind.AGY to ProviderUiPolicy(

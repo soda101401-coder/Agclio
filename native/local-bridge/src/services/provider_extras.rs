@@ -158,6 +158,182 @@ pub fn build_cloud_exec_argv(
     argv
 }
 
+const CODEX_CLOUD_ORIGIN: &str = "https://codex-cloud-backend.chatgpt.com";
+const DEFAULT_CLOUD_ENV_ID: &str = "asenvcfg_base";
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteCloudEnvEntry {
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    latest_ready_version_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteCloudEnvPage {
+    #[serde(default)]
+    data: Vec<RemoteCloudEnvEntry>,
+    #[serde(default)]
+    next_cursor: Option<String>,
+}
+
+fn read_codex_chatgpt_credentials(home_dir: &Path, profile: &str) -> Option<(String, Option<String>)> {
+    let mut candidates = Vec::new();
+    if let Ok(files_dir) = std::env::var("AGCLIO_FILES_DIR") {
+        let trimmed = files_dir.trim();
+        if !trimmed.is_empty() {
+            candidates.push(
+                PathBuf::from(trimmed)
+                    .join("agent-data")
+                    .join("profiles")
+                    .join(profile)
+                    .join("codex")
+                    .join("auth.json"),
+            );
+        }
+    }
+    candidates.push(
+        home_dir
+            .join("agent-data")
+            .join("profiles")
+            .join(profile)
+            .join("codex")
+            .join("auth.json"),
+    );
+    candidates.push(home_dir.join(".codex").join("auth.json"));
+    for path in candidates {
+        let Ok(raw) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            continue;
+        };
+        let access_token = val["tokens"]["access_token"]
+            .as_str()
+            .or_else(|| val["access_token"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        if let Some(token) = access_token {
+            let account_id = val["tokens"]["account_id"]
+                .as_str()
+                .or_else(|| val["account_id"].as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            return Some((token, account_id));
+        }
+    }
+    None
+}
+
+fn parse_remote_cloud_env_page(body: &str, ts: i64) -> Option<(Vec<CodexCloudWorkspaceDto>, Option<String>)> {
+    let page: RemoteCloudEnvPage = serde_json::from_str(body).ok()?;
+    let mut out = Vec::new();
+    for entry in page.data {
+        let id = entry.id.trim();
+        if id.is_empty() || id == DEFAULT_CLOUD_ENV_ID {
+            continue;
+        }
+        if matches!(entry.status.as_str(), "draft" | "archived") {
+            continue;
+        }
+        let has_ready_version = entry
+            .latest_ready_version_id
+            .as_deref()
+            .is_some_and(|v| !v.trim().is_empty());
+        if !has_ready_version {
+            continue;
+        }
+        let label = entry.name.trim();
+        out.push(CodexCloudWorkspaceDto {
+            id: id.to_owned(),
+            label: if label.is_empty() { id.to_owned() } else { label.to_owned() },
+            thread_id: None,
+            model_id: None,
+            updated_at_ms: ts,
+        });
+    }
+    Some((out, page.next_cursor.filter(|c| !c.trim().is_empty())))
+}
+
+fn merge_codex_cloud_workspaces(
+    saved: Vec<CodexCloudWorkspaceDto>,
+    discovered: Vec<CodexCloudWorkspaceDto>,
+) -> Vec<CodexCloudWorkspaceDto> {
+    let mut merged = Vec::with_capacity(saved.len() + discovered.len());
+    let mut seen = std::collections::HashSet::with_capacity(saved.len() + discovered.len());
+    for row in saved {
+        if seen.insert(row.id.clone()) {
+            merged.push(row);
+        }
+    }
+    for row in discovered {
+        if seen.insert(row.id.clone()) {
+            merged.push(row);
+        }
+    }
+    merged
+}
+
+async fn fetch_remote_codex_cloud_environments(
+    home_dir: &Path,
+    profile: &str,
+) -> Vec<CodexCloudWorkspaceDto> {
+    let Some((token, account_id)) = read_codex_chatgpt_credentials(home_dir, profile) else {
+        return Vec::new();
+    };
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(6))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+    else {
+        return Vec::new();
+    };
+    let ts = now_ms();
+    let mut discovered = Vec::new();
+    for scope in ["user", "workspace"] {
+        let mut cursor: Option<String> = None;
+        let mut seen_cursors = std::collections::HashSet::new();
+        for _ in 0..4 {
+            let mut req = client
+                .get(format!("{CODEX_CLOUD_ORIGIN}/v2/environment-configs"))
+                .query(&[("scope", scope), ("limit", "100"), ("omitDraft", "true")])
+                .bearer_auth(&token)
+                .header("x-openai-product-sku", "codex");
+            if let Some(acct) = account_id.as_deref() {
+                req = req.header("chatgpt-account-id", acct);
+            }
+            if let Some(c) = cursor.as_deref() {
+                req = req.query(&[("cursor", c)]);
+            }
+            let Ok(resp) = req.send().await else {
+                break;
+            };
+            if !resp.status().is_success() {
+                break;
+            }
+            let Ok(body) = resp.text().await else {
+                break;
+            };
+            let Some((rows, next)) = parse_remote_cloud_env_page(&body, ts) else {
+                break;
+            };
+            discovered.extend(rows);
+            match next {
+                Some(next_c) if seen_cursors.insert(next_c.clone()) => cursor = Some(next_c),
+                _ => break,
+            }
+        }
+    }
+    discovered
+}
+
 async fn list_codex_cloud_workspaces(
     State(state): State<ExtrasState>,
     headers: HeaderMap,
@@ -166,20 +342,25 @@ async fn list_codex_cloud_workspaces(
         Ok(p) => p,
         Err(err) => return reply_err(err),
     };
-    let lock = state.locks.for_profile(&profile);
-    let _guard = lock.read().await;
-    match read_store(&state.store_path(&profile)) {
-        Ok(store) => (
-            StatusCode::OK,
-            Json(json!({
-                "success": true,
-                "profile": profile,
-                "workspaces": store.workspaces,
-            })),
-        )
-            .into_response(),
-        Err(err) => reply_err(err),
-    }
+    let saved = {
+        let lock = state.locks.for_profile(&profile);
+        let _guard = lock.read().await;
+        match read_store(&state.store_path(&profile)) {
+            Ok(store) => store.workspaces,
+            Err(err) => return reply_err(err),
+        }
+    };
+    let discovered = fetch_remote_codex_cloud_environments(&state.home_dir, &profile).await;
+    let workspaces = merge_codex_cloud_workspaces(saved, discovered);
+    (
+        StatusCode::OK,
+        Json(json!({
+            "success": true,
+            "profile": profile,
+            "workspaces": workspaces,
+        })),
+    )
+        .into_response()
 }
 
 async fn mutate_codex_cloud_workspaces(
@@ -340,5 +521,35 @@ mod tests {
                 "gpt-5.4", "--json", "--", "fix bug"
             ]
         );
+    }
+
+    #[test]
+    fn parses_and_merges_remote_codex_cloud_environments() {
+        let raw = r#"{
+            "data": [
+                {"id":"asenvcfg_base","name":"Default","status":"ready","latestReadyVersionId":"v1"},
+                {"id":"asenvcfg_personal","name":"Personal Rust","status":"ready","latestReadyVersionId":"v2"},
+                {"id":"asenvcfg_draft","name":"Draft","status":"draft","latestReadyVersionId":"v1"},
+                {"id":"asenvcfg_archived","name":"Archived","status":"archived","latestReadyVersionId":"v1"},
+                {"id":"asenvcfg_unready","name":"Unready","status":"ready"}
+            ],
+            "nextCursor": "next-1"
+        }"#;
+        let (rows, next) = parse_remote_cloud_env_page(raw, 100).unwrap();
+        assert_eq!(next.as_deref(), Some("next-1"));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "asenvcfg_personal");
+        assert_eq!(rows[0].label, "Personal Rust");
+
+        let saved = vec![CodexCloudWorkspaceDto {
+            id: "asenvcfg_personal".into(),
+            label: "My Custom Label".into(),
+            thread_id: None,
+            model_id: None,
+            updated_at_ms: 200,
+        }];
+        let merged = merge_codex_cloud_workspaces(saved, rows);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].label, "My Custom Label");
     }
 }

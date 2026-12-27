@@ -113,6 +113,8 @@ fn extract_prompt_text(input: &Value) -> String {
     String::new()
 }
 
+pub(crate) const DEFAULT_CLOUD_ENV_ID: &str = "asenvcfg_base";
+
 pub(crate) fn build_cloud_exec_argv(
     binary: &str,
     prompt: &str,
@@ -126,7 +128,10 @@ pub(crate) fn build_cloud_exec_argv(
         argv.push(tid.to_owned());
     }
     argv.push("--cloud".to_owned());
-    if let Some(env) = env_id.map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(env) = env_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != DEFAULT_CLOUD_ENV_ID)
+    {
         argv.push("--env".to_owned());
         argv.push(env.to_owned());
     }
@@ -567,6 +572,30 @@ pub(crate) fn apply_cloud_jsonl_event(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builds_cloud_exec_argv_omits_default_managed_env_id() {
+        let argv = build_cloud_exec_argv(
+            "/usr/bin/codex",
+            "check status",
+            Some(DEFAULT_CLOUD_ENV_ID),
+            Some("gpt-6.2-sol"),
+            None,
+        );
+        assert_eq!(
+            argv,
+            vec![
+                "/usr/bin/codex",
+                "exec",
+                "--cloud",
+                "--model",
+                "gpt-6.2-sol",
+                "--json",
+                "--",
+                "check status",
+            ]
+        );
+    }
 
     #[test]
     fn builds_cloud_exec_argv_for_new_and_resumed_threads() {

@@ -21,6 +21,7 @@ data class CodexCloudEnv(val id: String, val label: String)
  * or a send destination. The old device-global preferences cannot establish
  * ownership, so they are never imported or used as a fallback. */
 object CodexCloudWorkspace {
+    const val DEFAULT_ENV_ID = "asenvcfg_base"
     data class Owner(val scope: String, val bridge: String, val profile: String, val remote: Boolean)
     data class Catalog(val owner: Owner?, val entries: List<CodexCloudEnv>, val error: String? = null)
 
@@ -86,7 +87,7 @@ object CodexCloudWorkspace {
 
     fun labelFor(context: Context, envId: String?, snapshot: Catalog = _catalog.value): String {
         val id = envId?.trim().orEmpty()
-        if (id.isBlank()) return "Codex 云端"
+        if (id.isBlank() || id == DEFAULT_ENV_ID) return "Codex 云端"
         return currentCatalog(context, snapshot).entries.firstOrNull { it.id == id }?.label
             ?: "Codex 云端 · ${id.take(16)}"
     }

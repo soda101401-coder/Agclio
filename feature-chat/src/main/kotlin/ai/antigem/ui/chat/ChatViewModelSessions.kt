@@ -2,6 +2,7 @@ package ai.antigem.ui.chat
 
 import ai.antigem.data.session.toProviderId
 import ai.antigem.data.session.ProviderId
+import ai.antigem.data.session.selectDraftCodexCloudEnvironment
 
 
 import ai.antigem.core.resources.R
@@ -139,6 +140,16 @@ internal fun ChatViewModel.startNewAcpChatImpl(provider: ai.antigem.data.agent.a
     startNewChatInternal(hostAgent, nativeOnly = false, provider = provider)
 }
 
+
+internal fun ChatViewModel.selectCodexCloudEnvironmentImpl(envId: String) {
+    val targetEnv = envId.trim().ifBlank { ai.antigem.data.agent.codex.CodexCloudWorkspace.DEFAULT_ENV_ID }
+    if (!codexBackend.rustBackend.selectDraftCodexCloudEnvironment(targetEnv)) {
+        startNewChatInternal(AgentKind.CODEX, nativeOnly = true)
+        if (!codexBackend.rustBackend.selectDraftCodexCloudEnvironment(targetEnv)) {
+            agentUiHooks.onErrorMessage("Codex 云端环境选择未生效，请重试。")
+        }
+    }
+}
 
 internal fun ChatViewModel.startCloudChatImpl(projectId: String) {
     val owner = ai.antigem.data.session.RustBridgeControlStore.currentAgyCloudOwner()
