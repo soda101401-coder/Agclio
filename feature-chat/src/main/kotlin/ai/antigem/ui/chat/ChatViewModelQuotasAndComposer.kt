@@ -104,29 +104,6 @@ internal fun ChatViewModel.claudeAccountTarget(id: String): Triple<String, Boole
 }
 
 
-internal fun ChatViewModel.buildFocusedClaudeAccountFlow(): StateFlow<Triple<String, Boolean, String?>?> = combine(
-    store.currentConversation.map { focusedClaudeId(it) }.distinctUntilChanged(),
-    backendRegistry.rustBackend(ProviderId.CLAUDE)?.conversations ?: claudeBackend.conversations,
-    endpointChanges,
-    claudeBackend.rustBackend.nativeExt,
-) { id, _, _, _ ->
-    id?.let { claudeAccountTarget(it) }
-}.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-
-internal fun ChatViewModel.buildClaudeChatUsageFlow() = combine(
-    focusedClaudeAccount,
-    claudeAccount.usage,
-    claudeAccount.sessionAccount,
-    claudeAccount.quotaScope,
-    claudeBackend.rustBackend.nativeExt,
-) { target, defaults, native, _, _ ->
-    val (id, scoped, runtime) = target ?: return@combine null
-    if (!scoped) claudeAccount.observedDefaultUsage(defaults)
-    else claudeAccount.observedSessionAccount(native, id, runtime, claudeBackend.quotaSessionOwner(id))?.usage
-}.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-
 internal fun ChatViewModel.refreshClaudeChatAccountImpl(force: Boolean = false) {
     val id = focusedClaudeId(store.currentConversation.value) ?: return
     refreshClaudeChatAccountForTarget(claudeAccountTarget(id), force)
@@ -242,7 +219,7 @@ internal fun ChatViewModel.buildCodexQuotasFlow(): Flow<List<ModelQuota>> = comb
     )
 }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
-internal fun quotaWindowsFromRustAuth(status: ai.antigem.data.session.ProviderAuthStatus?): List<QuotaWindowUi> {
+private fun quotaWindowsFromRustAuth(status: ai.antigem.data.session.ProviderAuthStatus?): List<QuotaWindowUi> {
     val raw = status?.quotas.orEmpty()
     if (raw.isEmpty()) return emptyList()
     return raw.mapNotNull { w ->
@@ -313,8 +290,35 @@ internal fun ChatViewModel.observeChatControlQuotaImpl(
 
 /** On-demand presentation of existing quota state; opening a panel does not create a persistent subscription. */
 internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOptionsBackend, model: AiModel): Flow<List<QuotaWindowUi>> {
-    ModelGroupPrefs.init(getApplication<Application>())
-    return nativeProviders.byOptionsBackend(backend)?.observeComposerQuota?.invoke(model) ?: flowOf(emptyList())
+    val application = getApplication<Application>()
+    ModelGroupPrefs.init(application)
+    fun scopedAuthFor(catalog: ai.antigem.data.session.ScopedRustAuthCatalog, provider: ProviderId) =
+        RustBridgeControlStore.currentAuthRows(catalog)[provider]?.takeIf {
+            it.profile == rustSessionHub.chatStorageProfile() && it.runtimeId == null
+        }
+    return when (backend) {
+        claudeBackend -> if (ai.antigem.data.agent.claude.ClaudeSessionFacade.providerOf(model.id).isNotEmpty()) {
+            flowOf(emptyList())
+        } else combine(
+            claudeChatUsage,
+            ModelGroupPrefs.overrides(QuotaAgent.CLAUDE),
+        ) { usage, overrides ->
+            val groups = ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupsForUsage(usage)
+            ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupOf(model.id, model.displayName, groups, overrides)
+                ?.headerWindows.orEmpty()
+        }
+        codexBackend -> combine(codexBackend.chatRateLimits, RustBridgeControlStore.scopedAuthCatalog) { limits, rustCatalog ->
+            ai.antigem.ui.codex.codexQuotaWindows(limits, application.resources)
+                .ifEmpty { quotaWindowsFromRustAuth(scopedAuthFor(rustCatalog, ProviderId.CODEX)) }
+        }
+        agyBackend -> RustBridgeControlStore.scopedAuthCatalog.map { rustCatalog ->
+            quotaWindowsFromRustAuth(scopedAuthFor(rustCatalog, ProviderId.AGY))
+        }.distinctUntilChanged()
+        openCodeBackend -> RustBridgeControlStore.scopedAuthCatalog.map { rustCatalog ->
+            quotaWindowsFromRustAuth(scopedAuthFor(rustCatalog, ProviderId.OPENCODE))
+        }.distinctUntilChanged()
+        else -> flowOf(emptyList())
+    }
 }
 
 
@@ -357,7 +361,7 @@ internal fun ChatViewModel.observeQuotaTurnConsumption() {
         isStreaming.collect { streaming ->
             val conv = store.currentConversation.value
             val backend = nativeChatOptionsBackend(conv, newChatAgent.value)
-            val isQuotaBackend = nativeProviders.byOptionsBackend(backend)?.tracksTurnQuotaDelta == true
+            val isQuotaBackend = backend === codexBackend || backend === claudeBackend
             val currentModelId = selectedModelId.value.ifBlank { conv?.modelId.orEmpty() }
             val currentModel = availableModels.value.firstOrNull { it.id == currentModelId }
                 ?: AiModel(id = currentModelId, displayName = currentModelId, family = ModelFamily.OTHER)
@@ -432,7 +436,16 @@ internal fun ChatViewModel.isFocusedNativeOptionsBackendImpl(backend: AgentChatO
 
 internal suspend fun ChatViewModel.refreshNativeComposerQuotaImpl(backend: AgentChatOptionsBackend, conversationId: String?, modelId: String) {
     if (!isFocusedNativeOptionsBackend(backend, conversationId)) return
-    nativeProviders.byOptionsBackend(backend)?.refreshComposerQuota?.invoke(conversationId, modelId)
+    when (backend) {
+        claudeBackend -> if (ai.antigem.data.agent.claude.ClaudeSessionFacade.providerOf(modelId).isEmpty()) refreshClaudeChatAccount()
+        codexBackend -> {
+            if (codexBackend.availableModels.value.isEmpty()) codexBackend.refreshModels()
+            if (conversationId != null && codexBackend.nativeRuntimeId(conversationId) != null)
+                codexBackend.refreshFocusedNativeAccount(conversationId)
+            else codexBackend.refreshRateLimits()
+        }
+        dshBackend -> dshBackend.refreshBalance()
+    }
 }
 
 internal fun ChatViewModel.refreshQuotasImpl(force: Boolean = true, showToastFeedback: Boolean = false) {
@@ -441,7 +454,24 @@ internal fun ChatViewModel.refreshQuotasImpl(force: Boolean = true, showToastFee
     when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.PASEO -> paseoBackend.refreshProviders()
         AgentBackendRegistry.Owner.ACP -> refreshChatControlQuota()
-        AgentBackendRegistry.Owner.NATIVE -> nativeProviders[conversation?.agent ?: AgentKind.AGY]
-            ?.refreshQuotas?.invoke(conversation?.id, force, showToastFeedback)
+        AgentBackendRegistry.Owner.NATIVE -> when (conversation?.agent) {
+            AgentKind.CODEX -> {
+                val id = conversation.id
+                codexBackend.refreshModels()
+                viewModelScope.launch {
+                    val focused = store.currentConversation.value
+                    if (focused?.id != id || backendRegistry.nativeAgentOf(focused) != AgentKind.CODEX) return@launch
+                    if (codexBackend.nativeRuntimeId(id) != null) codexBackend.refreshFocusedNativeAccount(id)
+                    else codexBackend.refreshRateLimits()
+                }
+            }
+            AgentKind.OPENCODE -> openCodeBackend.refreshChatModels()
+            AgentKind.CLAUDE -> {
+                claudeBackend.refreshInfo(force)
+                refreshClaudeChatAccount(force)
+            }
+            AgentKind.DSH -> dshBackend.onAppForegrounded()
+            else -> agyBackend.refreshQuotas(force, showToastFeedback)
+        }
     }
 }

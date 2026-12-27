@@ -1,5 +1,9 @@
 package ai.antigem.ui.chat
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.codex.captureBackgroundTurn as captureCodexTurn
+import ai.antigem.data.agent.codex.ensureThreadReadyForVoice
+import ai.antigem.data.agent.codex.readBackgroundTurn
+import ai.antigem.data.agent.codex.readSessionMcpStatus
 
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.AgentChatBackend
@@ -111,11 +115,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val acpBackend = ai.antigem.data.agent.acp.AcpSessionFacade.get(application).also { it.bindRustBackend { rustSessionHub.backend(ai.antigem.data.session.ProviderId.ACP) } }
     val teamRuntime: ai.antigem.data.agent.team.NativeTeamRuntime = ai.antigem.data.agent.team.NativeTeamRuntime.get(application)
     internal val backendRegistry = AgentBackendRegistry(rustSessionHub)
-    internal val nativeProviders: ChatNativeProviderRegistry by lazy { buildNativeProviderRegistry() }
 
     internal val messageActionsRouter: ai.antigem.data.agent.AgentMessageActionsRouter by lazy {
         ai.antigem.data.agent.AgentMessageActionsRouter(
-            nativeBackends = nativeProviders.actionsBackends(),
+            nativeBackends = mapOf(
+                AgentKind.AGY to agyBackend,
+                AgentKind.DSH to dshBackend,
+                AgentKind.CODEX to codexBackend,
+                AgentKind.CLAUDE to claudeBackend,
+                AgentKind.OPENCODE to openCodeBackend,
+            ),
             paseoBackend = object : ai.antigem.data.agent.AgentMessageActionsBackend {
                 override fun sendQueuedNow(conversation: Conversation, queuedMessageId: String) {
                     if (rustPaseoBackend.queuedMessages.value.any { it.id == queuedMessageId && it.canSendNow }) {
@@ -149,8 +158,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal fun nativeChatOptionsBackend(conversation: Conversation?, draftAgent: AgentKind): ai.antigem.data.agent.AgentChatOptionsBackend? =
         when (backendRegistry.ownerOf(conversation)) {
             AgentBackendRegistry.Owner.NATIVE -> (conversation?.agent ?: draftAgent).let { agent ->
-                nativeProviders[agent]?.optionsBackend
-                    ?: backendRegistry.backendOf(agent) as? ai.antigem.data.agent.AgentChatOptionsBackend
+                when (agent) {
+                    AgentKind.AGY -> agyBackend
+                    AgentKind.DSH -> dshBackend
+                    AgentKind.CODEX -> codexBackend
+                    AgentKind.CLAUDE -> claudeBackend
+                    AgentKind.OPENCODE -> openCodeBackend
+                    else -> backendRegistry.backendOf(agent) as? ai.antigem.data.agent.AgentChatOptionsBackend
+                }
             }
             else -> null
         }
@@ -204,7 +219,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         ai.antigem.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>()),
         endpointChanges,
         authPreferences.observeRemoteRequestHeaders(),
-        combine(ai.antigem.data.local.LocalServerManager.rustHostStatus, dshRemoteBaseUrl) { _, _ -> Unit },
+        combine(ai.antigem.data.local.LocalServerManager.rustHostStatus, dshBackend.remoteBaseUrl) { _, _ -> Unit },
     ) { conversation, _, _, _, _ -> conversation }
     private val composerControlRoute = composerRouteEvents.map { it?.let { conv ->
         ComposerControlRoute(conv.toProviderId(), conv.id)
@@ -319,7 +334,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 owner == AgentBackendRegistry.Owner.PASEO -> paseo ?: flowOf(paseoFallback)
                 else -> native(backendRegistry.backendOf(agent))
             }
-        }.distinctUntilChanged().stateIn(viewModelScope, started, (native(backendRegistry.backendOf(AgentKind.AGY)) as? StateFlow<T>)?.value ?: acpFallback)
+        }.distinctUntilChanged().stateIn(viewModelScope, started, (native(agyBackend.rustBackend) as? StateFlow<T>)?.value ?: acpFallback)
     }
 
     fun canOpenRunOwner(owner: ai.antigem.data.session.SessionRunOwner): Boolean {
@@ -474,43 +489,67 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun updateChatDisplayPolicy(policy: ai.antigem.domain.model.ChatDisplayPolicy) {
         ai.antigem.data.preferences.ChatDisplayPrefs.update(policy)
     }
+    private val facadeModelCatalogs: Map<AgentKind, StateFlow<List<AiModel>>> by lazy {
+        mapOf(
+            AgentKind.AGY to agyBackend.availableModels,
+            AgentKind.CODEX to codexBackend.availableModels,
+            AgentKind.CLAUDE to claudeBackend.availableModels,
+            AgentKind.OPENCODE to openCodeBackend.chatAvailableModels,
+            AgentKind.DSH to dshBackend.availableModels,
+        )
+    }
+
     private fun chatModels(backend: AgentChatBackend): Flow<List<AiModel>> {
-        val facadeFlow = nativeProviders[backend.kind]?.chatModels ?: return backend.availableModels
+        val facadeFlow = facadeModelCatalogs[backend.kind] ?: return backend.availableModels
         return combine(backend.availableModels, facadeFlow) { rust, facade ->
             rust.ifEmpty { facade }
         }
     }
 
     val availableModels = routed(::chatModels, acpFallback = emptyList(), acpControls = { it.models })
-    val enabledModels = routed(
-        { nativeProviders[it.kind]?.enabledModels ?: chatModels(it) },
-        acpFallback = emptyList(),
-        acpControls = { it.models },
-        started = SharingStarted.WhileSubscribed(5_000),
-    )
-    val isRefreshingModels = routed(
-        { nativeProviders[it.kind]?.isRefreshingModels ?: it.isRefreshingModels },
-        acpFallback = false,
-        paseoFallback = false,
-        acpRust = { _, rust -> rust.isRefreshingModels },
-        started = SharingStarted.WhileSubscribed(5_000),
-    )
+    val enabledModels = routed({ if (it.kind == AgentKind.AGY) agyBackend.enabledModels else chatModels(it) },
+        acpFallback = emptyList(), acpControls = { it.models }, started = SharingStarted.WhileSubscribed(5_000))
+    val isRefreshingModels = routed({ when (it.kind) {
+        AgentKind.OPENCODE -> openCodeBackend.chatIsRefreshingModels
+        AgentKind.DSH -> dshBackend.isRefreshingModels
+        else -> it.isRefreshingModels
+    } },
+        acpFallback = false, paseoFallback = false, acpRust = { _, rust -> rust.isRefreshingModels }, started = SharingStarted.WhileSubscribed(5_000))
     val selectedModelId = routed(AgentChatBackend::selectedModelId, acpFallback = "", acpControls = { it.modelId })
     override val currentModelDisplayName: StateFlow<String> = buildCurrentModelDisplayNameFlow()
     val preferredModelName = agyBackend.preferredModelName
-    internal val focusedClaudeAccount = buildFocusedClaudeAccountFlow()
-    internal val claudeChatUsage = buildClaudeChatUsageFlow()
+    internal val focusedClaudeAccount = combine(
+        store.currentConversation.map { focusedClaudeId(it) }.distinctUntilChanged(),
+        backendRegistry.rustBackend(ProviderId.CLAUDE)?.conversations ?: claudeBackend.conversations,
+        endpointChanges,
+        claudeBackend.rustBackend.nativeExt,
+    ) { id, _, _, _ ->
+        id?.let { claudeAccountTarget(it) }
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    internal val claudeChatUsage = combine(
+        focusedClaudeAccount, claudeAccount.usage, claudeAccount.sessionAccount, claudeAccount.quotaScope, claudeBackend.rustBackend.nativeExt,
+    ) { target, defaults, native, _, _ ->
+        val (id, scoped, runtime) = target ?: return@combine null
+        if (!scoped) claudeAccount.observedDefaultUsage(defaults)
+        else claudeAccount.observedSessionAccount(native, id, runtime, claudeBackend.quotaSessionOwner(id))?.usage
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun refreshClaudeChatAccount(force: Boolean = false) = refreshClaudeChatAccountImpl(force)
     internal val claudeQuotas: Flow<List<ModelQuota>> = buildClaudeQuotasFlow()
     internal val codexQuotas: Flow<List<ModelQuota>> = buildCodexQuotasFlow()
+    private val facadeQuotaFallbacks: Map<AgentKind, Flow<List<ModelQuota>>> by lazy {
+        mapOf(
+            AgentKind.AGY to agyBackend.quotas,
+            AgentKind.CODEX to codexQuotas,
+        )
+    }
 
     val quotas = routed(
         native = { backend ->
-            val adapter = nativeProviders[backend.kind]
-            adapter?.overrideQuotas?.invoke()?.let { return@routed it }
+            if (backend.kind == AgentKind.CLAUDE) return@routed claudeQuotas
             val v2 = buildUnifiedRustQuotasFlow(backend.kind.toProviderId(), backend.selectedModelId)
-            val detailedFallback = adapter?.quotaFallback?.invoke() ?: return@routed v2
+            val detailedFallback = facadeQuotaFallbacks[backend.kind] ?: return@routed v2
             combine(v2, detailedFallback) { rust, detailed -> rust.ifEmpty { detailed } }
         },
         paseo = buildUnifiedRustQuotasFlow(ProviderId.PASEO, rustPaseoBackend.selectedModelId),
@@ -654,16 +693,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     ) { values -> values.any { it } }.distinctUntilChanged()
 
-    private val extraPendingApprovals: Flow<Boolean> = nativeProviders.extraPendingApprovalFlows().let { flows ->
-        if (flows.isEmpty()) flowOf(false)
-        else combine(flows) { values -> values.any { it } }.distinctUntilChanged()
-    }
-
     val hasAnyPendingApproval: StateFlow<Boolean> = combine(
         anyRustPendingApproval,
-        extraPendingApprovals,
-    ) { rustPending, extraPending ->
-        rustPending || extraPending
+        openCodeBackend.childInteractions.map { list -> list.any { it.needsApproval || it.needsInput } }.distinctUntilChanged(),
+    ) { rustPending, openCodeChildPending ->
+        rustPending || openCodeChildPending
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     val isAnyGenerationOrTaskActive: StateFlow<Boolean> = anyRustBackendActive
@@ -857,22 +891,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         return fallback().takeIf { sameOwner() }.orEmpty()
     }
 
-    internal suspend fun readNativeHistory(kind: AgentKind, conversationId: String): List<ChatMessage> =
-        readHistoryForOwner(kind.toProviderId(), conversationId) {
-            nativeProviders[kind]?.loadLegacyMessages?.invoke(conversationId).orEmpty()
-        }
-
     /** Sidebar export / share of a Claude chat that is not open. */
     override suspend fun loadClaudeMessages(conversationId: String): List<ChatMessage> =
-        readNativeHistory(AgentKind.CLAUDE, conversationId)
+        readHistoryForOwner(ProviderId.CLAUDE, conversationId) { claudeBackend.loadMessages(conversationId) }
 
     /** Sidebar export / share of an OpenCode chat that is not open. */
     override suspend fun loadOpenCodeMessages(conversationId: String): List<ChatMessage> =
-        readNativeHistory(AgentKind.OPENCODE, conversationId)
+        readHistoryForOwner(ProviderId.OPENCODE, conversationId) { openCodeBackend.loadMessages(conversationId) }
 
     /** Sidebar export / share of a Codex chat that is not open. */
     override suspend fun loadCodexMessages(conversationId: String): List<ChatMessage> =
-        readNativeHistory(AgentKind.CODEX, conversationId)
+        readHistoryForOwner(ProviderId.CODEX, conversationId) { codexBackend.loadMessages(conversationId) }
     suspend fun loadPaseoMessages(conversationId: String): List<ChatMessage> =
         rustPaseoBackend.readSessionMessages(conversationId)
     suspend fun loadAcpMessages(conversationId: String): List<ChatMessage> =
@@ -884,7 +913,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             conversation.paseo || conversation.acpProvider != null -> null
             conversation.isCloud -> (listOfNotNull(store.currentConversation.value) + allConversations.value)
                 .firstOrNull { ai.antigem.data.agent.legacyHistorySourceMatches(conversation, it, false) }
-            else -> nativeProviders[conversation.agent]?.findLegacyHistoryConversation?.invoke(conversation.id)
+            conversation.agent == AgentKind.DSH && !dshBackend.usesNativeChat() ->
+                dshBackend.conversations.value.firstOrNull { it.id == conversation.id }
+            else -> null
         }
         return ai.antigem.data.agent.legacyHistorySourceMatches(conversation, legacy, rustOwned)
     }
@@ -899,7 +930,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     /** Sidebar export / share of a DSH chat that is not open. */
     suspend fun loadDshMessages(conversationId: String): List<ChatMessage> =
-        readNativeHistory(AgentKind.DSH, conversationId)
+        readHistoryForOwner(ProviderId.DSH, conversationId) { dshBackend.loadMessages(conversationId) }
 
     fun renameConversation(id: String, title: String) = renameConversationImpl(id, title)
     fun setConversationArchived(id: String, archived: Boolean) = setConversationArchivedImpl(id, archived)
@@ -1002,9 +1033,32 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val focusedDshTrajectory: StateFlow<ai.antigem.protocol.dsh.DshTrajectorySnapshot> = buildFocusedDshTrajectoryFlow()
     internal val focusedSideQuestion: StateFlow<SideQuestionState?> = buildFocusedSideQuestionFlow()
     internal val agyDictationAvailable: StateFlow<Boolean> = buildAgyDictationAvailableFlow()
-    // Retained as a member for cross-package TeamDotModelRouter access.
-    internal val agyAvailableModels get() = agyBackend.availableModels
+    internal val openCodeConnectedProviders: StateFlow<List<String>> get() = openCodeBackend.connectedProviders
+    internal val acpBackgroundReadinessChanges: StateFlow<Long> get() = acpBackend.backgroundReadinessChanges
 
+    internal fun clearPendingAgyLoginUrl() = agyBackend.clearPendingLoginUrl()
+    internal fun clearAgyLoginIssue() = agyBackend.clearAgyLoginIssue()
+    internal fun dismissSideQuestion() = agyBackend.dismissSideQuestion()
+    internal fun answerPaseoPermission(
+        pending: ai.antigem.data.agent.paseo.PaseoPermission,
+        action: ai.antigem.data.agent.paseo.PaseoPermissionAction,
+    ) = paseoBackend.answerPermission(pending, action)
+    internal fun answerPaseoQuestion(
+        pending: ai.antigem.data.agent.paseo.PaseoPermission,
+        answers: Map<String, List<String>>?,
+    ) = paseoBackend.answerQuestion(pending, answers)
+    internal fun ensureAcpConnected(conversationId: String) = acpBackend.ensureConnected(conversationId)
+    internal fun refreshPaseoTeams() = paseoBackend.refresh()
+    internal suspend fun signInAgyAcp(conversationId: String?): ai.antigem.data.agent.acp.AgyAcpAccount {
+        val account = acpBackend.signInAgy()
+        if (account.state == "authenticated") {
+            conversationId?.let(acpBackend::ensureConnected)
+        }
+        return account
+    }
+    internal val observedAgyAcpAccount get() = acpBackend.agyAcpAccount
+    internal val observedAgyAcpLoginUrl get() = acpBackend.agyLoginUrl
+    internal fun acpControls(conversationId: String) = acpBackend.controls(conversationId)
     internal suspend fun loadConversationMessages(id: String): List<ChatMessage> {
         backendRegistry.findConversation(id, store.currentConversation.value)?.let { conversation ->
             val rustMessages = backendRegistry.rustBackendFor(conversation)?.readSessionMessages(id).orEmpty()
@@ -1012,30 +1066,280 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 return rustMessages
             }
         }
-        val fallbackKind = nativeProviders.legacyMessageOwner(id) ?: AgentKind.CLAUDE
-        return readNativeHistory(fallbackKind, id)
+        return when {
+            openCodeBackend.conversations.value.any { it.id == id } -> loadOpenCodeMessages(id)
+            codexBackend.conversations.value.any { it.id == id } -> loadCodexMessages(id)
+            dshBackend.conversations.value.any { it.id == id } -> loadDshMessages(id)
+            else -> loadClaudeMessages(id)
+        }
     }
-
+    internal suspend fun createPaseoAgent(
+        title: String,
+        cwd: String,
+        prompt: String,
+        settings: ai.antigem.data.agent.paseo.PaseoAgentSettings,
+        parentId: String,
+        requestedWorkspaceId: String,
+        idempotencyKey: String?,
+        openConversation: Boolean,
+    ) = paseoBackend.createAgent(
+        title = title,
+        cwd = cwd,
+        prompt = prompt,
+        settings = settings,
+        parentId = parentId,
+        requestedWorkspaceId = requestedWorkspaceId,
+        idempotencyKey = idempotencyKey,
+        openConversation = openConversation,
+    )
+    internal fun selectPaseoProvider(providerId: String, modelId: String?) =
+        paseoBackend.selectPaseoProvider(providerId, modelId)
+    internal fun setDefaultPaseoSelection(provider: String, model: String?, profileId: String?) =
+        paseoBackend.setDefaultPaseoSelection(provider, model, profileId)
+    internal fun refreshPaseoProviders() = paseoBackend.refreshProviders()
+    internal val agyIsServerOnline get() = agyBackend.isServerOnline
+    internal val agyIsBridgeOnline get() = agyBackend.isBridgeOnline
+    internal val agyHubAuthInfo get() = agyBackend.agyAuthInfo
+    internal val agyEnabledModels get() = agyBackend.enabledModels
+    internal val agyAvailableModels get() = agyBackend.availableModels
+    internal fun forkAgyConversation(hubConversationId: String, targetStepIndex: Int) =
+        agyBackend.forkConversation(hubConversationId, targetStepIndex)
+    internal fun setNewAgyChatCloudProject(projectId: String?) =
+        ai.antigem.data.session.RustBridgeControlStore.selectAgyCloudProject(projectId)
+    internal fun activeAgyHubUrl(conversationId: String) = agyBackend.activeHubUrl(conversationId)
+    internal fun setAgyConversationPinned(id: String, pinned: Boolean) = agyBackend.setPinned(id, pinned)
+    internal fun cancelAgyLogin() = agyBackend.cancelAgyLogin()
+    internal fun logoutFromAgyHub() = agyBackend.logoutFromAgyHub()
+    internal suspend fun ensureAgyHubReadyForDictation(conversationId: String) =
+        agyBackend.ensureAgyHubReadyForDictation(conversationId)
+    internal suspend fun ensureAgyCascadeStartedForVoice(conversationId: String) =
+        agyBackend.ensureCascadeStartedForVoice(conversationId)
+    internal fun agyModelOfChat(conversationId: String) = agyBackend.modelOfChat(conversationId)
+    internal fun startAgyPersistentStream(cascadeId: String) = agyBackend.startPersistentStream(cascadeId)
+    internal suspend fun resolveReadyAgyHubForPrewarm(conversationId: String) =
+        agyBackend.resolveReadyAgyHubForPrewarm(conversationId)
+    internal fun clearAgyCsrfToken() = agyHubClient.clearCsrfToken()
     internal fun availableModelsFor(kind: AgentKind): List<AiModel> {
         val rustModels = backendRegistry.rustBackend(kind.toProviderId())?.availableModels?.value.orEmpty()
         if (rustModels.isNotEmpty()) return rustModels
-        return nativeProviders[kind]?.fallbackAvailableModels?.invoke().orEmpty()
+        if (kind == AgentKind.AGY) return agyEnabledModels.value.ifEmpty { agyAvailableModels.value }
+        return if (kind == AgentKind.OPENCODE) openCodeBackend.availableModels.value
+        else facadeModelCatalogs[kind]?.value.orEmpty()
     }
-
-    internal suspend fun refreshAgentStatus(kind: AgentKind) {
-        nativeProviders[kind]?.refreshStatus?.invoke()
+    internal suspend fun refreshAgentStatus(kind: AgentKind) = when (kind) {
+        AgentKind.CODEX -> codexBackend.refreshStatus()
+        AgentKind.OPENCODE -> openCodeBackend.refreshStatus()
+        AgentKind.CLAUDE -> claudeAccount.refreshStatus()
+        AgentKind.DSH -> dshBackend.refreshAccountInfo()
+        AgentKind.AGY -> Unit
     }
-
-    internal fun agentToastsFor(kind: AgentKind): Flow<String> =
-        nativeProviders[kind]?.toasts ?: emptyFlow()
-
-    internal fun retryAgentConnections(kind: AgentKind) {
-        nativeProviders[kind]?.retryConnections?.invoke()
+    internal fun agentToastsFor(kind: AgentKind): kotlinx.coroutines.flow.Flow<String> = when (kind) {
+        AgentKind.OPENCODE -> openCodeBackend.toasts
+        AgentKind.CODEX -> codexBackend.toasts
+        AgentKind.CLAUDE -> claudeAccount.messages
+        AgentKind.DSH -> dshBackend.toasts
+        AgentKind.AGY -> kotlinx.coroutines.flow.emptyFlow()
     }
+    internal val openCodeChildInteractions get() = openCodeBackend.childInteractions
+    internal val openCodeNativeRevert get() = openCodeBackend.nativeRevert
+    internal val openCodeNativeCompactionRequest get() = openCodeBackend.nativeCompactionRequest
+    internal val openCodeIsStreaming get() = backendRegistry.rustBackend(ProviderId.OPENCODE)?.isStreaming ?: openCodeBackend.isStreaming
+    internal fun observeOpenCodeSpeedBaseIds() = openCodeBackend.observeSpeedBaseIds()
+    internal fun replyOpenCodePermission(permissionId: String, reply: String) =
+        openCodeBackend.replyPermission(permissionId, reply)
+    internal fun replyOpenCodePermission(
+        permission: ai.antigem.data.agent.opencode.OpenCodeTranscript.Permission,
+        reply: String,
+        message: String? = null,
+    ) = openCodeBackend.replyPermission(permission, reply, message)
+    internal fun settleOpenCodeNativeRevert(sessionId: String, messageId: String, reviewId: String, commit: Boolean) =
+        openCodeBackend.settleNativeRevert(sessionId, messageId, reviewId, commit)
+    internal suspend fun readOpenCodeNativeContext(sessionId: String) =
+        openCodeBackend.readNativeContext(sessionId)
+    internal fun requestOpenCodeNativeCompaction(
+        snapshot: ai.antigem.data.agent.opencode.OpenCodeSessionFacade.NativeContextSnapshot,
+    ) = openCodeBackend.requestNativeCompaction(snapshot)
+    internal suspend fun prepareOpenCodeNativeMove(id: String) = openCodeBackend.prepareNativeMove(id)
+    internal suspend fun confirmOpenCodeNativeMove(
+        review: ai.antigem.data.agent.opencode.OpenCodeSessionFacade.NativeMoveReview,
+    ) = openCodeBackend.confirmNativeMove(review)
+    internal fun refreshOpenCodeSlashCommands() = openCodeBackend.refreshSlashCommands()
+    internal fun replyOpenCodeNativeForm(
+        request: ai.antigem.data.agent.opencode.OpenCodeTranscript.Form,
+        content: kotlinx.serialization.json.JsonObject?,
+    ) = openCodeBackend.replyNativeForm(request, content)
+    internal fun refreshClaudeAccountStatus() = claudeAccount.refreshStatus()
+    internal val claudeControlMessages get() = claudeBackend.controlMessages
+    internal fun refreshClaudeInfoForChat() = claudeBackend.refreshInfoForChat()
+    internal fun claudeAppCommand(text: String) = claudeBackend.appCommand(text)
+    internal fun approveClaudePlan(
+        pending: ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission,
+        nextMode: String,
+    ) = claudeBackend.approvePlan(pending, nextMode)
+    internal fun keepClaudePlanning(
+        pending: ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission,
+        feedback: String,
+    ) = claudeBackend.keepPlanning(pending, feedback)
+    internal fun approveClaudeToolAlways(
+        pending: ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission,
+        optionIndex: Int,
+    ) = claudeBackend.approveToolAlways(pending, optionIndex)
+    internal fun rejectClaudeToolById(
+        pending: ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission,
+        reason: String?,
+    ) = claudeBackend.rejectToolById(pending, reason)
+    internal fun submitClaudeChoices(
+        pending: ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission,
+        responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>,
+    ) = claudeBackend.submitChoices(pending, responses)
+    internal fun skipClaudeChoices(
+        pending: ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission,
+    ) = claudeBackend.skipChoices(pending)
+    internal fun refreshCodexSkills(includeExtensions: Boolean = true) =
+        codexBackend.refreshSkills(includeExtensions = includeExtensions)
+    internal fun codexAppCommand(text: String) = codexBackend.appCommand(text)
+    internal fun dshActivePermissionPreset(): String = dshBackend.activePermissionPreset.value
+    internal fun dshHasAutoPermissionPreset(): Boolean =
+        dshBackend.permissionPresets.value.any { it.id.equals("auto", ignoreCase = true) }
+    internal fun approveDshAndEnableAutoPreset(eventId: String, sessionId: String, preset: String) =
+        dshBackend.approveAndEnableAutoPreset(eventId, sessionId, preset = preset)
+    internal fun respondDshApproval(eventId: String, allow: Boolean, reason: String? = null) =
+        dshBackend.respondApproval(eventId, allow = allow, reason = reason)
+    internal suspend fun killDshJob(jobId: String) = dshBackend.killJob(jobId)
+    internal suspend fun setDshAgentTeamEnabled(enabled: Boolean) = dshBackend.setAgentTeamEnabled(enabled)
+    internal fun answerDshQuestion(
+        question: ai.antigem.protocol.dsh.DshUserQuestionRequest,
+        answers: List<ai.antigem.protocol.dsh.DshQuestionAnswer>,
+    ) = dshBackend.answerQuestion(question, answers)
+    internal fun rejectDshQuestion(question: ai.antigem.protocol.dsh.DshUserQuestionRequest) =
+        dshBackend.rejectQuestion(question)
+    internal val dshSignInAccountManager get() = dshBackend.accountManager
 
+    internal fun startDshOfficialSignIn() = dshBackend.startOfficialSignIn()
+    internal fun dismissDshAccountAlert() = dshBackend.dismissAccountAlert()
+    internal fun actOnDshActionCard(cardId: String, verb: String) = dshBackend.actOnActionCard(cardId, verb)
+    internal val dshRemoteBaseUrl get() = dshBackend.remoteBaseUrl
+    internal fun dshFileLinkOrigin(conversationId: String, messageId: String) =
+        dshBackend.fileLinkOrigin(conversationId, messageId)
+    internal fun refreshDshSlashCommands() = dshBackend.refreshSlashCommands()
+    internal suspend fun dshSessionRefCandidates(query: String) = dshBackend.sessionRefCandidates(query)
+    internal suspend fun markDshSessionUnread(sessionId: String) = dshBackend.markSessionUnread(sessionId)
+    internal fun refreshClaudeContextUsage() = claudeBackend.refreshContextUsage()
+    internal fun restartClaudeChat(id: String, onDone: (String) -> Unit) = claudeBackend.restartChat(id, onDone)
+    internal suspend fun exportOpenCodeNativeSession(id: String, sanitize: Boolean) =
+        openCodeBackend.exportNativeSession(id, sanitize)
+    internal fun codexNativeRuntimeId(conversationId: String) = codexBackend.nativeRuntimeId(conversationId)
+    internal suspend fun readCodexSessionMcpStatus(threadId: String) = codexBackend.readSessionMcpStatus(threadId)
+    internal suspend fun captureCodexTurn(chat: Conversation, modelId: String) =
+        codexBackend.captureCodexTurn(chat, modelId)
+    internal suspend fun readCodexBackgroundTurn(
+        chat: Conversation,
+        anchor: ai.antigem.data.agent.BackgroundReadback,
+    ) = codexBackend.readBackgroundTurn(chat, anchor)
+    internal suspend fun ensureCodexThreadReadyForVoice(id: String, onThreadReady: (String) -> Unit) =
+        codexBackend.ensureThreadReadyForVoice(id, onThreadReady)
+
+    // Unified read-only agent status/goal/children flows & intents for chat UI
+    internal val openCodePendingPermissions get() = openCodeBackend.pendingPermissions
+    internal val openCodeState get() = openCodeBackend.state
+    internal val openCodeStatus get() = openCodeBackend.status
+    internal val openCodeChatModelsError get() = openCodeBackend.chatModelsError
+    internal fun openCodeNativeRuntimeId(sessionId: String) = openCodeBackend.nativeRuntimeId(sessionId)
+
+    internal val codexState get() = codexBackend.state
+    internal val codexStatus get() = codexBackend.status
+    internal val codexAccount get() = codexBackend.account
+    internal val codexModelsError get() = codexBackend.modelsError
+    internal val codexFocusedNativeAccount get() = codexBackend.focusedNativeAccount
+    internal val codexGoal get() = codexBackend.goal
+    internal val codexGoalBusy get() = codexBackend.goalBusy
+    internal val codexGoalLoaded get() = codexBackend.goalLoaded
+    internal val codexGoalError get() = codexBackend.goalError
+    internal fun codexGoalAction(argument: String, objective: Boolean = false, tokenBudget: Long? = null, quiet: Boolean = false) =
+        codexBackend.goalAction(argument, objective, tokenBudget, quiet)
+    internal suspend fun codexNativeBackgroundTerminals(threadId: String) =
+        codexBackend.nativeBackgroundTerminals(threadId)
+    internal suspend fun terminateCodexNativeBackgroundTerminal(
+        threadId: String,
+        terminal: ai.antigem.data.agent.codex.CodexSessionFacade.NativeBackgroundTerminal,
+    ) = codexBackend.terminateNativeBackgroundTerminal(threadId, terminal)
+    internal suspend fun cleanCodexNativeBackgroundTerminals(threadId: String) =
+        codexBackend.cleanNativeBackgroundTerminals(threadId)
+    internal val codexNativeChildrenRevision get() = codexBackend.nativeChildrenRevision
+    internal suspend fun codexNativeChildren(parentId: String) = codexBackend.nativeChildren(parentId)
+    internal suspend fun codexNativeChildHistory(parentId: String, childId: String) =
+        codexBackend.nativeChildHistory(parentId, childId)
+
+    internal val claudePendingPermissions get() = claudeBackend.pendingPermissions
+    internal val claudeModelsError get() = claudeBackend.modelsError
+    internal val claudeAccountStatus get() = claudeAccount.status
+    internal val claudeAccountState get() = claudeAccount.state
+    internal val claudeSessionAccount get() = claudeAccount.sessionAccount
+    internal val claudeStatusError get() = claudeAccount.statusError
+    internal fun claudeNativeRuntimeId(id: String) = claudeBackend.nativeRuntimeId(id)
+    internal fun claudeRequiresNativeAccount(id: String) = claudeBackend.requiresNativeAccount(id)
+
+    internal val dshRuntimeStatus get() = dshBackend.runtimeStatus
+    internal val dshChatAccountState get() = dshBackend.chatAccountState
+    internal val dshChatConnected get() = dshBackend.chatConnected
+    internal val dshConversationError get() = dshBackend.conversationError
+    internal val dshPendingInteractions get() = dshBackend.pendingInteractions
+    internal val dshGoalState get() = dshBackend.goalState
+    internal suspend fun refreshDshGoal() = dshBackend.refreshGoal()
+    internal suspend fun editDshGoal(objective: String) = dshBackend.editGoal(objective)
+    internal suspend fun pauseDshGoal() = dshBackend.pauseGoal()
+    internal suspend fun resumeDshGoal() = dshBackend.resumeGoal()
+    internal suspend fun clearDshGoal() = dshBackend.clearGoal()
+
+    internal fun retryAgentConnections(kind: AgentKind) = when (kind) {
+        AgentKind.OPENCODE -> openCodeBackend.retryConnections()
+        AgentKind.CODEX -> codexBackend.retryConnections()
+        AgentKind.DSH -> dshBackend.retryConnections()
+        AgentKind.CLAUDE -> claudeBackend.retryConnections()
+        AgentKind.AGY -> Unit
+    }
     internal fun refreshAgentModelsForChat(kind: AgentKind, dshRuntimeReady: Boolean = false) {
-        nativeProviders[kind]?.refreshModelsForChat?.invoke(dshRuntimeReady)
+        when (kind) {
+            AgentKind.CODEX -> codexBackend.refreshModels()
+            AgentKind.OPENCODE -> openCodeBackend.refreshChatModels()
+            AgentKind.DSH -> if (dshRuntimeReady && (!dshBackend.chatConnected.value || dshBackend.availableModels.value.isEmpty())) {
+                dshBackend.refreshModels()
+            }
+            else -> Unit
+        }
     }
+
+    internal data class ExternalSheetDeps(
+        val claudeBackend: ai.antigem.data.agent.claude.ClaudeSessionFacade,
+        val claudeAccount: ai.antigem.data.agent.claude.ClaudeAccountManager,
+        val codexBackend: ai.antigem.data.agent.codex.CodexSessionFacade,
+        val openCodeBackend: ai.antigem.data.agent.opencode.OpenCodeSessionFacade,
+        val dshBackend: ai.antigem.data.agent.dsh.DshChatBackend,
+    )
+    internal fun externalSheetDeps(): ExternalSheetDeps = ExternalSheetDeps(
+        claudeBackend = claudeBackend,
+        claudeAccount = claudeAccount,
+        codexBackend = codexBackend,
+        openCodeBackend = openCodeBackend,
+        dshBackend = dshBackend,
+    )
+
+    internal data class SettingsOverlayDeps(
+        val claude: ai.antigem.ui.claude.ClaudeSettingsDeps,
+        val openCode: ai.antigem.data.agent.opencode.OpenCodeSessionFacade,
+        val codex: ai.antigem.data.agent.codex.CodexSessionFacade,
+        val dsh: ai.antigem.data.agent.dsh.DshChatBackend,
+        val paseo: ai.antigem.data.agent.paseo.PaseoV2Controller,
+        val mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
+    )
+    internal fun settingsOverlayDeps(): SettingsOverlayDeps = SettingsOverlayDeps(
+        claude = ai.antigem.ui.claude.ClaudeSettingsDeps(claudeAccount, claudeConfig, claudeBackend, claudePrefs),
+        openCode = openCodeBackend,
+        codex = codexBackend,
+        dsh = dshBackend,
+        paseo = paseoBackend,
+        mcpManager = mcpManager,
+    )
     init { observeQuotaTurnConsumption() }
 
     // ==================== PROJECT CHECKPOINTS ====================
@@ -1199,8 +1503,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             cm?.unregisterNetworkCallback(networkCallback)
         } catch (_: Exception) {}
-        nativeProviders.disposeAll()
+        agyBackend.dispose()
         paseoBackend.close()
+        dshBackend.close()
     }
 
     internal companion object {
