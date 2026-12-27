@@ -8,6 +8,7 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeToolCompatibility
 import ai.antigem.data.local.RuntimeToolReport
 import ai.antigem.data.local.ToolProbeState
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSectionHeader

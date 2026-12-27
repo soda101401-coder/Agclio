@@ -149,6 +149,7 @@ data class ApprovalOption(
     val id: String,
     val label: String,
     val kind: String? = null,
+    val labelKey: String? = null,
 )
 
 @Serializable
@@ -161,6 +162,7 @@ data class ApprovalItem(
     val options: List<ApprovalOption> = emptyList(),
     // Client-only source identity. Not a Rust wire field or a blocking-state override.
     @kotlinx.serialization.Transient internal val nonBlockingInteraction: Boolean = false,
+    val labelKey: String? = null,
 )
 
 @Serializable
@@ -172,6 +174,7 @@ data class ConfigOption(
     val choices: List<JsonElement> = emptyList(),
     val description: String? = null,
     val controlType: String? = null,
+    val labelKey: String? = null,
 )
 
 @Serializable

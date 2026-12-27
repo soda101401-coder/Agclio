@@ -260,7 +260,7 @@ internal fun AgentNativeMcpPage(
                         trailing = {
                             DsButton(
                                 text = stringResource(R.string.shared_mcp_enable),
-                                kind = DsButtonKind.TONAL,
+                                kind = DsButtonKind.SECONDARY,
                                 enabled = !busy && canEnable,
                                 onClick = {
                                     runMutation { manager.assign(def.id, agent, enable = true) }
@@ -301,7 +301,7 @@ internal fun AgentNativeMcpPage(
             if (canToggle) {
                 DsButton(
                     text = stringResource(if (active) R.string.agent_mcp_detail_detach else R.string.agent_mcp_detail_enable),
-                    kind = if (active) DsButtonKind.TONAL else DsButtonKind.PRIMARY,
+                    kind = if (active) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY,
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {

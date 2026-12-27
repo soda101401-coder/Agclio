@@ -254,7 +254,8 @@ mod tests {
         )
         .unwrap();
         let result = query(path, "test", vec![10, 19, 30]).unwrap();
-        assert_eq!(result.providers.len(), 7);
+        assert_eq!(result.providers.len(), PROVIDERS.len());
+        assert!(PROVIDERS.iter().all(|provider| result.providers.contains_key(*provider)));
         assert_eq!(result.providers["dsh"].gross_total.value, None);
         assert_eq!(result.providers["codex"].gross_total.value, Some(50));
         assert_eq!(result.total.native_requests.value, None);

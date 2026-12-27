@@ -253,10 +253,10 @@ object Media3VideoEngine {
         val progressHolder = ProgressHolder()
         var pollRunnable: Runnable? = null
         var retriedHdrFallback = false
-        @Volatile var cancelled = false
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
 
         fun launchTransformer(hdrModeOverride: Int?) {
-            if (cancelled) return
+            if (cancelled.get()) return
             runCatching {
                 if (outputFile.exists()) outputFile.delete()
                 val composition = buildComposition(sourceUri, plan, resolution, hdrModeOverride)
@@ -288,7 +288,7 @@ object Media3VideoEngine {
                         exportException: ExportException,
                     ) {
                         pollRunnable?.let(mainHandler::removeCallbacks)
-                        if (cancelled) return
+                        if (cancelled.get()) return
                         if (plan.probe.isHdr && !retriedHdrFallback) {
                             retriedHdrFallback = true
                             mainHandler.post {
@@ -333,7 +333,7 @@ object Media3VideoEngine {
         mainHandler.post { launchTransformer(hdrModeOverride = null) }
 
         awaitClose {
-            cancelled = true
+            cancelled.set(true)
             mainHandler.post {
                 pollRunnable?.let(mainHandler::removeCallbacks)
                 runCatching { transformer?.cancel() }

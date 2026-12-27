@@ -6,6 +6,7 @@ import ai.antigem.data.local.AppStoragePermissionManager
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LinuxExecutorPreference
+import ai.antigem.data.local.LinuxImageSourcePreference
 import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.local.OnboardingBootstrapCoordinator

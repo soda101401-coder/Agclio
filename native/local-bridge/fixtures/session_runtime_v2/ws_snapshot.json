@@ -57,6 +57,7 @@
         "requestId": "req-1",
         "kind": "item/commandExecution/requestApproval",
         "title": "Run shell command",
+        "labelKey": "approval.title.run_command",
         "payload": {
           "cmd": "git status"
         },
@@ -65,16 +66,19 @@
           {
             "id": "accept",
             "label": "Allow",
+            "labelKey": "approval.option.allow",
             "kind": "allow_once"
           },
           {
             "id": "acceptForSession",
             "label": "Allow for session",
+            "labelKey": "approval.option.allow_session",
             "kind": "allow_always"
           },
           {
             "id": "decline",
             "label": "Decline",
+            "labelKey": "approval.option.decline",
             "kind": "reject_once"
           }
         ]
@@ -85,6 +89,7 @@
         "id": "model",
         "category": "model",
         "label": "Model",
+        "labelKey": "config.model",
         "value": "gpt-5.3-codex",
         "choices": [
           "gpt-5.3-codex",

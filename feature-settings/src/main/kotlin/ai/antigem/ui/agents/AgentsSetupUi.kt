@@ -106,6 +106,7 @@ fun AgentsSettingsPage(
         if (requiresRestart && hasChosenAgents) pendingTarget = nextSet else onApply(nextSet)
     }
     val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
+    val bridgeScope = RustPublicServices.sharedBridgeScope()
     LaunchedEffect(runtimeReady, rustHostStatus, bridgeScope) {
         if (runtimeReady && (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() ||
                 rustHostStatus is ai.antigem.data.local.LocalServerStatus.Running)) {
