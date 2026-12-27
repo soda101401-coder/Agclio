@@ -2,6 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.ui.designsystem.dsDockCollapseLowerLayer
+import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
 import ai.antigem.ui.designsystem.dsFloatingControlElevation
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
@@ -206,8 +207,12 @@ fun ChatInputBar(
         )
     }
 
-    val composerFill = MaterialTheme.colorScheme.surface
-    val composerControlFill = MaterialTheme.colorScheme.surfaceVariant
+    val composerFill = dsElevatedFloatingSurfaceColor()
+    val composerControlFill = if (isDark) {
+        MaterialTheme.colorScheme.surfaceContainerHighest
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
     val composerCapsuleFill = if (dsMaterialHasBackdrop()) {
         dsMaterialCardColor(composerControlFill)
     } else composerControlFill

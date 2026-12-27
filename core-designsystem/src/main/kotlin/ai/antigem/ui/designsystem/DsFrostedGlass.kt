@@ -137,15 +137,13 @@ internal fun Modifier.dsDeepChromaSurfaceBackdrop(): Modifier = drawWithCache {
 }
 
 /**
- * Resolves the screen canvas fill: in light [GlassMaterialStyle.FROSTED] mode, gently steps pure
- * white page backgrounds to `surfaceContainerLow` so translucent white frosted cards float cleanly
- * without relying on dark inner borders; SOLID, LIQUID_GLASS, and dark mode stay unchanged.
+ * Resolves the screen canvas fill: in light mode across all material styles (SOLID, FROSTED,
+ * LIQUID_GLASS), steps pure-white page backgrounds to `surfaceContainerLow` (#F5F6F8) so elevated
+ * pure-white floating chrome and specular rims separate cleanly from the canvas without dark borders.
  */
 @Composable
 internal fun dsResolvedScreenCanvasColor(fallbackColor: Color): Color {
-    if (isAppInDarkTheme() || ThemeManager.glassMaterialStyle != GlassMaterialStyle.FROSTED) {
-        return fallbackColor
-    }
+    if (isAppInDarkTheme()) return fallbackColor
     return if (fallbackColor == MaterialTheme.colorScheme.background) {
         MaterialTheme.colorScheme.surfaceContainerLow
     } else {

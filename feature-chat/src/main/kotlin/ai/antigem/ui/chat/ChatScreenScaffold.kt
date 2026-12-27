@@ -21,6 +21,7 @@ import ai.antigem.ui.designsystem.DsEdge
 import ai.antigem.ui.designsystem.dsHeldImePadding
 import ai.antigem.ui.designsystem.LocalMaterialPageActive
 import ai.antigem.ui.designsystem.dsEdgeMaterial
+import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
 import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.ui.designsystem.dsScreenCanvasBackground
 import ai.antigem.core.resources.R
@@ -423,6 +424,7 @@ internal fun ChatScreenScaffold(
                                     onClick = { timelineCallbacks.onResumeFollowTail() },
                                     size = 36.dp,
                                     iconSize = 18.dp,
+                                    containerColor = dsElevatedFloatingSurfaceColor(),
                                     separatedSurface = true
                                 )
                                 if (isActivelyRunning) {

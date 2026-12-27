@@ -26,6 +26,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.dsElasticPress
+import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
 import ai.antigem.ui.designsystem.dsFloatingSurfaceChrome
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
@@ -260,8 +261,7 @@ internal fun ChatComposerWorkspaceControl(
     fun IntRect?.hits(position: IntOffset): Boolean =
         this != null && position.x in left until right && position.y in top until bottom
     Box {
-        val wsBase = if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
-            else MaterialTheme.colorScheme.surfaceVariant
+        val wsBase = dsElevatedFloatingSurfaceColor()
         val wsShape = CircleShape
         val wsGlass = dsMaterialHasBackdrop()
         val wsLiquidGlass = wsGlass && ai.antigem.theme.ThemeManager.glassMaterialStyle == ai.antigem.theme.GlassMaterialStyle.LIQUID_GLASS
