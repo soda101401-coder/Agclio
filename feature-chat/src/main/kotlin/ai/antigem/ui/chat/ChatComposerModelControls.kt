@@ -313,6 +313,7 @@ internal suspend fun readSelectedDraftCatalog(
 internal data class DraftQuickPanelPresentation(
     val groups: List<ComposerOptionGroup>,
     val retry: (() -> Unit)? = null,
+    val loading: Boolean = false,
 )
 
 /** One catalog, same composer groups while the native session is being created or asleep. */
@@ -441,7 +442,7 @@ internal fun rememberDraftQuickPanelControls(
         backend.isDraftControlPromotion(it.first, currentConv?.id) }
     val target = owner ?: handoff?.first ?: return null
     val retryAction: (() -> Unit)? = if (catalog == null && failure != null && !resolving) ({ retry++ }) else null
-    val currentCatalog = catalog ?: handoff?.second ?: return DraftQuickPanelPresentation(emptyList(), retryAction)
+    val currentCatalog = catalog ?: handoff?.second ?: return DraftQuickPanelPresentation(emptyList(), retryAction, loading = resolving)
     val staged = selection?.takeIf { it.owner == target }?.choices.orEmpty()
     fun visibleModel(): String = currentModel.ifBlank {
         backend.selectedModelId.value.ifBlank { currentConv?.modelId.orEmpty() }

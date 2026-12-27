@@ -1,91 +1,79 @@
-//! ACP initial session options, commands, model projection, and offline panel cache.
-
+//! ACP initial session options and owner-scoped native catalog projection.
 use super::{AcpDriver, project_acp_update};
-use crate::{
-    services::storage::write_json_atomic,
-    session_runtime::types::{
-        ConfigOption, SessionDelta, SessionKey, SessionSnapshot, SlashCommand, now_ms,
-    },
-};
-use serde::{Deserialize, Serialize};
+use crate::session_runtime::{store::SessionStore,types::{ConfigOption, ProviderControlCatalog, ProviderId, SessionDelta, SessionKey, SessionSnapshot}};
 use serde_json::{Map, Value, json};
-use std::{fs, path::PathBuf};
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AcpPanelCache {
-    #[serde(default)]
-    config_options: Vec<ConfigOption>,
-    #[serde(default)]
-    slash_commands: Vec<SlashCommand>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    modes: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    models: Option<Value>,
-    #[serde(default)]
-    updated_at_ms: i64,
+/// Legacy mode/model descriptors are still genuine native capabilities. Prefer
+/// modern configOptions whenever that category is present.
+pub(crate) fn acp_catalog_options(snapshot: &SessionSnapshot) -> Vec<ConfigOption> {
+    let mut options = snapshot.config_options.clone();
+    for (catalog, rows, current, id_field, method, category, label) in [
+        ("modes","availableModes","currentModeId","modeId","session/set_mode","mode","Mode"),
+        ("models","availableModels","currentModelId","modelId","session/set_model","model","Model"),
+    ] {
+        if options.iter().any(|option| option.category == category || option.id == method) { continue; }
+        let state = &snapshot.native_ext[catalog];
+        let choices: Vec<_> = state[rows].as_array().into_iter().flatten().filter_map(|item| {
+            let id = item[id_field].as_str().filter(|id| !id.is_empty())?;
+            Some(json!({"value":id,"name":item["name"].as_str().unwrap_or(id),"description":item["description"]}))
+        }).collect();
+        if choices.is_empty() { continue; }
+        if category == "mode" && options.iter().any(|option| option.category == "thought_level" &&
+            option.choices.len() == choices.len() && choices.iter().all(|choice|
+                option.choices.iter().any(|row| row["value"] == choice["value"]))) { continue; }
+        let value = if category == "mode" { snapshot.native_ext["currentMode"].as_str().or_else(||state[current].as_str()) }
+            else { state[current].as_str() };
+        options.push(ConfigOption { id:method.into(), category:category.into(), label:label.into(),
+            description:None, control_type:Some("select".into()),value:value.map_or(Value::Null, |v|json!(v)), choices });
+    }
+    options
 }
 
+pub(crate) fn acp_catalog_snapshot(store:&SessionStore,key:&SessionKey,runtime:Option<&str>,provider:Option<&str>,cwd:Option<&str>)->Option<SessionSnapshot>{
+    let snapshot=store.snapshot(key)?;
+    let alias=&snapshot.native_ext["acpNativeDraftAlias"];
+    if alias.is_object() {
+        let owner_runtime=alias["runtimeId"].as_str()?;
+        let owner_provider=alias["providerId"].as_str()?;
+        let owner_cwd=alias["cwd"].as_str()?;
+        // A draft query must name the exact negotiated scope, not a generic ACP bucket.
+        if runtime!=Some(owner_runtime)||provider!=Some(owner_provider)||cwd!=Some(owner_cwd){return None}
+        let native_key=SessionKey::validated(&key.profile,ProviderId::Acp,alias["nativeId"].as_str()?).ok()?;
+        let native=store.snapshot(&native_key)?;
+        if native.native_ext["acpDraftLifecycle"]["draftId"]!=key.conversation_id ||
+            native.native_ext["acpDraftLifecycle"]["state"]!="prepared" ||
+            native.native_ext["executionId"]!=alias["executionId"] ||
+            native.native_ext["runtimeId"]!=owner_runtime || native.native_ext["acpProvider"]!=owner_provider{return None}
+        return Some(native)
+    }
+    if snapshot.native_ext["acpProvider"].as_str().is_none() ||
+        runtime.is_some_and(|id|snapshot.native_ext["runtimeId"].as_str()!=Some(id)) ||
+        provider.is_some_and(|id|snapshot.native_ext["acpProvider"].as_str()!=Some(id)){return None}
+    Some(snapshot)
+}
+
+/// Standard ACP auth account labels are not stable identities. Persist user
+/// intent only under an actual session/draft receipt, never another agent's
+/// or unknown account's defaults.
+pub(crate) fn acp_defaults_scope(store:&SessionStore,snapshot:&SessionSnapshot)->Option<String>{
+    let ext=&snapshot.native_ext;
+    let runtime=ext["runtimeId"].as_str()?;
+    let agent=ext["acpProvider"].as_str()?;
+    let draft=ext["acpDraftLifecycle"]["draftId"].as_str();
+    let cwd=if let Some(id)=draft {
+        let alias=store.snapshot(&SessionKey::validated(&snapshot.key.profile,ProviderId::Acp,id).ok()?)?;
+        let owner=&alias.native_ext["acpNativeDraftAlias"];
+        if owner["nativeId"]!=snapshot.key.conversation_id || owner["runtimeId"]!=runtime || owner["providerId"]!=agent{return None}
+        owner["cwd"].as_str()?.to_owned()
+    }else{ ext["cwd"].as_str()?.to_owned() };
+    let material=serde_json::to_vec(&(agent,runtime,cwd,draft.unwrap_or(&snapshot.key.conversation_id))).ok()?;
+    use sha2::{Digest,Sha256};
+    Some(format!("acp-owned:{}",hex::encode(Sha256::digest(material))))
+}
+pub(crate) fn acp_catalog(snapshot:&SessionSnapshot)->ProviderControlCatalog{
+    ProviderControlCatalog{provider:ProviderId::Acp,config_options:acp_catalog_options(snapshot),native_ext:Value::Null}
+}
 impl AcpDriver {
-    fn panel_cache_path(&self, profile: &str) -> Option<PathBuf> {
-        let home = self.home_dir.as_deref()?;
-        let safe_profile = profile.trim();
-        if safe_profile.is_empty()
-            || safe_profile.contains("..")
-            || safe_profile.contains('/')
-            || safe_profile.contains('\\')
-        {
-            return None;
-        }
-        Some(
-            home.join("agent-data")
-                .join("profiles")
-                .join(safe_profile)
-                .join("acp_panel_cache.json"),
-        )
-    }
-
-    fn load_panel_cache(&self, profile: &str) -> Option<AcpPanelCache> {
-        let path = self.panel_cache_path(profile)?;
-        let raw = fs::read_to_string(path).ok()?;
-        serde_json::from_str::<AcpPanelCache>(&raw).ok()
-    }
-
-    fn save_panel_cache_from_snapshot(&self, key: &SessionKey) {
-        let Some(path) = self.panel_cache_path(&key.profile) else {
-            return;
-        };
-        let Some(snap) = self.store.snapshot(key) else {
-            return;
-        };
-        let mut cache = self.load_panel_cache(&key.profile).unwrap_or_default();
-        let mut changed = false;
-        if !snap.config_options.is_empty() {
-            cache.config_options = snap.config_options;
-            changed = true;
-        }
-        if !snap.slash_commands.is_empty() {
-            cache.slash_commands = snap.slash_commands;
-            changed = true;
-        }
-        if let Some(modes) = snap.native_ext.get("modes").filter(|v| !v.is_null()) {
-            cache.modes = Some(modes.clone());
-            changed = true;
-        }
-        if let Some(models) = snap.native_ext.get("models").filter(|v| !v.is_null()) {
-            cache.models = Some(models.clone());
-            changed = true;
-        }
-        if !changed {
-            return;
-        }
-        cache.updated_at_ms = now_ms();
-        if let Some(parent) = path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        let _ = write_json_atomic(&path, &cache);
-    }
-
     pub(super) fn apply_session_setup_response(&self, key: &SessionKey, result: &Value) {
         if let Some(options) = result.get("configOptions").filter(|v| v.is_array()) {
             project_acp_update(
@@ -122,43 +110,51 @@ impl AcpDriver {
                 },
             );
         }
-        self.save_panel_cache_from_snapshot(key);
     }
 
-    /// Hydrates a cold/offline ACP snapshot with cached panel metadata (config options,
-    /// slash commands, modes, and models) without overlaying staged `pendingConfig` onto the native observation.
-    pub(super) fn hydrate_panel_from_cache(&self, snapshot: &mut SessionSnapshot) {
-        let Some(cache) = self.load_panel_cache(&snapshot.key.profile) else {
-            return;
-        };
-        if snapshot.config_options.is_empty() && !cache.config_options.is_empty() {
-            snapshot.config_options = cache.config_options;
-        }
-        if snapshot.slash_commands.is_empty() && !cache.slash_commands.is_empty() {
-            snapshot.slash_commands = cache.slash_commands;
-        }
-        if cache.modes.is_some() || cache.models.is_some() {
-            if !snapshot.native_ext.is_object() {
-                snapshot.native_ext = json!({});
-            }
-            if let Some(ext) = snapshot.native_ext.as_object_mut() {
-                if let Some(modes) = cache.modes {
-                    if ext.get("modes").is_none_or(Value::is_null) {
-                        if ext.get("currentMode").is_none_or(Value::is_null) {
-                            if let Some(cur) = modes["currentModeId"].as_str() {
-                                ext.insert("currentMode".into(), Value::String(cur.to_owned()));
-                            }
-                        }
-                        ext.insert("modes".into(), modes);
-                    }
-                }
-                if let Some(models) = cache.models {
-                    if ext.get("models").is_none_or(Value::is_null) {
-                        ext.insert("models".into(), models);
-                    }
-                }
-            }
-        }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn key(id:&str)->SessionKey {SessionKey::validated("work",ProviderId::Acp,id).unwrap()}
+    fn install(store:&SessionStore,id:&str,agent:&str,dir:&str,model:&str)->SessionKey{
+        let native=key(id);let alias=key(&format!("draft-{id}"));
+        let mut snap=SessionSnapshot::empty(native.clone());
+        snap.native_ext=json!({"runtimeId":"runtime","acpProvider":agent,"cwd":dir,"executionId":id,
+            "acpDraftLifecycle":{"draftId":alias.conversation_id,"state":"prepared"},
+            "models":{"currentModelId":model,"availableModels":[{"modelId":model,"name":model}]},
+            "modes":{"currentModeId":"ask","availableModes":[{"modeId":"ask","name":"Ask"}]}});
+        store.replace_snapshot(snap);
+        let mut draft=SessionSnapshot::empty(alias.clone());
+        draft.native_ext=json!({"acpNativeDraftAlias":{"nativeId":id,"runtimeId":"runtime","providerId":agent,"cwd":dir,"executionId":id}});
+        store.replace_snapshot(draft);alias
+    }
+    #[test]
+    fn scoped_cache_never_borrows_another_agent_or_workspace_and_legacy_is_a_real_choice(){
+        let store=SessionStore::new();
+        let a=install(&store,"a","first","/a","model-a");
+        let b=install(&store,"b","second","/a","model-b");
+        let c=install(&store,"c","first","/b","model-c");
+        let d=install(&store,"d","first","/a","other-unknown-account");
+        let aa=acp_catalog_snapshot(&store,&a,Some("runtime"),Some("first"),Some("/a")).unwrap();
+        assert!(acp_catalog_snapshot(&store,&a,Some("runtime"),Some("second"),Some("/a")).is_none());
+        assert!(acp_catalog_snapshot(&store,&a,Some("runtime"),Some("first"),Some("/b")).is_none());
+        assert!(acp_catalog_snapshot(&store,&a,Some("other"),Some("first"),Some("/a")).is_none());
+        assert!(acp_catalog_snapshot(&store,&a,Some("runtime"),None,Some("/a")).is_none());
+        assert_eq!(acp_catalog(&aa).config_options[1].value,"model-a");
+        let bb=acp_catalog_snapshot(&store,&b,Some("runtime"),Some("second"),Some("/a")).unwrap();
+        let cc=acp_catalog_snapshot(&store,&c,Some("runtime"),Some("first"),Some("/b")).unwrap();
+        assert_eq!(acp_catalog(&bb).config_options[1].value,"model-b");
+        assert_ne!(acp_defaults_scope(&store,&aa),acp_defaults_scope(&store,&bb));
+        assert_ne!(acp_defaults_scope(&store,&aa),acp_defaults_scope(&store,&cc));
+        let dd=acp_catalog_snapshot(&store,&d,Some("runtime"),Some("first"),Some("/a")).unwrap();
+        assert_ne!(acp_defaults_scope(&store,&aa),acp_defaults_scope(&store,&dd));
+        let mut modern=aa.clone();modern.config_options.push(ConfigOption{id:"native-model".into(),category:"model".into(),label:"Model".into(),
+            description:None,control_type:Some("select".into()),value:json!("modern"),choices:vec![json!({"value":"modern","name":"Modern"})]});
+        let projected=acp_catalog_options(&modern);
+        assert_eq!(projected.iter().filter(|o|o.category=="model").count(),1);
+        assert!(projected.iter().any(|o|o.id=="native-model"));
     }
 }

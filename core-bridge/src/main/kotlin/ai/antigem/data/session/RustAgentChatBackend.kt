@@ -200,12 +200,16 @@ class RustAgentChatBackend(
         val cloudOwner = if (key == null) draftAgyCloudOwner(currentConversation.value) else null
         val selectedRuntime = if(key==null)cloudOwner?.runtimeId ?: runtimeId ?: selectedRuntimeIntent() else key.conversationId.let(::sessionRuntimeId) ?: runtimeId
         val runtimeBefore = cloudOwner?.runtimeId ?: selectedRuntimeIntent()
-        val accountBefore = cloudOwner?.account ?: RustBridgeControlStore.controlAccountBinding(route.profile, provider, selectedRuntime)
-        val reply = client.providerControls(route.profile, provider, id, selectedRuntime, routedHeaders,
+        val accountBefore = if (provider == ProviderId.ACP) null else cloudOwner?.account ?: RustBridgeControlStore.controlAccountBinding(route.profile, provider, selectedRuntime)
+        val acpDraft = conversationId?.takeIf { provider == ProviderId.ACP && isDraft(it) }
+        val acpOwner = acpDraft?.let(::draftControlOwner)
+        val reply = client.providerControls(route.profile, provider, acpDraft ?: id, selectedRuntime, routedHeaders,
             cwd.takeUnless { cloudOwner != null || (provider == ProviderId.AGY && currentConversation.value?.isCloud == true) },
-            allowWake = allowWake, cacheOnly = cacheOnly, refresh = refresh).getOrThrow()
+            allowWake = allowWake, cacheOnly = cacheOnly, refresh = refresh,
+            acpProviderId = acpOwner?.nativeProvider).getOrThrow()
         check(isCurrentRoute(route) && (!publish || focusBefore === focus && activeKey == key && controlCatalogAttempt === attempt)) { "Provider control scope changed" }
-        check(accountBefore == (if (cloudOwner != null) draftAgyCloudOwner(currentConversation.value)?.account
+        check((acpDraft == null || acpOwner == draftControlOwner(acpDraft)) &&
+            accountBefore == (if (provider == ProviderId.ACP) null else if (cloudOwner != null) draftAgyCloudOwner(currentConversation.value)?.account
             else RustBridgeControlStore.controlAccountBinding(route.profile, provider, selectedRuntime)) &&
             (key != null || runtimeBefore == (draftAgyCloudOwner(currentConversation.value)?.runtimeId ?: selectedRuntimeIntent()))) { "Provider control account or runtime changed" }
         check(reply.profile == route.profile && reply.catalog.provider == provider) { "Catalog scope does not match the request" }
@@ -391,7 +395,7 @@ class RustAgentChatBackend(
         val receipt: FirstNativeDraftReceipt,
     )
     @Volatile private var draftPanelPromotion: DraftPanelPromotion? = null
-    private data class AcpPreview(val owner: DraftControlOwner, val observedAtMs: Long, val catalog: ProviderControlCatalog)
+    private data class AcpPreview(val owner: DraftControlOwner, val catalog: ProviderControlCatalog)
     private var acpPreview: AcpPreview? = null
 
     /** Read-only seam while the same draft is being bound to its known native owner. */
@@ -407,7 +411,7 @@ class RustAgentChatBackend(
         val runtime = sessionRuntimeId(current.id) ?: selectedRuntimeIntent()
         val account = if (provider == ProviderId.AGY && current.isCloud)
             (lastSnapshot.value?.nativeExt as? JsonObject)?.get("cloudAccount")?.let { (it as? JsonPrimitive)?.contentOrNull }
-            else RustBridgeControlStore.controlAccountBinding(owner.profile, provider, runtime)
+            else if (provider == ProviderId.ACP) null else RustBridgeControlStore.controlAccountBinding(owner.profile, provider, runtime)
         return owner.runtimeId == runtime && owner.cwd == draftCwd(current) &&
             owner.accountBinding == account &&
             owner.nativeProvider == (current.agyCloudControlScope() ?: current.acpProvider)
@@ -462,8 +466,7 @@ class RustAgentChatBackend(
                 check(draftControlOwner(owner.conversationId) == owner) { "Draft control owner changed" }
                 require(!owner.runtimeId.isNullOrBlank()) { "Select the ACP execution environment first" }
                 require(owner.cwd?.startsWith("/") == true) { "ACP has no absolute workspace binding" }
-                val now = android.os.SystemClock.elapsedRealtime()
-                val already = acpPreview?.takeIf { it.owner == owner && now - it.observedAtMs in 0L..20_000L }
+                val already = acpPreview?.takeIf { it.owner == owner }
                 if (already != null) return@withLock already.catalog
                 val draft = checkNotNull(currentConversation.value)
                 val nativeProvider = requireNotNull(owner.nativeProvider?.takeIf(String::isNotBlank))
@@ -474,10 +477,12 @@ class RustAgentChatBackend(
                 val created = client.createSession(owner.profile, provider, params, sessionCommandHeaders(owner.conversationId),
                     runtimeId = owner.runtimeId).getOrThrow()
                 check(owner.matchesFirstSend(draftControlOwner(owner.conversationId)) &&
-                    created.key.profile == owner.profile && created.key.provider == provider) { "Draft control owner changed" }
+                    created.key.profile == owner.profile && created.key.provider == provider &&
+                    (created.nativeExt as? JsonObject)?.get("acpProvider") == JsonPrimitive(nativeProvider) &&
+                    (created.nativeExt as? JsonObject)?.get("runtimeId") == JsonPrimitive(owner.runtimeId)) { "Draft control owner changed" }
                 ProviderControlCatalog(provider, created.configOptions).also { catalog ->
                     val exactOwner = draftControlOwner(owner.conversationId)
-                    if (exactOwner != null) acpPreview = AcpPreview(exactOwner, android.os.SystemClock.elapsedRealtime(), catalog)
+                    if (exactOwner != null) acpPreview = AcpPreview(exactOwner, catalog)
                 }
             }
         } else {
@@ -501,7 +506,7 @@ class RustAgentChatBackend(
         if (conversation.isCloud && cloudOwner == null) return null
         val runtime = cloudOwner?.runtimeId ?: selectedRuntimeIntent()
         return DraftControlOwner(currentRunHost(), profile, runtime, conversation.id, draftCwd(conversation),
-            cloudOwner?.account ?: RustBridgeControlStore.controlAccountBinding(profile, provider, runtime),
+            if (provider == ProviderId.ACP) null else cloudOwner?.account ?: RustBridgeControlStore.controlAccountBinding(profile, provider, runtime),
             conversation.agyCloudControlScope() ?: conversation.acpProvider)
     }
 
@@ -535,11 +540,15 @@ class RustAgentChatBackend(
                     value = native,
                     modelId = persistedModel,
                     modelScoped = modelScoped,
+                    conversationId = owner.conversationId.takeIf { provider == ProviderId.ACP },
+                    acpProviderId = owner.nativeProvider.takeIf { provider == ProviderId.ACP },
+                    cwd = owner.cwd.takeIf { provider == ProviderId.ACP },
                     extraHeaders = extraHeadersProvider(),
                     mayDispatch = {
                         currentRunHost() == owner.host && profileProvider() == owner.profile &&
                             selectedRuntimeIntent() == owner.runtimeId &&
-                            RustBridgeControlStore.controlAccountBinding(owner.profile, provider, owner.runtimeId) == owner.accountBinding
+                            (provider == ProviderId.ACP && draftControlOwner(owner.conversationId) == owner ||
+                                provider != ProviderId.ACP && RustBridgeControlStore.controlAccountBinding(owner.profile, provider, owner.runtimeId) == owner.accountBinding)
                     },
                 )
             }

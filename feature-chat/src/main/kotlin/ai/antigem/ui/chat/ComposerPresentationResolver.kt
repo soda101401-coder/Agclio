@@ -360,7 +360,7 @@ internal fun resolveAcpSessionSettingsTarget(
     val chat = conversation?.takeUnless { it.readOnly } ?: return null
     val provider = chat.acpProvider ?: return null
     val session = chat.sessionId.takeIf(String::isNotBlank) ?: return null
-    val live = controls?.takeIf { it.conversationId == chat.id && it.connection == AgentConnection.READY }
+    val live = controls?.takeIf { it.conversationId == chat.id }
         ?: return null
     if (live.options.none { it.isChatControl }) return null
     return AcpSessionSettingsTarget(chat.id, provider, session)

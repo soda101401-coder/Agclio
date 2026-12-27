@@ -179,29 +179,41 @@ impl AcpDriver {
     pub(super) async fn apply_initial_draft_options(
         &self, ctx: &DriverContext, key: &SessionKey, exec_id: &str, params: &Value,
     ) -> Result<(), DriverError> {
-            if let Some(expected) = params["agclioAcpInitialControls"].as_object() {
-                let confirmed = |id: &str, value: &Value| self.store.inspect_snapshot(key, |snapshot| {
-                    snapshot.config_options.iter().any(|option| option.id == id && option.value == *value)
-                }) == Some(true);
-                for (id, value) in expected {
-                    if confirmed(id, value) { continue; }
-                    // Some ACP implementations negotiate options on session/new
-                    // but only enact them through the standard per-session write.
-                    let available = self.store.inspect_snapshot(key, |snapshot| {
-                        snapshot.config_options.iter().any(|option| option.id == *id &&
-                            ((value.is_boolean() && option.control_type.as_deref() == Some("boolean")) ||
-                              option.choices.iter().any(|choice| choice == value
-                                  || choice.get("value") == Some(value) || choice.get("id") == Some(value))))
-                    }) == Some(true);
-                    if !available {
-                        return Err(DriverError::bad_request(format!("ACP did not advertise the requested initial {id}")));
-                    }
-                    self.set_config(ctx, key, json!({"configId":id,"value":value,"executionId":exec_id})).await?;
-                    if !confirmed(id, value) {
-                        return Err(DriverError::conflict(format!("ACP did not confirm the initial {id}")));
-                    }
-                }
+        let Some(expected)=params["agclioAcpInitialControls"].as_object() else{return Ok(());};
+        let mut ordered:Vec<_>=self.store.snapshot(key).map(|snapshot|
+            acp_catalog(&snapshot).config_options.into_iter().map(|option|option.id).collect()).unwrap_or_default();
+        // Respect the native option order. Retain any staged choice for final
+        // validation against the re-negotiated option list.
+        for id in expected.keys(){if !ordered.contains(id){ordered.push(id.clone());}}
+        // Legacy models/modes have no ordering metadata. Select the model first,
+        // since its native receipt may change the mode choices.
+        if let (Some(model),Some(mode))=(ordered.iter().position(|id|id=="session/set_model"),ordered.iter().position(|id|id=="session/set_mode")){
+            if model>mode {let id=ordered.remove(model);ordered.insert(mode,id);}
+        }
+        for id in ordered {
+            let Some(value)=expected.get(&id) else{continue;};
+            let selected=|snapshot:&SessionSnapshot|acp_catalog(&snapshot).config_options.into_iter().find(|option|option.id==id);
+            let Some(option)=self.store.snapshot(key).as_ref().and_then(|snapshot|selected(snapshot)) else {
+                return Err(DriverError::bad_request(format!("ACP did not advertise the requested initial {id}")));
+            };
+            if option.value==*value {continue;}
+            if !super::config_projection::acp_choice_allows(&option,value) {
+                return Err(DriverError::bad_request(format!("ACP did not advertise the requested initial {id}")));
             }
+            let patch=match id.as_str() {
+                "session/set_model"=>json!({"modelId":value,"executionId":exec_id}),
+                "session/set_mode"=>json!({"modeId":value,"executionId":exec_id}),
+                _=>json!({"configId":id,"value":value,"executionId":exec_id}),
+            };
+            self.set_config(ctx,key,patch).await?;
+            if !self.store.snapshot(key).as_ref().and_then(|snapshot|selected(snapshot)).is_some_and(|option|option.value==*value){
+                return Err(DriverError::conflict(format!("ACP did not confirm the initial {id}")));
+            }
+        }
+        let final_options=self.store.snapshot(key).map(|snapshot|acp_catalog(&snapshot).config_options).unwrap_or_default();
+        if let Some(id)=expected.iter().find_map(|(id,value)|(!final_options.iter().any(|option|option.id==*id&&option.value==*value)).then_some(id)){
+            return Err(DriverError::conflict(format!("ACP changed the initial {id} while configuring the session")));
+        }
         Ok(())
     }
 }

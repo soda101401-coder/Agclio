@@ -125,6 +125,7 @@ class AgclioSessionClient(
         allowWake:Boolean=true,
         cacheOnly: Boolean = false,
         refresh: Boolean = false,
+        acpProviderId: String? = null,
     ): Result<ProviderControlCatalogResponse> = withContext(Dispatchers.IO) {
         runCatching {
             val url = (baseUrl() + "/api/v2/providers/controls").toHttpUrl().newBuilder()
@@ -134,6 +135,7 @@ class AgclioSessionClient(
                     conversationId?.let { addQueryParameter("conversationId", it) }
                     runtimeId?.let { addQueryParameter("runtimeId", it) }
                     cwd?.let { addQueryParameter("cwd", it) }
+                    acpProviderId?.let { addQueryParameter("acpProviderId", it) }
                     if (!allowWake || cacheOnly) addQueryParameter("wake", "false")
                     if (cacheOnly) addQueryParameter("cacheOnly", "true")
                     if (refresh && !cacheOnly) addQueryParameter("refresh", "true")
@@ -447,12 +449,18 @@ class AgclioSessionClient(
         modelScoped: Boolean? = null,
         extraHeaders: Map<String, String> = emptyMap(),
         mayDispatch: () -> Boolean = { true },
+        conversationId: String? = null,
+        acpProviderId: String? = null,
+        cwd: String? = null,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val body = buildJsonObject {
                 put("profile", profile)
                 put("provider", provider.wire)
                 runtimeId?.takeIf(String::isNotBlank)?.let { put("runtimeId", it) }
+                conversationId?.let { put("conversationId", it) }
+                acpProviderId?.let { put("acpProviderId", it) }
+                cwd?.let { put("cwd", it) }
                 put("configId", configId)
                 put("value", value)
                 modelId?.takeIf(String::isNotBlank)?.let { put("modelId", it) }

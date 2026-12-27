@@ -22,7 +22,7 @@ use std::{
 
 const SCHEMA_VERSION: u32 = 1;
 
-type DefaultsKey = (String, ProviderId, Option<String>);
+type DefaultsKey = (String, ProviderId, Option<String>, Option<String>);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +32,10 @@ pub struct ProviderDefaultsEntry {
     pub provider: ProviderId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_config_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default)]
@@ -78,6 +82,7 @@ fn choice_matches_value(choice: &Value, candidate: &Value) -> bool {
     obj.get("value").is_some_and(|v| v == candidate)
         || obj.get("id").is_some_and(|v| v == candidate)
         || obj.get("native").is_some_and(|v| v == candidate)
+        || obj.get("options").and_then(Value::as_array).is_some_and(|rows|rows.iter().any(|row|choice_matches_value(row,candidate)))
 }
 
 fn option_allows_value(option: &ConfigOption, candidate: &Value) -> bool {
@@ -158,6 +163,7 @@ impl ProviderDefaultsStore {
                         entry.profile.clone(),
                         entry.provider,
                         normalize_runtime_id(entry.runtime_id.as_deref()),
+                        entry.scope.clone(),
                     );
                     loaded.insert(key, entry);
                 }
@@ -174,6 +180,7 @@ impl ProviderDefaultsStore {
         profile: &str,
         provider: ProviderId,
         runtime_id: Option<&str>,
+        scope: Option<&str>,
     ) -> Option<PathBuf> {
         let home = self.home_dir.as_ref()?;
         if !valid_profile(profile) {
@@ -184,7 +191,9 @@ impl ProviderDefaultsStore {
                 .join("profiles")
                 .join(profile)
                 .join("provider_defaults")
-                .join(format!("{}.json", scope_filename(provider, runtime_id))),
+                .join(format!("{}{}.json", scope_filename(provider, runtime_id), scope.map(|scope| {
+                    use sha2::{Digest,Sha256}; format!("-{}",hex::encode(Sha256::digest(scope.as_bytes())))
+                }).unwrap_or_default())),
         )
     }
 
@@ -194,10 +203,14 @@ impl ProviderDefaultsStore {
         provider: ProviderId,
         runtime_id: Option<&str>,
     ) -> Option<ProviderDefaultsEntry> {
+        self.get_scoped(profile,provider,runtime_id,None)
+    }
+    pub(crate) fn get_scoped(&self,profile:&str,provider:ProviderId,runtime_id:Option<&str>,scope:Option<&str>)->Option<ProviderDefaultsEntry>{
+        if provider==ProviderId::Acp && scope.is_none(){return None;}
         let key = (
             profile.to_owned(),
             provider,
-            normalize_runtime_id(runtime_id),
+            normalize_runtime_id(runtime_id), scope.map(str::to_owned),
         );
         self.entries
             .read()
@@ -215,6 +228,11 @@ impl ProviderDefaultsStore {
         model_id: Option<&str>,
         model_scoped: Option<bool>,
     ) -> Result<ProviderDefaultsEntry, String> {
+        self.upsert_option_scoped(profile,provider,runtime_id,config_id,value,model_id,model_scoped,None,false)
+    }
+    pub(crate) fn upsert_option_scoped(&self,profile:&str,provider:ProviderId,runtime_id:Option<&str>,config_id:&str,value:Value,
+        model_id:Option<&str>,model_scoped:Option<bool>,scope:Option<&str>,model_control:bool)->Result<ProviderDefaultsEntry,String>{
+        if provider==ProviderId::Acp && scope.is_none(){return Err("ACP defaults require their negotiated owner".into());}
         if !valid_profile(profile) {
             return Err("Invalid profile".to_owned());
         }
@@ -226,7 +244,7 @@ impl ProviderDefaultsStore {
             return Err(format!("Unsupported default value for {id}"));
         }
         let normalized_runtime = normalize_runtime_id(runtime_id);
-        let key = (profile.to_owned(), provider, normalized_runtime.clone());
+        let key = (profile.to_owned(), provider, normalized_runtime.clone(), scope.map(str::to_owned));
         let entry = {
             let mut guard = self
                 .entries
@@ -239,12 +257,14 @@ impl ProviderDefaultsStore {
                     profile: profile.to_owned(),
                     provider,
                     runtime_id: normalized_runtime.clone(),
+                    scope:scope.map(str::to_owned), model_config_id:None,
                     model: None,
                     options: BTreeMap::new(),
                     model_options: BTreeMap::new(),
                     updated_at_ms: now_ms(),
                 });
-            if id == "model" {
+            if id == "model" || model_control {
+                entry.model_config_id=Some(id.to_owned());
                 entry.model = value
                     .as_str()
                     .map(str::trim)
@@ -271,7 +291,7 @@ impl ProviderDefaultsStore {
             entry.updated_at_ms = now_ms();
             entry.clone()
         };
-        if let Some(path) = self.disk_path(profile, provider, normalized_runtime.as_deref()) {
+        if let Some(path) = self.disk_path(profile, provider, normalized_runtime.as_deref(),scope) {
             let _ = write_json_atomic(&path, &entry);
         }
         Ok(entry)
@@ -287,15 +307,16 @@ impl ProviderDefaultsStore {
         runtime_id: Option<&str>,
         catalog: &mut ProviderControlCatalog,
     ) {
-        let Some(entry) = self.get(profile, provider, runtime_id) else {
-            return;
-        };
+        self.apply_to_catalog_scoped(profile,provider,runtime_id,catalog,None)
+    }
+    pub(crate) fn apply_to_catalog_scoped(&self,profile:&str,provider:ProviderId,runtime_id:Option<&str>,catalog:&mut ProviderControlCatalog,scope:Option<&str>){
+        let Some(entry) = self.get_scoped(profile, provider, runtime_id,scope) else { return; };
         if let Some(saved_model) = entry.model.as_deref() {
             let candidate = json!(saved_model);
             if let Some(model_opt) = catalog
                 .config_options
                 .iter_mut()
-                .find(|o| o.id == "model" || o.category == "model")
+                .find(|o| entry.model_config_id.as_deref().map_or(o.id == "model" || o.category == "model", |id|o.id==id))
             {
                 if option_allows_value(model_opt, &candidate) {
                     model_opt.value = candidate;
@@ -305,7 +326,7 @@ impl ProviderDefaultsStore {
         let effective_model = catalog
             .config_options
             .iter()
-            .find(|o| o.id == "model" || o.category == "model")
+            .find(|o| entry.model_config_id.as_deref().map_or(o.id=="model" || o.category=="model",|id|o.id==id))
             .and_then(|o| o.value.as_str())
             .map(str::to_owned)
             .or_else(|| entry.model.clone());
@@ -336,16 +357,18 @@ impl ProviderDefaultsStore {
         runtime_id: Option<&str>,
         params: &mut Value,
     ) {
-        let Some(entry) = self.get(profile, provider, runtime_id) else {
-            return;
-        };
+        self.merge_into_draft_controls_scoped(profile,provider,runtime_id,params,None)
+    }
+    pub(crate) fn merge_into_draft_controls_scoped(&self,profile:&str,provider:ProviderId,runtime_id:Option<&str>,params:&mut Value,scope:Option<&str>){
+        let Some(entry)=self.get_scoped(profile,provider,runtime_id,scope) else{return;};
+        let model_config_id=entry.model_config_id.as_deref().unwrap_or("model");
         let Some(root) = params.as_object_mut() else {
             return;
         };
         let explicit_model = root
             .get(draft_controls::FIELD)
             .and_then(|v| v.as_object())
-            .and_then(|m| m.get("model"))
+            .and_then(|m| m.get(model_config_id))
             .and_then(Value::as_str)
             .or_else(|| root.get("model").and_then(Value::as_str))
             .map(str::trim)
@@ -356,8 +379,8 @@ impl ProviderDefaultsStore {
         let mut merged = Map::new();
         if explicit_model.is_none() {
             if let Some(model) = entry.model.as_deref() {
-                if is_supported_draft_control(provider, "model") {
-                    merged.insert("model".to_owned(), json!(model));
+                if is_supported_draft_control(provider, model_config_id) {
+                    merged.insert(model_config_id.to_owned(), json!(model));
                 }
             }
         }
@@ -448,6 +471,23 @@ mod tests {
             ],
             native_ext: Value::Null,
         }
+    }
+
+    #[test]
+    fn acp_defaults_use_exact_owner_and_native_model_config_id() {
+        let store=ProviderDefaultsStore::new();
+        assert!(store.upsert_option("work",ProviderId::Acp,Some("r"),"model",json!("old"),None,None).is_err());
+        store.upsert_option_scoped("work",ProviderId::Acp,Some("r"),"native-model",json!("a"),None,None,Some("a"),true).unwrap();
+        store.upsert_option_scoped("work",ProviderId::Acp,Some("r"),"native-model",json!("b"),None,None,Some("b"),true).unwrap();
+        assert!(store.get("work",ProviderId::Acp,Some("r")).is_none());
+        assert!(store.get_scoped("work",ProviderId::Acp,Some("r"),Some("other")).is_none());
+        let mut params=json!({});
+        store.merge_into_draft_controls_scoped("work",ProviderId::Acp,Some("r"),&mut params,Some("a"));
+        assert_eq!(params["agclioDraftControls"]["native-model"],"a");
+        assert!(params["agclioDraftControls"].get("model").is_none());
+        let mut params=json!({"agclioDraftControls":{"native-model":"explicit"}});
+        store.merge_into_draft_controls_scoped("work",ProviderId::Acp,Some("r"),&mut params,Some("b"));
+        assert_eq!(params["agclioDraftControls"]["native-model"],"explicit");
     }
 
     #[test]

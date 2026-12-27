@@ -73,8 +73,14 @@ internal fun SessionSnapshot.acpSessionOptions(): List<AcpSessionOption> = build
         }
         add(AcpSessionOption(visible) { choice ->
             buildJsonObject {
-                put("configId", native.id)
-                put("value", if (isBoolean) JsonPrimitive(choice.toBooleanStrict()) else JsonPrimitive(choice))
+                when (native.id) {
+                    "session/set_model" -> put("modelId", choice)
+                    "session/set_mode" -> put("modeId", choice)
+                    else -> {
+                        put("configId", native.id)
+                        put("value", if (isBoolean) JsonPrimitive(choice.toBooleanStrict()) else JsonPrimitive(choice))
+                    }
+                }
             }
         })
     }

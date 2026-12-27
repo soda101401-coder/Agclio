@@ -326,6 +326,10 @@ internal fun BoxScope.ChatScreenDialogsHost(
         ChatModelSheetsHost(
             currentConv = currentConv,
             routedControls = backendControls,
+            draftAcpControls = if (dialogs.showModelSelector && currentConv?.acpProvider != null && currentConv.sessionId.isBlank()) {
+                rememberDraftQuickPanelControls(viewModel, currentConv, selectedModelId, statuses.focusedRustAuth,
+                    ai.antigem.data.session.ProviderId.ACP, hasNativeOptions = false)
+            } else null,
             isClaudeChat = mode.isClaude,
             isCodexChat = mode.isCodex,
             isOpenCodeChat = mode.isOpenCode,

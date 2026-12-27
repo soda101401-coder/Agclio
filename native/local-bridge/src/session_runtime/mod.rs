@@ -514,6 +514,7 @@ struct ListQuery {
     provider: Option<String>,
     conversation_id: Option<String>,
     cwd: Option<String>,
+    acp_provider_id: Option<String>,
 }
 
 async fn list_provider_capabilities(
@@ -605,6 +606,27 @@ async fn get_provider_controls(
         return err_response(DriverError::conflict("Session belongs to another runtime"));
     }
     if query.cwd.as_deref().is_some_and(|cwd| cwd.is_empty() || cwd.chars().any(char::is_control)) { return err_response(DriverError::bad_request("Invalid catalog cwd")); }
+    // ACP options are negotiated by a concrete native session. An ACP draft
+    // alias can read only its own already-negotiated saved snapshot (zero CLI
+    // starts). The generic provider cache has no native agent/account identity.
+    if provider == ProviderId::Acp {
+        let snapshot=key.as_ref().and_then(|key|drivers::acp::acp_catalog_snapshot(&runtime.store,key,
+            ctx.runtime_id.as_deref(),query.acp_provider_id.as_deref(),query.cwd.as_deref()));
+        let Some(snapshot)=snapshot else {
+            return Json(json!({"success":true,"profile":ctx.profile,"catalog":types::ProviderControlCatalog{
+                provider,config_options:Vec::new(),native_ext:serde_json::Value::Null},"source":"atRestMiss"})).into_response();
+        };
+        let draft=key.as_ref().is_some_and(|key|key!=&snapshot.key);
+        let mut catalog=drivers::acp::acp_catalog(&snapshot);
+        let runtime_id=snapshot.native_ext["runtimeId"].as_str();
+        if draft { if let Some(owner)=drivers::acp::acp_defaults_scope(&runtime.store,&snapshot) {
+            runtime.provider_defaults.apply_to_catalog_scoped(&ctx.profile,provider,runtime_id,&mut catalog,Some(&owner));
+        }}
+        let values=snapshot.config_options.iter().map(|o|(o.id.clone(),o.value.clone())).collect::<serde_json::Map<String,serde_json::Value>>();
+        return Json(json!({"success":true,"profile":ctx.profile,"catalog":catalog,
+            "source":if draft{"atRestCached"}else{"sessionCached"},"freshness":"cached",
+            "snapshotRevision":snapshot.revision,"snapshotEpoch":snapshot.bridge_epoch,"snapshotValues":values})).into_response();
+    }
     let scope = control_catalog_scope(&runtime, &ctx, provider, query.cwd.as_deref());
     // A cache-only caller must never enter a driver, even on a MISS
     // or when wake=true is also supplied. Preserve older live-read behavior.
@@ -709,6 +731,9 @@ struct SaveProviderDefaultRequest {
     model_id: Option<String>,
     #[serde(default)]
     model_scoped: Option<bool>,
+    #[serde(default)] conversation_id: Option<String>,
+    #[serde(default)] acp_provider_id: Option<String>,
+    #[serde(default)] cwd: Option<String>,
 }
 
 async fn get_provider_defaults(
@@ -744,14 +769,15 @@ async fn post_provider_defaults(
         Ok(ctx) => ctx,
         Err(err) => return err_response(err),
     };
-    match runtime.provider_defaults.upsert_option(
-        &ctx.profile,
-        req.provider,
-        ctx.runtime_id.as_deref(),
-        &req.config_id,
-        req.value,
-        req.model_id.as_deref(),
-        req.model_scoped,
+    let acp_owner = if req.provider==ProviderId::Acp {
+        req.conversation_id.as_deref().and_then(|id|SessionKey::validated(&ctx.profile,ProviderId::Acp,id).ok())
+            .and_then(|key|drivers::acp::acp_catalog_snapshot(&runtime.store,&key,ctx.runtime_id.as_deref(),req.acp_provider_id.as_deref(),req.cwd.as_deref()))
+    }else{None};
+    let scope=acp_owner.as_ref().and_then(|snapshot|drivers::acp::acp_defaults_scope(&runtime.store,snapshot));
+    let model_control=acp_owner.as_ref().is_some_and(|snapshot|drivers::acp::acp_catalog(snapshot).config_options.iter().any(|option|option.id==req.config_id&&option.category=="model"));
+    match runtime.provider_defaults.upsert_option_scoped(
+        &ctx.profile,req.provider,ctx.runtime_id.as_deref(),&req.config_id,req.value,
+        req.model_id.as_deref(),req.model_scoped,scope.as_deref(),model_control,
     ) {
         Ok(saved) => Json(json!({
             "success": true,
@@ -1560,7 +1586,15 @@ async fn dispatch_command(
     let _workspace_admission=if matches!(&command,SessionCommand::Create{..}|SessionCommand::Resume{..}){Some(runtime.workspace_read_guard().await)}else{None};
     match command {
         SessionCommand::Create { provider, mut params } => {
-            runtime.provider_defaults.merge_into_draft_controls(&ctx.profile, provider, ctx.runtime_id.as_deref(), &mut params);
+            if provider==ProviderId::Acp {
+                if params["agclioAcpDraft"]["preview"]!=true {
+                    let stored=params["agclioAcpDraft"]["id"].as_str().and_then(|id|SessionKey::validated(&ctx.profile,provider,id).ok())
+                        .and_then(|key|drivers::acp::acp_catalog_snapshot(&runtime.store,&key,ctx.runtime_id.as_deref(),params["providerId"].as_str(),params["cwd"].as_str()));
+                    if let Some(scope)=stored.as_ref().and_then(|snapshot|drivers::acp::acp_defaults_scope(&runtime.store,snapshot)){
+                        runtime.provider_defaults.merge_into_draft_controls_scoped(&ctx.profile,provider,ctx.runtime_id.as_deref(),&mut params,Some(&scope));
+                    }
+                }
+            } else { runtime.provider_defaults.merge_into_draft_controls(&ctx.profile, provider, ctx.runtime_id.as_deref(), &mut params); }
             if let Err(error) = draft_controls::create(provider, &mut params) { return err_response(error); }
             // Remove the product-only extraction configuration before native RPC.
             let _=memory_jobs::take_config(&mut params);
@@ -1667,7 +1701,7 @@ async fn dispatch_command(
                 Some(f)
             }else{None};
             // Fingerprint above covers the original frozen intent, not its provider-specific projection.
-            if params["agclioComposer"]["firstTurn"] == true {
+            if provider != ProviderId::Acp && params["agclioComposer"]["firstTurn"] == true {
                 runtime.provider_defaults.merge_into_draft_controls(&ctx.profile, provider, ctx.runtime_id.as_deref(), &mut params);
             }
             if let Err(error) = draft_controls::turn(provider, &mut params) { return err_response(error); }
@@ -1833,8 +1867,11 @@ async fn dispatch_command(
             match driver.set_config(&ctx, &key, patch.clone()).await {
                 Ok(reply) => {
                     if persist_default {
-                        if let Some(config_id) = patch.get("configId").and_then(|v| v.as_str()) {
-                            let value = patch.get("value").cloned().unwrap_or(serde_json::Value::Null);
+                        let acp_legacy = if provider==ProviderId::Acp && patch.get("configId").is_none() {
+                            patch.get("modelId").map(|value|("session/set_model",value)).or_else(||patch.get("modeId").map(|value|("session/set_mode",value)))
+                        } else{None};
+                        if let Some(config_id) = patch.get("configId").and_then(|v| v.as_str()).or(acp_legacy.map(|(id,_)|id)) {
+                            let value = patch.get("value").or(acp_legacy.map(|(_,value)|value)).cloned().unwrap_or(serde_json::Value::Null);
                             let model_id = patch
                                 .get("expectedModel")
                                 .and_then(|v| v.as_str())
@@ -1848,14 +1885,12 @@ async fn dispatch_command(
                                             .map(str::to_owned)
                                     })
                                 });
-                            let _ = runtime.provider_defaults.upsert_option(
-                                &ctx.profile,
-                                provider,
-                                ctx.runtime_id.as_deref(),
-                                config_id,
-                                value,
-                                model_id.as_deref(),
-                                None,
+                            let acp_snapshot = if provider==ProviderId::Acp {runtime.store.snapshot(&key)}else{None};
+                            let acp_scope=acp_snapshot.as_ref().and_then(|snapshot|drivers::acp::acp_defaults_scope(&runtime.store,snapshot));
+                            let model_control=acp_snapshot.as_ref().is_some_and(|snapshot|drivers::acp::acp_catalog(snapshot).config_options.iter().any(|option|option.id==config_id&&option.category=="model"));
+                            let runtime_id=acp_snapshot.as_ref().and_then(|snapshot|snapshot.native_ext["runtimeId"].as_str()).or(ctx.runtime_id.as_deref());
+                            let _ = runtime.provider_defaults.upsert_option_scoped(
+                                &ctx.profile,provider,runtime_id,config_id,value,model_id.as_deref(),None,acp_scope.as_deref(),model_control,
                             );
                         }
                     }

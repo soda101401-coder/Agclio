@@ -94,10 +94,26 @@ pub(super) fn parse_config_options(options: &[Value]) -> Vec<ConfigOption> {
         .collect()
 }
 
+/// Recursively consume the agent's advertised select groups and real boolean type.
+pub(super) fn acp_choice_allows(option:&ConfigOption,value:&Value)->bool{
+    fn matches(rows:&[Value],value:&Value)->bool{
+        rows.iter().any(|row|row==value || row.get("value")==Some(value) || row.get("id")==Some(value)
+            || row["options"].as_array().is_some_and(|children|matches(children,value)))
+    }
+    (option.control_type.as_deref()==Some("boolean")&&value.is_boolean()) || matches(&option.choices,value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse_config_options;
     use serde_json::json;
+
+    #[test]
+    fn grouped_native_choices_are_valid_initial_values() {
+        let choices=super::parse_config_options(&[json!({"id":"effort","type":"select","currentValue":"low","options":[{"group":"tiers","name":"Tiers","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]})]);
+        assert!(super::acp_choice_allows(&choices[0],&json!("high")));
+        assert!(!super::acp_choice_allows(&choices[0],&json!("unadvertised")));
+    }
 
     #[test]
     fn normalizes_acp_aliases_and_permission_ids_while_preserving_unknown_other() {

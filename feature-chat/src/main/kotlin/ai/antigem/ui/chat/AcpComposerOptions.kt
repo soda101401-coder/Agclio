@@ -174,7 +174,7 @@ internal fun AcpSessionSettingsPage(
             localize = { control -> acpSessionSettingsControlText(context, control) },
         ).acpSessionGroups()
     }.orEmpty()
-    val enabled = liveControls?.connection == AgentConnection.READY
+    val enabled = liveControls != null && conversation?.readOnly == false && groups.isNotEmpty()
     SettingsSubPage(title = stringResource(R.string.acp_composer_session_settings), onBack = onBack) {
         if (groups.isEmpty() || !enabled) {
             DsSectionFooter(text = stringResource(

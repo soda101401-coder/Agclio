@@ -208,8 +208,10 @@ impl AcpDriver {
         else {
             return;
         };
+        let confirmed=|id:&str,value:&Value| self.store.snapshot(key).is_some_and(|snapshot|
+            acp_catalog(&snapshot).config_options.iter().any(|o|o.id==id&&o.value==*value));
         let mut all_ok = true;
-        if let Some(mode_id) = pending.get("modeId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        if let Some(mode_id) = pending.get("modeId").and_then(Value::as_str).filter(|s| !s.is_empty() && !confirmed("session/set_mode",&json!(s))) {
             match host
                 .rpc_request(
                     &ctx.profile,
@@ -230,7 +232,7 @@ impl AcpDriver {
                 Err(_) => all_ok = false,
             }
         }
-        if let Some(model_id) = pending.get("modelId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        if let Some(model_id) = pending.get("modelId").and_then(Value::as_str).filter(|s| !s.is_empty() && !self.store.snapshot(key).is_some_and(|snapshot|acp_catalog(&snapshot).config_options.iter().any(|option|option.category=="model"&&option.value==json!(s)))) {
             let model_config_id = self.store.snapshot(key).and_then(|snap| {
                 snap.config_options
                     .iter()
@@ -262,20 +264,19 @@ impl AcpDriver {
             };
             match resp {
                 Ok((_, res)) => {
-                    let confirmed = res["models"]["currentModelId"].as_str().unwrap_or(model_id);
                     self.apply_session_setup_response(key, &res);
-                    self.store.apply_delta(
-                        key,
-                        SessionDelta::NativeExtPatched {
-                            patch: json!({ "models": { "currentModelId": confirmed } }),
-                        },
-                    );
+                    if !self.store.snapshot(key).is_some_and(|snapshot|snapshot.config_options.iter().any(|option|option.category=="model")){
+                        let native_model=res["models"]["currentModelId"].as_str().unwrap_or(model_id);
+                        self.store.apply_delta(key,SessionDelta::NativeExtPatched{patch:json!({"models":{"currentModelId":native_model}})});
+                    }
+                    if !self.store.snapshot(key).is_some_and(|snapshot|acp_catalog(&snapshot).config_options.iter().any(|option|option.category=="model"&&option.value==json!(model_id))) {all_ok=false;}
                 }
                 Err(_) => all_ok = false,
             }
         }
         if let Some(opts_map) = pending.get("configOptions").and_then(Value::as_object) {
             for (cid, v) in opts_map {
+                if confirmed(cid,v){continue;}
                 let val = if let Some(b) = v.as_bool() {
                     AcpConfigValue::Boolean(b)
                 } else if let Some(s) = v.as_str() {
@@ -295,7 +296,7 @@ impl AcpDriver {
                     )
                     .await
                 {
-                    Ok((_, res)) => self.apply_session_setup_response(key, &res),
+                    Ok((_, res)) => { self.apply_session_setup_response(key,&res); if !confirmed(cid,v){all_ok=false;} },
                     Err(_) => all_ok = false,
                 }
             }
@@ -380,10 +381,13 @@ impl AcpDriver {
             let draft = native_draft::AcpDraftRequest::parse(ctx, &params, requested_cwd)?;
             let _draft_guard = if draft.is_some() { Some(self.draft_gate.lock().await) } else { None };
             if let Some(draft) = draft.as_ref() {
-                if let Some(existing) = self.reuse_native_draft(ctx, draft, &params).await? { return Ok(existing); }
+                if let Some(mut existing) = self.reuse_native_draft(ctx, draft, &params).await? {
+                    if draft.preview { existing.config_options=acp_catalog(&existing).config_options; }
+                    return Ok(existing);
+                }
             }
             let metadata = params.get("_meta").or_else(|| params.get("metadata")).cloned();
-            let initial_config = Self::parse_initial_config(&params)?;
+            let mut initial_config = Self::parse_initial_config(&params)?;
             let explicit = params["executionId"].as_str().or(ctx.instance_id.as_deref());
             let provider_id = params["providerId"].as_str().filter(|id| !id.is_empty());
             let param_runtime = params["runtimeId"].as_str().filter(|id| !id.is_empty());
@@ -405,6 +409,8 @@ impl AcpDriver {
             } else if process.is_none() {
                 return Err(DriverError::bad_request("ACP create requires providerId or an explicit execution"));
             }
+            if params.get("agclioAcpInitialControls").is_some() && !host.channel_capabilities(&ctx.profile,None,process)
+                .is_some_and(|caps|caps.native_actions.iter().any(|action|action=="session_options")) { initial_config.clear(); }
             let mcp_servers = self.shared_mcp_servers(ctx,&params,provider_id,runtime_id,None,process).await?;
             let frame = encode_session_setup(1, "session/new", cwd, mcp_servers, None, metadata, &initial_config)
                 .map_err(|e| DriverError::bad_request(e.to_string()))?;
@@ -448,7 +454,7 @@ impl AcpDriver {
             self.apply_session_setup_response(&key, &result);
             if let Some(draft) = draft.as_ref() {
                 self.record_native_draft(draft, &key, &exec_id);
-                if draft.preview { return Ok(self.store.snapshot_or_empty(&key)); }
+                if draft.preview { let mut snapshot=self.store.snapshot_or_empty(&key); snapshot.config_options=acp_catalog(&snapshot).config_options; return Ok(snapshot); }
             }
             self.apply_initial_draft_options(ctx, &key, &exec_id, &params).await?;
             if draft.is_some() { self.set_draft_state(&key, "adopted"); }
@@ -483,9 +489,6 @@ impl ProviderDriver for AcpDriver {
         self.host.as_ref()?.session_capabilities(&key.profile, &key.conversation_id)
     }
 
-    fn hydrate_offline_snapshot(&self, snapshot: &mut SessionSnapshot) {
-        self.hydrate_panel_from_cache(snapshot);
-    }
     fn auth_action<'a>(&'a self, ctx: &'a DriverContext, action: &'a str, params: Value) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let host = self.require_host()?;
@@ -549,8 +552,14 @@ impl ProviderDriver for AcpDriver {
         })
     }
     fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>>{Box::pin(async move{self.require_host()?.probe_provider_auth(&ctx.profile,ctx.runtime_id.as_deref(),ctx.instance_id.as_deref()).await.map_err(Self::map_io_err)})}
-    fn control_catalog<'a>(&'a self,ctx:&'a DriverContext,key:Option<&'a SessionKey>, _cwd: Option<&'a str>)->BoxFuture<'a,Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
-        Box::pin(async move {use crate::session_runtime::types::ProviderControlCatalog; let key=key.ok_or_else(||DriverError::bad_request("ACP controls require a negotiated session"))?;let snap=self.store.snapshot(key).ok_or_else(||DriverError::unavailable("ACP session is not loaded"))?;if key.profile!=ctx.profile||key.provider!=ProviderId::Acp||ctx.runtime_id.as_deref().is_some_and(|id|snap.native_ext["runtimeId"].as_str()!=Some(id)){return Err(DriverError::conflict("ACP session owner changed"))}Ok(ProviderControlCatalog{provider:ProviderId::Acp,config_options:snap.config_options,native_ext:Value::Null})})
+    fn control_catalog<'a>(&'a self,ctx:&'a DriverContext,key:Option<&'a SessionKey>, cwd: Option<&'a str>)->BoxFuture<'a,Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
+        Box::pin(async move {
+            let key=key.ok_or_else(||DriverError::bad_request("ACP controls require a negotiated session"))?;
+            if key.profile!=ctx.profile || key.provider!=ProviderId::Acp {return Err(DriverError::conflict("ACP session owner changed"));}
+            let snapshot=session_setup_projection::acp_catalog_snapshot(&self.store,key,ctx.runtime_id.as_deref(),None,cwd)
+                .ok_or_else(||DriverError::unavailable("ACP session controls are not available for this owner"))?;
+            Ok(session_setup_projection::acp_catalog(&snapshot))
+        })
     }
 
     fn list_sessions<'a>(
@@ -760,7 +769,7 @@ impl ProviderDriver for AcpDriver {
             }
             let mut snap = self.store.snapshot_or_empty(key);
             if !resumed_live {
-                self.hydrate_panel_from_cache(&mut snap);
+                // Never fill this session from another ACP agent's panel.
             }
             Ok(snap)
         })
@@ -900,11 +909,11 @@ impl ProviderDriver for AcpDriver {
                 };
                 config_entries.push((config_id.to_owned(), val));
             }
-            let mode_id = patch["modeId"]
+            let mut mode_id = patch["modeId"]
                 .as_str()
                 .or_else(|| patch["mode"].as_str())
                 .filter(|s| !s.is_empty());
-            let model_id = patch["modelId"]
+            let mut model_id = patch["modelId"]
                 .as_str()
                 .or_else(|| patch["model"].as_str())
                 .filter(|s| !s.is_empty());
@@ -924,6 +933,21 @@ impl ProviderDriver for AcpDriver {
                 return Err(DriverError::bad_request("ACP set_config requires configId, modeId, modelId, or option map"));
             }
 
+            // A legacy caller may name mode/model directly. If the native
+            // session advertises a modern config option, use that same ID.
+            let snapshot=self.store.snapshot(key);
+            if let Some(mode)=mode_id {
+                if let Some(option)=snapshot.as_ref().and_then(|s|s.config_options.iter().find(|o|o.category=="mode")) {
+                    if !config_entries.iter().any(|(id,_)|id==&option.id) {config_entries.push((option.id.clone(),json!(mode)));}
+                    mode_id=None;
+                }
+            }
+            if let Some(model)=model_id {
+                if let Some(option)=snapshot.as_ref().and_then(|s|s.config_options.iter().find(|o|o.category=="model"||o.id=="model")) {
+                    if !config_entries.iter().any(|(id,_)|id==&option.id) {config_entries.push((option.id.clone(),json!(model)));}
+                    model_id=None;
+                }
+            }
             let live_host = self.host.as_ref().filter(|h| h.has_live_channel(&ctx.profile));
             let Some(host) = live_host else {
                 let pending = self.stage_offline_config(key, mode_id, model_id, &config_entries);
@@ -951,6 +975,9 @@ impl ProviderDriver for AcpDriver {
                 match resp {
                     Ok((_, res)) => {
                         self.apply_session_setup_response(key, &res);
+                        if !self.store.snapshot(key).is_some_and(|snapshot|snapshot.config_options.iter().any(|option|option.id==*config_id&&option.value==*raw_val)) {
+                            return Err(DriverError::conflict(format!("ACP did not confirm {config_id}")));
+                        }
                         results.push(res);
                     }
                     Err(err) if err.status == axum::http::StatusCode::SERVICE_UNAVAILABLE && results.is_empty() => {
@@ -1478,6 +1505,7 @@ mod config_projection;
 mod plan_projection;
 #[path = "acp_session_setup_projection.rs"]
 mod session_setup_projection;
+pub(crate) use session_setup_projection::{acp_catalog,acp_catalog_snapshot,acp_defaults_scope};
 
 #[path = "acp_approval_projection.rs"]
 mod approval_projection;

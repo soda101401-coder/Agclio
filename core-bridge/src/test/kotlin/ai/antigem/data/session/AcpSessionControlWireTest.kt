@@ -27,6 +27,17 @@ class AcpSessionControlWireTest {
     )
 
     @Test
+    fun rustProjectedLegacyOptionsKeepTheActualProtocolMethod() {
+        val snap=snapshot(listOf(
+            ConfigOption("session/set_model","model","Model",value=JsonPrimitive("m1"),choices=listOf(choice("m1","Model 1"),choice("m2","Model 2"))),
+            ConfigOption("session/set_mode","mode","Mode",value=JsonPrimitive("ask"),choices=listOf(choice("ask","Ask"),choice("code","Code"))),
+        ))
+        val options=snap.acpSessionOptions()
+        assertEquals(buildJsonObject { put("modelId","m2") },options[0].patch("m2"))
+        assertEquals(buildJsonObject { put("modeId","code") },options[1].patch("code"))
+    }
+
+    @Test
     fun legacyModesStillProjectWhenConfigOptionsContainModelAndReasoning() {
         val snap = snapshot(
             configOptions = listOf(

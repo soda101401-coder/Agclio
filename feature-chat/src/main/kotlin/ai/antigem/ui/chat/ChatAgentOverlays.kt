@@ -109,6 +109,7 @@ internal fun ChatCloudDialogsHost(
 internal fun ChatModelSheetsHost(
     currentConv: Conversation?,
     routedControls: ai.antigem.data.agent.AgentChatControls?,
+    draftAcpControls: DraftQuickPanelPresentation? = null,
     isClaudeChat: Boolean,
     isCodexChat: Boolean,
     isOpenCodeChat: Boolean,
@@ -134,27 +135,34 @@ internal fun ChatModelSheetsHost(
     if (currentConv?.acpProvider != null) {
         val id = currentConv.id
         val controls = routedControls?.takeIf { it.conversationId == id }
-        val connected = controls?.connection == AgentConnection.READY && currentConv.sessionId.isNotBlank()
+        val draft = currentConv.sessionId.isBlank()
+        val draftModels = draftAcpControls?.groups?.firstOrNull {
+            it.category == ai.antigem.data.agent.AgentControlCategory.MODEL
+        }
+        val models = if (draft) draftModels?.options.orEmpty().map {
+            AiModel(id = it.id, displayName = it.label, description = it.description)
+        } else controls?.models.orEmpty()
+        val selected = if (draft) draftModels?.options?.firstOrNull { it.selected }?.id.orEmpty()
+            else controls?.modelId.orEmpty()
         val canReconnect = canReconnectAcpModelPicker(currentConv.sessionId, controls?.connection)
-        val awaitingSessionModels = currentConv.sessionId.isNotBlank() && currentConv.parentConversationId == null &&
-            !currentConv.readOnly && !currentConv.isCloud &&
-            (controls?.connection == AgentConnection.DISCONNECTED || controls?.connection == AgentConnection.CONNECTING)
+        val refreshing = if (draft) draftAcpControls?.loading == true else controls?.connection == AgentConnection.CONNECTING
         androidx.compose.runtime.key(id, currentConv.acpProvider) {
             ai.antigem.ui.models.AdvertisedModelSheet(
-                models = if (awaitingSessionModels) emptyList() else controls?.models.orEmpty(),
-                selectedModelId = controls?.modelId.orEmpty(),
-                refreshing = controls?.connection == AgentConnection.CONNECTING,
-                onRefresh = onReconnectControls.takeIf { canReconnect },
-                onSelect = { modelId -> onSelectModel(id, modelId) },
+                models = models,
+                selectedModelId = selected,
+                refreshing = refreshing,
+                onRefresh = if (draft) draftAcpControls?.retry else onReconnectControls.takeIf { canReconnect },
+                onSelect = { modelId ->
+                    if (draft) draftModels?.options?.firstOrNull { it.id == modelId }?.onSelect?.invoke()
+                    else onSelectModel(id, modelId)
+                },
                 onDismiss = onDismissModelSelector,
-                enabled = connected,
+                enabled = !currentConv.readOnly && models.isNotEmpty(),
                 tools = tools,
-                emptyMessage = if (awaitingSessionModels) stringResource(
-                    if (controls?.connection == AgentConnection.CONNECTING) R.string.agclio_connection_connecting
-                    else R.string.agclio_connection_disconnected
-                ) else if (currentConv.sessionId.isBlank() && controls?.connection != AgentConnection.CONNECTING) {
-                    stringResource(R.string.acp_start_model_unsupported)
-                } else null,
+                emptyMessage = if (!draft && models.isEmpty() && canReconnect) stringResource(
+                    if (refreshing) R.string.agclio_connection_connecting else R.string.agclio_connection_disconnected
+                ) else if (draft && models.isEmpty() && !refreshing && draftAcpControls?.retry == null)
+                    stringResource(R.string.acp_start_model_unsupported) else null,
             )
         }
     } else if (isClaudeChat) {

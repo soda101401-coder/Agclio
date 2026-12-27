@@ -171,7 +171,9 @@ pub(super) fn create(provider: ProviderId, params: &mut Value) -> Result<(), Dri
                 if !value.is_string() && !value.is_boolean() {
                     return Err(DriverError::bad_request(format!("Unsupported ACP draft value for {id}")));
                 }
-                encoded.push(json!({ "configId": id, "value": value }));
+                if !matches!(id.as_str(), "session/set_model" | "session/set_mode") {
+                    encoded.push(json!({ "configId": id, "value": value }));
+                }
             }
             params["configOptions"] = json!(encoded);
             params["agclioAcpInitialControls"] = json!(options);
