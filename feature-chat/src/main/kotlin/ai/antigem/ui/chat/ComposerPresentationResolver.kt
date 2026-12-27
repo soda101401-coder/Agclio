@@ -78,7 +78,7 @@ internal fun resolveComposerAvailability(
     val agyMissing = state.agyNotInstalled
     val isOnline = when {
         hasBackendControls -> activeControls?.connection == AgentConnection.READY
-        state.isPaseoChat -> state.paseoConnected
+        state.isPaseoChat -> false
         rustSignedIn && !agyMissing -> true
         state.isCodexChat -> codexState.isComposerOnline
         state.isOpenCodeChat -> !openCodeState.isBlocking
@@ -90,7 +90,8 @@ internal fun resolveComposerAvailability(
         !state.serverRestarting && authBlock == null &&
         (!hasBackendControls || activeControls?.approval == null)
     val isAuth = when {
-        state.currentConv?.acpProvider != null || state.isPaseoChat || state.isOpenCodeChat -> true
+        state.isPaseoChat -> false
+        state.currentConv?.acpProvider != null || state.isOpenCodeChat -> true
         authBlock != null || (state.isDshChat && state.dshAccountState.signingIn) -> false
         rustSignedIn -> true
         hasBackendControls -> true
@@ -103,7 +104,7 @@ internal fun resolveComposerAvailability(
     }
     val controlsReady = !state.serverRestarting && isAuth && when {
         hasBackendControls -> activeControls?.connection == AgentConnection.READY || canWake
-        state.isPaseoChat -> state.paseoConnected
+        state.isPaseoChat -> false
         rustSignedIn && !agyMissing -> true
         state.isClaudeChat -> (claudeChatState == ClaudeStatus.READY && isAuth) || (canWake && isAuth)
         state.isCodexChat -> (codexState.isComposerOnline || canWake) && isAuth

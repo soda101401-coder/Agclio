@@ -33,7 +33,7 @@ private fun FoundationControlsPreview() {
         var fontSize by remember { mutableFloatStateOf(100f) }
         var selectedMode by remember { mutableStateOf("跟随系统") }
         var dialog by remember { mutableStateOf<String?>(null) }
-        var draft by remember { mutableStateOf("Paseo Agent") }
+        var draft by remember { mutableStateOf("Agent") }
 
         Surface(color = dsGroupedCanvasColor()) {
             Column(

@@ -72,7 +72,7 @@ internal fun LocalAutomationEditorDialog(
     var notifyOnlyOnIssue by remember(initial?.id) { mutableStateOf(initial?.notifyOnlyOnIssue ?: false) }
     var page by remember(initial?.id) { mutableStateOf(AutomationEditorPage.FORM) }
 
-    val engineOptions = remember { AutomationEngine.entries.filterNot { it == AutomationEngine.INSPECTION } }
+    val engineOptions = remember { AutomationEngine.entries.filterNot { it == AutomationEngine.INSPECTION || it.retired } }
     val scheduleOptions = listOf(
         DsSegmentOption(AutomationScheduleType.INTERVAL, stringResource(R.string.local_automations_sched_interval)),
         DsSegmentOption(AutomationScheduleType.DAILY, stringResource(R.string.local_automations_sched_daily)),
@@ -80,7 +80,7 @@ internal fun LocalAutomationEditorDialog(
     )
     val selectedTarget = nativeTargets.singleOrNull { it.id == nativeTarget }
     val interval = intervalText.toIntOrNull()
-    val canSave = prompt.isNotBlank() && (!engine.requiresNativeIdentity || selectedTarget != null) &&
+    val canSave = !engine.retired && prompt.isNotBlank() && (!engine.requiresNativeIdentity || selectedTarget != null) &&
         if (scheduleType == AutomationScheduleType.DAILY) dailyTime.isReady
         else interval != null && interval >= LocalAutomationTask.MIN_INTERVAL_MINUTES
 

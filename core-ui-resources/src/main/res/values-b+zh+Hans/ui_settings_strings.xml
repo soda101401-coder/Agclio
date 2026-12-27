@@ -555,7 +555,7 @@
     <string name="agclio_mcp_catalog_readme_error">无法加载 README：%1$s</string>
     <string name="agclio_paseo_connection">连接</string>
     <string name="agclio_paseo_defaults">默认配置</string>
-    <string name="agclio_paseo_diagnostics">诊断</string>
+    <string name="agclio_diagnostics">诊断</string>
     <string name="agclio_paseo_idle">未连接</string>
     <string name="agclio_paseo_starting">启动中</string>
     <string name="agclio_paseo_connecting">连接中</string>
@@ -605,8 +605,8 @@
     <string name="agclio_paseo_password">密码</string>
     <string name="agclio_paseo_no_auth">无认证</string>
     <string name="agclio_paseo_daemon_password">Daemon 密码</string>
-    <string name="agclio_paseo_show_password">显示密码</string>
-    <string name="agclio_paseo_hide_password">隐藏密码</string>
+    <string name="agclio_show_password">显示密码</string>
+    <string name="agclio_hide_password">隐藏密码</string>
     <string name="agclio_paseo_data_directory">Paseo 数据目录</string>
     <string name="agclio_paseo_add_host_title">添加 Paseo Host</string>
     <string name="agclio_paseo_edit_host_title">编辑 Paseo Host</string>

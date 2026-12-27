@@ -36,7 +36,6 @@ internal class ChatScreenDialogState(
     showClaudeUsageState: MutableState<Boolean>,
     showModelSelectorState: MutableState<Boolean>,
     showAccountsDialogState: MutableState<Boolean>,
-    showPaseoWorkspaceDialogState: MutableState<Boolean>,
     showLocalServerOutputDialogState: MutableState<Boolean>,
     showProjectPickerDialogState: MutableState<Boolean>,
     projectContextWorkspaceState: MutableState<String?>,
@@ -46,7 +45,6 @@ internal class ChatScreenDialogState(
     showCloudCreateState: MutableState<Boolean>,
     showCloudPreviewState: MutableState<Boolean>,
     cloudPreviewInAppState: MutableState<Pair<String, Int>?>,
-    paseoDelegateParentState: MutableState<String?>,
     showRawPayloadDialogState: MutableState<String?>,
     showSessionStatsState: MutableState<Boolean>,
     telemetryFocusMessageState: MutableState<ChatMessage?>,
@@ -80,7 +78,6 @@ internal class ChatScreenDialogState(
     var showClaudeUsage by showClaudeUsageState
     var showModelSelector by showModelSelectorState
     var showAccountsDialog by showAccountsDialogState
-    var showPaseoWorkspaceDialog by showPaseoWorkspaceDialogState
     var showLocalServerOutputDialog by showLocalServerOutputDialogState
     var showProjectPickerDialog by showProjectPickerDialogState
     var projectContextWorkspace by projectContextWorkspaceState
@@ -90,7 +87,6 @@ internal class ChatScreenDialogState(
     var showCloudCreate by showCloudCreateState
     var showCloudPreview by showCloudPreviewState
     var cloudPreviewInApp by cloudPreviewInAppState
-    var paseoDelegateParent by paseoDelegateParentState
     var showRawPayloadDialog by showRawPayloadDialogState
     var showSessionStats by showSessionStatsState
     var telemetryFocusMessage by telemetryFocusMessageState
@@ -129,7 +125,6 @@ internal fun rememberChatScreenDialogState(
         mutableStateOf(false)
     }
     val showAccountsDialogState = remember { mutableStateOf(false) }
-    val showPaseoWorkspaceDialogState = rememberSaveable { mutableStateOf(false) }
     val showLocalServerOutputDialogState = remember { mutableStateOf(false) }
     val showProjectPickerDialogState = remember { mutableStateOf(false) }
     val projectContextWorkspaceState = remember { mutableStateOf<String?>(null) }
@@ -139,7 +134,6 @@ internal fun rememberChatScreenDialogState(
     val showCloudCreateState = remember { mutableStateOf(false) }
     val showCloudPreviewState = remember { mutableStateOf(false) }
     val cloudPreviewInAppState = remember { mutableStateOf<Pair<String, Int>?>(null) }
-    val paseoDelegateParentState = remember { mutableStateOf<String?>(null) }
     val showRawPayloadDialogState = remember(currentConv?.id) { mutableStateOf<String?>(null) }
     val showSessionStatsState = remember(currentConv?.id, newChatAgent) { mutableStateOf(false) }
     val telemetryFocusMessageState = remember(currentConv?.id, newChatAgent) { mutableStateOf<ChatMessage?>(null) }
@@ -169,7 +163,6 @@ internal fun rememberChatScreenDialogState(
         showClaudeUsageState = showClaudeUsageState,
         showModelSelectorState = showModelSelectorState,
         showAccountsDialogState = showAccountsDialogState,
-        showPaseoWorkspaceDialogState = showPaseoWorkspaceDialogState,
         showLocalServerOutputDialogState = showLocalServerOutputDialogState,
         showProjectPickerDialogState = showProjectPickerDialogState,
         projectContextWorkspaceState = projectContextWorkspaceState,
@@ -179,7 +172,6 @@ internal fun rememberChatScreenDialogState(
         showCloudCreateState = showCloudCreateState,
         showCloudPreviewState = showCloudPreviewState,
         cloudPreviewInAppState = cloudPreviewInAppState,
-        paseoDelegateParentState = paseoDelegateParentState,
         showRawPayloadDialogState = showRawPayloadDialogState,
         showSessionStatsState = showSessionStatsState,
         telemetryFocusMessageState = telemetryFocusMessageState,
@@ -290,7 +282,6 @@ internal fun BoxScope.ChatScreenDialogsHost(
     isVisible: Boolean,
     isReadOnlyChat: Boolean,
     isActivelyRunning: Boolean,
-    paseoConnected: Boolean,
     onOpenAcpSessionSettings: (AcpSessionSettingsTarget) -> Unit,
     canOpenCodexSessionActions: Boolean,
     onOpenNativeReview: (() -> Unit)? = null,
@@ -345,10 +336,6 @@ internal fun BoxScope.ChatScreenDialogsHost(
             codexBackend = externalSheetDeps.codexBackend,
             openCodeBackend = externalSheetDeps.openCodeBackend,
             dshBackend = externalSheetDeps.dshBackend,
-            onSelectPaseoProviderModel = viewModel::selectPaseoProvider,
-            onSelectPaseoProfile = viewModel::setDefaultPaseoSelection,
-            onRefreshPaseoProviders = viewModel::refreshPaseoProviders,
-            paseoUiStateFlow = viewModel.paseoUiState,
             selectedModelId = selectedModelId,
             enabledModels = enabledModels,
             quotas = quotas,
@@ -366,7 +353,6 @@ internal fun BoxScope.ChatScreenDialogsHost(
                     dshPage = ai.antigem.ui.dsh.DshSettingsPage.ACCOUNT
                 )
             },
-            onOpenPaseoSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.PASEO) },
             onOpenAcpSessionSettings = onOpenAcpSessionSettings,
             onDismissModelSelector = { dialogs.showModelSelector = false }
         )
@@ -487,11 +473,6 @@ internal fun BoxScope.ChatScreenDialogsHost(
         onOpenClaudePlugins = if (!isReadOnlyChat && !mode.isPaseo && mode.isClaude) {
             { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Plugins) }
         } else null,
-        onDelegatePaseoTask = currentConv?.id?.takeIf {
-            mode.isPaseo && paseoConnected && !isPaseoDraftId(it)
-        }?.let { delegateId ->
-            { dialogs.paseoDelegateParent = delegateId }
-        },
         onOpenDshSessionRef = if (!isReadOnlyChat && (!AuthPreferences.isRemoteEndpoint() || mode.isDsh)) {
             { dialogs.showDshSessionRefDialog = true }
         } else null,

@@ -86,7 +86,6 @@ fun AgentsSettingsPage(
     onApply: (Set<AgentKind>) -> Unit,
     onNavigate: (SettingsSection) -> Unit = {},
     onOpenAccount: (AgentKind) -> Unit = {},
-    paseo: ai.antigem.data.agent.paseo.PaseoV2Controller? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -96,16 +95,6 @@ fun AgentsSettingsPage(
     val canTurnOff = visibleEnabled.size > 1
     val requiresRestart = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     var pendingTarget by remember(enabled, runtimeReady, hasChosenAgents) { mutableStateOf<Set<AgentKind>?>(null) }
-    val paseoConfigState = paseo?.connectionConfig?.collectAsStateWithLifecycle()
-    val paseoObserved = paseo?.observedConfigScope?.collectAsStateWithLifecycle()?.value
-    val bridgeScope = RustPublicServices.sharedBridgeScope()
-    val paseoKnown = paseoObserved == bridgeScope
-    LaunchedEffect(context, paseo, runtimeReady, bridgeScope) { if (runtimeReady) paseo?.refreshIfInUse() }
-    val paseoEnabled = paseoKnown && paseoConfigState?.value?.enabled == true
-    val paseoRemote = paseoKnown && paseoConfigState?.value?.let { config ->
-        val host = ai.antigem.data.preferences.AuthPreferences.hostOf(config.endpoint)
-        config.mode.name == "MANUAL" && host.isNotBlank() && !ai.antigem.data.preferences.AuthPreferences.isLoopbackHost(host)
-    } == true
     val authCatalog by ai.antigem.data.session.RustBridgeControlStore.scopedAuthCatalog.collectAsStateWithLifecycle()
     val authStatuses = ai.antigem.data.session.RustBridgeControlStore.currentAuthRows(authCatalog)
     val activeProfile = if (requiresRestart) ai.antigem.data.local.AgentPersistentStorage.DEFAULT_PROFILE
@@ -195,79 +184,51 @@ fun AgentsSettingsPage(
         val (notInstalledBuiltInRows, installedBuiltInRows) = builtInRows.partition { (kind, _, _) ->
             isCliInstalling(kind) || isCliKnownMissing(kind)
         }
-        val showPaseo = paseo != null && (runtimeReady || paseoRemote)
-
-        if (installedBuiltInRows.isNotEmpty() || showPaseo) {
+        if (installedBuiltInRows.isNotEmpty()) {
             DsSectionHeader(stringResource(R.string.agclio_acp_catalog_installed))
-            DsSettingsGroup(count = installedBuiltInRows.size + if (showPaseo) 1 else 0, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
-                if (index < installedBuiltInRows.size) {
-                    val (kind, section, title) = installedBuiltInRows[index]
-                    val actual = kind in visibleEnabled
-                    val modeSubtitle = "ACP".takeIf { actual && AcpPreferences.builtIn(kind) != null && acpPreferences.selection(kind) == "acp" }
-                    val provider = ai.antigem.data.session.RustBridgeControlStore.providerIdFor(kind)
-                    val ownsNativeAccount = acpPreferences.selection(kind) != "acp" && !(kind == AgentKind.DSH && dshRemote)
-                    val auth = authStatuses[provider]?.takeIf { ownsNativeAccount && it.runtimeId == null && it.profile == activeProfile }
-                    val phase = auth?.phase
-                    val destination = agentSetupDestination(actual, ownsNativeAccount, phase)
-                    val account = if (!actual) tapEnableLabel else when (phase) {
-                        ai.antigem.data.session.AuthPhase.SIGNED_IN -> auth?.email?.takeIf { it.isNotBlank() } ?: signedInLabel
-                        ai.antigem.data.session.AuthPhase.SIGNING_IN -> signingInLabel
-                        ai.antigem.data.session.AuthPhase.SIGNED_OUT -> signedOutLabel
-                        ai.antigem.data.session.AuthPhase.EXPIRED -> stringResource(R.string.agent_management_sign_in_again)
-                        ai.antigem.data.session.AuthPhase.ERROR -> stringResource(R.string.agy_cloud_ui_not_ready)
-                        else -> null
-                    }
-                    DsSettingsRow(
-                        title = title,
-                        subtitle = agentManagementSubtitle(modeSubtitle, account, enabledLabel),
-                        subtitleMaxLines = 1,
-                        leading = {
-                            AgentBrandLogo(
-                                agent = kind,
-                                size = ai.antigem.ui.components.BrandLogoSizes.Settings,
-                                tone = BrandLogoTone.BrandColor
-                            )
-                        },
-                        trailing = {
-                            DsSwitch(
-                                checked = actual,
-                                onCheckedChange = { next -> changeEnabled(kind, next) },
-                                enabled = !isApplying && (!actual || canTurnOff)
-                            )
-                        },
-                        onClick = {
-                            when {
-                                destination == AgentSetupDestination.ENABLE -> changeEnabled(kind, true)
-                                destination == AgentSetupDestination.ACCOUNT -> onOpenAccount(kind)
-                                else -> onNavigate(section)
-                            }
-                        }
-                    )
-                } else {
-                    DsSettingsRow(
-                        title = "Paseo",
-                        subtitle = when {
-                            !paseoKnown -> stringResource(R.string.agent_management_state_unknown)
-                            paseoEnabled -> enabledLabel
-                            else -> tapEnableLabel
-                        },
-                        subtitleMaxLines = 1,
-                        leading = {
-                            ai.antigem.ui.components.BrandLogo(
-                                ai.antigem.ui.components.BrandMarks.PASEO,
-                                size = ai.antigem.ui.components.BrandLogoSizes.Settings
-                            )
-                        },
-                        trailing = if (paseoKnown) ({
-                            DsSwitch(
-                                checked = paseoEnabled,
-                                onCheckedChange = { next -> paseo?.setEnabled(next) },
-                                enabled = !isApplying && paseo != null
-                            )
-                        }) else null,
-                        onClick = if (paseoKnown) ({ onNavigate(SettingsSection.PASEO) }) else null
-                    )
+            DsSettingsGroup(count = installedBuiltInRows.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
+                val (kind, section, title) = installedBuiltInRows[index]
+                val actual = kind in visibleEnabled
+                val modeSubtitle = "ACP".takeIf { actual && AcpPreferences.builtIn(kind) != null && acpPreferences.selection(kind) == "acp" }
+                val provider = ai.antigem.data.session.RustBridgeControlStore.providerIdFor(kind)
+                val ownsNativeAccount = acpPreferences.selection(kind) != "acp" && !(kind == AgentKind.DSH && dshRemote)
+                val auth = authStatuses[provider]?.takeIf { ownsNativeAccount && it.runtimeId == null && it.profile == activeProfile }
+                val phase = auth?.phase
+                val destination = agentSetupDestination(actual, ownsNativeAccount, phase)
+                val account = if (!actual) tapEnableLabel else when (phase) {
+                    ai.antigem.data.session.AuthPhase.SIGNED_IN -> auth?.email?.takeIf { it.isNotBlank() } ?: signedInLabel
+                    ai.antigem.data.session.AuthPhase.SIGNING_IN -> signingInLabel
+                    ai.antigem.data.session.AuthPhase.SIGNED_OUT -> signedOutLabel
+                    ai.antigem.data.session.AuthPhase.EXPIRED -> stringResource(R.string.agent_management_sign_in_again)
+                    ai.antigem.data.session.AuthPhase.ERROR -> stringResource(R.string.agy_cloud_ui_not_ready)
+                    else -> null
                 }
+                DsSettingsRow(
+                    title = title,
+                    subtitle = agentManagementSubtitle(modeSubtitle, account, enabledLabel),
+                    subtitleMaxLines = 1,
+                    leading = {
+                        AgentBrandLogo(
+                            agent = kind,
+                            size = ai.antigem.ui.components.BrandLogoSizes.Settings,
+                            tone = BrandLogoTone.BrandColor
+                        )
+                    },
+                    trailing = {
+                        DsSwitch(
+                            checked = actual,
+                            onCheckedChange = { next -> changeEnabled(kind, next) },
+                            enabled = !isApplying && (!actual || canTurnOff)
+                        )
+                    },
+                    onClick = {
+                        when {
+                            destination == AgentSetupDestination.ENABLE -> changeEnabled(kind, true)
+                            destination == AgentSetupDestination.ACCOUNT -> onOpenAccount(kind)
+                            else -> onNavigate(section)
+                        }
+                    }
+                )
             }
         }
 

@@ -12,7 +12,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.util.concurrent.CancellationException
 
 private val sharedAgentPathKeys = setOf(
-    "DSH_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "PASEO_HOME", "CODEBUDDY_CONFIG_DIR",
+    "DSH_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "CODEBUDDY_CONFIG_DIR",
     "OPENCODE_CONFIG", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
 )
 
@@ -183,7 +183,6 @@ internal fun linuxAgentEnvironment(activeProfile: String): Map<String, String> {
         "CODEX_HOME" to "$profileRoot/codex",
         "CLAUDE_CONFIG_DIR" to "$profileRoot/claude",
         "DSH_HOME" to "$profileRoot/dsh",
-        "PASEO_HOME" to "$profileRoot/paseo",
         "CODEBUDDY_CONFIG_DIR" to "$profileRoot/codebuddy",
         "GH_CONFIG_DIR" to "$profileRoot/xdg/config/gh",
         "GIT_CONFIG_GLOBAL" to "$profileRoot/xdg/config/git/config",

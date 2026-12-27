@@ -5,7 +5,6 @@
 
 pub mod acp;
 pub mod dsh;
-pub mod paseo;
 
 use serde_json::{Map, Value};
 

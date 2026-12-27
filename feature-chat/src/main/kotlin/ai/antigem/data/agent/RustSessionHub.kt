@@ -74,10 +74,6 @@ class RustSessionHub(
     val dshBackend: ai.antigem.data.agent.dsh.DshChatBackend by lazy {
         ai.antigem.data.agent.dsh.DshChatBackend(application, scope, dshNativeChat)
     }
-    val paseoBackend: ai.antigem.data.agent.paseo.PaseoV2Controller by lazy {
-        ai.antigem.data.agent.paseo.PaseoV2Controller(context=application,scope=scope,v2=v2Services,rustBackendProvider={backend(ProviderId.PASEO)})
-    }
-
     val client: AgclioSessionClient = AgclioSessionClient(
         baseUrlProvider = { AuthPreferences.currentBridgeHttpUrl },
         prepareCodexCommand = prepareCodexCommand,

@@ -41,7 +41,7 @@ async fn pin_owner(plane:&TeamControlPlane,owner:&NativeOwner)->Result<(),Failur
    ProviderId::Opencode=>{ctx.opencode_generation=owner.generation.clone();ctx.instance_id=owner.runtime_id.clone();},
    ProviderId::Dsh=>ctx.instance_id=owner.generation.clone(),
    ProviderId::Acp=>ctx.instance_id=owner.execution_id.clone(),
-   ProviderId::Paseo=>ctx.instance_id=owner.runtime_id.clone(),
+   ProviderId::Paseo=>return Err(offline("Retired provider is unavailable")),
  }
  let driver=runtime.driver(owner.provider).map_err(|err|(err.status,err.message))?;driver.pin_dispatch_owner(&ctx,&key).await.map_err(|err|(err.status,err.message))?;Ok(())
 }

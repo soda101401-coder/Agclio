@@ -1,6 +1,5 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.data.agent.isPaseoDraftId
 
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.AgentBackendRegistry.Owner
@@ -42,7 +41,7 @@ import kotlinx.coroutines.flow.conflate
 private val AGY_MODEL_SUFFIX_REGEX =
     Regex("\\s*\\((Extra Low|Extra High|XHigh|Extra|Max|High|Medium|Low|Med|Thinking)\\)", RegexOption.IGNORE_CASE)
 
-/** ACP and Paseo own their controls; a new native chat defaults to AGY. */
+/** ACP is a distinct owner; retired history is never treated as native. */
 internal fun nativeChatAgent(agent: AgentKind?, acp: Boolean, paseo: Boolean): AgentKind? =
     if (acp || paseo) null else agent ?: AgentKind.AGY
 
@@ -66,8 +65,6 @@ internal class ChatAgentMode(conversation: ai.antigem.domain.model.Conversation?
 internal fun chatDisplayModel(
     mode: ChatAgentMode,
     conversation: ai.antigem.domain.model.Conversation?,
-    paseoSelection: ai.antigem.data.agent.paseo.PaseoSelectionState,
-    paseoProviders: List<ai.antigem.data.agent.paseo.PaseoProvider>,
     selectedModelId: String,
     availableModels: List<AiModel>,
     enabledModels: List<AiModel>,
@@ -83,18 +80,9 @@ internal fun chatDisplayModel(
         mode.isAcp -> enabledModels.find { it.id == selectedModelId }
             ?: AiModel(selectedModelId, "选择模型", family = ai.antigem.domain.model.ModelFamily.OTHER, supportsThinking = false)
         mode.isPaseo -> {
-            val provider = conversation?.paseoProvider ?: paseoSelection.provider
-            val id = selectedModelId.ifBlank {
-                paseoSelection.model.orEmpty().takeIf { isPaseoDraftId(conversation?.id) }.orEmpty()
-            }
-            AiModel(
-                id = id.ifBlank { provider.orEmpty() },
-                displayName = paseoProviders.firstOrNull { it.id == provider }?.models
-                    ?.firstOrNull { it.id == id }?.label
-                    ?: id.takeIf(String::isNotBlank)
-                    ?: stringResource(R.string.main_ui_choose_model),
-                family = ai.antigem.domain.model.ModelFamily.OTHER,
-            )
+            val name = conversation?.modelId?.takeIf(String::isNotBlank)
+                ?: conversation?.paseoProvider?.takeIf(String::isNotBlank) ?: "Paseo"
+            AiModel(name, name, family = ai.antigem.domain.model.ModelFamily.OTHER, supportsThinking = false)
         }
         mode.isClaude || mode.isOpenCode || mode.isCodex || mode.isDsh -> {
             val models = if (mode.isClaude) availableModels else enabledModels
@@ -158,7 +146,6 @@ internal fun rememberChatSlashCommands(
     listedConversationId: String?,
     agyHubUrl: String,
     hubOnline: Boolean,
-    paseoConnected: Boolean,
     viewModel: ChatViewModel,
 ): List<ai.antigem.data.remote.SlashCommandItem> {
     val commands by viewModel.focusedBackendSlashCommands.collectAsStateWithLifecycle()
@@ -171,11 +158,11 @@ internal fun rememberChatSlashCommands(
     }
 
     // the "/" menu follows the open chat's project
-    LaunchedEffect(conversation?.id, conversation?.workspaceUri, conversation?.agent, conversation?.paseo, conversation?.paseoProvider, conversation?.modelId, paseoConnected) {
-        viewModel.refreshFocusedSlashCommands(mode)
+    LaunchedEffect(conversation?.id, conversation?.workspaceUri, conversation?.agent, conversation?.paseo, conversation?.modelId) {
+        if (!mode.isPaseo) viewModel.refreshFocusedSlashCommands(mode)
     }
 
-    return commands
+    return if (mode.isPaseo) emptyList() else commands
 }
 
 internal data class FeedInput(
@@ -369,7 +356,7 @@ internal fun retainDraftSendAcrossPromotion(
     items: List<ChatFeedItem>,
     latestMessages: List<ChatMessage>,
 ): List<ChatFeedItem> {
-    fun isDraft(key: String) = key == "new" || key == "empty" || isPaseoDraftId(key)
+    fun isDraft(key: String) = key == "new" || key == "empty"
     if (!isDraft(owner) || isDraft(selected) || items.any { it !is ChatFeedItem.User && it !is ChatFeedItem.Divider }) {
         return emptyList()
     }
@@ -387,7 +374,7 @@ private val CHAT_LEADING_SLASH_CMD_REGEX = Regex("""^/([A-Za-z][A-Za-z0-9_-]*)(?
 
 /**
  * Unified fallback run status for slash commands across all agent backends (AGY, Codex, Claude,
- * DeepSeek/DSH, OpenCode, ACP, Paseo). Never overrides an explicit backend label or active tool phase.
+ * DeepSeek/DSH, OpenCode, ACP). Never overrides an explicit backend label or active tool phase.
  */
 internal fun applySlashCommandRunStatus(
     snapshot: ai.antigem.domain.model.AgentRunSnapshot,

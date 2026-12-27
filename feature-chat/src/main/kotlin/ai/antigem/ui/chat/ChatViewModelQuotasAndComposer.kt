@@ -452,7 +452,7 @@ internal fun ChatViewModel.refreshQuotasImpl(force: Boolean = true, showToastFee
     viewModelScope.launch { RustBridgeControlStore.refreshAuthStatuses(rustSessionHub.chatStorageProfile()) }
     val conversation = store.currentConversation.value
     when (backendRegistry.ownerOf(conversation)) {
-        AgentBackendRegistry.Owner.PASEO -> paseoBackend.refreshProviders()
+        AgentBackendRegistry.Owner.PASEO -> Unit
         AgentBackendRegistry.Owner.ACP -> refreshChatControlQuota()
         AgentBackendRegistry.Owner.NATIVE -> when (conversation?.agent) {
             AgentKind.CODEX -> {

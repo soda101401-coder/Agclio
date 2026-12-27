@@ -53,14 +53,12 @@ class AgentMessageActionsRouterTest {
         val codex = FakeActionsBackend(editOutcome = MessageEditOutcome.RestoredInPlace("edited codex"))
         val dsh = FakeActionsBackend(editOutcome = MessageEditOutcome.ForkedToConversation("fork-1", "edited dsh"))
         val claude = FakeActionsBackend(supportsRetry = false, editOutcome = MessageEditOutcome.Unsupported)
-        val paseo = FakeActionsBackend(supportsRetry = false)
         val router = AgentMessageActionsRouter(
             nativeBackends = mapOf(
                 AgentKind.CODEX to codex,
                 AgentKind.DSH to dsh,
                 AgentKind.CLAUDE to claude,
             ),
-            paseoBackend = paseo,
         )
 
         val codexConv = Conversation(id = "c-codex", agent = AgentKind.CODEX)
@@ -88,19 +86,17 @@ class AgentMessageActionsRouterTest {
     }
 
     @Test
-    fun routesPaseoAndAcpByConversationOwner() {
+    fun retiredPaseoCannotRouteToNativeAndAcpRetainsItsOwner() {
         val codex = FakeActionsBackend()
-        val paseo = FakeActionsBackend(supportsRetry = false)
         val router = AgentMessageActionsRouter(
             nativeBackends = mapOf(AgentKind.CODEX to codex),
-            paseoBackend = paseo,
         )
 
         val paseoConv = Conversation(id = "c-paseo", agent = AgentKind.CODEX, paseo = true)
         router.sendQueuedNow(paseoConv, "pq1")
         router.deleteQueued(paseoConv, "pq2")
-        assertEquals(listOf("c-paseo" to "pq1"), paseo.promoted)
-        assertEquals(listOf("c-paseo" to "pq2"), paseo.deleted)
+        assertFalse(router.retryMessage(paseoConv, message("c-paseo")))
+        assertTrue(codex.deleted.isEmpty())
         assertTrue(codex.promoted.isEmpty())
 
         val acpConv = Conversation(id = "c-acp", agent = AgentKind.CODEX, acpProvider = "custom-acp")

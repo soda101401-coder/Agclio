@@ -14,7 +14,6 @@ class LinuxAgentMountsTest {
         for ((name, path) in mapOf(
             "DSH_HOME" to "$data/profiles/default/dsh",
             "CODEX_HOME" to "$data/profiles/demo/codex",
-            "PASEO_HOME" to "$data/profiles/demo/paseo",
             "OPENCODE_CONFIG" to "$data/profiles/demo/xdg/config/opencode-agclio/opencode.json",
             "CLAUDE_CONFIG_DIR" to "$data/profiles/demo/claude",
             "CODEBUDDY_CONFIG_DIR" to "$data/profiles/demo/codebuddy",

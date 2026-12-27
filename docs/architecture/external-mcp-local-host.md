@@ -17,7 +17,7 @@ snapshots scoped to the selected runtime, including restored projections. No
 native CLI discovery/wake occurs during observation; this is not a native
 history import. run_agent resolves an existing session by provider/ID, or
 creates a real native session in the installed projects directory with the
-saved enabled new-chat provider preference or explicit agent. New ACP/Paseo
+saved enabled new-chat provider preference or explicit agent. New ACP
 sessions require their real native target; the latter's initial prompt is sent
 as part of native Create, never Create plus Send. Native permissions are not
 overridden. Existing Send uses the established durable turn receipt and
@@ -31,7 +31,7 @@ stopped=true confirms native cancellation was requested, not terminal exit.
 
 MCP protocol/connection and old tools/arguments stay compatible. run_agent
 accepts optional request_id (ASCII alphanumeric, underscore or hyphen, max
-128) and target (required for new ACP/Paseo). Exact repeated request ID returns
+128) and target (required for new ACP). Exact repeated request ID returns
 the same receipt; conflicting intent refuses. Legacy callers derive a request
 ID from gateway generation, RPC ID and intent; retries across restarts require
 explicit request_id. get_session supports session_id + optional agent, or

@@ -21,7 +21,6 @@ internal object TermuxBridgeAssets {
         "restore_chats",
         "backup_projects",
         "restore_projects",
-        "paseo-team",
     )
 
     internal fun computeSha256(input: InputStream): String {
@@ -150,11 +149,7 @@ internal object TermuxBridgeAssets {
             val executable = RustLocalBridge.componentExecutable(context).absolutePath.replace("'", "'\\''")
             "#!/usr/bin/env bash\nexec '$executable' $command \"\$@\"\n"
         } else {
-            val source = context.assets.open("bin/$scriptName").bufferedReader().use { it.readText() }
-            if (scriptName == "paseo-team") {
-                val executable = RustLocalBridge.componentExecutable(context).absolutePath.replace("'", "'\\''")
-                source.replaceFirst("\n", "\nexport AGCLIO_PASEO_BRIDGE='$executable'\n")
-            } else source
+            context.assets.open("bin/$scriptName").bufferedReader().use { it.readText() }
         }
         val bash = File(target.parentFile, "bash").absolutePath
         val bytes = if (script.startsWith("#!/usr/bin/env bash\n")) {

@@ -237,7 +237,6 @@ dependencies {
   implementation(project(":core-designsystem"))
   implementation(project(":core-navigation"))
   implementation(project(":core-bridge"))
-  implementation(project(":agent-paseo"))
   implementation(project(":agent-providers"))
   implementation(project(":core-ui-components"))
   implementation(project(":core-terminal-view"))
@@ -293,7 +292,7 @@ val deleteLegacyPackagedAssets = tasks.register<Delete>("deleteLegacyPackagedAss
   delete(
     listOf("agy_ide_bridge", "agy_ide_bridge.xz", "agy_ide_bridge.sha256", "agy_ide_bridge_linux", "agy_ide_bridge_linux.xz")
       .map { bin.file(it) },
-    listOf("backup_bootstrap", "backup_chats", "restore_chats", "backup_projects", "restore_projects", "git_clone", "paseo-team")
+    listOf("backup_bootstrap", "backup_chats", "restore_chats", "backup_projects", "restore_projects", "git_clone")
       .map { bin.file(it) },
   )
 }
@@ -313,7 +312,6 @@ val packagedAssets = tasks.register<PackagedAssetsTask>("packageSharedGeneratedA
     assetDirectory.set(layout.buildDirectory.dir("generated/shared-packaged-assets"))
     from(rootProject.layout.projectDirectory.dir("scripts")) {
         include(
-            "paseo-team.sh",
         )
         rename { it.removeSuffix(".sh") }
         into("bin")

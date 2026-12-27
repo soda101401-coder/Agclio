@@ -9,9 +9,6 @@ import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.core.resources.R
 import ai.antigem.theme.isJellyPopupMotionEnabled
-import ai.antigem.data.agent.paseo.PaseoPermission
-import ai.antigem.data.agent.paseo.PaseoProvider
-import ai.antigem.data.agent.paseo.PaseoSelectionState
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
@@ -69,11 +66,6 @@ internal data class ChatComposerUiState(
     val claudeState: ai.antigem.data.agent.claude.ClaudeStatus,
     val openCodeState: ai.antigem.data.agent.opencode.OpenCodeState,
     val codexState: ai.antigem.data.agent.codex.CodexState,
-    val paseoConnected: Boolean,
-    val paseoPermission: PaseoPermission?,
-    val paseoProviders: List<PaseoProvider>,
-    val paseoSelection: PaseoSelectionState,
-    val paseoTurnBehavior: String,
     val busyDeliveryMode: String = "followUp",
     val shouldFoldTools: Boolean,
     val activeConversationKey: String,
@@ -135,9 +127,6 @@ internal data class ChatComposerCallbacks(
     val onRetainBackgroundTurn: (() -> Unit)? = null,
     val onOpenAttachmentSelector: () -> Unit,
     val onOpenStopConfirm: () -> Unit,
-    val onSetPaseoDelegateParent: (String?) -> Unit,
-    val onSetPaseoFoldOverride: (Boolean?) -> Unit,
-    val onSetPaseoTurnBehavior: (String) -> Unit,
     val onSetBusyDeliveryMode: (String) -> Unit = {},
     val onUpdateSwipeQuote: ((ai.antigem.ui.components.ChatComposerSwipeQuote) -> Unit)? = null,
     val onSetExpandedToolRuns: (Set<String>) -> Unit,
@@ -260,7 +249,6 @@ internal fun ChatComposerArea(
         } else null
     val outboxActions = rememberCoroutineScope()
     val localHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
-    val paseoTurnBehavior = state.paseoTurnBehavior
     val activeConversationKey = state.activeConversationKey
     val latestConversationKey by rememberUpdatedState(activeConversationKey)
     val latestStorageScope by rememberUpdatedState(viewModel.composerDraftScope(activeConversationKey))
@@ -680,7 +668,6 @@ internal fun ChatComposerArea(
                         viewModel.settleOptimisticDraft(originStorageScope, editorDraft())
                     }
                 },
-                paseoTurnBehavior = paseoTurnBehavior.takeIf { isPaseoChat && isActivelyRunning },
                 deliveryMode = effectiveDeliveryMode,
                 onUndelivered = { failedId, failedText ->
                     val failedScope = if (failedId == originKey) originStorageScope else viewModel.composerDraftScope(failedId)

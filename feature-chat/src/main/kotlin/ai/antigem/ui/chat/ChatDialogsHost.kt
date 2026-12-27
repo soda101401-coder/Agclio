@@ -244,7 +244,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     onOpenClaudeMemory: (() -> Unit)? = null,
     onOpenClaudeHooks: (() -> Unit)? = null,
     onOpenClaudePlugins: (() -> Unit)? = null,
-    onDelegatePaseoTask: (() -> Unit)? = null,
     onOpenDshSessionRef: (() -> Unit)? = null,
     onOpenDshTrajectory: (() -> Unit)? = null,
     onOpenDshGoal: (() -> Unit)? = null
@@ -304,7 +303,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             onOpenClaudeMemory = onOpenClaudeMemory,
             onOpenClaudeHooks = onOpenClaudeHooks,
             onOpenClaudePlugins = onOpenClaudePlugins,
-            onDelegatePaseoTask = onDelegatePaseoTask,
             onOpenDshSessionRef = onOpenDshSessionRef,
             onOpenDshTrajectory = onOpenDshTrajectory,
             onOpenDshGoal = onOpenDshGoal,

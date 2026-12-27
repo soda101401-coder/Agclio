@@ -366,7 +366,6 @@ class MainActivity : ComponentActivity() {
                                         .apply()
                                     showOnboardingNow = false
                                 },
-                                paseo = chatViewModel.paseoBackend,
                             )
                         } else {
                             var skipNextRouteFade by remember { mutableStateOf(false) }

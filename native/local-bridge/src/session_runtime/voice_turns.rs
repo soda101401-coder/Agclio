@@ -32,9 +32,9 @@ impl Record{fn pending()->Self{Self{scheduled:false,reserved:false,key:None,ctx:
   self.revision=snap.revision;
   let receipt=&snap.native_ext["teamTurnReceipt"];
   use super::types::ProviderId;
-  if matches!(snap.key.provider,ProviderId::Dsh|ProviderId::Paseo){
+  if snap.key.provider==ProviderId::Dsh{
     if let Some(prompt)=self.prompt_id.as_deref(){
-      if let Some(row)=snap.messages.iter().find(|m|m.role=="user"&&(if snap.key.provider==ProviderId::Dsh{m.meta["data"]["source"]["rpcId"].as_str()==Some(prompt)}else{m.id==prompt||m.meta["clientMessageId"].as_str()==Some(prompt)})){
+      if let Some(row)=snap.messages.iter().find(|m|m.role=="user"&&m.meta["data"]["source"]["rpcId"].as_str()==Some(prompt)){
        if row.meta["rejected"]==true{self.finish("failed",Some("Native prompt was rejected".into()));return;}
        if let Some(turn)=row.turn_id.as_deref(){if self.native_turn_id.as_deref().is_some_and(|old|old!=turn){self.finish("unconfirmed",Some("Native prompt changed turn identity".into()));return;}self.native_turn_id=Some(turn.to_owned());}
       }
@@ -50,16 +50,6 @@ impl Record{fn pending()->Self{Self{scheduled:false,reserved:false,key:None,ctx:
     else if self.started&&!matching_receipt&&!matches!(snap.key.provider,ProviderId::Agy|ProviderId::Opencode)&&snap.run_state.active_turn_id.is_some(){self.finish("unconfirmed",Some("Native active turn changed".into()));return;}
   }
 
-  if snap.key.provider==ProviderId::Paseo{
-    let Some(id)=self.native_turn_id.as_deref()else{return;};
-    if snap.native_ext["lastSettledTurnId"].as_str()==Some(id)&&!active(snap.run_state.phase){
-     self.text=snap.messages.iter().filter(|m|m.role=="assistant"&&!m.streaming&&m.turn_id.as_deref()==Some(id)).map(|m|m.text.as_str()).collect::<Vec<_>>().join("\n\n");
-     let terminal=&snap.native_ext["paseoTerminal"];
-     let phase=if terminal["turnId"].as_str()==Some(id){match terminal["status"].as_str(){Some("turn_failed")=>"failed",Some("turn_canceled")=>"cancelled",Some("turn_completed")=>"completed",_=>"unconfirmed"}}
-     else if snap.run_state.phase==RunPhase::Error{"failed"}else if !self.text.is_empty()&&!self.cancel_requested{"completed"}else{"unconfirmed"};
-     self.finish(phase,snap.run_state.error.clone());
-    }return;
-  }
   if matching_receipt {
    if let Some(text)=receipt["summary"].as_str(){self.text=text.to_owned();}
    if let Some(id)=self.native_turn_id.as_deref(){let text=snap.messages.iter().filter(|m|m.role=="assistant"&&!self.initial_ids.contains(&m.id)&&m.turn_id.as_deref()==Some(id)).map(|m|m.text.as_str()).collect::<Vec<_>>().join("\n\n");if !text.is_empty(){self.text=text;}}
@@ -144,7 +134,7 @@ impl VoiceTurns{
  pub(super) fn admit_send(&self,store:&SessionStore,key:&SessionKey,txn:Option<&str>,ctx:&DriverContext)->Result<(),DriverError>{
   let mut map=self.records();for (_,record) in map.iter_mut().filter(|(_,r)|r.key.as_ref()==Some(key)){record.observe(store);if record.terminal.is_none(){if record.scheduled{return Err(DriverError::conflict("Scheduled task owns this native turn"));}if txn.is_none(){record.finish("released",None);}else{return Err(DriverError::conflict("This conversation already owns an immediate voice turn"));}}}
   let Some(txn)=txn else{return Ok(())};let snap=store.snapshot(key).ok_or_else(||DriverError::conflict("Open the original conversation before starting voice"))?;if active(snap.run_state.phase)||snap.canonical_meta.queued_count!=0{return Err(DriverError::conflict("Voice turns must be immediate, not queued"));}
-  let id=(key.profile.clone(),txn.to_owned());map.retain(|_,r|r.expires>Instant::now());let mut r=Self::take_reservation(&mut map,&id,ctx)?;r.key=Some(key.clone());r.ctx=Some(ctx.clone());r.owner=Some(owner(&snap));if key.provider==super::types::ProviderId::Paseo{r.prompt_id=Some(txn.to_owned());}r.initial_receipt=snap.native_ext["teamTurnReceipt"].clone();r.initial_revision=snap.revision;r.initial_ids=snap.messages.iter().map(|m|m.id.clone()).collect();map.insert(id,r);Ok(())
+  let id=(key.profile.clone(),txn.to_owned());map.retain(|_,r|r.expires>Instant::now());let mut r=Self::take_reservation(&mut map,&id,ctx)?;r.key=Some(key.clone());r.ctx=Some(ctx.clone());r.owner=Some(owner(&snap));r.initial_receipt=snap.native_ext["teamTurnReceipt"].clone();r.initial_revision=snap.revision;r.initial_ids=snap.messages.iter().map(|m|m.id.clone()).collect();map.insert(id,r);Ok(())
  }
  pub(super) fn admit_create(&self,ctx:&DriverContext,txn:Option<&str>)->Result<(),DriverError>{let Some(txn)=txn else{return Ok(())};let mut map=self.records();map.retain(|_,r|r.expires>Instant::now());let id=(ctx.profile.clone(),txn.into());let mut r=Self::take_reservation(&mut map,&id,ctx)?;r.ctx=Some(ctx.clone());r.initial_prompt=true;r.prompt_id=Some(txn.to_owned());map.insert(id,r);Ok(())}
  pub(super) fn allow_dispatch(&self,profile:&str,txn:Option<&str>)->bool{txn.is_none_or(|id|self.records().get_mut(&(profile.into(),id.into())).is_some_and(|r|{if r.cancel_requested&&r.terminal.is_none(){r.finish("cancelled",None);}r.terminal.is_none()}))}
@@ -157,7 +147,6 @@ impl VoiceTurns{
   r.native_turn_id=receipt["turnId"].as_str().or_else(||receipt["result"]["turn"]["id"].as_str()).or_else(||receipt["uuid"].as_str()).or_else(||receipt["clientMessageId"].as_str()).map(str::to_owned);
   if key.provider==super::types::ProviderId::Dsh {r.prompt_id=receipt["requestId"].as_str().map(str::to_owned);r.native_turn_id=None;}
   if key.provider==super::types::ProviderId::Opencode {let native=receipt.get("data").unwrap_or(receipt);if native["sessionID"].as_str()==Some(key.conversation_id.as_str())&&native["type"]=="user"{r.prompt_id=native["id"].as_str().map(str::to_owned);}}
-  // Exact native initial timeline row binds Paseo's actual turn.
 
   if receipt["queued"]==true||receipt["disposition"]=="queued"||receipt["disposition"]=="turn_queued"{r.finish("unconfirmed",Some("Voice turn was queued by the native provider, not dispatched immediately".into()));return false;}
   r.observe(store);r.cancel_requested&&r.terminal.is_none()
@@ -210,8 +199,5 @@ pub(super) async fn release_turn(State(rt):State<SessionRuntime>,headers:HeaderM
   let store=SessionStore::new();let turns=VoiceTurns::default();let key=SessionKey::validated("work",ProviderId::Codex,"codex").unwrap();let ctx=DriverContext{profile:"work".into(),codex_generation:Some(1),..Default::default()};store.replace_snapshot(SessionSnapshot::empty(key.clone()));turns.admit_send(&store,&key,Some(ID),&ctx).unwrap();
   store.apply_delta(&key,SessionDelta::RunStateChanged{run_state:RunState{phase:RunPhase::Running,active_turn_id:Some("other".into()),..Default::default()}});turns.accept(&store,Some(ID),&key,&json!({"turnId":"expected"}));turns.mark_cancel(&store,"work",ID);assert!(!turns.records().get(&("work".into(),ID.into())).unwrap().can_cancel(&store.snapshot(&key).unwrap()));
  }
- #[test]fn paseo_fast_initial_replay_is_exact_anchored_turn(){
-  let store=SessionStore::new();let turns=VoiceTurns::default();let key=SessionKey::validated("work",ProviderId::Paseo,"agent").unwrap();let ctx=DriverContext{profile:"work".into(),..Default::default()};turns.admit_create(&ctx,Some(ID)).unwrap();
-  let mut snap=SessionSnapshot::empty(key.clone());snap.native_ext=json!({"paseoOwner":{"runtimeId":"rt","serverId":"s","executionId":"e","endpointHash":"h","bridgeEpoch":1},"lastSettledTurnId":"initial"});store.replace_snapshot(snap);row(&store,&key,"old","assistant","old","old",Value::Null);row(&store,&key,ID,"user","initial","ask",json!({"clientMessageId":ID}));row(&store,&key,"answer","assistant","initial","new answer",Value::Null);let created=store.snapshot(&key).unwrap();turns.bind_created(&created,ID,&ctx);turns.accept(&store,Some(ID),&key,&Value::Null);let result=turns.read(&store,"work",ID).0;assert_eq!(result["phase"],"completed");assert_eq!(result["text"],"new answer");
- }
+
 }

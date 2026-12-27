@@ -122,7 +122,7 @@ fn is_supported_draft_control(provider: ProviderId, id: &str) -> bool {
             id,
             "model" | "effort" | "thinking" | "permission_mode" | "fast_mode" | "thinking_budget"
         ),
-        ProviderId::Paseo => matches!(id, "model" | "provider" | "modeId" | "thinkingOptionId"),
+        ProviderId::Paseo => false,
         ProviderId::Acp => true,
     }
 }

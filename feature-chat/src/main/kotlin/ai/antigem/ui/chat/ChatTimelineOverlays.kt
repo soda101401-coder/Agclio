@@ -88,12 +88,11 @@ internal fun BoxScope.TimelineSlashSuggestions(
     // opening the "/" menu reads the agent's skills again (at most every 10 s), so ones added meanwhile show
     var lastSlashRefresh by remember(currentConv?.id, currentConv?.workspaceUri, currentConv?.cloudProjectId) { mutableStateOf(0L) }
     LaunchedEffect(isSlashActive, currentConv?.id, currentConv?.workspaceUri, currentConv?.cloudProjectId) {
-        if (!isSlashActive) return@LaunchedEffect
+        if (!isSlashActive || currentConv?.paseo == true || currentConv?.readOnly == true) return@LaunchedEffect
         val now = System.currentTimeMillis()
         if (now - lastSlashRefresh < 10_000) return@LaunchedEffect
         lastSlashRefresh = now
         when {
-            currentConv?.paseo == true -> viewModel.rustPaseoBackend.refreshSessions()
             currentConv?.acpProvider != null -> currentConv?.id?.let(viewModel::ensureAcpConnected)
             isClaudeChat -> viewModel.refreshClaudeInfoForChat()
             isCodexChat -> viewModel.refreshCodexSkills(includeExtensions = true)
@@ -114,7 +113,7 @@ internal fun BoxScope.TimelineSlashSuggestions(
     val customCommands = ai.antigem.data.remote.CustomSlashCommands.commands.toList()
     val isAcpChat = currentConv?.acpProvider != null
     val slashAgent = when {
-        currentConv?.paseo == true -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
+        currentConv?.paseo == true -> null
         isAcpChat -> when (currentConv?.acpProvider?.lowercase()) {
             "agy" -> ai.antigem.domain.model.AgentKind.AGY
             "codex" -> ai.antigem.domain.model.AgentKind.CODEX
@@ -128,7 +127,7 @@ internal fun BoxScope.TimelineSlashSuggestions(
     val canOpenSlashPage = slash?.nothingBefore == true && !hasAttachments
     val agySlashAtStart = slash?.nothingBefore == true
     val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, slashAgent, slashLocale, canOpenSlashPage, isCodexChat, isDshChat, isAcpChat, agySlashAtStart) {
-        if (!isSlashActive) emptyList()
+        if (!isSlashActive || currentConv?.paseo == true || currentConv?.readOnly == true) emptyList()
         else {
             val merged = UnifiedSlashCommands.mergeWithCustomCommands(
                 customCommands = ai.antigem.data.remote.PromptExpansion.baseSlashItems(),
@@ -148,7 +147,7 @@ internal fun BoxScope.TimelineSlashSuggestions(
     val slashRunsOnTap: (SlashCommandItem) -> Boolean = { item ->
         UnifiedSlashCommands.canRunOnTap(
             item = item,
-            supportsImmediateCommand = isCodexChat || isDshChat || isAcpChat || isOpenCodeChat || isAgyChat || currentConv?.paseo == true,
+            supportsImmediateCommand = isCodexChat || isDshChat || isAcpChat || isOpenCodeChat || isAgyChat,
             isClaudeChat = isClaudeChat,
             nothingBefore = slash == null || slash.nothingBefore,
             isActivelyRunning = isActivelyRunning,

@@ -28,15 +28,14 @@ class ChatSessionChromeTest {
 
     @Test
     fun replacementConversationDoesNotInheritVisibleChrome() {
-        val chrome = snapshot(ProviderId.PASEO, """{"waitingOn":"check","backgroundWork":2,"lastSendDisposition":"queued"}""")
+        val chrome = snapshot(ProviderId.ACP, """{"lastNotice":"native notice"}""")
             .toChatSessionChrome()
 
-        assertEquals("check", chrome.waitingOn)
-        assertEquals(2, chrome.backgroundWorkCount)
-        assertEquals("queued", chrome.sendDisposition)
-        assertEquals(ChatSessionChrome(), chrome.forSession(SessionKey("profile", ProviderId.PASEO, "chat-b")))
-        assertEquals(ChatSessionChrome(), chrome.forSession(SessionKey("other-profile", ProviderId.PASEO, "chat-a")))
-        assertEquals(ChatSessionChrome(), chrome.forSession(SessionKey("profile", ProviderId.ACP, "chat-a")))
+        assertEquals("native notice", chrome.acpNotice)
+        assertEquals(ChatSessionChrome(), chrome.forSession(SessionKey("profile", ProviderId.ACP, "chat-b")))
+        assertEquals(ChatSessionChrome(), chrome.forSession(SessionKey("other-profile", ProviderId.ACP, "chat-a")))
+        assertEquals(ChatSessionChrome(), chrome.forSession(SessionKey("profile", ProviderId.CODEX, "chat-a")))
+        assertEquals(ChatSessionChrome(), snapshot(ProviderId.PASEO, """{"waitingOn":"retired"}""").toChatSessionChrome())
     }
 
     @Test

@@ -71,9 +71,6 @@ internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
     val agyCloud = conv?.takeIf { it.isCloud && it.agent == AgentKind.AGY && !it.paseo && it.acpProvider == null }
     val hostKey = if (agyCloud != null) {
         "agy-cloud:${ai.antigem.data.local.RustPublicServices.sharedBridgeScope()}"
-    } else if (paseo) {
-        val cfg = paseoBackend.connectionConfig.value
-        "${cfg.mode}:${cfg.endpoint}:${cfg.selection.hostId.orEmpty()}"
     } else {
         val runtimeKey = localRuntimeId ?: "external"
         "${AuthPreferences.currentRemoteMode}:${AuthPreferences.currentHubUrl}:${AuthPreferences.currentBridgeHttpUrl}:$runtimeKey"
@@ -97,7 +94,6 @@ internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
         pendingIsDraft = conv == null || conv.id.isBlank() || backendRegistry.rustBackendFor(conv)?.isDraft(conv.id) == true || isPaseoDraftId(conv.id) || isAcpDraftId(conv.id),
         pendingDraftWorkspace = pendingScopeDigest(listOf(conv?.workspaceUri.orEmpty(), conv?.paseoWorkspaceId.orEmpty(), conv?.paseoProvider.orEmpty(), conv?.cloudProjectId.orEmpty())),
         pendingAuthFence = when {
-            paseo && paseoBackend.connectionConfig.value.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.MANUAL -> paseoBackend.connectionConfig.value.let { cfg -> pendingScopeDigest(listOf(cfg.authMode.name, cfg.password.orEmpty(), cfg.localCredential.orEmpty())) }
             AuthPreferences.isRemoteEndpoint() -> pendingScopeDigest(listOf(AuthPreferences.currentSecurityToken, AuthPreferences.edgeHeader()?.first.orEmpty(), AuthPreferences.edgeHeader()?.second.orEmpty()))
             else -> ""
         },
@@ -114,7 +110,6 @@ internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
 
 internal fun ChatViewModel.sendMessageImpl(
     content: String,
-    paseoTurnBehavior: String? = null,
     deliveryMode: String? = null,
     onUndelivered: ((String, String) -> Unit)? = null,
     onOutcome: ((SendMessageResult) -> Unit)? = null,
@@ -126,13 +121,14 @@ internal fun ChatViewModel.sendMessageImpl(
     requestOfflineQueue: Boolean = false,
     origin: SendOrigin = currentSendOrigin(),
 ): SendMessageResult {
+    if (origin.paseo) return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
     if (voiceTurn != null) {
         // A phone call owns an immediate turn. Reject instead of submitting after the call ends.
         if (_isUploadingAttachment.value || origin.attachmentIds.isNotEmpty()) {
             return SendMessageResult.REJECTED
         }
         return sendNow(
-            content, paseoTurnBehavior, origin, onUndelivered,
+            content, origin, onUndelivered,
             deliveryMode = deliveryMode,
             voiceTurn = voiceTurn, contextMode = contextMode, dotSystemContext = dotSystemContext, dotDisableTools = dotDisableTools,
         )
@@ -147,7 +143,7 @@ internal fun ChatViewModel.sendMessageImpl(
     }
     if (pending.isEmpty() && !_isUploadingAttachment.value) {
         return submitPreparedMessage(
-            content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
+            content, deliveryMode, origin, onUndelivered, onOutcome,
             contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue,
         )
     }
@@ -179,7 +175,7 @@ internal fun ChatViewModel.sendMessageImpl(
                 }
             }
             submitPreparedMessage(
-                content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
+                content, deliveryMode, origin, onUndelivered, onOutcome,
                 contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue,
             )
         } finally {
@@ -192,7 +188,6 @@ internal fun ChatViewModel.sendMessageImpl(
 
 private fun ChatViewModel.submitPreparedMessage(
     content: String,
-    paseoTurnBehavior: String?,
     deliveryMode: String?,
     origin: SendOrigin,
     onUndelivered: ((String, String) -> Unit)?,
@@ -223,21 +218,21 @@ private fun ChatViewModel.submitPreparedMessage(
                 onOutcome?.invoke(rejection)
             } else if (result.isFailure || CustomSlashCommands.catalog == null) {
                 sendNow(
-                    content, paseoTurnBehavior, origin, onUndelivered,
+                    content, origin, onUndelivered,
                     deliveryMode = deliveryMode,
                     onDeferredOutcome = onOutcome.takeIf { acpId != null || requestOfflineQueue },
                     contextMode = contextMode, dotSystemContext = dotSystemContext, dotDisableTools = dotDisableTools,
                     pendingSubmissionId = pendingSubmissionId, requestOfflineQueue = requestOfflineQueue,
                 ).also { onOutcome?.invoke(it) }
             } else {
-                submitPreparedMessage(content, paseoTurnBehavior, deliveryMode, origin, onUndelivered, onOutcome,
+                submitPreparedMessage(content, deliveryMode, origin, onUndelivered, onOutcome,
                     contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue)
             }
         }
         return SendMessageResult.QUEUED_FOR_CONNECTION
     }
     return sendNow(
-        content, paseoTurnBehavior, origin, onUndelivered,
+        content, origin, onUndelivered,
         deliveryMode = deliveryMode,
         onDeferredOutcome = onOutcome.takeIf { acpId != null || requestOfflineQueue },
         contextMode = contextMode, dotSystemContext = dotSystemContext, dotDisableTools = dotDisableTools, pendingSubmissionId = pendingSubmissionId,
@@ -266,7 +261,6 @@ internal data class PhoneCallTurn(val directive:String?,val transactionId:String
 
 internal fun ChatViewModel.sendNow(
     content: String,
-    paseoTurnBehavior: String? = null,
     origin: SendOrigin = currentSendOrigin(),
     onUndelivered: ((String, String) -> Unit)? = null,
     onDeferredOutcome: ((SendMessageResult) -> Unit)? = null,
@@ -409,7 +403,7 @@ internal fun ChatViewModel.sendNow(
         }
     }
     val recoverUnsent: (String) -> Unit = { id ->
-        pendingSubmissionId?.let { composerSendFeedbackBackend(origin).rejectLocalDelivery(it) }
+        pendingSubmissionId?.let { composerSendFeedbackBackend(origin)?.rejectLocalDelivery(it) }
         recoverDraft(id, true)
     }
     if (origin.agent == AgentKind.CODEX && !origin.paseo && origin.acpProvider == null &&
@@ -436,7 +430,7 @@ internal fun ChatViewModel.sendNow(
             return SendMessageResult.SUBMITTED
         }
     }
-    val turnBackend = if (origin.acpProvider != null) rustAcpBackend else composerSendFeedbackBackend(origin)
+    val turnBackend = (if (origin.acpProvider != null) rustAcpBackend else composerSendFeedbackBackend(origin)) ?: return SendMessageResult.REJECTED
     fun submitRustTurn(
         prompt: String,
         nativeName: String?,
@@ -446,7 +440,6 @@ internal fun ChatViewModel.sendNow(
     ): Boolean = turnBackend.sendMessageWithAttachments(
         content = prompt,
         attachments = batchAttachments,
-        paseoTurnBehavior = paseoTurnBehavior.takeIf { origin.paseo && origin.acpProvider == null },
         deliveryMode = deliveryMode.takeUnless { origin.acpProvider != null },
         nativeSlashName = nativeName,
         voiceTxnId = voiceTurn?.transactionId,
@@ -491,20 +484,7 @@ internal fun ChatViewModel.sendNow(
         if (!dispatched) return SendMessageResult.REJECTED
         return if (onDeferredOutcome != null) SendMessageResult.QUEUED_FOR_CONNECTION else SendMessageResult.SUBMITTED
     }
-    if (origin.paseo) {
-        val nativeCommand = UnifiedSlashCommands.nativeName(content, nativeCommandsForOrigin(origin))
-        val prompt = withTurnContext(content, nativeCommand = nativeCommand != null || content.trimStart().startsWith("/"))
-        val dispatched = runCatching {
-            submitRustTurn(prompt, nativeCommand, onAccepted = ::armMemory)
-        }.onFailure { err ->
-            if (err is kotlinx.coroutines.CancellationException) throw err
-            agentUiHooks.onErrorMessage(err.message?.takeIf { it.isNotBlank() } ?: "消息发送失败，请重试。")
-        }.getOrDefault(false)
-        if (!dispatched) return SendMessageResult.REJECTED
-        if(queueOffline) return SendMessageResult.QUEUED_FOR_CONNECTION
-        if (nativeCommand == null && !content.trimStart().startsWith("/")) consumeStagedThreadContexts()
-        return SendMessageResult.SUBMITTED
-    }
+    if (origin.paseo) return SendMessageResult.REJECTED
     val refs = ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments)
     val targetRuntime = origin.localRuntimeId?.let { RuntimeEnvironments.byId(getApplication<Application>(), it) }
     if (refs.isNotEmpty() && origin.localRuntimeId != null && targetRuntime == null) {
@@ -729,7 +709,7 @@ internal fun ChatViewModel.retryMessageImpl(target: ChatMessage) {
     val conversation = store.currentConversation.value?.takeIf { it.id == target.conversationId } ?: return
     when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.ACP -> agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_retry))
-        AgentBackendRegistry.Owner.PASEO -> ai.antigem.ui.components.AppToastHelper.showToast(getApplication<Application>().getString(R.string.chat_send_paseo_continue), ai.antigem.ui.components.ChatToastType.INFO)
+        AgentBackendRegistry.Owner.PASEO -> return
         AgentBackendRegistry.Owner.NATIVE -> {
             val agent = nativeAgentForMessage(target.id) ?: return
             val origin = currentSendOrigin()
@@ -755,7 +735,6 @@ internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessa
             return
         }
         AgentBackendRegistry.Owner.PASEO -> {
-            ai.antigem.ui.components.AppToastHelper.showToast(getApplication<Application>().getString(R.string.chat_send_paseo_revert), ai.antigem.ui.components.ChatToastType.INFO)
             return
         }
         AgentBackendRegistry.Owner.NATIVE -> Unit

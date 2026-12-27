@@ -287,7 +287,7 @@ impl Host {
 }
 
 /// Minimal zero-extra-dependency RFC 6455 WebSocket client over loopback TCP
-/// (used by DSH `/api/remote.mux` and Paseo `/ws` daemon connections).
+/// (used by DSH `/api/remote.mux`).
 pub(crate) mod ws_client {
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
     use sha1::{Digest, Sha1};

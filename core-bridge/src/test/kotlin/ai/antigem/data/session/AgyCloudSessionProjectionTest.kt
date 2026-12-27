@@ -25,13 +25,13 @@ class AgyCloudSessionProjectionTest {
 
     @Test
     fun cloudDraftUsesNativeProjectAndOwnerRatherThanLocalWorkingDirectory() {
-        val params = draftCreateParams(ProviderId.AGY, "MODEL_NATIVE", "/wrong-local", null, draft, "hello", emptyList(), owner)
+        val params = draftCreateParams(ProviderId.AGY, "MODEL_NATIVE", "/wrong-local", null, draft, owner)
         assertEquals(JsonPrimitive(true), params["cloud"])
         assertEquals(JsonPrimitive(project), params["cloudProjectId"])
         assertEquals(SessionRuntimeJson.encodeToJsonElement(AgyCloudOwnerV2.serializer(), owner), params["cloudOwner"])
         assertNull(params["cwd"])
         assertNull(params["workspaceUri"])
-        val local = draftCreateParams(ProviderId.AGY, "", "/real-local", null, draft.copy(cloudProjectId = null), "", emptyList())
+        val local = draftCreateParams(ProviderId.AGY, "", "/real-local", null, draft.copy(cloudProjectId = null))
         assertNull(local["cloudProjectId"])
         assertNull(local["cloud"])
         assertEquals(JsonPrimitive("/real-local"), local["cwd"])
@@ -39,7 +39,7 @@ class AgyCloudSessionProjectionTest {
 
     @Test
     fun explicitCloudWithUnknownProjectNeverBecomesDefaultLocalStart() {
-        val params = draftCreateParams(ProviderId.AGY, "", "/wrong-local", null, draft.copy(cloudProjectId = ""), "", emptyList(), owner)
+        val params = draftCreateParams(ProviderId.AGY, "", "/wrong-local", null, draft.copy(cloudProjectId = ""), owner)
         assertEquals(JsonPrimitive(true), params["cloud"])
         assertEquals(JsonPrimitive(""), params["cloudProjectId"])
         assertNull(params["cwd"])

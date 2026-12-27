@@ -404,7 +404,7 @@ private fun LocalAutomationTaskCard(
     // Disabled one-time schedules do not get a scheduler event when their original time expires.
     var scheduleClock by remember(task.onceAtMs, task.enabled) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(task) {
-        if (!task.enabled && task.engine != AutomationEngine.INSPECTION &&
+        if (!task.engine.retired && !task.enabled && task.engine != AutomationEngine.INSPECTION &&
             task.scheduleType == AutomationScheduleType.ONCE
         ) {
             val remaining = task.onceAtMs - System.currentTimeMillis()
@@ -416,6 +416,7 @@ private fun LocalAutomationTaskCard(
     val schedulePart = if (needsReschedule) stringResource(R.string.local_automations_summary_once_elapsed)
         else formatScheduleSummary(task)
     val statusPart = when {
+        task.engine.retired -> stringResource(R.string.local_automations_blocked)
         isRunning -> stringResource(R.string.local_automations_status_running)
         task.pausedByCircuitBreaker -> stringResource(R.string.local_automations_blocked)
         task.lastStatus != null -> runStatusLabel(task.lastStatus!!)
@@ -429,7 +430,9 @@ private fun LocalAutomationTaskCard(
         subtitle = summaryLine,
         icon = DsRoundedIcons.Clock,
         trailing = {
-            if (needsReschedule) {
+            if (task.engine.retired) {
+                DsStatusPill(label = stringResource(R.string.local_automations_blocked), tone = DsStatusTone.NEUTRAL)
+            } else if (needsReschedule) {
                 DsButton(
                     text = stringResource(R.string.local_automations_reschedule),
                     kind = DsButtonKind.TEXT,
@@ -527,6 +530,7 @@ private fun LocalAutomationTaskDetailSheet(
 
             DsHairlineDivider()
             when {
+                task.engine.retired -> Unit
                 pendingOrActive -> DsButton(
                     text = stringResource(R.string.local_automations_stop),
                     kind = DsButtonKind.DANGER,
@@ -547,7 +551,7 @@ private fun LocalAutomationTaskDetailSheet(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            if (task.engine != AutomationEngine.INSPECTION) {
+            if (!task.engine.retired && task.engine != AutomationEngine.INSPECTION) {
                 DsSettingsRow(
                     title = stringResource(R.string.local_automations_edit),
                     icon = DsRoundedIcons.Edit,

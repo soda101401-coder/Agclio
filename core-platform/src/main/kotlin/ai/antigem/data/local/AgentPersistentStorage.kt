@@ -16,7 +16,6 @@ import java.util.concurrent.ConcurrentHashMap
  * - `<filesDir>/agent-data/profiles/<profile>/codex`       -> `CODEX_HOME`
  * - `<filesDir>/agent-data/profiles/<profile>/claude`      -> `CLAUDE_CONFIG_DIR`
  * - `<filesDir>/agent-data/profiles/<profile>/dsh`         -> `DSH_HOME`
- * - `<filesDir>/agent-data/profiles/<profile>/paseo`       -> `PASEO_HOME`
  * - `<filesDir>/agent-data/profiles/<profile>/agy-home/.gemini` -> bind-mounted to `/root/.gemini` in Linux
  * - `<filesDir>/agent-data/profiles/<profile>/xdg/{config,data,state}` -> `XDG_{CONFIG,DATA,STATE}_HOME`
  *
@@ -39,7 +38,6 @@ object AgentPersistentStorage {
     private const val KEY_ACTIVE_PROFILE = "active_profile"
     private const val OPENCODE_CONFIG_SUBDIR = "opencode-agclio"
     private const val DSH_NODE_CACHE_SUBDIR = "dsh-node-compile-cache"
-    private const val PASEO_NODE_CACHE_SUBDIR = "paseo-node-compile-cache"
     private const val CLAUDE_NODE_CACHE_SUBDIR = "claude-node-compile-cache"
     private val PROFILE_PATTERN = Regex("[a-z0-9][a-z0-9_-]{0,47}")
 
@@ -47,7 +45,7 @@ object AgentPersistentStorage {
         CODEX("codex"),
         CLAUDE("claude"),
         DSH("dsh"),
-        PASEO("paseo"),
+        PASEO("paseo"), // legacy migration only; no runtime environment binding
         AGY("agy-home"),
         OPENCODE("xdg"),
         CODEBUDDY("codebuddy"),
@@ -201,9 +199,6 @@ object AgentPersistentStorage {
     fun hostDshNodeCompileCacheDir(context: Context): File =
         ensurePrivateDir(File(hostCacheRoot(context), DSH_NODE_CACHE_SUBDIR))
 
-    fun hostPaseoNodeCompileCacheDir(context: Context): File =
-        ensurePrivateDir(File(hostCacheRoot(context), PASEO_NODE_CACHE_SUBDIR))
-
     fun hostClaudeNodeCompileCacheDir(context: Context): File =
         ensurePrivateDir(File(hostCacheRoot(context), CLAUDE_NODE_CACHE_SUBDIR))
 
@@ -305,11 +300,6 @@ object AgentPersistentStorage {
         return "${guestXdgCacheDir(context, runtime)}/$DSH_NODE_CACHE_SUBDIR"
     }
 
-    fun guestPaseoNodeCompileCacheDir(context: Context, runtime: RuntimeEnvironment): String {
-        hostPaseoNodeCompileCacheDir(context)
-        return "${guestXdgCacheDir(context, runtime)}/$PASEO_NODE_CACHE_SUBDIR"
-    }
-
     fun guestClaudeNodeCompileCacheDir(context: Context, runtime: RuntimeEnvironment): String {
         hostClaudeNodeCompileCacheDir(context)
         return "${guestXdgCacheDir(context, runtime)}/$CLAUDE_NODE_CACHE_SUBDIR"
@@ -336,7 +326,6 @@ object AgentPersistentStorage {
         "CODEX_HOME" to guestAgentDir(context, runtime, AgentScope.CODEX, profile),
         "CLAUDE_CONFIG_DIR" to guestAgentDir(context, runtime, AgentScope.CLAUDE, profile),
         "DSH_HOME" to guestAgentDir(context, runtime, AgentScope.DSH, profile),
-        "PASEO_HOME" to guestAgentDir(context, runtime, AgentScope.PASEO, profile),
         "CODEBUDDY_CONFIG_DIR" to guestAgentDir(context, runtime, AgentScope.CODEBUDDY, profile),
         "GH_CONFIG_DIR" to guestGhConfigDir(context, runtime, profile),
         "GIT_CONFIG_GLOBAL" to guestGitConfigFile(context, runtime, profile),

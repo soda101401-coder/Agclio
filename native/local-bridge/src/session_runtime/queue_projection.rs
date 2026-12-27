@@ -43,13 +43,7 @@ pub(super) fn project(snapshot:&SessionSnapshot)->(Vec<SessionQueueEntry>,bool){
                 }
             }
         },
-        ProviderId::Paseo=>{
-            if let Some(data)=ext["paseoQueueRows"].as_array(){complete=true;
-                for item in data {if let Some(id)=item["id"].as_str(){let busy=item["state"]=="dispatching";let held=item["held"]==true||ext["paseoQueueHeld"]==true;
-                    rows.extend(row(id,item["text"].as_str().unwrap_or(""),item["attachmentCount"].as_u64().unwrap_or(0),!busy,!busy,false,if busy{"SUBMITTING"}else if held{"WAITING"}else{"AFTER_TURN"}));}}
-            }
-        },
-        ProviderId::Acp=>{}
+        ProviderId::Acp|ProviderId::Paseo=>{}
     }
     let mut seen=HashSet::new();rows.retain(|r|seen.insert(r.id.clone()));
     (rows,complete)
@@ -62,7 +56,6 @@ pub(super) fn project(snapshot:&SessionSnapshot)->(Vec<SessionQueueEntry>,bool){
   let agy=make(ProviderId::Agy,json!({"agyQueueObservedEpoch":6,"agyQueuedSlots":[{"id":"old","text":"stale"}]}));assert!(project(&agy).0.is_empty());
   let agy=make(ProviderId::Agy,json!({"agyQueueObservedEpoch":7,"agyQueueComplete":true,"agyQueuedSlots":[{"id":"ok","text":"real","canSendNow":true,"canDelete":true}],"agyQueueAttempts":{"ok":true}}));let(q,c)=project(&agy);assert!(c&&!q[0].can_send_now&&q[0].delivery=="SYNC_PENDING");
   let oc=make(ProviderId::Opencode,json!({"inbox":{"i":{"id":"i","text":"C","delivery":"queue"}}}));assert_eq!(project(&oc).0[0].id,"i");
-  let p=make(ProviderId::Paseo,json!({"paseoQueueRows":[{"id":"p","state":"dispatching","text":"D"}]}));assert!(!project(&p).0[0].can_delete);
   let acp=make(ProviderId::Acp,json!({"queuedMessages":["not native"]}));assert_eq!(project(&acp),(Vec::new(),false));
  }
 }

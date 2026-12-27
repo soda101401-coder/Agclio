@@ -55,7 +55,6 @@ internal fun MainSettingsMenuScreen(
     cardBg: Color,
     scrollState: androidx.compose.foundation.ScrollState,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
-    paseo: ai.antigem.data.agent.paseo.PaseoV2Controller? = null,
     onNavigate: (SettingsSection) -> Unit
 ) {
     val useSshTerminal by authPrefs.useSshTerminal.collectAsStateWithLifecycle(initialValue = false)
@@ -69,7 +68,6 @@ internal fun MainSettingsMenuScreen(
         cardBg = cardBg,
         scrollState = scrollState,
         enabledAgents = enabledAgents,
-        paseo = paseo,
         onNavigate = onNavigate
     )
 }
@@ -221,7 +219,6 @@ private fun MainSettingsMenu(
     cardBg: Color,
     scrollState: androidx.compose.foundation.ScrollState,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
-    paseo: ai.antigem.data.agent.paseo.PaseoV2Controller? = null,
     onNavigate: (SettingsSection) -> Unit
 ) {
     val c = ai.antigem.theme.AppColors
@@ -297,10 +294,6 @@ private fun MainSettingsMenu(
     }
 
     val acpProviders by remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context).providers }.collectAsStateWithLifecycle()
-    val paseoConfigState = paseo?.connectionConfig?.collectAsStateWithLifecycle()
-    val paseoKnown = paseo?.observedConfigScope?.collectAsStateWithLifecycle()?.value ==
-        ai.antigem.data.local.RustPublicServices.sharedBridgeScope()
-    val paseoEnabled = paseoKnown && paseoConfigState?.value?.enabled == true
     val memoryEnabled by ai.antigem.data.memory.AgentMemory.enabled.collectAsStateWithLifecycle()
     LaunchedEffect(context) { ai.antigem.data.preferences.WebPreviewPrefs.ensureInit(context) }
     val webPreviewSettings by ai.antigem.data.preferences.WebPreviewPrefs.settings.collectAsStateWithLifecycle()
@@ -334,7 +327,7 @@ private fun MainSettingsMenu(
 
     val activeAgentRows = buildList {
         val manageSummary = buildList {
-            add(resources.getString(R.string.settings_active_count, enabledAgents.size + if (paseoEnabled) 1 else 0))
+            add(resources.getString(R.string.settings_active_count, enabledAgents.size))
             if (acpProviders.isNotEmpty()) {
                 add(resources.getQuantityString(R.plurals.agclio_settings_acp_provider_count, acpProviders.size, acpProviders.size))
             }

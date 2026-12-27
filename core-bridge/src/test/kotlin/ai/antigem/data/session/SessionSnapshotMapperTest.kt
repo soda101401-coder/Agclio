@@ -155,6 +155,7 @@ class SessionSnapshotMapperTest {
         )
         val paseoConv = paseoSummary.toConversation()
         assertTrue(paseoConv.paseo)
+        assertTrue(paseoConv.readOnly)
         assertEquals("ws-9", paseoConv.paseoWorkspaceId)
         assertEquals(ProviderId.PASEO, paseoConv.toProviderId())
 
@@ -316,7 +317,7 @@ class SessionSnapshotMapperTest {
     }
 
     @Test
-    fun wave26CumulativeUsageMcpProgressAndPaseoDispositionProjection() {
+    fun wave26CumulativeUsageAndMcpProgressProjection() {
         val acpSnap = SessionSnapshot(
             key = SessionKey(profile = "default", provider = ProviderId.ACP, conversationId = "acp-cum"),
             usage = UsageSummary(inputTokens = 0L, outputTokens = 0L, cachedInputTokens = 0L, totalTokens = 4200L),
@@ -344,41 +345,11 @@ class SessionSnapshotMapperTest {
         assertEquals("Fetching schema…", progress["call-1"]?.message)
         assertEquals("t-9", progress["call-1"]?.turnId)
 
-        val paseoSnap = SessionSnapshot(
-            key = SessionKey(profile = "default", provider = ProviderId.PASEO, conversationId = "paseo-1"),
-            runState = RunState(phase = RunPhase.IDLE, activeTurnId = null),
-            nativeExt = kotlinx.serialization.json.buildJsonObject {
-                put("lastSendDisposition", kotlinx.serialization.json.JsonPrimitive("turn_started"))
-                put("lastSettledTurnId", kotlinx.serialization.json.JsonPrimitive("turn-77"))
-            },
-        )
-        assertEquals("turn_started", paseoSnap.paseoLastSendDisposition())
-        assertEquals("turn-77", paseoSnap.paseoLastSettledTurnId())
-        assertEquals("turn-77", paseoSnap.toAgentRunSnapshot().turnId)
 
-        val paseoParams = turnConfigParams(ProviderId.PASEO, "gpt-5", paseoTurnBehavior = null, deliveryMode = "queue")
-        assertEquals("queue", (paseoParams["activeTurnBehavior"] as? kotlinx.serialization.json.JsonPrimitive)?.content)
-        val explicitInterrupt = turnConfigParams(ProviderId.PASEO, "gpt-5", paseoTurnBehavior = "interrupt", deliveryMode = "queue")
-        assertEquals("interrupt", (explicitInterrupt["activeTurnBehavior"] as? kotlinx.serialization.json.JsonPrimitive)?.content)
     }
 
     @Test
-    fun wave27PaseoWaitingBackgroundOpenCodeQuotaAndAcpTitleProjection() {
-        val paseoSnap = SessionSnapshot(
-            key = SessionKey(profile = "default", provider = ProviderId.PASEO, conversationId = "paseo-27"),
-            nativeExt = kotlinx.serialization.json.buildJsonObject {
-                put("waitingOn", kotlinx.serialization.json.buildJsonObject {
-                    put("reason", kotlinx.serialization.json.JsonPrimitive("approval"))
-                })
-                put("backgroundWork", kotlinx.serialization.json.buildJsonArray {
-                    add(kotlinx.serialization.json.JsonPrimitive("subtask-1"))
-                    add(kotlinx.serialization.json.JsonPrimitive("subtask-2"))
-                })
-            },
-        )
-        assertEquals("approval", paseoSnap.paseoWaitingOn())
-        assertEquals(2, paseoSnap.paseoBackgroundWorkCount())
-
+    fun wave27OpenCodeQuotaAndAcpTitleProjection() {
         val openCodeSnap = SessionSnapshot(
             key = SessionKey(profile = "default", provider = ProviderId.OPENCODE, conversationId = "oc-27"),
             nativeExt = kotlinx.serialization.json.buildJsonObject {

@@ -478,9 +478,9 @@ fn projects_claude_opencode_and_acp_native_events() {
 }
 
 #[test]
-fn projects_agy_dsh_and_paseo_native_events_preserving_extensions() {
+fn projects_agy_dsh_native_events_preserving_extensions() {
     use super::drivers::{
-        agy::project_agy_event, dsh::project_dsh_event, paseo::project_paseo_event,
+        agy::project_agy_event, dsh::project_dsh_event,
     };
 
     let store = SessionStore::new();
@@ -524,21 +524,7 @@ fn projects_agy_dsh_and_paseo_native_events_preserving_extensions() {
     assert_eq!(dsh_snap.native_ext["suggestedActions"][0]["id"], "run_tests");
     assert_eq!(dsh_snap.native_ext["planMode"], "active");
 
-    // 3. Paseo message + status projection
-    let paseo_key = SessionKey::validated("default", ProviderId::Paseo, "ps-1").unwrap();
-    project_paseo_event(
-        &store,
-        &paseo_key,
-        &json!({ "type": "message", "id": "pm1", "role": "assistant", "text": "Paseo direct" }),
-    );
-    project_paseo_event(
-        &store,
-        &paseo_key,
-        &json!({ "type": "status", "status": "running", "detail": "working" }),
-    );
-    let paseo_snap = store.snapshot(&paseo_key).unwrap();
-    assert_eq!(paseo_snap.messages[0].text, "Paseo direct");
-    assert_eq!(paseo_snap.run_state.phase, RunPhase::Running);
+
 }
 
 #[test]
@@ -797,7 +783,7 @@ fn projects_claude_tools_thinking_compaction_and_opencode_tools_patches() {
 }
 
 #[test]
-fn projects_acp_agy_dsh_paseo_thoughts_tools_compaction_and_commands() {
+fn projects_acp_agy_dsh_thoughts_tools_compaction_and_commands() {
     let runtime = SessionRuntime::builder().build();
 
     // ACP: thought + tool_call + available_commands_update + current_mode_update
@@ -858,24 +844,7 @@ fn projects_acp_agy_dsh_paseo_thoughts_tools_compaction_and_commands() {
     assert_eq!(dsh_snap.messages[0].tool_calls[0].id, "dt1");
     assert!(dsh_snap.messages.iter().any(|m| m.id == "dc1" && m.role == "summary"));
 
-    // Paseo: reasoning + tool_call + permission_request
-    let paseo_key = SessionKey::validated("default", ProviderId::Paseo, "ps-full").unwrap();
-    runtime.ingest_native_event(
-        &paseo_key,
-        &json!({ "type": "reasoning", "messageId": "pm1", "text": "Planning" }),
-    );
-    runtime.ingest_native_event(
-        &paseo_key,
-        &json!({ "type": "tool_call", "messageId": "pm1", "callId": "pc1", "name": "edit", "status": "SUCCESS" }),
-    );
-    runtime.ingest_native_event(
-        &paseo_key,
-        &json!({ "type": "permission_request", "requestId": "pr1", "title": "Allow write" }),
-    );
-    let ps_snap = runtime.store().snapshot(&paseo_key).unwrap();
-    assert_eq!(ps_snap.messages[0].thought.as_deref(), Some("Planning"));
-    assert_eq!(ps_snap.messages[0].tool_calls[0].id, "pc1");
-    assert_eq!(ps_snap.run_state.phase, RunPhase::WaitingApproval);
+
 }
 
 #[test]
@@ -1203,11 +1172,11 @@ fn server_owner_projection_is_carried_in_same_revision_and_not_guessed() {
 }
 
 #[tokio::test]
-async fn shell_independent_wire_contract_all_seven_providers() {
+async fn shell_independent_wire_contract_all_six_providers() {
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::{client_async, tungstenite::{client::IntoClientRequest, Message}};
     use std::time::Duration;
-    let providers=[ProviderId::Codex,ProviderId::Claude,ProviderId::Opencode,ProviderId::Acp,ProviderId::Agy,ProviderId::Dsh,ProviderId::Paseo];
+    let providers=[ProviderId::Codex,ProviderId::Claude,ProviderId::Opencode,ProviderId::Acp,ProviderId::Agy,ProviderId::Dsh];
     let mut builder=SessionRuntime::builder(); let store=builder.store();
     for provider in providers {builder=builder.register_driver(Arc::new(MockDriver{provider,store:store.clone()}));}
     let runtime=builder.build(); let file=tempfile::NamedTempFile::new().unwrap(); std::fs::write(file.path(),"123456789abc").unwrap();
@@ -1221,7 +1190,7 @@ async fn shell_independent_wire_contract_all_seven_providers() {
     let get=|path:&str|http.get(format!("{url}{path}")).header(token,"1");
     let post=|scope:&str,body:Value|http.post(format!("{url}/api/v2/sessions/command?{scope}")).header(token,"1").json(&body);
     let capabilities:Value=get("/api/v2/providers").send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
-    assert!(capabilities.to_string().contains("paseo"));
+    assert!(!capabilities.to_string().contains("paseo"));
     for provider in providers {let wire=provider.as_str(); for profile in ["work","personal"] {
         let scope=format!("profile={profile}&runtimeId=rt-{profile}");
         let body=json!({"command":"create","provider":wire,"params":{"id":"same-id"}});

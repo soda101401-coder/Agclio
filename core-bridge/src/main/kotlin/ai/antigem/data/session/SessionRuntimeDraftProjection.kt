@@ -37,8 +37,6 @@ internal fun draftCreateParams(
     resolvedCwd: String?,
     providerId: String?,
     focused: Conversation?,
-    text: String,
-    attachments: List<SessionAttachment>,
     cloudOwner: AgyCloudOwnerV2? = null,
 ): JsonObject = buildJsonObject {
     if (selectedModel.isNotBlank()) put("model", selectedModel)
@@ -51,12 +49,7 @@ internal fun draftCreateParams(
     if (provider == ProviderId.ACP) {
         providerId?.let { put("providerId", it) }
     }
-    if (provider == ProviderId.PASEO) {
-        focused?.paseoProvider?.takeIf(String::isNotBlank)?.let { put("provider", it) }
-        focused?.paseoWorkspaceId?.takeIf(String::isNotBlank)?.let { put("workspaceId", it) }
-        if (text.isNotEmpty()) put("initialPrompt", text)
-        if (attachments.isNotEmpty()) put("attachments", SessionRuntimeJson.encodeToJsonElement(attachments))
-    }
+
 }
 
 internal fun promoteSessionDraft(
@@ -68,9 +61,6 @@ internal fun promoteSessionDraft(
     text: String,
     attachmentName: String?,
 ): Conversation {
-    val paseoMetadata = (created.nativeExt as? JsonObject)?.takeIf { provider == ProviderId.PASEO }
-    val createdCwd = (paseoMetadata?.get("cwd") as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
-    val createdWorkspace = (paseoMetadata?.get("workspaceId") as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
     val cloudProject = if (provider == ProviderId.AGY || provider == ProviderId.CODEX) created.nativeExt.agyCloudProjectId() else null
     return Conversation(
         id = created.key.conversationId,
@@ -78,30 +68,16 @@ internal fun promoteSessionDraft(
         modelId = modelId,
         sessionId = created.key.conversationId,
         agent = kind,
-        workspaceUri = if (cloudProject != null) "" else focused?.workspaceUri?.takeIf(String::isNotBlank) ?: createdCwd.orEmpty(),
-        workingDirectory = if (cloudProject != null) null else createdCwd ?: focused?.workingDirectory,
+        workspaceUri = if (cloudProject != null) "" else focused?.workspaceUri?.takeIf(String::isNotBlank).orEmpty(),
+        workingDirectory = if (cloudProject != null) null else focused?.workingDirectory,
         cloudProjectId = cloudProject,
-        paseo = provider == ProviderId.PASEO,
-        paseoProvider = if (provider == ProviderId.PASEO) focused?.paseoProvider else null,
-        paseoWorkspaceId = if (provider == ProviderId.PASEO) createdWorkspace ?: focused?.paseoWorkspaceId else null,
         acpProvider = if (provider == ProviderId.ACP) focused?.acpProvider ?: "acp" else null,
     )
 }
 
-internal fun turnConfigParams(
-    provider: ProviderId,
-    modelId: String,
-    paseoTurnBehavior: String?,
-    deliveryMode: String? = null,
-): JsonObject =
-    buildJsonObject {
-        if (modelId.isNotBlank()) put("model", modelId)
-        if (provider == ProviderId.PASEO) {
-            val behavior = paseoTurnBehavior?.takeIf(String::isNotBlank)
-                ?: deliveryMode?.takeIf { it == "steer" || it == "queue" }
-            behavior?.let { put("activeTurnBehavior", it) }
-        }
-    }
+internal fun turnConfigParams(modelId: String): JsonObject = buildJsonObject {
+    if (modelId.isNotBlank()) put("model", modelId)
+}
 
 internal fun newSessionDraft(
     id: String,
@@ -110,8 +86,6 @@ internal fun newSessionDraft(
     workspace: String,
     modelId: String,
     acpProvider: String?,
-    paseoProvider: String?,
-    paseoWorkspaceId: String?,
 ): Conversation {
     val cleanWorkspace = workspace.trim()
     return Conversation(
@@ -122,9 +96,6 @@ internal fun newSessionDraft(
         agent = kind,
         workspaceUri = cleanWorkspace,
         workingDirectory = cleanWorkspace.removePrefix("file://").takeIf { it.isNotBlank() },
-        paseo = provider == ProviderId.PASEO,
-        paseoProvider = if (provider == ProviderId.PASEO) paseoProvider else null,
-        paseoWorkspaceId = if (provider == ProviderId.PASEO) paseoWorkspaceId else null,
         acpProvider = if (provider == ProviderId.ACP) acpProvider ?: "acp" else null,
     )
 }
@@ -136,6 +107,7 @@ internal fun unresolvedSessionConversation(id: String, provider: ProviderId, kin
         sessionId = id,
         agent = kind,
         paseo = provider == ProviderId.PASEO,
+        readOnly = provider == ProviderId.PASEO,
         acpProvider = if (provider == ProviderId.ACP) "acp" else null,
     )
 
@@ -144,7 +116,6 @@ internal fun Conversation.withDraftWorkspace(workspace: String): Conversation {
     return copy(
         workspaceUri = workspace,
         workingDirectory = cwd,
-        paseoWorkspaceId = if (workingDirectory == cwd) paseoWorkspaceId else null,
     )
 }
 

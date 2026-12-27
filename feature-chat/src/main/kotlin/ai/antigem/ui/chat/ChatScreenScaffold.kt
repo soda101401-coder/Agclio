@@ -81,11 +81,6 @@ internal fun ChatScreenScaffold(
     timelineCallbacks: ChatTimelineCallbacks,
     composerUiState: ChatComposerUiState,
     composerCallbacks: ChatComposerCallbacks,
-    paseoDraft: Boolean,
-    boundPaseoWorkspace: ai.antigem.data.agent.paseo.PaseoWorkspace?,
-    defaultPaseoWorkspace: ai.antigem.data.agent.paseo.PaseoWorkspace?,
-    conversationDirectory: String,
-    usesAppProject: Boolean,
     cloudEnabled: Boolean,
     cloudProjects: List<ai.antigem.data.session.AgyCloudProjectV2>,
     usedProjects: List<ProjectItem>,
@@ -244,12 +239,6 @@ internal fun ChatScreenScaffold(
                                         timelineUiState.agyHubUrl, currentConv, currentConv?.id
                                     ) else null,
                                 ),
-                                isPaseoChat = mode.isPaseo,
-                                paseoDraft = paseoDraft,
-                                boundPaseoWorkspace = boundPaseoWorkspace,
-                                defaultPaseoWorkspace = defaultPaseoWorkspace,
-                                conversationDirectory = conversationDirectory,
-                                usesAppProject = usesAppProject,
                                 cloudProjects = cloudProjects,
                                 agentEntries = statuses.agentEntries,
                                 systemConnectionState = systemConnectionState,
@@ -258,7 +247,6 @@ internal fun ChatScreenScaffold(
                                 onClearConversationBackStack = { conversationBackStack.clear() },
                                 onNavigateBackConversation = navigateBackConversation,
                                 onOpenProjectPicker = { dialogs.showProjectPickerDialog = true },
-                                onOpenPaseoWorkspaceDialog = { dialogs.showPaseoWorkspaceDialog = true },
                                 onOpenChatTelemetry = {
                                     dialogs.telemetryFocusMessage = null
                                     dialogs.showSessionStats = true

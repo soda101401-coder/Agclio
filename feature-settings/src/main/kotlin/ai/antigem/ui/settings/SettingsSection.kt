@@ -54,7 +54,6 @@ enum class SettingsSection(
     /** One DeepSeek DSH page (which one: the dialog's dshPage). */
     DSH_PAGE("DeepSeek DSH", "DeepSeek official OAuth sign-in, local engine, models & skills", R.string.settings_section_dsh_title, R.string.settings_section_dsh_subtitle),
     DSH_ACCOUNT_SERVER("Engine & connection", "Configure the DSH engine for sign-in", R.string.agclio_settings_dsh_page_server, R.string.settings_section_dsh_subtitle),
-    PASEO("Paseo", "Daemon connection, workspaces, providers, models and execution", R.string.settings_section_paseo_title, R.string.settings_section_paseo_subtitle),
     AGENTS("Agent Management", "Enable or disable agents and configure ACP runtime modes", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
     AGENT_TEAM("Agent Team", "Manage team roles, sync status, and standalone Markdown job descriptions", R.string.settings_section_agent_team_title, R.string.settings_section_agent_team_subtitle),
     GLOBAL_CONTEXT("Global context", "App message prefixes and user-level CLI global instructions", R.string.settings_section_global_context_title, R.string.settings_section_global_context_subtitle),
@@ -72,7 +71,7 @@ enum class SettingsSection(
     val parent: SettingsSection get() = when (this) {
         AGY_CLI, COMMANDS, AGY_CLI_SETTINGS -> ANTIGRAVITY
         MCP, SKILLS_PLUGINS, AGY_HOOKS_RULES -> ANTIGRAVITY
-        ANTIGRAVITY, CLAUDE, CODEX, OPENCODE, DSH, PASEO -> AGENTS
+        ANTIGRAVITY, CLAUDE, CODEX, OPENCODE, DSH -> AGENTS
         CLAUDE_PAGE -> CLAUDE
         OPENCODE_PAGE -> OPENCODE
         CODEX_PAGE -> CODEX

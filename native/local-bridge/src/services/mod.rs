@@ -11,8 +11,6 @@ mod fs_actions;
 pub(crate) use fs_actions::rename_entry;
 pub(crate) mod fs_archive;
 pub(crate) mod project_backup;
-pub(crate) mod paseo_config;
-pub(crate) mod paseo_connection;
 pub(crate) mod agy_extras;
 pub(crate) mod provider_extras;
 mod claude_voice_token;

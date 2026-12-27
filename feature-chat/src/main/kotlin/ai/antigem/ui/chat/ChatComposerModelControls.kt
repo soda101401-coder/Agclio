@@ -24,7 +24,6 @@ import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentQuotaStatus
 import ai.antigem.ui.components.AgentControlText
-import ai.antigem.data.agent.paseo.PaseoStartupPhase
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.Conversation
@@ -167,10 +166,7 @@ internal fun ChatComposerModelControls(
     val currentModel = state.currentModel
     val isPaseoChat = state.isPaseoChat
     fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
-    val primaryAgent = when {
-        isPaseoChat -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
-        else -> currentConv?.agent ?: draftAgent
-    }
+    val primaryAgent = currentConv?.agent ?: draftAgent
     val chatControlQuotaFlow = remember(viewModel, currentConv?.id, primaryAgent) {
         viewModel.observeChatControlQuota(currentConv?.id, primaryAgent)
     }
@@ -210,106 +206,12 @@ internal fun ChatComposerModelControls(
     val draftControls = rememberDraftQuickPanelControls(viewModel, state,
         currentConv?.toProviderId() ?: primaryAgent?.toProviderId(), sections.controlGroups.isNotEmpty())
 
-    // Execution owner is distinct from native Build/Plan and other Agent modes.
-    val teamSwitchScope = rememberCoroutineScope()
-    var switchingTeam by remember(state.activeConversationKey) { mutableStateOf(false) }
-    fun canSwitchOwner(): Boolean {
-        if (inputState.text.isNotBlank() || state.attachments.isNotEmpty() || isUploadingAttachment) {
-            showToast(context.getString(R.string.composer_finish_draft), ChatToastType.INFO)
-            return false
-        }
-        return !switchingTeam
-    }
-    val enabledAgents by viewModel.enabledAgents.collectAsStateWithLifecycle()
-    val nativeLabel = stringResource(R.string.composer_run_native)
-    val paseoLabel = stringResource(R.string.settings_section_paseo_title)
-    val acpProvider = currentConv?.acpProvider
-    val primaryEnabled = primaryAgent != null && primaryAgent in enabledAgents
-    val nativePaseoProvider = primaryAgent?.takeIf {
-        primaryEnabled && (acpProvider == null || ai.antigem.data.agent.acp.AcpPreferences.builtIn(it)?.id == acpProvider)
-    }?.let { ai.antigem.data.agent.paseo.teamProviderId(it) }
-    val matchingPaseoAcpProvider = acpProvider?.let { id ->
-        state.paseoProviders.firstOrNull { it.available && it.id.equals(id, ignoreCase = true) }?.id
-    }
-    val paseoUi by viewModel.paseoUiState.collectAsStateWithLifecycle()
-    val paseoConfig = paseoUi.config
-    val paseoStartupPhase = paseoUi.startupPhase
-    val paseoTarget = paseoDraftSwitchTarget(
-        nativePaseoProvider ?: matchingPaseoAcpProvider,
-        enabled = paseoConfig.enabled,
-        catalogReady = state.paseoConnected && paseoStartupPhase == PaseoStartupPhase.READY,
-        providers = state.paseoProviders,
-    )
-    val isLoading by viewModel.isLoadingConversation.collectAsStateWithLifecycle()
-    val isUnsent = state.messages.isEmpty() && !state.isActivelyRunning && !state.isReadOnlyChat && !isLoading
-    val isNativeDraft = isUnsent && !isPaseoChat && currentConv?.isCloud != true &&
-        (currentConv == null || currentConv.title == "New Chat")
-    val canChooseRuntime = if (isPaseoChat) {
-        isUnsent && primaryEnabled && isPaseoDraftId(currentConv?.id)
-    } else {
-        isNativeDraft && paseoTarget != null
-    }
-    val executionModes = if (canChooseRuntime) listOf(
-        ComposerControlOption("native", nativeLabel, !isPaseoChat) {
-            if (isPaseoChat && canSwitchOwner() && viewModel.leaveTeamMode(currentConv?.id)) {
-                callbacks.onSetModelPopoverOpen(false)
-            }
-        },
-        ComposerControlOption("paseo", if (switchingTeam) "$paseoLabel…" else paseoLabel, isPaseoChat) {
-            if (!isPaseoChat && paseoTarget != null && canSwitchOwner()) {
-                switchingTeam = true
-                teamSwitchScope.launch {
-                    try {
-                        val entered = if (nativePaseoProvider != null && primaryAgent != null) {
-                            viewModel.enterTeamMode(currentConv?.id, primaryAgent, selectedModelId)
-                        } else {
-                            viewModel.enterTeamModeForProvider(currentConv?.id, paseoTarget, selectedModelId)
-                        }
-                        if (entered) callbacks.onSetModelPopoverOpen(false)
-                    } finally {
-                        switchingTeam = false
-                    }
-                }
-            }
-        },
-    ) else emptyList()
-
     // Keep selectedModelId out of the popover key so switching reasoning tiers
     // (including AGY Hub model-variant tiers) preserves DsSlidingSelector spring
     // animations instead of tearing down and recreating the popup on every slide.
-    val foldSteps = ai.antigem.ui.components.LocalChatDisplayMode.current != ai.antigem.domain.model.ChatDisplayMode.DETAILED
     val unifiedControlGroups = buildList {
         addAll(draftControls?.groups ?: sections.controlGroups)
-        if (isPaseoChat && state.isActivelyRunning) {
-            add(
-                ComposerOptionGroup(
-                    category = AgentControlCategory.OTHER,
-                    title = stringResource(R.string.agclio_composer_send_while_running),
-                    advanced = false,
-                    id = "paseo-turn-behavior",
-                    options = listOf(
-                        ComposerControlOption(
-                            id = "queue",
-                            label = stringResource(R.string.composer_delivery_mode_queue),
-                            selected = state.paseoTurnBehavior == "queue",
-                            onSelect = { callbacks.onSetPaseoTurnBehavior("queue") }
-                        ),
-                        ComposerControlOption(
-                            id = "steer",
-                            label = stringResource(R.string.paseo_composer_steer),
-                            selected = state.paseoTurnBehavior == "steer",
-                            onSelect = { callbacks.onSetPaseoTurnBehavior("steer") }
-                        ),
-                        ComposerControlOption(
-                            id = "interrupt",
-                            label = stringResource(R.string.paseo_composer_interrupt),
-                            selected = state.paseoTurnBehavior == "interrupt",
-                            onSelect = { callbacks.onSetPaseoTurnBehavior("interrupt") }
-                        )
-                    )
-                )
-            )
-        } else if (state.isActivelyRunning && effectiveControls?.canSteer == true && effectiveControls.canQueue) {
+        if (state.isActivelyRunning && effectiveControls?.canSteer == true && effectiveControls.canQueue) {
             add(
                 ComposerOptionGroup(
                     category = AgentControlCategory.OTHER,
@@ -333,22 +235,6 @@ internal fun ChatComposerModelControls(
                 )
             )
         }
-        if (isPaseoChat && state.messages.isNotEmpty()) {
-            add(ComposerOptionGroup(
-                category = AgentControlCategory.OTHER,
-                title = stringResource(R.string.paseo_composer_steps),
-                id = "paseo-step-visibility",
-                advanced = false,
-                options = listOf(
-                    ComposerControlOption("fold", stringResource(R.string.paseo_composer_fold_steps), foldSteps) {
-                        if (!foldSteps) callbacks.onSetPaseoFoldOverride(true)
-                    },
-                    ComposerControlOption("show", stringResource(R.string.paseo_composer_show_steps), !foldSteps) {
-                        if (foldSteps) callbacks.onSetPaseoFoldOverride(false)
-                    },
-                ),
-            ))
-        }
     }
     val shortcutActions = callbacks.onRetainBackgroundTurn?.let {
         listOf(stringResource(R.string.chat_background_start) to it)
@@ -365,7 +251,7 @@ internal fun ChatComposerModelControls(
             accountBalance = sections.accountBalance.takeIf { state.showModelQuota },
             quotaLoading = state.showModelQuota && source == ComposerControlSource.ROUTED && chatControlQuota?.loading == true,
             quotaError = chatControlQuota?.error.takeIf { state.showModelQuota && source == ComposerControlSource.ROUTED },
-            executionModes = executionModes.takeIf { it.size > 1 }.orEmpty(),
+            executionModes = emptyList(),
             controlGroups = unifiedControlGroups,
             extraActions = shortcutActions,
             retryControlRead = draftControls?.retry?.let { stringResource(R.string.chat_screen_retry) to it },
@@ -499,7 +385,7 @@ private fun rememberDraftQuickPanelControls(
     var resolving by remember(owner) { mutableStateOf(true) }
     var failure by remember(owner) { mutableStateOf<String?>(null) }
     var retry by remember(owner) { mutableStateOf(0) }
-    LaunchedEffect(owner, observedOwner, observedAuthOwner, nativeSignal, state.paseoConnected, retry) {
+    LaunchedEffect(owner, observedOwner, observedAuthOwner, nativeSignal, retry) {
         owner ?: return@LaunchedEffect
         fun current() = ownerNow() == owner && latestNativeSignal == nativeSignal
         if (!current()) return@LaunchedEffect
@@ -523,12 +409,11 @@ private fun rememberDraftQuickPanelControls(
             } else null
             if (!current()) return@LaunchedEffect
             when (panelProvider) {
-                ProviderId.ACP, ProviderId.PASEO -> {
+                ProviderId.ACP -> {
                     if (cached?.source == "atRestCached") {
                         catalog = cached.catalog
                         return@LaunchedEffect
                     }
-                    check(panelProvider == ProviderId.ACP || state.paseoConnected) { "Native provider is not connected" }
                     val negotiated = backend.previewDraftControls(owner).getOrThrow()
                     if (current()) {
                         catalog = negotiated

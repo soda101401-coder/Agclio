@@ -121,7 +121,7 @@ internal fun ChatViewModel.selectVerifiedWorktree(project:ai.antigem.data.daemon
     if(previous!=null&&rust!=null&&!rust.isDraft(previous.id)&&previous.workspaceUri.removePrefix("file://").trimEnd('/')!=project.path.trimEnd('/')){
         saveCurrentAttachments();clearPendingThreadContexts();restoreAttachmentsFor(null)
         backendRegistry.detachAllExceptProvider(rust.provider)
-        rust.startNewDraft(workspace=project.path,acpProvider=previous.acpProvider,paseoProvider=previous.paseoProvider,modelId=previous.modelId,paseoWorkspaceId=previous.paseoWorkspaceId)
+        rust.startNewDraft(workspace=project.path,acpProvider=previous.acpProvider,modelId=previous.modelId)
         ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(project)
         return true
     }
@@ -179,109 +179,6 @@ internal fun ChatViewModel.startNewChatInternal(
     restoreAttachmentsFor(null)
     backendRegistry.backendOf(agent).startNewChat()
 }
-/** Select Paseo before the first send. The configured Paseo daemon owns the actual Agent. */
-
-private fun matchPaseoModelId(models: List<ai.antigem.data.agent.paseo.PaseoModel>, modelId: String): String? {
-    val trimmed = modelId.trim()
-    if (trimmed.isBlank()) return null
-    models.firstOrNull { it.id == trimmed }?.let { return it.id }
-    val bare = trimmed.substringAfterLast('/').lowercase()
-    return models.firstOrNull {
-        it.id.equals(trimmed, ignoreCase = true) ||
-            it.id.substringAfterLast('/').equals(bare, ignoreCase = true)
-    }?.id
-}
-
-internal suspend fun ChatViewModel.enterTeamModeImpl(expectedId: String?, agent: AgentKind, modelId: String): Boolean {
-    if (agent !in enabledAgents.value) {
-        agentUiHooks.onErrorMessage("主智能体尚未启用。")
-        return false
-    }
-    val providerId = ai.antigem.data.agent.paseo.teamProviderId(agent)
-    if (providerId == null) {
-        agentUiHooks.onErrorMessage("当前智能体不支持 Paseo 协作工具。")
-        return false
-    }
-    return enterTeamModeForProviderImpl(expectedId, providerId, modelId, preferredNewChatAgent = agent)
-}
-
-internal suspend fun ChatViewModel.enterTeamModeForProviderImpl(
-    expectedId: String?,
-    providerId: String,
-    modelId: String,
-    preferredNewChatAgent: AgentKind? = ai.antigem.data.agent.paseo.paseoAgentKind(providerId),
-): Boolean {
-    val origin = store.currentConversation.value
-    fun reject(message: String): Boolean {
-        agentUiHooks.onErrorMessage(message)
-        return false
-    }
-    fun fresh(): Boolean {
-        val current = store.currentConversation.value
-        return current?.id == expectedId && current?.paseo != true &&
-            (current == null || current.title == "New Chat") && current?.isCloud != true &&
-            messages.value.isEmpty() && !isCurrentChatActivelyRunning.value &&
-            !isLoadingConversation.value && _attachments.value.isEmpty() && !_isUploadingAttachment.value
-    }
-    if (!fresh()) return reject("请在未发送消息的新会话中选择 Paseo。")
-    val config = paseoBackend.connectionConfig.value
-    val injected = try {
-        paseoBackend.prepareTeam(providerId)
-    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-        throw cancelled
-    } catch (error: Exception) {
-        return reject(error.message ?: "无法验证 Paseo 协作工具。")
-    }
-    if (!injected) return reject("请在 Paseo 设置中开启「注入 Paseo 工具」。")
-    if (!fresh() || !paseoBackend.connected.value || paseoBackend.connectionConfig.value != config)
-        return reject("会话或 Paseo 服务已切换，请重试。")
-    val liveProvider = paseoBackend.providers.value.firstOrNull { it.id == providerId && it.available }
-        ?: return reject("Paseo Provider ($providerId) 已不可用。")
-    val matchingModel = matchPaseoModelId(liveProvider.models, modelId)
-    val workspace = if (config.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.AUTO)
-        origin?.workspaceUri?.removePrefix("file://").orEmpty() else ""
-    saveCurrentAttachments()
-    val rustPaseo = backendRegistry.rustBackend(ProviderId.PASEO)
-    if (rustPaseo != null) {
-        backendRegistry.detachAllExceptProvider(ProviderId.PASEO)
-        paseoBackend.detach()
-        restoreAttachmentsFor(null)
-        paseoBackend.startNewChat(workspace, providerId, matchingModel)
-    } else {
-        backendRegistry.detachAllExcept(keep = null)
-        restoreAttachmentsFor(null)
-        paseoBackend.startNewChat(workspace, providerId, matchingModel)
-    }
-    preferredNewChatAgent?.let { claudePrefs.setNewChatAgent(it) }
-    return true
-}
-
-/** Leave an unsent Paseo draft; an existing daemon session is never migrated or stopped here. */
-
-internal fun ChatViewModel.leaveTeamModeImpl(expectedId: String?, plan: Boolean? = null): Boolean {
-    val current = store.currentConversation.value
-    if (current == null || current.id != expectedId || !current.paseo ||
-        !isPaseoDraftId(current.id) || messages.value.isNotEmpty() ||
-        isCurrentChatActivelyRunning.value || _attachments.value.isNotEmpty() || _isUploadingAttachment.value) {
-        agentUiHooks.onErrorMessage("请新建会话后切换运行方式。")
-        return false
-    }
-    val agent = ai.antigem.data.agent.paseo.paseoAgentKind(current.paseoProvider)
-        ?: return false
-    if (agent !in enabledAgents.value) {
-        agentUiHooks.onErrorMessage("主智能体尚未启用。")
-        return false
-    }
-    val workspace = current.workspaceUri.takeIf {
-        paseoBackend.connectionConfig.value.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.AUTO
-    }.orEmpty().removePrefix("file://")
-    claudePrefs.setNewChatAgent(agent)
-    startNewChatInternal(agent, nativeOnly = plan != null)
-    if (plan != null && agent == AgentKind.CODEX) codexBackend.setPlanMode(plan, store.currentConversation.value?.id)
-    if (workspace.isNotBlank() && store.currentConversation.value?.paseo != true) onProjectChanged(workspace)
-    return store.currentConversation.value?.paseo != true
-}
-
 internal fun ChatViewModel.openOpenCodeChildImpl(parentId: String, childId: String) {
     if (store.currentConversation.value?.id != parentId) return
     val child = (backendRegistry.rustBackend(ProviderId.OPENCODE)?.conversations?.value ?: openCodeBackend.conversations.value).firstOrNull {

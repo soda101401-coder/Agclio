@@ -32,7 +32,7 @@
 2. **折叠（Accordion）克制原则**：`DsExpandableContent` / `DsExpandableSettingsRow` 只是微展开工具，不是「二级页面的廉价替代品」。
    - 允许原位折叠：状态/告警/加载态条件揭示、单层 1–3 个关联条件字段、有界且 ≤5 行的只读诊断预览。
    - 必须拍平：折叠后仅有 1 行操作或 1 段短说明的伪折叠，直接展示并用 `DsHairlineDivider` 分隔。
-   - 必须升格为 L3 Sheet 或 L5 二级子页：多字段表单、代码/JSON 原始文本编辑、实时 PTY 终端、无界列表（完整记忆文件/多账户 CRUD/大文件 Diff）或**任何嵌套折叠**；主列表中同类能力的开关（如内置 Agent 与 Paseo）必须在同一层级提供直接 `DsSwitch`，禁止部分直开、部分必须点进二级页才能启用。
+   - 必须升格为 L3 Sheet 或 L5 二级子页：多字段表单、代码/JSON 原始文本编辑、实时 PTY 终端、无界列表（完整记忆文件/多账户 CRUD/大文件 Diff）或**任何嵌套折叠**；主列表中同类能力的开关（如内置 Agent 与 ACP）必须在同一层级提供直接 `DsSwitch`，禁止部分直开、部分必须点进二级页才能启用。
    - 指示器一致性：原位展开行统一传入 `expanded = isExpanded`（复用 `AppMotion.disclosureRotation` 旋转箭头），严禁在原位展开行使用静态 `showChevron = true`（仅表示跳页）或额外叠放第二枚 `Up/Down` 图标。
 3. **半屏卡内部翻页 vs 叠卡边界**：在 Sheet 内点击进入同任务下一步（如列表项看明细、选分支、切步骤）必须走卡内原地切换（`DsMorphingContent`），保持同一张卡与顶部把手连续；只有真正独立的模态写任务（例如查看对象详情时点「编辑」）才允许在最顶层开启第 2 张 Sheet，且全端任何场景不得出现 ≥3 层 Sheet 堆叠。
 4. **`DsModalDialog` 严格白名单**：`DsModalDialog` 仅作为 `DsConfirmDialog` / `DsInputDialog` 及极少数居中轻量定制弹窗（如紧凑取色器）的底层壳，禁止在业务层直接用 `DsModalDialog` 拼装占屏 ≥80% 的搜索抽屉、长列表或全屏编辑页（此类场景统一走 L3 Sheet 或 L5 `DsFullScreenDialog`）。

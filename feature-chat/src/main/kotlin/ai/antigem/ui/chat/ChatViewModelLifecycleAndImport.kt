@@ -102,7 +102,7 @@ internal fun ChatViewModel.retryConnectionsImpl() {
         return
     }
     when (backendRegistry.ownerOf(conversation)) {
-        AgentBackendRegistry.Owner.PASEO -> paseoBackend.reconnect()
+        AgentBackendRegistry.Owner.PASEO -> Unit
         AgentBackendRegistry.Owner.ACP -> conversation?.id?.let(acpBackend::reconnectByUser)
         AgentBackendRegistry.Owner.NATIVE -> {
             if (isAgyEnabled) agyBackend.retryConnections()
@@ -173,7 +173,6 @@ internal fun ChatViewModel.onAppForegroundedImpl(forceReconnect: Boolean = false
             ai.antigem.data.local.LocalAgentLifecycleSignal.isFocused(agent, it.runtimeId)
         } == true
     if (isAgyEnabled && shouldRestore(AgentKind.AGY)) agyBackend.onAppForegrounded()
-    paseoBackend.refreshIfInUse()
     if (isClaudeEnabled && shouldRestore(AgentKind.CLAUDE)) {
         claudeBackend.onAppForegrounded()
         // the CLI may have been installed or signed in from a terminal meanwhile

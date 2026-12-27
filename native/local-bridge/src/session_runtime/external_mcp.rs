@@ -108,7 +108,7 @@ fn agents(rt:&SessionRuntime,q:&Request)->Result<Vec<Value>,DriverError>{
         let phase=state.as_ref().map(|s|s.phase);
         let ready=selected&&phase==Some(super::auth_catalog::AuthPhase::SignedIn);
         json!({"id":p,"name":p.as_str(),"ready":ready,"status":if !selected{json!("disabled")}else if ready{json!("ready")}else{json!(phase.unwrap_or_default())},"is_default":preferred(q,&enabled)==Some(p),
-            "requires_target":matches!(p,ProviderId::Acp|ProviderId::Paseo),"enabled":selected})
+            "requires_target":matches!(p,ProviderId::Acp),"enabled":selected})
     }).collect())
 }
 async fn worker(rt:SessionRuntime,h:HeaderMap,q:Request,host:HostRequests,stamp:Value,p:PathBuf,mut r:Intent,ctx:DriverContext){
@@ -123,18 +123,13 @@ async fn worker(rt:SessionRuntime,h:HeaderMap,q:Request,host:HostRequests,stamp:
             if r.agent==ProviderId::Claude{params["prepare"]=json!(true);}
             if r.agent==ProviderId::Agy{params["startStream"]=json!(true);}
             if r.agent==ProviderId::Acp{params["providerId"]=json!(arg(&q,"target"));}
-            if r.agent==ProviderId::Paseo {
-                params["provider"]=json!(arg(&q,"target"));params["initialPrompt"]=json!(prompt);
-                params["clientMessageId"]=json!(r.txn);params["idempotencyKey"]=json!(r.txn);params["agclioScheduledTxn"]=json!(r.txn);
-            }
             let actual=command(&rt,&h,&q,json!({"command":"create","provider":r.agent,"params":params})).await?;
             let s:SessionSnapshot=serde_json::from_value(actual["snapshot"].clone()).map_err(|_|DriverError::conflict("No native creation snapshot"))?;
             if !scoped(&s,&q)||s.key.provider!=r.agent{return Err(DriverError::conflict("Native creation ownership not confirmed"));}
             r.session_id=Some(s.key.conversation_id);
             write_json_atomic(&p,&r).map_err(|_|DriverError::conflict("Native creation receipt persistence failed"))?;
         }
-        let initial_paseo=r.agent==ProviderId::Paseo&&arg(&q,"session_id").is_none();
-        if !initial_paseo{
+        {
             fence(&host,&stamp)?;
             let s=resolve(&rt,&q,r.session_id.as_deref().unwrap(),Some(r.agent))?;
             if active(s.run_state.phase)||s.canonical_meta.queued_count!=0{return Err(DriverError::conflict("Selected native session is already busy"));}
@@ -172,8 +167,8 @@ async fn run(rt:&SessionRuntime,h:&HeaderMap,q:&Request,host:&HostRequests,stamp
         if !selected.contains(&agent)||!rt.drivers.contains_key(&agent){return Err(DriverError::bad_request("Agent not enabled"));}
         if existing.as_ref().is_some_and(|s|active(s.run_state.phase)||s.canonical_meta.queued_count!=0){return Err(DriverError::conflict("Session busy"));}
         let target=arg(q,"target");
-        if existing.is_none()&&matches!(agent,ProviderId::Acp|ProviderId::Paseo)!=target.is_some()||existing.is_some()&&target.is_some()||target.is_some_and(|s|s.len()>256||s.chars().any(char::is_control)){
-            return Err(DriverError::bad_request("New ACP/Paseo sessions require a native target; existing sessions use their original owner"));
+        if existing.is_none()&&matches!(agent,ProviderId::Acp)!=target.is_some()||existing.is_some()&&target.is_some()||target.is_some_and(|s|s.len()>256||s.chars().any(char::is_control)){
+            return Err(DriverError::bad_request("New ACP sessions require a native target; existing sessions use their original owner"));
         }
         let r=Intent{fingerprint:fingerprint.clone(),epoch:rt.store.bridge_epoch(),txn:txn(id),profile:q.profile.clone(),runtime_id:q.runtime_id.clone(),agent,
             session_id:existing.map(|s|s.key.conversation_id),install_identity:q.install_identity.clone(),result:json!({"status":"starting"})};

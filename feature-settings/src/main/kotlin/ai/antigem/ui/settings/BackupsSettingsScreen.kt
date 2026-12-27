@@ -161,8 +161,8 @@ internal fun BackupsSettingsScreen(
                 supportingText = stringResource(R.string.agclio_ui_backup_credential_warning),
                 initialValue = "",
                 secret = true,
-                showPasswordDescription = stringResource(R.string.agclio_paseo_show_password),
-                hidePasswordDescription = stringResource(R.string.agclio_paseo_hide_password),
+                showPasswordDescription = stringResource(R.string.agclio_show_password),
+                hidePasswordDescription = stringResource(R.string.agclio_hide_password),
                 confirmLabel = stringResource(R.string.settings_dialog_start_backup),
                 dismissLabel = stringResource(R.string.accounts_ui_cancel),
                 onDismiss = { chatArchiveForm = null },
@@ -357,8 +357,8 @@ private fun RestoreChatsSheet(
             label = passwordLabel,
             value = restorePassword,
             onValueChange = { restorePassword = it },
-            showDescription = stringResource(R.string.agclio_paseo_show_password),
-            hideDescription = stringResource(R.string.agclio_paseo_hide_password),
+            showDescription = stringResource(R.string.agclio_show_password),
+            hideDescription = stringResource(R.string.agclio_hide_password),
             showDivider = false,
             imeAction = ImeAction.Done
         )

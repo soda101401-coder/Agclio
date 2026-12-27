@@ -33,7 +33,6 @@ internal data class RustProviderSessionPolicy(
     // Draft & model / control projection
     val defaultDraftCwd: String? = null,
     val previewDraftViaCreateSession: Boolean = false,
-    val projectDraftCatalogFromProviders: Boolean = false,
     val clearModelsOnProjectionReset: Boolean = false,
     val resetSelectedModelOnNewDraft: Boolean = false,
     val commitModelOnScopedDraftControl: Boolean = false,
@@ -50,10 +49,8 @@ internal data class RustProviderSessionPolicy(
     val ignoreDraftIdAsExplicitKey: Boolean = false,
     val attachComposerWorkspaceFields: Boolean = false,
     val syncCloudSnapshotFromNativeExt: Boolean = false,
-    val createSessionDispatchesInitialTurn: Boolean = false,
     val useDraftOptionsForTurnParams: Boolean = false,
     val requireFocusedSessionOnImplicitSend: Boolean = false,
-    val trackSettledTurnIdChanges: Boolean = false,
     val reprojectTranscriptOnApprovalChange: Boolean = false,
     val attachAcpDraftReceiptOnCreate: Boolean = false,
 ) {
@@ -106,12 +103,6 @@ internal data class RustProviderSessionPolicy(
                 useAcpPermissionReply = true,
                 ignoreDraftIdAsExplicitKey = true,
                 attachAcpDraftReceiptOnCreate = true,
-            ),
-            ProviderId.PASEO to RustProviderSessionPolicy(
-                projectDraftCatalogFromProviders = true,
-                clearModelsOnProjectionReset = true,
-                createSessionDispatchesInitialTurn = true,
-                trackSettledTurnIdChanges = true,
             ),
         )
 

@@ -14,7 +14,6 @@ kotlin {
 
 dependencies {
     api(project(":core-domain"))
-    api(project(":agent-paseo"))
     api(project(":agent-providers"))
     api(project(":core-prefs"))
     api(project(":core-bridge"))

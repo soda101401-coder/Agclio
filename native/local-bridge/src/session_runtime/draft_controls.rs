@@ -5,7 +5,7 @@ use super::{driver::DriverError, types::ProviderId};
 use serde_json::{Map, Value, json};
 
 pub(super) const FIELD: &str = "agclioDraftControls";
-const RESERVED: [&str; 3] = ["agclioPaseoInitialControls", "agclioAcpInitialControls", "agclioClaudeInitialControls"];
+const RESERVED: [&str; 2] = [ "agclioAcpInitialControls", "agclioClaudeInitialControls"];
 type Controls = Map<String, Value>;
 
 fn take(params: &mut Value) -> Result<Controls, DriverError> {
@@ -165,21 +165,7 @@ pub(super) fn create(provider: ProviderId, params: &mut Value) -> Result<(), Dri
             // Claude receives the remaining controls at native prepare/first prompt.
             Ok(())
         }
-        ProviderId::Paseo => {
-            for (id, value) in &options {
-                match id.as_str() {
-                    "model" => {
-                        object(params)?.remove("modelId");
-                        put_string(params, "model", id, value)?;
-                    }
-                    "provider" | "modeId" | "thinkingOptionId" => put_string(params, id, id, value)?,
-                    _ => return Err(unsupported(provider, id)),
-                }
-            }
-            // Paseo create includes the initial prompt; no late settings request may change it.
-            params["agclioPaseoInitialControls"] = json!(options);
-            Ok(())
-        }
+        ProviderId::Paseo => Err(unsupported(provider, "retired provider")),
         ProviderId::Acp => {
             let mut encoded = Vec::with_capacity(options.len());
             for (id, value) in &options {
@@ -254,13 +240,6 @@ mod tests {
         assert_eq!(dsh["model"], "p:new");
         assert_eq!(dsh["dshDraft"], json!({"reasoningModel":"p:new","reasoningEffort":"high","permissionPreset":"safe","mode":"plan"}));
 
-        let mut paseo = json!({"initialPrompt":"keep","agclioDraftControls":{"model":"new","modeId":"review","thinkingOptionId":"high"}});
-        create(ProviderId::Paseo, &mut paseo).unwrap();
-        assert_eq!(paseo["initialPrompt"], "keep");
-        assert_eq!(paseo["model"], "new");
-        assert_eq!(paseo["modeId"], "review");
-        assert_eq!(paseo["thinkingOptionId"], "high");
-        assert!(paseo.get(FIELD).is_none());
 
         let mut acp = json!({"agclioDraftControls":{"approval":false,"mode":"review"}});
         create(ProviderId::Acp, &mut acp).unwrap();

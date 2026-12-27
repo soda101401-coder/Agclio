@@ -40,7 +40,6 @@ internal object TermuxProcessEnvironment {
             put("CODEX_HOME", AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.CODEX, profile).absolutePath)
             put("CLAUDE_CONFIG_DIR", AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.CLAUDE, profile).absolutePath)
             put("DSH_HOME", AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.DSH, profile).absolutePath)
-            put("PASEO_HOME", AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.PASEO, profile).absolutePath)
             put("CODEBUDDY_CONFIG_DIR", AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.CODEBUDDY, profile).absolutePath)
             put("GH_CONFIG_DIR", AgentPersistentStorage.hostGhConfigDir(context, profile).absolutePath)
             put("GIT_CONFIG_GLOBAL", AgentPersistentStorage.hostGitConfigFile(context, profile).absolutePath)

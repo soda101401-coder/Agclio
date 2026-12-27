@@ -15,7 +15,7 @@ class ManagedCliLifecycleRegistryTest {
     @Test
     fun registryDeclaresAllCorePlatformCliHostsWithUniqueKeys() {
         val keys = ManagedCliLifecycleRegistry.hosts.map { it.key }
-        assertEquals(listOf("agy", "codex", "opencode", "claude", "dsh", "paseo"), keys)
+        assertEquals(listOf("agy", "codex", "opencode", "claude", "dsh"), keys)
         assertEquals(keys.size, keys.toSet().size)
 
         val agentKinds = ManagedCliLifecycleRegistry.hosts.mapNotNull { it.agentKind }.toSet()

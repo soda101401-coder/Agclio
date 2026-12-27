@@ -25,7 +25,6 @@ class SettingsNavigationTest {
             SettingsSection.CLAUDE to SettingsSection.AGENTS,
             SettingsSection.CODEX to SettingsSection.AGENTS,
             SettingsSection.OPENCODE to SettingsSection.AGENTS,
-            SettingsSection.PASEO to SettingsSection.AGENTS,
             SettingsSection.DSH_PAGE to SettingsSection.DSH
         ).forEach { (page, parent) -> assertEquals(page.name, parent, page.parent) }
     }

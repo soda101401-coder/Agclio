@@ -177,13 +177,10 @@ internal fun ChatTimeline(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                val showGreeting = engineStatus == null && loadError == null && !state.connectingAcp
+                                val showGreeting = engineStatus == null && loadError == null && !state.connectingAcp &&
+                                    state.currentConv?.paseo != true
                                 if (showGreeting) {
-                                    if (state.currentConv?.paseo == true) {
-                                        PaseoChatWelcome(seed = state.currentConv?.id.orEmpty())
-                                    } else {
-                                        ChatWelcome()
-                                    }
+                                    ChatWelcome()
                                 } else {
                                     AppIconImage(
                                         contentDescription = null,

@@ -32,7 +32,6 @@ pub(crate) struct CliStopIdleState {
     pub opencode: Option<crate::opencode_host::Host>,
     pub dsh: Option<crate::dsh_host::Host>,
     pub agy_hub: Option<crate::agy_hub_host::LocalInventory>,
-    pub paseo: Option<crate::paseo_host::Host>,
 }
 
 #[derive(Deserialize)]
@@ -168,20 +167,6 @@ async fn stop_idle(
             }
             None => (0, false),
         },
-        ProviderId::Paseo => match &state.paseo {
-            Some(host) => {
-                let had_live = host.occupied_count() > 0;
-                let stopped = match (runtime_filter, generation_filter) {
-                    (Some(rt), Some(generation)) => usize::from(
-                        host.reap_resident(rt, generation, idle_after, state.store.as_ref())
-                            .await,
-                    ),
-                    _ => host.reap_idle(idle_after, state.store.as_ref()).await,
-                };
-                (stopped, had_live)
-            }
-            None => (0, false),
-        },
         _ => (0, false),
     };
 
@@ -210,7 +195,6 @@ mod tests {
             opencode: None,
             dsh: None,
             agy_hub: None,
-            paseo: None,
         }
     }
 

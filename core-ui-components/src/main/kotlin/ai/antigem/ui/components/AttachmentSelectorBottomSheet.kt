@@ -85,7 +85,6 @@ fun AttachmentSelectorBottomSheet(
     onOpenClaudeMemory: (() -> Unit)? = null,
     onOpenClaudeHooks: (() -> Unit)? = null,
     onOpenClaudePlugins: (() -> Unit)? = null,
-    onDelegatePaseoTask: (() -> Unit)? = null,
     onOpenDshSessionRef: (() -> Unit)? = null,
     onOpenDshTrajectory: (() -> Unit)? = null,
     onOpenDshGoal: (() -> Unit)? = null,
@@ -127,7 +126,6 @@ fun AttachmentSelectorBottomSheet(
                         onOpenBackgroundTerminals != null || onOpenSessionChanges != null ||
                         onOpenAgyHooksRules != null || onOpenAgyCliSettings != null ||
                         onOpenClaudeMemory != null || onOpenClaudeHooks != null || onOpenClaudePlugins != null ||
-                        onDelegatePaseoTask != null ||
                         onOpenDshSessionRef != null || onOpenDshTrajectory != null || onOpenDshGoal != null) {
                         DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs))
                     }
@@ -167,9 +165,6 @@ fun AttachmentSelectorBottomSheet(
                     }
                     if (onOpenNativeChildren != null) {
                         AttachmentAction(stringResource(R.string.slash_subagents_label), DsRoundedIcons.Hub, afterClose == null) { close { onOpenNativeChildren() } }
-                    }
-                    if (onDelegatePaseoTask != null) {
-                        AttachmentAction(stringResource(R.string.paseo_composer_delegate), DsRoundedIcons.Hub, afterClose == null) { close { onDelegatePaseoTask() } }
                     }
                     if (onOpenDshSessionRef != null) {
                         AttachmentAction(stringResource(R.string.agclio_attachment_menu_dsh_session_ref), DsRoundedIcons.Link, afterClose == null) { close { onOpenDshSessionRef() } }

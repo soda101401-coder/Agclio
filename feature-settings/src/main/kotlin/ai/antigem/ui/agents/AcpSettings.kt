@@ -431,7 +431,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         } else {
             Column(Modifier.fillMaxWidth()) {
                 DsSettingsRow(
-                    title = stringResource(R.string.agclio_paseo_diagnostics),
+                    title = stringResource(R.string.agclio_diagnostics),
                     icon = DsRoundedIcons.About,
                     expanded = showDiagnostics,
                     onClick = { showDiagnostics = !showDiagnostics },

@@ -26,15 +26,12 @@ internal fun BoxScope.HistoryDrawerChrome(
     canvas: Color,
     card: Color,
     colors: ColorScheme,
-    selectedTeamTitle: String?,
     showArchived: Boolean,
     searchFocusRequester: FocusRequester,
     filterAgents: List<HistoryDrawerAgentFilter?>,
     agentFilter: HistoryDrawerAgentFilter?,
     conversationCounts: Map<HistoryDrawerAgentFilter?, Int>,
     workbenchOpenState: MutableState<Boolean>,
-    teamsOnlyState: MutableState<Boolean>,
-    selectedTeamIdState: MutableState<String?>,
     searchActiveState: MutableState<Boolean>,
     searchQueryState: MutableState<String>,
     searchFocusedState: MutableState<Boolean>,
@@ -48,15 +45,12 @@ internal fun BoxScope.HistoryDrawerChrome(
     onNewChat: () -> Unit,
 ) {
     var workbenchOpen by workbenchOpenState
-    var teamsOnly by teamsOnlyState
-    var selectedTeamId by selectedTeamIdState
     var searchActive by searchActiveState
     var searchQuery by searchQueryState
     var searchFocused by searchFocusedState
     var advancedQuery by advancedQueryState
 
     val topTitle = when {
-        teamsOnly -> selectedTeamTitle ?: stringResource(R.string.chat_history_drawer_team)
         showArchived -> stringResource(R.string.chat_history_drawer_archived_title)
         else -> agentFilter?.label ?: stringResource(R.string.chat_history_drawer_home_title)
     }
@@ -74,7 +68,6 @@ internal fun BoxScope.HistoryDrawerChrome(
         colors = colors,
         topTitle = topTitle,
         workbenchOpen = workbenchOpen,
-        teamsOnly = teamsOnly,
         showArchived = showArchived,
         searchActive = searchActive,
         searchQuery = searchQuery,
@@ -85,7 +78,6 @@ internal fun BoxScope.HistoryDrawerChrome(
         onLeadingClick = {
             dismissKeyboard()
             when {
-                teamsOnly -> if (selectedTeamId != null) selectedTeamId = null else teamsOnly = false
                 showArchived -> onToggleShowArchived(false)
                 else -> onOpenSettings()
             }
@@ -102,7 +94,7 @@ internal fun BoxScope.HistoryDrawerChrome(
         onSubmitSearch = {
             dismissKeyboard()
             searchActive = false
-            if (!teamsOnly) advancedQuery = searchQuery
+            advancedQuery = searchQuery
         },
         onClearSearch = {
             dismissKeyboard()
@@ -118,7 +110,6 @@ internal fun BoxScope.HistoryDrawerChrome(
         },
         onRequestKeyboardShow = onRequestKeyboardShow,
         onSelectAgent = { agent ->
-            teamsOnly = false
             selectAgent(agent)
         },
         onNewChat = { dismissKeyboard(); onNewChat() },

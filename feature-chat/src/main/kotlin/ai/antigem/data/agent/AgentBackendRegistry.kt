@@ -23,14 +23,14 @@ class AgentBackendRegistry(val rustHub: RustSessionHub) {
     fun rustBackend(provider: ProviderId): RustAgentChatBackend = rustHub.backend(provider)
 
     fun rustBackendFor(conversation: Conversation?): RustAgentChatBackend? =
-        conversation?.let { rustBackend(it.toProviderId()) }
+        conversation?.takeUnless { it.paseo }?.let { rustBackend(it.toProviderId()) }
 
     fun capabilitiesFor(conversation: Conversation?): ProviderCapabilities? =
         rustBackendFor(conversation)?.currentCapabilities(conversation?.id)
 
     /** Live capability map across all registered Rust providers for capability-driven UI gating. */
     fun capabilitiesByProvider(): Flow<Map<ProviderId, ProviderCapabilities>> {
-        val entries = ProviderId.entries.map { provider -> provider to rustBackend(provider) }
+        val entries = ProviderId.entries.filterNot { it == ProviderId.PASEO }.map { provider -> provider to rustBackend(provider) }
         return combine(entries.map { it.second.capabilities }) {
             buildMap {
                 entries.forEach { (provider, backend) ->
@@ -41,12 +41,12 @@ class AgentBackendRegistry(val rustHub: RustSessionHub) {
     }
 
     /** Every native owner is Rust; no independent legacy run-state overlay. */
-    fun nativeRunChanges(): Flow<Unit> = combine(ProviderId.entries.map { provider ->
+    fun nativeRunChanges(): Flow<Unit> = combine(ProviderId.entries.filterNot { it == ProviderId.PASEO }.map { provider ->
         rustBackend(provider).observeScopedRunChanges()
     }) { Unit }
 
     fun currentRunDirectory(profile: String): SessionRunDirectory {
-        val backends = ProviderId.entries.map { provider -> provider to rustBackend(provider) }
+        val backends = ProviderId.entries.filterNot { it == ProviderId.PASEO }.map { provider -> provider to rustBackend(provider) }
         return SessionRunDirectory(profile, backends.associate { (provider, backend) -> provider to backend.currentRunHost() },
             backends.mapNotNull { (_, backend) -> backend.currentScopedRun() },
             backends.flatMap { (_, backend) -> backend.currentRunCatalogKeys() }.toSet())
@@ -72,17 +72,17 @@ class AgentBackendRegistry(val rustHub: RustSessionHub) {
         }
     }
 
-    fun controlBackend(conversation: Conversation): AgentChatControlBackend =
-        rustBackend(conversation.toProviderId())
+    fun controlBackend(conversation: Conversation): AgentChatControlBackend? =
+        rustBackendFor(conversation)
 
-    fun messageDeliveryBackend(conversation: Conversation): AgentMessageDeliveryBackend =
-        rustBackend(conversation.toProviderId())
+    fun messageDeliveryBackend(conversation: Conversation): AgentMessageDeliveryBackend? =
+        rustBackendFor(conversation)
 
     /** Look up the live owner catalogs, not the filtered/asynchronous sidebar projection. */
     fun findConversation(id: String, focused: Conversation?): Conversation? {
         if (id.isBlank()) return null
         val candidates = ArrayList<Conversation>()
-        focused?.takeIf { it.id == id && rustBackend(it.toProviderId()).let { backend ->
+        focused?.takeIf { !it.paseo && it.id == id && rustBackend(it.toProviderId()).let { backend ->
             backend.ownsKnownSession(id) || backend.isDraft(id)
         } }?.let(candidates::add)
         rustHub.allInitializedBackends().forEach { backend ->
@@ -105,7 +105,7 @@ class AgentBackendRegistry(val rustHub: RustSessionHub) {
 
     fun selectModel(conversation: Conversation?, modelId: String) {
         val chat = conversation ?: return
-        rustBackend(chat.toProviderId()).selectModel(chat.id, modelId)
+        rustBackendFor(chat)?.selectModel(chat.id, modelId)
     }
 
     fun backendOf(agent: AgentKind?): RustAgentChatBackend = rustBackend(agent?.toProviderId() ?: ProviderId.AGY)
@@ -113,7 +113,7 @@ class AgentBackendRegistry(val rustHub: RustSessionHub) {
     fun refreshRustSessions(agents: Set<AgentKind>) {
         agents.forEach { agent -> backendOf(agent).onAppForegrounded() }
         rustHub.allInitializedBackends()
-            .filter { it.provider == ProviderId.ACP || it.provider == ProviderId.PASEO }
+            .filter { it.provider == ProviderId.ACP }
             .forEach { it.onAppForegrounded() }
     }
 
@@ -123,27 +123,27 @@ class AgentBackendRegistry(val rustHub: RustSessionHub) {
     fun detachAllExceptProvider(keepProvider: ProviderId?) = rustHub.detachAllExcept(keepProvider)
 
     fun renameConversation(conversation: Conversation, title: String) {
-        rustBackend(conversation.toProviderId()).renameConversation(conversation.id, title)
+        rustBackendFor(conversation)?.renameConversation(conversation.id, title)
     }
 
     fun setArchived(conversation: Conversation, archived: Boolean) {
-        rustBackend(conversation.toProviderId()).setArchived(conversation.id, archived)
+        rustBackendFor(conversation)?.setArchived(conversation.id, archived)
     }
 
     fun deleteConversation(conversation: Conversation) {
-        rustBackend(conversation.toProviderId()).deleteConversation(conversation.id)
+        rustBackendFor(conversation)?.deleteConversation(conversation.id)
     }
 
     fun forkConversation(conversation: Conversation) {
-        rustBackend(conversation.toProviderId()).forkConversation(conversation.id)
+        rustBackendFor(conversation)?.forkConversation(conversation.id)
     }
 
     fun sessionRuntimeId(conversation: Conversation?): String? =
-        conversation?.let { rustBackend(it.toProviderId()).sessionRuntimeId(it.id)?.takeIf(String::isNotBlank) }
+        conversation?.let { rustBackendFor(it)?.sessionRuntimeId(it.id)?.takeIf(String::isNotBlank) }
 
     fun stopStreaming(conversation: Conversation?) {
         val chat = conversation ?: return
-        rustBackend(chat.toProviderId()).stopStreaming(chat)
+        rustBackendFor(chat)?.stopStreaming(chat)
     }
 
 }

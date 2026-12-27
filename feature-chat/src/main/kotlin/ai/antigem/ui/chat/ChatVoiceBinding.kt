@@ -107,7 +107,7 @@ internal fun rememberChatVoiceBinding(
     }
     fun voiceBackend():RustAgentChatBackend? {
         val send=viewModel.currentSendOrigin()
-        return if(send.paseo)viewModel.backendRegistry.rustBackend(ProviderId.PASEO)
+        return if(send.paseo)null
         else if(send.acpProvider!=null)viewModel.backendRegistry.rustBackend(ProviderId.ACP)
         else viewModel.backendRegistry.backendOf(send.agent) as? RustAgentChatBackend
     }

@@ -395,13 +395,10 @@ internal fun OnboardingStep3Models(
     cliJobs: Map<String, LocalCliJobs.JobState>,
     dshInstalling: Boolean,
     queuedClis: Set<String>,
-    paseo: ai.antigem.data.agent.paseo.PaseoV2Controller?,
     onDownloadCli: (String) -> Unit,
     onToggleAgent: (AgentKind, Boolean) -> Unit,
 ) {
     val cardBg = dsGroupedCardColor()
-    val paseoState = paseo?.connectionConfig?.collectAsStateWithLifecycle()
-    val paseoEnabled = paseoState?.value?.enabled == true
 
     val rows = listOf(
         Triple(AgentKind.AGY, "Antigravity", R.string.onboarding_cli_agy_desc),
@@ -471,22 +468,6 @@ internal fun OnboardingStep3Models(
                                 onCheckedChange = { onToggleAgent(kind, it) },
                             )
                         }
-                    },
-                )
-            }
-            if (paseo != null) {
-                DsInsetDivider()
-                DsSettingsRow(
-                    title = "Paseo",
-                    subtitle = stringResource(R.string.onboarding_cli_paseo_desc),
-                    subtitleMaxLines = 1,
-                    leading = { BrandLogo(BrandMarks.PASEO, size = 24.dp) },
-                    trailing = {
-                        DsSwitch(
-                            checked = paseoEnabled,
-                            onCheckedChange = { paseo.setEnabled(it) },
-                            enabled = runtimeReady,
-                        )
                     },
                 )
             }

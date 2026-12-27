@@ -10,13 +10,12 @@ import ai.antigem.domain.model.Conversation
  */
 class AgentMessageActionsRouter(
     private val nativeBackends: Map<AgentKind, AgentMessageActionsBackend>,
-    private val paseoBackend: AgentMessageActionsBackend,
     private val acpBackend: AgentMessageActionsBackend? = null,
 ) {
     fun resolve(conversation: Conversation): AgentMessageActionsBackend? =
         when (AgentBackendRegistry.classifyOwner(conversation)) {
             AgentBackendRegistry.Owner.NATIVE -> nativeBackends[conversation.agent]
-            AgentBackendRegistry.Owner.PASEO -> paseoBackend
+            AgentBackendRegistry.Owner.PASEO -> null
             AgentBackendRegistry.Owner.ACP -> acpBackend
         }
 

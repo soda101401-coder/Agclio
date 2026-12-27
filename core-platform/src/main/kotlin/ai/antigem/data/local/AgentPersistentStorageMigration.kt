@@ -16,7 +16,7 @@ internal fun AgentPersistentStorage.prepareForLinuxLaunchImpl(
     val cacheRoot = hostCacheRoot(context)
     val norm = normalizeProfile(profile)
     // Ensure all profile subdirectories exist before mounting.
-    AgentScope.entries.forEach { hostAgentDir(context, it, norm) }
+    AgentScope.entries.filterNot { it == AgentScope.PASEO }.forEach { hostAgentDir(context, it, norm) }
     hostAgyGeminiDir(context, norm)
     hostXdgConfigDir(context, norm)
     hostXdgDataDir(context, norm)

@@ -36,7 +36,6 @@ object BrandMarks {
     private val CLAUDE = BrandMarkSpec("claude", "claude-color")
     private val CODEX = BrandMarkSpec("codex", "codex-color")
     private val OPENCODE = BrandMarkSpec("opencode")
-    val PASEO = BrandMarkSpec("paseo")
 
     private val ANTHROPIC = BrandMarkSpec("anthropic")
     private val OPENAI = BrandMarkSpec("openai")
@@ -197,7 +196,6 @@ object BrandMarks {
                 key.contains("openai") || key.contains("chatgpt") -> return OPENAI
                 key.contains("codex") -> return CODEX
                 key.contains("opencode") -> return OPENCODE
-                key.contains("paseo") -> return PASEO
                 key.contains("antigravity") -> return ANTIGRAVITY
                 key.contains("gemini") -> return GEMINI
                 key.contains("google") || key.contains("vertex") -> return GOOGLE
@@ -249,7 +247,7 @@ object BrandMarks {
 
     internal fun allReferencedAssets(): Set<String> = buildSet {
         listOf(
-            ANTIGRAVITY, CLAUDE, CODEX, OPENCODE, PASEO,
+            ANTIGRAVITY, CLAUDE, CODEX, OPENCODE,
             ANTHROPIC, OPENAI, GEMINI, GOOGLE, DEEPSEEK, QWEN, KIMI, MOONSHOT, MINIMAX,
             ZHIPU, ZAI, GROK, XAI, META, MISTRAL, COHERE, PERPLEXITY, STEPFUN, SENSENOVA,
             OPENROUTER, OLLAMA, LMSTUDIO, VERCEL, BEDROCK, AZURE, CLOUDFLARE, HUGGINGFACE,
@@ -276,7 +274,6 @@ object BrandMarks {
         "opencode" to OPENCODE,
         "opencodego" to OPENCODE,
         "opencodezen" to OPENCODE,
-        "paseo" to PASEO,
         "antigravity" to ANTIGRAVITY,
         "agy" to ANTIGRAVITY,
         "google" to GOOGLE,

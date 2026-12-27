@@ -8,9 +8,6 @@ import ai.antigem.data.agent.claude.ClaudeAccountManager
 import ai.antigem.data.agent.claude.ClaudeSessionFacade
 import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
-import ai.antigem.data.agent.paseo.PaseoAgentSettings
-import ai.antigem.data.agent.paseo.PaseoV2Controller
-import ai.antigem.data.agent.paseo.PaseoWorkspace
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
@@ -38,101 +35,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
-
-/**
- * Paseo-specific workspace and child task dialogs.
- * Reads unified Paseo UI state from [ChatViewModel.paseoUiState].
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun ChatPaseoDialogsHost(
-    onCreatePaseoAgent: suspend (title: String, cwd: String, prompt: String, settings: PaseoAgentSettings, parentId: String, requestedWorkspaceId: String, idempotencyKey: String?, openConversation: Boolean) -> Conversation,
-    paseoUiStateFlow: StateFlow<ChatPaseoUiState>,
-    currentConv: Conversation?,
-    isPaseoChat: Boolean,
-    paseoDraft: Boolean,
-    boundPaseoWorkspace: PaseoWorkspace?,
-    conversationDirectory: String,
-    showWorkspaceDialog: Boolean,
-    onDismissWorkspaceDialog: () -> Unit,
-    delegateParentId: String?,
-    onDismissDelegateDialog: () -> Unit
-) {
-    if (showWorkspaceDialog && isPaseoChat && !paseoDraft) {
-        DsBottomSheet(onDismiss = onDismissWorkspaceDialog, skipPartiallyExpanded = true) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AgclioDesign.spacing.xl)
-                    .padding(bottom = AgclioDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                Text(
-                    text = "Paseo 会话工作区",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                boundPaseoWorkspace?.displayName?.takeIf { it.isNotBlank() }?.let { workspaceName ->
-                    Text(
-                        text = workspaceName,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                DsInsetBlock(modifier = Modifier.fillMaxWidth()) {
-                    SelectionContainer {
-                        Text(
-                            text = conversationDirectory.ifBlank { "Daemon 未返回工作区目录。" },
-                            style = AgclioDesign.typography.codeInline,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    horizontal = AgclioDesign.spacing.md,
-                                    vertical = AgclioDesign.spacing.sm
-                                )
-                        )
-                    }
-                }
-            }
-        }
-    }
-    val delegationParent = currentConv?.takeIf { it.id == delegateParentId && it.paseo }
-    if (delegationParent != null) {
-        val paseoUi by paseoUiStateFlow.collectAsStateWithLifecycle()
-        val workspaceMissing = stringResource(R.string.paseo_delegation_workspace_missing)
-        val profileMissing = stringResource(R.string.paseo_delegation_profile_missing)
-        PaseoChildTaskDialog(
-            workspaces = paseoUi.workspaces,
-            providers = paseoUi.providers,
-            profiles = paseoUi.profiles,
-            initialWorkspaceId = delegationParent.paseoWorkspaceId,
-            initialProviderId = delegationParent.paseoProvider,
-            initialModelId = delegationParent.modelId,
-            onDismiss = onDismissDelegateDialog,
-            onCreate = { draft ->
-                val workspace = paseoUi.workspaces.firstOrNull { it.id == draft.workspaceId }
-                    ?: error(workspaceMissing)
-                val profile = draft.profileId?.let { selectedId ->
-                    checkNotNull(paseoUiStateFlow.value.profiles.firstOrNull { it.id == selectedId }) { profileMissing }
-                }
-                onCreatePaseoAgent(
-                    draft.title.ifBlank { "Paseo 子任务" },
-                    workspace.workspaceDirectory.ifBlank { workspace.projectRootPath },
-                    draft.prompt.trim(),
-                    profile?.toAgentSettings() ?: PaseoAgentSettings(
-                        provider = draft.providerId,
-                        model = draft.modelId.takeIf(String::isNotBlank)
-                    ),
-                    delegationParent.id,
-                    workspace.id,
-                    draft.idempotencyKey,
-                    false,
-                )
-            }
-        )
-    }
-}
 
 /**
  * Antigravity Cloud Agents dialogs (projects/create, preview chooser, in-app preview, run command).
@@ -218,10 +120,6 @@ internal fun ChatModelSheetsHost(
     codexBackend: CodexSessionFacade,
     openCodeBackend: OpenCodeSessionFacade,
     dshBackend: ai.antigem.data.agent.dsh.DshChatBackend? = null,
-    onSelectPaseoProviderModel: (String, String?) -> Unit,
-    onSelectPaseoProfile: (String, String?, String?) -> Unit,
-    onRefreshPaseoProviders: () -> Unit,
-    paseoUiStateFlow: StateFlow<ChatPaseoUiState>,
     selectedModelId: String,
     enabledModels: List<AiModel>,
     quotas: List<ModelQuota>,
@@ -234,7 +132,6 @@ internal fun ChatModelSheetsHost(
     onOpenCodexSettings: () -> Unit,
     onOpenOpenCodeProviders: () -> Unit,
     onOpenDshSettings: () -> Unit = {},
-    onOpenPaseoSettings: () -> Unit,
     onOpenAcpSessionSettings: (AcpSessionSettingsTarget) -> Unit,
     onDismissModelSelector: () -> Unit
 ) {
@@ -284,30 +181,6 @@ internal fun ChatModelSheetsHost(
             backend = dshBackend,
             onSelectModel = { modelId -> onSelectModel(currentConv?.id, modelId) },
             onOpenSettings = onOpenDshSettings,
-            onDismiss = onDismissModelSelector
-        )
-    } else if (isPaseoChat && showModelSelector) {
-        val paseoUi by paseoUiStateFlow.collectAsStateWithLifecycle()
-        val paseoSelection = paseoUi.config.selection
-        val providerId = currentConv?.paseoProvider
-        PaseoModelSelectorSheet(
-            providers = paseoUi.providers.filter { it.id == providerId },
-            profiles = paseoUi.profiles.filter { isPaseoDraftId(currentConv?.id) && it.provider == providerId },
-            selection = paseoSelection,
-            activeProviderId = providerId,
-            activeModelId = selectedModelId.takeIf(String::isNotBlank) ?: paseoSelection.model.takeIf { isPaseoDraftId(currentConv?.id) },
-            draft = isPaseoDraftId(currentConv?.id),
-            onSelectProviderModel = onSelectPaseoProviderModel,
-            onSelectProfile = { profile ->
-                onSelectPaseoProfile(
-                    profile.provider,
-                    profile.model?.takeIf(String::isNotBlank) ?: selectedModelId.takeIf(String::isNotBlank)
-                        ?: paseoSelection.model.takeIf { paseoSelection.provider == profile.provider },
-                    profile.id,
-                )
-            },
-            onRefreshProviders = onRefreshPaseoProviders,
-            onOpenSettings = onOpenPaseoSettings,
             onDismiss = onDismissModelSelector
         )
     } else if (showModelSelector && !isPaseoChat) {

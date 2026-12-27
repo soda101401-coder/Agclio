@@ -5,7 +5,6 @@
 
 package ai.antigem.ui.chat
 
-import ai.antigem.data.agent.isPaseoDraftId
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
@@ -84,12 +83,6 @@ internal fun ChatTopBar(
     conversations: List<Conversation>,
     messages: List<ChatMessage>,
     compact: ContextCompact?,
-    isPaseoChat: Boolean,
-    paseoDraft: Boolean,
-    boundPaseoWorkspace: ai.antigem.data.agent.paseo.PaseoWorkspace?,
-    defaultPaseoWorkspace: ai.antigem.data.agent.paseo.PaseoWorkspace?,
-    conversationDirectory: String,
-    usesAppProject: Boolean,
     cloudProjects: List<ai.antigem.data.session.AgyCloudProjectV2>,
     agentEntries: List<ai.antigem.ui.agents.AgentStatusEntry>,
     systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
@@ -98,7 +91,6 @@ internal fun ChatTopBar(
     onClearConversationBackStack: () -> Unit,
     onNavigateBackConversation: () -> Unit,
     onOpenProjectPicker: () -> Unit,
-    onOpenPaseoWorkspaceDialog: () -> Unit,
     onOpenChatTelemetry: () -> Unit,
     sessionStatsOpen: Boolean,
     onDismissSessionStats: () -> Unit,
@@ -131,7 +123,7 @@ internal fun ChatTopBar(
     val scope = rememberCoroutineScope()
     var recentVisited by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     LaunchedEffect(currentConv?.id) {
-        currentConv?.id?.takeIf { it.isNotBlank() && !isPaseoDraftId(it) }?.let { id ->
+        currentConv?.id?.takeIf { it.isNotBlank() }?.let { id ->
             recentVisited = ArrayList((listOf(id) + recentVisited.filterNot { it == id }).take(20))
         }
     }
@@ -198,16 +190,7 @@ internal fun ChatTopBar(
             val selectProjectLabel = stringResource(R.string.project_sidebar_select_project)
             val codexCloudCatalog = rememberCodexCloudCatalog(currentConv?.isCloud == true &&
                 currentConv.agent == ai.antigem.domain.model.AgentKind.CODEX)
-            val displayedProjectName = if (isPaseoChat) {
-                when {
-                    !paseoDraft -> boundPaseoWorkspace?.displayName
-                        ?: File(conversationDirectory.trimEnd('/')).name.ifBlank { workspaceLabel }
-                    usesAppProject && conversationDirectory.isNotBlank() ->
-                        File(conversationDirectory.trimEnd('/')).name.ifBlank { workspaceLabel }
-                    else -> defaultPaseoWorkspace?.displayName
-                        ?: if (usesAppProject) selectProjectLabel else stringResource(R.string.agclio_chat_shell_workspace_unset)
-                }
-            } else remember(currentConv?.workspaceUri, isChatStarted, currentConv?.isCloud, currentConv?.cloudProjectId, currentConv?.agent, cloudProjects, cloudLabel, workspaceLabel, outsideLabel, selectProjectLabel, codexCloudCatalog) {
+            val displayedProjectName = remember(currentConv?.workspaceUri, isChatStarted, currentConv?.isCloud, currentConv?.cloudProjectId, currentConv?.agent, cloudProjects, cloudLabel, workspaceLabel, outsideLabel, selectProjectLabel, codexCloudCatalog) {
                 val convUri = currentConv?.workspaceUri
                 if (currentConv?.isCloud == true && currentConv.agent == ai.antigem.domain.model.AgentKind.CODEX) {
                     ai.antigem.data.agent.codex.CodexCloudWorkspace.labelFor(context, currentConv.cloudProjectId, codexCloudCatalog)
@@ -238,7 +221,6 @@ internal fun ChatTopBar(
             }
             val activeAgent = when {
                 promotedAcpAgent != null -> promotedAcpAgent
-                isPaseoChat -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) ?: newChatAgent
                 else -> currentConv?.agent ?: newChatAgent
             }
             val orderedAgents = remember(enabledAgents, dshAcpProvider) {
@@ -263,7 +245,6 @@ internal fun ChatTopBar(
             val activeKey = activeAgent.name
             val activeAgentLabel = when {
                 activeAcpBrand != null -> activeAcpBrand.name
-                isPaseoChat && ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) == null -> "Paseo"
                 else -> ai.antigem.domain.model.AgentNames.chat(activeAgent)
             }
 
@@ -275,7 +256,7 @@ internal fun ChatTopBar(
                         }
                         viewModel.startNewAcpChat(dshAcpProvider)
                     }
-                } else if (agent != activeAgent || isPaseoChat || activeCustomAcp != null || promotedAcpAgent != null) {
+                } else if (agent != activeAgent || activeCustomAcp != null || promotedAcpAgent != null) {
                     if (isChatStarted || activeCustomAcp != null || promotedAcpAgent != null) {
                         onClearConversationBackStack()
                     }
@@ -301,7 +282,6 @@ internal fun ChatTopBar(
             ) {
                 ChatTopBarGestureSwipeCapsule(
                             currentConv = currentConv,
-                            isPaseoChat = isPaseoChat,
                             isDark = isDark,
                             orderedAgents = orderedAgents,
                             activeAgent = activeAgent,
@@ -344,8 +324,6 @@ internal fun ChatTopBar(
                         contextHudState.agentLabel = activeAgentLabel
                         contextHudState.activeAgent = activeAgent
                         contextHudState.activeAcpBrand = activeAcpBrand
-                        contextHudState.isPaseoChat = isPaseoChat
-                        contextHudState.paseoProvider = currentConv?.paseoProvider
                         contextHudState.modelId = activeModelId
                         contextHudState.projectName = displayedProjectName
                         contextHudState.contextState = contextState
@@ -555,7 +533,7 @@ private fun NeedsYouDrawerBadge(
             excludeConversationId = currentConversationId,
             connectedAcpIds = connectivity.connectedAcpIds,
             unavailableNativeAgents = connectivity.unavailableNativeAgents,
-            paseoConnected = connectivity.paseoConnected,
+            paseoConnected = false,
             openCodeChildWaits = connectivity.openCodeChildWaits,
         )
     }

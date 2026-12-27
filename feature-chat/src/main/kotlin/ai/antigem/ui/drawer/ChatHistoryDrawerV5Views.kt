@@ -303,12 +303,9 @@ private data class WorkbenchTileItem(
 @Composable
 internal fun ChatHistoryV5WorkbenchCard(
     expanded: Boolean,
-    paseoEnabled: Boolean,
-    teamsOnly: Boolean,
     onProjects: () -> Unit,
     onTerminal: () -> Unit,
     onFiles: (() -> Unit)?,
-    onToggleTeams: () -> Unit,
     onOpenUnifiedHistory: (() -> Unit)?,
     onOpenAgentTeamSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -322,9 +319,6 @@ internal fun ChatHistoryV5WorkbenchCard(
             add(WorkbenchTileItem(DsRoundedIcons.Terminal, stringResource(R.string.settings_section_terminal_title), false, onTerminal))
             onFiles?.let {
                 add(WorkbenchTileItem(DsRoundedIcons.Folder, stringResource(R.string.chat_history_drawer_files), false, it))
-            }
-            if (paseoEnabled) {
-                add(WorkbenchTileItem(DsRoundedIcons.Branch, stringResource(R.string.chat_history_drawer_team), teamsOnly, onToggleTeams))
             }
             onOpenUnifiedHistory?.let {
                 add(WorkbenchTileItem(DsRoundedIcons.History, stringResource(R.string.thread_history_title), false, it))
@@ -505,7 +499,6 @@ internal fun BoxScope.ChatHistoryDrawerChromeOverlays(
     colors: ColorScheme,
     topTitle: String,
     workbenchOpen: Boolean,
-    teamsOnly: Boolean,
     showArchived: Boolean,
     searchActive: Boolean,
     searchQuery: String,
@@ -561,8 +554,8 @@ internal fun BoxScope.ChatHistoryDrawerChromeOverlays(
             isOpen = drawerVisible,
             title = topTitle,
             workbenchOpen = workbenchOpen,
-            showWorkbenchHint = !teamsOnly && !searchActive,
-            showBackLeading = teamsOnly || showArchived,
+            showWorkbenchHint = !searchActive,
+            showBackLeading = showArchived,
             searchActive = searchActive,
             searchQuery = searchQuery,
             searchFocusRequester = searchFocusRequester,
@@ -587,24 +580,22 @@ internal fun BoxScope.ChatHistoryDrawerChromeOverlays(
             .height(bottomEdgeHeight)
             .dsEdgeMaterial(base = canvas, edge = DsEdge.Bottom, backdrop = false)
     )
-    if (!teamsOnly) {
-        ChatHistoryV5BottomEnginePill(
-            filterAgents = filterAgents,
-            selectedAgent = agentFilter,
-            conversationCounts = conversationCounts,
-            card = card,
-            isOpen = drawerVisible,
-            onSelectAgent = onSelectAgent,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .then(bottomControlInsets)
-                .padding(start = 16.dp, bottom = 10.dp)
-                .dsDockCollapseLowerLayer(
-                    progress = drawerDockCollapseProgress,
-                    slideDistanceDp = 64.dp
-                )
-        )
-    }
+    ChatHistoryV5BottomEnginePill(
+        filterAgents = filterAgents,
+        selectedAgent = agentFilter,
+        conversationCounts = conversationCounts,
+        card = card,
+        isOpen = drawerVisible,
+        onSelectAgent = onSelectAgent,
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .then(bottomControlInsets)
+            .padding(start = 16.dp, bottom = 10.dp)
+            .dsDockCollapseLowerLayer(
+                progress = drawerDockCollapseProgress,
+                slideDistanceDp = 64.dp
+            )
+    )
 
     ChatHistoryV5NewChatButton(
         card = card,

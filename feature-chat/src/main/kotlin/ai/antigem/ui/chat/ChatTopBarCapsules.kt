@@ -85,7 +85,6 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun ChatTopBarGestureSwipeCapsule(
     currentConv: Conversation?,
-    isPaseoChat: Boolean,
     isDark: Boolean,
     orderedAgents: List<ai.antigem.domain.model.AgentKind>,
     activeAgent: ai.antigem.domain.model.AgentKind,
@@ -382,15 +381,9 @@ internal fun ChatTopBarGestureSwipeCapsule(
                                     containerSize = ai.antigem.ui.components.BrandLogoSizes.Capsule,
                                     iconSize = 13.dp
                                 )
-                            } else if (!isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) != null) {
+                            } else {
                                 ai.antigem.ui.components.AgentBrandLogo(
                                     agent = agent,
-                                    size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
-                                    tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
-                                )
-                            } else {
-                                ai.antigem.ui.components.BrandLogo(
-                                    spec = ai.antigem.ui.components.BrandMarks.PASEO,
                                     size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
                                     tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
                                 )

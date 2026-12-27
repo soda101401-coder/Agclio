@@ -38,9 +38,7 @@ import kotlinx.serialization.json.longOrNull
 
 /**
  * Resolves the native [AgentKind] slot for a [ProviderId].
- * Note: [ProviderId.ACP] and [ProviderId.PASEO] are distinguished on [Conversation]
- * via `acpProvider` / `paseo` flags (matching [AgentBackendRegistry.classifyOwner]),
- * never collapsed into plain AGY conversations.
+ * ACP and retired history remain distinct from plain AGY conversations.
  */
 fun ProviderId.toAgentKind(): AgentKind = when (this) {
     ProviderId.CODEX -> AgentKind.CODEX
@@ -383,7 +381,7 @@ fun SessionSummary.toConversation(): Conversation {
         workingDirectory = if (cloudProject != null) null else cwd,
         cloudProjectId = cloudProject,
         updatedAt = updatedAtMs,
-        isRunning = runPhase.isActive,
+        isRunning = !isPaseo && runPhase.isActive,
         notFullyIdle = isAgy && ext?.bool("notFullyIdle") == true,
         runStatus = if (isAgy) ext?.str("runStatus") ?: "CASCADE_RUN_STATUS_IDLE" else "CASCADE_RUN_STATUS_IDLE",
         stepCount = if (isAgy) (ext?.int("stepCount") ?: 0).coerceAtLeast(0) else 0,
@@ -399,10 +397,11 @@ fun SessionSummary.toConversation(): Conversation {
             else -> null
         }?.takeUnless { it == key.conversationId },
         paseo = isPaseo,
+        readOnly = isPaseo,
         paseoParentAgentId = if (isPaseo) ext?.str("paseoParentAgentId") else null,
         paseoWorkspaceId = if (isPaseo) ext?.str("paseoWorkspaceId") ?: ext?.str("workspaceId") else null,
         paseoProvider = if (isPaseo) ext?.str("paseoProvider") ?: ext?.str("provider") else null,
-        runPhase = runPhase,
+        runPhase = if (isPaseo) AgentRunPhase.IDLE else runPhase,
         runSummary = ext?.str("runSummary"),
         acpProvider = if (isAcp) ext?.str("acpProvider") ?: ext?.str("providerId") ?: "acp" else null,
         acpProviderName = if (isAcp) ext?.str("acpProviderName") ?: ext?.str("providerName") else null,
@@ -537,51 +536,6 @@ fun SessionSnapshot.mcpToolProgress(): Map<String, McpToolProgress> {
     }
 }
 
-/** Model reported by the selected Paseo daemon session, never a UI-selected fallback. */
-fun SessionSnapshot.paseoReportedModel(): String? {
-    if (key.provider != ProviderId.PASEO) return null
-    return projectChatModels().second
-        ?: nativeExt.objOrNull()?.let { it.str("modelId") ?: it.str("model") }
-}
-
-fun SessionSnapshot.paseoLastSendDisposition(): String? =
-    if (key.provider == ProviderId.PASEO) nativeExt.objOrNull()?.str("lastSendDisposition") else null
-
-fun SessionSnapshot.paseoLastSettledTurnId(): String? =
-    if (key.provider == ProviderId.PASEO) nativeExt.objOrNull()?.str("lastSettledTurnId") else null
-
-fun SessionSnapshot.paseoWaitingOn(): String? {
-    if (key.provider != ProviderId.PASEO) return null
-    val raw = nativeExt.objOrNull()?.get("waitingOn") ?: return null
-    return when (raw) {
-        is JsonPrimitive -> raw.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-        is JsonObject -> raw.str("label")
-            ?: raw.str("reason")
-            ?: raw.str("message")
-            ?: raw.str("kind")
-            ?: raw.str("status")
-        is JsonArray -> raw.mapNotNull { el ->
-            (el as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-                ?: el.objOrNull()?.let { it.str("label") ?: it.str("reason") ?: it.str("kind") }
-        }.joinToString(", ").takeIf { it.isNotEmpty() }
-        else -> null
-    }
-}
-
-fun SessionSnapshot.paseoBackgroundWorkCount(): Int {
-    if (key.provider != ProviderId.PASEO) return 0
-    val raw = nativeExt.objOrNull()?.get("backgroundWork") ?: return 0
-    return when (raw) {
-        is JsonArray -> raw.size
-        is JsonPrimitive -> raw.contentOrNull?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-        is JsonObject -> (raw["items"] as? JsonArray)?.size
-            ?: raw.int("count")?.coerceAtLeast(0)
-            ?: raw.int("activeCount")?.coerceAtLeast(0)
-            ?: 0
-        else -> 0
-    }
-}
-
 fun SessionSnapshot.openCodeLastErrorCode(): Int? =
     if (key.provider == ProviderId.OPENCODE) nativeExt.objOrNull()?.int("lastErrorCode") else null
 
@@ -660,7 +614,6 @@ fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
         rawPhase
     }
     val effectiveTurnId = runState.activeTurnId
-        ?: if (phase == AgentRunPhase.IDLE) paseoLastSettledTurnId() else null
     return AgentRunSnapshot(
         conversationId = key.conversationId,
         agent = key.provider.toAgentKind(),

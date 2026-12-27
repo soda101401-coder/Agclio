@@ -47,7 +47,6 @@ internal fun ChatHistoryDrawerHost(
     onOpenSettings: () -> Unit,
     onOpenAgentTeamSettings: (() -> Unit)? = null,
     onOpenTeamDot: (() -> Unit)? = null,
-    onOpenPaseoSettings: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenProjects: () -> Unit = {},
     onOpenProjectInstructions: (String) -> Unit = {},
@@ -113,13 +112,7 @@ internal fun ChatHistoryDrawerHost(
     }
 
     val runStates by viewModel.activeRunStates.collectAsStateWithLifecycle()
-    val paseoUi by viewModel.paseoUiState.collectAsStateWithLifecycle()
-    val paseoConfig = paseoUi.config
-    val paseoAgents = paseoUi.conversations
-    val paseoDirectoryReady = paseoUi.teamDirectoryReady
-    val paseoError = paseoUi.error
     val connectivity by viewModel.backendConnectivityState.collectAsStateWithLifecycle()
-    val paseoConnected = connectivity.paseoConnected
     val connectedAcpIds = connectivity.connectedAcpIds
     val unavailableNativeAgents = connectivity.unavailableNativeAgents
     val openCodeChildWaits = connectivity.openCodeChildWaits
@@ -214,21 +207,6 @@ internal fun ChatHistoryDrawerHost(
                 canForkAcp = { false },
                 providerCapabilities = providerCapabilities,
                 currentProviderCapabilities = viewModel.backendRegistry::capabilitiesFor,
-                paseoEnabled = paseoConfig.enabled,
-                paseoAgents = paseoAgents,
-                paseoConnected = paseoConnected,
-                paseoDirectoryReady = paseoDirectoryReady,
-                paseoError = paseoError,
-                onRefreshTeams = viewModel::refreshPaseoTeams,
-                onOpenPaseoSettings = { onOpenPaseoSettings(); scope.launch { drawerState.close() } },
-                onNewTeamChat = {
-                    val agent = enabledAgents.firstOrNull { ai.antigem.data.agent.paseo.teamProviderId(it) != null }
-                    if (agent == null) onOpenPaseoSettings() else {
-                        prepareHistoryNavigation()
-                        viewModel.startNewChat(agent)
-                    }
-                    scope.launch { drawerState.close() }
-                },
                 enabledAgents = enabledAgents,
                 currentConversationId = currentConv?.id,
                 currentRunConversation = currentConv?.takeUnless { viewModel.dotIsolatedRegistry.isIsolated(it) },

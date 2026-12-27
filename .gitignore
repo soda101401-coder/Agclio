@@ -36,7 +36,6 @@ app/src/main/assets/bin/agy_ide_bridge_linux_arm64
 app/src/main/assets/bin/backup_bootstrap
 app/src/main/assets/bin/backup_chats
 app/src/main/assets/bin/restore_chats
-app/src/main/assets/bin/paseo-team
 app/src/main/assets/bin/backup_projects
 app/src/main/assets/bin/restore_projects
 app/src/main/assets/bin/git_clone

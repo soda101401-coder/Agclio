@@ -111,23 +111,6 @@ internal object NativeServiceInventoryReader {
         return listOf(NativeServiceEntry(agent, phase, value.generation(), exitCode = value.exitCode(), runtimeId = value.runtimeId()))
     }
 
-    fun paseo(value: JSONObject): List<NativeServiceEntry> {
-        val rows = value.optJSONArray("instances") ?: return emptyList()
-        return List(rows.length()) { index ->
-            val row = rows.getJSONObject(index)
-            val id = row.optString("runtimeId").takeIf { it.isNotBlank() }
-                ?: row.optString("executionId").takeIf { it.isNotBlank() }
-            val phase = when (row.optString("phase")) {
-                "live" -> NativeServicePhase.LIVE
-                "stopping" -> NativeServicePhase.STOPPING
-                "reaped" -> NativeServicePhase.REAPED
-                "failed" -> NativeServicePhase.FAILED
-                else -> NativeServicePhase.UNKNOWN
-            }
-            NativeServiceEntry(RuntimeExecutionAgent.OTHER, phase, sessionId = id, runtimeId = row.runtimeId())
-        }
-    }
-
     fun acp(value: JSONObject): List<NativeServiceEntry> {
         val rows = value.optJSONArray("instances") ?: return emptyList()
         return List(rows.length()) { index ->
@@ -193,9 +176,6 @@ internal object NativeServiceInventoryReader {
                 if (openCodeJson.optBoolean("success", true)) openCode(openCodeJson)
                 else listOf(NativeServiceEntry(RuntimeExecutionAgent.OPENCODE, NativeServicePhase.UNKNOWN))
             }
-        }
-        value.optJSONObject("paseo")?.let { paseoJson ->
-            rows += paseo(paseoJson)
         }
         value.optJSONObject("acp")?.let { rows += acp(it) }
         return rows

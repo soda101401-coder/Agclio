@@ -4,7 +4,6 @@ import ai.antigem.data.session.blocksComposer
 import ai.antigem.data.agent.isPaseoDraftId
 
 import ai.antigem.core.voice.VoiceSessionPhase
-import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.preferences.ChatDisplayPrefs
@@ -95,11 +94,6 @@ fun ChatScreen(
     val cloudProjects by ai.antigem.data.session.RustBridgeControlStore.agyCloudProjects.collectAsStateWithLifecycle()
     val cloudEnabled by ai.antigem.data.session.RustBridgeControlStore.agyCloudEnabled.collectAsStateWithLifecycle()
     val usedProjects by IdeDaemonManager.projects.collectAsStateWithLifecycle()
-    val paseoUi by viewModel.paseoUiState.collectAsStateWithLifecycle()
-    val paseoWorkspaces = paseoUi.workspaces
-    val paseoProviders = paseoUi.providers
-    val paseoConfig = paseoUi.config
-    val paseoConnected = paseoUi.connected
     val chatVisualStyle by ChatDisplayPrefs.visualStyle.collectAsStateWithLifecycle()
 
     val mode = ChatAgentMode(currentConv, newChatAgent)
@@ -125,7 +119,6 @@ fun ChatScreen(
     var isInitialGracePeriod by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { delay(3500); isInitialGracePeriod = false }
 
-    val paseoTurnBehavior by viewModel.paseoTurnBehavior.collectAsStateWithLifecycle()
     val busyDeliveryMode by viewModel.busyDeliveryMode.collectAsStateWithLifecycle()
     LaunchedEffect(dialogs.showSessionStats, currentConv?.id) {
         if (dialogs.showSessionStats && currentConv?.agent == AgentKind.CLAUDE &&
@@ -187,8 +180,6 @@ fun ChatScreen(
         viewModel.messageSendActionsFor(currentConv, isReadOnlyChat)
     }
     val messages by viewModel.displayMessages.collectAsStateWithLifecycle()
-    val paseoPermission by viewModel.focusedPaseoPermission.collectAsStateWithLifecycle()
-    val paseoSelection = paseoConfig.selection
 
     val draftState = rememberChatDraftState(viewModel, currentConv?.id)
     val composerQuote = rememberChatQuoteInsertion(draftState, currentConv?.id, isReadOnlyChat)
@@ -196,7 +187,7 @@ fun ChatScreen(
     val attachmentActions = rememberChatAttachmentActions(viewModel)
     val effectiveSlashCommands = rememberChatSlashCommands(
         mode, currentConv, listedConversationId, agyHubUrl,
-        systemConnectionState.isHubOnline, paseoConnected, viewModel,
+        systemConnectionState.isHubOnline, viewModel,
     )
 
     val focusedModelNames by viewModel.focusedModelNames.collectAsStateWithLifecycle()
@@ -228,7 +219,7 @@ fun ChatScreen(
             ?.items?.any { it.blocksComposer() } == true,
     )
     val currentModel = chatDisplayModel(
-        mode, currentConv, paseoSelection, paseoProviders, selectedModelId,
+        mode, currentConv, selectedModelId,
         availableModels, enabledModels, preferredModelName, isRefreshingModels,
         statuses.claudeModelsFailed, statuses.openCodeModelsFailed, statuses.codexModelsFailed,
         statuses.dshModelsFailed,
@@ -284,11 +275,7 @@ fun ChatScreen(
         dialogs = dialogs,
     )
 
-    val paseoDraft = isPaseoDraftId(currentConv?.id)
-    val boundPaseoWorkspace = paseoWorkspaces.firstOrNull { it.id == currentConv?.paseoWorkspaceId }
     val conversationDirectory = currentConv?.workspaceUri.orEmpty().removePrefix("file://")
-    val usesAppProject = paseoDraft && paseoConfig.mode == PaseoConnectionMode.AUTO
-    val defaultPaseoWorkspace = paseoWorkspaces.firstOrNull { it.id == paseoSelection.workspaceId }
     val reviewConversationId = listedConversationId?.takeIf {
         mode.isAgy && !isReadOnlyChat && currentConv?.isCloud != true &&
             viewModel.agyBackend.rustBackend.ownsKnownSession(it)
@@ -421,9 +408,7 @@ fun ChatScreen(
         swipeQuote = composerQuote.preview,
         currentConv = currentConv,
         canWakeLocalCli = !AuthPreferences.isRemoteEndpoint() && currentConv?.isCloud != true &&
-            (statuses.hasChosenAgents || currentConv?.acpProvider != null || mode.isPaseo) && statuses.localRuntimeEntry == null && !(mode.isDsh && statuses.dshRemote) &&
-            (!mode.isPaseo || (paseoConfig.enabled &&
-                paseoConfig.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.AUTO)),
+            (statuses.hasChosenAgents || currentConv?.acpProvider != null) && statuses.localRuntimeEntry == null && !(mode.isDsh && statuses.dshRemote) && !mode.isPaseo,
         draftAgent = newChatAgent,
         routedControls = backendControls,
         conversationError = conversationError,
@@ -436,11 +421,6 @@ fun ChatScreen(
         claudeState = statuses.claudeState,
         openCodeState = statuses.openCodeChatState,
         codexState = statuses.codexEffectiveState,
-        paseoConnected = paseoConnected,
-        paseoPermission = paseoPermission,
-        paseoProviders = paseoProviders,
-        paseoSelection = paseoSelection,
-        paseoTurnBehavior = paseoTurnBehavior,
         busyDeliveryMode = busyDeliveryMode,
         shouldFoldTools = shouldFoldTools,
         activeConversationKey = draftState.activeConversationKey,
@@ -528,13 +508,6 @@ fun ChatScreen(
                 dialogs.showAttachmentSelector = !dialogs.showAttachmentSelector
             },
             onOpenStopConfirm = { dialogs.showStopConfirmDialog = true },
-            onSetPaseoDelegateParent = { dialogs.paseoDelegateParent = it },
-            onSetPaseoFoldOverride = { fold ->
-                viewModel.updateChatDisplayPolicy(latestChatDisplayPolicy.copy(mode = if (fold == false)
-                    ai.antigem.domain.model.ChatDisplayMode.DETAILED else ai.antigem.domain.model.ChatDisplayMode.STANDARD))
-                expandedToolRuns = emptySet()
-            },
-            onSetPaseoTurnBehavior = viewModel::setPaseoTurnBehavior,
             onSetBusyDeliveryMode = viewModel::setBusyDeliveryMode,
             onSetExpandedToolRuns = { expandedToolRuns = it },
             onUserSentMessage = scrollState.onUserSentMessage,
@@ -591,7 +564,6 @@ fun ChatScreen(
                         onOpenSettings = { dialogs.settingsRequest = ChatSettingsRequest() },
                         onOpenAgentTeamSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENT_TEAM) },
                         onOpenTeamDot = { scope.launch { teamDotPagerState.animateScrollToPage(1) } },
-                        onOpenPaseoSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.PASEO) },
                         onOpenAccounts = { dialogs.showAccountsDialog = true },
                         onOpenProjects = { dialogs.showProjectPickerDialog = true },
                         onOpenProjectInstructions = { dialogs.projectContextWorkspace = it },
@@ -634,19 +606,6 @@ fun ChatScreen(
                     nativeLiveChildId = dialogs.nativeLiveChildId,
                     onDismissNativeChildren = { dialogs.nativeChildrenConversation = null; dialogs.nativeLiveChildId = null },
                 )
-                ChatPaseoDialogsHost(
-                    onCreatePaseoAgent = viewModel::createPaseoAgent,
-                    paseoUiStateFlow = viewModel.paseoUiState,
-                    currentConv = currentConv,
-                    isPaseoChat = mode.isPaseo,
-                    paseoDraft = paseoDraft,
-                    boundPaseoWorkspace = boundPaseoWorkspace,
-                    conversationDirectory = conversationDirectory,
-                    showWorkspaceDialog = dialogs.showPaseoWorkspaceDialog,
-                    onDismissWorkspaceDialog = { dialogs.showPaseoWorkspaceDialog = false },
-                    delegateParentId = dialogs.paseoDelegateParent,
-                    onDismissDelegateDialog = { dialogs.paseoDelegateParent = null }
-                )
                 PendingAgyLoginDialogsHost(
                     viewModel = viewModel,
                     onForwardLoginCallback = { url, cb -> viewModel.forwardLoginCallback(url, cb) }
@@ -669,11 +628,6 @@ fun ChatScreen(
                     timelineCallbacks = timelineCallbacks,
                     composerUiState = composerUiState,
                     composerCallbacks = composerCallbacks,
-                    paseoDraft = paseoDraft,
-                    boundPaseoWorkspace = boundPaseoWorkspace,
-                    defaultPaseoWorkspace = defaultPaseoWorkspace,
-                    conversationDirectory = conversationDirectory,
-                    usesAppProject = usesAppProject,
                     cloudEnabled = cloudEnabled,
                     cloudProjects = cloudProjects,
                     usedProjects = usedProjects,
@@ -758,7 +712,6 @@ fun ChatScreen(
                 isVisible = isVisible,
                 isReadOnlyChat = isReadOnlyChat,
                 isActivelyRunning = isActivelyRunning,
-                paseoConnected = paseoConnected,
                 onOpenAcpSessionSettings = ::openAcpSessionSettings,
                 canOpenCodexSessionActions = canOpenCodexSessionActions,
                 onOpenNativeReview = remember(reviewConversationId) { reviewConversationId?.let { { nativeReviewOpen = true } } },

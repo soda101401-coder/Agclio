@@ -342,9 +342,6 @@ internal fun AgentComposerRequests(
     fun mayAnswer(id: String): Boolean = authority[id]?.let {
         viewModel.ownsComposerRequest(currentConv?.id, it)
     } == true
-    val paseo = state.paseoPermission?.takeIf { state.isPaseoChat && it.agentId == currentConv?.id &&
-        it.requestId in authority }
-    val paseoQuestion = paseo?.takeIf { it.isQuestion }
     val activeApproval = activeControls?.approval?.takeIf { activeControls.conversationId == currentConv?.id &&
         it.id in authority }
     val codex = if (state.isCodexChat && activeControls == null && !state.isPaseoChat)
@@ -388,13 +385,6 @@ internal fun AgentComposerRequests(
         viewModel.answerAgyComposerApproval(conversationId, approval, allow, scope, reason)
     }
     val approvalItems = when {
-        state.isPaseoChat -> remember(publication, currentConv?.agent, paseo, viewModel, locales) {
-            listOfNotNull(paseo?.takeUnless { it.isQuestion }?.let { pending ->
-                pending.toApprovalItem(currentConv?.agent ?: AgentKind.AGY, resources) { action ->
-                    if (mayAnswer(pending.requestId)) viewModel.answerPaseoPermission(pending, action)
-                }
-            })
-        }
         activeControls != null && currentConv != null ->
             remember(publication, activeApproval, currentConv.agent, viewModel, locales) {
                 listOfNotNull(activeApproval?.toApprovalItem(currentConv.agent, resources) { request, choice ->
@@ -465,7 +455,7 @@ internal fun AgentComposerRequests(
         else claudePending.firstNotNullOfOrNull { pending -> pending.questionnaire()?.let { pending to it } }
     }
     val dockedQuestion = pendingQuestion?.takeIf {
-        nativeClaudeQuestion == null && paseoQuestion == null && codexElicitation == null &&
+        nativeClaudeQuestion == null && codexElicitation == null &&
             openCodeForm == null && dshQuestion == null && approvalItems.isEmpty()
     }
     // Only real rendered native cards suppress their matching Rust request. In
@@ -473,7 +463,6 @@ internal fun AgentComposerRequests(
     // remain available to the generic renderer rather than disappear by ID.
     val presentedIds = buildSet<String> {
         when {
-            state.isPaseoChat -> if (approvalItems.isNotEmpty()) paseo?.requestId?.let(::add)
             activeControls != null -> if (approvalItems.isNotEmpty()) activeApproval?.id?.let(::add)
             state.isCodexChat -> addAll(approvalItems.map { it.key })
             state.isOpenCodeChat -> addAll(approvalItems.map { it.key })
@@ -486,7 +475,6 @@ internal fun AgentComposerRequests(
             else -> addAll(approvalItems.map { it.key })
         }
         if (approvalItems.isEmpty()) {
-            paseoQuestion?.requestId?.let(::add)
             codexElicitation?.key?.let(::add)
             openCodeForm?.id?.let(::add)
             nativeClaudeQuestion?.first?.requestId?.let(::add)
@@ -544,7 +532,6 @@ internal fun AgentComposerRequests(
             submissionPending = { key ->
                 if (genericApprovals.any { it.requestId == key }) key in unifiedSubmitting else when {
                     activeControls != null -> null
-                    state.isPaseoChat -> paseo?.let { "${it.serverId}:${it.key}" == key && it.responding } == true
                     state.isCodexChat -> key in codexAnswering
                     else -> null
                 }
@@ -590,7 +577,6 @@ internal fun AgentComposerRequests(
         nativeClaudeQuestion?.first?.toolUseId
             ?: dockedQuestion?.toolCall?.id
             ?: openCodeForm?.let { ai.antigem.data.agent.opencode.OpenCodeTranscript.formToolId(it.id) }
-            ?: paseoQuestion?.requestId
             ?: codexElicitation?.key
             ?: dshQuestion?.eventId
             ?: unifiedRequests.firstOrNull { it !is UnifiedChatRequest.Approval }?.requestId
@@ -669,33 +655,6 @@ internal fun AgentComposerRequests(
                     actions = {
                         ai.antigem.ui.designsystem.DsButton(text = stringResource(R.string.accounts_ui_cancel), kind = ai.antigem.ui.designsystem.DsButtonKind.SECONDARY, enabled = !submitting,
                             onClick = { if (mayAnswer(request.id)) viewModel.replyOpenCodeNativeForm(request, null) })
-                    }
-                ) {}
-            }
-        }
-        paseoQuestion?.let { pending ->
-            val form = pending.questionForm
-            if (form != null) {
-                ai.antigem.ui.agents.AgentQuestionPanel(
-                    requestId = "${pending.serverId}:${pending.key}",
-                    questionnaire = form.questionnaire,
-                    onSubmit = { responses, _ ->
-                        val answers = form.questionnaire.questions.zip(responses).associate { (q, r) ->
-                            q.id to (r.selectedOptionIds.orEmpty() + listOfNotNull(r.writeInResponse?.takeIf { it.isNotBlank() }))
-                        }
-                        if (mayAnswer(pending.requestId)) viewModel.answerPaseoQuestion(pending, answers)
-                    },
-                    onDismiss = { if (mayAnswer(pending.requestId)) viewModel.answerPaseoQuestion(pending, null) },
-                    submitting = pending.responding,
-                    dismissLabel = form.dismissLabel,
-                )
-            } else {
-                ai.antigem.ui.components.AgentRequestFrame(
-                    title = pending.request.optString("title").ifBlank { stringResource(R.string.agclio_chat_paseo_question_title) },
-                    subtitle = stringResource(R.string.agclio_chat_native_question_unsupported),
-                    actions = {
-                        ai.antigem.ui.designsystem.DsButton(text = stringResource(R.string.accounts_ui_cancel), kind = ai.antigem.ui.designsystem.DsButtonKind.SECONDARY, enabled = !pending.responding,
-                            onClick = { if (mayAnswer(pending.requestId)) viewModel.answerPaseoQuestion(pending, null) })
                     }
                 ) {}
             }

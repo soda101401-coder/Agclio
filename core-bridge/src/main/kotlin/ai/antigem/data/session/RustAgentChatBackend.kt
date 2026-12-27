@@ -137,7 +137,7 @@ class RustAgentChatBackend(
         val model=(if(policy.useNativeExtSelectedModel)dshNativeSelectedModel(snap.nativeExt)?.let(::JsonPrimitive) else null)
             ?:snap.configOptions.firstOrNull{it.id=="model"||it.category=="model"}?.value?:ext?.get("modelId")
         return CatalogAuthority(owner,snap.bridgeEpoch,snap.canonicalMeta.runtimeId,snap.canonicalMeta.cwd,
-            listOf("codexOwner","claudeOwner","agyHub","openCodeOwner","opencodeOwner","dshOwner","executionId","paseoProvider","provider").map{ext?.get(it)},model)
+            listOf("codexOwner","claudeOwner","agyHub","openCodeOwner","opencodeOwner","dshOwner","executionId","provider").map{ext?.get(it)},model)
     }
     private data class CatalogSignature(val authority:CatalogAuthority,val options:List<ConfigOption>,val nativeSelection:List<JsonElement?>)
     private var catalogRefreshSignature: CatalogSignature? = null
@@ -404,7 +404,7 @@ class RustAgentChatBackend(
             else RustBridgeControlStore.controlAccountBinding(owner.profile, provider, runtime)
         return owner.runtimeId == runtime && owner.cwd == draftCwd(current) &&
             owner.accountBinding == account &&
-            owner.nativeProvider == (current.agyCloudControlScope() ?: current.acpProvider ?: current.paseoProvider)
+            owner.nativeProvider == (current.agyCloudControlScope() ?: current.acpProvider)
     }
 
     fun selectPromotedDraftControl(owner: DraftControlOwner, conversationId: String, optionId: String, choiceId: String) {
@@ -441,7 +441,7 @@ class RustAgentChatBackend(
             // This receipt can only close its exact already-negotiated draft; Rust
             // ignores an absent/adopted receipt and never launches a replacement.
             if (!isCurrentRoute(route)) return@launch
-            val params = draftCreateParams(provider, "", owner.cwd, owner.nativeProvider, draft, "", emptyList())
+            val params = draftCreateParams(provider, "", owner.cwd, owner.nativeProvider, draft)
                 .withAcpDraftRelease(owner.conversationId)
             client.createSession(owner.profile, provider, params, sessionCommandHeaders(owner.conversationId, start = false),
                 runtimeId = owner.runtimeId).onFailure { if (it is CancellationException) throw it }
@@ -463,7 +463,7 @@ class RustAgentChatBackend(
                 val nativeProvider = requireNotNull(owner.nativeProvider?.takeIf(String::isNotBlank))
                 prepareChatHost?.invoke()
                 check(owner.matchesFirstSend(draftControlOwner(owner.conversationId))) { "Draft control owner changed" }
-                val params = draftCreateParams(provider, "", owner.cwd, nativeProvider, draft, "", emptyList())
+                val params = draftCreateParams(provider, "", owner.cwd, nativeProvider, draft)
                     .withAcpDraftReceipt(owner.conversationId, preview = true)
                 val created = client.createSession(owner.profile, provider, params, sessionCommandHeaders(owner.conversationId),
                     runtimeId = owner.runtimeId).getOrThrow()
@@ -482,25 +482,8 @@ class RustAgentChatBackend(
         }
     }.onFailure { if (it is CancellationException) throw it }
 
-    /** Paseo returns native per-agent choices in its directory before it has a session ID. */
-    fun draftCatalogOptions(owner: DraftControlOwner, catalog: ProviderControlCatalog, modelId: String): List<ConfigOption> {
-        if (!policy.projectDraftCatalogFromProviders) return projectModelBoundDraftControls(catalog, modelId)
-        val specs = (catalog.nativeExt as? JsonObject)?.get("providers") as? JsonArray ?: return emptyList()
-        val selected = specs.filterIsInstance<JsonObject>().singleOrNull {
-            (it["id"] as? JsonPrimitive)?.contentOrNull == owner.nativeProvider
-        } ?: return emptyList()
-        val models = (selected["models"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-        val chosen = models.singleOrNull { (it["id"] as? JsonPrimitive)?.contentOrNull == modelId }
-        return buildList {
-            if (models.isNotEmpty()) add(ConfigOption("model", "model", "Model",
-                JsonPrimitive(modelId).takeIf { chosen != null } ?: JsonNull, models))
-            val modes = (selected["modes"] as? JsonArray).orEmpty()
-            if (modes.isNotEmpty()) add(ConfigOption("modeId", "mode", "Mode", selected["defaultModeId"] ?: JsonNull, modes))
-            val thinking = (chosen?.get("thinkingOptions") as? JsonArray).orEmpty()
-            if (thinking.isNotEmpty()) add(ConfigOption("thinkingOptionId", "thought_level", "Thinking",
-                chosen?.get("defaultThinkingOptionId") ?: JsonNull, thinking))
-        }
-    }
+    fun draftCatalogOptions(owner: DraftControlOwner, catalog: ProviderControlCatalog, modelId: String): List<ConfigOption> =
+        projectModelBoundDraftControls(catalog, modelId)
 
     fun draftControlOwner(conversationId: String?): DraftControlOwner? {
         val conversation = currentConversation.value?.takeIf {
@@ -513,7 +496,7 @@ class RustAgentChatBackend(
         val runtime = cloudOwner?.runtimeId ?: selectedRuntimeIntent()
         return DraftControlOwner(currentRunHost(), profile, runtime, conversation.id, draftCwd(conversation),
             cloudOwner?.account ?: RustBridgeControlStore.controlAccountBinding(profile, provider, runtime),
-            conversation.agyCloudControlScope() ?: conversation.acpProvider ?: conversation.paseoProvider)
+            conversation.agyCloudControlScope() ?: conversation.acpProvider)
     }
 
     fun stageDraftControl(owner: DraftControlOwner, option: ConfigOption, choiceId: String, selectedModel: String): Boolean {
@@ -760,9 +743,7 @@ class RustAgentChatBackend(
     fun startNewDraft(
         workspace: String = "",
         acpProvider: String? = null,
-        paseoProvider: String? = null,
         modelId: String? = null,
-        paseoWorkspaceId: String? = null,
     ) {
         releaseAbandonedAcpPreview()
         detach()
@@ -772,7 +753,7 @@ class RustAgentChatBackend(
         draftId = id
         _draftControlSelection.value = null
         store.currentConversation.value = newSessionDraft(id, provider, kind, workspace,
-            _selectedModelId.value, acpProvider, paseoProvider, paseoWorkspaceId)
+            _selectedModelId.value, acpProvider)
         clearProjection()
         _isLoadingConversation.value = false
         store.conversationError.value = null
@@ -910,7 +891,6 @@ class RustAgentChatBackend(
         content: String,
         attachments: List<ChatAttachment>,
         conversationId: String? = null,
-        paseoTurnBehavior: String? = null,
         deliveryMode: String? = null,
         onNotSent: (String) -> Unit = {},
         onAccepted: (String) -> Unit = {},
@@ -998,7 +978,7 @@ class RustAgentChatBackend(
                 }
             }
             val options=if(policy.useDraftOptionsForTurnParams)claudeOptions
-                else turnConfigParams(provider,_selectedModelId.value,paseoTurnBehavior,deliveryMode)
+                else turnConfigParams(_selectedModelId.value)
             val params=JsonObject(options+("agclioComposer" to composer)+
                 (memoryExtraction?.let{mapOf("agclioMemoryExtraction" to it)}.orEmpty()))
             scope.launch {
@@ -1064,8 +1044,6 @@ class RustAgentChatBackend(
                 current?.id == focused?.id && current?.workspaceUri == focused?.workspaceUri &&
                     current?.workingDirectory == focused?.workingDirectory &&
                     current?.cloudProjectId == focused?.cloudProjectId &&
-                    current?.paseoWorkspaceId == focused?.paseoWorkspaceId &&
-                    current?.paseoProvider == focused?.paseoProvider &&
                     current?.acpProvider == focused?.acpProvider
             }
             if (!isCurrentRoute(route)) {
@@ -1152,7 +1130,6 @@ class RustAgentChatBackend(
                         ?.let { mapOf("agclioMemoryExtraction" to it) }.orEmpty()))
             }
             if (existing != null && focus?.key == existing) reconnectFocus()?.let(::attachStream)
-            val initialTurnDispatched = policy.createSessionDispatchesInitialTurn && existing == null
             val key = existing ?: run {
                 val resolvedCwd = draftCwd(focused)
                 val providerId = focused?.acpProvider?.takeIf(String::isNotBlank)
@@ -1166,7 +1143,7 @@ class RustAgentChatBackend(
                     return@launch
                 }
                 val draftParams = draftCreateParams(provider, firstTurnModel,
-                    resolvedCwd, providerId, focused, text, sessionAttachments, cloudOwner)
+                    resolvedCwd, providerId, focused, cloudOwner)
                     .withDraftNativeControls(firstTurnValues)
                     .let { params ->
                         if (policy.attachAcpDraftReceiptOnCreate && focused != null && isDraft(focused.id) &&
@@ -1180,15 +1157,14 @@ class RustAgentChatBackend(
                 val created = client.createSession(
                     profile = profile,
                     provider = provider,
-                    params = if (initialTurnDispatched) JsonObject(createParams.withHostResources().withComposer() + mapOf("clientMessageId" to JsonPrimitive(clientTxnId), "idempotencyKey" to JsonPrimitive(clientTxnId))).let{params->if(voiceTxnId==null)params else JsonObject(params+("agclioVoiceTxn" to JsonPrimitive(voiceTxnId)))} else createParams,
+                    params = createParams,
                     extraHeaders = headers.filterKeys { !it.equals(AgclioSessionClient.INSTANCE_ID_HEADER, ignoreCase = true) || route.scope.startsWith("dsh-direct:") },
                     runtimeId = creationRuntime,
                 ).getOrElse { err ->
                     if (err is CancellationException) throw err
                     if (isCurrentRoute(route)) {
                         val message = err.message ?: "Failed to create session"
-                        if (initialTurnDispatched && (err as? SessionCommandFailure)?.notAccepted != true) reportUnconfirmed(message)
-                        else reportNotSent(message)
+                        reportNotSent(message)
                     }
                     return@launch
                 }
@@ -1200,26 +1176,20 @@ class RustAgentChatBackend(
                 val handoff = if (created.key.profile == route.profile && created.key.provider == provider &&
                     (claudeDraft == null || created.key.conversationId == claudeDraft.id.removePrefix("claude-new-"))) {
                     onNativeBound(created.key.conversationId)
-                    // Do not clear editor intent until the existing native acceptance boundary.
-                    if (initialTurnDispatched) {
-                        if (_draftControlSelection.value == firstTurnSelection) _draftControlSelection.value = null
-                        confirmNative(); releasePhysicalHolds()
-                    }
                     localDelivery.bind(submissionTxnId, focused, created.key.conversationId)?.let { id ->
                         focused?.let { FirstPromptHandoff(it.id, created.key.conversationId, id) }
                     }
                 } else null
                 if (!isCurrentRoute(route)) {
-                    if (!initialTurnDispatched) reportNotSent("连接已切换，消息未发送。")
+                    reportNotSent("连接已切换，消息未发送。")
                     return@launch
                 }
                 if (!sameFocus()) {
-                    if (!initialTurnDispatched) reportNotSent("The active conversation changed before sending")
-                    else onAccepted(created.key.conversationId)
+                    reportNotSent("The active conversation changed before sending")
                     return@launch
                 }
                 if (created.key.profile != route.profile || created.key.provider != provider) {
-                    if (!initialTurnDispatched) reportNotSent("会话归属已变化，消息未发送。")
+                    reportNotSent("会话归属已变化，消息未发送。")
                     return@launch
                 }
                 if (claudeDraft != null) {
@@ -1233,7 +1203,7 @@ class RustAgentChatBackend(
                 agyCloudDraftOwner = null
                 acpPreview = null
                 draftPanelPromotion = firstTurnOwner?.let { owner ->
-                    val frozen = firstTurnSelection?.takeIf { firstTurnValues.isNotEmpty() && !initialTurnDispatched }
+                    val frozen = firstTurnSelection?.takeIf { firstTurnValues.isNotEmpty() }
                         ?.let { FrozenFirstTurn(it, firstTurnModel, firstTurnValues, FirstNativeDraftReceipt(clientTxnId)) }
                     DraftPanelPromotion(owner, created.key, frozen)
                 }
@@ -1245,11 +1215,6 @@ class RustAgentChatBackend(
                 applySnapshot(created)
                 if (policy.refreshCapabilitiesAfterResumeOrCreate) refreshCapabilities()
                 created.key
-            }
-
-            if (initialTurnDispatched) {
-                onAccepted(key.conversationId)
-                return@launch
             }
 
             if(voiceTxnId!=null)onVoiceBound(key.conversationId)
@@ -1284,7 +1249,7 @@ class RustAgentChatBackend(
                     input = JsonPrimitive(text),
                     attachments = sessionAttachments,
                     params = (if (policy.useDraftOptionsForTurnParams) claudeOptions
-                        else turnConfigParams(provider, turnModel, paseoTurnBehavior, deliveryMode))
+                        else turnConfigParams(turnModel))
                         .withDraftNativeControls(controlsToSend).withNativeDeliveryId(provider, echoId)
                         .withHostResources().withComposer(sendingFirstTurn)
                         .let { params -> if (voiceTxnId == null) params else JsonObject(params + ("agclioVoiceTxn" to JsonPrimitive(voiceTxnId))) },
@@ -1325,22 +1290,6 @@ class RustAgentChatBackend(
             }
         }
         return true
-    }
-
-    suspend fun createPaseoSession(parentId: String, params: JsonObject): Result<SessionSnapshot> {
-        val parent = currentConversation.value
-        val owner = focus?.takeIf {
-            policy.createSessionDispatchesInitialTurn && parent?.id == parentId && parent.toProviderId() == provider &&
-                it.key.provider == provider && it.key.conversationId == parentId && isCurrentFocus(it)
-        } ?: return Result.failure(SessionCommandFailure("The active Paseo parent changed", "notDispatched"))
-        val request = JsonObject(params + ("callerAgentId" to JsonPrimitive(owner.key.conversationId)))
-        return client.createSession(owner.key.profile, owner.key.provider, request, headersForSession(owner.key),runtimeId=sessionRuntimeId(parentId))
-            .mapCatching { created ->
-                check(created.key.profile == owner.key.profile && created.key.provider == owner.key.provider) {
-                    "Paseo returned a child outside its parent routing scope"
-                }
-                created
-            }
     }
 
     override fun stopStreaming() {
@@ -1980,10 +1929,6 @@ class RustAgentChatBackend(
 
         val approvalsChanged = isFreshScope || previous.pendingApprovals !== snap.pendingApprovals
         val compactingChanged = isFreshScope || previous.isCompacting() != snap.isCompacting()
-        val settledTurnChanged = isFreshScope || (
-            policy.trackSettledTurnIdChanges &&
-                previous.paseoLastSettledTurnId() != snap.paseoLastSettledTurnId()
-            )
         // AGY's inline tool status uses the authoritative pending-approval overlay.
         // This only reprojects the transcript on a real message/approval change.
         if (isFreshScope || previous.messages !== snap.messages ||
@@ -1991,7 +1936,7 @@ class RustAgentChatBackend(
             store.messages.value = snap.projectChatMessages()
         }
         if (isFreshScope || previous.runState !== snap.runState ||
-            approvalsChanged || compactingChanged || settledTurnChanged) {
+            approvalsChanged || compactingChanged) {
             val run = snap.toAgentRunSnapshot()
             _runState.value = run
             _isStreaming.value = run.phase.isActive

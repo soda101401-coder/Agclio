@@ -267,11 +267,6 @@ internal fun extractLiveLocalProviders(inventory: JSONObject): Set<String> {
             live += "opencode"
         }
     }
-    inventory.optJSONObject("paseo")?.let { obj ->
-        if (runCatching { hasLiveEntry(NativeServiceInventoryReader.paseo(obj)) }.getOrDefault(false)) {
-            live += "paseo"
-        }
-    }
     inventory.optJSONObject("dsh")?.optJSONArray("instances")?.let { rows ->
         for (i in 0 until rows.length()) {
             val row = rows.optJSONObject(i) ?: continue

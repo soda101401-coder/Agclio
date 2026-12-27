@@ -292,7 +292,7 @@ internal fun AcpProviderDetailPage(
         DsSettingsGroup(1) {
             Column(Modifier.fillMaxWidth()) {
                 DsSettingsRow(
-                    title = stringResource(R.string.agclio_paseo_diagnostics),
+                    title = stringResource(R.string.agclio_diagnostics),
                     icon = DsRoundedIcons.About,
                     expanded = showDiagnostics,
                     onClick = { showDiagnostics = !showDiagnostics },

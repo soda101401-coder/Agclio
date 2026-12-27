@@ -43,7 +43,7 @@ internal suspend fun CodexSessionFacade.prepareRustChatCommand(
     val focused = currentConversation.value?.takeIf {
         it.agent == AgentKind.CODEX && (id == null || it.id == id)
     }
-    // Dot, cloud, Paseo and ACP keep their current specialized owners.
+    // Dot, cloud and ACP retain specialized owners; retired records cannot become native sessions.
     if (focused != null && (focused.paseo || focused.acpProvider != null || focused.isCloud ||
             DotSessionProfileRegistry.resolve(focused) != null)) return null
     val thread = id ?: focused?.id?.takeIf(::isCodexDraftId)

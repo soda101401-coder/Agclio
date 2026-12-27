@@ -163,7 +163,6 @@ async fn real_git_two_alternatives_and_explicit_scoped_checks() {
     let (code, cap) = call(&client, &url, intent("capabilities")).await;
     assert_eq!(code, 200, "{cap}");
     assert_eq!(cap["comparison"]["parallelDispatchSupported"], true);
-    assert_eq!(cap["comparison"]["paseoFreshCreateSupported"], false);
     assert!(!home.join("workspace-comparisons-v1").exists());
     let (code, list) = call(
         &client,

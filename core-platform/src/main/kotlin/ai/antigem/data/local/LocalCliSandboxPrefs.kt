@@ -10,7 +10,6 @@ enum class LocalCliSandboxAgent(val key: String) {
     AGY("agy"),
     CLAUDE("claude"),
     CODEX("codex"),
-    PASEO("paseo"),
 }
 
 /**

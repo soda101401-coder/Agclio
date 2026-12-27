@@ -172,11 +172,37 @@ class LocalAutomationSchedulerTest {
 
     @Test
     fun allNativeEnginesHaveStableWireIdsAndNestedTargetsAreExplicit() {
-        assertEquals(setOf("codex","claude","opencode","agy","dsh","acp","paseo"),
-            AutomationEngine.entries.filter {it!=AutomationEngine.INSPECTION}.map{it.id}.toSet())
+        assertEquals(setOf("codex","claude","opencode","agy","dsh","acp"),
+            AutomationEngine.entries.filter {it!=AutomationEngine.INSPECTION && !it.retired}.map{it.id}.toSet())
         assertTrue(AutomationEngine.ACP.requiresTarget)
-        assertTrue(AutomationEngine.PASEO.requiresTarget)
+        assertTrue(AutomationEngine.fromId("paseo").retired)
+        assertFalse(LocalAutomationTask(name = "retired", prompt = "legacy",
+            engine = AutomationEngine.RETIRED_PASEO, manualPending = true).dueAt(100L))
         assertFalse(AutomationEngine.AGY.requiresTarget)
+    }
+
+    @Test
+    fun legacyAutomationLoadsDisabledWithoutLosingTaskOrRunHistory() {
+        val dir = kotlin.io.path.createTempDirectory("retired-automation").toFile()
+        try {
+            val store = LocalAutomationStore(dir)
+            val legacy = LocalAutomationTask(name = "Legacy task", prompt = "keep original",
+                engine = AutomationEngine.RETIRED_PASEO, enabled = true, manualPending = true, nextRunAtMs = 10L)
+            val run = LocalAutomationRun("old-run", legacy.id, legacy.name, legacy.engine, 1L, 2L, 1L,
+                AutomationRunStatus.SUCCESS, 0, "old output", manual = true)
+            store.save(AutomationLedger(listOf(legacy), listOf(run)))
+            val loaded = store.load()
+            val task = loaded.tasks.single()
+            assertEquals(legacy.id, task.id)
+            assertEquals(legacy.prompt, task.prompt)
+            assertFalse(task.enabled)
+            assertFalse(task.manualPending)
+            assertEquals(0L, task.nextRunAtMs)
+            assertFalse(task.dueAt(100L))
+            assertEquals(listOf(run), loaded.runs)
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test

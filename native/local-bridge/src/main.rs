@@ -22,7 +22,6 @@ mod opencode_proxy;
 mod opencode_config;
 mod opencode_host;
 mod opencode_models;
-mod paseo_host;
 mod daemon_host;
 mod dsh_host;
 mod permissions;
@@ -187,19 +186,6 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         voice_service::run_audio_worker().await?;
         return Ok(());
     }
-    if args.first().map(String::as_str) == Some("paseo-config") {
-        match services::paseo_config::run(&args[1..]) {
-            Ok(true) => return Ok(()),
-            Ok(false) => std::process::exit(1),
-            Err(error) => {
-                eprintln!("Paseo config failed: {error}");
-                std::process::exit(1);
-            }
-        }
-    }
-
-
-
     // Standalone component downloader / CLI installer / version repository subcommand.
     // Compatible with the legacy Go `component-tool` CLI contract.
     if args.first().map(String::as_str) == Some("component-tool") {
@@ -510,7 +496,6 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut remote_claude_cleanup = None;
     let mut agy_hub_cleanup = None;
     let mut local_opencode_cleanup = None;
-    let mut paseo_cleanup = None;
     let mut dsh_cleanup = None;
     let mut acp_cleanup = None;
     let mut team_control_cleanup = None;
@@ -628,7 +613,6 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 .register_driver(Arc::new(acp_driver))
                 .register_driver(Arc::new(dsh_driver));
         }
-        let mut paseo_local_host: Option<paseo_host::Host> = None;
         if let Some((core, plan)) = direct_codex {
             let (stop_codex, codex_exited) = watch::channel(false);
             let started = match plan {
@@ -663,10 +647,6 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             }
         } else if let Some(core) = host_core {
             let core = PathBuf::from(core);
-            let paseo = paseo_host::Host::new(core.clone(), shutdown_requested.subscribe());
-            paseo_local_host = Some(paseo.clone());
-            protected = protected.merge(paseo.clone().routes());
-            paseo_cleanup = Some(paseo.clone());
             let dsh = dsh_host::Host::new(core.clone(), shutdown_requested.subscribe());
             protected = protected.merge(dsh.clone().routes());
             dsh_cleanup = Some(dsh.clone());
@@ -721,7 +701,6 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 claude: claude_host,
                 opencode: local_opencode_cleanup.clone(),
                 agy_hub: agy_hub_inventory,
-                paseo,
                 dsh,
                 acp,
                 team_control: team_control_plane.clone(),
@@ -733,16 +712,6 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                     .with_state(services_inventory),
             );
         }
-        let paseo_manager = services::paseo_connection::PaseoConnectionManager::new(
-            home_dir.clone(),
-            paseo_local_host,
-        );
-        let paseo_driver = session_runtime::drivers::paseo::PaseoDriver::with_manager(
-            paseo_manager.clone(),
-            session_builder.store(),
-        );
-        session_builder = session_builder.register_driver(Arc::new(paseo_driver));
-        protected = protected.merge(paseo_manager.routes());
         {
             let codex_status = local_codex_cleanup.clone();
             let claude_status = local_claude_cleanup.clone();
@@ -814,7 +783,6 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 opencode: local_opencode_cleanup.clone(),
                 dsh: dsh_cleanup.clone(),
                 agy_hub: residency_inventory.as_ref().and_then(|inv| inv.agy_hub.clone()),
-                paseo: residency_inventory.as_ref().map(|inv| inv.paseo.clone()),
             },
         ));
         capabilities.push("cli-stop-idle-v1");
@@ -969,13 +937,12 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     shutdown_requested.send_replace(true);
     // Every native owner finishes its existing cleanup concurrently. Wait for
     // all results even if one fails; exiting early drops other reapers.
-    let (direct_codex, codex, claude, open_code, paseo, dsh, acp, team_control, remote_open_code,
+    let (direct_codex, codex, claude, open_code, dsh, acp, team_control, remote_open_code,
         remote_claude, hub) = tokio::join!(
         async { if let Some(codex) = direct_codex_cleanup { codex.stop().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = local_codex_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = local_claude_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = local_opencode_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
-        async { if let Some(host) = paseo_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = dsh_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = acp_cleanup { host.wait_idle().await?; } Ok::<(), io::Error>(()) },
         async {
@@ -1019,7 +986,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     if let Some(store) = session_store_cleanup {
         let _ = store.flush_dirty();
     }
-    for result in [direct_codex, codex, claude, open_code, paseo, dsh, acp, team_control, remote_open_code, remote_claude, hub] {
+    for result in [direct_codex, codex, claude, open_code, dsh, acp, team_control, remote_open_code, remote_claude, hub] {
         result?;
     }
     server_result?;
@@ -1032,7 +999,6 @@ struct LocalServicesInventory {
     claude: Option<claude_stdio::Host>,
     opencode: Option<opencode_host::Host>,
     agy_hub: Option<agy_hub_host::LocalInventory>,
-    paseo: paseo_host::Host,
     dsh: dsh_host::Host,
     acp: acp_host::Host,
     team_control: Option<services::team_control::TeamControlPlane>,
@@ -1050,7 +1016,7 @@ impl LocalServicesInventory {
             h.snapshot().await.as_array().map_or(0, |rows| rows.iter()
                 .filter(|row| row["bound"] == true || row["phase"] == "failed").count())
         } else { 0 };
-        acp + agy + self.paseo.occupied_count()
+        acp + agy
             + self.dsh.occupied_count().saturating_sub(eligible(ProviderId::Dsh))
             + self.codex.active_count().saturating_sub(eligible(ProviderId::Codex))
             + self.claude.as_ref().map_or(0, |h| h.active_count()).saturating_sub(eligible(ProviderId::Claude))
@@ -1063,7 +1029,7 @@ async fn local_services_inventory(State(services): State<LocalServicesInventory>
         host.snapshot().unwrap_or_else(|error| serde_json::json!({"success": false, "error": error}))
     });
     let opencode = services.opencode.as_ref().map(opencode_host::Host::snapshot);
-    let (codex, agy_hub, paseo, dsh) = tokio::join!(
+    let (codex, agy_hub, dsh) = tokio::join!(
         services.codex.snapshot(),
         async {
             match &services.agy_hub {
@@ -1071,7 +1037,6 @@ async fn local_services_inventory(State(services): State<LocalServicesInventory>
                 None => None,
             }
         },
-        services.paseo.snapshot(),
         services.dsh.snapshot(),
     );
     let recovery = native_recovery_targets(&codex, agy_hub.as_ref(), opencode.as_ref());
@@ -1082,7 +1047,6 @@ async fn local_services_inventory(State(services): State<LocalServicesInventory>
         "claude": claude,
         "opencode": opencode,
         "agyHub": agy_hub,
-        "paseo": paseo,
         "dsh": dsh,
         "acp": services.acp.snapshot(),
         "teamControl": services.team_control.as_ref().map(|tc| tc.health_snapshot_json()),

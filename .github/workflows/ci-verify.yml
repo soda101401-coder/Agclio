@@ -124,7 +124,7 @@ jobs:
         if: ${{ inputs.profile == 'runtime-only' }}
         run: >-
           ./gradlew :core-terminal-view:compileDebugKotlin :feature-settings:compileDebugKotlin
-          :core-platform:testDebugUnitTest :core-bridge:testDebugUnitTest :core-prefs:testDebugUnitTest :agent-paseo:testDebugUnitTest
+          :core-platform:testDebugUnitTest :core-bridge:testDebugUnitTest :core-prefs:testDebugUnitTest
           --no-parallel --max-workers=2 --console=plain
 
       - name: Run Release module regression tests

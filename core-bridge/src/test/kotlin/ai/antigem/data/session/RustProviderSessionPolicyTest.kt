@@ -46,7 +46,7 @@ class RustProviderSessionPolicyTest {
     }
 
     @Test
-    fun claudeCodexAgyAndPaseoPoliciesMatchExpectedContracts() {
+    fun nativePoliciesAndRetiredProviderMarkerMatchExpectedContracts() {
         val claude = RustProviderSessionPolicy.forProvider(ProviderId.CLAUDE)
         assertTrue(claude.supportsDraftOptionsMap)
         assertTrue(claude.useDraftOptionsForTurnParams)
@@ -66,11 +66,7 @@ class RustProviderSessionPolicyTest {
         assertTrue(agy.reprojectTranscriptOnApprovalChange)
         assertNull(agy.directRoutePrefix)
 
-        val paseo = RustProviderSessionPolicy.forProvider(ProviderId.PASEO)
-        assertTrue(paseo.projectDraftCatalogFromProviders)
-        assertTrue(paseo.clearModelsOnProjectionReset)
-        assertTrue(paseo.createSessionDispatchesInitialTurn)
-        assertTrue(paseo.trackSettledTurnIdChanges)
+        assertEquals(RustProviderSessionPolicy.DEFAULT, RustProviderSessionPolicy.forProvider(ProviderId.PASEO))
     }
 
     @Test

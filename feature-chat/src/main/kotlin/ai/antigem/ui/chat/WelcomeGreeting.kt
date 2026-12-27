@@ -147,26 +147,6 @@ internal fun ChatWelcome() {
 }
 
 @Composable
-internal fun PaseoChatWelcome(seed: String) {
-    val copy = stringArrayResource(R.array.chat_welcome_paseo)
-    val pairCount = (copy.size / 2).coerceAtLeast(1)
-    val index = remember(seed, pairCount) {
-        kotlin.random.Random.nextInt(pairCount) * 2
-    }
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-    ) {
-        AppIconImage(
-            contentDescription = stringResource(R.string.app_name),
-            modifier = Modifier.size(64.dp),
-            showBackground = false
-        )
-        ChatWelcomeCopy(title = copy[index], subtitle = copy[index + 1])
-    }
-}
-
-@Composable
 private fun ChatWelcomeCopy(title: String, subtitle: String) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,

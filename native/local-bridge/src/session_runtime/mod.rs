@@ -208,7 +208,7 @@ impl SessionRuntime {
     pub(crate) fn independent_host_work(&self)->bool{self.active_commands.load(std::sync::atomic::Ordering::Acquire)>0||self.auth.has_signing_in()||self.host_requests.as_ref().is_some_and(|b|b.has_pending_work())||self.host_work.as_ref().is_some_and(|f|f())}
     fn host_idle_receipt(&self)->serde_json::Value{
         let activity=self.host_requests.as_ref().and_then(|b|b.observed_activity());let pending=self.host_requests.as_ref().is_some_and(|b|b.has_pending_work());
-        let active_sessions=[ProviderId::Codex,ProviderId::Claude,ProviderId::Opencode,ProviderId::Acp,ProviderId::Agy,ProviderId::Dsh,ProviderId::Paseo].into_iter().any(|p|self.store.provider_has_active_work(p));
+        let active_sessions=[ProviderId::Codex,ProviderId::Claude,ProviderId::Opencode,ProviderId::Acp,ProviderId::Agy,ProviderId::Dsh].into_iter().any(|p|self.store.provider_has_active_work(p));
         let active_commands=self.active_commands.load(std::sync::atomic::Ordering::Acquire)>0;let team=self.host_work.as_ref().is_some_and(|f|f());let auth=self.auth.has_signing_in();
         let external=activity.as_ref().is_none_or(|a|a.external_work);
         let android=self.host_requests.as_ref().is_some_and(|b|b.has_android_binding());
@@ -278,7 +278,7 @@ impl SessionRuntime {
             ProviderId::Acp => drivers::acp::project_acp_update(&self.store, key, event),
             ProviderId::Agy => drivers::agy::project_agy_event(&self.store, key, event),
             ProviderId::Dsh => drivers::dsh::project_dsh_event(&self.store, key, event),
-            ProviderId::Paseo => drivers::paseo::project_paseo_event(&self.store, key, event),
+            ProviderId::Paseo => {},
         }
     }
 
@@ -1290,7 +1290,7 @@ async fn get_preflight(
         Err(e) => return err_response(e),
     };
     let lifecycle = *runtime.lifecycle.read().unwrap_or_else(|e| e.into_inner());
-    let tool_names = ["git", "node", "npm", "python3", "codex", "claude", "opencode", "paseo", "dsh", "gh"];
+    let tool_names = ["git", "node", "npm", "python3", "codex", "claude", "opencode", "dsh", "gh"];
     let mut tools = serde_json::Map::new();
     for tool in tool_names {
         let resolved = find_executable_in_path(tool);
@@ -1309,7 +1309,7 @@ async fn get_preflight(
             ProviderId::Codex => Some("codex"),
             ProviderId::Claude => Some("claude"),
             ProviderId::Opencode => Some("opencode"),
-            ProviderId::Paseo => Some("paseo"),
+            ProviderId::Paseo => None,
             ProviderId::Dsh => Some("dsh"),
             ProviderId::Acp | ProviderId::Agy => None,
         };
@@ -1544,10 +1544,10 @@ async fn dispatch_command(
             runtime.provider_defaults.merge_into_draft_controls(&ctx.profile, provider, ctx.runtime_id.as_deref(), &mut params);
             if let Err(error) = draft_controls::create(provider, &mut params) { return err_response(error); }
             // Remove the product-only extraction configuration before native RPC.
-            let extraction=memory_jobs::take_config(&mut params);
+            let _=memory_jobs::take_config(&mut params);
             let voice_txn=match voice_turns::take_tracked(&mut params,runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers))){Ok(v)=>v,Err(e)=>return err_response(e)};
             if voice_txn.as_deref().is_some_and(|id|runtime.voice.turns.is_scheduled(&ctx.profile,id))&&!runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers)){return err_response(DriverError::bad_request("Scheduled transaction requires host control"));}
-            if voice_txn.is_some()&&provider!=ProviderId::Paseo{return err_response(DriverError::bad_request("Only an initial prompt create can carry a voice turn"));}
+            if voice_txn.is_some(){return err_response(DriverError::bad_request("Voice turns require an existing native session"));}
             if let Some(id)=voice_txn.as_deref(){params["clientMessageId"]=json!(id);}
             let driver = match runtime.driver(provider) {
                 Ok(d) => d,
@@ -1555,36 +1555,12 @@ async fn dispatch_command(
             };
             let home=runtime.store.sync().map(|s|s.home_dir());
             let key=SessionKey{profile:ctx.profile.clone(),provider,conversation_id:"pending-create".into()};
-            if provider == ProviderId::Paseo && params.get("agclioComposer").is_some() {
-                let initial = params["initialPrompt"].as_str().unwrap_or_default().to_owned();
-                match prepare_interactive_composer(&runtime, &key, &mut params, &initial, false).await {
-                    Ok(Some(prepared)) => params["initialPrompt"] = json!(prepared),
-                    Ok(None) => {},
-                    Err(e) => return err_response(e),
-                }
-            }
-            let attachments:Vec<types::SessionAttachment>=if provider==ProviderId::Paseo { match params.get("attachments").cloned().map(serde_json::from_value).transpose(){Ok(v)=>v.unwrap_or_default(),Err(_)=>return err_response(DriverError::bad_request("Invalid attachments"))} }else{Vec::new()};
-            let memory_initial=if provider==ProviderId::Paseo&&voice_txn.is_none(){
-                if let Some(((config,txn),input))=extraction.zip(params["clientMessageId"].as_str().map(str::to_owned)).zip(params.get("initialPrompt").cloned()){
-                    runtime.memory_jobs.prepare_create(&runtime,&ctx.profile,config,txn,input).await
-                }else{None}
-            }else{None};
-            let resource=match resources::stage_native(home,&key,None,&attachments,&mut params,true).await{Ok(v)=>v,Err(e)=>return err_response(DriverError::bad_request(e.to_string()))};
+            let resource=match resources::stage_native(home,&key,None,&[],&mut params,true).await{Ok(v)=>v,Err(e)=>return err_response(DriverError::bad_request(e.to_string()))};
             if let Err(e)=runtime.voice.turns.admit_create(&ctx,voice_txn.as_deref()){resources::abort_native(home,resource,true).await;return err_response(e);}
             if !runtime.voice.turns.allow_dispatch(&ctx.profile,voice_txn.as_deref()){resources::abort_native(home,resource,true).await;return err_response(DriverError::conflict("Voice transaction ended before create"));}
             match driver.create_session(&ctx, params).await {
                 Ok(snapshot) => {
-                    if let Some((config,txn,input,stamp))=memory_initial{
-                        runtime.memory_jobs.accept_created(&snapshot,config,txn,input,stamp);
-                    }
                     let committed=resources::finish_native(home,resource,&snapshot.key,Some(&snapshot)).await;
-                    if let Some(id)=voice_txn.as_deref(){
-                       let _guard=runtime.lock_session(&snapshot.key).await;
-                       match driver.pin_voice_owner(&ctx,&snapshot.key,&serde_json::Value::Null).await{
-                         Ok(pinned)=>{runtime.voice.turns.bind_created(&snapshot,id,&pinned);if runtime.voice.turns.accept(&runtime.store,Some(id),&snapshot.key,&serde_json::Value::Null){runtime.voice.turns.cancel_exact(&runtime,&snapshot.key,id).await;}},
-                         Err(e)=>runtime.voice.turns.fail(&ctx.profile,Some(id),e.message),
-                       }
-                    }
                     Json(json!({ "success": true, "snapshot": snapshot,"resourcesPending":!committed })).into_response()
                 }
                 Err(e) => {runtime.voice.turns.fail(&ctx.profile,voice_txn.as_deref(),e.message.clone());resources::abort_native(home,resource,matches!(e.outcome,Some("notDispatched"|"notSupported"))).await;err_response(e)},
@@ -1725,7 +1701,6 @@ async fn dispatch_command(
                 }
             }
             let ctx=if voice_txn.is_some(){match driver.pin_voice_owner(&ctx,&key,&params).await{Ok(v)=>v,Err(e)=>return err_response(e)}}else{ctx};
-            if provider==ProviderId::Paseo{if let Some(id)=voice_txn.as_deref(){params["messageId"]=json!(id);}}
             let home=runtime.store.sync().map(|s|s.home_dir());
             let resource_snapshot=runtime.store.snapshot(&key);
             let resource=match resources::stage_native(home,&key,resource_snapshot.as_ref(),&attachments,&mut params,false).await{Ok(v)=>v,Err(e)=>return err_response(DriverError::bad_request(e.to_string()))};

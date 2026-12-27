@@ -9,6 +9,5 @@ pub mod dsh;
 pub mod opencode;
 mod opencode_approvals;
 pub mod opencode_projection;
-pub mod paseo;
 pub mod stream_pump;
 pub(crate) mod subagent_projection;

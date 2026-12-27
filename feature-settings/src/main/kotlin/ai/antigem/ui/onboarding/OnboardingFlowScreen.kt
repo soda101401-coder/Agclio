@@ -98,7 +98,6 @@ fun OnboardingFlowScreen(
     enabledAgents: Set<AgentKind>,
     onApplyAgents: (Set<AgentKind>) -> Unit,
     onCompleted: () -> Unit,
-    paseo: ai.antigem.data.agent.paseo.PaseoV2Controller? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -353,7 +352,6 @@ fun OnboardingFlowScreen(
                         cliJobs = cliJobs,
                         dshInstalling = dshStatus.phase == DshLocalRuntime.Phase.INSTALLING,
                         queuedClis = bootstrapState.queuedClis,
-                        paseo = paseo,
                         onDownloadCli = { cliId ->
                             if (mode == OnboardingMode.LOCAL && !runtimeReady) {
                                 OnboardingBootstrapCoordinator.toggleQueuedCli(context, cliId)

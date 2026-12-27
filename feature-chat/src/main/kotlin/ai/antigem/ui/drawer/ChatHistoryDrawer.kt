@@ -110,14 +110,6 @@ fun ChatHistoryDrawer(
     onOpenProjectInstructions: ((String) -> Unit)? = null,
     onTerminal: () -> Unit = {},
     onFiles: (() -> Unit)? = null,
-    paseoEnabled: Boolean = true,
-    paseoAgents: List<Conversation> = emptyList(),
-    paseoConnected: Boolean = false,
-    paseoDirectoryReady: Boolean = false,
-    paseoError: String? = null,
-    onRefreshTeams: () -> Unit = {},
-    onOpenPaseoSettings: () -> Unit = {},
-    onNewTeamChat: () -> Unit = {},
     connectedAcpIds: Set<String> = emptySet(),
     unavailableNativeAgents: Set<AgentKind> = emptySet(),
     openCodeChildWaits: Map<String, AgentRunPhase> = emptyMap(),
@@ -199,15 +191,6 @@ fun ChatHistoryDrawer(
         }
     }
 
-    val teamsOnlyState = remember { mutableStateOf(false) }
-    var teamsOnly by teamsOnlyState
-    val selectedTeamIdState = remember { mutableStateOf<String?>(null) }
-    var selectedTeamId by selectedTeamIdState
-    val teams = remember(paseoAgents) { buildPaseoTeams(paseoAgents) }
-    val selectedTeam = teams.firstOrNull { it.root.id == selectedTeamId }
-    LaunchedEffect(teamsOnly) { if (!teamsOnly) selectedTeamId = null }
-    LaunchedEffect(paseoEnabled) { if (!paseoEnabled) { teamsOnly = false; selectedTeamId = null } }
-
     val acpProviders by remember(context) { AcpPreferences.get(context).providers }.collectAsStateWithLifecycle()
     val filterAgents = remember(enabledAgents, conversations, acpProviders) {
         historyDrawerAgentFilters(enabledAgents, conversations, acpProviders)
@@ -232,7 +215,7 @@ fun ChatHistoryDrawer(
     }
     val currentPage = rememberHistoryDrawerPage(
         visibleConversations, agentFilter, searchQuery, pinnedIds, showProjectsTab,
-        drawerContextVisible, showArchived, teamsOnly, currentConversationId
+        drawerContextVisible, showArchived, currentConversationId
     )
     var cachedPreviousPageKey by remember { mutableStateOf<String?>(null) }
     var cachedPreviousPage by remember { mutableStateOf<HistoryDrawerPage?>(null) }
@@ -244,16 +227,16 @@ fun ChatHistoryDrawer(
         lastObservedPageKey = agentFilter?.key
     }
     lastObservedPage = currentPage
-    var workspaceHistory by remember(drawerContextVisible, groupByWorkspace, showArchived, teamsOnly) {
+    var workspaceHistory by remember(drawerContextVisible, groupByWorkspace, showArchived) {
         mutableStateOf<Pair<String, String>?>(null)
     }
-    var renderedWorkspaceHistory by remember(drawerContextVisible, groupByWorkspace, showArchived, teamsOnly) {
+    var renderedWorkspaceHistory by remember(drawerContextVisible, groupByWorkspace, showArchived) {
         mutableStateOf<Pair<String, String>?>(null)
     }
-    var detailEnterGeneration by remember(drawerContextVisible, groupByWorkspace, showArchived, teamsOnly) {
+    var detailEnterGeneration by remember(drawerContextVisible, groupByWorkspace, showArchived) {
         mutableIntStateOf(0)
     }
-    val detailProgress = remember(drawerContextVisible, groupByWorkspace, showArchived, teamsOnly) {
+    val detailProgress = remember(drawerContextVisible, groupByWorkspace, showArchived) {
         HistoryDetailMotion()
     }
 
@@ -324,10 +307,7 @@ fun ChatHistoryDrawer(
     BackHandler(enabled = isOpen && !searchActive && workbenchOpen) {
         workbenchOpen = false
     }
-    BackHandler(enabled = isOpen && !searchActive && !workbenchOpen && teamsOnly) {
-        if (selectedTeamId != null) selectedTeamId = null else teamsOnly = false
-    }
-    BackHandler(enabled = isOpen && !searchActive && !workbenchOpen && !teamsOnly && showArchived && workspaceHistory == null) {
+    BackHandler(enabled = isOpen && !searchActive && !workbenchOpen && showArchived && workspaceHistory == null) {
         onToggleShowArchived(false)
     }
     fun finishDetail() {
@@ -336,7 +316,7 @@ fun ChatHistoryDrawer(
         detailProgress.reset()
     }
     val detailBack = rememberAppPredictiveBackProgress(
-        enabled = isOpen && drawerState.isOpen && !searchActive && !teamsOnly && workspaceHistory != null,
+        enabled = isOpen && drawerState.isOpen && !searchActive && workspaceHistory != null,
         holdOffscreenAfterCommit = true,
         routeKey = workspaceHistory?.first ?: Unit,
     ) { finishDetail() }
@@ -432,31 +412,31 @@ fun ChatHistoryDrawer(
                                     val runTargets = remember(
                                         page.scopedConversations, currentConversationId, runStates,
                                         connectedAcpIds, unavailableNativeAgents, systemConnectionState.isHubOnline,
-                                        paseoEnabled, paseoConnected, openCodeChildWaits
+                                        openCodeChildWaits
                                     ) {
                                         historyDrawerRunTargets(
                                             page.scopedConversations, currentConversationId, runStates,
                                             connectedAcpIds,
                                             if (systemConnectionState.isHubOnline) unavailableNativeAgents else unavailableNativeAgents + AgentKind.AGY,
-                                            paseoEnabled && paseoConnected, openCodeChildWaits
+                                            false, openCodeChildWaits
                                         )
                                     }
                                     val globalRunTargets = remember(
                                         currentRunConversation, conversations, runStates, connectedAcpIds,
                                         unavailableNativeAgents, systemConnectionState.isHubOnline,
-                                        paseoEnabled, paseoConnected, openCodeChildWaits,
+                                        openCodeChildWaits,
                                     ) {
                                         historyDrawerRunTargets(
                                             listOfNotNull(currentRunConversation) + conversations, null, runStates, connectedAcpIds,
                                             if (systemConnectionState.isHubOnline) unavailableNativeAgents else unavailableNativeAgents + AgentKind.AGY,
-                                            paseoEnabled && paseoConnected, openCodeChildWaits,
+                                            false, openCodeChildWaits,
                                         )
                                     }
                                     val runningIds = remember(runTargets) {
                                         runTargets.map { it.conversation.id }.toSet()
                                     }
 
-                                    val pageListState = remember(activeAgent, showArchived, teamsOnly) { LazyListState() }
+                                    val pageListState = remember(activeAgent, showArchived) { LazyListState() }
                                     LaunchedEffect(drawerVisible, searchQuery, groupByWorkspace, pageListState) {
                                         if (drawerVisible && !restoringChildOrigin && pageListState.firstVisibleItemIndex > 0) {
                                             pageListState.scrollToItem(0)
@@ -525,8 +505,6 @@ fun ChatHistoryDrawer(
                                         item("v5-workbench") {
                                             ChatHistoryV5WorkbenchCard(
                                                 expanded = workbenchOpen && !searchActive,
-                                                paseoEnabled = paseoEnabled,
-                                                teamsOnly = teamsOnly,
                                                 onProjects = {
                                                     workbenchOpen = false
                                                     dismissKeyboard()
@@ -544,15 +522,6 @@ fun ChatHistoryDrawer(
                                                         dismissKeyboard()
                                                         openFiles()
                                                     }
-                                                },
-                                                onToggleTeams = {
-                                                    workbenchOpen = false
-                                                    dismissKeyboard()
-                                                    selectAgent(null)
-                                                    teamsOnly = !teamsOnly
-                                                    selectedTeamId = null
-                                                    if (teamsOnly) onRefreshTeams()
-                                                    if (showArchived) onToggleShowArchived(false)
                                                 },
                                                 onOpenUnifiedHistory = onOpenUnifiedHistory?.let { openUnified ->
                                                     {
@@ -585,58 +554,33 @@ fun ChatHistoryDrawer(
                                                 )
                                             }
                                         }
-                                        if (!teamsOnly) {
-                                            item("v6-mode-bar") {
-                                                ChatHistoryV5ModeBar(
-                                                    showProjects = showProjectsTab,
-                                                    showArchived = showArchived,
-                                                    onSelectProjects = { isProj ->
-                                                        showProjectsTab = isProj
-                                                    },
-                                                    onToggleArchived = {
-                                                        workspaceHistory = null
-                                                        teamsOnly = false
-                                                        onToggleShowArchived(!showArchived)
+                                        item("v6-mode-bar") {
+                                            ChatHistoryV5ModeBar(
+                                                showProjects = showProjectsTab,
+                                                showArchived = showArchived,
+                                                onSelectProjects = { isProj ->
+                                                    showProjectsTab = isProj
+                                                },
+                                                onToggleArchived = {
+                                                    workspaceHistory = null
+                                                    onToggleShowArchived(!showArchived)
+                                                },
+                                            )
+                                        }
+                                        if (!showArchived && !searching && onOpenTeamDot != null) {
+                                            item("v6-dot-entry") {
+                                                ChatHistoryV5DotEntryCard(
+                                                    colors = colors,
+                                                    onClick = {
+                                                        workbenchOpen = false
+                                                        dismissKeyboard()
+                                                        onOpenTeamDot()
                                                     },
                                                 )
                                             }
-                                            if (!showArchived && !searching && onOpenTeamDot != null) {
-                                                item("v6-dot-entry") {
-                                                    ChatHistoryV5DotEntryCard(
-                                                        colors = colors,
-                                                        onClick = {
-                                                            workbenchOpen = false
-                                                            dismissKeyboard()
-                                                            onOpenTeamDot()
-                                                        },
-                                                    )
-                                                }
-                                            }
                                         }
 
-                                        if (teamsOnly) {
-                                            chatHistoryTeamsSection(
-                                                paseoConnected = paseoConnected,
-                                                paseoDirectoryReady = paseoDirectoryReady,
-                                                paseoError = paseoError,
-                                                teams = teams,
-                                                selectedTeam = selectedTeam,
-                                                searchQuery = searchQuery,
-                                                colors = colors,
-                                                onOpenPaseoSettings = {
-                                                    dismissKeyboard()
-                                                    onOpenPaseoSettings()
-                                                },
-                                                onNewTeamChat = {
-                                                    dismissKeyboard()
-                                                    onNewTeamChat()
-                                                },
-                                                onSelectConversation = { id ->
-                                                    selectConversationCloseFirst(id)
-                                                },
-                                                onSelectTeam = { selectedTeamId = it }
-                                            )
-                                        } else if (viewState != "content") {
+                                        if (viewState != "content") {
                                             item("history-state") {
                                                 Box(dsObjectItemMotion().fillMaxWidth()) {
                                                     ChatHistoryDrawerStatusView(
@@ -719,7 +663,7 @@ fun ChatHistoryDrawer(
 
                             // Level-2 Workspace Detail Page (M11 RECEDE_CARD + predictive back).
                             val activeDetail = renderedWorkspaceHistory
-                            if (activeDetail != null && showProjectsTab && !teamsOnly) {
+                            if (activeDetail != null && showProjectsTab) {
                                 ChatHistoryV5WorkspaceDetailPage(
                                     activeDetail = activeDetail,
                                     detailChats = currentPage.grouped[activeDetail.first].orEmpty(),
@@ -741,7 +685,6 @@ fun ChatHistoryDrawer(
                                     onFinishDetail = ::finishDetail,
                                     onToggleShowArchived = {
                                         workspaceHistory = null
-                                        teamsOnly = false
                                         onToggleShowArchived(!showArchived)
                                     },
                                     onTerminal = { dismissKeyboard(); onTerminal() },
@@ -757,9 +700,8 @@ fun ChatHistoryDrawer(
                     HistoryDrawerChrome(
                         drawerVisible, topBarVisible, topEdgeHeight, bottomEdgeHeight, statusBarTop,
                         bottomControlInsets, { drawerDockCollapseProgressState.value }, reducedMotion,
-                        canvas, card, colors, selectedTeam?.root?.title, showArchived, searchFocusRequester,
-                        filterAgents, agentFilter, conversationCounts, workbenchOpenState, teamsOnlyState,
-                        selectedTeamIdState, searchActiveState, searchQueryState, searchFocusedState,
+                        canvas, card, colors, showArchived, searchFocusRequester,
+                        filterAgents, agentFilter, conversationCounts, workbenchOpenState, searchActiveState, searchQueryState, searchFocusedState,
                         advancedQueryState, dismissKeyboard, onToggleShowArchived, onOpenSettings,
                         onSearchQueryChange, { keyboard?.show() }, ::selectAgent, onNewChat,
                     )

@@ -4,21 +4,14 @@ import ai.antigem.data.agent.isPaseoDraftId
 
 import ai.antigem.core.voice.AgyVoiceClient
 import ai.antigem.data.agent.AgentBackendRegistry
-import ai.antigem.data.agent.paseo.PaseoAgentProfile
-import ai.antigem.data.agent.paseo.PaseoPermission
 import ai.antigem.protocol.dsh.DshAccountAlert
 import ai.antigem.protocol.dsh.DshActionCard
 import ai.antigem.protocol.dsh.DshAgentTeamState
 import ai.antigem.protocol.dsh.DshBackgroundJob
 import ai.antigem.data.agent.opencode.OpenCodeTranscript
-import ai.antigem.data.agent.paseo.PaseoConnectionConfig
-import ai.antigem.data.agent.paseo.PaseoProvider
-import ai.antigem.data.agent.paseo.PaseoStartupPhase
-import ai.antigem.data.agent.paseo.PaseoWorkspace
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.data.session.SessionSnapshot
-import ai.antigem.data.session.paseoReportedModel
 import ai.antigem.data.session.toProviderId
 import ai.antigem.protocol.dsh.DshTrajectorySnapshot
 import ai.antigem.domain.model.AgentKind
@@ -72,11 +65,8 @@ internal fun ChatViewModel.observeFocusedRustSnapshots(): SharedFlow<SessionSnap
 internal fun ChatViewModel.buildFocusedSelectedModelIdFlow(): StateFlow<String> = combine(
     store.currentConversation,
     selectedModelId,
-    focusedRustSnapshots,
-) { conv, providerSelectedModelId, snapshot ->
-    if (conv?.paseo != true) providerSelectedModelId
-    else if (isPaseoDraftId(conv.id)) conv.modelId.orEmpty()
-    else snapshot?.takeIf { it.key == chatSessionKeyFor(conv) }?.paseoReportedModel().orEmpty()
+) { conv, providerSelectedModelId ->
+    if (conv?.paseo == true) conv.modelId.orEmpty() else providerSelectedModelId
 }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), "")
 
 internal data class CanonicalChatProjection(
@@ -126,16 +116,6 @@ internal fun ChatViewModel.buildDisplayMessagesFlow(): StateFlow<List<ChatMessag
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 }
-
-internal fun ChatViewModel.buildFocusedPaseoPermissionFlow(): StateFlow<PaseoPermission?> = combine(
-    store.currentConversation.map { conv ->
-        if (AgentBackendRegistry.classifyOwner(conv) == AgentBackendRegistry.Owner.PASEO) conv?.id else null
-    }.distinctUntilChanged(),
-    paseoBackend.permissions,
-) { convId, permissions ->
-    if (convId == null) null
-    else permissions.values.firstOrNull { it.agentId == convId }
-}.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
 internal fun ChatViewModel.buildFocusedModelNamesFlow(): StateFlow<Map<String, String>> = combine(
     store.currentConversation,
@@ -196,7 +176,6 @@ internal fun ChatViewModel.buildFocusedBackendSlashCommandsFlow(): StateFlow<Lis
 
 internal suspend fun ChatViewModel.refreshFocusedSlashCommands(mode: ChatAgentMode) {
     when {
-        mode.isPaseo -> rustPaseoBackend.refreshSessions()
         mode.isClaude -> claudeBackend.refreshInfoForChat()
         mode.isCodex -> codexBackend.refreshSkills(force = false)
         mode.isOpenCode -> openCodeBackend.refreshSlashCommands()
@@ -232,8 +211,7 @@ internal fun ChatViewModel.buildBackendConnectivityStateFlow(): StateFlow<ChatBa
         acpIdsFlow,
         openCodeBackend.childInteractions,
         dshBackend.connected,
-        paseoBackend.connected,
-    ) { connectedAcpIds, openCodeChildren, dshConnected, paseoConnected ->
+    ) { connectedAcpIds, openCodeChildren, dshConnected ->
         val unavailableNativeAgents = buildSet {
             if (!dshConnected) add(AgentKind.DSH)
         }
@@ -248,7 +226,6 @@ internal fun ChatViewModel.buildBackendConnectivityStateFlow(): StateFlow<ChatBa
         ChatBackendConnectivityState(
             connectedAcpIds = connectedAcpIds,
             unavailableNativeAgents = unavailableNativeAgents,
-            paseoConnected = paseoConnected,
             openCodeChildWaits = openCodeChildWaits,
         )
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
@@ -358,63 +335,6 @@ internal fun ChatViewModel.buildFocusedOpenCodeFormsStateFlow(): StateFlow<OpenC
     }
 }.distinctUntilChanged().flowOn(Dispatchers.Default)
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OpenCodeComposerFormsState())
-
-@androidx.compose.runtime.Immutable
-internal data class ChatPaseoUiState(
-    val config: PaseoConnectionConfig,
-    val connected: Boolean = false,
-    val startupPhase: PaseoStartupPhase = PaseoStartupPhase.IDLE,
-    val workspaces: List<PaseoWorkspace> = emptyList(),
-    val providers: List<PaseoProvider> = emptyList(),
-    val profiles: List<PaseoAgentProfile> = emptyList(),
-    val conversations: List<Conversation> = emptyList(),
-    val teamDirectoryReady: Boolean = false,
-    val error: String? = null,
-)
-
-internal fun ChatViewModel.buildPaseoUiStateFlow(): StateFlow<ChatPaseoUiState> {
-    val core = combine(
-        paseoBackend.connectionConfig,
-        paseoBackend.connected,
-        paseoBackend.startupPhase,
-        paseoBackend.teamDirectoryReady,
-        paseoBackend.error,
-    ) { config, connected, startupPhase, directoryReady, error ->
-        ChatPaseoUiState(
-            config = config,
-            connected = connected,
-            startupPhase = startupPhase,
-            teamDirectoryReady = directoryReady,
-            error = error,
-        )
-    }
-    val initial = ChatPaseoUiState(
-        config = paseoBackend.connectionConfig.value,
-        connected = paseoBackend.connected.value,
-        startupPhase = paseoBackend.startupPhase.value,
-        workspaces = paseoBackend.workspaces.value,
-        providers = paseoBackend.providers.value,
-        profiles = paseoBackend.profiles.value,
-        conversations = rustPaseoBackend.conversations.value,
-        teamDirectoryReady = paseoBackend.teamDirectoryReady.value,
-        error = paseoBackend.error.value,
-    )
-    return combine(
-        core,
-        paseoBackend.workspaces,
-        paseoBackend.providers,
-        paseoBackend.profiles,
-        rustPaseoBackend.conversations,
-    ) { base, workspaces, providers, profiles, conversations ->
-        base.copy(
-            workspaces = workspaces,
-            providers = providers,
-            profiles = profiles,
-            conversations = conversations,
-        )
-    }.distinctUntilChanged().flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
-}
 
 @androidx.compose.runtime.Immutable
 internal data class AgyLoginDialogState(

@@ -76,7 +76,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             ai.antigem.ui.components.AppToastHelper.showToast(message, ai.antigem.ui.components.ChatToastType.ERROR)
         }
     }
-    val paseoBackend = rustSessionHub.paseoBackend
     internal val agyHubClient = ai.antigem.data.remote.AgyHubClient()
     internal val agyBridgeService = ai.antigem.data.remote.AgyBridgeService.instance
     val agyBackend: AgySessionFacade = AgySessionFacade(
@@ -126,31 +125,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 AgentKind.CLAUDE to claudeBackend,
                 AgentKind.OPENCODE to openCodeBackend,
             ),
-            paseoBackend = object : ai.antigem.data.agent.AgentMessageActionsBackend {
-                override fun sendQueuedNow(conversation: Conversation, queuedMessageId: String) {
-                    if (rustPaseoBackend.queuedMessages.value.any { it.id == queuedMessageId && it.canSendNow }) {
-                        rustPaseoBackend.dispatchNativeAction(
-                            conversation.id,
-                            "promoteQueueItem",
-                            kotlinx.serialization.json.buildJsonObject {
-                                put("messageId", kotlinx.serialization.json.JsonPrimitive(queuedMessageId))
-                            },
-                        )
-                    }
-                }
-
-                override fun deleteQueued(conversation: Conversation, queuedMessageId: String) {
-                    if (rustPaseoBackend.queuedMessages.value.any { it.id == queuedMessageId && it.canDelete }) {
-                        rustPaseoBackend.dispatchNativeAction(
-                            conversation.id,
-                            "withdrawQueueItem",
-                            kotlinx.serialization.json.buildJsonObject {
-                                put("messageId", kotlinx.serialization.json.JsonPrimitive(queuedMessageId))
-                            },
-                        )
-                    }
-                }
-            },
         )
     }
 
@@ -195,18 +169,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val activeControls: StateFlow<AgentChatControls?> = combine(
         displayRoute,
         backendRegistry.rustBackend(ai.antigem.data.session.ProviderId.ACP)?.acpControls ?: flowOf(null),
-        backendRegistry.rustBackend(ai.antigem.data.session.ProviderId.PASEO)?.acpControls ?: flowOf(null),
-    ) { (owner, _, id), acp, paseo ->
+    ) { (owner, _, id), acp ->
         when (owner) {
             AgentBackendRegistry.Owner.ACP -> acp
-            AgentBackendRegistry.Owner.PASEO -> paseo?.takeIf { controls ->
-                controls.options.any { option -> option.choices.isNotEmpty() } ||
-                    controls.commands.isNotEmpty() ||
-                    controls.canSteer ||
-                    controls.canQueue ||
-                    controls.queuedCount > 0 ||
-                    controls.approval != null
-            }
             else -> null
         }?.takeIf { it.conversationId == id }
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -227,8 +192,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     } }
     val unifiedComposerControls: StateFlow<AgentChatControls?> = combine(
         composerControlRoute,
-        combine(ProviderId.entries.map { provider -> backendRegistry.rustBackend(provider)?.acpControls ?: flowOf(null) }) { values ->
-            ProviderId.entries.zip(values.toList()).toMap()
+        combine(ProviderId.entries.filterNot { it == ProviderId.PASEO }.map { provider -> backendRegistry.rustBackend(provider)?.acpControls ?: flowOf(null) }) { values ->
+            ProviderId.entries.filterNot { it == ProviderId.PASEO }.zip(values.toList()).toMap()
         },
     ) { route, catalogs ->
         val selected = selectUnifiedComposerControls(route, catalogs)
@@ -241,8 +206,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /** Scoped Rust requests only; native cards are formatters over these exact objects. */
     internal val unifiedPendingRequests: StateFlow<ComposerPendingRequests?> = combine(
         composerRouteEvents,
-        combine(ProviderId.entries.map { provider -> backendRegistry.rustBackend(provider)?.pendingRequests ?: flowOf(emptyList()) }) { values ->
-            ProviderId.entries.zip(values.toList()).toMap()
+        combine(ProviderId.entries.filterNot { it == ProviderId.PASEO }.map { provider -> backendRegistry.rustBackend(provider)?.pendingRequests ?: flowOf(emptyList()) }) { values ->
+            ProviderId.entries.filterNot { it == ProviderId.PASEO }.zip(values.toList()).toMap()
         },
     ) { conversation, pending ->
         val key = chatSessionKeyFor(conversation) ?: return@combine null
@@ -255,7 +220,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     internal fun ownsComposerRequest(conversationId: String?, approval: ai.antigem.data.session.ApprovalItem): Boolean {
         val current = store.currentConversation.value?.takeIf { it.id == conversationId && !it.readOnly } ?: return false
-        return backendRegistry.rustBackend(current.toProviderId())?.ownsPendingApproval(current.id, approval) == true
+        return backendRegistry.rustBackendFor(current)?.ownsPendingApproval(current.id, approval) == true
     }
 
     internal fun answerAgyComposerApproval(
@@ -316,9 +281,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun <T> routed(
         native: (AgentChatBackend) -> Flow<T>,
-        paseo: Flow<T>? = null,
         acpFallback: T,
-        paseoFallback: T = acpFallback,
         acpControls: ((AgentChatControls) -> T)? = null,
         acpRust: ((String?, ai.antigem.data.session.RustAgentChatBackend) -> Flow<T>)? = null,
         started: SharingStarted = SharingStarted.Eagerly,
@@ -332,7 +295,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 } else if (acpRust != null) {
                     acpRust(id, rustAcpBackend)
                 } else flowOf(acpFallback)
-                owner == AgentBackendRegistry.Owner.PASEO -> paseo ?: flowOf(paseoFallback)
+                owner == AgentBackendRegistry.Owner.PASEO -> flowOf(acpFallback)
                 else -> native(backendRegistry.backendOf(agent))
             }
         }.distinctUntilChanged().stateIn(viewModelScope, started, (native(agyBackend.rustBackend) as? StateFlow<T>)?.value ?: acpFallback)
@@ -376,7 +339,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val isStreaming = routed(
         AgentChatBackend::isStreaming,
-        rustPaseoBackend.isStreaming,
         acpFallback = false,
         acpRust = { _, rust -> rust.isStreaming },
     )
@@ -399,7 +361,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), ChatSessionChrome())
 
-    internal val rustPaseoBackend get() = rustSessionHub.backend(ProviderId.PASEO)
 
     val activeReportedUsage = focusedRustSnapshots.map { snapshot ->
         snapshot?.usage?.let { usage ->
@@ -448,9 +409,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val busyDeliveryMode: StateFlow<String>
         get() = ai.antigem.data.preferences.ChatDisplayPrefs.busyDeliveryMode
 
-    val paseoTurnBehavior: StateFlow<String>
-        get() = ai.antigem.data.preferences.ChatDisplayPrefs.paseoTurnBehavior
-
     val chatDisplayPolicy: StateFlow<ai.antigem.domain.model.ChatDisplayPolicy>
         get() = ai.antigem.data.preferences.ChatDisplayPrefs.policy
 
@@ -483,10 +441,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         ai.antigem.data.preferences.ChatDisplayPrefs.setBusyDeliveryMode(mode)
     }
 
-    fun setPaseoTurnBehavior(behavior: String) {
-        ai.antigem.data.preferences.ChatDisplayPrefs.setPaseoTurnBehavior(behavior)
-    }
-
     fun updateChatDisplayPolicy(policy: ai.antigem.domain.model.ChatDisplayPolicy) {
         ai.antigem.data.preferences.ChatDisplayPrefs.update(policy)
     }
@@ -515,7 +469,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         AgentKind.DSH -> dshBackend.isRefreshingModels
         else -> it.isRefreshingModels
     } },
-        acpFallback = false, paseoFallback = false, acpRust = { _, rust -> rust.isRefreshingModels }, started = SharingStarted.WhileSubscribed(5_000))
+        acpFallback = false, acpRust = { _, rust -> rust.isRefreshingModels }, started = SharingStarted.WhileSubscribed(5_000))
     val selectedModelId = routed(AgentChatBackend::selectedModelId, acpFallback = "", acpControls = { it.modelId })
     override val currentModelDisplayName: StateFlow<String> = buildCurrentModelDisplayNameFlow()
     val preferredModelName = agyBackend.preferredModelName
@@ -553,7 +507,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             val detailedFallback = facadeQuotaFallbacks[backend.kind] ?: return@routed v2
             combine(v2, detailedFallback) { rust, detailed -> rust.ifEmpty { detailed } }
         },
-        paseo = buildUnifiedRustQuotasFlow(ProviderId.PASEO, rustPaseoBackend.selectedModelId),
         acpFallback = emptyList(),
         acpRust = { _, rust -> buildUnifiedRustQuotasFlow(ProviderId.ACP, rust.selectedModelId) },
         started = SharingStarted.WhileSubscribed(5_000),
@@ -627,10 +580,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(app)
                 }
                 if (scope != RustPublicServices.sharedBridgeScope() || key != chatSessionKeyFor(store.currentConversation.value)) return@launch
-                if (active?.paseo == true) {
-                    paseoBackend.reconnect()
-                    return@launch
-                }
+                if (active?.paseo == true) return@launch
                 prepareVisibleNativeAgent(active?.agent ?: newChatAgent.value, key, runtimeId)
                 if (scope == RustPublicServices.sharedBridgeScope() && key == chatSessionKeyFor(store.currentConversation.value)) {
                     retryConnectionsImpl()
@@ -659,7 +609,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val isLoadingConversation = routed(
         AgentChatBackend::isLoadingConversation,
         acpFallback = false,
-        paseoFallback = false,
         acpRust = { _, rust -> rust.isLoadingConversation },
         started = SharingStarted.WhileSubscribed(5_000),
     )
@@ -682,13 +631,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         map { conversations -> conversations.any { it.isRunning } }.distinctUntilChanged()
 
     private val anyRustPendingApproval: Flow<Boolean> = combine(
-        ProviderId.entries.map { provider ->
+        ProviderId.entries.filterNot { it == ProviderId.PASEO }.map { provider ->
             backendRegistry.rustBackend(provider)?.pendingApprovals?.map { it.isNotEmpty() }?.distinctUntilChanged() ?: flowOf(false)
         }
     ) { values -> values.any { it } }.distinctUntilChanged()
 
     private val anyRustBackendActive: Flow<Boolean> = combine(
-        ProviderId.entries.flatMap { provider ->
+        ProviderId.entries.filterNot { it == ProviderId.PASEO }.flatMap { provider ->
             val rust = backendRegistry.rustBackend(provider)
             if (rust == null) emptyList() else listOf(rust.isStreaming, rust.conversations.hasRunningChat())
         }
@@ -728,9 +677,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun startNewChat(agent: AgentKind) = startNewChatInternal(agent, nativeOnly = false)
     fun startNewAcpChat(provider: ai.antigem.data.agent.acp.AcpProvider) = startNewAcpChatImpl(provider)
     fun startCloudChat(projectId: String) = startCloudChatImpl(projectId)
-    suspend fun enterTeamMode(expectedId: String?, agent: AgentKind, modelId: String): Boolean = enterTeamModeImpl(expectedId, agent, modelId)
-    suspend fun enterTeamModeForProvider(expectedId: String?, providerId: String, modelId: String): Boolean = enterTeamModeForProviderImpl(expectedId, providerId, modelId)
-    fun leaveTeamMode(expectedId: String?, plan: Boolean? = null): Boolean = leaveTeamModeImpl(expectedId, plan)
     fun openOpenCodeChild(parentId: String, childId: String) = openOpenCodeChildImpl(parentId, childId)
     /** Staged cross-engine handoff (`mode = "continue"`) or `@thread` reference (`mode = "reference"`). */
     data class PendingThreadContext(
@@ -807,7 +753,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     fun sendMessage(
         content: String,
-        paseoTurnBehavior: String? = null,
         deliveryMode: String? = null,
         onUndelivered: ((String, String) -> Unit)? = null,
         onOutcome: ((SendMessageResult) -> Unit)? = null,
@@ -819,7 +764,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         requestOfflineQueue: Boolean = false,
     ): SendMessageResult {
         val origin = currentSendOrigin()
-        if (!hasChosenAgents.value && !origin.paseo && origin.acpProvider == null) {
+        if (origin.paseo) return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
+        if (!hasChosenAgents.value && origin.acpProvider == null) {
             agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.agent_management_choose_first))
             return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
         }
@@ -850,7 +796,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         pendingSubmissionId = pendingId,
         origin = origin,
         requestOfflineQueue = requestOfflineQueue,
-        paseoTurnBehavior = paseoTurnBehavior,
         deliveryMode = deliveryMode,
         onUndelivered = onUndelivered,
         onOutcome = if (pendingId == null && origin.attachmentIds.isEmpty() && onOutcome == null) null else { result ->
@@ -870,8 +815,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal fun offlineQueueBackend(conversation: Conversation?): ai.antigem.data.session.RustAgentChatBackend? {
         if(conversation==null || conversation.id.isBlank() || conversation.isCloud || conversation.readOnly ||
             AuthPreferences.isRemoteEndpoint()) return null
-        if(conversation.paseo && paseoBackend.connectionConfig.value.mode ==
-            ai.antigem.data.agent.paseo.PaseoConnectionMode.MANUAL) return null
+        if (conversation.paseo) return null
         return backendRegistry.rustBackendFor(conversation)?.takeIf{it.canQueueOffline(conversation.id)}
     }
     internal fun recoveredOfflineDraft(id:String,scope:String):String? = draftStore.restoredPendingText(id,scope)
@@ -903,8 +847,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /** Sidebar export / share of a Codex chat that is not open. */
     override suspend fun loadCodexMessages(conversationId: String): List<ChatMessage> =
         readHistoryForOwner(ProviderId.CODEX, conversationId) { codexBackend.loadMessages(conversationId) }
-    suspend fun loadPaseoMessages(conversationId: String): List<ChatMessage> =
-        rustPaseoBackend.readSessionMessages(conversationId)
     suspend fun loadAcpMessages(conversationId: String): List<ChatMessage> =
         rustAcpBackend.readSessionMessages(conversationId)
     override fun ownsLegacyConversationHistory(conversation: Conversation): Boolean {
@@ -924,7 +866,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     override suspend fun loadMemoryMessages(conversation: Conversation): List<ChatMessage> =
         when {
             conversation.acpProvider != null -> loadAcpMessages(conversation.id)
-            conversation.paseo -> loadPaseoMessages(conversation.id)
+            conversation.paseo -> emptyList()
             conversation.agent == AgentKind.DSH -> loadDshMessages(conversation.id)
             else -> super.loadMemoryMessages(conversation)
         }
@@ -965,12 +907,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }.distinctUntilChanged()
     override val allConversations: StateFlow<List<Conversation>> = combine(
         providerConversations,
-        rustPaseoBackend.conversations,
         rustAcpBackend.conversations,
-    ) { providers, rustPaseo, rustAcp ->
-        ArrayList<Conversation>(providers.size + rustPaseo.size + rustAcp.size).apply {
+    ) { providers, rustAcp ->
+        ArrayList<Conversation>(providers.size + rustAcp.size).apply {
             addAll(providers)
-            addAll(rustPaseo)
             addAll(rustAcp)
             sortByDescending { it.updatedAt }
             val seen = HashSet<String>()
@@ -1021,7 +961,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val canonicalChatProjection = buildCanonicalChatProjection()
     val canonicalMessages: StateFlow<List<ChatMessage>> = buildCanonicalMessagesFlow()
     val displayMessages: StateFlow<List<ChatMessage>> = buildDisplayMessagesFlow()
-    val focusedPaseoPermission: StateFlow<ai.antigem.data.agent.paseo.PaseoPermission?> = buildFocusedPaseoPermissionFlow()
     val focusedModelNames: StateFlow<Map<String, String>> = buildFocusedModelNamesFlow()
     val focusedBackendSlashCommands: StateFlow<List<ai.antigem.data.remote.SlashCommandItem>> = buildFocusedBackendSlashCommandsFlow()
     internal val backendConnectivityState: StateFlow<ChatBackendConnectivityState> = buildBackendConnectivityStateFlow()
@@ -1029,7 +968,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun exitFocusedPlanMode() = exitFocusedPlanModeImpl()
     internal val focusedDshBannerState: StateFlow<DshComposerBannerState> = buildFocusedDshBannerStateFlow()
     internal val focusedOpenCodeFormsState: StateFlow<OpenCodeComposerFormsState> = buildFocusedOpenCodeFormsStateFlow()
-    internal val paseoUiState: StateFlow<ChatPaseoUiState> = buildPaseoUiStateFlow()
     internal val agyLoginDialogState: StateFlow<AgyLoginDialogState> = buildAgyLoginDialogStateFlow()
     internal val focusedDshTrajectory: StateFlow<ai.antigem.protocol.dsh.DshTrajectorySnapshot> = buildFocusedDshTrajectoryFlow()
     internal val focusedSideQuestion: StateFlow<SideQuestionState?> = buildFocusedSideQuestionFlow()
@@ -1040,16 +978,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal fun clearPendingAgyLoginUrl() = agyBackend.clearPendingLoginUrl()
     internal fun clearAgyLoginIssue() = agyBackend.clearAgyLoginIssue()
     internal fun dismissSideQuestion() = agyBackend.dismissSideQuestion()
-    internal fun answerPaseoPermission(
-        pending: ai.antigem.data.agent.paseo.PaseoPermission,
-        action: ai.antigem.data.agent.paseo.PaseoPermissionAction,
-    ) = paseoBackend.answerPermission(pending, action)
-    internal fun answerPaseoQuestion(
-        pending: ai.antigem.data.agent.paseo.PaseoPermission,
-        answers: Map<String, List<String>>?,
-    ) = paseoBackend.answerQuestion(pending, answers)
     internal fun ensureAcpConnected(conversationId: String) = acpBackend.ensureConnected(conversationId)
-    internal fun refreshPaseoTeams() = paseoBackend.refresh()
     internal suspend fun signInAgyAcp(conversationId: String?): ai.antigem.data.agent.acp.AgyAcpAccount {
         val account = acpBackend.signInAgy()
         if (account.state == "authenticated") {
@@ -1074,30 +1003,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             else -> loadClaudeMessages(id)
         }
     }
-    internal suspend fun createPaseoAgent(
-        title: String,
-        cwd: String,
-        prompt: String,
-        settings: ai.antigem.data.agent.paseo.PaseoAgentSettings,
-        parentId: String,
-        requestedWorkspaceId: String,
-        idempotencyKey: String?,
-        openConversation: Boolean,
-    ) = paseoBackend.createAgent(
-        title = title,
-        cwd = cwd,
-        prompt = prompt,
-        settings = settings,
-        parentId = parentId,
-        requestedWorkspaceId = requestedWorkspaceId,
-        idempotencyKey = idempotencyKey,
-        openConversation = openConversation,
-    )
-    internal fun selectPaseoProvider(providerId: String, modelId: String?) =
-        paseoBackend.selectPaseoProvider(providerId, modelId)
-    internal fun setDefaultPaseoSelection(provider: String, model: String?, profileId: String?) =
-        paseoBackend.setDefaultPaseoSelection(provider, model, profileId)
-    internal fun refreshPaseoProviders() = paseoBackend.refreshProviders()
     internal val agyIsServerOnline get() = agyBackend.isServerOnline
     internal val agyIsBridgeOnline get() = agyBackend.isBridgeOnline
     internal val agyHubAuthInfo get() = agyBackend.agyAuthInfo
@@ -1336,7 +1241,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val openCode: ai.antigem.data.agent.opencode.OpenCodeSessionFacade,
         val codex: ai.antigem.data.agent.codex.CodexSessionFacade,
         val dsh: ai.antigem.data.agent.dsh.DshChatBackend,
-        val paseo: ai.antigem.data.agent.paseo.PaseoV2Controller,
         val mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
     )
     internal fun settingsOverlayDeps(): SettingsOverlayDeps = SettingsOverlayDeps(
@@ -1344,7 +1248,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         openCode = openCodeBackend,
         codex = codexBackend,
         dsh = dshBackend,
-        paseo = paseoBackend,
         mcpManager = mcpManager,
     )
     init { observeQuotaTurnConsumption() }
@@ -1439,7 +1342,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun isNetworkConnected(): Boolean = isNetworkConnectedImpl()
     val conversationError: StateFlow<String?> = routed(
         AgentChatBackend::conversationError,
-        combine(rustPaseoBackend.conversationError, paseoBackend.error) { rust, legacy -> rust ?: legacy },
         acpFallback = null,
         acpRust = { _, rust -> rust.conversationError },
         started = SharingStarted.WhileSubscribed(5_000),
@@ -1511,7 +1413,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             cm?.unregisterNetworkCallback(networkCallback)
         } catch (_: Exception) {}
         agyBackend.dispose()
-        paseoBackend.close()
         dshBackend.close()
     }
 

@@ -505,7 +505,7 @@ object ExternalMcpGateway {
                         put("description", "Optional existing session ID to continue. Omit to start a new chat.")
                     }
                     putJsonObject("request_id") { put("type", "string"); put("description", "Stable unique request ID for a safe retry.") }
-                    putJsonObject("target") { put("type", "string"); put("description", "Native provider target for new ACP/Paseo sessions.") }
+                    putJsonObject("target") { put("type", "string"); put("description", "Native provider target for new ACP sessions.") }
                     putJsonObject("wait_seconds") {
                         put("type", "integer")
                         put("description", "Bounded wait in seconds (0-25, default 10). An unconfirmed turn returns unknown; poll agclio_get_session.")

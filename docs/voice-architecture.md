@@ -23,11 +23,11 @@ Local Codex calls prepare the current draft or reuse its existing native thread.
 
 ## Shared chat path
 
-Dictation edits the existing text draft, never an audio attachment. The foreground conversation, workspace, provider, account/profile, runtime and current draft must still match. Normal send and cascaded Agent voice use the same ChatViewModel text dispatch (native AGY, Claude Code, OpenCode, Codex, DSH; ACP provider; Paseo). This is not a promise of native audio input by a chat model. Realtime and Live are explicitly selected independent connections. System read-aloud uses the device's installed non-network TTS voice, not the recognition language pack.
+Dictation edits the existing text draft, never an audio attachment. The foreground conversation, workspace, provider, account/profile, runtime and current draft must still match. Normal send and cascaded Agent voice use the same ChatViewModel text dispatch (native AGY, Claude Code, OpenCode, Codex, DSH; ACP provider). This is not a promise of native audio input by a chat model. Realtime and Live are explicitly selected independent connections. System read-aloud uses the device's installed non-network TTS voice, not the recognition language pack.
 
 ## Cascaded phone calls
 
-Auto uses the current chat backend, including ACP and Paseo. Spoken sends reuse that conversation’s history and omit the app’s extra global-context and memory lookups for that turn. Chat-only is enabled by default for new voice preferences and instructs the model to keep the turn conversational. It does not change tool permissions. Native slash commands keep their regular dispatch behavior. Optional call reasoning uses the active provider’s advertised choices. The badge reflects the observed selection and restoration is scoped to the original control binding. Team status uses receipts from the current local conversation scope. Completion announcements play between turns when the microphone is idle and the call is unmuted.
+Auto uses the current chat backend, including ACP. Spoken sends reuse that conversation’s history and omit the app’s extra global-context and memory lookups for that turn. Chat-only is enabled by default for new voice preferences and instructs the model to keep the turn conversational. It does not change tool permissions. Native slash commands keep their regular dispatch behavior. Optional call reasoning uses the active provider’s advertised choices. The badge reflects the observed selection and restoration is scoped to the original control binding. Team status uses receipts from the current local conversation scope. Completion announcements play between turns when the microphone is idle and the call is unmuted.
 
 ## Voice Mode Pipelines
 

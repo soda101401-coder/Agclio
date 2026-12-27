@@ -168,13 +168,12 @@ internal fun rememberHistoryDrawerPage(
     groupByWorkspace: Boolean,
     drawerVisible: Boolean,
     showArchived: Boolean,
-    teamsOnly: Boolean,
     currentConversationId: String?,
 ): HistoryDrawerPage {
-    var groupOrder by remember(drawerVisible, showArchived, teamsOnly, searchQuery, groupByWorkspace) {
+    var groupOrder by remember(drawerVisible, showArchived, searchQuery, groupByWorkspace) {
         mutableStateOf(emptyList<String>())
     }
-    var chatOrder by remember(drawerVisible, showArchived, teamsOnly, searchQuery, groupByWorkspace) {
+    var chatOrder by remember(drawerVisible, showArchived, searchQuery, groupByWorkspace) {
         mutableStateOf(emptyMap<String, List<String>>())
     }
     val initialPage = remember {
@@ -213,7 +212,7 @@ internal fun rememberHistoryDrawerPage(
             )
         }
     }
-    LaunchedEffect(drawerVisible, groupByWorkspace, showArchived, teamsOnly, searchQuery, page.grouped) {
+    LaunchedEffect(drawerVisible, groupByWorkspace, showArchived, searchQuery, page.grouped) {
         if (drawerVisible && groupByWorkspace) {
             val nextGroupOrder = page.grouped.keys.toList()
             val nextChatOrder = page.grouped.mapValues { (_, chats) -> chats.map { it.id } }

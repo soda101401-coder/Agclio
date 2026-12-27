@@ -16,22 +16,18 @@ pub(super) struct Execution{
 }
 impl Execution{
     fn valid(&self)->bool{
+        if self.provider==ProviderId::Paseo{return false;}
         let target=self.target.as_deref().is_some_and(|v|!v.is_empty()&&v.len()<=256&&!v.chars().any(char::is_control));
         self.cwd.starts_with('/')&&self.cwd.len()<=4096&&!self.cwd.chars().any(char::is_control)
         &&!self.prompt.trim().is_empty()&&self.prompt.len()<=32000&&!self.prompt.contains('\0')
         &&(30000..=480000).contains(&self.timeout_ms)
-        &&if matches!(self.provider,ProviderId::Acp|ProviderId::Paseo){target}else{self.target.is_none()}
+        &&if matches!(self.provider,ProviderId::Acp){target}else{self.target.is_none()}
     }
     fn query(&self)->Query<CommandQuery>{Query(CommandQuery{profile:Some(self.profile.clone()),runtime_id:Some(self.runtime_id.clone())})}
     fn creation(&self)->Value{
         let mut p=json!({"cwd":self.cwd});
         match self.provider {
             ProviderId::Acp=>p["providerId"]=json!(self.target),
-            ProviderId::Paseo=>{
-                p["provider"]=json!(self.target);p["initialPrompt"]=json!(self.prompt);
-                p["clientMessageId"]=json!(self.run_id);p["idempotencyKey"]=json!(self.run_id);
-                p["agclioScheduledTxn"]=json!(self.run_id);
-            }
             _=>{}
         }
         json!({"command":"create","provider":self.provider,"params":p})
@@ -67,7 +63,7 @@ pub(super) async fn execute(State(rt):State<SessionRuntime>,headers:HeaderMap,Js
         let key:SessionKey=serde_json::from_value(created["snapshot"]["key"].clone())
             .map_err(|_|DriverError::internal("Native creation returned no session key"))?;
         if key.profile!=ctx.profile||key.provider!=req.provider{return Err(DriverError::conflict("Scheduled native owner changed"));}
-        if req.provider!=ProviderId::Paseo {
+        {
             command(&rt,&headers,&req,json!({"command":"send","provider":req.provider,
               "conversationId":key.conversation_id,"input":req.prompt,
               "clientTxnId":req.run_id,"params":{"agclioScheduledTxn":req.run_id},
@@ -104,9 +100,9 @@ pub(super) async fn cancel(State(rt):State<SessionRuntime>,headers:HeaderMap,Jso
 #[cfg(test)] mod tests{
   use super::*;
   fn sample(p:ProviderId)->Execution{Execution{run_id:"01234567-1234-1234-1234-012345678901".into(),profile:"work".into(),runtime_id:"app:linux:debian".into(),provider:p,cwd:"/home".into(),prompt:"review".into(),timeout_ms:480000,target:None}}
-  #[test] fn does_not_invent_nested_provider_and_paseo_first_send_is_atomic(){
+  #[test] fn does_not_invent_nested_provider(){
     let mut acp=sample(ProviderId::Acp);assert!(!acp.valid());acp.target=Some("registered-acp".into());assert!(acp.valid());assert_eq!(acp.creation()["params"]["providerId"],"registered-acp");assert!(acp.creation()["params"]["initialPrompt"].is_null());
-    let mut paseo=sample(ProviderId::Paseo);assert!(!paseo.valid());paseo.target=Some("codex".into());assert!(paseo.valid());let c=paseo.creation();assert_eq!(c["params"]["initialPrompt"],"review");assert_eq!(c["params"]["idempotencyKey"],paseo.run_id);
+    assert!(!sample(ProviderId::Paseo).valid());
     for provider in [ProviderId::Codex,ProviderId::Claude,ProviderId::Opencode,ProviderId::Dsh,ProviderId::Agy]{let r=sample(provider);assert!(r.valid());assert!(r.creation()["params"]["initialPrompt"].is_null());}
   }
 }

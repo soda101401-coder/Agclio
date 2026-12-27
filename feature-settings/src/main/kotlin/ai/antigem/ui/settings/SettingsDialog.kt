@@ -87,7 +87,6 @@ fun SettingsDialog(
     openCode: ai.antigem.data.agent.opencode.OpenCodeSessionFacade? = null,
     codex: ai.antigem.data.agent.codex.CodexSessionFacade? = null,
     dsh: ai.antigem.data.agent.dsh.DshChatBackend? = null,
-    paseo: ai.antigem.data.agent.paseo.PaseoV2Controller? = null,
     /** Antigravity's status and Google account, for its Account & CLI page (null: Antigravity is off). */
     agyStatus: ai.antigem.ui.agents.AgentStatusEntry? = null,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind> = setOf(ai.antigem.domain.model.AgentKind.AGY),
@@ -291,7 +290,6 @@ fun SettingsDialog(
                     else -> null
                 }
                 val leaseProvider = brandAgent?.let(ai.antigem.data.local.ProviderFocusLeaseStore::providerWireId)
-                    ?: if (section == SettingsSection.PASEO) "paseo" else null
                 ProviderFocusLeaseEffect(
                     token = "settings-page",
                     providerWire = leaseProvider,
@@ -306,20 +304,8 @@ fun SettingsDialog(
                             cardBg = cardBg,
                             scrollState = mainMenuScrollState,
                             enabledAgents = enabledAgents.filter(::providerReady).toSet(),
-                            paseo = paseo,
                             onNavigate = { currentSection = it }
                         )
-
-                        SettingsSection.PASEO -> if (paseo != null) {
-                            PaseoSettingsScreen(paseo, onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) })
-                        } else {
-                            SettingsPageBody {
-                                DsHintBanner(
-                                    text = stringResource(R.string.agclio_settings_paseo_not_ready),
-                                    tone = DsStatusTone.WARNING,
-                                )
-                            }
-                        }
 
                         SettingsSection.APPEARANCE -> AppearanceSettingsScreen(
                             authPrefs = authPreferences,
@@ -497,7 +483,6 @@ fun SettingsDialog(
                                 }
                                 openShortcut(section, providerLoginRouteFor(kind))
                             },
-                            paseo = paseo
                         )
 
                         SettingsSection.AGENT_TEAM -> ai.antigem.ui.team.AgentTeamManagementScreen(
@@ -750,11 +735,6 @@ fun SettingsDialog(
                                     brandAgent != null -> {
                                         @Composable {
                                             ai.antigem.ui.components.AgentBrandLogo(brandAgent, size = 24.dp)
-                                        }
-                                    }
-                                    section == SettingsSection.PASEO -> {
-                                        @Composable {
-                                            ai.antigem.ui.components.BrandLogo(ai.antigem.ui.components.BrandMarks.PASEO, size = 24.dp)
                                         }
                                     }
                                     else -> null

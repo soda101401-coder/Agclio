@@ -370,7 +370,6 @@ impl Service {
     }
     fn view(&self, ctx: &DriverContext, r: &Record) -> Result<Value, DriverError> {
         let mut value = projection(r)?;
-        value["paseoFreshCreateSupported"] = json!(false);
         value["parallelDispatchSupported"] = json!(self.parallel_allowed());
         for (i, a) in r.alternatives.iter().enumerate() {
             value["alternatives"][i]["nativeSessionBound"] = json!(self.snapshot(ctx, a).is_ok());
@@ -493,7 +492,6 @@ fn completed_task(a: &Alternative, s: &SessionSnapshot, task: &str) -> bool {
     let turn = a.native_turn_id.as_deref();
     let team = &s.native_ext["teamTurnReceipt"];
     let acp = &s.native_ext["lastPromptResult"];
-    let paseo = &s.native_ext["paseoTerminal"];
     let matches = |id: &Value| {
         id.as_str()
             .is_some_and(|v| !v.is_empty() && turn.is_none_or(|t| t == v))
@@ -505,9 +503,6 @@ fn completed_task(a: &Alternative, s: &SessionSnapshot, task: &str) -> bool {
         return true;
     }
     if matches(&acp["turnId"]) && acp["stopReason"] == "end_turn" {
-        return true;
-    }
-    if matches(&paseo["turnId"]) && paseo["status"] == "turn_completed" {
         return true;
     }
     turn.is_some_and(|id| {
@@ -580,7 +575,6 @@ async fn execute(s: Service, headers: HeaderMap, req: Request) -> Result<Value, 
     if matches!(&req.operation, Operation::Capabilities) {
         return Ok(json!({
             "parallelDispatchSupported": s.parallel_allowed(),
-            "paseoFreshCreateSupported": false,
         }));
     }
     let id = req.comparison_id;
@@ -652,7 +646,7 @@ async fn execute(s: Service, headers: HeaderMap, req: Request) -> Result<Value, 
                     checked_slot(slot)?;
                     if provider == ProviderId::Paseo {
                         return Err(DriverError::not_implemented(
-                            "Paseo native creation requires its first prompt; fresh session comparison is unavailable",
+                            "Retired provider is unavailable",
                         ));
                     }
                     if r.alternatives.iter().any(|a| a.worktree_id.is_none()) {

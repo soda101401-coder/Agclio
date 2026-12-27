@@ -23,7 +23,7 @@ object ProviderInventoryReceipt {
     // CLI binaries are shared by profiles inside the actual runtime.
     internal fun sharedActivation(context: Context, tool: String, runtime: RuntimeEnvironment) {
         val provider = when (tool) {
-            "agy", "codex", "opencode", "claude", "dsh", "paseo" -> tool
+            "agy", "codex", "opencode", "claude", "dsh" -> tool
             else -> return // gh, git and unrelated components are not Agent providers.
         }
         check(RuntimeEnvironments.byId(context, runtime.id)?.identity == runtime.identity) {

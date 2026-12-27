@@ -585,12 +585,8 @@ internal fun HistoryConversationLogo(conv: Conversation) {
                     iconSize = historyLogoSize,
                 )
             }
-        } else if (conv.paseo && ai.antigem.data.agent.paseo.paseoAgentKind(conv.paseoProvider) == null) {
-            Box(Modifier.semantics { contentDescription = "Paseo" }) {
-                BrandLogo(BrandMarks.PASEO, size = historyLogoSize, tone = BrandLogoTone.BrandColor)
-            }
         } else {
-            val displayAgent = if (conv.paseo) ai.antigem.data.agent.paseo.paseoAgentKind(conv.paseoProvider) ?: conv.agent else conv.agent
+            val displayAgent = conv.agent
             Box(Modifier.semantics { contentDescription = displayAgent.label() }) {
                 AgentBrandLogo(displayAgent, size = historyLogoSize, tone = BrandLogoTone.BrandColor)
             }

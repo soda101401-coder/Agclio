@@ -1,7 +1,7 @@
 //! Unified Rust provider authentication and quota contract for SessionRuntime.
 //!
 //! Caches and serves per-`(profile, provider)` authentication snapshots across
-//! Codex, Claude, OpenCode, ACP, AGY, DSH, and Paseo without ever storing or
+//! Codex, Claude, OpenCode, ACP, AGY, and DSH without ever storing or
 //! returning raw credentials.
 
 use super::inventory_receipt::{self, Revision};

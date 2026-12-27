@@ -555,7 +555,7 @@
     <string name="agclio_mcp_catalog_readme_error">Cannot load README: %1$s</string>
     <string name="agclio_paseo_connection">Connection</string>
     <string name="agclio_paseo_defaults">Defaults</string>
-    <string name="agclio_paseo_diagnostics">Diagnostics</string>
+    <string name="agclio_diagnostics">Diagnostics</string>
     <string name="agclio_paseo_idle">Disconnected</string>
     <string name="agclio_paseo_starting">Starting</string>
     <string name="agclio_paseo_connecting">Connecting</string>
@@ -606,8 +606,8 @@
     <string name="agclio_paseo_password">Password</string>
     <string name="agclio_paseo_no_auth">No authentication</string>
     <string name="agclio_paseo_daemon_password">Daemon password</string>
-    <string name="agclio_paseo_show_password">Show password</string>
-    <string name="agclio_paseo_hide_password">Hide password</string>
+    <string name="agclio_show_password">Show password</string>
+    <string name="agclio_hide_password">Hide password</string>
     <string name="agclio_paseo_data_directory">Paseo data directory</string>
     <string name="agclio_paseo_add_host_title">Add Paseo host</string>
     <string name="agclio_paseo_edit_host_title">Edit Paseo host</string>

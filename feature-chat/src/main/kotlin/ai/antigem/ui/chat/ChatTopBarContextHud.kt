@@ -85,8 +85,6 @@ internal class TopBarContextHudState {
     var agentLabel by mutableStateOf("")
     var activeAgent by mutableStateOf(AgentKind.AGY)
     var activeAcpBrand by mutableStateOf<ChatAcpBrand?>(null)
-    var isPaseoChat by mutableStateOf(false)
-    var paseoProvider by mutableStateOf<String?>(null)
     var modelId by mutableStateOf<String?>(null)
     var projectName by mutableStateOf("")
     var contextState by mutableStateOf(ContextWindowState.EMPTY)
@@ -253,15 +251,9 @@ private fun HudHeader(state: TopBarContextHudState) {
                         containerSize = ai.antigem.ui.components.BrandLogoSizes.Capsule,
                         iconSize = 13.dp,
                     )
-                } else if (!state.isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(state.paseoProvider) != null) {
+                } else {
                     ai.antigem.ui.components.AgentBrandLogo(
                         agent = state.activeAgent,
-                        size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
-                        tone = ai.antigem.ui.components.BrandLogoTone.BrandColor,
-                    )
-                } else {
-                    ai.antigem.ui.components.BrandLogo(
-                        spec = ai.antigem.ui.components.BrandMarks.PASEO,
                         size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
                         tone = ai.antigem.ui.components.BrandLogoTone.BrandColor,
                     )

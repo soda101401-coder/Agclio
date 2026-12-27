@@ -122,7 +122,7 @@ impl Selection {
     }
 }
 
-const PROVIDERS: [&str; 7] = ["claude", "codex", "opencode", "dsh", "agy", "acp", "paseo"];
+const PROVIDERS: [&str; 6] = ["claude", "codex", "opencode", "dsh", "agy", "acp"];
 
 pub(crate) fn query(
     no_backup: &Path,

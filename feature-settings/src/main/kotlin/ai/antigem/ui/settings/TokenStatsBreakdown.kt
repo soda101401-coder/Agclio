@@ -319,7 +319,6 @@ internal fun BreakdownBrandMark(
         "opencode" -> AgentBrandLogo(AgentKind.OPENCODE, size = size, tone = BrandLogoTone.BrandColor)
         "agy" -> AgentBrandLogo(AgentKind.AGY, size = size, tone = BrandLogoTone.BrandColor)
         "dsh" -> AgentBrandLogo(AgentKind.DSH, size = size, tone = BrandLogoTone.BrandColor)
-        "paseo" -> BrandLogo(BrandMarks.PASEO, size = size, tone = BrandLogoTone.BrandColor)
         else -> {
             val providerId = row.engineId.substringAfter("acp:", row.engineId)
             val providerSpec = remember(providerId) { BrandMarks.forProvider(providerId = providerId) }

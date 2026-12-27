@@ -10,9 +10,9 @@ import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.RustAgentChatBackend
 import ai.antigem.ui.chat.ChatViewModel.SendOrigin
 
-internal fun ChatViewModel.composerSendFeedbackBackend(origin: SendOrigin): RustAgentChatBackend =
+internal fun ChatViewModel.composerSendFeedbackBackend(origin: SendOrigin): RustAgentChatBackend? =
     when {
-        origin.paseo -> backendRegistry.rustBackend(ProviderId.PASEO)
+        origin.paseo -> null
         origin.acpProvider != null -> backendRegistry.rustBackend(ProviderId.ACP)
         else -> backendRegistry.backendOf(origin.agent)
     }
@@ -32,7 +32,7 @@ internal fun ChatViewModel.stageComposerSendFeedback(
     val conversation = store.currentConversation.value?.takeIf {
         it.id == origin.conversationId && !it.readOnly && !it.isCloud
     } ?: return null
-    return composerSendFeedbackBackend(origin).also {
+    return composerSendFeedbackBackend(origin)?.also {
         it.stageLocalDelivery(conversation, txn, original, _attachments.value.filter { file -> file.id in origin.attachmentIds })
     }
 }

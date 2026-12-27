@@ -15,10 +15,11 @@ enum class AutomationEngine(val id: String, val displayName: String) {
     DSH("dsh", "DeepSeek DSH"),
     AGY("agy", "AGY"),
     ACP("acp", "ACP"),
-    PASEO("paseo", "Paseo"),
+    RETIRED_PASEO("paseo", "Paseo"), // decode-only legacy automation ledger entry
     INSPECTION("local-source-inspection", "Agclio");
 
-    val requiresTarget: Boolean get() = this == ACP || this == PASEO
+    val retired: Boolean get() = this == RETIRED_PASEO
+    val requiresTarget: Boolean get() = this == ACP
     val requiresNativeIdentity: Boolean get() = requiresTarget || this == AGY
 
     companion object {
@@ -85,10 +86,10 @@ data class LocalAutomationTask(
     val nativeIdentity: String = "",
     val deferredUntilMs: Long = 0L
 ) {
-    fun dueAt(now:Long):Boolean = activeRun.isEmpty() && deferredUntilMs <= now &&
+    fun dueAt(now:Long):Boolean = !engine.retired && activeRun.isEmpty() && deferredUntilMs <= now &&
         (manualPending || (enabled && nextRunAtMs in 1L..now))
     fun requiresReschedule(nowMs: Long): Boolean =
-        engine != AutomationEngine.INSPECTION && !enabled &&
+        !engine.retired && engine != AutomationEngine.INSPECTION && !enabled &&
             scheduleType == AutomationScheduleType.ONCE && onceAtMs <= nowMs
 
     fun rescheduleOnce(nowMs: Long, delayMinutes: Int): LocalAutomationTask {
@@ -334,7 +335,9 @@ internal class LocalAutomationStore(private val baseDir: File) {
         nativeTarget = o.optString("nativeTarget"),
         nativeIdentity = o.optString("nativeIdentity"),
         deferredUntilMs = o.optLong("deferredUntilMs",0L)
-    )
+    ).let { task ->
+        if (task.engine.retired) task.copy(enabled = false, manualPending = false, nextRunAtMs = 0L) else task
+    }
 
     private fun runToJson(r: LocalAutomationRun): JSONObject = JSONObject().apply {
         put("id", r.id)

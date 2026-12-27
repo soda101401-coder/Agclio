@@ -18,7 +18,6 @@ import ai.antigem.data.agent.claude.ClaudeStatus
 import ai.antigem.data.agent.codex.CodexState
 import ai.antigem.data.agent.dsh.DshAccountManager
 import ai.antigem.data.agent.opencode.OpenCodeState
-import ai.antigem.data.agent.paseo.PaseoSelectionState
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.data.preferences.ChatNavStyle
 import ai.antigem.data.remote.SystemConnectionState
@@ -224,11 +223,6 @@ class ComposerPresentationResolverTest {
         claudeState = claudeState,
         openCodeState = openCodeState,
         codexState = codexState,
-        paseoConnected = false,
-        paseoPermission = null,
-        paseoProviders = emptyList(),
-        paseoSelection = PaseoSelectionState(),
-        paseoTurnBehavior = "followUp",
         shouldFoldTools = true,
         activeConversationKey = "test-chat",
         selectedModelId = "m",

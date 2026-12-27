@@ -70,7 +70,6 @@ object ManagedCliLifecycleRegistry {
         OpenCodeManagedCliHost,
         ClaudeManagedCliHost,
         DshManagedCliHost,
-        PaseoManagedCliHost,
     )
 
     private val hostsByKey: Map<String, LocalManagedCliHost> = hosts.associateBy { it.key }
@@ -521,31 +520,4 @@ object ManagedCliLifecycleRegistry {
         }
     }
 
-    private object PaseoManagedCliHost : LocalManagedCliHost {
-        override val key: String = "paseo"
-        override val agentKind: AgentKind? = null
-
-        override suspend fun onLeaveLocalRuntime(previousRuntime: RuntimeEnvironmentIdentity) {
-            if (AuthPreferences.currentRemoteMode) {
-                RustPaseoRuntime.stopForRuntime(previousRuntime.id)
-            }
-        }
-
-        override suspend fun stopForRuntime(runtimeId: String) {
-            RustPaseoRuntime.stopForRuntime(runtimeId)
-        }
-
-        override suspend fun prepareForHost(
-            context: Context,
-            runtime: RuntimeEnvironment,
-            profile: String,
-            ownerGeneration: String,
-            conversationId: String?,
-            intent: JSONObject,
-            stillValid: () -> Boolean,
-        ): JSONObject {
-            RustPaseoRuntime.ensureStarted(context, runtime)
-            return JSONObject()
-        }
-    }
 }

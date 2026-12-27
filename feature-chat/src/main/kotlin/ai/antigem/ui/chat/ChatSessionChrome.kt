@@ -15,9 +15,6 @@ import ai.antigem.data.session.mcpToolProgress
 import ai.antigem.data.session.openCodeQuotaExhausted
 import ai.antigem.data.session.openCodeRevertStaged
 import ai.antigem.data.session.openCodeShellActive
-import ai.antigem.data.session.paseoBackgroundWorkCount
-import ai.antigem.data.session.paseoLastSendDisposition
-import ai.antigem.data.session.paseoWaitingOn
 import ai.antigem.data.session.toAgentRunPhase
 
 /** Immutable display values from one revision of the Rust session. */
@@ -30,9 +27,6 @@ internal data class ChatSessionChrome(
     val shellActive: Boolean = false,
     val revertStaged: Boolean = false,
     val acpNotice: String? = null,
-    val waitingOn: String? = null,
-    val backgroundWorkCount: Int = 0,
-    val sendDisposition: String? = null,
     val promptSuggestions: List<String> = emptyList(),
     val queuedMessages: List<QueuedMessage> = emptyList(),
     val queuedCount: Int = 0,
@@ -45,7 +39,7 @@ internal data class ChatSessionChrome(
 }
 
 internal fun SessionSnapshot?.toChatSessionChrome(): ChatSessionChrome {
-    if (this == null) return ChatSessionChrome()
+    if (this == null || key.provider == ProviderId.PASEO) return ChatSessionChrome()
     val queuedMessages = canonicalMeta.queuedItems.map { it.asQueuedMessage() }
     return ChatSessionChrome(
         key = key,
@@ -58,9 +52,6 @@ internal fun SessionSnapshot?.toChatSessionChrome(): ChatSessionChrome {
         shellActive = openCodeShellActive(),
         revertStaged = openCodeRevertStaged(),
         acpNotice = acpSessionNotice(),
-        waitingOn = paseoWaitingOn(),
-        backgroundWorkCount = paseoBackgroundWorkCount(),
-        sendDisposition = paseoLastSendDisposition(),
         promptSuggestions = if (runState.phase.toAgentRunPhase().isActive) emptyList() else acpPromptSuggestions(),
         queuedMessages = queuedMessages,
         queuedCount = if (canonicalMeta.queueDetailsComplete) queuedMessages.size else maxOf(queuedMessages.size, canonicalMeta.queuedCount),
