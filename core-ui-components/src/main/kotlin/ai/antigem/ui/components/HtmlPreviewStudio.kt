@@ -94,8 +94,9 @@ class HtmlLayerEditorController {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var webView: WebView? = null
 
-    var editMode by mutableStateOf(false)
-        private set
+    private var editModeState by mutableStateOf(false)
+    val editMode: Boolean
+        get() = editModeState
 
     var layers by mutableStateOf<List<HtmlLayerInfo>>(emptyList())
         private set
@@ -137,7 +138,7 @@ class HtmlLayerEditorController {
 
     fun setEditMode(enabled: Boolean) {
         if (editMode == enabled) return
-        editMode = enabled
+        editModeState = enabled
         syncEditModeToWebView()
     }
 
