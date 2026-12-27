@@ -444,8 +444,15 @@ internal fun parseMarkdownBlocksBody(
                 addSpecial(MarkdownBlock.A2Ui(json = codeLines.joinToString("\n").trim(), complete = i < lines.size))
             } else if (lang.equals("mermaid", ignoreCase = true) && i < lines.size) {
                 addSpecial(MarkdownBlock.Mermaid(code = codeLines.joinToString("\n").trim()))
-            } else if (lang.equals("interactive_ui", ignoreCase = true) || lang.equals("interactive_app", ignoreCase = true) || lang.equals("html_app", ignoreCase = true) || lang.equals("canvas_app", ignoreCase = true) || lang.equals("live_preview", ignoreCase = true) || lang.equals("html_preview", ignoreCase = true) || lang.equals("widget", ignoreCase = true) || lang.equals("ui", ignoreCase = true) || lang.equals("mini_app", ignoreCase = true)) {
-                addSpecial(MarkdownBlock.InteractiveUi(htmlCode = codeLines.joinToString("\n").trim(), complete = i < lines.size))
+            } else if (lang.substringBefore(' ').trim().lowercase() in setOf("interactive_ui", "interactive_app", "html_app", "canvas_app", "live_preview", "html_preview", "widget", "ui", "mini_app")) {
+                val fenceTitle = lang.substringAfter(' ', "").trim().takeIf { it.isNotEmpty() }
+                addSpecial(
+                    MarkdownBlock.InteractiveUi(
+                        htmlCode = codeLines.joinToString("\n").trim(),
+                        title = fenceTitle ?: "交互式应用",
+                        complete = i < lines.size,
+                    )
+                )
             } else {
                 val rawBody = codeLines.joinToString("\n")
                 val langToken = lang.substringBefore(' ').trim().lowercase()

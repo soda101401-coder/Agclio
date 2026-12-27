@@ -16,7 +16,10 @@ internal data class InteractiveUiSpec(
 )
 
 private val interactiveSpecJson = Json { ignoreUnknownKeys = true; isLenient = true }
-private val htmlTitleRegex = Regex("<title>\\s*([^<]{1,80})\\s*</title>", RegexOption.IGNORE_CASE)
+private val htmlTitleRegex = Regex("<title[^>]*>\\s*([\\s\\S]{1,120}?)\\s*</title>", RegexOption.IGNORE_CASE)
+private val htmlHeadingRegex = Regex("<h[12][^>]*>\\s*([\\s\\S]{1,120}?)\\s*</h[12]>", RegexOption.IGNORE_CASE)
+private val stripHtmlTagsRegex = Regex("<[^>]+>")
+private val whitespaceRegex = Regex("\\s+")
 private val viewportMetaRegex = Regex("<meta\\b[^>]*name\\s*=\\s*['\"]?viewport['\"]?", RegexOption.IGNORE_CASE)
 internal val watchedAssetExts = setOf("html", "htm", "css", "js", "mjs", "svg", "json")
 
@@ -53,12 +56,77 @@ internal fun parseInteractiveUiSpec(raw: String, fallbackTitle: String = "交互
             )
         }
     }
-    val extractedTitle = if (fallbackTitle == "交互式应用") {
-        htmlTitleRegex.find(trimmed)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() } ?: fallbackTitle
-    } else {
-        fallbackTitle
-    }
+    val extractedTitle = resolveInteractiveUiTitle(
+        rawHtml = trimmed,
+        preferredTitle = fallbackTitle,
+        filePath = null,
+        fallbackTitle = "交互式应用",
+    )
     return InteractiveUiSpec(htmlCode = raw, title = extractedTitle, filePath = null)
+}
+
+internal fun sanitizePreviewTitle(raw: String, maxLength: Int = 24): String {
+    val decoded = raw
+        .replace(stripHtmlTagsRegex, " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&nbsp;", " ")
+        .replace(whitespaceRegex, " ")
+        .trim()
+    if (decoded.isEmpty()) return ""
+    val cleaned = buildString(decoded.length) {
+        var i = 0
+        while (i < decoded.length) {
+            val cp = decoded.codePointAt(i)
+            val charCount = Character.charCount(cp)
+            val type = Character.getType(cp)
+            val dropSymbol = type == Character.OTHER_SYMBOL.toInt() ||
+                type == Character.MODIFIER_SYMBOL.toInt() ||
+                type == Character.FORMAT.toInt() ||
+                cp == 0x2022 || cp == 0x00B7 || cp == 0x25CF || cp == 0x25CB || cp == 0x2726
+            if (!dropSymbol) {
+                appendCodePoint(cp)
+            }
+            i += charCount
+        }
+    }.replace(whitespaceRegex, " ")
+        .trim { ch -> ch.isWhitespace() || ch in charArrayOf('-', '—', '–', '|', ':', '：', '/', '\\', '·', '•', '[', ']', '【', '】') }
+    if (cleaned.isEmpty()) return ""
+    if (cleaned.length <= maxLength) return cleaned
+    return cleaned.take(maxLength).trimEnd()
+}
+
+internal fun resolveInteractiveUiTitle(
+    rawHtml: String,
+    preferredTitle: String,
+    filePath: String? = null,
+    fallbackTitle: String = "交互式应用",
+): String {
+    val defaultFileName = filePath?.takeIf { it.isNotBlank() }?.let { File(it).name }
+    val isDefaultFileName = defaultFileName != null && preferredTitle.trim().equals(defaultFileName, ignoreCase = true)
+    val cleanPreferred = sanitizePreviewTitle(preferredTitle)
+    if (cleanPreferred.isNotEmpty() && cleanPreferred != fallbackTitle && !isDefaultFileName) {
+        return cleanPreferred
+    }
+    if (rawHtml.isNotBlank()) {
+        val fromTitle = htmlTitleRegex.find(rawHtml)?.groupValues?.getOrNull(1)?.let(::sanitizePreviewTitle)
+        if (!fromTitle.isNullOrEmpty()) return fromTitle
+        val fromHeading = htmlHeadingRegex.find(rawHtml)?.groupValues?.getOrNull(1)?.let(::sanitizePreviewTitle)
+        if (!fromHeading.isNullOrEmpty()) return fromHeading
+    }
+    if (!filePath.isNullOrBlank()) {
+        val baseName = File(filePath).name
+            .removeSuffix(".html")
+            .removeSuffix(".htm")
+            .replace('_', ' ')
+            .replace('-', ' ')
+        val cleanFile = sanitizePreviewTitle(baseName)
+        if (cleanFile.isNotEmpty()) return cleanFile
+    }
+    return fallbackTitle
 }
 
 internal fun buildHtmlDownloadFileName(title: String, filePath: String?): String {

@@ -169,6 +169,13 @@ fun InteractiveUiView(
     }
 
     val effectiveRawHtml = watchedHtml ?: spec.htmlCode
+    val resolvedTitle = remember(effectiveRawHtml, spec.title, spec.filePath) {
+        resolveInteractiveUiTitle(
+            rawHtml = effectiveRawHtml,
+            preferredTitle = spec.title,
+            filePath = spec.filePath,
+        )
+    }
     val baseUrl = remember(watchedFile) {
         val dir = watchedFile?.parentFile
         if (dir != null) android.net.Uri.fromFile(dir).toString().trimEnd('/') + "/" else "https://antigravity.local/"
@@ -194,7 +201,7 @@ fun InteractiveUiView(
     val onDownloadHtml: () -> Unit = {
         val payload = effectiveRawHtml
         if (payload.isNotBlank()) {
-            val fileName = buildHtmlDownloadFileName(spec.title, spec.filePath)
+            val fileName = buildHtmlDownloadFileName(resolvedTitle, spec.filePath)
             scope.launch {
                 val download = withContext(Dispatchers.IO) {
                     runCatching {
@@ -272,7 +279,7 @@ fun InteractiveUiView(
 
             if (bodyState == InteractiveUiBodyState.CANVAS && effectiveRawHtml.isNotBlank()) {
                 InteractiveUiPreviewFooterOverlay(
-                    title = spec.title,
+                    title = resolvedTitle,
                     showLiveBadge = watchedFile != null && !fileMissing,
                     onOpenFullscreen = {
                         previewSession.fullscreen = true
@@ -291,7 +298,7 @@ fun InteractiveUiView(
     if (isFullscreen && inlineHtml.isNotBlank()) {
         InteractiveUiFullscreenDialog(
             session = previewSession,
-            title = spec.title,
+            title = resolvedTitle,
             html = inlineHtml,
             documentLease = documentLease,
             rawHtml = effectiveRawHtml,
@@ -302,7 +309,7 @@ fun InteractiveUiView(
             onDownloadHtml = onDownloadHtml,
             onCopyCode = {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText(spec.title, effectiveRawHtml))
+                clipboard.setPrimaryClip(ClipData.newPlainText(resolvedTitle, effectiveRawHtml))
                 AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_copied_code))
             },
             onRestartApp = {

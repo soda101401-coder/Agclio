@@ -112,56 +112,61 @@ internal fun InteractiveUiPreviewFooterOverlay(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
+    val fadeBase = if (ai.antigem.theme.isAppInDarkTheme()) scheme.background else scheme.surfaceContainerLow
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    0.46f to scheme.background.copy(alpha = 0.88f),
-                    1.0f to scheme.background.copy(alpha = 0.98f)
+                    0.00f to Color.Transparent,
+                    0.28f to fadeBase.copy(alpha = 0.35f),
+                    0.52f to fadeBase.copy(alpha = 0.86f),
+                    0.74f to fadeBase,
+                    1.00f to fadeBase,
                 )
             )
-            .padding(start = 12.dp, end = 12.dp, top = 28.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(start = 14.dp, end = 14.dp, top = 34.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(
+        Row(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (showLiveBadge) {
+            Text(
+                text = title,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (showLiveBadge) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(AppColors.success.copy(alpha = 0.12f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Box(
                         modifier = Modifier
                             .size(6.dp)
                             .clip(CircleShape)
                             .background(AppColors.success)
                     )
+                    Text(
+                        text = stringResource(R.string.interactive_ui_view_live_badge),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = AppColors.success,
+                        maxLines = 1,
+                    )
                 }
-                Text(
-                    text = title,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
-            Text(
-                text = if (showLiveBadge) {
-                    stringResource(R.string.interactive_ui_view_live_badge)
-                } else {
-                    stringResource(R.string.interactive_ui_view_open_fullscreen)
-                },
-                fontSize = 11.sp,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
 
         Row(

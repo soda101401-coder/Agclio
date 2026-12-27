@@ -207,6 +207,7 @@ fun MarkdownTableView(
         val cellFontSize = if (grid) 12.8.sp else 13.5.sp
         val cellLineHeight = if (grid) 18.5.sp else 20.sp
 
+        ColorDetailSheetHost {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = surfaceColor
@@ -381,6 +382,7 @@ fun MarkdownTableView(
                     }
                 }
             }
+        }
         }
     }
 }

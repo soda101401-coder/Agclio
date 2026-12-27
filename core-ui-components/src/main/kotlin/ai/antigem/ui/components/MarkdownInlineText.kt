@@ -319,13 +319,14 @@ fun FormattedInlineText(
             }
     }
     val result = syncHit ?: asyncResult
-
-    Text(
-        text = result.annotatedString,
-        inlineContent = result.inlineContent,
-        style = style,
-        modifier = modifier
-    )
+    ColorDetailSheetHost {
+        Text(
+            text = result.annotatedString,
+            inlineContent = result.inlineContent,
+            style = style,
+            modifier = modifier
+        )
+    }
 }
 
 
@@ -577,33 +578,15 @@ internal fun buildRichAnnotatedString(
                     inlineContentMap = inlineContentMap
                 )
             } else if (parsedColor != null) {
-                val swatchId = "color_swatch_${inlineContentMap.size}"
-                builder.appendInlineContent(swatchId, alternateText = "● ")
-                inlineContentMap[swatchId] = InlineTextContent(
-                    placeholder = Placeholder(
-                        width = 14.sp,
-                        height = 14.sp,
-                        placeholderVerticalAlign = PlaceholderVerticalAlign.Center
-                    )
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(11.dp)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(parsedColor)
-                            .border(1.dp, if (isDark) Color.White.copy(alpha = 0.5f) else Color.Black.copy(alpha = 0.25f), androidx.compose.foundation.shape.CircleShape)
-                    )
-                }
-                builder.pushStyle(
-                    SpanStyle(
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Medium,
-                        color = AppColors.onBackground,
-                        fontSize = 0.92.em
-                    )
+                appendColorSwatchPill(
+                    builder = builder,
+                    codeContent = codeContent,
+                    parsedColor = parsedColor,
+                    isDark = isDark,
+                    muted = muted,
+                    density = density,
+                    inlineContentMap = inlineContentMap,
                 )
-                builder.append(codeContent)
-                builder.pop()
             } else {
                 val neutralChipBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
                 builder.pushStyle(
