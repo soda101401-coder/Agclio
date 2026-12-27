@@ -1,5 +1,8 @@
 package ai.antigem.data.session
 
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.sharedBridgeScope
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.StructuredBlock
@@ -32,7 +35,7 @@ fun RustAgentChatBackend.artifactDeliveryScope(
     fun current(): Boolean = if (expected != null) {
         currentAttachment() != null
     } else {
-        owner.key.provider == ProviderId.DSH && !owner.route.scope.startsWith("dsh-direct:") &&
+        !AuthPreferences.isRemoteEndpoint() && owner.route.scope == RustPublicServices.sharedBridgeScope() &&
             delivery.requiresWorkspaceVerification && currentMessage()?.structuredBlocks?.any { it == delivery } == true
     }
 

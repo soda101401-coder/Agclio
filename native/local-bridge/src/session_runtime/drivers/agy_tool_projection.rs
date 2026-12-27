@@ -213,7 +213,7 @@ fn project_file_edit(step_idx: usize, step: &Value, status: &str) -> Option<Tool
     })
 }
 
-fn map_step_status(status: &Value) -> &'static str {
+pub(super) fn map_step_status(status: &Value) -> &'static str {
     match (status.as_str(), status.as_u64()) {
         (Some("CORTEX_STEP_STATUS_DONE" | "3"), _) | (_,Some(3)) => "SUCCESS",
         (Some("CORTEX_STEP_STATUS_ERROR" | "7"), _) | (_,Some(7)) => "ERROR",

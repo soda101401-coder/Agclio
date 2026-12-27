@@ -11,6 +11,8 @@ mod interactions;
 mod projection;
 #[path = "agy_tool_projection.rs"]
 mod tool_projection;
+#[path = "agy_deliverables.rs"]
+mod deliverables;
 #[path = "agy_session.rs"]
 mod session;
 #[path = "agy_recovery.rs"]
@@ -24,6 +26,9 @@ mod tests;
 #[cfg(test)]
 #[path = "agy_file_edits_tests.rs"]
 mod file_edits_tests;
+#[cfg(test)]
+#[path = "agy_deliverables_tests.rs"]
+mod deliverables_tests;
 
 use super::stream_pump::{ReconnectPolicy, spawn_grpc_web_stream_pump, stop_keyed_stream};
 use crate::{

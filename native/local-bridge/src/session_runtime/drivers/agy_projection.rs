@@ -260,24 +260,8 @@ fn apply_step_to_snapshot(
     }
 
     if step_type == "CORTEX_STEP_TYPE_NOTIFY_USER" || step.get("notifyUser").is_some() {
-        let text = step["notifyUser"]["notificationContent"]
-            .as_str()
-            .unwrap_or("")
-            .to_owned();
-        if !text.is_empty() {
-            snapshot.messages.push(SessionMessage {
-                id: format!("step:{step_idx}"),
-                role: "assistant".to_owned(),
-                text,
-                thought: None,
-                tool_calls: Vec::new(),
-                turn_id: Some(format!("step:{step_idx}")),
-                streaming: false,
-                meta: json!({ "stepIndex": step_idx, "notifyUser": true }),
-                updated_at_ms: now_ms(),
-                blocks: Vec::new(),
-                content_rev: 0,
-            });
+        if let Some(message) = super::deliverables::notification_message(step_idx, step) {
+            snapshot.messages.push(message);
             *active_assistant_idx = Some(snapshot.messages.len() - 1);
         }
         return;
@@ -730,29 +714,8 @@ fn project_live_step(
     }
 
     if step_type == "CORTEX_STEP_TYPE_NOTIFY_USER" || step.get("notifyUser").is_some() {
-        let text = step["notifyUser"]["notificationContent"]
-            .as_str()
-            .unwrap_or("")
-            .to_owned();
-        if !text.is_empty() {
-            store.apply_delta(
-                key,
-                SessionDelta::MessageUpsert {
-                    message: SessionMessage {
-                        id: format!("step:{step_idx}"),
-                        role: "assistant".to_owned(),
-                        text,
-                        thought: None,
-                        tool_calls: Vec::new(),
-                        turn_id: Some(format!("step:{step_idx}")),
-                        streaming: false,
-                        meta: json!({ "stepIndex": step_idx, "notifyUser": true }),
-                        updated_at_ms: now_ms(),
-                        blocks: Vec::new(),
-                        content_rev: 0,
-                    },
-                },
-            );
+        if let Some(message) = super::deliverables::notification_message(step_idx, step) {
+            store.apply_delta(key, SessionDelta::MessageUpsert { message });
         }
         return;
     }

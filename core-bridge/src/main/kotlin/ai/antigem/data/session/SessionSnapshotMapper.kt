@@ -225,7 +225,7 @@ fun SessionMessage.toChatMessage(
     }
     val metaObj = meta.objOrNull()
     val mappedToolCalls = toolCalls.map { it.toToolCall(agyApprovals != null, agyApprovals?.get(it.id)) }
-    val mappedBlocks = projectStructuredBlocks(mappedToolCalls) + projectDshDeliverables(provider)
+    val mappedBlocks = projectStructuredBlocks(mappedToolCalls) + projectPresentedDeliverables(provider)
     val userTags = if (mappedRole == MessageRole.USER) metaObj?.stringList("tags").orEmpty() else emptyList()
     val clientId = if (mappedRole == MessageRole.USER) {
         metaObj?.str("clientMessageId")
@@ -258,10 +258,16 @@ fun SessionMessage.toChatMessage(
     )
 }
 
-private fun SessionMessage.projectDshDeliverables(provider: ProviderId?): List<StructuredBlock.ArtifactDelivery> {
-    if (provider != ProviderId.DSH || role != "assistant" || streaming ||
-        !id.startsWith("dsh-delivery-") || id.removePrefix("dsh-delivery-").toULongOrNull() == null) return emptyList()
-    return (meta.objOrNull()?.get("dshPresentedFiles") as? JsonArray)?.mapIndexedNotNull { index, entry ->
+private fun SessionMessage.projectPresentedDeliverables(provider: ProviderId?): List<StructuredBlock.ArtifactDelivery> {
+    if (role != "assistant" || streaming) return emptyList()
+    val nativeMeta = meta.objOrNull()
+    val files = nativeMeta?.get("presentedFiles") as? JsonArray
+        // Existing DSH snapshots carry this legacy wire field, not a second owner.
+        ?: if (provider == ProviderId.DSH && id.startsWith("dsh-delivery-") &&
+            id.removePrefix("dsh-delivery-").toULongOrNull() != null) {
+            nativeMeta?.get("dshPresentedFiles") as? JsonArray
+        } else null
+    return files?.mapIndexedNotNull { index, entry ->
         val file = entry.objOrNull() ?: return@mapIndexedNotNull null
         val path = file.str("path")?.takeIf { it.startsWith("/") } ?: return@mapIndexedNotNull null
         val name = file.str("name")?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
