@@ -316,6 +316,17 @@ internal fun AgentComposerRequests(
     val currentConv = state.currentConv
     val unifiedPending by viewModel.unifiedPendingRequests.collectAsStateWithLifecycle()
     val sessionKey = viewModel.chatSessionKeyFor(currentConv)
+    val nativeConnections = if (!state.isReadOnlyChat && sessionKey != null) {
+        activeNativeToolConnections(currentConv?.id, state.activeRunState, state.messages)
+    } else emptyList()
+    NativeToolConnectionCards(
+        requests = nativeConnections,
+        modifier = Modifier.padding(horizontal = ai.antigem.theme.AgclioDesign.spacing.md,
+            vertical = ai.antigem.theme.AgclioDesign.spacing.xs),
+    ) { item ->
+        sessionKey != null && viewModel.chatSessionKeyFor(viewModel.currentConversation.value) == sessionKey &&
+            item in activeNativeToolConnections(currentConv?.id, viewModel.activeRunState.value, viewModel.messages.value)
+    }
     val publication = unifiedPending?.takeIf { !state.isReadOnlyChat && it.key == sessionKey }
     val (authority, duplicateRequests) = remember(publication) {
         val grouped = publication?.items.orEmpty().groupBy { it.requestId }

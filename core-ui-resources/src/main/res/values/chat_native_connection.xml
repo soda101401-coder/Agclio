@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_native_connection_title">Connect %1$s</string>
+    <string name="chat_native_connection_subtitle">Use the one-time code from the command output on the authorization page. The original command will continue after sign-in.</string>
+    <string name="chat_native_connection_open">Open sign-in</string>
+</resources>

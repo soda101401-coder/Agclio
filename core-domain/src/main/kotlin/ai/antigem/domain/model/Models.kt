@@ -30,6 +30,9 @@ enum class ToolType {
     UNKNOWN
 }
 
+/** A native command's verified external interaction, not a saved credential. */
+data class ToolConnectionRequest(val service: String, val url: String)
+
 @Serializable
 data class ToolCall(
     val id: String = UUID.randomUUID().toString(),
@@ -55,7 +58,8 @@ data class ToolCall(
     /** Human-readable action description reported by the provider. */
     val actionTitle: String? = null,
     /** Optional 1-based source lines reported with file locations. */
-    val fileLineNumbers: Map<String, Long> = emptyMap()
+    val fileLineNumbers: Map<String, Long> = emptyMap(),
+    @kotlinx.serialization.Transient val connectionRequest: ToolConnectionRequest? = null,
 )
 
 @Serializable

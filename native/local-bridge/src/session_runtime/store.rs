@@ -2,6 +2,7 @@
 //! monotonic bridge_epoch, disk persistence, and live fanout.
 
 mod reference_history;
+mod connection_challenge;
 
 use super::{
     sync::SessionSync,
@@ -830,7 +831,16 @@ fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta) -> Se
                 .map(|msg| msg.content_rev).unwrap_or(0);
             normalize_message_blocks(message, prev_rev);
         }
-        SessionDelta::ToolRecordUpsert { tool, .. } => truncate_tool_output(&mut tool.output),
+        SessionDelta::ToolRecordUpsert { message_id, tool, .. } => {
+            truncate_tool_output(&mut tool.output);
+            if snapshot.key.provider == ProviderId::Codex {
+                let previous_output = tool.output.is_empty().then(|| snapshot.messages.iter()
+                    .find(|msg| msg.id == *message_id)
+                    .and_then(|msg| msg.tool_calls.iter().find(|old| old.id == tool.id))
+                    .map(|old| old.output.as_str())).flatten();
+                connection_challenge::project(tool, previous_output);
+            }
+        },
         SessionDelta::ToolOutputAppend { message_id, tool_id, delta: chunk } => {
             let Some(msg) = snapshot.messages.iter().find(|msg| msg.id == *message_id) else {
                 return delta;
@@ -838,7 +848,20 @@ fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta) -> Se
             let Some(existing) = msg.tool_calls.iter().find(|tool| tool.id == *tool_id) else {
                 return delta;
             };
-            if chunk.is_empty() || existing.output.len().saturating_add(chunk.len()) <= MAX_TOOL_OUTPUT_BYTES {
+            if chunk.is_empty() { return delta; }
+            if existing.output.len().saturating_add(chunk.len()) <= MAX_TOOL_OUTPUT_BYTES {
+                if snapshot.key.provider == ProviderId::Codex &&
+                    connection_challenge::is_device_login(existing) &&
+                    !connection_challenge::has_request(existing) {
+                    let mut tool = existing.clone();
+                    tool.output.push_str(chunk);
+                    connection_challenge::project(&mut tool, None);
+                    if connection_challenge::has_request(&tool) {
+                        return SessionDelta::ToolRecordUpsert {
+                            message_id: message_id.clone(), turn_id: msg.turn_id.clone(), tool,
+                        };
+                    }
+                }
                 return delta;
             }
             let keep_budget = MAX_TOOL_OUTPUT_BYTES - TOOL_OUTPUT_TRUNCATION_MARKER.len();
@@ -857,6 +880,9 @@ fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta) -> Se
             }
             let mut tool = existing.clone();
             tool.output = output;
+            if snapshot.key.provider == ProviderId::Codex {
+                connection_challenge::project(&mut tool, None);
+            }
             return SessionDelta::ToolRecordUpsert {
                 message_id: message_id.clone(),
                 turn_id: msg.turn_id.clone(),

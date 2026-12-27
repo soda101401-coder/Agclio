@@ -534,3 +534,39 @@ fn message_upsert_replay_and_live_events_match_canonical_snapshot() {
     assert_eq!(serde_json::to_value(&*replayed[0]).unwrap(), second_wire);
     assert_eq!(serde_json::to_value(&*receiver.try_recv().unwrap()).unwrap(), second_wire);
 }
+
+#[test]
+fn native_device_login_challenge_is_scoped_to_live_command_and_replayed_once() {
+    use crate::session_runtime::types::ToolRecord;
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "github-login").unwrap();
+    let other = SessionKey::validated("default", ProviderId::Codex, "unrelated-chat").unwrap();
+    let tool = ToolRecord {
+        id: "gh".into(), kind: "bash".into(), name: "commandExecution".into(), status: "RUNNING".into(),
+        command: Some("gh auth login --web".into()), output: String::new(), exit_code: None, meta: json!({}),
+    };
+    let (mut receiver, _) = store.subscribe(&key, None);
+    let start = store.apply_delta(&key, SessionDelta::ToolRecordUpsert { message_id:"msg".into(), turn_id:Some("turn".into()), tool:tool.clone() });
+    let append = |chunk: &str| SessionDelta::ToolOutputAppend { message_id:"msg".into(), tool_id:"gh".into(), delta:chunk.into() };
+    store.apply_delta(&key, append("! First copy your one-time code: AB12-CD34\nOpen this URL to continue"));
+    assert!(store.snapshot(&key).unwrap().messages[0].tool_calls[0].meta.get("externalConnectionRequest").is_none());
+    let challenge = store.apply_delta(&key, append(" in your web browser: https://github.com/login/device\n"));
+    assert!(matches!(&challenge.delta, SessionDelta::ToolRecordUpsert { .. }));
+    let snapshot = store.snapshot(&key).unwrap();
+    assert_eq!(snapshot.messages[0].tool_calls.len(),1);
+    assert_eq!(snapshot.messages[0].tool_calls[0].meta["externalConnectionRequest"]["kind"],"githubDevice");
+    assert!(!snapshot.messages[0].tool_calls[0].meta.to_string().contains("AB12"));
+    assert!(store.snapshot(&other).is_none());
+    let (_rx, replay) = store.subscribe_with_epoch(&key,Some(start.revision),Some(start.bridge_epoch));
+    let ReplayResult::Events(replayed) = replay else { panic!("expected replay") };
+    assert_eq!(replayed.len(),2);
+    assert_eq!(replayed.last().unwrap().revision,challenge.revision);
+    assert_eq!(receiver.try_recv().unwrap().revision,start.revision);
+    assert!(matches!(&store.apply_delta(&key,append("waiting\n")).delta,SessionDelta::ToolOutputAppend{..}));
+    let mut completed = tool;
+    completed.status = "SUCCESS".into(); completed.exit_code = Some(0);
+    store.apply_delta(&key, SessionDelta::ToolRecordUpsert { message_id:"msg".into(), turn_id:Some("turn".into()), tool:completed });
+    let snapshot=store.snapshot(&key).unwrap();
+    assert_eq!(snapshot.messages[0].tool_calls[0].exit_code,Some(0));
+    assert!(snapshot.messages[0].tool_calls[0].meta.get("externalConnectionRequest").is_none());
+}

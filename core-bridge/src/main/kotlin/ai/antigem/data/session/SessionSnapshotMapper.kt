@@ -182,6 +182,12 @@ private fun ToolRecord.toToolCall(isAgy: Boolean, agyApproval: ApprovalItem?): T
         filePaths = filePaths,
         nativeApprovalScopes = approvalScopes,
         actionTitle = actionTitle,
+        connectionRequest = metaObj?.get("externalConnectionRequest")?.objOrNull()?.let { request ->
+            if (kind == "bash" && name == "commandExecution" && status == "RUNNING" && exitCode == null &&
+                request.str("kind") == "githubDevice" && request.str("url") == "https://github.com/login/device") {
+                ai.antigem.domain.model.ToolConnectionRequest("GitHub", "https://github.com/login/device")
+            } else null
+        },
     )
 }
 

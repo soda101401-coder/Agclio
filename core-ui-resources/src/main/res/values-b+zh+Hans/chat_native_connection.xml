@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_native_connection_title">连接 %1$s</string>
+    <string name="chat_native_connection_subtitle">请在授权页面输入原命令输出的一次性验证码。完成登录后，原命令将继续。</string>
+    <string name="chat_native_connection_open">前往登录</string>
+</resources>
