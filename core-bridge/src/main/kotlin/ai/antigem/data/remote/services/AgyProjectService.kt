@@ -1,14 +1,14 @@
 package ai.antigem.data.remote.services
 
 import ai.antigem.data.preferences.AuthPreferences
-import exa.language_server_pb.DeleteMediaArtifactRequest
-import exa.language_server_pb.ReadFileRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.util.Base64
 
 /**
  * Dedicated RPC service for file reading and media artifacts.
- * Uses typed Square Wire AgyLanguageService gRPC client.
+ * Uses framed gRPC-Web JSON transport without generated protobuf stubs.
  */
 class AgyProjectService {
     companion object {
@@ -24,15 +24,16 @@ class AgyProjectService {
 
     /**
      * Reads a file via LanguageServerService/ReadFile RPC.
-     * Returns raw binary bytes directly without Base64 encoding.
      */
     suspend fun readFileBytes(
         uri: String,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<ByteArray> = withContext(Dispatchers.IO) {
-        val req = ReadFileRequest(uri = formatReadFileUri(uri))
-        withAgyHubAccount(hubUrl) { it.ReadFile().execute(req) }.map { res ->
-            res.content.toByteArray()
+        val req = JSONObject().put("uri", formatReadFileUri(uri))
+        withAgyHubJsonAccount(hubUrl) { client ->
+            val res = client.unary("ReadFile", req, requireBody = true)
+            val encoded = res.protoString("content")
+            if (encoded.isEmpty()) ByteArray(0) else Base64.getDecoder().decode(encoded)
         }
     }
 
@@ -43,7 +44,7 @@ class AgyProjectService {
         uri: String,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val req = DeleteMediaArtifactRequest(uri = uri)
-        withAgyHubAccount(hubUrl) { it.DeleteMediaArtifact().execute(req); Unit }
+        val req = JSONObject().put("uri", uri)
+        withAgyHubJsonAccount(hubUrl) { it.unary("DeleteMediaArtifact", req); Unit }
     }
 }

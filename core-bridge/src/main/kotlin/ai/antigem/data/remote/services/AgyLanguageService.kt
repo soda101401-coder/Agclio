@@ -10,11 +10,10 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.withContext
 import ai.antigem.data.remote.core.AgyOkHttpClient
 import com.squareup.wire.GrpcClient
-import exa.language_server_pb.GetTranscriptionRequest
 import exa.language_server_pb.GrpcLanguageServerServiceClient
 import exa.language_server_pb.LanguageServerServiceClient
-import exa.language_server_pb.Metadata
-import okio.ByteString.Companion.toByteString
+import org.json.JSONObject
+import java.util.Base64
 
 import com.squareup.wire.GrpcStreamingCall
 import kotlinx.coroutines.CancellationException
@@ -40,19 +39,18 @@ suspend fun <T> withAgyHubAccount(hubUrl: String, block: suspend (LanguageServer
 
 /** Transcribes WAV audio through the authenticated AGY Hub RPC without exposing Wire types to UI modules. */
 suspend fun transcribeAgyHubAudio(hubUrl: String, wavBytes: ByteArray): Result<String> =
-    withAgyHubAccount(hubUrl) { client ->
-        client.GetTranscription().execute(
-            GetTranscriptionRequest(
-                metadata = Metadata(),
-                audio_data = wavBytes.toByteString(),
-            )
-        ).transcribed_text.trim()
+    withAgyHubJsonAccount(hubUrl) { client ->
+        val request = JSONObject()
+            .put("metadata", JSONObject())
+            .put("audioData", Base64.getEncoder().encodeToString(wavBytes))
+        client.unary("GetTranscription", request).protoString("transcribedText").trim()
     }
 
 private data class AgyHubPoolSlot(
     val rustOwned: Boolean,
     val remoteOwned: Boolean,
     val runtimeId: String?,
+    val jsonTransport: Boolean = false,
 )
 
 private data class AgyHubPoolKey(
@@ -67,6 +65,7 @@ private data class AgyHubPoolKey(
     val token: String,
     val framed: String,
     val edge: Pair<String, String>?,
+    val jsonTransport: Boolean = false,
 )
 
 private val agyHubPoolLock = Any()
@@ -84,7 +83,7 @@ private fun acquireAgyHubPool(key: AgyHubPoolKey): okhttp3.ConnectionPool {
                 iter.remove()
             }
         }
-        val slot = AgyHubPoolSlot(key.rustOwned, key.remoteOwned, key.runtimeId)
+        val slot = AgyHubPoolSlot(key.rustOwned, key.remoteOwned, key.runtimeId, key.jsonTransport)
         val existing = agyHubPools[slot]
         if (existing != null && existing.first == key) {
             existing.second
@@ -101,7 +100,7 @@ private fun acquireAgyHubPool(key: AgyHubPoolKey): okhttp3.ConnectionPool {
 
 private fun evictAgyHubPool(key: AgyHubPoolKey) {
     val evicted = synchronized(agyHubPoolLock) {
-        val slot = AgyHubPoolSlot(key.rustOwned, key.remoteOwned, key.runtimeId)
+        val slot = AgyHubPoolSlot(key.rustOwned, key.remoteOwned, key.runtimeId, key.jsonTransport)
         val existing = agyHubPools[slot]
         if (existing != null && existing.first == key) {
             agyHubPools.remove(slot)?.second
@@ -117,8 +116,21 @@ internal fun evictAllAgyHubPools() {
     pools.forEach { it.evictAll() }
 }
 
+private class BoundAgyHubTransport(
+    val transport: okhttp3.OkHttpClient,
+    val baseUrl: String,
+    val localBinding: LocalServerManager.AgyHubRpcBinding?,
+    val verify: () -> Unit,
+)
+
 private class BoundAgyHub(
     val client: LanguageServerServiceClient,
+    val localBinding: LocalServerManager.AgyHubRpcBinding?,
+    val verify: () -> Unit,
+)
+
+private class BoundAgyHubJson(
+    val client: AgyGrpcWebJsonClient,
     val localBinding: LocalServerManager.AgyHubRpcBinding?,
     val verify: () -> Unit,
 )
@@ -171,8 +183,14 @@ class AgyHubPinnedOperation private constructor(
     }
 }
 
-private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount: Boolean,
-    cascadeId: String? = null, createCloud: Boolean? = null): BoundAgyHub {
+private suspend fun openBoundAgyHubTransport(
+    hubUrl: String,
+    seconds: Long,
+    strictAccount: Boolean,
+    jsonTransport: Boolean,
+    cascadeId: String? = null,
+    createCloud: Boolean? = null,
+): BoundAgyHubTransport {
     val operation = kotlinx.coroutines.currentCoroutineContext()[AgyHubPinnedOperation]
     operation?.verify()
     val bridge = AuthPreferences.currentBridgeHttpUrl
@@ -214,9 +232,13 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
     val token = rust?.csrf ?: remote?.csrf ?: AgyBridgeService.instance.fetchServerStatus(bridge)
         ?.csrfToken?.takeIf { it.isNotBlank() } ?: error("无法确认当前 Hub 的认证状态。")
     verify()
+    val protocols = when {
+        hub.isHttps -> listOf(Protocol.HTTP_2, Protocol.HTTP_1_1)
+        jsonTransport -> listOf(Protocol.HTTP_1_1)
+        else -> listOf(Protocol.H2_PRIOR_KNOWLEDGE)
+    }
     val builder = AgyOkHttpClient.client.newBuilder()
-        .protocols(if (hub.isHttps) listOf(Protocol.HTTP_2, Protocol.HTTP_1_1)
-            else listOf(Protocol.H2_PRIOR_KNOWLEDGE))
+        .protocols(protocols)
         .pingInterval(30, TimeUnit.SECONDS)
         .apply { if (seconds > 0) readTimeout(seconds, TimeUnit.SECONDS) }
         .callTimeout(seconds, TimeUnit.SECONDS)
@@ -234,6 +256,7 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
         token = token,
         framed = framed,
         edge = edge,
+        jsonTransport = jsonTransport,
     )
     val pool = acquireAgyHubPool(poolKey)
     val verifyBinding: () -> Unit = {
@@ -268,9 +291,75 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
         }
     }
     val transport = builder.build()
-    val client = GrpcLanguageServerServiceClient(GrpcClient.Builder().client(transport)
-        .baseUrl(hub.toString().trimEnd('/')).build())
-    return BoundAgyHub(client, rust, verifyBinding)
+    return BoundAgyHubTransport(transport, hub.toString().trimEnd('/'), rust, verifyBinding)
+}
+
+private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount: Boolean,
+    cascadeId: String? = null, createCloud: Boolean? = null): BoundAgyHub {
+    val opened = openBoundAgyHubTransport(
+        hubUrl = hubUrl,
+        seconds = seconds,
+        strictAccount = strictAccount,
+        jsonTransport = false,
+        cascadeId = cascadeId,
+        createCloud = createCloud,
+    )
+    val client = GrpcLanguageServerServiceClient(GrpcClient.Builder().client(opened.transport)
+        .baseUrl(opened.baseUrl).build())
+    return BoundAgyHub(client, opened.localBinding, opened.verify)
+}
+
+private suspend fun openBoundAgyHubJson(hubUrl: String, seconds: Long, strictAccount: Boolean,
+    cascadeId: String? = null, createCloud: Boolean? = null): BoundAgyHubJson {
+    val opened = openBoundAgyHubTransport(
+        hubUrl = hubUrl,
+        seconds = seconds,
+        strictAccount = strictAccount,
+        jsonTransport = true,
+        cascadeId = cascadeId,
+        createCloud = createCloud,
+    )
+    return BoundAgyHubJson(AgyGrpcWebJsonClient(opened.transport, opened.baseUrl), opened.localBinding, opened.verify)
+}
+
+internal suspend fun <T> withAgyHubJson(hubUrl: String, block: suspend (AgyGrpcWebJsonClient) -> T): Result<T> =
+    withAgyHubJsonTimeout(hubUrl, 25, block = block)
+
+suspend fun <T> withAgyHubJsonAccount(hubUrl: String, block: suspend (AgyGrpcWebJsonClient) -> T): Result<T> =
+    withAgyHubJsonTimeout(hubUrl, 25, strictAccount = true, block = block)
+
+internal suspend fun <T> withAgyHubJsonTimeout(
+    hubUrl: String,
+    seconds: Long,
+    strictAccount: Boolean = false,
+    block: suspend (AgyGrpcWebJsonClient) -> T,
+): Result<T> = withContext(Dispatchers.IO) {
+    try {
+        val bound = openBoundAgyHubJson(hubUrl, seconds, strictAccount)
+        val result = block(bound.client)
+        bound.verify()
+        Result.success(result)
+    } catch (cancelled: CancellationException) { throw cancelled }
+      catch (failure: Exception) { Result.failure(IllegalStateException("Hub 请求未获确认。", failure)) }
+}
+
+internal suspend fun <T> withAgyHubJsonCascade(
+    hubUrl: String,
+    cascadeId: String,
+    createCloud: Boolean? = null,
+    forkedId: ((T) -> String)? = null,
+    block: suspend (AgyGrpcWebJsonClient) -> T,
+): Result<T> = withContext(Dispatchers.IO) {
+    try {
+        val bound = openBoundAgyHubJson(hubUrl, 25, strictAccount = true, cascadeId = cascadeId, createCloud = createCloud)
+        val result = block(bound.client)
+        bound.verify()
+        if (forkedId != null) bound.localBinding?.let {
+            LocalServerManager.inheritAgyHubCascade(it, cascadeId, forkedId(result))
+        }
+        Result.success(result)
+    } catch (cancelled: CancellationException) { throw cancelled }
+      catch (failure: Exception) { Result.failure(IllegalStateException(failure.message ?: "Hub 会话请求未获确认。", failure)) }
 }
 
 internal suspend fun <T> withAgyHubTimeout(hubUrl: String, seconds: Long,

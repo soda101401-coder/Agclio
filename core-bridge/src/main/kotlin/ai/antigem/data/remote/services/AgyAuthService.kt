@@ -6,15 +6,13 @@ import kotlinx.coroutines.CancellationException
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient.AgyLoginResult
 import ai.antigem.data.remote.RemoteServerManager
-import exa.language_server_pb.AuthLogoutRequest
-import exa.language_server_pb.LoginRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
  * Dedicated RPC service for authentication, OAuth status, and detailed user profile queries.
- * Uses typed Square Wire AgyLanguageService gRPC client.
+ * Prefers Rust managed auth RPC and falls back to framed gRPC-Web JSON for legacy remote hubs.
  */
 class AgyAuthService {
     companion object {
@@ -40,15 +38,9 @@ class AgyAuthService {
                     Log.w(TAG, "Login URL feedback unavailable: " + failure.javaClass.simpleName)
                 }
             }
-            withAgyHubTimeout(hubUrl, 120) { client ->
-                client.Login().execute(LoginRequest(is_gcp_tos = false)).auth_result?.let { native ->
-                    AgyLoginResult(
-                        native.has_valid_auth,
-                        firstPresent(native.ui_message, native.ineligible?.reason,
-                            native.general_error?.reason, native.tos_violation?.message),
-                        firstPresent(native.ineligible?.verification_url, native.verification_required?.verification_url)
-                    )
-                }
+            withAgyHubJsonTimeout(hubUrl, 120) { client ->
+                val res = client.unary("Login", JSONObject().put("isGcpTos", false))
+                projectLogin(res.optJSONObject("authResult"), confirmed = null)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -65,7 +57,7 @@ class AgyAuthService {
             pinned?.verify()
             val managed = AgyBridgeService.instance.managedAuthRpc(pinned?.binding, login = false, profile = profile)
             if (managed != null) Result.success(Unit)
-            else withAgyHub(hubUrl) { it.AuthLogout().execute(AuthLogoutRequest()); Unit }
+            else withAgyHubJson(hubUrl) { it.unary("AuthLogout"); Unit }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {

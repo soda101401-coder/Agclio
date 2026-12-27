@@ -13,10 +13,13 @@ Enforces AGENTS.md and docs/ARCHITECTURE.md invariants mechanically:
   3. `ui-proto-boundary` ratchet: tracks UI modules depending on
      `:protocol-agy-proto` or importing `exa.*` / `com.squareup.wire` so that
      legacy protobuf usage only decreases until retired.
-  4. `provider-branch-leak` ratchet: tracks `ProviderId.*` branches in
+  4. `proto-retirement` ratchet: tracks repo-wide `:protocol-agy-proto` Gradle
+     dependencies and main Kotlin files referencing `exa.*_pb` / `com.squareup.wire`
+     so protobuf retirement only moves forward across every module.
+  5. `provider-branch-leak` ratchet: tracks `ProviderId.*` branches in
      `RustAgentChatBackend.kt` and per-provider backend references in
      `ChatViewModel.kt` so UI/bridge branching only shrinks.
-  5. `workspace-manifest` strict check: verifies Gradle modules and Cargo
+  6. `workspace-manifest` strict check: verifies Gradle modules and Cargo
      workspace crates exist on disk.
 
 Usage:
@@ -78,6 +81,12 @@ CHAT_VM_BACKEND_REF = re.compile(
 def strip_kotlin_comments(text: str) -> str:
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
     return re.sub(r"//[^\n]*", "", text)
+
+
+def strip_kotlin_comments_and_strings(text: str) -> str:
+    text = strip_kotlin_comments(text)
+    text = re.sub(r'""".*?"""', '""', text, flags=re.DOTALL)
+    return re.sub(r'"(?:\\.|[^"\\\n])*"', '""', text)
 
 
 def is_main_source(rel: str) -> bool:
@@ -157,7 +166,30 @@ def collect_ui_proto_boundary() -> dict[str, Any]:
         main_dir = child / "src" / "main"
         if main_dir.is_dir():
             for kt in sorted(main_dir.rglob("*.kt")):
-                code = strip_kotlin_comments(kt.read_text(encoding="utf-8", errors="ignore"))
+                code = strip_kotlin_comments_and_strings(kt.read_text(encoding="utf-8", errors="ignore"))
+                if UI_PROTO_REF.search(code):
+                    kotlin_files.append(kt.relative_to(ROOT).as_posix())
+    return {
+        "gradle_deps": sorted(gradle_deps),
+        "kotlin_files": sorted(kotlin_files),
+    }
+
+
+def collect_proto_retirement() -> dict[str, Any]:
+    gradle_deps: list[str] = []
+    kotlin_files: list[str] = []
+    for child in sorted(ROOT.iterdir()):
+        if not child.is_dir() or child.name in SKIP_DIRS or child.name == "protocol-agy-proto":
+            continue
+        gradle_file = child / "build.gradle.kts"
+        if gradle_file.is_file():
+            gtext = gradle_file.read_text(encoding="utf-8", errors="ignore")
+            if GRADLE_PROTO_DEP.search(gtext):
+                gradle_deps.append(gradle_file.relative_to(ROOT).as_posix())
+        main_dir = child / "src" / "main"
+        if main_dir.is_dir():
+            for kt in sorted(main_dir.rglob("*.kt")):
+                code = strip_kotlin_comments_and_strings(kt.read_text(encoding="utf-8", errors="ignore"))
                 if UI_PROTO_REF.search(code):
                     kotlin_files.append(kt.relative_to(ROOT).as_posix())
     return {
@@ -211,6 +243,7 @@ def build_snapshot() -> dict[str, Any]:
         "hard_line_limit": HARD_LINE_LIMIT,
         "max_lines": collect_max_lines(),
         "ui_proto_boundary": collect_ui_proto_boundary(),
+        "proto_retirement": collect_proto_retirement(),
         "provider_branch_leak": collect_provider_branch_leak(),
     }
 
@@ -247,7 +280,19 @@ def compare_with_baseline(current: dict[str, Any], baseline: dict[str, Any]) -> 
         for removed in sorted(bset - cset):
             prunable.append(f"[ui-proto-boundary:{field}] removed: {removed}")
 
-    # 3. provider-branch-leak ratchet
+    # 3. repo-wide proto-retirement ratchet
+    if "proto_retirement" in baseline:
+        base_proto = baseline["proto_retirement"]
+        curr_proto = current["proto_retirement"]
+        for field in ("gradle_deps", "kotlin_files"):
+            bset = set(base_proto.get(field, []))
+            cset = set(curr_proto.get(field, []))
+            for added in sorted(cset - bset):
+                errors.append(f"[proto-retirement:{field}] NEW protobuf coupling: {added}")
+            for removed in sorted(bset - cset):
+                prunable.append(f"[proto-retirement:{field}] retired: {removed}")
+
+    # 4. provider-branch-leak ratchet
     base_pb: dict[str, int] = baseline.get("provider_branch_leak", {})
     curr_pb: dict[str, int] = current["provider_branch_leak"]
     for rel, count in curr_pb.items():
@@ -277,6 +322,16 @@ def prune_baseline(current: dict[str, Any], baseline: dict[str, Any]) -> dict[st
         for field in ("gradle_deps", "kotlin_files")
     }
 
+    curr_proto = current["proto_retirement"]
+    if "proto_retirement" in baseline:
+        base_proto = baseline["proto_retirement"]
+        pruned_proto = {
+            field: sorted(set(base_proto.get(field, [])) & set(curr_proto.get(field, [])))
+            for field in ("gradle_deps", "kotlin_files")
+        }
+    else:
+        pruned_proto = curr_proto
+
     base_pb: dict[str, int] = baseline.get("provider_branch_leak", {})
     curr_pb: dict[str, int] = current["provider_branch_leak"]
     pruned_pb = {
@@ -290,6 +345,7 @@ def prune_baseline(current: dict[str, Any], baseline: dict[str, Any]) -> dict[st
         "hard_line_limit": HARD_LINE_LIMIT,
         "max_lines": pruned_lines,
         "ui_proto_boundary": pruned_ui,
+        "proto_retirement": pruned_proto,
         "provider_branch_leak": pruned_pb,
     }
 
@@ -305,6 +361,8 @@ def print_summary(snapshot: dict[str, Any]) -> None:
     print(f"  Rust   main files >800 / >1000: {len(rs_over800)} / {len(rs_over1000)}")
     ui = snapshot["ui_proto_boundary"]
     print(f"  UI modules depending on :protocol-agy-proto: {len(ui['gradle_deps'])} gradle, {len(ui['kotlin_files'])} kotlin files")
+    repo_proto = snapshot["proto_retirement"]
+    print(f"  Repo-wide :protocol-agy-proto usage: {len(repo_proto['gradle_deps'])} gradle, {len(repo_proto['kotlin_files'])} kotlin files")
     for rel, count in snapshot["provider_branch_leak"].items():
         print(f"  Provider branch count ({pathlib.Path(rel).name}): {count}")
 

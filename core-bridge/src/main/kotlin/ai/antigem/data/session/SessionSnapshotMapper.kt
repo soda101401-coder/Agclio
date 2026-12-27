@@ -23,8 +23,6 @@ import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
-import exa.language_server_pb.PermissionScope
-import exa.language_server_pb.PersistSuggestionType
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -104,6 +102,18 @@ private fun JsonObject.stringList(key: String): List<String> =
         ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
         .orEmpty()
 
+private val AGY_PERMISSION_SCOPE_NAMES = mapOf(
+    0 to "PERMISSION_SCOPE_UNSPECIFIED",
+    1 to "PERMISSION_SCOPE_ONCE",
+    2 to "PERMISSION_SCOPE_CONVERSATION",
+    3 to "PERMISSION_SCOPE_WORKSPACE",
+    4 to "PERMISSION_SCOPE_GLOBAL",
+    5 to "PERMISSION_SCOPE_PROJECT",
+)
+private const val AGY_PERMISSION_SCOPE_ONCE = "PERMISSION_SCOPE_ONCE"
+private const val AGY_PERSIST_SUGGESTION_BLOCKED_NAME = "PERSIST_SUGGESTION_TYPE_BLOCKED"
+private const val AGY_PERSIST_SUGGESTION_BLOCKED_VALUE = 2
+
 fun ToolRecord.toToolCall(): ToolCall = toToolCall(isAgy = false, agyApproval = null)
 
 private fun ToolRecord.toToolCall(isAgy: Boolean, agyApproval: ApprovalItem?): ToolCall {
@@ -121,12 +131,12 @@ private fun ToolRecord.toToolCall(isAgy: Boolean, agyApproval: ApprovalItem?): T
     val approvalScopes = agyPermission?.let { permission ->
         (permission["approvalScopeFilter"] as? JsonArray)?.takeIf { it.isNotEmpty() }?.mapNotNull { entry ->
             (entry as? JsonPrimitive)?.let { value ->
-                value.intOrNull?.let { PermissionScope.fromValue(it)?.name } ?: value.contentOrNull
+                value.intOrNull?.let { AGY_PERMISSION_SCOPE_NAMES[it] } ?: value.contentOrNull
             }
         } ?: if (
-            permission.str("persistSuggestionType") == PersistSuggestionType.PERSIST_SUGGESTION_TYPE_BLOCKED.name ||
-            permission.int("persistSuggestionType") == PersistSuggestionType.PERSIST_SUGGESTION_TYPE_BLOCKED.value
-        ) listOf(PermissionScope.PERMISSION_SCOPE_ONCE.name) else null
+            permission.str("persistSuggestionType") == AGY_PERSIST_SUGGESTION_BLOCKED_NAME ||
+            permission.int("persistSuggestionType") == AGY_PERSIST_SUGGESTION_BLOCKED_VALUE
+        ) listOf(AGY_PERMISSION_SCOPE_ONCE) else null
     }
     val actionTitle = metaObj?.str("actionTitle") ?: metaObj?.str("title") ?: agyApproval?.title
     val interactionType = metaObj?.str("interactionType") ?: agyPayload?.str("interactionType")

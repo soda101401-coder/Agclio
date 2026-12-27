@@ -1,18 +1,14 @@
 package ai.antigem.data.remote.services
 
-import com.squareup.wire.GrpcClient
-import exa.language_server_pb.GetAuthStatusRequest
-import exa.language_server_pb.GetUserStatusRequest
-import exa.language_server_pb.Metadata
 import ai.antigem.data.local.RuntimeBridgeHooks
 import ai.antigem.data.local.SharedHttpClient
-import java.security.MessageDigest
-import java.util.Locale
-import exa.language_server_pb.GrpcLanguageServerServiceClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import org.json.JSONObject
 import java.net.Proxy
+import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
@@ -24,7 +20,7 @@ object AgyHubPreviewVerification {
     private val baseClient: OkHttpClient by lazy {
         SharedHttpClient.root.newBuilder()
             .proxy(Proxy.NO_PROXY)
-            .protocols(listOf(Protocol.H2_PRIOR_KNOWLEDGE))
+            .protocols(listOf(Protocol.HTTP_1_1))
             .followRedirects(false)
             .followSslRedirects(false)
             .retryOnConnectionFailure(false)
@@ -49,17 +45,30 @@ object AgyHubPreviewVerification {
                     .header(framedHeader, csrf)
                     .build())
             }.build()
-        val client = GrpcLanguageServerServiceClient(
-            GrpcClient.Builder().client(transport).baseUrl(hub.toString().trimEnd('/')).build()
-        )
+        val baseUrl = hub.toString().trimEnd('/')
         // If GetAuthStatus RPC responds at all, the Hub RPC transport is READY.
-        // Preserve tri-state login: true (signed in), false (signed out), null (auth_result absent/unknown).
-        val auth = client.GetAuthStatus().executeBlocking(GetAuthStatusRequest()).auth_result
-        val signedIn: Boolean? = auth?.has_valid_auth
+        // Preserve tri-state login: true (signed in), false (signed out), null (authResult absent/unknown).
+        val authResponse = AgyGrpcWebJson.unary(
+            client = transport,
+            baseUrl = baseUrl,
+            method = "GetAuthStatus",
+            body = JSONObject(),
+            requireBody = true,
+        )
+        val auth = authResponse.optJSONObject("authResult")
+        val signedIn: Boolean? = auth?.let { obj ->
+            if (obj.isNull("hasValidAuth")) false else obj.optBoolean("hasValidAuth", false)
+        }
         val identity = if (signedIn == true && includeAccountIdentity) {
             runCatching {
-                val email = client.GetUserStatus().executeBlocking(GetUserStatusRequest(metadata = Metadata()))
-                    .user_status?.email?.trim()?.lowercase(Locale.ROOT)
+                val userStatus = AgyGrpcWebJson.unary(
+                    client = transport,
+                    baseUrl = baseUrl,
+                    method = "GetUserStatus",
+                    body = JSONObject().put("metadata", JSONObject()),
+                )
+                val email = userStatus.optJSONObject("userStatus")?.protoString("email")
+                    ?.trim()?.lowercase(Locale.ROOT)
                     ?.takeIf { it.isNotBlank() && it != "null" }
                 email?.let { value ->
                     MessageDigest.getInstance("SHA-256").digest(value.toByteArray())

@@ -4,10 +4,7 @@ import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.dto.BuildWithGooglePluginItemDto
 import ai.antigem.data.remote.dto.InstalledPluginDto
-import ai.antigem.data.remote.dto.InstalledSkillDto
 import ai.antigem.data.remote.dto.SkillDefinitionDto
-import ai.antigem.data.remote.services.withAgyHubAccount
-import exa.language_server_pb.GetAllPluginsRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -141,36 +138,14 @@ class AgyPluginsManager(
         _isInstalledPluginsLoading.value = true
         installedPluginsJob = backendScope.launch {
             try {
-                val protoRes = withAgyHubAccount(origin.hub) { client ->
-                    client.GetAllPlugins().execute(GetAllPluginsRequest()).plugins
-                }
+                val res = agyHubClient.getAllPlugins(origin.hub)
                 currentCoroutineContext().ensureActive()
                 if (mcpManager.readOrigin() != origin) return@launch
-                if (protoRes.isSuccess) {
-                    val plugins = protoRes.getOrDefault(emptyList())
+                if (res.isSuccess) {
                     installedOrigin = origin
-                    _installedPlugins.value = plugins.map { p ->
-                        InstalledPluginDto(
-                            name = p.name,
-                            displayName = p.display_name.ifBlank { p.name },
-                            description = p.description,
-                            version = p.version,
-                            logo = p.logo,
-                            path = p.path,
-                            isGlobal = p.is_global,
-                            skills = p.skills.map { s ->
-                                InstalledSkillDto(
-                                    name = s.name,
-                                    description = s.description,
-                                    path = s.path,
-                                    content = s.content,
-                                    baseDir = s.base_dir
-                                )
-                            }
-                        )
-                    }
+                    _installedPlugins.value = res.getOrDefault(emptyList())
                 } else {
-                    _pluginActionErrorMessage.value = "加载插件失败：${protoRes.exceptionOrNull()?.message}"
+                    _pluginActionErrorMessage.value = "加载插件失败：${res.exceptionOrNull()?.message}"
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

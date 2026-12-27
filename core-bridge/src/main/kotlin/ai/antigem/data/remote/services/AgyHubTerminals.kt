@@ -3,9 +3,8 @@ package ai.antigem.data.remote.services
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyAccounts
-import exa.language_server_pb.ListTerminalsRequest
-import exa.language_server_pb.CloseTerminalRequest
-import exa.language_server_pb.TerminalInfo
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Native Hub terminal inventory, separate from Android/Runtime-owned PTYs.
  * Only explicitly owned conversation terminals can be managed.
@@ -28,44 +27,61 @@ object AgyHubTerminals {
             state.generation, state.accountRevision, AgyAccounts.executionGeneration, rust)
     }
 
-    private fun project(id: String, values: List<TerminalInfo>, origin: Origin): Snapshot {
-        val entries = values.groupBy { it.terminal_id }.values.mapNotNull { rows ->
+    private fun project(id: String, values: JSONArray?, origin: Origin): Snapshot {
+        val rawItems = values.mapObjects { it }
+        val entries = rawItems.groupBy { it.protoString("terminalId") }.values.mapNotNull { rows ->
             val entry = rows.singleOrNull() ?: return@mapNotNull null
-            if (entry.terminal_id.isBlank() || entry.terminal_id.length > 256 ||
-                entry.conversation_id != id || entry.project_id.isNotBlank()) return@mapNotNull null
-            Terminal(entry.terminal_id, entry.title.take(256), entry.cwd.take(2048),
-                entry.pid.takeIf { it > 0 }, entry.workspace_uri.take(2048),
-                entry.created_at?.let { "${it.seconds}:${it.nanos}" })
+            val terminalId = entry.protoString("terminalId")
+            val conversationId = entry.protoString("conversationId")
+            val projectId = entry.protoString("projectId")
+            if (terminalId.isBlank() || terminalId.length > 256 ||
+                conversationId != id || projectId.isNotBlank()) return@mapNotNull null
+            Terminal(
+                id = terminalId,
+                title = entry.protoString("title").take(256),
+                cwd = entry.protoString("cwd").take(2048),
+                pid = entry.protoInt("pid").takeIf { it > 0 },
+                workspaceUri = entry.protoString("workspaceUri").take(2048),
+                createdAt = entry.protoTimestampIdentity("createdAt"),
+            )
         }.take(200)
-        return Snapshot(id, entries, values.size - entries.size, origin)
+        return Snapshot(id, entries, rawItems.size - entries.size, origin)
     }
 
     suspend fun list(conversationId: String, hubUrl: String = AuthPreferences.currentHubUrl): Result<Snapshot> {
         require(conversationId.isNotBlank())
-        return withAgyHubCascade(hubUrl, conversationId) { client ->
+        return withAgyHubJsonCascade(hubUrl, conversationId) { client ->
             val before = origin(hubUrl)
-            val entries = client.ListTerminals().execute(ListTerminalsRequest(conversation_id = conversationId)).terminals
+            val entries = client.unary(
+                method = "ListTerminals",
+                body = JSONObject().put("conversationId", conversationId),
+                requireBody = true,
+            ).optJSONArray("terminals")
             check(origin(hubUrl) == before)
             project(conversationId, entries, before)
         }
     }
 
     suspend fun close(snapshot: Snapshot, terminal: Terminal): Result<CloseResult> =
-        withAgyHubCascade(snapshot.origin.endpoint, snapshot.conversationId) { client ->
+        withAgyHubJsonCascade(snapshot.origin.endpoint, snapshot.conversationId) { client ->
             val id = snapshot.conversationId
             val before = snapshot.origin
             // Require a native creation identity and PID before offering a
             // destructive operation. An ID alone may be stale or reused.
             check(terminal.createdAt != null && terminal.pid != null && terminal in snapshot.terminals)
             check(origin(before.endpoint) == before)
-            val request = ListTerminalsRequest(conversation_id = id)
-            val current = project(id, client.ListTerminals().execute(request).terminals, before)
+            val request = JSONObject().put("conversationId", id)
+            val current = project(id, client.unary("ListTerminals", request, requireBody = true).optJSONArray("terminals"), before)
             check(current.terminals.singleOrNull { it.id == terminal.id } == terminal &&
                 origin(before.endpoint) == before) { "Native terminal identity changed" }
-            client.CloseTerminal().execute(CloseTerminalRequest(terminal_id = terminal.id, force = false))
+            client.unary(
+                method = "CloseTerminal",
+                body = JSONObject().put("terminalId", terminal.id).put("force", false),
+            )
             check(origin(before.endpoint) == before)
-            val after = client.ListTerminals().execute(request).terminals
+            val after = client.unary("ListTerminals", request, requireBody = true).optJSONArray("terminals")
             check(origin(before.endpoint) == before)
-            CloseResult(after.any { it.terminal_id == terminal.id }, project(id, after, before))
+            val stillListed = after.mapObjects { it.protoString("terminalId") }.any { it == terminal.id }
+            CloseResult(stillListed, project(id, after, before))
         }
 }

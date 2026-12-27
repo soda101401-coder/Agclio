@@ -201,6 +201,11 @@ class AgyHubClient {
     ): Result<List<ai.antigem.data.remote.dto.BuildWithGooglePluginItemDto>> =
         pluginService.getBuildWithGooglePlugins(hubUrl)
 
+    suspend fun getAllPlugins(
+        hubUrl: String = AuthPreferences.currentHubUrl
+    ): Result<List<ai.antigem.data.remote.dto.InstalledPluginDto>> =
+        pluginService.getAllPlugins(hubUrl)
+
     suspend fun downloadBuildWithGooglePlugin(
         pluginId: String,
         hubUrl: String = AuthPreferences.currentHubUrl

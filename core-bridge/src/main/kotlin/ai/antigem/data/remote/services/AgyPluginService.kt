@@ -4,12 +4,6 @@ import android.util.Log
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.dto.*
-import exa.language_server_pb.DeletePluginRequest
-import exa.language_server_pb.DownloadBuildWithGooglePluginRequest
-import exa.language_server_pb.GetAllSkillsRequest
-import exa.language_server_pb.GetAvailableCascadePluginsRequest
-import exa.language_server_pb.GetBuildWithGooglePluginsRequest
-import exa.language_server_pb.Metadata
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -17,7 +11,7 @@ import org.json.JSONObject
 
 /**
  * Service for Google Plugins, Cascade Marketplace, Skills, and MCP auto-configuration.
- * Uses typed Square Wire AgyLanguageService gRPC client.
+ * Uses framed gRPC-Web JSON transport without generated protobuf stubs.
  */
 class AgyPluginService(
     private val mcpService: AgyMcpService = AgyMcpService.instance
@@ -25,6 +19,21 @@ class AgyPluginService(
     companion object {
         private const val TAG = "AgyPluginService"
         val instance by lazy { AgyPluginService() }
+
+        private val VISIBILITY_BY_NUMBER = mapOf(
+            0 to "VISIBILITY_UNSPECIFIED",
+            1 to "PUBLIC",
+            2 to "GOOGLE_INTERNAL",
+        )
+
+        private val DISCOVERY_CATEGORY_BY_NUMBER = mapOf(
+            0 to "DISCOVERY_CATEGORY_UNSPECIFIED",
+            1 to "DISCOVERY_CATEGORY_BUILTIN",
+            2 to "DISCOVERY_CATEGORY_INSTALLED",
+            3 to "DISCOVERY_CATEGORY_GOOGLE3",
+            4 to "DISCOVERY_CATEGORY_CONFIG",
+            5 to "DISCOVERY_CATEGORY_WORKSPACE",
+        )
     }
 
     /**
@@ -35,49 +44,86 @@ class AgyPluginService(
         searchQuery: String = "",
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<List<AvailableCascadePluginDto>> = withContext(Dispatchers.IO) {
-        val req = GetAvailableCascadePluginsRequest(
-            os = os,
-            search_query = searchQuery,
-            metadata = Metadata()
-        )
-        withAgyHubAccount(hubUrl) { it.GetAvailableCascadePlugins().execute(req) }.map { res ->
-            res.plugins.map { p ->
-                val localDto = p.local?.let { loc ->
-                    CascadePluginLocalDto(
-                        commands = loc.commands.mapValues { (_, cmdVal) ->
-                            CascadePluginCommandWrapperDto(
-                                template = cmdVal.template?.let { t ->
-                                    CascadePluginCommandTemplateDto(
-                                        command = t.command,
-                                        args = t.args,
-                                        env = t.env
-                                    )
-                                }
-                            )
+        val req = JSONObject()
+            .put("metadata", JSONObject())
+            .put("os", os)
+            .put("searchQuery", searchQuery)
+        withAgyHubJsonAccount(hubUrl) { client ->
+            val res = client.unary("GetAvailableCascadePlugins", req, requireBody = true)
+            res.optJSONArray("plugins").mapObjects { p ->
+                val localDto = p.optJSONObject("local")?.let { loc ->
+                    val commandsObj = loc.optJSONObject("commands")
+                    val commands = LinkedHashMap<String, CascadePluginCommandWrapperDto>()
+                    if (commandsObj != null) {
+                        val keys = commandsObj.keys()
+                        while (keys.hasNext()) {
+                            val key = keys.next()
+                            val cmdVal = commandsObj.optJSONObject(key) ?: continue
+                            val tmpl = cmdVal.optJSONObject("template")?.let { t ->
+                                CascadePluginCommandTemplateDto(
+                                    command = t.protoString("command"),
+                                    args = t.protoStringList("args"),
+                                    env = t.protoStringMap("env"),
+                                )
+                            }
+                            commands[key] = CascadePluginCommandWrapperDto(template = tmpl)
                         }
-                    )
+                    }
+                    CascadePluginLocalDto(commands = commands)
                 }
 
-                val remoteDto = p.remote?.let { rem ->
+                val remoteDto = p.optJSONObject("remote")?.let { rem ->
                     CascadePluginRemoteDto(
-                        template = rem.template?.let { t ->
+                        template = rem.optJSONObject("template")?.let { t ->
                             CascadePluginRemoteTemplateDto(
-                                serverUrl = t.server_url,
-                                authProviderType = t.auth_provider_type
+                                serverUrl = t.protoString("serverUrl"),
+                                authProviderType = t.protoString("authProviderType"),
                             )
                         }
                     )
                 }
 
                 AvailableCascadePluginDto(
-                    id = p.id,
-                    title = p.title,
-                    description = p.description,
-                    link = p.link,
-                    readme = p.readme,
-                    trustLevel = p.trust_level,
+                    id = p.protoString("id"),
+                    title = p.protoString("title"),
+                    description = p.protoString("description"),
+                    link = p.protoString("link"),
+                    readme = p.protoString("readme"),
+                    trustLevel = p.protoString("trustLevel"),
                     local = localDto,
-                    remote = remoteDto
+                    remote = remoteDto,
+                )
+            }
+        }
+    }
+
+    /**
+     * Lists all installed native AGY plugins and their bundled skills.
+     */
+    suspend fun getAllPlugins(
+        hubUrl: String = AuthPreferences.currentHubUrl
+    ): Result<List<InstalledPluginDto>> = withContext(Dispatchers.IO) {
+        withAgyHubJsonAccount(hubUrl) { client ->
+            val res = client.unary("GetAllPlugins", JSONObject(), requireBody = true)
+            res.optJSONArray("plugins").mapObjects { p ->
+                val name = p.protoString("name")
+                InstalledPluginDto(
+                    name = name,
+                    displayName = p.protoString("displayName").ifBlank { name },
+                    description = p.protoString("description"),
+                    version = p.protoString("version"),
+                    logo = p.protoString("logo"),
+                    path = p.protoString("path"),
+                    isGlobal = p.protoBool("isGlobal"),
+                    skills = p.optJSONArray("skills").mapObjects { s ->
+                        InstalledSkillDto(
+                            name = s.protoString("name"),
+                            description = s.protoString("description"),
+                            path = s.protoString("path"),
+                            content = s.protoString("content"),
+                            baseDir = s.protoString("baseDir"),
+                        )
+                    },
                 )
             }
         }
@@ -174,56 +220,64 @@ class AgyPluginService(
     suspend fun getBuildWithGooglePlugins(
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<List<BuildWithGooglePluginItemDto>> = withContext(Dispatchers.IO) {
-        val req = GetBuildWithGooglePluginsRequest()
-        withAgyHubAccount(hubUrl) { it.GetBuildWithGooglePlugins().execute(req) }.map { res ->
-            res.plugins.map { item ->
-                val pluginDto = item.plugin?.let { p ->
-                    val localDto = p.local?.let { loc ->
-                        PluginLocalConfigDto(
-                            commands = loc.commands.mapValues { (_, cmdVal) ->
-                                PluginCommandSpecDto(
-                                    commandTemplate = cmdVal.command_template?.let { t ->
-                                        PluginCommandTemplateDto(
-                                            command = t.command,
-                                            args = t.args,
-                                            env = t.env
-                                        )
-                                    },
-                                    variables = cmdVal.variables.map { v ->
-                                        PluginConfigVariableDto(
-                                            name = v.name,
-                                            title = v.title,
-                                            description = v.description
-                                        )
-                                    }
+        withAgyHubJsonAccount(hubUrl) { client ->
+            val res = client.unary("GetBuildWithGooglePlugins", JSONObject(), requireBody = true)
+            res.optJSONArray("plugins").mapObjects { item ->
+                val pluginDto = item.optJSONObject("plugin")?.let { p ->
+                    val localDto = p.optJSONObject("local")?.let { loc ->
+                        val commandsObj = loc.optJSONObject("commands")
+                        val commands = LinkedHashMap<String, PluginCommandSpecDto>()
+                        if (commandsObj != null) {
+                            val keys = commandsObj.keys()
+                            while (keys.hasNext()) {
+                                val key = keys.next()
+                                val cmdVal = commandsObj.optJSONObject(key) ?: continue
+                                val tmpl = cmdVal.optJSONObject("commandTemplate")?.let { t ->
+                                    PluginCommandTemplateDto(
+                                        command = t.protoString("command"),
+                                        args = t.protoStringList("args"),
+                                        env = t.protoStringMap("env"),
+                                    )
+                                }
+                                val variables = cmdVal.optJSONArray("variables").mapObjects { v ->
+                                    PluginConfigVariableDto(
+                                        name = v.protoString("name"),
+                                        title = v.protoString("title"),
+                                        description = v.protoString("description"),
+                                    )
+                                }
+                                commands[key] = PluginCommandSpecDto(
+                                    commandTemplate = tmpl,
+                                    variables = variables,
                                 )
                             }
-                        )
+                        }
+                        PluginLocalConfigDto(commands = commands)
                     }
 
-                    val remoteDto = p.remote?.let { rem ->
+                    val remoteDto = p.optJSONObject("remote")?.let { rem ->
                         PluginRemoteConfigDto(
-                            remoteTemplate = rem.remote_template?.let { t ->
-                                PluginRemoteTemplateDto(serverUrl = t.server_url)
+                            remoteTemplate = rem.optJSONObject("remoteTemplate")?.let { t ->
+                                PluginRemoteTemplateDto(serverUrl = t.protoString("serverUrl"))
                             }
                         )
                     }
 
                     BuildWithGooglePluginDto(
-                        name = p.name,
-                        uid = p.uid,
-                        description = p.description,
-                        trustLevel = p.trust_level,
+                        name = p.protoString("name"),
+                        uid = p.protoString("uid"),
+                        description = p.protoString("description"),
+                        trustLevel = p.protoString("trustLevel"),
                         local = localDto,
-                        remote = remoteDto
+                        remote = remoteDto,
                     )
                 }
 
                 BuildWithGooglePluginItemDto(
                     plugin = pluginDto,
-                    gstatic = item.gstatic?.let { GstaticLinkDto(link = it.link) },
-                    versionShas = item.version_shas,
-                    visibility = item.visibility.name
+                    gstatic = item.optJSONObject("gstatic")?.let { GstaticLinkDto(link = it.protoString("link")) },
+                    versionShas = item.protoStringMap("versionShas"),
+                    visibility = item.protoEnumName("visibility", VISIBILITY_BY_NUMBER, "VISIBILITY_UNSPECIFIED"),
                 )
             }
         }
@@ -236,15 +290,16 @@ class AgyPluginService(
         pluginId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<String> = withContext(Dispatchers.IO) {
-        val req = DownloadBuildWithGooglePluginRequest(plugin_id = pluginId)
-        withAgyHubAccount(hubUrl) { client ->
+        val req = JSONObject().put("pluginId", pluginId)
+        withAgyHubJsonAccount(hubUrl) { client ->
             val origin = AgyHubPinnedOperation.capture()
-            val res = client.DownloadBuildWithGooglePlugin().execute(req)
-            check(res.success) { res.message.ifBlank { "Download failed" } }
+            val res = client.unary("DownloadBuildWithGooglePlugin", req, requireBody = true)
+            val message = res.protoString("message")
+            check(res.protoBool("success")) { message.ifBlank { "Download failed" } }
             // The mutation is already confirmed; refresh is a separate native
             // read/refresh concern, never repeat the installation or deletion.
             val refresh = mcpService.refreshMcpServers(hubUrl, stillCurrent = { origin.verifyWorkspaceScope(); true })
-            if (refresh.isSuccess) res.message.ifBlank { "Plugin installed successfully" }
+            if (refresh.isSuccess) message.ifBlank { "Plugin installed successfully" }
             else "插件已安装，但原生 MCP 刷新未确认。请刷新核对，不要重复安装。"
         }
     }
@@ -256,15 +311,16 @@ class AgyPluginService(
         pluginId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<String> = withContext(Dispatchers.IO) {
-        val req = DeletePluginRequest(plugin_id = pluginId)
-        withAgyHubAccount(hubUrl) { client ->
+        val req = JSONObject().put("pluginId", pluginId)
+        withAgyHubJsonAccount(hubUrl) { client ->
             val origin = AgyHubPinnedOperation.capture()
-            val res = client.DeletePlugin().execute(req)
-            check(res.success) { res.message.ifBlank { "Delete failed" } }
+            val res = client.unary("DeletePlugin", req, requireBody = true)
+            val message = res.protoString("message")
+            check(res.protoBool("success")) { message.ifBlank { "Delete failed" } }
             // The mutation is already confirmed; refresh is a separate native
             // read/refresh concern, never repeat the installation or deletion.
             val refresh = mcpService.refreshMcpServers(hubUrl, stillCurrent = { origin.verifyWorkspaceScope(); true })
-            if (refresh.isSuccess) res.message.ifBlank { "Plugin deleted successfully" }
+            if (refresh.isSuccess) message.ifBlank { "Plugin deleted successfully" }
             else "插件已删除，但原生 MCP 刷新未确认。请刷新核对，不要重复删除。"
         }
     }
@@ -276,25 +332,31 @@ class AgyPluginService(
         workspaceUris: List<String> = emptyList(),
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<List<SkillDefinitionDto>> = withContext(Dispatchers.IO) {
-        val req = GetAllSkillsRequest(workspace_uris = workspaceUris)
-        withAgyHubAccount(hubUrl) { it.GetAllSkills().execute(req) }.map { res ->
-            val list = res.skills.map { s ->
+        val req = JSONObject().apply {
+            if (workspaceUris.isNotEmpty()) put("workspaceUris", JSONArray(workspaceUris))
+        }
+        withAgyHubJsonAccount(hubUrl) { client ->
+            val res = client.unary("GetAllSkills", req, requireBody = true)
+            res.optJSONArray("skills").mapObjects { s ->
+                val name = s.protoString("name")
                 SkillDefinitionDto(
-                    path = s.path,
-                    name = s.name,
-                    displayName = s.display_name.ifBlank { s.name },
-                    description = s.description,
-                    content = s.content,
-                    isBuiltin = s.is_builtin,
-                    pluginName = s.plugin_name.takeIf { it.isNotBlank() },
-                    logo = s.logo.takeIf { it.isNotBlank() },
-                    baseDir = s.base_dir,
-                    discoveredIn = s.discovered_in,
-                    discoveryCategory = s.discovery_category.name
+                    path = s.protoString("path"),
+                    name = name,
+                    displayName = s.protoString("displayName").ifBlank { name },
+                    description = s.protoString("description"),
+                    content = s.protoString("content"),
+                    isBuiltin = s.protoBool("isBuiltin"),
+                    pluginName = s.protoString("pluginName").takeIf { it.isNotBlank() },
+                    logo = s.protoString("logo").takeIf { it.isNotBlank() },
+                    baseDir = s.protoString("baseDir"),
+                    discoveredIn = s.protoString("discoveredIn"),
+                    discoveryCategory = s.protoEnumName(
+                        "discoveryCategory",
+                        DISCOVERY_CATEGORY_BY_NUMBER,
+                        "DISCOVERY_CATEGORY_UNSPECIFIED",
+                    ),
                 )
             }
-
-            list
         }
     }
 }
