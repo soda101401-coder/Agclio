@@ -635,22 +635,23 @@ internal fun mergeGroupedFileDiffEntries(
     val changeType = when {
         last.changeType == "delete" -> "delete"
         first.changeType == "add" -> "add"
+        list.any { it.changeType == "rename" } -> "rename"
         else -> last.changeType.ifBlank { first.changeType }
     }
-    val anyAdded = list.any { it.addedLines != null }
-    val anyRemoved = list.any { it.removedLines != null }
+    val allAdded = list.all { it.addedLines != null }
+    val allRemoved = list.all { it.removedLines != null }
     ai.antigem.domain.model.FileDiffEntry(
         path = path,
         changeType = changeType,
-        addedLines = if (anyAdded) list.sumOf { it.addedLines ?: 0 } else null,
-        removedLines = if (anyRemoved) list.sumOf { it.removedLines ?: 0 } else null,
+        addedLines = if (allAdded) list.sumOf { it.addedLines ?: 0 } else null,
+        removedLines = if (allRemoved) list.sumOf { it.removedLines ?: 0 } else null,
+        oldPath = list.firstNotNullOfOrNull { it.oldPath },
         diffPreview = buildString {
             for (entry in list) {
                 val preview = entry.diffPreview
-                val lastChar = preview.indexOfLast { !it.isWhitespace() }
-                if (lastChar < 0) continue
-                if (isNotEmpty()) append('\n')
-                append(preview, 0, lastChar + 1)
+                if (preview.isBlank()) continue
+                if (isNotEmpty() && last() != '\n') append('\n')
+                append(preview)
             }
         },
     )

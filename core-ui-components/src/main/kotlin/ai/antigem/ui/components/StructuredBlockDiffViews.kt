@@ -360,24 +360,27 @@ internal fun diffNewLineNumbers(lines: List<String>): List<Int?> =
         scanDiffHunks(lines.asSequence()) { index, _, lineNumber -> numbers[index] = lineNumber }
     }
 
-/** Counts real hunk bodies when present; still accepts provider snippets without hunk headers. */
-fun unifiedDiffCounts(text: String): Pair<Int, Int>? {
-    var added = 0
-    var removed = 0
-    val lines = text.lineSequence()
-    val foundHunk = scanDiffHunks(lines) { _, prefix, _ ->
-        if (prefix == '+') added++
-        if (prefix == '-') removed++
-    }
+/** Semantic line markers: hunk bodies take precedence over patch file headers. */
+internal fun diffContentPrefixes(lines: List<String>): List<Char?> {
+    val prefixes = MutableList<Char?>(lines.size) { null }
+    val foundHunk = scanDiffHunks(lines.asSequence()) { index, prefix, _ -> prefixes[index] = prefix }
     if (!foundHunk) {
-        lines.forEach { line ->
-            when {
-                line.startsWith("+++ ") || line.startsWith("--- ") -> Unit
-                line.startsWith("+") -> added++
-                line.startsWith("-") -> removed++
+        lines.forEachIndexed { index, line ->
+            val isFileHeader = (line.startsWith("--- ") && lines.getOrNull(index + 1)?.startsWith("+++ ") == true) ||
+                (line.startsWith("+++ ") && lines.getOrNull(index - 1)?.startsWith("--- ") == true)
+            if (!isFileHeader && (line.startsWith("+") || line.startsWith("-"))) {
+                prefixes[index] = line.first()
             }
         }
     }
+    return prefixes
+}
+
+/** Counts real hunk bodies when present; still accepts provider snippets without hunk headers. */
+fun unifiedDiffCounts(text: String): Pair<Int, Int>? {
+    val prefixes = diffContentPrefixes(text.lines())
+    val added = prefixes.count { it == '+' }
+    val removed = prefixes.count { it == '-' }
     return if (added > 0 || removed > 0) added to removed else null
 }
 
@@ -438,12 +441,13 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
                 ) {
                     val diffLines = remember(entry.diffPreview) { entry.diffPreview.lines().take(60) }
                     val lineNumbers = remember(diffLines) { diffNewLineNumbers(diffLines) }
+                    val prefixes = remember(diffLines) { diffContentPrefixes(diffLines) }
                     diffLines.forEachIndexed { index, line ->
                         val sourceLine = lineNumbers[index]?.takeIf { canOpenFile }
                         val (bg, fg) = when {
-                            line.startsWith("+") && !line.startsWith("+++") ->
+                            prefixes[index] == '+' ->
                                 AppColors.editorAddedBg to AppColors.editorAddedText
-                            line.startsWith("-") && !line.startsWith("---") ->
+                            prefixes[index] == '-' ->
                                 AppColors.editorRemovedBg to AppColors.editorRemovedText
                             line.startsWith("@@") ->
                                 AppColors.editorInfoBg to AppColors.editorInfoText

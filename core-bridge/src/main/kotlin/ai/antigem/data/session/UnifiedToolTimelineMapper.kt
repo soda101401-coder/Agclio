@@ -117,11 +117,12 @@ object UnifiedToolTimelineMapper {
                     changeType = obj.str("changeType") ?: obj.str("kind") ?: obj.str("action") ?: "modify",
                     addedLines = obj.int("addedLines") ?: obj.int("additions"),
                     removedLines = obj.int("removedLines") ?: obj.int("deletions"),
-                    diffPreview = obj.str("diffPreview") ?: obj.str("diff") ?: obj.str("patch").orEmpty(),
+                    diffPreview = obj.rawText("diffPreview") ?: obj.rawText("diff") ?: obj.rawText("patch").orEmpty(),
+                    oldPath = obj.str("oldPath") ?: obj.str("previousPath"),
                 )
             }
         } else {
-            val singleDiff = meta.str("diff") ?: meta.str("patch")
+            val singleDiff = meta.rawText("diff") ?: meta.rawText("patch")
             val primaryPath = tool.filePaths.firstOrNull() ?: meta.str("path") ?: meta.str("filePath")
             if (singleDiff != null && primaryPath != null) {
                 val (added, removed) = countUnifiedDiffLines(singleDiff)
@@ -132,6 +133,7 @@ object UnifiedToolTimelineMapper {
                         addedLines = meta.int("addedLines") ?: added,
                         removedLines = meta.int("removedLines") ?: removed,
                         diffPreview = singleDiff,
+                        oldPath = meta.str("oldPath") ?: meta.str("previousPath"),
                     )
                 )
             } else {
@@ -226,6 +228,9 @@ object UnifiedToolTimelineMapper {
         }
         return added to removed
     }
+
+    private fun JsonObject.rawText(key: String): String? =
+        (this[key] as? JsonPrimitive)?.contentOrNull
 
     private fun JsonObject.str(key: String): String? =
         (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }

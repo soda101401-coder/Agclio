@@ -434,7 +434,9 @@ internal fun buildAgyDiffTurnGroups(
         if (turn.touchedPaths.isEmpty()) continue
         val turnEntries = entries.filter { entry ->
             val normEntry = normalizeDiffPath(entry.path)
-            turn.touchedPaths.any { touched -> pathsReferToSameFile(normEntry, touched) }
+            // This receipt is cumulative. Assign it to a turn only when exactly
+            // one native turn touched that exact path; otherwise keep it in Other.
+            turns.singleOrNull { candidate -> candidate.touchedPaths.any { it == normEntry } } == turn
         }
         if (turnEntries.isNotEmpty()) {
             turnEntries.forEach { matchedEntryPaths.add(it.path) }
@@ -467,12 +469,3 @@ internal fun buildAgyDiffTurnGroups(
     return groups
 }
 
-private fun pathsReferToSameFile(a: String, b: String): Boolean {
-    if (a.equals(b, ignoreCase = true)) return true
-    val cleanA = a.trimStart('/')
-    val cleanB = b.trimStart('/')
-    if (cleanA.isEmpty() || cleanB.isEmpty()) return false
-    return cleanA.equals(cleanB, ignoreCase = true) ||
-        cleanA.endsWith("/$cleanB", ignoreCase = true) ||
-        cleanB.endsWith("/$cleanA", ignoreCase = true)
-}

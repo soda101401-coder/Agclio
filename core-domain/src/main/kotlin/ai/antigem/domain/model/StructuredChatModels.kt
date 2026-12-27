@@ -127,7 +127,9 @@ data class FileDiffEntry(
     val changeType: String = "modify", // add, modify, delete, rename
     val addedLines: Int? = null,
     val removedLines: Int? = null,
-    val diffPreview: String = ""
+    val diffPreview: String = "",
+    /** Native source path for an explicit rename, never inferred from similar content. */
+    val oldPath: String? = null,
 )
 
 /**

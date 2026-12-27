@@ -378,6 +378,7 @@ private fun FileDiffPreviewSheet(
                         entry.diffPreview.lines().take(SHEET_MAX_DIFF_LINES)
                     }
                     val lineNumbers = remember(diffLines) { diffNewLineNumbers(diffLines) }
+                    val prefixes = remember(diffLines) { diffContentPrefixes(diffLines) }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -388,9 +389,9 @@ private fun FileDiffPreviewSheet(
                         diffLines.forEachIndexed { index, line ->
                             val sourceLine = lineNumbers[index]?.takeIf { canOpenFile }
                             val (bg, fg) = when {
-                                line.startsWith("+") && !line.startsWith("+++") ->
+                                prefixes[index] == '+' ->
                                     AppColors.editorAddedBg to AppColors.editorAddedText
-                                line.startsWith("-") && !line.startsWith("---") ->
+                                prefixes[index] == '-' ->
                                     AppColors.editorRemovedBg to AppColors.editorRemovedText
                                 line.startsWith("@@") ->
                                     AppColors.editorInfoBg to AppColors.editorInfoText
@@ -515,5 +516,6 @@ private fun changeTypeColor(
 private fun changeTypeLabel(changeType: String): String = when {
     changeType.equals("add", ignoreCase = true) -> stringResource(R.string.agclio_execution_change_added)
     changeType.equals("delete", ignoreCase = true) -> stringResource(R.string.agclio_execution_change_deleted)
+    changeType.equals("rename", ignoreCase = true) -> stringResource(R.string.agclio_file_ui_rename)
     else -> stringResource(R.string.agclio_execution_change_modified)
 }
