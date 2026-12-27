@@ -31,6 +31,7 @@ pub(crate) mod attachment_resources;
 pub(crate) mod shared_mcp;
 pub(crate) mod skills_catalog;
 pub mod projects;
+pub(crate) mod video_studio;
 pub(crate) mod ws_hub;
 
 use axum::{
@@ -191,6 +192,8 @@ impl PublicServices {
         let conversation_catalog_router =
             conversation_catalog::routes(self.home_dir.clone(), self.ws_hub.clone());
 
+        let video_router = video_studio::routes(self.home_dir.clone(), self.ws_hub.clone());
+
         let ws_router = Router::new()
             .route("/ws", get(ws_hub::serve_ws))
             .with_state(self.ws_hub);
@@ -216,6 +219,7 @@ impl PublicServices {
             .merge(claude_voice_token::routes(self.home_dir.clone(), managed_profiles))
             .merge(extensions_gateway::routes(self.home_dir.clone(), session_store))
             .merge(skills_catalog::routes(self.home_dir))
+            .merge(video_router)
             .merge(ws_router)
     }
 }

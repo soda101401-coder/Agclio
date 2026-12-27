@@ -583,6 +583,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         services.git_work = session_builder.native_work_counter();
         let host_requests_for_codex = services.host_requests.clone();
         protected = protected.merge(services.routes(managed_profiles, session_builder.store()));
+        capabilities.push("video-studio-v1");
         if let Some((core, binary)) = claude_stdio_arg {
             let (routes, host, cleanup) = claude_stdio::remote_routes_with_handle(
                 PathBuf::from(core), PathBuf::from(binary), home_dir.clone(), projects_dir.clone(), shutdown.clone(),

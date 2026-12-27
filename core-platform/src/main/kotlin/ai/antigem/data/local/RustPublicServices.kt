@@ -64,6 +64,10 @@ object RustPublicServices {
         val url: String,
         val headers: Map<String, String> = emptyMap(),
     )
+    data class VideoMcpEndpoint(
+        val url: String,
+        val headers: Map<String, String> = emptyMap(),
+    )
     data class TeamMcpEndpoint(
         val url: String,
         val headers: Map<String, String> = emptyMap(),
@@ -110,6 +114,11 @@ object RustPublicServices {
         readOnly: Boolean = false,
         namespace: String = "default",
     ): MemoryMcpEndpoint? = localMemoryMcpEndpointImpl(context, runtimeId, readOnly, namespace)
+
+    /** Resolves the loopback `/api/mcp/video` endpoint and auth header for local agents. */
+    suspend fun localVideoMcpEndpoint(
+        context: Context,
+    ): VideoMcpEndpoint? = localVideoMcpEndpointImpl(context)
 
     /** Resolves the loopback `/api/mcp/team` endpoint and caller auth headers for local agents. */
     suspend fun localTeamMcpEndpoint(

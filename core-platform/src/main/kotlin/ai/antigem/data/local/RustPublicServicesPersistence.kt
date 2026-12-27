@@ -60,6 +60,25 @@ internal suspend fun RustPublicServices.localMemoryMcpEndpointImpl(
     )
 }
 
+internal suspend fun localVideoMcpEndpointImpl(
+    context: Context,
+): RustPublicServices.VideoMcpEndpoint? {
+    if (AuthPreferences.isRemoteEndpoint()) return null
+    val appContext = context.applicationContext
+    if (LocalServerManager.rustHostAvailable(appContext)) {
+        val session = LocalServerManager.ensureRustHost(appContext)
+        if ("video-studio-v1" !in session.capabilities) return null
+        return RustPublicServices.VideoMcpEndpoint(
+            url = session.baseUrl.trimEnd('/') + "/api/mcp/video",
+            headers = mapOf(session.authHeaderName to "1"),
+        )
+    }
+    return RustPublicServices.VideoMcpEndpoint(
+        url = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/mcp/video",
+        headers = emptyMap(),
+    )
+}
+
 internal fun RustPublicServices.memoryScopeImpl(runtimeId: String? = null): String {
     val context = app
     val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
