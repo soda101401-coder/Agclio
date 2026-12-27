@@ -1,13 +1,11 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.AppMotion
 import ai.antigem.theme.Ios27Motion
 import ai.antigem.theme.PopupMotionStyle
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -53,7 +51,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -279,150 +276,6 @@ internal class DsPopupSlideController {
         updatePointerStretch(local - body.topLeft, body.width, body.height, allowStretch = !body.contains(local))
         return local
     }
-}
-
-/** Carries the original down/move/up across same-window overlays and Popup windows. */
-@Stable
-class DsPopupCarryState internal constructor() {
-    internal var controller: DsPopupSlideController? = null
-        private set
-    private var onHapticTick: (() -> Unit)? = null
-    private var onInvalidRelease: (() -> Unit)? = null
-    private var mapTouch: ((Offset) -> Offset?)? = null
-
-    /** The specialized history/model lists keep their existing hover and row identity. */
-    fun previewDrag(screenPosition: Offset) {
-        val ctrl = controller ?: return
-        val mapper = mapTouch
-        val point = if (mapper != null) mapper(screenPosition) else screenPosition
-        if (point != null) ctrl.updateStretchAtScreen(point)
-        else ctrl.clearPointerStretch()
-    }
-
-    fun clearPreview() { controller?.clearPointerStretch() }
-    var pointerHeld by mutableStateOf(false)
-        private set
-    internal var heldOpen: Boolean = false
-        private set
-
-    /** Call from the real accessible long-click action, not from a separate gesture timer. */
-    fun openedFromLongPress() {
-        heldOpen = pointerHeld
-    }
-
-    internal fun begin() {
-        pointerHeld = true
-        heldOpen = false
-    }
-
-    internal fun attach(
-        controller: DsPopupSlideController,
-        onInvalidRelease: (() -> Unit)?,
-        mapTouch: ((Offset) -> Offset?)?,
-        onHapticTick: () -> Unit,
-    ) {
-        this.controller = controller
-        this.onInvalidRelease = onInvalidRelease
-        this.mapTouch = mapTouch
-        this.onHapticTick = onHapticTick
-    }
-
-    internal fun detach(controller: DsPopupSlideController) {
-        if (this.controller === controller) {
-            this.controller = null
-            onHapticTick = null
-            onInvalidRelease = null
-            mapTouch = null
-        }
-    }
-
-    internal fun onCarryMove(screenPosition: Offset, tick: Boolean = true) {
-        val ctrl = controller ?: return
-        val mapper = mapTouch
-        val point = if (mapper != null) mapper(screenPosition) else screenPosition
-        if (point == null) {
-            ctrl.clearAll()
-            return
-        }
-        val changed = ctrl.updateHoverAtScreen(point, sliding = true)
-        if (tick && changed && ctrl.hoveredId != null) onHapticTick?.invoke()
-    }
-
-    internal fun end(sliding: Boolean, cancelled: Boolean) {
-        val ctrl = controller
-        val result = popupCarryRelease(heldOpen, sliding, cancelled, ctrl?.hoveredId != null)
-        heldOpen = false
-        pointerHeld = false
-        if (result == PopupCarryRelease.Select && ctrl?.commitHovered() == true) return
-        ctrl?.clearAll()
-        if (result == PopupCarryRelease.Dismiss) onInvalidRelease?.invoke()
-    }
-}
-
-@Composable
-fun rememberDsPopupCarryState(): DsPopupCarryState = remember { DsPopupCarryState() }
-
-/**
- * Observes the trigger's original touch. Taps and accessible long-clicks remain owned
- * by the button. It claims the touch only after the menu opens and travel clears the slop.
- */
-@Composable
-fun Modifier.dsPopupAnchorCarry(
-    state: DsPopupCarryState,
-    enabled: Boolean = true,
-    openImmediately: Boolean = false,
-    onOpen: (() -> Unit)? = null,
-): Modifier = composed {
-    val touchSlop = LocalViewConfiguration.current.touchSlop
-    val latestOnOpen by rememberUpdatedState(onOpen)
-    var anchorCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-
-    onGloballyPositioned { coords -> anchorCoords = coords }
-        .pointerInput(state, enabled, openImmediately, touchSlop) {
-            if (!enabled) return@pointerInput
-            coroutineScope {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    state.begin()
-                    var sliding = false
-                    var released = false
-                    var holdOpenJob = if (openImmediately) launch {
-                        delay(140L)
-                        latestOnOpen?.invoke()
-                    } else null
-                    try {
-                        while (true) {
-                            val changes = awaitPointerEvent(PointerEventPass.Initial).changes
-                            val change = changes.firstOrNull { it.id == down.id } ?: break
-                            if (change.isConsumed || changes.any { it.id != down.id && it.pressed }) break
-                            val distance = (change.position - down.position).getDistance()
-                            if (distance > touchSlop || state.controller != null || !change.pressed) {
-                                holdOpenJob?.cancel()
-                                holdOpenJob = null
-                            }
-                            if (state.controller != null && (sliding ||
-                                    popupCarryStartsSlide(distance, touchSlop, openImmediately))) {
-                                val coords = anchorCoords?.takeIf { it.isAttached } ?: break
-                                val screen = coords.localToScreen(change.position)
-                                if (!screen.x.isFinite() || !screen.y.isFinite()) break
-                                sliding = true
-                                // The up sample may differ from the last move or follow a scroll;
-                                // resolve against the actual live viewport before committing.
-                                state.onCarryMove(screen, tick = change.pressed)
-                                change.consume()
-                            }
-                            if (!change.pressed) {
-                                released = true
-                                break
-                            }
-                        }
-                    } finally {
-                        holdOpenJob?.cancel()
-                        state.end(sliding, cancelled = !released)
-                    }
-                }
-            }
-        }
 }
 
 internal val LocalPopupSlideController = compositionLocalOf<DsPopupSlideController?> { null }

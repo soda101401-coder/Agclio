@@ -6,10 +6,6 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.theme.DsPopupTriggerState
-import ai.antigem.ui.designsystem.dsSurfaceInnerRim
-import ai.antigem.ui.designsystem.dsSoftPopoverShadow
-import ai.antigem.ui.designsystem.DsSurfaceRimTier
-import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.openAgentSignInBrowser
@@ -17,80 +13,45 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.compose.animation.*
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import ai.antigem.data.preferences.AuthPreferences
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.theme.*
-import ai.antigem.ui.designsystem.DsMorphingContent
-import androidx.activity.compose.rememberLauncherForActivityResult
 import ai.antigem.ui.components.AttachmentSelectorBottomSheet
 import ai.antigem.ui.components.RawPayloadDialog
-import ai.antigem.ui.components.parseMarkdownBlocks
 import ai.antigem.ui.components.FileDetailsDialog
 import ai.antigem.ui.components.MarkdownDocViewerModal
 import ai.antigem.ui.components.SharedChatViewerModal
 import ai.antigem.ui.components.SharedChatLoadingDialog
-import ai.antigem.ui.components.ProjectPickerDialog
 import ai.antigem.ui.drawer.ArtifactsDrawerContent
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import java.io.File
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ai.antigem.ui.files.FileLinkOpener
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ArtifactSnapshot
 import ai.antigem.data.daemon.ProjectItem
-import ai.antigem.ui.cloud.cloudProjectsSection
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsFullScreenDialog
-import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
-
 
 /**
  * Antigravity OAuth login URL & verification/error dialogs.
@@ -562,258 +523,5 @@ private fun ChatPreviewDialogs(
             SharedChatViewerModal(data = state.data, onDismiss = { viewModel.sharedChatImports.clear(state) })
         }
         null -> Unit
-    }
-}
-
-/** One workspace selection path shared by the inline composer and other entry points. */
-@Composable
-internal fun ChatWorkspacePicker(
-    viewModel: ChatViewModel,
-    currentConv: Conversation?,
-    conversations: List<Conversation>,
-    isAgyChat: Boolean,
-    isPaseoChat: Boolean,
-    cloudEnabled: Boolean,
-    cloudProjects: List<ai.antigem.data.session.AgyCloudProjectV2>,
-    usedProjects: List<ProjectItem>,
-    onDismissProjectPicker: () -> Unit,
-    onOpenWorkspaceFolderBrowser: () -> Unit,
-    onOpenGitClone: () -> Unit,
-    onOpenCloudCreate: () -> Unit,
-    onOpenCloudProjects: () -> Unit,
-    onOpenProjectInstructions: (String) -> Unit = {},
-    inline: Boolean = false
-) {
-    LaunchedEffect(Unit) {
-        IdeDaemonManager.loadProjects(conversations)
-    }
-    val pickerContext = LocalContext.current
-    val currentConvPath = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(pickerContext, currentConv?.workspaceUri)
-    val nativeLocal = !isPaseoChat && currentConv?.acpProvider == null && !AuthPreferences.currentRemoteMode &&
-        currentConv?.agent in setOf(ai.antigem.domain.model.AgentKind.CODEX, ai.antigem.domain.model.AgentKind.OPENCODE)
-    val activeProj = if (currentConvPath.isNotBlank()) {
-        usedProjects.find {
-            ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(pickerContext, it.path) == currentConvPath
-        } ?: if (nativeLocal) null else ProjectItem(File(currentConvPath).name, currentConvPath)
-    } else null
-
-    val agyWorkspace = !isPaseoChat && isAgyChat
-    val chatCloudId = if (agyWorkspace) {
-        currentConv?.cloudProjectId ?: ai.antigem.data.session.RustBridgeControlStore.selectedAgyCloudProjectId.collectAsStateWithLifecycle().value
-    } else null
-    val cloudAvailable = agyWorkspace && cloudEnabled
-    val activeAgent = currentConv?.agent ?: viewModel.newChatAgent.collectAsStateWithLifecycle().value
-    val nativeCodex = !isPaseoChat && currentConv?.acpProvider == null &&
-        activeAgent == ai.antigem.domain.model.AgentKind.CODEX
-    val nativeClaude = !isPaseoChat && currentConv?.acpProvider == null &&
-        activeAgent == ai.antigem.domain.model.AgentKind.CLAUDE
-    val codexCloudCatalog = rememberCodexCloudCatalog(nativeCodex && !AuthPreferences.currentRemoteMode)
-    val codexCloudEnvs = codexCloudCatalog.entries
-    val codexCloudSelected = nativeCodex && currentConv?.isCloud == true
-    val cloudError = if (cloudAvailable && !nativeCodex)
-        ai.antigem.data.session.RustBridgeControlStore.agyCloudError.collectAsStateWithLifecycle().value else null
-    val cloudPickerSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = when {
-        nativeCodex && !AuthPreferences.currentRemoteMode -> fun androidx.compose.foundation.lazy.LazyListScope.() {
-            codexCloudSection(
-                envs = codexCloudEnvs,
-                error = codexCloudCatalog.error,
-            )
-        }
-        nativeClaude -> fun androidx.compose.foundation.lazy.LazyListScope.() {
-            claudeCloudWebSection(
-                onOpened = onDismissProjectPicker,
-            )
-        }
-        cloudAvailable -> fun androidx.compose.foundation.lazy.LazyListScope.() {
-            cloudProjectsSection(
-                projects = cloudProjects,
-                selectedId = chatCloudId,
-                error = cloudError,
-                onSelect = { id ->
-                    viewModel.setNewAgyChatCloudProject(id)
-                    onDismissProjectPicker()
-                }
-            )
-        }
-        else -> null
-    }
-    val anyCloudSelected = chatCloudId != null || codexCloudSelected
-    val isAcp = currentConv?.acpProvider != null
-    val editable = viewModel.canChangeChatWorkspace(currentConv)
-    val allowNoWorkspace = true
-    val onSelect: (ProjectItem?) -> Boolean = viewModel::selectChatWorkspace
-    val createCloud = onOpenCloudCreate.takeIf { cloudAvailable }
-    val manageCloud = onOpenCloudProjects.takeIf { cloudAvailable }
-    // Keep editor state inside the picker so opening it never dismisses its owner.
-    val directoryConversation = currentConv
-    val workingDirectoryContent: (@Composable () -> Unit)? =
-        if (directoryConversation != null && viewModel.canChangeWorkingDirectory(directoryConversation) && !isAcp) {
-            {
-                WorkingDirectoryEditor(
-                    conversation = directoryConversation,
-                    anchored = inline,
-                    onSave = { path -> viewModel.changeWorkingDirectory(directoryConversation.id, path) }
-                )
-            }
-        } else null
-    val openProjectInstructions: (ProjectItem) -> Unit = { project ->
-        project.path.takeIf { it.isNotBlank() }?.let(onOpenProjectInstructions)
-    }
-    val activeLocalGitPath = if (inline) null
-        else activeProj?.path?.takeIf { it.isNotBlank() && !anyCloudSelected && !AuthPreferences.currentRemoteMode }
-    val combinedExtraSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? =
-        if (cloudPickerSection == null && activeLocalGitPath == null) null
-        else fun androidx.compose.foundation.lazy.LazyListScope.() {
-            cloudPickerSection?.invoke(this)
-            if (activeLocalGitPath != null) {
-                item(key = "workspace_git_workbench_header") {
-                    ai.antigem.ui.designsystem.DsSectionHeader(
-                        title = "Git 与并行分支",
-                        modifier = androidx.compose.ui.Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-                item(key = "workspace_git_workbench_row") {
-                    ai.antigem.ui.components.WorkspacePickerRow(
-                        title = "Git 工作台",
-                        description = "查看变更、提交推送、创建或切换并行分支",
-                        icon = ai.antigem.ui.designsystem.DsRoundedIcons.Code,
-                        selected = false,
-                        index = 0,
-                        count = 1,
-                    ) {
-                        onDismissProjectPicker()
-                        viewModel.openChatGitWorkbench(currentConv, activeLocalGitPath)
-                    }
-                }
-            }
-        }
-    if (inline) {
-        ai.antigem.ui.components.ProjectPickerContent(
-            projects = usedProjects, activeProject = if (anyCloudSelected) null else activeProj,
-            onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
-            onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
-            onOpenProjectInstructions = openProjectInstructions,
-            cloudSection = combinedExtraSection, cloudSelected = anyCloudSelected,
-            editable = editable, allowNoWorkspace = allowNoWorkspace,
-            workingDirectoryContent = workingDirectoryContent,
-            onDismiss = onDismissProjectPicker, inline = true
-        )
-    } else {
-        ProjectPickerDialog(
-            projects = usedProjects, activeProject = if (anyCloudSelected) null else activeProj,
-            onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
-            onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
-            onOpenProjectInstructions = openProjectInstructions,
-            cloudSection = combinedExtraSection, cloudSelected = anyCloudSelected,
-            editable = editable, allowNoWorkspace = allowNoWorkspace,
-            workingDirectoryContent = workingDirectoryContent,
-            onDismiss = onDismissProjectPicker
-        )
-    }
-}
-
-/** The anchored picker shows only the row; the sheet keeps its in-place editor. */
-@Composable
-private fun WorkingDirectoryEditor(
-    conversation: Conversation,
-    anchored: Boolean,
-    onSave: (String) -> String?
-) {
-    val context = LocalContext.current
-    val focus = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    val configuredPath = conversation.workingDirectory ?: conversation.workspaceUri.removePrefix("file://")
-    val defaultPath = if (conversation.acpProvider != null || conversation.agent == ai.antigem.domain.model.AgentKind.CODEX) {
-        ai.antigem.data.local.RuntimeEnvironments.current(context).homePath
-    } else {
-        ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context).absolutePath
-    }
-    val displayedPath = configuredPath.ifBlank { defaultPath }
-    var editing by remember(conversation.id) { mutableStateOf(false) }
-    var path by remember(conversation.id) { mutableStateOf("") }
-    var error by remember(conversation.id) { mutableStateOf<String?>(null) }
-
-    fun finishEditing() {
-        focus.clearFocus(force = true)
-        keyboard?.hide()
-        editing = false
-        error = null
-    }
-
-    fun savePath() {
-        error = onSave(path.trim())
-        if (error == null) finishEditing()
-    }
-
-    val pathField: @Composable () -> Unit = {
-        DsTextField(
-            value = path,
-            onValueChange = { path = it; error = null },
-            modifier = Modifier.fillMaxWidth(),
-            label = stringResource(R.string.agent_working_directory_path),
-            singleLine = true,
-            isError = error != null,
-            supportingText = error
-        )
-    }
-
-    DsMorphingContent(
-        targetState = editing && !anchored,
-        modifier = Modifier.fillMaxWidth(),
-        direction = { from, to ->
-            if (!from && to) 1
-            else if (from && !to) -1
-            else 0
-        },
-        label = "working_directory_editor"
-    ) { isEditing ->
-        if (!isEditing) {
-            ai.antigem.ui.designsystem.DsActionItem(
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
-                        Text(stringResource(R.string.agent_working_directory))
-                        Text(
-                            displayedPath,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                },
-                leadingIcon = { Icon(ai.antigem.ui.designsystem.DsRoundedIcons.Folder, null) },
-                trailingIcon = { Icon(ai.antigem.ui.designsystem.DsRoundedIcons.Edit, null) },
-                onClick = {
-                    path = displayedPath
-                    error = null
-                    editing = true
-                }
-            )
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                Text(stringResource(R.string.agent_working_directory), style = MaterialTheme.typography.titleSmall)
-                pathField()
-                ai.antigem.ui.designsystem.DsActionPair(
-                    secondaryLabel = stringResource(android.R.string.cancel),
-                    primaryLabel = stringResource(android.R.string.ok),
-                    onSecondary = { finishEditing() },
-                    onPrimary = ::savePath
-                )
-            }
-        }
-    }
-    if (anchored && editing) {
-        DsConfirmDialog(
-            title = stringResource(R.string.agent_working_directory),
-            confirmLabel = stringResource(android.R.string.ok),
-            dismissLabel = stringResource(android.R.string.cancel),
-            onConfirm = ::savePath,
-            onDismiss = ::finishEditing,
-        ) {
-            pathField()
-        }
     }
 }

@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
@@ -64,70 +63,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.ScrollState
-import ai.antigem.domain.model.Conversation
-import ai.antigem.domain.model.ArtifactSnapshot
-import ai.antigem.data.checkpoint.CheckpointSummary
-import ai.antigem.data.remote.SlashCommandItem
-
-@Stable
-internal data class ChatTimelineUiState(
-    val currentConv: Conversation?,
-    val isExistingConversation: Boolean,
-    val messages: List<ChatMessage>,
-    val hasLocalAcpHistoryMessages: Boolean,
-    val feedItems: List<ChatFeedItem>,
-    val artifacts: List<ArtifactSnapshot>,
-    val attachments: List<ai.antigem.domain.model.ChatAttachment>,
-    val messageCheckpoints: Map<String, CheckpointSummary>,
-    val expandedToolRuns: Set<String>,
-    val activeConversationKey: String,
-    val agyHubUrl: String,
-    val isAgyChat: Boolean,
-    val isClaudeChat: Boolean,
-    val isOpenCodeChat: Boolean,
-    val isCodexChat: Boolean,
-    val isDshChat: Boolean = false,
-    val isReadOnlyChat: Boolean,
-    val isActivelyRunning: Boolean,
-    val systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
-    val conversationError: String?,
-    val connectingAcp: Boolean,
-    val engineStatus: ai.antigem.ui.agents.AgentStatusEntry?,
-    val effectiveSlashCommands: List<SlashCommandItem>,
-    val slashTrigger: SlashTrigger?,
-    val mentionTrigger: MentionTrigger?,
-    val isAtBottom: Boolean,
-    val shouldAutoScroll: Boolean,
-    val isUserDragging: Boolean,
-    val showScrollButton: Boolean,
-    val backgroundTaskCount: Int? = null,
-    val backgroundTaskSummary: String? = null,
-    val workingSnapshot: ai.antigem.domain.model.AgentRunSnapshot? = null,
-    val dockedQuestionId: String? = null,
-    val showToolResults: Boolean = true,
-    val speakingMessageId: String? = null
-)
-
-@Stable
-internal data class ChatTimelineCallbacks(
-    val handleClaudeCommand: (ai.antigem.data.agent.claude.ClaudeAppCommand) -> Unit,
-    val handleCodexCommand: (ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand) -> Unit,
-    val onOpenLocalServerOutput: () -> Unit,
-    val onShowRawPayload: ((String) -> Unit)?,
-    val onOpenReplyTelemetry: (ChatMessage) -> Unit,
-    val onPendingMessageAction: (PendingMessageAction?) -> Unit,
-    val onRestoreCheckpoint: (Pair<ChatMessage, CheckpointSummary>?) -> Unit,
-    val onOpenArtifactsDrawer: () -> Unit,
-    val onSetExpandedToolRuns: (Set<String>) -> Unit,
-    val onUserSentMessage: () -> Unit,
-    val onResumeFollowTail: () -> Unit,
-    val onPauseFollowTail: () -> Unit,
-    val onQuote: (String) -> Unit,
-    val onSwipeQuote: (String) -> Unit,
-    val onOpenCodexNativeChild: (String) -> Unit = {},
-    val onOpenBackgroundTasks: (() -> Unit)? = null,
-    val onToggleSpeak: (ChatMessage, String) -> Unit = { _, _ -> }
-)
 
 /**
  * Chat message timeline, empty/welcome state, connection/agent banners, and scroll-to-bottom control.
@@ -792,70 +727,4 @@ internal fun ChatTimeline(
         isAgyChat = isAgyChat,
         hasMessages = messages.isNotEmpty()
     )
-}
-
-/**
- * Returns the key of the trailing CompletedTools group in the active turn if no prose
- * has started after it yet. Once prose (AssistantBlock) or AssistantFooter appears after
- * a tool group, or the turn settles, that group folds in place instead of staying live.
- */
-internal fun activeTailTraceKey(
-    feedItems: List<ChatFeedItem>,
-    workingSnapshot: ai.antigem.domain.model.AgentRunSnapshot?
-): String? {
-    if (workingSnapshot == null) return null
-    for (i in feedItems.lastIndex downTo 0) {
-        when (val item = feedItems[i]) {
-            is ChatFeedItem.User -> if (!item.message.isSupplement) return null
-            is ChatFeedItem.CompletedTools -> return item.key
-            is ChatFeedItem.AssistantBlock,
-            is ChatFeedItem.AssistantFooter -> return null
-            else -> Unit
-        }
-    }
-    return null
-}
-
-/**
- * True when the active turn is already streaming prose at the timeline tail, so a separate
- * bottom "Generating" spinner is unnecessary while tokens are visibly arriving.
- */
-internal fun isStreamingProseAtTail(
-    feedItems: List<ChatFeedItem>,
-    workingSnapshot: ai.antigem.domain.model.AgentRunSnapshot?
-): Boolean {
-    if (workingSnapshot == null || workingSnapshot.phase != ai.antigem.domain.model.AgentRunPhase.GENERATING) {
-        return false
-    }
-    for (i in feedItems.lastIndex downTo 0) {
-        when (val item = feedItems[i]) {
-            is ChatFeedItem.User -> if (!item.message.isSupplement) return false
-            is ChatFeedItem.AssistantBlock -> return true
-            is ChatFeedItem.CompletedTools,
-            is ChatFeedItem.AssistantFooter -> return false
-            else -> Unit
-        }
-    }
-    return false
-}
-
-/**
- * Determines whether a unified Trace block should display its vertical-rail step list:
- * - While actively running at the turn tail, it stays collapsed by default (showing only
- *   the crisp live action) and expands on tap to switch to counts + step/diff details.
- * - The instant prose begins after the block or the turn settles, it folds shut in place
- *   unless explicitly expanded in settled history.
- */
-internal fun resolveTraceExpanded(
-    isLiveTrace: Boolean,
-    hasRecords: Boolean,
-    feedExpanded: Boolean,
-    firstBlockKey: String,
-    expandedToolRuns: Set<String>,
-    expandedLiveTraceKeys: Set<String>
-): Boolean {
-    if (isLiveTrace && hasRecords) {
-        return firstBlockKey in expandedLiveTraceKeys
-    }
-    return feedExpanded || firstBlockKey in expandedToolRuns
 }

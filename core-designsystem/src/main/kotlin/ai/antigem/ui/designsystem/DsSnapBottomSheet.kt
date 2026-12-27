@@ -39,17 +39,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -84,31 +81,6 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-
-@Stable
-internal class DsSheetStackEntry(
-    val presentation: () -> Float,
-    val reach: () -> Float,
-)
-
-@Stable
-internal class DsSheetStackController {
-    val entries = mutableStateListOf<DsSheetStackEntry>()
-
-    fun register(entry: DsSheetStackEntry) {
-        if (!entries.contains(entry)) entries.add(entry)
-    }
-
-    fun unregister(entry: DsSheetStackEntry) {
-        entries.remove(entry)
-    }
-}
-
-private val DefaultDsSheetStack = DsSheetStackController()
-internal val LocalDsSheetStack = staticCompositionLocalOf { DefaultDsSheetStack }
-
-/** Normal sheets keep their detents; a notice can fit measured content. */
-enum class DsSheetHeightPolicy { STANDARD, CONTENT_FIT }
 
 /**
  * Standard floating-to-edge snap sheet shared by [DsBottomSheet].

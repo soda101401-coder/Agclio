@@ -3,13 +3,8 @@ package ai.antigem.ui.team
 import ai.antigem.core.resources.R
 import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.AppMotion
-import ai.antigem.theme.isAppInDarkTheme
-import ai.antigem.theme.pressScaleFeedback
-import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.components.MarkdownContent
 import ai.antigem.ui.components.SelectTextSheet
 import ai.antigem.data.files.FileOpener
 import ai.antigem.data.local.RuntimeEnvironments
@@ -17,13 +12,8 @@ import ai.antigem.ui.components.FullScreenImageDialog
 import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.ui.chat.HudPull
 import ai.antigem.ui.components.AttachmentSelectorBottomSheet
-import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.compose.ui.unit.IntRect
-import ai.antigem.ui.components.buildAgclioImageRequest
 import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsSettingsGroup
-import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.content.ContextCompat
@@ -32,108 +22,37 @@ import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.layout.ContentScale
-import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ai.antigem.ui.components.copyPlainTextToClipboard
 import android.os.Build
 import ai.antigem.ui.designsystem.DsSheetHeader
-import ai.antigem.ui.designsystem.DsTypingDotsIndicator
 import ai.antigem.ui.designsystem.dsSheetHeightCap
 import ai.antigem.ui.settings.AgentMemoryScreen
-import ai.antigem.ui.designsystem.DsCircleIconButton
-import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsPageFrame
-import ai.antigem.ui.designsystem.DsPresetChip
-import ai.antigem.ui.designsystem.DsRollingText
-import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsSolidFloatingSurface
-import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsWorkspaceTopBar
 import ai.antigem.ui.designsystem.LocalPageFooterHeight
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
-import ai.antigem.ui.designsystem.dsAgentStatusEnter
-import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
-import ai.antigem.ui.designsystem.dsHighContrastFill
-import ai.antigem.ui.designsystem.dsMessageSendEnter
-import ai.antigem.ui.designsystem.dsObjectItemMotion
-import ai.antigem.ui.designsystem.dsOnHighContrastFill
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
-import ai.antigem.domain.model.AgentKind
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
 
 internal fun isMentionedInDraft(draft: String, handle: String): Boolean {
     if (draft.isBlank() || handle.isBlank()) return false
@@ -694,338 +613,5 @@ internal fun TeamDotConversation(
             onSave = controller::setDotBuiltInTemplate,
             onDismiss = { showDotBuiltInPromptSheet = false },
         )
-    }
-}
-
-private fun isSameBubbleSender(prev: TeamDotThreadItem?, curr: TeamDotThreadItem): Boolean = when {
-    prev is TeamDotThreadItem.UserBubble && curr is TeamDotThreadItem.UserBubble -> true
-    prev is TeamDotThreadItem.DotBubble && curr is TeamDotThreadItem.DotBubble ->
-        !prev.isCallSummary && !curr.isCallSummary &&
-            prev.groupMemberId == curr.groupMemberId &&
-            prev.senderName == curr.senderName
-    else -> false
-}
-
-@Composable
-private fun TeamDotImeBottomFollower(
-    listState: LazyListState,
-    shouldFollow: () -> Boolean,
-) {
-    val density = LocalDensity.current
-    val imeBottomPx = WindowInsets.ime.getBottom(density)
-    LaunchedEffect(imeBottomPx) {
-        val total = listState.layoutInfo.totalItemsCount
-        if (imeBottomPx > 0 && total > 0 && shouldFollow()) {
-            listState.scrollToItem(total - 1, scrollOffset = Int.MAX_VALUE / 2)
-        }
-    }
-}
-
-@Composable
-private fun TeamDotGroupReadingStripHost(
-    controller: TeamDotController,
-    members: List<GroupMemberConfig>,
-) {
-    val presence by controller.groupPresenceFlow.collectAsStateWithLifecycle()
-    if (presence.readingMemberIds.isNotEmpty()) {
-        val readingMembers = remember(members, presence.readingMemberIds) {
-            members.filter { it.memberId in presence.readingMemberIds }
-        }
-        TeamDotGroupReadingStrip(readingMembers = readingMembers)
-    }
-}
-
-@Composable
-private fun TeamDotReadReceiptPillHost(
-    controller: TeamDotController,
-    messageId: String,
-    members: List<GroupMemberConfig>,
-    onClick: () -> Unit,
-) {
-    val presence by controller.groupPresenceFlow.collectAsStateWithLifecycle()
-    val msgReceipts = presence.receipts[messageId].orEmpty()
-    if (msgReceipts.isNotEmpty()) {
-        TeamDotUserReadReceiptPill(
-            members = members,
-            receipts = msgReceipts,
-            onClick = onClick,
-        )
-    }
-}
-
-@Composable
-private fun TeamDotReadReceiptSheetHost(
-    controller: TeamDotController,
-    messageId: String,
-    members: List<GroupMemberConfig>,
-    onNudgeMember: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val presence by controller.groupPresenceFlow.collectAsStateWithLifecycle()
-    val msgReceipts = presence.receipts[messageId].orEmpty()
-    TeamDotReadReceiptSheet(
-        members = members,
-        receipts = msgReceipts,
-        onNudgeMember = onNudgeMember,
-        onDismiss = onDismiss,
-    )
-}
-
-@Composable
-private fun TeamDotPullDownHudHost(
-    pull: HudPull,
-    chromeState: TeamDotUiState,
-    controller: TeamDotController,
-    members: List<GroupMemberConfig>,
-    onSwitchMode: (TeamDotMode) -> Unit,
-    onOpenSettings: () -> Unit,
-    onNudgeMember: ((String) -> Unit)? = null,
-) {
-    if (!pull.mounted) {
-        TeamDotPullDownHudOverlay(
-            pull = pull,
-            state = chromeState,
-            members = members,
-            onSwitchMode = onSwitchMode,
-            onOpenSettings = onOpenSettings,
-            onNudgeMember = onNudgeMember,
-        )
-        return
-    }
-    val presence by controller.groupPresenceFlow.collectAsStateWithLifecycle()
-    val hudState = remember(chromeState, presence) {
-        chromeState.copy(
-            groupReadingMemberIds = presence.readingMemberIds,
-            groupReceipts = presence.receipts,
-        )
-    }
-    TeamDotPullDownHudOverlay(
-        pull = pull,
-        state = hudState,
-        members = members,
-        onSwitchMode = onSwitchMode,
-        onOpenSettings = onOpenSettings,
-        onNudgeMember = onNudgeMember,
-    )
-}
-
-@Composable
-private fun TeamDotTimelineHost(
-    controller: TeamDotController,
-    activeThreadId: String,
-    inGroup: Boolean,
-    selfSenderLabel: String,
-    coordinatorDisplayName: String,
-    coordinatorAgent: AgentKind,
-    bubbleStyle: DotBubbleStyle,
-    members: List<GroupMemberConfig>,
-    membersById: Map<String, GroupMemberConfig>,
-    animatedIds: MutableSet<String>,
-    listState: LazyListState,
-    replyFromSwipe: Boolean,
-    headerHeight: Dp,
-    footerHeight: Dp,
-    runtimeHomePath: String?,
-    onOpenGroupInfo: () -> Unit,
-    onSelectReply: (TeamDotMessageMenuTarget, Boolean) -> Unit,
-    onOpenContext: (TeamDotMessageMenuTarget) -> Unit,
-    onOpenReceiptSheet: (String) -> Unit,
-    onOpenAttachment: (TeamDotAttachment) -> Unit,
-    onOpenOutputFile: (TeamDotOutputFile) -> Unit,
-    onSaveOutputFile: (TeamDotOutputFile) -> Unit,
-    onShareOutputFile: (TeamDotOutputFile) -> Unit,
-) {
-    val timeline by controller.timelineMessagesFlow.collectAsStateWithLifecycle()
-    val visibleItemCount = timeline.size
-    var isUserDragging by remember { mutableStateOf(false) }
-    var shouldAutoScroll by remember(activeThreadId) { mutableStateOf(true) }
-    val isAtBottom by remember {
-        derivedStateOf { !listState.canScrollForward }
-    }
-
-    LaunchedEffect(listState) {
-        listState.interactionSource.interactions.collect { interaction ->
-            when (interaction) {
-                is DragInteraction.Start -> {
-                    isUserDragging = true
-                    shouldAutoScroll = false
-                }
-                is DragInteraction.Stop, is DragInteraction.Cancel -> {
-                    isUserDragging = false
-                    shouldAutoScroll = !listState.canScrollForward
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(isAtBottom, isUserDragging) {
-        if (!isUserDragging && isAtBottom) {
-            shouldAutoScroll = true
-        }
-    }
-
-    // Always jump to bottom when switching threads.
-    LaunchedEffect(activeThreadId) {
-        shouldAutoScroll = true
-        if (visibleItemCount > 0) {
-            listState.scrollToItem(visibleItemCount - 1)
-        }
-    }
-
-    // Follow newly arriving bubbles or typing indicator only when anchored and user is not scrolling.
-    LaunchedEffect(visibleItemCount) {
-        if (visibleItemCount > 0 && shouldAutoScroll && !isUserDragging && !listState.isScrollInProgress) {
-            listState.animateScrollToItem(visibleItemCount - 1)
-        }
-    }
-
-    // Follow IME opening when anchored and user is not dragging.
-    TeamDotImeBottomFollower(
-        listState = listState,
-        shouldFollow = { shouldAutoScroll && !isUserDragging },
-    )
-
-    // Follow growing streaming replies while anchored and user is not scrolling.
-    val lastStreamingLength = (timeline.lastOrNull() as? TeamDotThreadItem.DotBubble)
-        ?.takeIf { it.groupStatus == GroupBubbleStatus.STREAMING }
-        ?.text
-        ?.length
-        ?: 0
-    LaunchedEffect(activeThreadId, visibleItemCount, lastStreamingLength) {
-        if (lastStreamingLength > 0 && timeline.isNotEmpty() && shouldAutoScroll && !isUserDragging && !listState.isScrollInProgress) {
-            listState.scrollToItem(timeline.lastIndex, scrollOffset = Int.MAX_VALUE / 2)
-        }
-    }
-
-    if (timeline.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    top = headerHeight + AgclioDesign.spacing.lg,
-                    bottom = footerHeight + AgclioDesign.spacing.lg,
-                    start = AgclioDesign.spacing.screenHorizontal,
-                    end = AgclioDesign.spacing.screenHorizontal,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            DsEmptyState(
-                icon = DsRoundedIcons.Chat,
-                title = stringResource(R.string.team_dot_empty_title),
-                subtitle = stringResource(if (inGroup) R.string.team_dot_group_members_hint else R.string.team_dot_empty_subtitle),
-                actionLabel = if (inGroup && members.size < 2) {
-                    stringResource(R.string.team_dot_group_members_section)
-                } else null,
-                onAction = if (inGroup && members.size < 2) {
-                    onOpenGroupInfo
-                } else null,
-            )
-        }
-    } else {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize()
-                .teamDotReplyBackdrop(active = replyFromSwipe),
-            contentPadding = PaddingValues(
-                top = headerHeight + AgclioDesign.spacing.md,
-                bottom = footerHeight + AgclioDesign.spacing.md,
-                start = AgclioDesign.spacing.screenHorizontal,
-                end = AgclioDesign.spacing.screenHorizontal,
-            ),
-        ) {
-            itemsIndexed(
-                items = timeline,
-                key = { _, it -> (it as? TeamDotThreadItem.DotBubble)?.stableKey ?: it.id },
-            ) { index, item ->
-                val prev = timeline.getOrNull(index - 1)
-                val sameSenderAsPrev = isSameBubbleSender(prev, item)
-                val topGap = when {
-                    index == 0 -> 0.dp
-                    sameSenderAsPrev -> 3.dp
-                    else -> 10.dp
-                }
-                val stableKey = (item as? TeamDotThreadItem.DotBubble)?.stableKey ?: item.id
-                val shouldAnimate = remember(stableKey) { stableKey !in animatedIds }
-                val itemModifier = dsObjectItemMotion().padding(top = topGap)
-                when (item) {
-                    is TeamDotThreadItem.UserBubble -> {
-                        fun target(text: String) = TeamDotMessageMenuTarget(
-                            messageId = item.id,
-                            senderName = selfSenderLabel,
-                            text = text,
-                            isUser = true,
-                        )
-                        TeamDotSwipeReply(
-                            text = item.text,
-                            enabled = true,
-                            onReply = { onSelectReply(target(it), true) },
-                        ) {
-                            Column(modifier = itemModifier) {
-                                TeamDotUserBubble(
-                                    item = item,
-                                    bubbleStyle = bubbleStyle,
-                                    animateEnter = shouldAnimate,
-                                    onEnterFinished = { animatedIds.add(stableKey) },
-                                    onLongPress = { onOpenContext(target(it)) },
-                                    onOpenAttachment = onOpenAttachment,
-                                )
-                                if (inGroup) {
-                                    TeamDotReadReceiptPillHost(
-                                        controller = controller,
-                                        messageId = item.id,
-                                        members = members,
-                                        onClick = { onOpenReceiptSheet(item.id) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    is TeamDotThreadItem.DotBubble -> {
-                        fun target(text: String) = TeamDotMessageMenuTarget(
-                            messageId = item.id,
-                            senderName = item.senderName?.takeIf { it.isNotBlank() } ?: coordinatorDisplayName,
-                            text = text,
-                            isUser = false,
-                            groupMemberId = item.groupMemberId,
-                            senderAgent = item.senderAgent ?: coordinatorAgent,
-                        )
-                        TeamDotSwipeReply(
-                            text = item.text,
-                            enabled = !item.failed && item.groupStatus != GroupBubbleStatus.FAILED &&
-                                item.groupStatus != GroupBubbleStatus.STREAMING &&
-                                item.groupStatus != GroupBubbleStatus.QUEUED &&
-                                !remember(item.text) { hasTeamDotHorizontalContent(item.text) },
-                            onReply = { onSelectReply(target(it), true) },
-                        ) {
-                            Column {
-                                if (inGroup) TeamDotGroupExecutionSteps(controller, item)
-                                TeamDotLeftBubble(
-                                    item = item,
-                                    bubbleStyle = bubbleStyle,
-                                    memberConfig = item.groupMemberId?.let { membersById[it] },
-                                    showSenderHeader = inGroup && !sameSenderAsPrev,
-                                    animateEnter = shouldAnimate,
-                                    onEnterFinished = { animatedIds.add(stableKey) },
-                                    onNudgeMember = if (inGroup) controller::nudgeGroupMember else null,
-                                    onLongPress = { onOpenContext(target(it)) },
-                                    runtimeHomePath = runtimeHomePath,
-                                    onOpenOutputFile = onOpenOutputFile,
-                                    onSaveOutputFile = onSaveOutputFile,
-                                    onShareOutputFile = onShareOutputFile,
-                                    modifier = itemModifier,
-                                )
-                            }
-                        }
-                    }
-                    is TeamDotThreadItem.TopicDivider -> TeamDotTopicDividerRow(
-                        modifier = itemModifier,
-                    )
-                    is TeamDotThreadItem.SystemNotice -> TeamDotSystemNoticeRow(
-                        item = item,
-                        modifier = itemModifier,
-                    )
-                }
-            }
-        }
     }
 }
