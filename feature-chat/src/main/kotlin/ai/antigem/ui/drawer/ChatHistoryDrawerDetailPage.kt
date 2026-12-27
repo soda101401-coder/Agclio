@@ -148,7 +148,7 @@ internal fun ChatHistoryV5NewChatButton(
     val isDark = isAppInDarkTheme()
     Box(
         modifier = modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = 42.dp)
             .dsDockCollapseLowerLayer(progress = dockProgress, slideDistanceDp = 64.dp)
             .dsElasticPress(enabled = true, highlightShape = CircleShape)
             .dsFloatingControlElevation(
@@ -169,14 +169,14 @@ internal fun ChatHistoryV5NewChatButton(
             LocalContentColor provides colors.onPrimary,
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 18.dp),
+                modifier = Modifier.padding(horizontal = 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
                     imageVector = DsRoundedIcons.Edit,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Text(
                     text = stringResource(R.string.chat_history_drawer_new_chat_short),

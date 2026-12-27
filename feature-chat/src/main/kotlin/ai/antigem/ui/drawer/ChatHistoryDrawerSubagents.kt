@@ -7,13 +7,16 @@ import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.chatContentColors
+import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.dsSheetHeightCap
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -40,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -47,7 +52,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.text.NumberFormat
 
 @Composable
@@ -67,8 +73,12 @@ internal fun HistorySubagentCountButton(count: Int, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(DsRoundedIcons.List, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(AgclioDesign.iconSizes.sm))
+        Icon(
+            DsRoundedIcons.List,
+            null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(AgclioDesign.iconSizes.sm),
+        )
         Text(
             number,
             style = MaterialTheme.typography.labelLarge,
@@ -106,22 +116,22 @@ internal fun HistorySubagentSheet(
     }
     val scrollState = rememberSaveableStateHolder()
     val onBackOneLevel: () -> Unit = { lineage = resolved.dropLast(1) }
-    DsBottomSheet(onDismiss = onDismiss) {
+
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.chat_history_drawer_subagents_count, children.size),
+        subtitle = currentParent?.title,
+        leading = if (resolved.size > 1) {
+            {
+                DsIconButton(
+                    icon = DsRoundedIcons.Back,
+                    label = stringResource(R.string.chat_history_drawer_back_to_chats),
+                    onClick = onBackOneLevel,
+                )
+            }
+        } else null,
+    ) {
         BackHandler(enabled = resolved.size > 1, onBack = onBackOneLevel)
-        DsSheetHeader(
-            title = stringResource(R.string.chat_history_drawer_subagents_count, children.size),
-            subtitle = currentParent?.title,
-            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg),
-            leading = if (resolved.size > 1) {
-                {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Back,
-                        label = stringResource(R.string.chat_history_drawer_back_to_chats),
-                        onClick = onBackOneLevel,
-                    )
-                }
-            } else null,
-        )
         DsMorphingContent(
             targetState = resolved,
             modifier = Modifier.fillMaxWidth(),
@@ -130,26 +140,29 @@ internal fun HistorySubagentSheet(
             label = "history_subagent_lineage",
         ) { shown ->
             scrollState.SaveableStateProvider(shown.last()) {
+                val visibleChildren = byParent[shown.last()].orEmpty()
                 DsSheetScrollColumn(
-                    modifier = Modifier.dsSheetHeightCap(0.72f),
-                    contentPadding = PaddingValues(
-                        start = AgclioDesign.spacing.md, end = AgclioDesign.spacing.md,
-                        bottom = AgclioDesign.spacing.lg,
-                    ),
+                    modifier = Modifier.dsSheetHeightCap(0.68f),
+                    contentPadding = PaddingValues(bottom = AgclioDesign.spacing.lg),
                 ) {
-                    byParent[shown.last()].orEmpty().forEach { child ->
+                    visibleChildren.forEachIndexed { idx, child ->
+                        if (idx > 0) DsInsetDivider(startIndent = 58.dp)
                         val readOnlyChild = child.id.isBlank()
                         val descendants = if (child.id in shown || readOnlyChild) emptyList()
                             else byParent[child.id].orEmpty()
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            val rowModifier = Modifier.weight(1f)
-                                .heightIn(min = AgclioDesign.sizes.touchTarget)
-                                .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val rowModifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = AgclioDesign.sizes.listRow)
                             HistorySubagentSummary(
-                                child,
-                                runStates[child],
-                                isHubOnline,
-                                if (readOnlyChild) rowModifier else rowModifier.clickable(role = Role.Button) {
+                                child = child,
+                                snapshot = runStates[child],
+                                isHubOnline = isHubOnline,
+                                showChevron = !readOnlyChild && descendants.isEmpty(),
+                                modifier = if (readOnlyChild) rowModifier else rowModifier.clickable(role = Role.Button) {
                                     if (shown == resolved) onOpenConversation(child)
                                 },
                             )
@@ -171,53 +184,118 @@ private fun HistorySubagentSummary(
     child: Conversation,
     snapshot: AgentRunSnapshot?,
     isHubOnline: Boolean,
+    showChevron: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val chatColors = chatContentColors()
     val observed = snapshot?.takeIf { it.conversationId == child.id && it.agent == child.agent }
     val phase = observed?.phase
-    val status = when {
+    val isRunning = child.isWorkingEffective(phase, isHubOnline) &&
+        phase != AgentRunPhase.WAITING_APPROVAL &&
+        phase != AgentRunPhase.WAITING_INPUT
+    val statusRes = when {
         phase == AgentRunPhase.WAITING_APPROVAL -> R.string.agclio_chat_shell_pending_confirmation
         phase == AgentRunPhase.WAITING_INPUT -> R.string.chat_history_drawer_child_waiting_reply
         phase == AgentRunPhase.COMPLETED && observed?.terminalConfirmed == true -> R.string.chat_history_drawer_child_completed
-        child.isWorkingEffective(phase, isHubOnline) -> R.string.agclio_execution_state_running
+        isRunning -> R.string.agclio_execution_state_running
         else -> null
     }
+    val statusColor = when {
+        phase == AgentRunPhase.WAITING_APPROVAL || phase == AgentRunPhase.WAITING_INPUT -> chatColors.warning
+        phase == AgentRunPhase.COMPLETED && observed?.terminalConfirmed == true -> chatColors.success
+        isRunning -> chatColors.activity
+        else -> scheme.onSurfaceVariant
+    }
+
     Row(
-        modifier.padding(AgclioDesign.spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        modifier = modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(AgclioDesign.iconSizes.lg), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                .background(scheme.onSurface.copy(alpha = AgclioDesign.alpha.subtleBg)),
+            contentAlignment = Alignment.Center,
+        ) {
             HistoryConversationLogo(child)
         }
-        Column(Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
-                child.subagentRole?.takeIf(String::isNotBlank) ?: child.title,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
+                text = child.subagentRole?.takeIf(String::isNotBlank) ?: child.title,
+                style = AgclioDesign.typography.rowTitle,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurface,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (child.id.isBlank()) {
                 Text(
-                    stringResource(R.string.chat_history_drawer_child_no_session),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = stringResource(R.string.chat_history_drawer_child_no_session),
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
-            }
-            if (child.updatedAt > 0L) {
+            } else if (child.updatedAt > 0L) {
                 Text(
-                    historyDate(child.updatedAt),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = historyDate(child.updatedAt),
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
             }
         }
-        status?.let {
-            Text(
-                stringResource(it),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+        if (isRunning) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(statusColor.copy(alpha = 0.12f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                DsActivityIndicator(
+                    diameter = 12.dp,
+                    color = statusColor,
+                    delayMillis = 0,
+                )
+                statusRes?.let {
+                    Text(
+                        text = stringResource(it),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = statusColor,
+                        maxLines = 1,
+                    )
+                }
+            }
+        } else if (statusRes != null) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(statusColor.copy(alpha = 0.12f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = stringResource(statusRes),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = statusColor,
+                    maxLines = 1,
+                )
+            }
+        }
+        if (showChevron) {
+            Icon(
+                imageVector = DsRoundedIcons.Forward,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.size(14.dp),
             )
         }
     }

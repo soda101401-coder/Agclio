@@ -5,6 +5,7 @@ import ai.antigem.ui.chat.acpBrand
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.AcpAgentIcon
 import ai.antigem.ui.components.AgentBrandLogo
@@ -17,6 +18,7 @@ import ai.antigem.ui.components.ConversationExportHelper
 import ai.antigem.ui.components.ConversationShareHelper
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -121,11 +123,7 @@ internal fun ChatHistoryItemRow(
     var menuMounted by remember(conv.id) { mutableStateOf(false) }
     var pendingMenuAction by remember(conv.id) { mutableStateOf<(() -> Unit)?>(null) }
     val isDark = isAppInDarkTheme()
-    val statusDotColor = when {
-        isActivelyRunning -> MaterialTheme.colorScheme.onSurface
-        isScheduledOrBackground -> MaterialTheme.colorScheme.onSurfaceVariant
-        else -> null
-    }
+    val activityColor = chatContentColors().activity
     val neutralSelectedFill = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.09f else 0.056f)
     val rowShape = RoundedCornerShape(AgclioDesign.radii.md)
     Row(
@@ -206,12 +204,21 @@ internal fun ChatHistoryItemRow(
                         )
                     }
                 }
-                statusDotColor != null -> {
+                isActivelyRunning -> {
+                    Spacer(Modifier.width(8.dp))
+                    DsActivityIndicator(
+                        diameter = 16.dp,
+                        color = activityColor,
+                        delayMillis = 0,
+                    )
+                }
+                isScheduledOrBackground -> {
                     Spacer(Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .background(statusDotColor, CircleShape)
+                    Icon(
+                        imageVector = DsRoundedIcons.History,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(13.dp),
                     )
                 }
                 conv.hasUnread && !isSelected -> {
@@ -389,23 +396,6 @@ internal fun ChatHistoryItemRow(
                         onHandoffConversation(conv)
                     }
                 )
-                if ((isActivelyRunning || conv.isRunning) && prepareStopConversation != null) {
-                    DsActionItem(
-                        destructive = true,
-                        text = { Text(stringResource(R.string.local_automations_stop)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = DsRoundedIcons.Stop,
-                                contentDescription = null,
-                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
-                            )
-                        },
-                        onClick = {
-                            val action = prepareStopConversation(conv)
-                            dismissThen { action?.invoke() }()
-                        }
-                    )
-                }
                 val supportsMarkUnread = conv.agent == ai.antigem.domain.model.AgentKind.DSH ||
                     (conv.agent == ai.antigem.domain.model.AgentKind.AGY && conv.acpProvider == null)
                 if (supportsMarkUnread && !conv.hasUnread && !isSelected && claudeActions?.markUnread != null) {

@@ -3,9 +3,12 @@ package ai.antigem.ui.drawer
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpProvider
 import ai.antigem.domain.model.Conversation
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.pressScaleFeedback
+import ai.antigem.ui.components.agentLabelShimmer
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsObjectItemMotion
@@ -64,8 +67,8 @@ private fun agentViewSectionTitle(section: AgentViewSection): String {
 
 @Composable
 private fun agentViewSectionAccent(section: AgentViewSection, colors: ColorScheme): Color = when (section) {
-    AgentViewSection.NEEDS_YOU -> AppColors.warning
-    AgentViewSection.WORKING -> colors.primary
+    AgentViewSection.NEEDS_YOU -> chatContentColors().warning
+    AgentViewSection.WORKING -> chatContentColors().activity
     AgentViewSection.UNREAD -> colors.primary
     AgentViewSection.PINNED,
     AgentViewSection.RECENT,
@@ -151,10 +154,14 @@ private fun LazyListScope.agentViewSectionContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (group.section == AgentViewSection.NEEDS_YOU ||
-                group.section == AgentViewSection.WORKING ||
-                group.section == AgentViewSection.UNREAD
-            ) {
+            if (group.section == AgentViewSection.NEEDS_YOU) {
+                Icon(
+                    imageVector = DsRoundedIcons.Warning,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(12.dp),
+                )
+            } else if (group.section == AgentViewSection.UNREAD) {
                 Box(
                     modifier = Modifier
                         .size(6.dp)
@@ -168,6 +175,7 @@ private fun LazyListScope.agentViewSectionContent(
                     modifier = Modifier.size(12.dp),
                 )
             }
+            val isWorkingSection = group.section == AgentViewSection.WORKING
             Text(
                 text = if (day == null) agentViewSectionTitle(group.section) else stringResource(day.titleRes),
                 style = MaterialTheme.typography.labelMedium,
@@ -175,6 +183,11 @@ private fun LazyListScope.agentViewSectionContent(
                 color = accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = if (isWorkingSection) {
+                    Modifier.agentLabelShimmer(active = !AgclioDesign.reducedMotion, color = accent)
+                } else {
+                    Modifier
+                },
             )
             Text(
                 text = group.conversations.size.toString(),

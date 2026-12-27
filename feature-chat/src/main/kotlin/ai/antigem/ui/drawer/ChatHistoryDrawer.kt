@@ -337,7 +337,7 @@ fun ChatHistoryDrawer(
                 Box(Modifier.fillMaxSize().imePadding()) {
                     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                     val reducedMotion = AgclioDesign.reducedMotion
-                    val topBarHeight = AgclioDesign.sizes.topBarCircleButton + 16.dp
+                    val topBarHeight = AgclioDesign.sizes.topBarCircleButton + 26.dp
                     val topBarVisible = renderedWorkspaceHistory == null && workspaceHistory == null
                     val topEdgeHeight by animateDpAsState(
                         targetValue = if (topBarVisible) statusBarTop + topBarHeight else statusBarTop + 10.dp,

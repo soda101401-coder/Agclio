@@ -104,7 +104,7 @@ internal fun ChatHistoryV5BottomEnginePill(
     Box(modifier = modifier) {
         Box(
             modifier = Modifier
-                .heightIn(min = 48.dp)
+                .heightIn(min = 42.dp)
                 .graphicsLayer { translationX = if (reducedMotion) 0f else dragOffset.value }
                 .dsElasticPress(enabled = !glass, highlightShape = CircleShape)
                 .dsFloatingSurfaceChrome(
@@ -161,15 +161,15 @@ internal fun ChatHistoryV5BottomEnginePill(
             contentAlignment = Alignment.Center,
         ) {
             Row(
-                modifier = Modifier.padding(start = 16.dp, end = 14.dp),
+                modifier = Modifier.padding(start = 13.dp, end = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 HistoryV5AgentBadge(
                     brand = selectedAgent?.acpBrand,
                     native = selectedAgent?.native,
-                    size = BrandLogoSizes.Capsule,
-                    fallbackIconSize = 18.dp,
+                    size = 16.dp,
+                    fallbackIconSize = 16.dp,
                     tint = colors.onSurface,
                 )
                 DsRollingText(
