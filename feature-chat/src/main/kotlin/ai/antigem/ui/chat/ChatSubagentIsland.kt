@@ -473,6 +473,7 @@ internal fun ChatTopBarWorkspaceButton(
     onSelectWorktree: ((path: String, name: String) -> Unit)? = null,
     onOpenGitWorkbench: (path: String, openWorktrees: Boolean) -> Unit,
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit,
+    cloudWorkspace: Boolean = false,
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -493,7 +494,7 @@ internal fun ChatTopBarWorkspaceButton(
 
     Box {
         DsCircleIconButton(
-            icon = DsRoundedIcons.Folder,
+            icon = if (cloudWorkspace) DsRoundedIcons.Cloud else DsRoundedIcons.Folder,
             contentDescription = stringResource(R.string.agclio_workspace_button_desc),
             onClick = {
                 focusManager.clearFocus(force = true)

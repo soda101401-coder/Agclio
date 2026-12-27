@@ -207,7 +207,7 @@ internal fun ChatTopBar(
                     else -> defaultPaseoWorkspace?.displayName
                         ?: if (usesAppProject) selectProjectLabel else stringResource(R.string.agclio_chat_shell_workspace_unset)
                 }
-            } else remember(currentConv?.workspaceUri, isChatStarted, currentConv?.cloudProjectId, currentConv?.agent, cloudProjects, cloudLabel, workspaceLabel, outsideLabel, selectProjectLabel, codexCloudCatalog) {
+            } else remember(currentConv?.workspaceUri, isChatStarted, currentConv?.isCloud, currentConv?.cloudProjectId, currentConv?.agent, cloudProjects, cloudLabel, workspaceLabel, outsideLabel, selectProjectLabel, codexCloudCatalog) {
                 val convUri = currentConv?.workspaceUri
                 if (currentConv?.isCloud == true && currentConv.agent == ai.antigem.domain.model.AgentKind.CODEX) {
                     ai.antigem.data.agent.codex.CodexCloudWorkspace.labelFor(context, currentConv.cloudProjectId, codexCloudCatalog)
@@ -495,8 +495,9 @@ internal fun ChatTopBar(
                             topControlBase = topControlBase,
                             topControlBorder = topControlBorder,
                             topControlShadow = topControlShadow,
-                            showLocalRuntime = showLocalRuntime,
+                            showLocalRuntime = showLocalRuntime && currentConv?.isCloud != true,
                             workspaceRuntimeId = workspaceRuntimeId,
+                            cloudWorkspace = currentConv?.isCloud == true,
                             activeLocalWorkspacePath = activeLocalWsPath,
                             panelWidth = panelWidth,
                             panelHeight = panelHeight,

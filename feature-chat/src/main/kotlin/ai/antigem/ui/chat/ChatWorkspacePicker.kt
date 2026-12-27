@@ -56,7 +56,8 @@ internal fun ChatWorkspacePicker(
         IdeDaemonManager.loadProjects(conversations)
     }
     val pickerContext = LocalContext.current
-    val currentConvPath = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(pickerContext, currentConv?.workspaceUri)
+    val currentConvPath = if (currentConv?.isCloud == true) "" else
+        ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(pickerContext, currentConv?.workspaceUri)
     val nativeLocal = !isPaseoChat && currentConv?.acpProvider == null && !AuthPreferences.currentRemoteMode &&
         currentConv?.agent in setOf(ai.antigem.domain.model.AgentKind.CODEX, ai.antigem.domain.model.AgentKind.OPENCODE)
     val activeProj = if (currentConvPath.isNotBlank()) {
@@ -67,9 +68,12 @@ internal fun ChatWorkspacePicker(
 
     val agyWorkspace = !isPaseoChat && isAgyChat
     val chatCloudId = if (agyWorkspace) {
-        currentConv?.cloudProjectId ?: ai.antigem.data.session.RustBridgeControlStore.selectedAgyCloudProjectId.collectAsStateWithLifecycle().value
+        currentConv?.cloudProjectId
     } else null
     val cloudAvailable = agyWorkspace && cloudEnabled
+    LaunchedEffect(cloudAvailable) {
+        if (cloudAvailable) ai.antigem.data.session.RustBridgeControlStore.refreshAgyCloudProjects(prepare = true)
+    }
     val activeAgent = currentConv?.agent ?: viewModel.newChatAgent.collectAsStateWithLifecycle().value
     val nativeCodex = !isPaseoChat && currentConv?.acpProvider == null &&
         activeAgent == ai.antigem.domain.model.AgentKind.CODEX
@@ -78,6 +82,7 @@ internal fun ChatWorkspacePicker(
     val codexCloudCatalog = rememberCodexCloudCatalog(nativeCodex && !AuthPreferences.currentRemoteMode)
     val codexCloudEnvs = codexCloudCatalog.entries
     val codexCloudSelected = nativeCodex && currentConv?.isCloud == true
+    val reviewedCloudOwner = ai.antigem.data.session.RustBridgeControlStore.currentAgyCloudOwner()
     val cloudError = if (cloudAvailable && !nativeCodex)
         ai.antigem.data.session.RustBridgeControlStore.agyCloudError.collectAsStateWithLifecycle().value else null
     val cloudPickerSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = when {
@@ -94,18 +99,20 @@ internal fun ChatWorkspacePicker(
         }
         cloudAvailable -> fun androidx.compose.foundation.lazy.LazyListScope.() {
             cloudProjectsSection(
-                projects = cloudProjects,
+                projects = cloudProjects.takeIf { reviewedCloudOwner != null }.orEmpty(),
                 selectedId = chatCloudId,
                 error = cloudError,
                 onSelect = { id ->
-                    viewModel.setNewAgyChatCloudProject(id)
-                    onDismissProjectPicker()
+                    if (reviewedCloudOwner != null && reviewedCloudOwner == ai.antigem.data.session.RustBridgeControlStore.currentAgyCloudOwner()) {
+                        if (!viewModel.setNewAgyChatCloudProject(id, reviewedCloudOwner)) viewModel.startCloudChat(id)
+                        onDismissProjectPicker()
+                    }
                 }
             )
         }
         else -> null
     }
-    val anyCloudSelected = chatCloudId != null || codexCloudSelected
+    val anyCloudSelected = currentConv?.isCloud == true || codexCloudSelected
     val isAcp = currentConv?.acpProvider != null
     val editable = viewModel.canChangeChatWorkspace(currentConv)
     val allowNoWorkspace = true
@@ -115,7 +122,7 @@ internal fun ChatWorkspacePicker(
     // Keep editor state inside the picker so opening it never dismisses its owner.
     val directoryConversation = currentConv
     val workingDirectoryContent: (@Composable () -> Unit)? =
-        if (directoryConversation != null && viewModel.canChangeWorkingDirectory(directoryConversation) && !isAcp) {
+        if (directoryConversation != null && !directoryConversation.isCloud && viewModel.canChangeWorkingDirectory(directoryConversation) && !isAcp) {
             {
                 WorkingDirectoryEditor(
                     conversation = directoryConversation,

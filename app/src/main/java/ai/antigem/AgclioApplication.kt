@@ -117,6 +117,7 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
         }
         // loads the saved server addresses, Remote mode and the SSH key into memory before anything connects
         ai.antigem.data.preferences.AuthPreferences.getInstance(this)
+        ai.antigem.data.session.RustBridgeControlStore.initializeAgyCloud(this)
         ai.antigem.data.local.RustCodexRuntime.configure(BuildConfig.RUST_CODEX_PACKAGED)
         ai.antigem.data.remote.DataUiBridge.showToast = { message, isError, isSuccess ->
             val type = when {

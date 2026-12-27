@@ -120,9 +120,9 @@ fun RustAgyCloudSettingsCard(modifier: Modifier = Modifier) {
     val cloudError by ai.antigem.data.session.RustBridgeControlStore.agyCloudError.collectAsStateWithLifecycle()
     /** The projects dialog on screen: its tab (0 projects, 1 connections), or null. */
     var dialogTab by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(enabled, dialogTab) {
-        if (enabled && dialogTab == null) {
-            ai.antigem.data.session.RustBridgeControlStore.refreshAgyCloudProjects()
+    LaunchedEffect(enabled) {
+        if (enabled) {
+            ai.antigem.data.session.RustBridgeControlStore.refreshAgyCloudProjects(prepare = true)
         }
     }
     dialogTab?.let { CloudProjectsDialog(initialTab = it, onStartChatIn = null, onDismiss = { dialogTab = null }) }
@@ -132,7 +132,7 @@ fun RustAgyCloudSettingsCard(modifier: Modifier = Modifier) {
                 DsSettingsRow(
                     title = stringResource(R.string.agy_cloud_ui_cloud_agents),
                     icon = DsRoundedIcons.Cloud,
-                    trailing = { DsSwitch(enabled, { ai.antigem.data.session.RustBridgeControlStore.setAgyCloudEnabled(it) }) },
+                    trailing = { DsSwitch(enabled, AgyCloud::setEnabled) },
                 )
             }
         }
@@ -225,11 +225,12 @@ fun CloudProjectsDialog(
 ) {
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
-    val projects by AgyCloud.projects.collectAsStateWithLifecycle()
+    val projectRows by ai.antigem.data.session.RustBridgeControlStore.agyCloudProjects.collectAsStateWithLifecycle()
     val loading by AgyCloud.loading.collectAsStateWithLifecycle()
     val error by AgyCloud.error.collectAsStateWithLifecycle()
     val owner by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
     val origin = AgyCloud.projectOrigin()
+    val projects = AgyCloud.projectRows(projectRows)
     var tab by remember { mutableIntStateOf(initialTab) }
     var editor by remember(origin, owner.accountRevision) { mutableStateOf<EditorTarget?>(if (startWithCreate) EditorTarget.New else null) }
     val createId = remember(editor) { java.util.UUID.randomUUID().toString() }

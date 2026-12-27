@@ -29,8 +29,10 @@ import kotlinx.coroutines.flow.merge
 
 /** The Cloud prompt uses the selected AGY Hub, including when the hub itself is local. */
 internal fun agyCloudExecutionRoute(): String {
+    val owner = ai.antigem.data.session.RustBridgeControlStore.currentAgyCloudOwner()
+    if (owner != null) return "${owner.host}:${owner.runtimeId}:${owner.generation}:${owner.profile}:${owner.account}"
     val status = LocalServerManager.agyHubPreviewStatus.value
-    return "${status.runtimeId}:${status.hostGeneration}:${status.generation}:${status.accountRevision}:${ai.antigem.data.session.RustBridgeControlStore.lastUpdatedAtMs.value}"
+    return "${ai.antigem.data.local.RustPublicServices.sharedBridgeScope()}:${status.runtimeId}:${status.hostGeneration}:${status.generation}:${status.accountRevision}:${ai.antigem.data.remote.AgyAccounts.executionGeneration}"
 }
 
 private fun ChatViewModel.chatActionTarget(
@@ -44,7 +46,7 @@ private fun ChatViewModel.chatActionTarget(
         if (chat == null || chat.readOnly || chat.agent != AgentKind.AGY || chat.acpProvider != null || chat.paseo || chat.cloudProjectId == null) return null
         ChatActionTarget(chat, destination)
     } else {
-        if (chat?.cloudProjectId != null || chat?.paseo == true || currentConversation.value?.readOnly == true) return null
+        if (conversation?.isCloud == true || chat?.cloudProjectId != null || chat?.paseo == true || currentConversation.value?.readOnly == true) return null
         val remote=AuthPreferences.isRemoteEndpoint()
         if(remote&&!ai.antigem.data.local.RustPublicServices.hasSharedBridgeCapability("workspace-worktrees-v1"))return null
         fun appPath(raw:String?):String=if(remote)raw.orEmpty().removePrefix("file://").trimEnd('/') else RuntimeEnvironments.appWorkspacePath(app,raw)

@@ -776,6 +776,7 @@ class AgclioV2ServicesClient(
         runtimeId: String? = null,
         generation: Long? = null,
         extraHeaders: Map<String, String> = emptyMap(),
+        profile: String? = null,
     ): Result<AgyCloudProjectsV2Response> = withContext(Dispatchers.IO) {
         runCatching {
             val url = "${baseUrl()}/api/v2/agy/cloud/projects".toHttpUrl().newBuilder().apply {
@@ -784,7 +785,7 @@ class AgclioV2ServicesClient(
             }.build()
             val req = Request.Builder()
                 .url(url)
-                .applyHeaders(extraHeaders = extraHeaders)
+                .applyHeaders(profile = profile, extraHeaders = extraHeaders)
                 .get()
                 .build()
             val raw = executeCheckedEnvelope(req)
@@ -792,6 +793,7 @@ class AgclioV2ServicesClient(
                 check(receipt.success && receipt.owner != null && receipt.runtimeId == receipt.owner.runtimeId)
                 check(runtimeId == null || receipt.owner.runtimeId == runtimeId)
                 check(generation == null || receipt.owner.generation == generation)
+                check(profile == null || receipt.owner.profile == profile.removePrefix("shared:"))
             }
         }
     }

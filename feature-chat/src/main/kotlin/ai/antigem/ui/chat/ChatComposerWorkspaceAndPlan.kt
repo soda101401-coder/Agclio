@@ -195,6 +195,7 @@ internal fun ChatComposerWorkspaceControl(
     onSelectWorktree: ((path: String, name: String) -> Unit)? = null,
     onOpenGitWorkbench: (path: String, openWorktrees: Boolean) -> Unit,
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit,
+    cloudWorkspace: Boolean = false,
 ) {
     val density = LocalDensity.current
     val imeInsets = WindowInsets.ime
@@ -314,7 +315,7 @@ internal fun ChatComposerWorkspaceControl(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        DsRoundedIcons.Folder,
+                        if (cloudWorkspace) DsRoundedIcons.Cloud else DsRoundedIcons.Folder,
                         bottomWorkspaceName,
                         Modifier.size(18.dp),
                         tint = MaterialTheme.colorScheme.onSurface

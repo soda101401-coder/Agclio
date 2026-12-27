@@ -70,15 +70,12 @@ object AgyCloud {
     /** Current Antigravity sign-in mode or license does not support cloud agents (fail fast, no retry). */
     class UnsupportedCloudAccountException(message: String) : Exception(message)
 
-    private val _projects = MutableStateFlow<List<CloudProject>>(emptyList())
-    val projects: StateFlow<List<CloudProject>> = _projects.asStateFlow()
+    /** Project picker projection; the reviewed native directory has only one owner. */
+    fun projectRows(rows: List<AgyCloudProjectV2>): List<CloudProject> =
+        RustBridgeControlStore.currentAgyCloudOwner()?.let { owner -> rows.map { it.toCloudProject(owner) } }.orEmpty()
 
-    private val _loading = MutableStateFlow(false)
-    val loading: StateFlow<Boolean> = _loading.asStateFlow()
-
-    /** Why cloud projects could not be loaded (not signed in, not eligible, hub offline), or null. */
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error.asStateFlow()
+    val loading: StateFlow<Boolean> get() = RustBridgeControlStore.agyCloudLoading
+    val error: StateFlow<String?> get() = RustBridgeControlStore.agyCloudError
 
     /** Per-conversation cloud VM lifecycle state (used to show paused notices and resume progress). */
     private val _environmentStates = MutableStateFlow<Map<String, CloudEnvironmentState>>(emptyMap())
@@ -105,8 +102,6 @@ object AgyCloud {
         RustBridgeControlStore.setAgyCloudEnabled(on)
         if (!on) {
             // new chats run on the hub's machine again; nothing cloud is shown
-            _projects.value = emptyList()
-            _error.value = null
             _environmentStates.value = emptyMap()
             _environmentErrors.value = emptyMap()
         }
@@ -118,7 +113,7 @@ object AgyCloud {
     }
 
     fun projectName(id: String?): String? =
-        RustBridgeControlStore.agyCloudProjectName(id) ?: id?.let { pid -> _projects.value.firstOrNull { it.id == pid }?.name }
+        RustBridgeControlStore.agyCloudProjectName(id)
 
     // ------------------------------------------------------------------------------------------------ auth & warm-up guards
 
@@ -179,32 +174,20 @@ object AgyCloud {
 
     suspend fun refreshProjects(): Result<List<CloudProject>> = withContext(Dispatchers.IO) {
         if (!enabled.value) return@withContext Result.success(emptyList())
-        _loading.value = true
-        try {
-            val res = RustBridgeControlStore.refreshAgyCloudProjects()
-            if (!enabled.value) return@withContext Result.success(emptyList())
-            val list = res.getOrElse { e ->
-                _projects.value = emptyList()
-                val raw = rpcMessage(e)
-                _error.value = friendlyError(raw)
-                return@withContext if (isNonRetryablePrecondition(raw)) {
-                    Result.failure(UnsupportedCloudAccountException(friendlyError(raw)))
-                } else {
-                    Result.failure(e)
-                }
-            }
-            val owner = RustBridgeControlStore.currentAgyCloudOwner()
-                ?: return@withContext Result.failure(IllegalStateException("云端项目来源未确认。"))
-            val mapped = list.map { it.toCloudProject(owner) }
-            _projects.value = mapped
-            val wasFailing = _error.value != null
-            _error.value = null
-            if (wasFailing || mapped.isNotEmpty()) onAvailable?.invoke()
-            if (selectedProjectId.value != null && mapped.none { it.id == selectedProjectId.value }) select(null)
-            Result.success(mapped)
-        } finally {
-            _loading.value = false
+        val wasFailing = error.value != null
+        val result = RustBridgeControlStore.refreshAgyCloudProjects(prepare = true)
+        if (!enabled.value) return@withContext Result.success(emptyList())
+        val list = result.getOrElse { failure ->
+            val raw = rpcMessage(failure)
+            return@withContext if (isNonRetryablePrecondition(raw)) {
+                Result.failure(UnsupportedCloudAccountException(friendlyError(raw)))
+            } else Result.failure(failure)
         }
+        val owner = RustBridgeControlStore.currentAgyCloudOwner()
+            ?: return@withContext Result.failure(IllegalStateException("云端项目来源未确认。"))
+        val mapped = list.map { it.toCloudProject(owner) }
+        if (wasFailing || mapped.isNotEmpty()) onAvailable?.invoke()
+        Result.success(mapped)
     }
 
     private suspend fun submitProject(command: AgyCloudMutationV2, origin: ResourceOrigin): Result<String> {
