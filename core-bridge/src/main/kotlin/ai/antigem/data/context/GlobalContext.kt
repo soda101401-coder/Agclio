@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
@@ -65,14 +64,8 @@ object GlobalContext {
     private val _builtInTemplate = MutableStateFlow<String?>(null)
     val builtInTemplate: StateFlow<String?> = _builtInTemplate.asStateFlow()
 
-    private val _entries = MutableStateFlow<List<Entry>>(emptyList())
-    private val entriesState = _entries.asStateFlow()
-    private var entriesLoaded = false
     val entries: StateFlow<List<Entry>>
-        get() {
-            loadEntries()
-            return entriesState
-        }
+        get() = GlobalContextCatalog.entries()
 
     /** chat id → fingerprint of the first-message context it got (oldest first, trimmed). */
     private val sent = LinkedHashMap<String, String>()
@@ -86,38 +79,7 @@ object GlobalContext {
         _builtInEnabled.value = p.getBoolean("builtin_enabled", true)
         _builtInTemplate.value = p.getString("builtin_template", null)
         sp = p
-    }
-
-    /** User instruction bodies are needed by settings and outgoing prompts, not the first frame. */
-    @Synchronized
-    private fun loadEntries() {
-        if (entriesLoaded) return
-        val p = sp ?: return
-        val loaded = runCatching {
-            val arr = JSONArray(p.getString("entries", "[]"))
-            (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                val legacyEvery = o.optBoolean("everyMessage", false)
-                val freq = when (o.optString("frequency", "").lowercase()) {
-                    "manual" -> ai.antigem.data.session.ContextFrequency.MANUAL
-                    "every_turn" -> ai.antigem.data.session.ContextFrequency.EVERY_TURN
-                    "first_turn" -> ai.antigem.data.session.ContextFrequency.FIRST_TURN
-                    else -> if (legacyEvery) ai.antigem.data.session.ContextFrequency.EVERY_TURN
-                        else ai.antigem.data.session.ContextFrequency.FIRST_TURN
-                }
-                Entry(
-                    id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
-                    title = o.optString("title"),
-                    text = o.optString("text"),
-                    enabled = o.optBoolean("enabled", true),
-                    everyMessage = freq == ai.antigem.data.session.ContextFrequency.EVERY_TURN,
-                    nativeOnly = o.optBoolean("nativeOnly", false),
-                    frequency = freq,
-                )
-            }
-        }.getOrDefault(emptyList())
-        entriesLoaded = true
-        _entries.value = loaded
+        GlobalContextCatalog.init(context)
     }
 
     // The initial screen does not use first-message delivery receipts.
@@ -146,84 +108,11 @@ object GlobalContext {
         }?.apply()
     }
 
-    private val v2Client by lazy { ai.antigem.data.session.AgclioV2ServicesClient.forSharedBridge() }
+    suspend fun syncFromRust(profile: String = "default") = GlobalContextCatalog.refresh(profile)
 
-    private fun canSyncWithRust(): Boolean =
-        AuthPreferences.isRemoteEndpoint() ||
-            ai.antigem.data.local.LocalServerManager.rustHostStatus.value is ai.antigem.data.local.LocalServerStatus.Running
+    fun upsert(entry: Entry) = GlobalContextCatalog.edit(entry.id, entry)
 
-    private fun Entry.toV2Dto(): ai.antigem.data.session.GlobalContextEntryDto =
-        ai.antigem.data.session.GlobalContextEntryDto(
-            id = id,
-            title = title,
-            content = text,
-            enabled = enabled,
-            frequency = frequency,
-            updatedAtMs = System.currentTimeMillis(),
-        )
-
-    /** Syncs user global context entries with Rust `/api/v2/prompts/context`. */
-    suspend fun syncFromRust(profile: String = "default") {
-        if (!canSyncWithRust()) return
-        val remote = v2Client.getGlobalContexts(profile = profile).getOrNull() ?: return
-        val local = entries.value
-        if (remote.entries.isNotEmpty()) {
-            val localById = local.associateBy { it.id }
-            val merged = remote.entries.map { dto ->
-                val existing = localById[dto.id]
-                Entry(
-                    id = dto.id,
-                    title = dto.title,
-                    text = dto.content,
-                    enabled = dto.enabled,
-                    everyMessage = dto.frequency == ai.antigem.data.session.ContextFrequency.EVERY_TURN,
-                    nativeOnly = existing?.nativeOnly ?: false,
-                    frequency = dto.frequency,
-                )
-            }
-            entriesLoaded = true
-            saveEntries(merged)
-        } else if (local.isNotEmpty()) {
-            v2Client.replaceGlobalContexts(local.map { it.toV2Dto() }, profile = profile)
-        }
-    }
-
-    fun upsert(entry: Entry) {
-        val list = entries.value.toMutableList()
-        val i = list.indexOfFirst { it.id == entry.id }
-        if (i >= 0) list[i] = entry else list += entry
-        saveEntries(list)
-        if (canSyncWithRust()) {
-            val dto = entry.toV2Dto()
-            persistScope.launch { v2Client.upsertGlobalContext(dto) }
-        }
-    }
-
-    fun delete(id: String) {
-        saveEntries(entries.value.filter { it.id != id })
-        if (canSyncWithRust()) {
-            persistScope.launch { v2Client.deleteGlobalContext(id) }
-        }
-    }
-
-    private fun saveEntries(list: List<Entry>) {
-        _entries.value = list
-        val preferences = sp ?: return
-        val arr = JSONArray()
-        list.forEach { e ->
-            val freqWire = when (e.frequency) {
-                ai.antigem.data.session.ContextFrequency.FIRST_TURN -> "first_turn"
-                ai.antigem.data.session.ContextFrequency.EVERY_TURN -> "every_turn"
-                ai.antigem.data.session.ContextFrequency.MANUAL -> "manual"
-            }
-            val obj = JSONObject().put("id", e.id).put("title", e.title).put("text", e.text).put("enabled", e.enabled)
-                .put("everyMessage", e.frequency == ai.antigem.data.session.ContextFrequency.EVERY_TURN)
-                .put("frequency", freqWire)
-                .put("nativeOnly", e.nativeOnly)
-            arr.put(obj)
-        }
-        preferences.edit().putString("entries", arr.toString()).apply()
-    }
+    fun delete(id: String) = GlobalContextCatalog.edit(id, null)
 
     // ------------------------------------------------------------------ the built-in text
 
@@ -333,7 +222,7 @@ object GlobalContext {
     /** Changes whenever the first-message context changes. */
     private fun digest(body: String?): String {
         val bytes = java.security.MessageDigest.getInstance("SHA-256")
-            .digest(body.orEmpty().toByteArray(Charsets.UTF_8))
+            .digest((GlobalContextCatalog.deliveryIdentity().orEmpty() + "\u0000" + body.orEmpty()).toByteArray(Charsets.UTF_8))
         val chars = CharArray(bytes.size * 2)
         for (i in bytes.indices) {
             val v = bytes[i].toInt() and 0xff
@@ -400,7 +289,7 @@ object GlobalContext {
         val known = chatId?.takeIf { it.isNotBlank() }?.let { id ->
             synchronized(sent) {
                 loadSentLocked()
-                sent[id]
+                GlobalContextCatalog.deliveryIdentity()?.let { sent["$it:$id"] }
             }
         }
         // The empty revision also supersedes a previously delivered non-empty
@@ -426,10 +315,11 @@ object GlobalContext {
 
     fun markSent(chatId: String, fp: String) {
         if (chatId.isBlank()) return
+        val key = GlobalContextCatalog.deliveryIdentity()?.let { "$it:$chatId" } ?: return
         synchronized(sent) {
             loadSentLocked()
-            sent.remove(chatId)
-            sent[chatId] = fp
+            sent.remove(key)
+            sent[key] = fp
             while (sent.size > MAX_REMEMBERED_CHATS) sent.remove(sent.keys.first())
         }
         persistSent()
@@ -438,9 +328,10 @@ object GlobalContext {
     /** The chat lost its first-message context (compacted, first message edited): send it again with the next message. */
     fun forget(chatId: String?) {
         if (chatId.isNullOrBlank()) return
+        val key = GlobalContextCatalog.deliveryIdentity()?.let { "$it:$chatId" } ?: return
         val removed = synchronized(sent) {
             loadSentLocked()
-            sent.remove(chatId)
+            sent.remove(key)
         } != null
         if (removed) persistSent()
     }

@@ -175,6 +175,7 @@ data class GlobalContextEntryDto(
     val enabled: Boolean = true,
     val frequency: ContextFrequency = ContextFrequency.FIRST_TURN,
     @SerialName("updated_at_ms") val updatedAtMs: Long = 0L,
+    @SerialName("native_only") val nativeOnly: Boolean? = null,
 )
 
 @Serializable

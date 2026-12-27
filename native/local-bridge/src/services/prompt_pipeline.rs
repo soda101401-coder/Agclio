@@ -78,6 +78,7 @@ pub struct GlobalContextEntry {
     #[serde(default = "default_true")] pub enabled: bool,
     #[serde(default)] pub frequency: ContextFrequency,
     #[serde(default, alias = "updatedAtMs")] pub updated_at_ms: i64,
+    #[serde(default, alias = "nativeOnly")] pub native_only: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -274,7 +275,7 @@ fn build_context_block(
     let mut blocks = Vec::new();
 
     for entry in entries {
-        if !entry.enabled || entry.content.trim().is_empty() { continue; }
+        if !entry.enabled || entry.native_only.unwrap_or(false) || entry.content.trim().is_empty() { continue; }
         let include = match entry.frequency {
             ContextFrequency::FirstTurn => is_first_turn,
             ContextFrequency::EveryTurn => true,
@@ -548,7 +549,26 @@ mod tests {
     }
 
     fn ctx(id: &str, title: &str, content: &str, enabled: bool, frequency: ContextFrequency) -> GlobalContextEntry {
-        GlobalContextEntry { id: id.to_owned(), title: title.to_owned(), content: content.to_owned(), enabled, frequency, updated_at_ms: 1000 }
+        GlobalContextEntry { id: id.to_owned(), title: title.to_owned(), content: content.to_owned(), enabled, frequency, updated_at_ms: 1000, native_only: Some(false) }
+    }
+
+    #[test]
+    fn legacy_context_delivery_is_unknown_until_explicit_edit() {
+        let row: GlobalContextEntry = serde_json::from_value(json!({"id":"old","content":"body"})).unwrap();
+        assert_eq!(row.native_only, None);
+        let row: GlobalContextEntry = serde_json::from_value(json!({"id":"old","content":"body","native_only":false})).unwrap();
+        assert_eq!(row.native_only, Some(false));
+    }
+
+    #[tokio::test]
+    async fn native_file_context_is_persisted_but_not_injected_into_composer() {
+        let dir = tempfile::tempdir().unwrap();
+        let svc = PromptPipelineService::new(dir.path().to_owned());
+        let mut native = ctx("file", "", "native file only", true, ContextFrequency::EveryTurn);
+        native.native_only = Some(true);
+        svc.mutate_context("default", ContextMutationRequest::Direct(native)).await.unwrap();
+        assert_eq!(svc.list_context("default").await.unwrap()[0].native_only, Some(true));
+        assert!(!svc.expand("default", &expand_req("hello", None, true, &[])).await.unwrap().expanded_text.contains("native file only"));
     }
 
     #[tokio::test]
