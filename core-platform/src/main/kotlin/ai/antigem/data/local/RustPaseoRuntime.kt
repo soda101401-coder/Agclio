@@ -3,17 +3,13 @@ package ai.antigem.data.local
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.IOException
-import java.io.RandomAccessFile
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -120,7 +116,7 @@ object RustPaseoRuntime {
         ready: () -> T,
     ): T = withContext(Dispatchers.IO) {
         val startMs = SystemClock.elapsedRealtime()
-        val (host, plan, ticket) = coroutineScope {
+        val (host, plan) = coroutineScope {
             val pendingHost = async { LocalServerManager.ensureRustHost(context) }
             val launchArgv = GuestNodeLauncher.rewriteArgvForDirectNode(context, runtime, argv, "paseo")
             val builtPlan = runtime.buildLaunchPlan(RuntimeLaunchRequest(
@@ -133,48 +129,55 @@ object RustPaseoRuntime {
                     "UV_THREADPOOL_SIZE" to "2",
                 )
             ))
-            val acquiredTicket = RuntimeEnvironments.acquireTicket(context, runtime)
-            Triple(pendingHost.await(), builtPlan, acquiredTicket)
+            pendingHost.await() to builtPlan
         }
         val prepMs = SystemClock.elapsedRealtime() - startMs
-        val key = JSONObject().put("runtime_id", runtime.id).put("execution_id", ticket.executionId)
-        val launch = JSONObject().put("runtime_id", runtime.id).put("execution_id", ticket.executionId)
-            .put("argv", JSONArray(plan.execArgv))
-            .put("cwd", plan.cwd)
-            .put("env", JSONObject(plan.envMap))
-            .put("home", dataHome.absolutePath)
-            .put("log", log.absolutePath)
-            .put("default_port", defaultPort)
-        var bound = false
-        try {
-            ticket.arm()
-            val bindStartMs = SystemClock.elapsedRealtime()
-            try {
-                host.call("/api/local/paseo/bind", launch, timeoutSeconds = 110)
-            } catch (failure: IOException) {
-                currentCoroutineContext().ensureActive()
-                if (!host.isAlive) throw failure
-                // Replay the original execution, rather than stopping a daemon
-                // whose successful bind response was lost.
+        val bindStartMs = SystemClock.elapsedRealtime()
+        val lease = try {
+            RustHostProcessLease.bindWithLease(
+                context = context,
+                runtime = runtime,
+                host = host,
+                leaseThreadName = "paseo-stdio-lease",
+                onFailureCleanup = { executionId, _ ->
+                    host.call(
+                        "/api/local/paseo/stop",
+                        JSONObject().put("runtime_id", runtime.id).put("execution_id", executionId),
+                        timeoutSeconds = 110,
+                    )
+                },
+            ) { executionId ->
+                val launch = JSONObject().put("runtime_id", runtime.id).put("execution_id", executionId)
+                    .put("argv", JSONArray(plan.execArgv))
+                    .put("cwd", plan.cwd)
+                    .put("env", JSONObject(plan.envMap))
+                    .put("home", dataHome.absolutePath)
+                    .put("log", log.absolutePath)
+                    .put("default_port", defaultPort)
                 host.call("/api/local/paseo/bind", launch, timeoutSeconds = 110)
             }
-            bound = true
-            val bindMs = SystemClock.elapsedRealtime() - bindStartMs
-            Log.i(TAG, "[PaseoTiming] runtime=${runtime.id} prepMs=$prepMs bindMs=$bindMs totalMs=${SystemClock.elapsedRealtime() - startMs}")
+        } catch (failure: Throwable) {
+            if (failure is CancellationException) throw failure
+            throw RustHostProcessLease.enrichStartupFailure(failure, log)
+        }
+        val bindMs = SystemClock.elapsedRealtime() - bindStartMs
+        Log.i(TAG, "[PaseoTiming] runtime=${runtime.id} prepMs=$prepMs bindMs=$bindMs totalMs=${SystemClock.elapsedRealtime() - startMs}")
+        try {
             ready()
         } catch (failure: Throwable) {
             withContext(NonCancellable) {
-                runCatching { host.call("/api/local/paseo/stop", key, timeoutSeconds = 110) }
-                    .onFailure(failure::addSuppressed)
+                runCatching {
+                    host.call(
+                        "/api/local/paseo/stop",
+                        JSONObject().put("runtime_id", runtime.id).put("execution_id", lease.executionId),
+                        timeoutSeconds = 110,
+                    )
+                }.onFailure(failure::addSuppressed)
             }
-            if (failure is kotlinx.coroutines.CancellationException) throw failure
             // Once Rust has confirmed startup, an app-side connection/validation
             // failure is not a daemon startup failure. Do not append unrelated
             // background activity (such as speech model downloads) as its cause.
-            if (bound) throw failure
-            throw enrichStartupFailure(failure, log)
-        } finally {
-            ticket.watchUntilReaped(host, "paseo-stdio-lease")
+            throw failure
         }
     }
 
@@ -191,43 +194,4 @@ object RustPaseoRuntime {
             timeoutSeconds = 10)
         return result.optBoolean("owned")
     }
-
-    private suspend fun enrichStartupFailure(failure: Throwable, log: File): Throwable {
-        val raw = failure.message.orEmpty()
-        if (raw.isBlank()) return failure
-        // Give the Rust log pipe a brief moment to flush if the process just exited.
-        if (!log.isFile || log.length() == 0L) {
-            runCatching { delay(120L) }
-        }
-        val base = raw.replace(Regex("""\.?\s*Startup log:\s*\S+"""), "").trim().trimEnd('.')
-        val excerpt = readStartupLogTail(log)
-        val enriched = when {
-            excerpt != null -> "$base\n$excerpt"
-            raw.contains("Startup log:") -> "$base（启动日志为空，可能是残留进程冲突或进程提前退出）"
-            else -> return failure
-        }
-        return IOException(enriched, failure)
-    }
-
-    private fun readStartupLogTail(log: File): String? = runCatching {
-        if (!log.isFile || log.length() <= 0L) return@runCatching null
-        val text = RandomAccessFile(log, "r").use { file ->
-            val maxRead = 8L * 1024L
-            val start = (file.length() - maxRead).coerceAtLeast(0L)
-            file.seek(start)
-            val bytes = ByteArray((file.length() - start).toInt())
-            file.readFully(bytes)
-            String(bytes, Charsets.UTF_8)
-        }
-        val redacted = text
-            .replace(Regex("""(?i)(Bearer\s+)[A-Za-z0-9._~+/-]+=*"""), "$1[REDACTED]")
-            .replace(Regex("""(?i)((?:token|secret|password|credential)\s*[:=]\s*)\S+"""), "$1[REDACTED]")
-        val lines = redacted.lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .toList()
-            .takeLast(6)
-        if (lines.isEmpty()) null else lines.joinToString("\n").takeLast(500)
-    }.getOrNull()
-
 }

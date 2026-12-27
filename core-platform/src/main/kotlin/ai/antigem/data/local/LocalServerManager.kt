@@ -152,11 +152,11 @@ object LocalServerManager {
     )
 
     internal data class RetiredLocalServices(
-        val hubs: Set<String> = emptySet(),
-        val codex: Set<String> = emptySet(),
-        val openCode: Set<String> = emptySet(),
-        val dsh: Set<String> = emptySet()
-    )
+        val runtimeIdsByProvider: Map<String, Set<String>> = emptyMap(),
+    ) {
+        fun containsRuntime(runtimeId: String): Boolean =
+            runtimeIdsByProvider.values.any { runtimeId in it }
+    }
 
     internal val _agyHubStatuses = MutableStateFlow<Map<String, AgyHubPreviewStatus>>(emptyMap())
     val agyHubStatuses: StateFlow<Map<String, AgyHubPreviewStatus>> = _agyHubStatuses.asStateFlow()

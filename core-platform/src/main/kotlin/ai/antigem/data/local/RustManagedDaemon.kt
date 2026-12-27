@@ -8,9 +8,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,12 +18,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
-import java.net.InetAddress
-import java.net.ServerSocket
 import java.net.URI
-import java.net.URLDecoder
-import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -128,8 +120,7 @@ internal class RustManagedDaemon(
 
     private val tag = "RustManagedDaemon[${spec.id}]"
     private val lifecycleMutex = Mutex()
-    private val logLock = Any()
-    private val logRing = ArrayDeque<String>(spec.maxRecentLogLines)
+    private val logRing = RustHostProcessLease.RedactedLogRing(spec.maxRecentLogLines)
     private val binaryCache = ConcurrentHashMap<String, String>()
     @Volatile
     private var lastInstallLogPublishMs = 0L
@@ -157,40 +148,8 @@ internal class RustManagedDaemon(
         }
     }
 
-    fun resolveBinary(context: Context, runtime: RuntimeEnvironment): String? {
-        binaryCache[runtime.id]?.let { cached ->
-            val host = RuntimeEnvironments.guestHostFile(context, runtime, cached)
-            if (host != null && host.isFile && host.canExecute()) return cached
-            binaryCache.remove(runtime.id, cached)
-        }
-        RuntimeEnvironments.resolveManagedCli(runtime, spec.cliName)?.let {
-            binaryCache[runtime.id] = it
-            return it
-        }
-        // Fast host-side check for standard global npm/pnpm/system bin locations to avoid
-        // spawning a guest subprocess just to run PATH lookup on every prewarm/probe.
-        if (runtime is RuntimeEnvironment.IndependentLinux) {
-            val candidates = listOf(
-                "${runtime.homePath}/.local/bin/${spec.cliName}",
-                "${runtime.homePath}/.npm-global/bin/${spec.cliName}",
-                "/usr/local/bin/${spec.cliName}",
-                "/usr/bin/${spec.cliName}",
-            )
-            for (guestPath in candidates) {
-                val host = RuntimeEnvironments.guestHostFile(context, runtime, guestPath)
-                if (host != null && host.isFile && host.canExecute()) {
-                    binaryCache[runtime.id] = guestPath
-                    return guestPath
-                }
-            }
-        }
-        return try {
-            runtime.resolveExecutable(spec.cliName, runtime.homePath, sanitizedBaseEnv(runtime))
-                .also { binaryCache[runtime.id] = it }
-        } catch (_: RuntimeExecutableNotFound) {
-            null
-        }
-    }
+    fun resolveBinary(context: Context, runtime: RuntimeEnvironment): String? =
+        resolveManagedDaemonBinary(context, runtime, spec.cliName, binaryCache) { sanitizedBaseEnv(runtime) }
 
     /** Probes CLI installation and syncs running state for the active runtime from the Rust host. */
     suspend fun probe(context: Context): State = withContext(Dispatchers.IO) {
@@ -509,115 +468,14 @@ internal class RustManagedDaemon(
         context: Context,
         runtime: RuntimeEnvironment,
         onProgressLine: suspend (String) -> Unit,
-    ): Result<String> = RuntimeEnvironments.withUse(runtime) {
-        try {
-            val baseEnv = sanitizedBaseEnv(runtime)
-            val installEnv = baseEnv.toMutableMap().apply {
-                if (get("NODE_OPTIONS").isNullOrBlank()) {
-                    put("NODE_OPTIONS", "--max-old-space-size=2048")
-                }
-            }
-            val pnpm = runCatching { runtime.resolveExecutable("pnpm", runtime.homePath, installEnv) }.getOrNull()
-            val sh = if (pnpm != null) {
-                runCatching { runtime.resolveExecutable("sh", runtime.homePath, installEnv) }.getOrNull()
-            } else null
-
-            val hasExplicitRegistry = installEnv.keys.any { it.equals("npm_config_registry", ignoreCase = true) }
-            val registries: List<String?> = if (hasExplicitRegistry) listOf(null) else LinuxImageSources.npmRegistries()
-
-            if (pnpm != null && sh != null) {
-                val globalBinDir = "${runtime.homePath}/.local/bin"
-                val globalDir = "${runtime.homePath}/.local/share/pnpm/global"
-                for ((idx, registry) in registries.withIndex()) {
-                    val pnpmEnv = installEnv + buildMap {
-                        put("PNPM_HOME", globalBinDir)
-                        if (registry != null) put("npm_config_registry", registry)
-                    }
-                    val sourceLabel = registry ?: "自定义 npm registry"
-                    onProgressLine("检测到 pnpm，优先从 $sourceLabel 并发安装 ${spec.npmPackage}…")
-                    val pnpmResult = runtime.executeArgvLive(
-                        argv = listOf(
-                            sh, "-c",
-                            "mkdir -p \"\$1\" \"\$2\" && exec \"\$3\" add -g --global-bin-dir \"\$1\" --global-dir \"\$2\" --reporter=append-only \"\$4\"",
-                            "sh", globalBinDir, globalDir, pnpm, spec.npmPackage
-                        ),
-                        workingDir = runtime.homePath,
-                        environment = pnpmEnv,
-                    ) { line -> onProgressLine(redactSensitive(line)) }
-                    if (pnpmResult.exitCode == 0) {
-                        val binary = resolveBinary(context, runtime)
-                        if (binary != null) {
-                            ProviderInventoryReceipt.sharedActivation(context, spec.id, runtime)
-                            return@withUse Result.success(binary)
-                        }
-                        onProgressLine("pnpm 安装完成但未在 PATH 中找到 ${spec.cliName}，改用 npm 重试…")
-                        break
-                    }
-                    if (idx + 1 < registries.size) {
-                        onProgressLine("pnpm 从 $sourceLabel 安装失败 (exit=${pnpmResult.exitCode})，切换下一个镜像源重试…")
-                    } else {
-                        onProgressLine("pnpm 安装退出 (exit=${pnpmResult.exitCode})，自动回退到 npm…")
-                    }
-                }
-            }
-
-            val node = runCatching { runtime.resolveExecutable("node", runtime.homePath, installEnv) }.getOrNull()
-            val npm = runCatching { runtime.resolveExecutable("npm", runtime.homePath, installEnv) }.getOrNull()
-            if (node.isNullOrBlank() || npm.isNullOrBlank()) {
-                return@withUse Result.failure(IOException("未找到 Node.js 或 npm，请先在「组件与工具」中安装 Node.js 后重试"))
-            }
-            var lastNpmFailure: String? = null
-            var npmInstalled = false
-            for ((idx, registry) in registries.withIndex()) {
-                val sourceLabel = registry ?: "自定义 npm registry"
-                onProgressLine("正在从 $sourceLabel 安装 ${spec.npmPackage}…")
-                val argv = buildList {
-                    add(npm)
-                    add("install")
-                    add("-g")
-                    if (registry != null) {
-                        add("--registry")
-                        add(registry)
-                    }
-                    add("--no-audit")
-                    add("--no-fund")
-                    add("--no-update-notifier")
-                    add("--prefer-offline")
-                    add("--progress=false")
-                    add("--loglevel=http")
-                    add("--fetch-retries=3")
-                    add("--fetch-retry-mintimeout=2000")
-                    add("--fetch-retry-maxtimeout=10000")
-                    add(spec.npmPackage)
-                }
-                val result = runtime.executeArgvLive(
-                    argv = argv,
-                    workingDir = runtime.homePath,
-                    environment = installEnv,
-                ) { line -> onProgressLine(redactSensitive(line)) }
-                if (result.exitCode == 0) {
-                    npmInstalled = true
-                    break
-                }
-                lastNpmFailure = "安装 ${spec.npmPackage} 失败 (exit=${result.exitCode}): ${redactSensitive(result.output).takeLast(300)}"
-                if (idx + 1 < registries.size) {
-                    onProgressLine("npm 从 $sourceLabel 安装失败 (exit=${result.exitCode})，自动切换下一个镜像源重试…")
-                }
-            }
-            if (!npmInstalled) {
-                return@withUse Result.failure(IOException(lastNpmFailure ?: "安装 ${spec.npmPackage} 失败"))
-            }
-            val binary = resolveBinary(context, runtime) ?: return@withUse Result.failure(
-                IOException("安装完成但未找到 ${spec.cliName} 可执行文件，请检查 npm 全局 bin 路径")
-            )
-            ProviderInventoryReceipt.sharedActivation(context, spec.id, runtime)
-            Result.success(binary)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
+    ): Result<String> = installManagedDaemonNpmPackage(
+        context = context,
+        runtime = runtime,
+        spec = spec,
+        baseEnv = sanitizedBaseEnv(runtime),
+        resolveBinary = ::resolveBinary,
+        onProgressLine = onProgressLine,
+    )
 
     private suspend fun bind(
         context: Context,
@@ -637,7 +495,7 @@ internal class RustManagedDaemon(
             val logFile = startupLogFile(app, runtime.id)
             runCatching { logFile.parentFile?.mkdirs() }
 
-            val (host, plan, ticket) = coroutineScope {
+            val (host, plan) = coroutineScope {
                 val pendingHost = async { hostProvider?.invoke() ?: LocalServerManager.ensureRustHost(app) }
                 val builtPlan = runtime.buildLaunchPlan(
                     RuntimeLaunchRequest(
@@ -648,49 +506,69 @@ internal class RustManagedDaemon(
                         storageProfile = storageProfile,
                     )
                 )
-                Triple(pendingHost.await(), builtPlan, RuntimeEnvironments.acquireTicket(app, runtime))
+                pendingHost.await() to builtPlan
             }
             val prepMs = SystemClock.elapsedRealtime() - startMs
 
             val sanitizedPlanEnv = if (spec.strippedEnvKeys.isEmpty()) plan.envMap
             else plan.envMap.filterKeys { it !in spec.strippedEnvKeys }
-            val key = JSONObject().put("runtime_id", runtime.id).put("execution_id", ticket.executionId)
-            val launch = JSONObject()
-                .put("runtime_id", runtime.id)
-                .put("execution_id", ticket.executionId)
-                .put("argv", JSONArray(plan.execArgv))
-                .put("cwd", plan.cwd)
-                .put("env", JSONObject(sanitizedPlanEnv))
-                .put("log", logFile.absolutePath)
-                .put("port", port)
 
-            var reused = false
             try {
-                check(stillRequested()) { "Daemon owner changed" }
-                ticket.arm()
                 val bindStartMs = SystemClock.elapsedRealtime()
-                val response = host.replayBind({ currentCoroutineContext().ensureActive(); check(stillRequested()) { "Daemon owner changed" } }) {
-                    host.call("${spec.apiPrefix}/bind", launch, timeoutSeconds = spec.bindTimeoutSeconds)
+                val lease = RustHostProcessLease.bindWithLease(
+                    context = app,
+                    runtime = runtime,
+                    host = host,
+                    leaseThreadName = spec.leaseThreadName,
+                    checkActive = { check(stillRequested()) { "Daemon owner changed" } },
+                    onTerminal = onTerminal,
+                    onFailureCleanup = { executionId, _ ->
+                        host.call(
+                            "${spec.apiPrefix}/stop",
+                            JSONObject().put("runtime_id", runtime.id).put("execution_id", executionId),
+                            timeoutSeconds = spec.stopTimeoutSeconds,
+                        )
+                    },
+                    executionIdOf = { it.executionId },
+                ) { executionId ->
+                    val launch = JSONObject()
+                        .put("runtime_id", runtime.id)
+                        .put("execution_id", executionId)
+                        .put("argv", JSONArray(plan.execArgv))
+                        .put("cwd", plan.cwd)
+                        .put("env", JSONObject(sanitizedPlanEnv))
+                        .put("log", logFile.absolutePath)
+                        .put("port", port)
+                    val response = host.call("${spec.apiPrefix}/bind", launch, timeoutSeconds = spec.bindTimeoutSeconds)
+                    parseNativeSession(response, runtime.id, executionId, port)
+                        ?: throw IOException("Rust host 返回的 ${spec.displayName} 绑定信息不完整")
                 }
                 val bindMs = SystemClock.elapsedRealtime() - bindStartMs
-                val session = parseNativeSession(response, runtime.id, ticket.executionId, port)
-                    ?: throw IOException("Rust host 返回的 ${spec.displayName} 绑定信息不完整")
-
-                reused = session.executionId != ticket.executionId
-                if (reused) ticket.finishSealedUnused()
-                check(storageProfile == null || session.profile == storageProfile) { "Daemon belongs to another storage profile" }
-                check(stillRequested()) { "Daemon owner changed" }
-                Log.i(tag, "[Timing] runtime=${runtime.id} prepMs=$prepMs bindMs=$bindMs reused=$reused totalMs=${SystemClock.elapsedRealtime() - startMs}")
-                BindResult(host, session, reused, logFile)
-            } catch (failure: Throwable) {
-                withContext(NonCancellable) {
-                    runCatching { host.call("${spec.apiPrefix}/stop", key, timeoutSeconds = spec.stopTimeoutSeconds) }
-                        .onFailure(failure::addSuppressed)
+                val session = lease.result
+                try {
+                    check(storageProfile == null || session.profile == storageProfile) {
+                        "Daemon belongs to another storage profile"
+                    }
+                    check(stillRequested()) { "Daemon owner changed" }
+                } catch (failure: Throwable) {
+                    if (!lease.reused) {
+                        withContext(NonCancellable) {
+                            runCatching {
+                                host.call(
+                                    "${spec.apiPrefix}/stop",
+                                    JSONObject().put("runtime_id", runtime.id).put("execution_id", lease.executionId),
+                                    timeoutSeconds = spec.stopTimeoutSeconds,
+                                )
+                            }.onFailure(failure::addSuppressed)
+                        }
+                    }
+                    throw failure
                 }
+                Log.i(tag, "[Timing] runtime=${runtime.id} prepMs=$prepMs bindMs=$bindMs reused=${lease.reused} totalMs=${SystemClock.elapsedRealtime() - startMs}")
+                BindResult(host, session, lease.reused, logFile)
+            } catch (failure: Throwable) {
                 if (failure is CancellationException) throw failure
-                throw enrichStartupFailure(failure, logFile)
-            } finally {
-                if (!reused) ticket.watchUntilReaped(host = host, threadName = spec.leaseThreadName, onTerminal = onTerminal)
+                throw RustHostProcessLease.enrichStartupFailure(failure, logFile)
             }
         }
     }
@@ -848,35 +726,8 @@ internal class RustManagedDaemon(
         return File(context.applicationContext.cacheDir, "${spec.logPrefix}-$safeId.log")
     }
 
-    private fun readRecentLogs(log: File, maxLines: Int = spec.maxRecentLogLines): List<String> = runCatching {
-        if (!log.isFile || log.length() <= 0L) return@runCatching emptyList()
-        val text = RandomAccessFile(log, "r").use { file ->
-            val start = (file.length() - 16L * 1024L).coerceAtLeast(0L)
-            file.seek(start)
-            val bytes = ByteArray((file.length() - start).toInt())
-            file.readFully(bytes)
-            String(bytes, Charsets.UTF_8)
-        }
-        text.lines().asReversed().asSequence()
-            .map { redactSensitive(it).trim() }
-            .filter { it.isNotEmpty() }
-            .take(maxLines)
-            .toList().asReversed()
-    }.getOrDefault(emptyList())
-
-    private suspend fun enrichStartupFailure(failure: Throwable, log: File): Throwable {
-        val raw = failure.message.orEmpty()
-        if (raw.isBlank()) return failure
-        if (!log.isFile || log.length() == 0L) runCatching { delay(120L) }
-        val base = raw.replace(Regex("""\.?\s*Startup log:\s*\S+"""), "").trim().trimEnd('.')
-        val excerpt = readRecentLogs(log, maxLines = 6).takeIf { it.isNotEmpty() }?.joinToString("\n")?.takeLast(500)
-        val enriched = when {
-            excerpt != null -> "$base\n$excerpt"
-            raw.contains("Startup log:") -> "$base（启动日志为空，可能是残留进程冲突或进程提前退出）"
-            else -> return failure
-        }
-        return IOException(enriched, failure)
-    }
+    private fun readRecentLogs(log: File, maxLines: Int = spec.maxRecentLogLines): List<String> =
+        RustHostProcessLease.readRecentLogLines(log, maxLines = maxLines)
 
     private fun parseNativeSession(
         json: JSONObject,
@@ -891,12 +742,9 @@ internal class RustManagedDaemon(
         val rawBaseUrl = json.optNonBlankString("base_url")
         val parsedUri = (launchUrl ?: rawBaseUrl)?.let { runCatching { URI(it) }.getOrNull() }
         val port = json.optInt("port", -1).takeIf { it > 0 } ?: parsedUri?.port?.takeIf { it > 0 } ?: fallbackPort
-        val host = parsedUri?.host?.takeIf { it.isNotBlank() } ?: "127.0.0.1"
-        val scheme = parsedUri?.scheme?.takeIf { it.isNotBlank() } ?: "http"
-        val authority = "$host:$port"
-        val baseUrl = rawBaseUrl?.trimEnd('/') ?: "$scheme://$authority"
+        val authority = "${parsedUri?.host?.takeIf { it.isNotBlank() } ?: "127.0.0.1"}:$port"
+        val baseUrl = rawBaseUrl?.trimEnd('/') ?: "${parsedUri?.scheme?.takeIf { it.isNotBlank() } ?: "http"}://$authority"
         if (baseUrl.isBlank()) return null
-
         return NativeSession(
             runtimeId = runtimeId,
             executionId = executionId,
@@ -911,68 +759,32 @@ internal class RustManagedDaemon(
         )
     }
 
-    private fun appendLog(line: String) {
-        val trimmed = redactSensitive(line).trim()
-        if (trimmed.isEmpty()) return
-        synchronized(logLock) {
-            if (logRing.size >= spec.maxRecentLogLines) logRing.removeFirst()
-            logRing.addLast(trimmed)
-        }
-    }
+    private fun appendLog(line: String) = logRing.append(line)
 
     private fun publishInstallLogLine(line: String) {
-        appendLog(line)
+        logRing.append(line)
         val now = SystemClock.elapsedRealtime()
         if (now - lastInstallLogPublishMs >= 250L || _state.value.recentLogs.isEmpty()) {
             lastInstallLogPublishMs = now
             val current = _state.value
             if (current.phase == Phase.INSTALLING) {
-                publishState(current.copy(recentLogs = snapshotLogs()))
+                publishState(current.copy(recentLogs = logRing.snapshot()))
             }
         }
     }
 
-    private fun clearLogs() {
-        synchronized(logLock) { logRing.clear() }
-    }
+    private fun clearLogs() = logRing.clear()
 
-    private fun snapshotLogs(): List<String> = synchronized(logLock) { logRing.toList() }
+    private fun snapshotLogs(): List<String> = logRing.snapshot()
 
     companion object {
         const val UNSUPPORTED_RUNTIME_MSG = "本地 Linux / Termux 运行环境未安装或不支持 stdio"
-        private val TOKEN_QUERY_REGEX = Regex("""(\?token=)[^\s&]+""")
-        private val BEARER_REGEX = Regex("""(?i)(Bearer\s+)[A-Za-z0-9._~+/-]+=*""")
-        private val SECRET_KV_REGEX = Regex("""(?i)((?:token|secret|password|credential|api[_-]?key)\s*[:=]\s*)\S+""")
 
-        fun redactSensitive(line: String): String = line
-            .replace(TOKEN_QUERY_REGEX, "$1[REDACTED]")
-            .replace(BEARER_REGEX, "$1[REDACTED]")
-            .replace(SECRET_KV_REGEX, "$1[REDACTED]")
+        fun redactSensitive(line: String): String = RustHostProcessLease.redactSensitive(line)
 
-        fun selectLoopbackPort(preferredPort: Int): Int {
-            if (preferredPort in 1..65535 && isPortAvailable(preferredPort)) return preferredPort
-            return ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
-        }
+        fun selectLoopbackPort(preferredPort: Int): Int = RustHostProcessLease.selectLoopbackPort(preferredPort)
 
-        private fun isPortAvailable(port: Int): Boolean = try {
-            ServerSocket(port, 1, InetAddress.getByName("127.0.0.1")).use { true }
-        } catch (_: IOException) {
-            false
-        }
-
-        fun extractLaunchToken(rawUrl: String): String? {
-            val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return null
-            val query = uri.rawQuery ?: return null
-            return query.split('&')
-                .mapNotNull { pair ->
-                    val idx = pair.indexOf('=')
-                    if (idx <= 0) null else pair.substring(0, idx) to pair.substring(idx + 1)
-                }
-                .firstOrNull { it.first == "token" }
-                ?.second
-                ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
-                ?.takeIf { it.isNotBlank() }
-        }
+        fun extractLaunchToken(rawUrl: String): String? = RustHostProcessLease.extractLaunchToken(rawUrl)
 
         private fun JSONObject.optNonBlankString(name: String): String? =
             if (isNull(name)) null else optString(name).takeIf { it.isNotBlank() }

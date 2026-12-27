@@ -6,8 +6,6 @@ import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import java.io.File
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
@@ -294,43 +292,37 @@ object RustCodexRuntime {
                     check(profile == AgentPersistentStorage.configuredProfile(context)) {
                         "Codex 所属配置已切换，请重新打开。"
                     }
-                    val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
                     val terminal = java.util.concurrent.atomic.AtomicBoolean()
                     val observationEnded = java.util.concurrent.atomic.AtomicBoolean()
-                    var reused = false
-                    val native = try {
-                        warmupHost?.invoke()
-                        ticket.arm()
-                        val bindStartMs = android.os.SystemClock.elapsedRealtime()
-                        val result = session.replayBind({ currentCoroutineContext().ensureActive() }) {
-                            session.bindCodex(plan, executable, codexHome, hostCodexHome,
-                                id, profile, ticket.executionId, restart,
-                                sharedSocket?.let { "unix://$it" }, componentVersion).also {
-                                check(it.profile == profile) { "Codex 所属配置不匹配。" }
-                            }
-                        }
-                        val bindMs = android.os.SystemClock.elapsedRealtime() - bindStartMs
-                        reused = result.executionId != ticket.executionId
-                        android.util.Log.i("RustCodexRuntime",
-                            "[CodexTiming] runtime=$id resolveMs=$resolveMs planMs=$planMs hostWaitMs=$hostWaitMs bindMs=$bindMs reused=$reused totalMs=${android.os.SystemClock.elapsedRealtime() - startMs}")
-                        if (reused) {
-                            // Rust sealed the unused ticket. The existing process
-                            // retains its original execution receipt and observer.
-                            ticket.finishSealedUnused()
-                            observationEnded.set(true)
-                        }
-                        result
-                    } finally {
-                        // Reuse the existing execution-receipt observer. The
-                        // Rust generation remains authoritative on each real call.
-                        if (!reused) ticket.watchUntilReaped(session, "codex-stdio-lease", onTerminal = {
+                    val bindStartMs = android.os.SystemClock.elapsedRealtime()
+                    val lease = RustHostProcessLease.bindWithLease(
+                        context = context,
+                        runtime = runtime,
+                        host = session,
+                        leaseThreadName = "codex-stdio-lease",
+                        beforeArm = { warmupHost?.invoke() },
+                        onTerminal = {
                             if (terminal.compareAndSet(false, true)) instances.changed()
-                        }, onObservationEnded = {
+                        },
+                        onObservationEnded = {
                             // An uncertain/missing receipt is not proof of exit.
                             // Only this exceptional case falls back to real status.
                             observationEnded.set(true)
-                        })
+                        },
+                        executionIdOf = { it.executionId },
+                    ) { executionId ->
+                        session.bindCodex(
+                            plan, executable, codexHome, hostCodexHome,
+                            id, profile, executionId, restart,
+                            sharedSocket?.let { "unix://$it" }, componentVersion,
+                        ).also {
+                            check(it.profile == profile) { "Codex 所属配置不匹配。" }
+                        }
                     }
+                    val bindMs = android.os.SystemClock.elapsedRealtime() - bindStartMs
+                    android.util.Log.i("RustCodexRuntime",
+                        "[CodexTiming] runtime=$id resolveMs=$resolveMs planMs=$planMs hostWaitMs=$hostWaitMs bindMs=$bindMs reused=${lease.reused} totalMs=${android.os.SystemClock.elapsedRealtime() - startMs}")
+                    val native = lease.result
                     Binding(session, runtime, native.executable, environment, native.componentVersion,
                         native.sharedServerUrl, native.generation, profile, terminal = terminal,
                         observationEnded = observationEnded).also {

@@ -5,8 +5,6 @@ import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -427,39 +425,36 @@ object RustOpenCodeRuntime {
                     val hostWaitStartMs = android.os.SystemClock.elapsedRealtime()
                     val host = warmupHost?.invoke() ?: capturedHost ?: LocalServerManager.ensureRustHost(app)
                     val hostWaitMs = android.os.SystemClock.elapsedRealtime() - hostWaitStartMs
-                    val ticket = RuntimeEnvironments.acquireTicket(app, runtime)
                     val exited = AtomicBoolean()
                     val observationEnded = AtomicBoolean()
-                    var reused = false
-                    val native = try {
+                    val bindStartMs = android.os.SystemClock.elapsedRealtime()
+                    val lease = RustHostProcessLease.bindWithLease(
+                        context = app,
+                        runtime = runtime,
+                        host = host,
+                        leaseThreadName = "opencode-stdio-lease",
+                        beforeArm = {
+                            check(AgentPersistentStorage.configuredProfile(app) == profile) { "OpenCode 启动配置已切换" }
+                            warmupHost?.invoke()
+                        },
+                        onTerminal = {
+                            if (exited.compareAndSet(false, true)) instances.changed()
+                        },
+                        onObservationEnded = { observationEnded.set(true) },
+                        executionIdOf = { it.getString("execution_id") },
+                    ) { executionId ->
                         val body = JSONObject().put("runtime_id", runtime.id)
-                            .put("restart", restart).put("execution_id", ticket.executionId)
+                            .put("restart", restart).put("execution_id", executionId)
                             .put("executable", executable)
                             .put("argv", JSONArray(launch.execArgv))
                             .put("cwd", launch.cwd).put("env", JSONObject(launch.envMap))
-                        body.put("config_directory", configDir)
-                        check(AgentPersistentStorage.configuredProfile(app)==profile){"OpenCode 启动配置已切换"}
-                        warmupHost?.invoke()
-                        ticket.arm()
-                        val bindStartMs = android.os.SystemClock.elapsedRealtime()
-                        val result = host.replayBind({ currentCoroutineContext().ensureActive() }) {
-                            host.call("/api/local/opencode/bind", body, timeoutSeconds = 65)
-                        }
-                        val bindMs = android.os.SystemClock.elapsedRealtime() - bindStartMs
-                        reused = result.getString("execution_id") != ticket.executionId
-                        android.util.Log.i("RustOpenCodeRuntime",
-                            "[OpenCodeTiming] runtime=${runtime.id} resolveMs=$resolveMs planMs=$planMs hostWaitMs=$hostWaitMs bindMs=$bindMs reused=$reused totalMs=${android.os.SystemClock.elapsedRealtime() - startMs}")
-                        if (reused) {
-                            ticket.finishSealedUnused()
-                            observationEnded.set(true)
-                        }
-                        result
-                    } finally {
-                        if (!reused) ticket.watchUntilReaped(host, "opencode-stdio-lease", onTerminal = {
-                            if (exited.compareAndSet(false, true)) instances.changed()
-                        }, onObservationEnded = { observationEnded.set(true) })
+                            .put("config_directory", configDir)
+                        host.call("/api/local/opencode/bind", body, timeoutSeconds = 65)
                     }
-                    projectBinding(runtime, host, native, exited, observationEnded).connection
+                    val bindMs = android.os.SystemClock.elapsedRealtime() - bindStartMs
+                    android.util.Log.i("RustOpenCodeRuntime",
+                        "[OpenCodeTiming] runtime=${runtime.id} resolveMs=$resolveMs planMs=$planMs hostWaitMs=$hostWaitMs bindMs=$bindMs reused=${lease.reused} totalMs=${android.os.SystemClock.elapsedRealtime() - startMs}")
+                    projectBinding(runtime, host, lease.result, exited, observationEnded).connection
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

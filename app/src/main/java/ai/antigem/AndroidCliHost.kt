@@ -52,31 +52,20 @@ internal object AndroidCliHost {
             "providerSelection"->{
                 LocalServerManager.projectProviderSelection(app,intent.getJSONArray("enabled"));check(current()){ "Provider selection scope changed" };result.put("revision",intent.getLong("revision")).put("projected",true)
             }
-            "prepare" -> when (provider) {
-                "codex" -> {
-                    val bound = checkNotNull(RustCodexRuntime.bindForRuntime(app, runtime.id))
-                    check(bound.profile == profile && bound.runtime.id == runtime.id && bound.session.generation == ownerGeneration)
-                    result.put("generation", bound.generation)
-                }
-                "opencode" -> {
-                    val bound = RustOpenCodeRuntime.bindForRuntime(app, runtime.id)
-                    check(bound.host.generation == ownerGeneration && bound.runtimeId == runtime.id)
-                    result.put("generation", bound.generation)
-                }
-                "agy" -> {
-                    check(LocalServerManager.prepareAgyChat(app,runtime.id)==runtime.id)
-                    val bound=checkNotNull(LocalServerManager.currentAgyHubRpcBinding(runtime.id))
-                    check(bound.hostGeneration==ownerGeneration && bound.runtimeId==runtime.id)
-                    result.put("generation",bound.generation)
-                }
-                "dsh" -> {
-                    val bound = DshLocalRuntime.ensureStarted(app, autoInstallIfMissing = false,
-                        userInitiated = true, runtimeId = runtime.id, stillRequested = ::current)
-                    check(bound.runtimeId == runtime.id && bound.profile == profile)
-                    result.put("generation", bound.generation)
-                }
-                "paseo" -> RustPaseoRuntime.ensureStarted(app, runtime)
-                "acp" -> {
+            "prepare" -> {
+                val managed = ManagedCliLifecycleRegistry.prepare(
+                    context = app,
+                    provider = provider,
+                    runtime = runtime,
+                    profile = profile,
+                    ownerGeneration = ownerGeneration,
+                    conversationId = id,
+                    intent = intent,
+                    stillValid = ::current,
+                )
+                if (managed != null) {
+                    for (key in managed.keys()) result.put(key, managed.get(key))
+                } else if (provider == "acp") {
                     val bound = checkNotNull(AcpSessionFacade.get(app).prepareNativeLaunch(profile,
                         intent.getString("providerId"), intent.string("cwd"), runtime.id))
                     release = bound.release
@@ -84,14 +73,9 @@ internal object AndroidCliHost {
                         release(); error("ACP host owner changed")
                     }
                     result.put("executionId", bound.executionId).put("cwd", bound.cwd)
+                } else {
+                    error("Unsupported platform capability")
                 }
-                "claude" -> {
-                    val sessionId=checkNotNull(id)
-                    RustClaudeRuntime.prepareSend(sessionId,intent.optJSONObject("options") ?: intent,intent.optBoolean("existing", false),expectedProfile=profile,expectedRuntimeId=runtime.id)
-                    val bound=checkNotNull(RustClaudeRuntime.chatBinding(sessionId));check(bound.isCurrent())
-                    result.put("generation",bound.generation)
-                }
-                else -> error("Unsupported platform capability")
             }
             "nativeStorageScope" -> {
                 check(provider == "agy" && requestedRuntime == null && intent.getString("scope") == "agyNativeConfig")
