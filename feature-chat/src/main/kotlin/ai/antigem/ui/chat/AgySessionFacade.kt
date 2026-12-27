@@ -95,6 +95,7 @@ class AgySessionFacade(
     data class AgyDictationTarget(
         val hubUrl: String,
         val pinned: AgyHubPinnedOperation,
+        val cascadeId: String?,
     )
 
     val systemConnectionState: StateFlow<SystemConnectionState> = agyBridgeService.systemConnectionState
@@ -552,11 +553,12 @@ class AgySessionFacade(
         }
         val pinned = AgyHubPinnedOperation.capture(target)
         val localBinding = if (local) {
-            target?.let { manager.currentAgyHubRpcBinding(it) }
-                ?.takeIf { it.loggedIn != false && it.port > 0 && it.csrf.isNotBlank() }
+            checkNotNull(target?.let { manager.currentAgyHubRpcBinding(it) }) {
+                "The original AGY Hub instance is unavailable."
+            }
         } else null
         val hubUrl = localBinding?.let { "http://127.0.0.1:${it.port}" } ?: activeHubUrl(cid)
-        AgyDictationTarget(hubUrl = hubUrl, pinned = pinned)
+        AgyDictationTarget(hubUrl, pinned, cid.takeUnless { it.isBlank() || rustBackend.isDraft(it) })
     }
 
     fun resolveReadyAgyHubForPrewarm(conversationId: String): Pair<String, LocalServerManager.AgyHubRpcBinding?>? {

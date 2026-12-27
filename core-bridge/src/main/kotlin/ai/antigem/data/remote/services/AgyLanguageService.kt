@@ -10,7 +10,6 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.withContext
 import ai.antigem.data.remote.core.AgyOkHttpClient
 import org.json.JSONObject
-import java.util.Base64
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -21,15 +20,6 @@ import java.io.IOException
 
 private fun boundHubEndpoint(value: String) =
     (if (value.contains("://")) value else "http://$value").trimEnd('/').toHttpUrl()
-
-/** Transcribes WAV audio through the authenticated AGY Hub RPC over framed gRPC-Web JSON. */
-suspend fun transcribeAgyHubAudio(hubUrl: String, wavBytes: ByteArray): Result<String> =
-    withAgyHubJsonAccount(hubUrl) { client ->
-        val request = JSONObject()
-            .put("metadata", JSONObject())
-            .put("audioData", Base64.getEncoder().encodeToString(wavBytes))
-        client.unary("GetTranscription", request).protoString("transcribedText").trim()
-    }
 
 private data class AgyHubPoolSlot(
     val rustOwned: Boolean,

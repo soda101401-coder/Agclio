@@ -5,6 +5,11 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.SpeechRecognizer
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,6 +20,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+
+typealias AgyDictationStream = suspend (Flow<ByteArray>, suspend () -> Unit, suspend (String) -> Unit) -> Result<String>
 
 data class DictationRequestConfig(
     val provider: SttProviderKind,
@@ -39,7 +46,7 @@ class VoiceDictationController(
     private val resolveClaudeAccessToken: suspend () -> Result<ClaudeVoiceAccess> = {
         Result.failure(IllegalStateException("Claude Code OAuth is not configured."))
     },
-    private val transcribeViaAgyHub: (suspend (wavBytes: ByteArray, language: String) -> Result<String>)? = null,
+    private val streamViaAgyHub: (() -> AgyDictationStream)? = null,
     private val resolveAutoConfig: ((autoStopOnSilence: Boolean) -> DictationRequestConfig)? = null,
     private val resolveFallbackConfig: ((autoStopOnSilence: Boolean) -> DictationRequestConfig)? = null
 ) {
@@ -59,6 +66,7 @@ class VoiceDictationController(
     internal var speechPreparationTimeout: Runnable? = null
     private var audioEngine: DuplexAudioEngine? = null
     private var pcmBuffer: ByteArrayOutputStream? = null
+    private var agyFrames: Channel<ByteArray>? = null
     @Volatile internal var activeConfig: DictationRequestConfig? = null
     private var transcribeJob: Job? = null
     @Volatile private var claudePendingText = ""
@@ -131,14 +139,14 @@ class VoiceDictationController(
                 activeConfig = resolved
                 when (resolved.provider) {
                     SttProviderKind.SYSTEM_OFFLINE -> startSystemRecognizer(resolved)
-                    SttProviderKind.AGY_NATIVE -> startBufferedCapture(resolved)
+                    SttProviderKind.AGY_NATIVE -> startAgyCapture(resolved)
                     SttProviderKind.CLAUDE_NATIVE -> startClaudeCapture(resolved)
                     SttProviderKind.OPENAI_COMPATIBLE -> startBufferedCapture(resolved)
                     SttProviderKind.AUTO -> startSystemRecognizer(resolved.copy(provider = SttProviderKind.SYSTEM_OFFLINE))
                 }
             }
             SttProviderKind.SYSTEM_OFFLINE -> startSystemRecognizer(config)
-            SttProviderKind.AGY_NATIVE -> startBufferedCapture(config)
+            SttProviderKind.AGY_NATIVE -> startAgyCapture(config)
             SttProviderKind.CLAUDE_NATIVE -> startClaudeCapture(config)
             SttProviderKind.OPENAI_COMPATIBLE -> startBufferedCapture(config)
         }
@@ -160,7 +168,7 @@ class VoiceDictationController(
             }
 
             SttProviderKind.CLAUDE_NATIVE -> finalizeClaudeCapture(config)
-            SttProviderKind.AGY_NATIVE,
+            SttProviderKind.AGY_NATIVE -> finishAgyCapture()
             SttProviderKind.OPENAI_COMPATIBLE -> finalizeBufferedCapture(config)
         }
     }
@@ -168,6 +176,8 @@ class VoiceDictationController(
     fun cancel() {
         transcribeJob?.cancel()
         transcribeJob = null
+        agyFrames?.cancel()
+        agyFrames = null
         activeConfig = null
         onPartialCallback = null
         onFinalCallback = null
@@ -395,12 +405,99 @@ class VoiceDictationController(
         }
     }
 
-    private fun startBufferedCapture(config: DictationRequestConfig) {
-        if (config.provider == SttProviderKind.AGY_NATIVE && transcribeViaAgyHub == null) {
+    private fun startAgyCapture(config: DictationRequestConfig) {
+        val stream = streamViaAgyHub?.invoke()
+        if (stream == null) {
             activeConfig = null
             reportError(AgyVoiceClient.formatFailureMessage(AgyVoiceFailureReason.MODEL_UNAVAILABLE))
             return
         }
+        val frames = Channel<ByteArray>(100) // bounded to roughly two seconds of 20ms PCM
+        agyFrames = frames
+        transcribeJob = scope.launch(Dispatchers.IO) {
+            val result = try {
+                stream(frames.receiveAsFlow(), {
+                    withContext(Dispatchers.Main.immediate) {
+                        if (activeConfig !== config || agyFrames !== frames || !_state.value.isRecording) {
+                            throw CancellationException("Dictation stopped before native readiness")
+                        }
+                        startAgyMicrophone(config, frames)
+                    }
+                }, { partial ->
+                    withContext(Dispatchers.Main.immediate) {
+                        if (activeConfig === config && agyFrames === frames) {
+                            _state.update { it.copy(partialText = partial) }
+                            onPartialCallback?.invoke(partial)
+                        }
+                    }
+                })
+            } catch (timeout: TimeoutCancellationException) {
+                Result.failure(timeout)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Result.failure(failure)
+            }
+            withContext(Dispatchers.Main.immediate) {
+                if (activeConfig !== config || agyFrames !== frames) return@withContext
+                stopAudioEngine()
+                frames.cancel()
+                agyFrames = null
+                activeConfig = null
+                _amplitudeFlow.value = 0f
+                result.onSuccess { text ->
+                    _state.value = DictationState(isRecording = false, partialText = text)
+                    onFinalCallback?.invoke(text)
+                }.onFailure { failure ->
+                    reportError(AgyVoiceClient.formatFailureMessage(
+                        AgyVoiceClient.classifyFailure(throwable = failure), throwable = failure
+                    ))
+                }
+            }
+        }
+    }
+
+    private fun startAgyMicrophone(config: DictationRequestConfig, frames: Channel<ByteArray>) {
+        val engine = DuplexAudioEngine(appContext, CAPTURE_SAMPLE_RATE, 24_000,
+            config.hardwareAecEnabled, automaticGainControlEnabled = false)
+        audioEngine = engine
+        engine.start(scope, enablePlayback = false, onCaptureFrame = { pcm, rms ->
+            if (activeConfig !== config || agyFrames !== frames || !_state.value.isRecording) return@start
+            if (!frames.trySend(pcm.copyOf()).isSuccess) {
+                frames.close(java.io.IOException("AGY transcription audio upload could not keep up."))
+                mainHandler.post { if (agyFrames === frames) finishAgyCapture() }
+                return@start
+            }
+            _amplitudeFlow.value = rms
+            if (config.autoStopOnSilence) {
+                if (rms >= SPEECH_RMS_THRESHOLD) {
+                    sawSpeechActivity = true
+                    silenceFrames = 0
+                } else if (sawSpeechActivity && ++silenceFrames >= SILENCE_AUTO_STOP_FRAMES) {
+                    sawSpeechActivity = false
+                    mainHandler.post { if (agyFrames === frames) finishAgyCapture() }
+                }
+            }
+        }, onError = {
+            frames.close(java.io.IOException("AGY microphone capture failed."))
+            mainHandler.post { if (agyFrames === frames) finishAgyCapture() }
+        })
+    }
+
+    private fun finishAgyCapture() {
+        val frames = agyFrames ?: return
+        // User stopped before a native audio session admitted the microphone.
+        if (audioEngine == null && _state.value.isRecording) {
+            cancel()
+            return
+        }
+        _state.update { it.copy(isRecording = false, amplitude = 0f) }
+        _amplitudeFlow.value = 0f
+        stopAudioEngine()
+        frames.close() // writer drains only this session's accepted capture frames
+    }
+
+    private fun startBufferedCapture(config: DictationRequestConfig) {
         val buffer = ByteArrayOutputStream(CAPTURE_SAMPLE_RATE * 2 * 4)
         pcmBuffer = buffer
         val engine = DuplexAudioEngine(
@@ -494,53 +591,16 @@ class VoiceDictationController(
         transcribeJob?.cancel()
         transcribeJob = scope.launch(Dispatchers.IO) {
             val wav = WavEncoder.encodePcm16ToWav(pcmBytes, sampleRate = CAPTURE_SAMPLE_RATE, channels = 1)
-            var agyFallbackNeedsSetup = false
-            val result = when (config.provider) {
-                SttProviderKind.AGY_NATIVE -> {
-                    val hubTranscriber = transcribeViaAgyHub
-                    val primary = if (hubTranscriber == null) {
-                        Result.failure(
-                            IllegalStateException(
-                                AgyVoiceClient.formatFailureMessage(AgyVoiceFailureReason.MODEL_UNAVAILABLE)
-                            )
-                        )
-                    } else {
-                        hubTranscriber(wav, config.language)
-                    }
-                    if (primary.isFailure && config.allowAutoFallback) {
-                        val fallback = resolveFallbackConfig?.invoke(config.autoStopOnSilence)
-                        if (fallback != null && fallback.provider == SttProviderKind.OPENAI_COMPATIBLE) {
-                            val apiKey = VoicePreferences.getApiKey(appContext, fallback.apiKeySlot)
-                            audioClient.transcribe(
-                                baseUrl = fallback.baseUrl,
-                                apiKey = apiKey,
-                                model = fallback.model,
-                                wavBytes = wav,
-                                language = fallback.language,
-                                prompt = fallback.promptHint,
-                                slot = fallback.apiKeySlot
-                            ).also { if (it.isFailure) agyFallbackNeedsSetup = true }
-                        } else {
-                            agyFallbackNeedsSetup = true
-                            primary
-                        }
-                    } else {
-                        primary
-                    }
-                }
-                else -> {
-                    val apiKey = VoicePreferences.getApiKey(appContext, config.apiKeySlot)
-                    audioClient.transcribe(
-                        baseUrl = config.baseUrl,
-                        apiKey = apiKey,
-                        model = config.model,
-                        wavBytes = wav,
-                        language = config.language,
-                        prompt = config.promptHint,
-                        slot = config.apiKeySlot
-                    )
-                }
-            }
+            val apiKey = VoicePreferences.getApiKey(appContext, config.apiKeySlot)
+            val result = audioClient.transcribe(
+                baseUrl = config.baseUrl,
+                apiKey = apiKey,
+                model = config.model,
+                wavBytes = wav,
+                language = config.language,
+                prompt = config.promptHint,
+                slot = config.apiKeySlot
+            )
             if (!isActive) return@launch
             withContext(Dispatchers.Main.immediate) {
                 result.onSuccess { text ->
@@ -554,22 +614,10 @@ class VoiceDictationController(
                         finalCallback?.invoke(cleaned)
                     }
                 }.onFailure { err ->
-                    if (agyFallbackNeedsSetup) {
-                        _state.value = DictationState(isRecording = false, error = null, needsVoiceModelSetup = true)
-                    } else {
-                        val msg = if (config.provider == SttProviderKind.AGY_NATIVE) {
-                            AgyVoiceClient.formatFailureMessage(
-                                reason = AgyVoiceFailureReason.UNSPECIFIED,
-                                rawMessage = err.message.orEmpty(),
-                                throwable = err
-                            )
-                        } else {
-                            err.message?.takeIf { it.isNotBlank() }
-                                ?: if (zh()) "转写请求失败，请检查网络或 STT 服务设置。" else "Transcription request failed."
-                        }
-                        _state.value = DictationState(isRecording = false, error = msg)
-                        errorCallback?.invoke(msg)
-                    }
+                    val msg = err.message?.takeIf { it.isNotBlank() }
+                        ?: if (zh()) "转写请求失败，请检查网络或 STT 服务设置。" else "Transcription request failed."
+                    _state.value = DictationState(isRecording = false, error = msg)
+                    errorCallback?.invoke(msg)
                 }
             }
         }

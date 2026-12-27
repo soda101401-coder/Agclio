@@ -20,10 +20,11 @@ import ai.antigem.data.local.LocalVoiceServerState
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.AgyHubClient
-import ai.antigem.data.remote.services.transcribeAgyHubAudio
+import ai.antigem.data.remote.services.streamAgyHubAudio
 import ai.antigem.domain.model.ChatMessage
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -125,17 +126,17 @@ internal suspend fun buildAgyVoiceTarget(
     )
 }
 
-internal suspend fun transcribeChatAudioViaAgyHub(
+internal suspend fun streamChatAudioViaAgyHub(
     viewModel: ChatViewModel,
     conversationId: String,
-    wavBytes: ByteArray,
+    audio: Flow<ByteArray>,
+    onReady: suspend () -> Unit,
+    onPartial: suspend (String) -> Unit,
 ): Result<String> = withContext(Dispatchers.IO) {
     val target = viewModel.ensureAgyHubReadyForDictation(conversationId)
         .getOrElse { return@withContext Result.failure(it) }
-    // The bound native RPC, not a cached login/catalog or model-name guess, decides
-    // whether this account can transcribe. The original account and Hub remain pinned.
     withContext(Dispatchers.IO + target.pinned) {
-        transcribeAgyHubAudio(target.hubUrl, wavBytes)
+        streamAgyHubAudio(target.hubUrl, target.cascadeId, audio, onReady, onPartial)
     }
 }
 

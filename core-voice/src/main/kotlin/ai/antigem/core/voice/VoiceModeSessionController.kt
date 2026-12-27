@@ -48,7 +48,7 @@ class VoiceModeSessionController(
     resolveClaudeAccessToken: suspend () -> Result<ClaudeVoiceAccess> = {
         Result.failure(IllegalStateException("Claude Code OAuth is not configured."))
     },
-    transcribeViaAgyHub: (suspend (wavBytes: ByteArray, language: String) -> Result<String>)? = null,
+    streamViaAgyHub: (() -> AgyDictationStream)? = null,
     private val resolveAutoSttConfig: ((autoStopOnSilence: Boolean) -> DictationRequestConfig)? = null,
     private val resolveFallbackSttConfig: ((autoStopOnSilence: Boolean) -> DictationRequestConfig)? = null,
     private val resolveAutoTtsConfig: ((VoiceSettings) -> TtsRequestConfig)? = null,
@@ -60,7 +60,7 @@ class VoiceModeSessionController(
         context = appContext,
         scope = scope,
         resolveClaudeAccessToken = resolveClaudeAccessToken,
-        transcribeViaAgyHub = transcribeViaAgyHub,
+        streamViaAgyHub = streamViaAgyHub,
         resolveAutoConfig = resolveAutoSttConfig,
         resolveFallbackConfig = resolveFallbackSttConfig
     )
