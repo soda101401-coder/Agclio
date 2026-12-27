@@ -6,6 +6,7 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.PopupMotionStyle
 import ai.antigem.theme.dsCollapseRebound
+import ai.antigem.theme.usesJellyPopupMotion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -149,9 +151,21 @@ fun DsFloatingActionPopup(
     maxPillActions: Int = 3
 ) {
     if (actions.isEmpty()) return
-    val motionState = rememberDsPopupMotionState(expanded = expanded)
+    val enableFluid = usesJellyPopupMotion(ThemeManager.popupMotionStyle, AgclioDesign.reducedMotion)
+    val sameWindowHost = LocalFluidPopupOverlayHost.current?.ownerRootView === LocalView.current.rootView
+    val useDetached = enableFluid && sameWindowHost
+    val layoutAnchor = if (useDetached) rememberDetachedPopupLayoutBounds() else null
+    val detached = if (useDetached) rememberDsFluidPopupTrigger(DsPopupSourceKind.DETACHED) else null
+    val fluid = detached?.takeIf { layoutAnchor != null }
+    val motionState = rememberDsPopupMotionState(expanded = expanded && fluid == null && !useDetached)
 
     val density = LocalDensity.current
+    val fluidPlacement = remember { mutableStateOf<PopupFluidPlacement?>(null) }
+    val reserve = with(density) { 23.dp.roundToPx() }
+    val space = if (fluid != null) PopupFluidSpace(reserve, reserve) else PopupFluidSpace.None
+    val currentSpace by rememberUpdatedState(space)
+    val currentFluid by rememberUpdatedState(fluid)
+    val capsuleHeight by rememberUpdatedState(with(density) { AgclioDesign.sizes.primaryPillHeight.toPx() })
     val shadowInset = DS_POPOVER_SHADOW_INSET
     val edge = with(density) { shadowInset.roundToPx() }
     val gapPx = with(density) { verticalGap.roundToPx() }
@@ -177,8 +191,10 @@ fun DsFloatingActionPopup(
                 val activeGap = currentGap
                 val topInset = currentStatusBars.getTop(activeDensity)
                 val bottomInset = currentBottomSafe.getBottom(activeDensity)
-                val width = popupContentSize.width
-                val height = popupContentSize.height
+                val localSpace = currentSpace
+                val bodySize = localSpace.bodySize(popupContentSize)
+                val width = bodySize.width
+                val height = bodySize.height
                 val cardWidth = (width - 2 * activeEdge).coerceAtLeast(0)
                 val cardHeight = (height - 2 * activeEdge).coerceAtLeast(0)
                 val x = (anchorBounds.left +
@@ -198,40 +214,40 @@ fun DsFloatingActionPopup(
                 val pivotX = if (currentAlignment == Alignment.Start) 0.12f else 0.88f
                 val pivotY = if (fitsBelow) 0f else 1f
                 val bounds = if (motionState.containerBounds != null) {
-                    popupContainerBounds(anchorBounds, offset, popupContentSize, activeEdge)
+                    popupContainerBounds(anchorBounds, offset, bodySize, activeEdge)
                 } else null
                 motionState.reportPosition(
                     pivot = TransformOrigin(pivotX, pivotY),
                     bounds = bounds,
                 )
-                return offset
+                val result = localSpace.windowOffset(offset)
+                fluidPlacement.value = currentFluid?.let { source ->
+                    val realBounds = source.bounds
+                    source.activePart = realBounds
+                    popupFluidPlacement(
+                        realBounds, result, bodySize, localSpace, activeEdge,
+                        kind = source.kind, density = activeDensity.density, capsuleHeight = capsuleHeight,
+                    )
+                }
+                return result
             }
         }
     }
 
-    if (motionState.mounted) {
-        Popup(
-            popupPositionProvider = provider,
-            onDismissRequest = { if (expanded) onDismissRequest() },
-            properties = PopupProperties(focusable = true)
-        ) {
-            DsClearMaterialBackdrop {
-                val usePill = actions.size <= maxPillActions
-                val openRadius = if (usePill) AgclioDesign.radii.popover else AgclioDesign.radii.cardGroup
-                DsPopupMotionBox(
-                    state = motionState,
-                    expanded = expanded,
-                    shadowInset = shadowInset,
-                    openRadius = openRadius,
-                ) {
-                    val surfaceShape = if (usePill) CircleShape else DsSquircleShape(AgclioDesign.radii.cardGroup)
-                    DsSolidFloatingSurface(
-                        shape = surfaceShape,
-                        frosted = true,
-                        modifier = Modifier
-                            .dsElasticPress(enabled = expanded, highlightShape = surfaceShape)
-                            .then(motionState.contentFadeModifier(expanded)),
-                    ) {
+    val mounted = if (fluid == null) !useDetached && motionState.mounted else expanded || fluid.retainsPopup
+    if (mounted) {
+        val usePill = actions.size <= maxPillActions
+        val openRadius = if (usePill) 23.dp else AgclioDesign.radii.cardGroup
+        val surfaceShape = if (usePill) CircleShape else DsSquircleShape(AgclioDesign.radii.cardGroup)
+        val popupContent: @Composable () -> Unit = {
+            val bodyOnly = LocalFluidPopupBody.current == true
+            DsSolidFloatingSurface(
+                shape = surfaceShape,
+                frosted = true,
+                modifier = Modifier
+                    .then(if (bodyOnly) Modifier else Modifier.dsElasticPress(enabled = expanded, highlightShape = surfaceShape))
+                    .then(if (fluid == null) motionState.contentFadeModifier(expanded) else Modifier),
+            ) {
                         if (usePill) {
                             Row(
                                 modifier = Modifier.padding(5.dp),
@@ -310,7 +326,39 @@ fun DsFloatingActionPopup(
                                 }
                             }
                         }
-                    }
+            }
+        }
+        if (fluid != null) {
+            DsFluidPopupHost(
+                positionProvider = provider,
+                anchorBounds = fluid.bounds ?: layoutAnchor ?: IntRect.Zero,
+                focusable = true,
+                onDismissRequest = { if (expanded) onDismissRequest() },
+            ) { sameWindow ->
+                DsFluidPopupWindowBody(
+                    trigger = fluid,
+                    expanded = expanded,
+                    placement = fluidPlacement.value,
+                    space = space,
+                    radius = openRadius,
+                    onDismissRequest = { if (expanded) onDismissRequest() },
+                    sameWindow = sameWindow,
+                ) { Box(Modifier.padding(shadowInset)) { popupContent() } }
+            }
+        } else {
+            Popup(
+                popupPositionProvider = provider,
+                onDismissRequest = { if (expanded) onDismissRequest() },
+                properties = PopupProperties(focusable = true)
+            ) {
+                DsClearMaterialBackdrop {
+                    DsPopupMotionBox(
+                        state = motionState,
+                        expanded = expanded,
+                        shadowInset = shadowInset,
+                        openRadius = openRadius,
+                        content = popupContent,
+                    )
                 }
             }
         }

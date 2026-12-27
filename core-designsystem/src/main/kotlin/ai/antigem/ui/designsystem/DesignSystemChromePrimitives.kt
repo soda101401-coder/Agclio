@@ -617,18 +617,26 @@ fun DsSolidFloatingSurface(
     val isDark = isAppInDarkTheme()
     val base = dsElevatedFloatingSurfaceColor().copy(alpha = 1f)
     val backdrop = if (frosted) dsFrostedCardBackdrop() else null
-    Surface(
-        modifier = modifier.dsFloatingSurfaceChrome(
+    val jellyOwnsShadow = LocalJellyOwnsPopoverShadow.current
+    val bodyOnly = LocalFluidPopupBody.current == true
+    val surfaceModifier = if (bodyOnly) {
+        modifier
+    } else {
+        modifier.dsFloatingSurfaceChrome(
             shape = shape,
             isDark = isDark,
             rimEnabled = backdrop == null,
-        ).dsFrostedSurface(backdrop, shape, dsGroupedCardColor(), isDark),
+            elevationEnabled = !jellyOwnsShadow,
+        ).dsFrostedSurface(backdrop, shape, dsGroupedCardColor(), isDark)
+    }
+    Surface(
+        modifier = surfaceModifier,
         shape = shape,
-        color = if (backdrop == null) base else Color.Transparent,
+        color = if (bodyOnly || backdrop != null) Color.Transparent else base,
         contentColor = contentColor,
         shadowElevation = AgclioDesign.elevation.flat,
         tonalElevation = 0.dp,
-        border = border,
+        border = if (bodyOnly) null else border,
         content = content
     )
 }

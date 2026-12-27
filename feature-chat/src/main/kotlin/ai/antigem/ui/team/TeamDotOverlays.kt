@@ -6,17 +6,24 @@ import ai.antigem.ui.designsystem.DsSurfaceRimTier
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
+import ai.antigem.theme.Ios27Motion
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.theme.rememberPopupMotionStyle
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsFloatingAction
 import ai.antigem.ui.designsystem.DsFloatingActionPopup
+import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsMaterialPreset
 import ai.antigem.ui.designsystem.DsModalDialog
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -42,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +58,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -62,6 +72,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 internal data class TeamDotMessageMenuTarget(
     val messageId: String,
@@ -328,18 +340,80 @@ internal fun TeamDotSenderLine(
 
 @Composable
 internal fun TeamDotMessageContextOverlay(
-    target: TeamDotMessageMenuTarget,
-    onReply: () -> Unit,
-    onCopy: () -> Unit,
-    onSelectText: () -> Unit,
+    target: TeamDotMessageMenuTarget?,
+    onReply: (TeamDotMessageMenuTarget) -> Unit,
+    onCopy: (TeamDotMessageMenuTarget) -> Unit,
+    onSelectText: (TeamDotMessageMenuTarget) -> Unit,
     onDismiss: () -> Unit,
     isPinned: Boolean = false,
-    onTogglePin: (() -> Unit)? = null,
+    onTogglePin: ((TeamDotMessageMenuTarget) -> Unit)? = null,
 ) {
+    val expanded = target != null
+    var activeTarget by remember { mutableStateOf<TeamDotMessageMenuTarget?>(null) }
+    var activeIsPinned by remember { mutableStateOf(isPinned) }
+    var mounted by remember { mutableStateOf(false) }
+    val reduced = AgclioDesign.reducedMotion
+    val motionStyle = rememberPopupMotionStyle()
+    val progressX = remember { Animatable(0f) }
+    val progressY = remember { Animatable(0f) }
+    val scrimAlpha = remember { Animatable(0f) }
+
+    LaunchedEffect(target, isPinned) {
+        if (target != null) {
+            activeTarget = target
+            activeIsPinned = isPinned
+            if (!mounted) {
+                progressX.snapTo(if (reduced) 1f else 0f)
+                progressY.snapTo(if (reduced) 1f else 0f)
+                scrimAlpha.snapTo(if (reduced) 1f else 0f)
+                mounted = true
+            }
+        }
+    }
+
+    LaunchedEffect(expanded, mounted, reduced, motionStyle) {
+        if (!mounted) return@LaunchedEffect
+        if (expanded) {
+            if (reduced) {
+                progressX.snapTo(1f)
+                progressY.snapTo(1f)
+                scrimAlpha.snapTo(1f)
+            } else {
+                coroutineScope {
+                    launch { progressX.animateTo(1f, Ios27Motion.popupDropletOpenXSpring(reducedMotion = false)) }
+                    launch { progressY.animateTo(1f, Ios27Motion.popupDropletOpenYSpring(reducedMotion = false)) }
+                    launch { scrimAlpha.animateTo(1f, AppMotion.Transitions.popoverAlpha(true, motionStyle)) }
+                }
+            }
+        } else {
+            if (reduced) {
+                progressX.snapTo(0f)
+                progressY.snapTo(0f)
+                scrimAlpha.snapTo(0f)
+            } else {
+                coroutineScope {
+                    launch { progressX.animateTo(0f, Ios27Motion.popupDropletCloseXSpring(reducedMotion = false)) }
+                    launch { progressY.animateTo(0f, Ios27Motion.popupDropletCloseYSpring(reducedMotion = false)) }
+                    launch { scrimAlpha.animateTo(0f, AppMotion.Transitions.popoverAlpha(false, motionStyle)) }
+                }
+            }
+            mounted = false
+            activeTarget = null
+        }
+    }
+
+    val shown = activeTarget ?: return
+    if (!mounted) return
+
     val dark = isAppInDarkTheme()
-    val scrimColor = if (dark) Color.Black.copy(alpha = 0.56f) else Color.Black.copy(alpha = 0.34f)
+    val maxScrimAlpha = if (dark) 0.56f else 0.34f
+    val scrimColor = Color.Black.copy(alpha = maxScrimAlpha * scrimAlpha.value.coerceIn(0f, 1f))
     val cardColor = dsElevatedFloatingSurfaceColor()
-    val bubbleAlign = if (target.isUser) Alignment.End else Alignment.Start
+    val bubbleAlign = if (shown.isUser) Alignment.End else Alignment.Start
+    val pivotX = if (shown.isUser) 0.85f else 0.15f
+    val popoverElevation = DsMaterialPreset.popoverShadowElevation.resolve(dark)
+    val shadowScale = minOf(progressX.value, progressY.value).coerceIn(0f, 1f)
+    val cardAlpha = (maxOf(progressX.value, progressY.value) * 1.4f).coerceIn(0f, 1f)
 
     DsModalDialog(
         onDismissRequest = onDismiss,
@@ -347,6 +421,7 @@ internal fun TeamDotMessageContextOverlay(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
         ),
+        useModalWindowMotion = false,
     ) {
         Box(
             modifier = Modifier
@@ -355,6 +430,7 @@ internal fun TeamDotMessageContextOverlay(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
+                    enabled = expanded,
                     onClick = onDismiss,
                 )
                 .statusBarsPadding()
@@ -367,31 +443,41 @@ internal fun TeamDotMessageContextOverlay(
                 horizontalAlignment = bubbleAlign,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (!target.isUser && target.groupMemberId != null && target.senderName.isNotBlank()) {
+                if (!shown.isUser && shown.groupMemberId != null && shown.senderName.isNotBlank()) {
                     Row(
+                        modifier = Modifier.graphicsLayer { alpha = cardAlpha },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        target.senderAgent?.let { agent ->
+                        shown.senderAgent?.let { agent ->
                             AgentBrandLogo(agent = agent, size = 14.dp)
                         }
                         Text(
-                            text = target.senderName,
+                            text = shown.senderName,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-                // Lifted crisp message preview bubble
+                // Lifted crisp message preview bubble (shared elevation + continuous spring scale)
                 val previewShape = RoundedCornerShape(22.dp)
                 Surface(
                     modifier = Modifier
                         .widthIn(min = 120.dp, max = 316.dp)
+                        .graphicsLayer {
+                            val px = progressX.value.coerceAtLeast(0f)
+                            val py = progressY.value.coerceAtLeast(0f)
+                            transformOrigin = TransformOrigin(pivotX, 0.5f)
+                            scaleX = 0.94f + 0.06f * px
+                            scaleY = 0.94f + 0.06f * py
+                            translationY = ((1f - py.coerceAtMost(1f)) * -6.dp.toPx())
+                            alpha = cardAlpha
+                        }
                         .dsSoftPopoverShadow(
-                            elevation = if (dark) 14.dp else 16.dp,
+                            elevation = popoverElevation,
                             cornerRadius = 22.dp,
                             isDark = dark,
-                            alphaScale = 1f,
+                            alphaScale = shadowScale,
                         )
                         .dsSurfaceInnerRim(shape = previewShape, tier = DsSurfaceRimTier.FLOATING)
                         .clickable(
@@ -412,59 +498,55 @@ internal fun TeamDotMessageContextOverlay(
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Text(
-                            text = target.text,
+                            text = shown.text,
                             style = teamDotMessageTextStyle(),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
 
-                // Floating rounded action menu card (回复 / 复制 / 选择文本)
-                val menuShape = RoundedCornerShape(22.dp)
-                Surface(
+                // Floating rounded action menu card (shared DsFloatingPopover + dual-axis droplet spring)
+                DsFloatingPopover(
                     modifier = Modifier
                         .width(216.dp)
-                        .dsSoftPopoverShadow(
-                            elevation = if (dark) 14.dp else 16.dp,
-                            cornerRadius = 22.dp,
-                            isDark = dark,
-                            alphaScale = 1f,
-                        )
-                        .dsSurfaceInnerRim(shape = menuShape, tier = DsSurfaceRimTier.FLOATING),
-                    shape = menuShape,
-                    color = cardColor,
-                    border = null,
-                    shadowElevation = 0.dp,
+                        .graphicsLayer {
+                            val px = progressX.value.coerceAtLeast(0f)
+                            val py = progressY.value.coerceAtLeast(0f)
+                            transformOrigin = TransformOrigin(pivotX, 0f)
+                            scaleX = 0.86f + 0.14f * px
+                            scaleY = 0.84f + 0.16f * py
+                            translationY = ((1f - py.coerceAtMost(1f)) * -10.dp.toPx()) + ((py - 1f).coerceAtLeast(0f) * 8.dp.toPx())
+                            alpha = cardAlpha
+                        },
+                    contentPadding = PaddingValues(vertical = 6.dp),
+                    cornerRadius = 22.dp,
+                    shadowElevation = popoverElevation * shadowScale,
+                    opaque = true,
+                    elasticPress = expanded,
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                    ) {
+                    TeamDotContextMenuRow(
+                        icon = DsRoundedIcons.Reply,
+                        label = stringResource(R.string.team_dot_action_reply),
+                        onClick = { if (expanded) onReply(shown) },
+                    )
+                    TeamDotContextMenuRow(
+                        icon = DsRoundedIcons.Copy,
+                        label = stringResource(R.string.team_dot_action_copy),
+                        onClick = { if (expanded) onCopy(shown) },
+                    )
+                    TeamDotContextMenuRow(
+                        icon = DsRoundedIcons.SelectAll,
+                        label = stringResource(R.string.team_dot_action_select_text),
+                        onClick = { if (expanded) onSelectText(shown) },
+                    )
+                    if (onTogglePin != null) {
                         TeamDotContextMenuRow(
-                            icon = DsRoundedIcons.Reply,
-                            label = stringResource(R.string.team_dot_action_reply),
-                            onClick = onReply,
+                            icon = DsRoundedIcons.Pin,
+                            label = stringResource(
+                                if (activeIsPinned) R.string.team_dot_action_unpin else R.string.team_dot_action_pin,
+                            ),
+                            onClick = { if (expanded) onTogglePin(shown) },
                         )
-                        TeamDotContextMenuRow(
-                            icon = DsRoundedIcons.Copy,
-                            label = stringResource(R.string.team_dot_action_copy),
-                            onClick = onCopy,
-                        )
-                        TeamDotContextMenuRow(
-                            icon = DsRoundedIcons.SelectAll,
-                            label = stringResource(R.string.team_dot_action_select_text),
-                            onClick = onSelectText,
-                        )
-                        if (onTogglePin != null) {
-                            TeamDotContextMenuRow(
-                                icon = DsRoundedIcons.Pin,
-                                label = stringResource(
-                                    if (isPinned) R.string.team_dot_action_unpin else R.string.team_dot_action_pin,
-                                ),
-                                onClick = onTogglePin,
-                            )
-                        }
                     }
                 }
             }

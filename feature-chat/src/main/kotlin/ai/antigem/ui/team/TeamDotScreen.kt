@@ -438,32 +438,30 @@ internal fun TeamDotConversation(
         )
     }
 
-    contextTarget?.let { target ->
-        TeamDotMessageContextOverlay(
-            target = target,
-            onReply = {
-                selectReply(target)
+    TeamDotMessageContextOverlay(
+        target = contextTarget,
+        onReply = { target ->
+            selectReply(target)
+            contextTarget = null
+        },
+        onCopy = { target ->
+            copyPlainTextToClipboard(context, target.text, label = "Dot")
+            AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
+            contextTarget = null
+        },
+        onSelectText = { target ->
+            selectTextContent = target.text
+            contextTarget = null
+        },
+        onDismiss = { contextTarget = null },
+        isPinned = inGroup && contextTarget?.let { t -> state.pinnedMessages.any { it.sourceMessageId == t.messageId } } == true,
+        onTogglePin = if (inGroup) {
+            { target ->
+                controller.togglePinMessage(target)
                 contextTarget = null
-            },
-            onCopy = {
-                copyPlainTextToClipboard(context, target.text, label = "Dot")
-                AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
-                contextTarget = null
-            },
-            onSelectText = {
-                selectTextContent = target.text
-                contextTarget = null
-            },
-            onDismiss = { contextTarget = null },
-            isPinned = inGroup && state.pinnedMessages.any { it.sourceMessageId == target.messageId },
-            onTogglePin = if (inGroup) {
-                {
-                    controller.togglePinMessage(target)
-                    contextTarget = null
-                }
-            } else null,
-        )
-    }
+            }
+        } else null,
+    )
 
     receiptSheetMessageId?.let { targetMsgId ->
         TeamDotReadReceiptSheetHost(
