@@ -65,6 +65,11 @@ object AndroidAutomation {
         return enabled.split(':').any { it.equals(c.flattenToString(), true) || it.equals(c.flattenToShortString(), true) }
     }
 
+    fun observeServiceEnabledInSettings(context: Context): kotlinx.coroutines.flow.Flow<Boolean> {
+        val app = context.applicationContext
+        return observeAccessibilityGrant(app) { isServiceEnabledInSettings(app) }
+    }
+
     fun canTakeScreenshots(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
     /** Why the MCP can't be used yet, or null when it can. */
@@ -119,13 +124,8 @@ object AndroidAutomation {
         return if (result.isSuccess) awaitAccessibilityEnabled(context) else result
     }
 
-    suspend fun awaitAccessibilityEnabled(context: Context): Result<Unit> {
-        repeat(20) {
-            if (isServiceRunning()) return Result.success(Unit)
-            delay(250)
-        }
-        return if (isServiceEnabledInSettings(context)) Result.success(Unit) else Result.failure(IllegalStateException("Android didn't accept the change"))
-    }
+    suspend fun awaitAccessibilityEnabled(context: Context): Result<Unit> =
+        awaitAccessibilityConnection(AutomationControl.accessibilityRunning, { isServiceEnabledInSettings(context) })
 
     fun tools(): JSONArray = AutomationTools.tools()
 

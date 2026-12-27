@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.adb.ShizukuAutomation
 import ai.antigem.data.automation.AndroidAutomation
+import ai.antigem.data.automation.AutomationControl
 import ai.antigem.data.automation.skydive.SkydiveController
 import ai.antigem.data.automation.skydive.SkydivePhase
 import android.app.Activity
@@ -67,15 +68,14 @@ fun AndroidAutomationScreen(
     LaunchedEffect(Unit) { AdbConnectManager.init(context); AdbConnectManager.refresh() }
     val adb by AdbConnectManager.state.collectAsStateWithLifecycle()
 
-    var running by remember { mutableStateOf(AndroidAutomation.isServiceRunning()) }
-    var enabledInSettings by remember { mutableStateOf(AndroidAutomation.isServiceEnabledInSettings(context)) }
+    val running by AutomationControl.accessibilityRunning.collectAsStateWithLifecycle()
+    val enabledInSettings by remember(context) { AndroidAutomation.observeServiceEnabledInSettings(context) }
+        .collectAsStateWithLifecycle(initialValue = AndroidAutomation.isServiceEnabledInSettings(context))
     var shizuku by remember { mutableStateOf(ShizukuAutomation.status()) }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                running = AndroidAutomation.isServiceRunning()
-                enabledInSettings = AndroidAutomation.isServiceEnabledInSettings(context)
                 shizuku = ShizukuAutomation.status()
                 delay(1000)
             }
@@ -101,8 +101,7 @@ fun AndroidAutomationScreen(
                     val result = ShizukuAutomation.enable(context)
                     val failure = result.exceptionOrNull() ?:
                         AndroidAutomation.awaitAccessibilityEnabled(context).exceptionOrNull()
-                    running = AndroidAutomation.isServiceRunning()
-                    if (failure == null && running) after()
+                    if (failure == null && AutomationControl.accessibilityRunning.value) after()
                     else {
                         shizukuError = failure?.message ?: "Android 未开启无障碍服务，请在系统设置中确认。"
                     }
@@ -148,7 +147,6 @@ fun AndroidAutomationScreen(
             }
         } else {
             SettingsSection(
-                title = stringResource(R.string.android_automation_screen_accessibility_service),
                 footer = shizuku.label,
             ) {
                 DsGroupedCard(containerColor = cardBg) {
