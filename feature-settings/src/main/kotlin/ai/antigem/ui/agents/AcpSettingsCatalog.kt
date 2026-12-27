@@ -91,6 +91,7 @@ internal fun AcpOfficialCatalogSection(
     var searchQuery by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(AcpCatalogFilter.ALL) }
 
+    if (registryLoaded && registryAvailable && catalog.isEmpty()) return
     DsSectionHeader(stringResource(R.string.agclio_acp_catalog_catalog_count, catalog.size))
     if (!registryLoaded && checking) {
         DsLoadingRow(stringResource(R.string.agclio_acp_catalog_loading))

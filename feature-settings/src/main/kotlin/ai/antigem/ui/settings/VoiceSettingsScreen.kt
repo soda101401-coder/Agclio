@@ -159,7 +159,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     )
                 }
 
-                DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
+                ai.antigem.ui.designsystem.DsInsetDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm), startIndent = AgclioDesign.spacing.lg)
 
                 VoiceSwitchRow(
                     title = stringResource(R.string.voice_settings_dictation_enable),
@@ -170,7 +170,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     }
                 )
 
-                DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
+                ai.antigem.ui.designsystem.DsInsetDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm), startIndent = AgclioDesign.spacing.lg)
 
                 var showLanguageDialog by remember { mutableStateOf(false) }
                 DsSettingsRow(
@@ -199,7 +199,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     )
                 }
 
-                DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
+                ai.antigem.ui.designsystem.DsInsetDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm), startIndent = AgclioDesign.spacing.lg)
 
                 DsAnchoredChoiceRow(
                     title = stringResource(R.string.voice_settings_agy_voice_label),
@@ -272,7 +272,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                         VoicePreferences.update(context) { it.copy(speakableCodeFilterEnabled = checked) }
                     }
                 )
-                DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
+                ai.antigem.ui.designsystem.DsInsetDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm), startIndent = AgclioDesign.spacing.lg)
                 VoiceSwitchRow(
                     title = stringResource(R.string.voice_settings_hardware_aec),
                     subtitle = stringResource(R.string.voice_settings_hardware_aec_desc),
@@ -281,7 +281,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                         VoicePreferences.update(context) { it.copy(hardwareAecEnabled = checked) }
                     }
                 )
-                DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
+                ai.antigem.ui.designsystem.DsInsetDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm), startIndent = AgclioDesign.spacing.lg)
                 VoiceSwitchRow(
                     title = stringResource(R.string.voice_settings_barge_in),
                     subtitle = stringResource(R.string.voice_settings_barge_in_desc),
@@ -290,7 +290,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                         VoicePreferences.update(context) { it.copy(bargeInEnabled = checked) }
                     }
                 )
-                DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
+                ai.antigem.ui.designsystem.DsInsetDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm), startIndent = AgclioDesign.spacing.lg)
                 VoiceSwitchRow(
                     title = stringResource(R.string.voice_settings_auto_send_silence),
                     subtitle = stringResource(R.string.voice_settings_auto_send_silence_desc),
@@ -299,7 +299,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                         VoicePreferences.update(context) { it.copy(autoSendOnSilence = checked) }
                     }
                 )
-                DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
+                ai.antigem.ui.designsystem.DsInsetDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm), startIndent = AgclioDesign.spacing.lg)
                 VoiceSwitchRow(
                     title = stringResource(R.string.voice_settings_concise_prompt),
                     subtitle = stringResource(R.string.voice_settings_concise_prompt_desc),
@@ -308,7 +308,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                         VoicePreferences.update(context) { it.copy(voiceConcisePromptEnabled = checked) }
                     }
                 )
-                DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
+                ai.antigem.ui.designsystem.DsInsetDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm), startIndent = AgclioDesign.spacing.lg)
                 DsOptionRow(
                     title = stringResource(R.string.voice_call_thinking_tier_title),
                     subtitle = stringResource(R.string.voice_call_thinking_tier_desc),
@@ -320,7 +320,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     onSelect = { tier -> VoicePreferences.update(context) { it.copy(voiceCallThinkingTier = tier) } },
                     modifier = Modifier.fillMaxWidth()
                 )
-                DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
+                ai.antigem.ui.designsystem.DsInsetDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm), startIndent = AgclioDesign.spacing.lg)
                 VoiceSwitchRow(
                     title = stringResource(R.string.voice_upgrade_live_island_title),
                     subtitle = stringResource(R.string.voice_upgrade_live_island_desc),
@@ -500,27 +500,27 @@ private fun VoiceExternalApiCard(
                 Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 var sttEditField by remember { mutableStateOf<String?>(null) }
                 val notConfiguredLabel = stringResource(R.string.memory_manage_not_configured)
-                DsSettingsGroup(3) { idx ->
-                    when (idx) {
-                        0 -> DsSettingsRow(
-                            title = stringResource(R.string.voice_ext_stt_base_url),
-                            trailingText = shortEndpointHost(settings.dictationBaseUrl).ifBlank { notConfiguredLabel },
-                            showChevron = true,
-                            onClick = { sttEditField = "url" }
-                        )
-                        1 -> DsSettingsRow(
-                            title = stringResource(R.string.voice_ext_stt_model),
-                            trailingText = settings.dictationModel.ifBlank { notConfiguredLabel },
-                            showChevron = true,
-                            onClick = { sttEditField = "model" }
-                        )
-                        else -> DsSettingsRow(
-                            title = stringResource(R.string.voice_ext_stt_api_key),
-                            trailingText = if (sttApiKey.isNotBlank()) "••••••••" else notConfiguredLabel,
-                            showChevron = true,
-                            onClick = { sttEditField = "key" }
-                        )
-                    }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.voice_ext_stt_base_url),
+                        trailingText = shortEndpointHost(settings.dictationBaseUrl).ifBlank { notConfiguredLabel },
+                        showChevron = true,
+                        onClick = { sttEditField = "url" }
+                    )
+                    ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                    DsSettingsRow(
+                        title = stringResource(R.string.voice_ext_stt_model),
+                        trailingText = settings.dictationModel.ifBlank { notConfiguredLabel },
+                        showChevron = true,
+                        onClick = { sttEditField = "model" }
+                    )
+                    ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                    DsSettingsRow(
+                        title = stringResource(R.string.voice_ext_stt_api_key),
+                        trailingText = if (sttApiKey.isNotBlank()) "••••••••" else notConfiguredLabel,
+                        showChevron = true,
+                        onClick = { sttEditField = "key" }
+                    )
                 }
                 sttEditField?.let { field ->
                     DsInputDialog(
@@ -609,7 +609,7 @@ private fun VoiceExternalApiCard(
                 }
             }
 
-            DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
+            ai.antigem.ui.designsystem.DsInsetDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm), startIndent = AgclioDesign.spacing.lg)
 
             DsOptionRow(
                 title = stringResource(R.string.voice_ext_tts_mode_label),
@@ -633,33 +633,34 @@ private fun VoiceExternalApiCard(
                 )
                 var ttsEditField by remember { mutableStateOf<String?>(null) }
                 val notConfiguredLabel = stringResource(R.string.memory_manage_not_configured)
-                DsSettingsGroup(4) { idx ->
-                    when (idx) {
-                        0 -> DsSettingsRow(
-                            title = stringResource(R.string.voice_ext_tts_base_url),
-                            trailingText = shortEndpointHost(settings.ttsBaseUrl).ifBlank { notConfiguredLabel },
-                            showChevron = true,
-                            onClick = { ttsEditField = "url" }
-                        )
-                        1 -> DsSettingsRow(
-                            title = stringResource(R.string.voice_ext_tts_model),
-                            trailingText = settings.ttsModel.ifBlank { notConfiguredLabel },
-                            showChevron = true,
-                            onClick = { ttsEditField = "model" }
-                        )
-                        2 -> DsSettingsRow(
-                            title = stringResource(R.string.voice_ext_tts_voice),
-                            trailingText = settings.ttsVoice.ifBlank { notConfiguredLabel },
-                            showChevron = true,
-                            onClick = { ttsEditField = "voice" }
-                        )
-                        else -> DsSettingsRow(
-                            title = stringResource(R.string.voice_ext_tts_api_key),
-                            trailingText = if (ttsApiKey.isNotBlank()) "••••••••" else notConfiguredLabel,
-                            showChevron = true,
-                            onClick = { ttsEditField = "key" }
-                        )
-                    }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.voice_ext_tts_base_url),
+                        trailingText = shortEndpointHost(settings.ttsBaseUrl).ifBlank { notConfiguredLabel },
+                        showChevron = true,
+                        onClick = { ttsEditField = "url" }
+                    )
+                    ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                    DsSettingsRow(
+                        title = stringResource(R.string.voice_ext_tts_model),
+                        trailingText = settings.ttsModel.ifBlank { notConfiguredLabel },
+                        showChevron = true,
+                        onClick = { ttsEditField = "model" }
+                    )
+                    ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                    DsSettingsRow(
+                        title = stringResource(R.string.voice_ext_tts_voice),
+                        trailingText = settings.ttsVoice.ifBlank { notConfiguredLabel },
+                        showChevron = true,
+                        onClick = { ttsEditField = "voice" }
+                    )
+                    ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                    DsSettingsRow(
+                        title = stringResource(R.string.voice_ext_tts_api_key),
+                        trailingText = if (ttsApiKey.isNotBlank()) "••••••••" else notConfiguredLabel,
+                        showChevron = true,
+                        onClick = { ttsEditField = "key" }
+                    )
                 }
                 ttsEditField?.let { field ->
                     DsInputDialog(

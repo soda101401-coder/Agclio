@@ -6,6 +6,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -23,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,12 +55,18 @@ internal fun ComponentUpdateActions(
     downloadedBytes: Long? = null,
     totalBytes: Long? = null,
     extracting: Boolean = false,
+    showLeadingDivider: Boolean = false,
     queryLatest: suspend () -> String,
     onUpdate: () -> Unit,
 ) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     // Keep each query's result in its original component/environment, independent of recomposition.
     val check = rememberComponentUpdateCheck(owner, installedVersion, revision, busy)
+    LaunchedEffect(check, enabled, busy) {
+        if (enabled && !busy && check.result == null && !check.checking && isCurrent()) {
+            check.start(scope, queryLatest)
+        }
+    }
     val latest = check.result?.getOrNull()
     val comparison = latest?.let { lv ->
         installedVersion?.let { cur ->
@@ -66,6 +74,9 @@ internal fun ComponentUpdateActions(
         }
     }
     val hasUpdate = latest != null && (comparison == null || comparison > 0)
+    val shouldShow = busy || hasUpdate || check.result?.isFailure == true
+    if (!shouldShow) return
+    if (showLeadingDivider) DsHairlineDivider()
     val actionText = when {
         busy && onCancel != null -> cancelLabel
         busy -> stringResource(R.string.shared_tools_working)
@@ -228,6 +239,7 @@ internal fun AgentCliUpdateAction(
     busy: Boolean,
     revision: Any?,
     local: LocalCliJobs.JobState? = null,
+    showLeadingDivider: Boolean = false,
     onUpdate: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -261,6 +273,7 @@ internal fun AgentCliUpdateAction(
         downloadedBytes = local?.downloadedBytes,
         totalBytes = local?.totalBytes,
         extracting = local?.extracting == true,
+        showLeadingDivider = showLeadingDivider,
         queryLatest = {
             if (!isCurrent()) throw ComponentTargetChangedException()
             if (remote) ai.antigem.data.agent.remoteLatestCliVersion(agent)
@@ -312,6 +325,7 @@ internal fun AgentCliJobFeedback(
     val output = local?.log ?: log
     val title = stringResource(if (action == "update") R.string.agclio_cli_update else R.string.agclio_cli_install)
     val failed = !active && result != null && result != 0 && !(local != null && result == 130)
+    if (!active && !failed) return
     val showStatusBlock = !active || !inlineProgressHandled
     val showDetails = output.isNotBlank() || failed
     if (!showStatusBlock && !showDetails) return

@@ -401,72 +401,34 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             )
         }
     }
-    DsSettingsGroup(topActions.size, dividerStartIndent = 54.dp) { idx ->
-        val action = topActions[idx]
-        Column(Modifier.fillMaxWidth()) {
-            DsSettingsRow(
-                title = action.title,
-                subtitle = action.subtitle,
-                icon = action.icon,
-                destructive = action.destructive,
-                showChevron = action.showChevron,
-                enabled = action.enabled,
-                onClick = action.onClick,
-            )
-            action.progress?.let { progressBar ->
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AgclioDesign.spacing.lg)
-                        .padding(bottom = AgclioDesign.spacing.md)
-                ) {
-                    progressBar()
+    var showDiagnostics by remember { mutableStateOf(false) }
+    val libcLabel = if (isMusl) "musl" else "glibc"
+    val totalTopCount = topActions.size + if (runtimeReady) 1 else 0
+    DsSettingsGroup(totalTopCount, dividerStartIndent = 54.dp) { idx ->
+        if (idx < topActions.size) {
+            val action = topActions[idx]
+            Column(Modifier.fillMaxWidth()) {
+                DsSettingsRow(
+                    title = action.title,
+                    subtitle = action.subtitle,
+                    icon = action.icon,
+                    destructive = action.destructive,
+                    showChevron = action.showChevron,
+                    enabled = action.enabled,
+                    onClick = action.onClick,
+                )
+                action.progress?.let { progressBar ->
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.lg)
+                            .padding(bottom = AgclioDesign.spacing.md)
+                    ) {
+                        progressBar()
+                    }
                 }
             }
-        }
-    }
-
-    val runningSessionsByProvider by remember(backend) { backend.runningSessionCounts() }
-        .collectAsStateWithLifecycle(initialValue = emptyMap())
-
-    // Section 1: Installed / Registered ACP Providers
-    if (providers.isNotEmpty()) {
-        AcpInstalledProvidersSection(
-            providers = providers,
-            catalogById = catalogById,
-            installStates = installStates,
-            runningSessionsByProvider = runningSessionsByProvider,
-            executables = executables,
-            preferences = preferences,
-            backend = backend,
-            checking = checking,
-            onRunAction = ::runAction,
-            onOpenDetail = { detailProviderId = it.id },
-            onOpenAccount = { accountTarget = it },
-            onEdit = { editing = it },
-            onDelete = { deleting = it },
-        )
-    }
-
-    // Section 3: Full Official ACP Registry (all supported agents, one-click download/install)
-    AcpOfficialCatalogSection(
-        catalog = catalog,
-        providersByRegistryId = providersByRegistryId,
-        installStates = installStates,
-        registryLoaded = registryLoaded,
-        registryAvailable = registryAvailable,
-        checking = checking,
-        isMusl = isMusl,
-        hasNode = hasNode,
-        hasUv = hasUv,
-        onOpenAccount = { accountTarget = it },
-        onDelete = { deleting = it },
-    )
-
-    if (runtimeReady) {
-        var showDiagnostics by remember { mutableStateOf(false) }
-        val libcLabel = if (isMusl) "musl" else "glibc"
-        DsSettingsGroup(1) {
+        } else {
             Column(Modifier.fillMaxWidth()) {
                 DsSettingsRow(
                     title = stringResource(R.string.agclio_paseo_diagnostics),
@@ -508,6 +470,43 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             }
         }
     }
+
+    val runningSessionsByProvider by remember(backend) { backend.runningSessionCounts() }
+        .collectAsStateWithLifecycle(initialValue = emptyMap())
+
+    // Section 1: Installed / Registered ACP Providers
+    if (providers.isNotEmpty()) {
+        AcpInstalledProvidersSection(
+            providers = providers,
+            catalogById = catalogById,
+            installStates = installStates,
+            runningSessionsByProvider = runningSessionsByProvider,
+            executables = executables,
+            preferences = preferences,
+            backend = backend,
+            checking = checking,
+            onRunAction = ::runAction,
+            onOpenDetail = { detailProviderId = it.id },
+            onOpenAccount = { accountTarget = it },
+            onEdit = { editing = it },
+            onDelete = { deleting = it },
+        )
+    }
+
+    // Section 3: Full Official ACP Registry (all supported agents, one-click download/install)
+    AcpOfficialCatalogSection(
+        catalog = catalog,
+        providersByRegistryId = providersByRegistryId,
+        installStates = installStates,
+        registryLoaded = registryLoaded,
+        registryAvailable = registryAvailable,
+        checking = checking,
+        isMusl = isMusl,
+        hasNode = hasNode,
+        hasUv = hasUv,
+        onOpenAccount = { accountTarget = it },
+        onDelete = { deleting = it },
+    )
 
     val detailProvider = detailProviderId?.let { id -> providers.firstOrNull { it.id == id } }
     if (detailProvider != null) {

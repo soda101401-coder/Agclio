@@ -102,40 +102,47 @@ internal fun AppearanceAccentSection(
         )
 
         DsGroupedCard(
-            containerColor = cardBg,
-            contentPadding = PaddingValues(AgclioDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+            containerColor = cardBg
         ) {
-            AccentPalette(
-                selectedSeed = selectedSeed ?: META_BLUE_ACCENT_SEED.takeIf { base.id == BuiltInThemes.default(dark).id },
-                defaultColor = if (base.builtIn) manager.baseSchemeOf(neutral).primary else defaultColor,
-                defaultLabel = stringResource(if (base.builtIn) R.string.prism_accent_neutral else R.string.prism_accent_system),
-                presets = presets,
-                onSelectSeed = { seed ->
-                    when {
-                        base.builtIn && seed == null -> manager.selectBuiltInAccent(neutral = true)
-                        base.builtIn && seed == META_BLUE_ACCENT_SEED && colorStyle == ThemeColorStyle.VIVID ->
-                            manager.selectBuiltInAccent(neutral = false)
-                        else -> manager.updateCustomAccentArgb(seed)
-                    }
-                },
-                onRemovePreset = { manager.removeCustomAccentPreset(it) },
-                onAddCustomClick = { showCustomColorDialog = true }
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+            ) {
+                AccentPalette(
+                    selectedSeed = selectedSeed ?: META_BLUE_ACCENT_SEED.takeIf { base.id == BuiltInThemes.default(dark).id },
+                    defaultColor = if (base.builtIn) manager.baseSchemeOf(neutral).primary else defaultColor,
+                    defaultLabel = stringResource(if (base.builtIn) R.string.prism_accent_neutral else R.string.prism_accent_system),
+                    presets = presets,
+                    onSelectSeed = { seed ->
+                        when {
+                            base.builtIn && seed == null -> manager.selectBuiltInAccent(neutral = true)
+                            base.builtIn && seed == META_BLUE_ACCENT_SEED && colorStyle == ThemeColorStyle.VIVID ->
+                                manager.selectBuiltInAccent(neutral = false)
+                            else -> manager.updateCustomAccentArgb(seed)
+                        }
+                    },
+                    onRemovePreset = { manager.removeCustomAccentPreset(it) },
+                    onAddCustomClick = { showCustomColorDialog = true }
+                )
 
-            if (colorStyle == ThemeColorStyle.MONOCHROME) {
-                Text(
-                    text = stringResource(R.string.prism_accent_monochrome_tip),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else if (hasCustomPresets) {
-                Text(
-                    text = stringResource(R.string.prism_accent_delete_tip),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (colorStyle == ThemeColorStyle.MONOCHROME) {
+                    Text(
+                        text = stringResource(R.string.prism_accent_monochrome_tip),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else if (hasCustomPresets) {
+                    Text(
+                        text = stringResource(R.string.prism_accent_delete_tip),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
+
+            ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
 
             val vividLabel = stringResource(R.string.prism_color_style_vivid)
             val tintedLabel = stringResource(R.string.prism_color_style_tinted)

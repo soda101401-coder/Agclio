@@ -60,8 +60,8 @@ internal fun IndependentLinuxDiagnostics(
             } else emptyList()
             if (policies.isNotEmpty()) {
                 DsSectionHeader(title = stringResource(R.string.linux_tool_probe_title))
-                DsSettingsGroup(policies.size, dividerStartIndent = 54.dp) { index ->
-                    val policy = policies[index]
+                policies.forEachIndexed { index, policy ->
+                    if (index > 0) ai.antigem.ui.designsystem.DsInsetDivider(startIndent = 54.dp)
                     DsSettingsRow(
                         title = probeBackendLabel(policy),
                         subtitle = stringResource(
@@ -88,8 +88,8 @@ internal fun IndependentLinuxDiagnostics(
                 result?.let { (policy, inspection) ->
                     DsSectionHeader(title = "${selected.title} · ${probeBackendLabel(policy)}")
                     val entries = inspection.checks.entries.toList()
-                    DsSettingsGroup(entries.size) { index ->
-                        val (name, state) = entries[index]
+                    entries.forEachIndexed { index, (name, state) ->
+                        if (index > 0) ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                         val label = stringResource(when (state) {
                             ToolProbeState.PASSED -> R.string.linux_tool_probe_passed
                             ToolProbeState.FAILED -> R.string.linux_tool_probe_failed

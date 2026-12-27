@@ -168,9 +168,9 @@ internal fun SkillsRepoInstallBottomSheet(
                 }
                 else -> {
                     val skills = response?.skills.orEmpty()
-                    DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         skills.forEachIndexed { index, skill ->
-                            if (index > 0) DsHairlineDivider()
+                            if (index > 0) ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                             val checked = selectedPaths[skill.path] == true
                             Row(
                                 modifier = Modifier

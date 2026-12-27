@@ -454,8 +454,9 @@ private fun McpServerDetailSheet(
                     verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
                 ) {
                     if (toolsVisible) {
-                        DsSettingsGroup(server.tools.size) { index ->
-                            val tool = server.tools[index]
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            server.tools.forEachIndexed { index, tool ->
+                                if (index > 0) ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                             Column(
                                 modifier = Modifier.fillMaxWidth().padding(
                                     horizontal = AgclioDesign.spacing.lg,
@@ -475,6 +476,7 @@ private fun McpServerDetailSheet(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                            }
                             }
                         }
                     } else {
@@ -525,8 +527,10 @@ private fun McpServerDetailSheet(
                             add(1)
                             add(2)
                         }
-                        DsSettingsGroup(availableActions.size, dividerStartIndent = 54.dp) { index ->
-                            when (availableActions[index]) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            availableActions.forEachIndexed { index, actionId ->
+                                if (index > 0) ai.antigem.ui.designsystem.DsInsetDivider(startIndent = 54.dp)
+                                when (actionId) {
                                 -1 -> DsSettingsRow(
                                     title = toolsTitle,
                                     icon = DsRoundedIcons.Mcp,
@@ -554,6 +558,7 @@ private fun McpServerDetailSheet(
                                     destructive = true,
                                     onClick = onDelete
                                 )
+                                }
                             }
                         }
                     }

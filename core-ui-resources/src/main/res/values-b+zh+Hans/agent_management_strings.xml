@@ -20,6 +20,9 @@
     <string name="agent_management_quota_resets">%1$s 后重置</string>
     <string name="agent_management_quota_remaining">剩余 %1$d%%</string>
     <string name="agent_management_quota_used">已用 %1$d%%</string>
+    <string name="agent_management_quota_weekly">每周额度</string>
+    <string name="agent_management_quota_five_hour">5 小时额度</string>
+    <string name="agent_management_not_installed_section">未安装</string>
     <string name="agent_management_tap_enable">点击启用</string>
     <string name="agent_management_sign_in_again">重新登录</string>
     <string name="agent_management_other_runtime_options">其他环境与高级选项</string>

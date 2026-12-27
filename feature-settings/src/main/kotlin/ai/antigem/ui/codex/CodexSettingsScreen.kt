@@ -530,7 +530,7 @@ fun CodexSettingsScreen(
                                     LocalServerManager.startRustHost(context, restart = true)
                                 },
                             )
-                            if (showCodexActions) ai.antigem.ui.designsystem.DsHairlineDivider()
+                            if (showCodexActions && !installed) ai.antigem.ui.designsystem.DsHairlineDivider()
                         }
                         if (showCodexActions) {
                             if (!installed) {
@@ -548,6 +548,7 @@ fun CodexSettingsScreen(
                                     busy = jobRunning,
                                     revision = nativeJob?.inventoryRevision ?: job?.exit_code,
                                     local = nativeJob,
+                                    showLeadingDivider = true,
                                 ) {
                                     backend.startCliJob("update")
                                 }

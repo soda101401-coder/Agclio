@@ -14,12 +14,15 @@ import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.local.OnboardingBootstrapCoordinator
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.SharedTools
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsButtonSize
+import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSwitch
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -169,41 +172,111 @@ fun AgentsSettingsPage(
                     showChevron = true, onClick = { onNavigate(SettingsSection.SERVERS) })
             }
         }
+        fun cliToolIdFor(kind: AgentKind): String? = when (kind) {
+            AgentKind.AGY -> "agy"
+            AgentKind.CLAUDE -> "claude"
+            AgentKind.CODEX -> "codex"
+            AgentKind.OPENCODE -> "opencode"
+            AgentKind.DSH -> "dsh"
+            else -> null
+        }
+        fun isCliInstalling(kind: AgentKind): Boolean {
+            val toolId = cliToolIdFor(kind) ?: return false
+            if (requiresRestart || (kind == AgentKind.DSH && dshRemote)) return false
+            return (toolId == "dsh" && dshStatus.phase == DshLocalRuntime.Phase.INSTALLING) ||
+                cliJobs[toolId]?.running == true
+        }
+        fun isCliKnownMissing(kind: AgentKind): Boolean {
+            val toolId = cliToolIdFor(kind) ?: return false
+            if (requiresRestart || (kind == AgentKind.DSH && dshRemote) || kind in visibleEnabled) return false
+            return installedCliMap != null && installedCliMap?.get(toolId) == false
+        }
+
+        val (notInstalledBuiltInRows, installedBuiltInRows) = builtInRows.partition { (kind, _, _) ->
+            isCliInstalling(kind) || isCliKnownMissing(kind)
+        }
         val showPaseo = paseo != null && (runtimeReady || paseoRemote)
-        if (builtInRows.isNotEmpty() || showPaseo) {
-        DsSectionHeader(stringResource(R.string.settings_group_agents))
-        DsSettingsGroup(count = builtInRows.size + if (showPaseo) 1 else 0, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
-            if (index < builtInRows.size) {
-                val (kind, section, title) = builtInRows[index]
-                val actual = kind in visibleEnabled
-                val modeSubtitle = "ACP".takeIf { actual && AcpPreferences.builtIn(kind) != null && acpPreferences.selection(kind) == "acp" }
-                val provider = ai.antigem.data.session.RustBridgeControlStore.providerIdFor(kind)
-                val ownsNativeAccount = acpPreferences.selection(kind) != "acp" && !(kind == AgentKind.DSH && dshRemote)
-                val auth = authStatuses[provider]?.takeIf { ownsNativeAccount && it.runtimeId == null && it.profile == activeProfile }
-                val phase = auth?.phase
-                val destination = agentSetupDestination(actual, ownsNativeAccount, phase)
-                val account = if (!actual) tapEnableLabel else when (phase) {
-                    ai.antigem.data.session.AuthPhase.SIGNED_IN -> auth?.email?.takeIf { it.isNotBlank() } ?: signedInLabel
-                    ai.antigem.data.session.AuthPhase.SIGNING_IN -> signingInLabel
-                    ai.antigem.data.session.AuthPhase.SIGNED_OUT -> signedOutLabel
-                    ai.antigem.data.session.AuthPhase.EXPIRED -> stringResource(R.string.agent_management_sign_in_again)
-                    ai.antigem.data.session.AuthPhase.ERROR -> stringResource(R.string.agy_cloud_ui_not_ready)
-                    else -> null
+
+        if (installedBuiltInRows.isNotEmpty() || showPaseo) {
+            DsSectionHeader(stringResource(R.string.agclio_acp_catalog_installed))
+            DsSettingsGroup(count = installedBuiltInRows.size + if (showPaseo) 1 else 0, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
+                if (index < installedBuiltInRows.size) {
+                    val (kind, section, title) = installedBuiltInRows[index]
+                    val actual = kind in visibleEnabled
+                    val modeSubtitle = "ACP".takeIf { actual && AcpPreferences.builtIn(kind) != null && acpPreferences.selection(kind) == "acp" }
+                    val provider = ai.antigem.data.session.RustBridgeControlStore.providerIdFor(kind)
+                    val ownsNativeAccount = acpPreferences.selection(kind) != "acp" && !(kind == AgentKind.DSH && dshRemote)
+                    val auth = authStatuses[provider]?.takeIf { ownsNativeAccount && it.runtimeId == null && it.profile == activeProfile }
+                    val phase = auth?.phase
+                    val destination = agentSetupDestination(actual, ownsNativeAccount, phase)
+                    val account = if (!actual) tapEnableLabel else when (phase) {
+                        ai.antigem.data.session.AuthPhase.SIGNED_IN -> auth?.email?.takeIf { it.isNotBlank() } ?: signedInLabel
+                        ai.antigem.data.session.AuthPhase.SIGNING_IN -> signingInLabel
+                        ai.antigem.data.session.AuthPhase.SIGNED_OUT -> signedOutLabel
+                        ai.antigem.data.session.AuthPhase.EXPIRED -> stringResource(R.string.agent_management_sign_in_again)
+                        ai.antigem.data.session.AuthPhase.ERROR -> stringResource(R.string.agy_cloud_ui_not_ready)
+                        else -> null
+                    }
+                    DsSettingsRow(
+                        title = title,
+                        subtitle = agentManagementSubtitle(modeSubtitle, account, enabledLabel),
+                        subtitleMaxLines = 1,
+                        leading = {
+                            AgentBrandLogo(
+                                agent = kind,
+                                size = ai.antigem.ui.components.BrandLogoSizes.Settings,
+                                tone = BrandLogoTone.BrandColor
+                            )
+                        },
+                        trailing = {
+                            DsSwitch(
+                                checked = actual,
+                                onCheckedChange = { next -> changeEnabled(kind, next) },
+                                enabled = !isApplying && (!actual || canTurnOff)
+                            )
+                        },
+                        onClick = {
+                            when {
+                                destination == AgentSetupDestination.ENABLE -> changeEnabled(kind, true)
+                                destination == AgentSetupDestination.ACCOUNT -> onOpenAccount(kind)
+                                else -> onNavigate(section)
+                            }
+                        }
+                    )
+                } else {
+                    DsSettingsRow(
+                        title = "Paseo",
+                        subtitle = when {
+                            !paseoKnown -> stringResource(R.string.agent_management_state_unknown)
+                            paseoEnabled -> enabledLabel
+                            else -> tapEnableLabel
+                        },
+                        subtitleMaxLines = 1,
+                        leading = {
+                            ai.antigem.ui.components.BrandLogo(
+                                ai.antigem.ui.components.BrandMarks.PASEO,
+                                size = ai.antigem.ui.components.BrandLogoSizes.Settings
+                            )
+                        },
+                        trailing = if (paseoKnown) ({
+                            DsSwitch(
+                                checked = paseoEnabled,
+                                onCheckedChange = { next -> paseo?.setEnabled(next) },
+                                enabled = !isApplying && paseo != null
+                            )
+                        }) else null,
+                        onClick = if (paseoKnown) ({ onNavigate(SettingsSection.PASEO) }) else null
+                    )
                 }
-                val cliToolId = when (kind) {
-                    AgentKind.AGY -> "agy"
-                    AgentKind.CLAUDE -> "claude"
-                    AgentKind.CODEX -> "codex"
-                    AgentKind.OPENCODE -> "opencode"
-                    AgentKind.DSH -> "dsh"
-                    else -> null
-                }
-                val isLocalCli = !requiresRestart && !(kind == AgentKind.DSH && dshRemote) && cliToolId != null
-                val cliInstalling = isLocalCli && (
-                    (cliToolId == "dsh" && dshStatus.phase == DshLocalRuntime.Phase.INSTALLING) ||
-                        cliJobs[cliToolId]?.running == true
-                )
-                val cliKnownMissing = isLocalCli && !actual && installedCliMap != null && installedCliMap?.get(cliToolId) == false
+            }
+        }
+
+        if (notInstalledBuiltInRows.isNotEmpty()) {
+            DsSectionHeader(stringResource(R.string.agent_management_not_installed_section))
+            DsSettingsGroup(count = notInstalledBuiltInRows.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
+                val (kind, _, title) = notInstalledBuiltInRows[index]
+                val cliToolId = cliToolIdFor(kind)
+                val cliInstalling = isCliInstalling(kind)
                 val startCliDownload: () -> Unit = {
                     if (cliToolId != null) {
                         OnboardingBootstrapCoordinator.installCli(context, cliToolId)
@@ -211,11 +284,10 @@ fun AgentsSettingsPage(
                 }
                 DsSettingsRow(
                     title = title,
-                    subtitle = when {
-                        cliInstalling -> stringResource(R.string.onboarding_cli_installing)
-                        cliKnownMissing -> stringResource(R.string.agent_management_not_installed_hint)
-                        else -> agentManagementSubtitle(modeSubtitle, account, enabledLabel)
-                    },
+                    subtitle = stringResource(
+                        if (cliInstalling) R.string.onboarding_cli_installing
+                        else R.string.agent_management_not_installed_hint
+                    ),
                     subtitleMaxLines = 1,
                     leading = {
                         AgentBrandLogo(
@@ -225,58 +297,35 @@ fun AgentsSettingsPage(
                         )
                     },
                     trailing = {
-                        when {
-                            cliInstalling -> Text(
+                        if (cliInstalling) {
+                            Text(
                                 text = stringResource(R.string.onboarding_cli_installing),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            cliKnownMissing -> DsButton(
-                                text = stringResource(R.string.agent_management_download_cli),
-                                onClick = startCliDownload,
-                                kind = DsButtonKind.PRIMARY,
-                                size = DsButtonSize.COMPACT,
-                            )
-                            else -> DsSwitch(
-                                checked = actual,
-                                onCheckedChange = { next -> changeEnabled(kind, next) },
-                                enabled = !isApplying && (!actual || canTurnOff)
-                            )
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = DsRoundedIcons.Download,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.agent_management_download_cli),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
                     },
-                    onClick = {
-                        when {
-                            cliInstalling -> Unit
-                            cliKnownMissing -> startCliDownload()
-                            destination == AgentSetupDestination.ENABLE -> changeEnabled(kind, true)
-                            destination == AgentSetupDestination.ACCOUNT -> onOpenAccount(kind)
-                            else -> onNavigate(section)
-                        }
-                    }
-                )
-            } else {
-                DsSettingsRow(
-                    title = "Paseo",
-                    subtitle = when {
-                        !paseoKnown -> stringResource(R.string.agent_management_state_unknown)
-                        paseoEnabled -> enabledLabel
-                        else -> tapEnableLabel
-                    },
-                    subtitleMaxLines = 1,
-                    leading = {
-                        ai.antigem.ui.components.BrandLogo(ai.antigem.ui.components.BrandMarks.PASEO, size = 24.dp)
-                    },
-                    trailing = if (paseoKnown) ({
-                        DsSwitch(
-                            checked = paseoEnabled,
-                            onCheckedChange = { next -> paseo?.setEnabled(next) },
-                            enabled = !isApplying && paseo != null
-                        )
-                    }) else null,
-                    onClick = if (paseoKnown) ({ onNavigate(SettingsSection.PASEO) }) else null
+                    enabled = !cliInstalling,
+                    onClick = { if (!cliInstalling) startCliDownload() }
                 )
             }
-        }
         }
         AcpSettings(visibleEnabled, showBuiltInModes = false)
     }

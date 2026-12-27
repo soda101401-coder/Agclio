@@ -206,9 +206,9 @@ internal fun DataProtectionSubScreen(
                         }
                     }
                 )
-                activationError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             }
         }
+        activationError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         DsSettingsGroup(2, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
             if (index == 0) {
                 DsSettingsRow(

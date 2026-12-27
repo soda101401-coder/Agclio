@@ -249,11 +249,32 @@ private fun formatQuotaWindowSubtitle(windowDurationMins: Long?, resetsAtMs: Lon
 }
 
 @Composable
+private fun formatQuotaTitle(id: String, rawLabel: String?): String {
+    val genericPrefixes = setOf("group", "default", "primary", "secondary", "5h", "7d")
+    val pool = id.substringBefore(":", "").trim()
+        .takeIf { it.isNotEmpty() && it.lowercase() !in genericPrefixes }
+    val normalized = rawLabel?.trim().orEmpty()
+    val localized = when {
+        normalized.equals("Weekly Limit Remaining", ignoreCase = true) ->
+            stringResource(R.string.agent_management_quota_weekly)
+        normalized.equals("Five Hour Limit Remaining", ignoreCase = true) ->
+            stringResource(R.string.agent_management_quota_five_hour)
+        normalized.isNotEmpty() -> normalized
+        else -> id
+    }
+    return if (pool != null && !localized.contains(pool, ignoreCase = true)) {
+        "$pool · $localized"
+    } else {
+        localized
+    }
+}
+
+@Composable
 private fun ProviderQuotaCard(status: ProviderAuthStatus) {
     val balanceText = remember(status.balance) { formatProviderBalance(status.balance) }
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
     ) {
         DsSectionHeader(title = stringResource(R.string.agent_management_quota_title))
         DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
@@ -267,9 +288,7 @@ private fun ProviderQuotaCard(status: ProviderAuthStatus) {
             }
             status.quotas.forEach { q ->
                 if (rowCount > 0) {
-                    DsHairlineDivider(
-                        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg)
-                    )
+                    ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                 }
                 val rem = q.remainingPercent?.takeIf { it.isFinite() }
                 val used = q.usedPercent?.takeIf { it.isFinite() }
@@ -285,7 +304,7 @@ private fun ProviderQuotaCard(status: ProviderAuthStatus) {
                     else -> DsStatusTone.SUCCESS
                 }
                 DsSettingsRow(
-                    title = q.label?.takeIf { it.isNotBlank() } ?: q.id,
+                    title = formatQuotaTitle(q.id, q.label),
                     subtitle = formatQuotaWindowSubtitle(q.windowDurationMins, q.resetsAtMs),
                     trailing = { DsStatusPill(label = percentText, tone = tone, numeric = true) },
                 )

@@ -167,7 +167,6 @@ internal fun AgyCliSettingsRoute(
         (useAcp ?: (ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp"))
     var confirmSignOut by remember { mutableStateOf(false) }
     SettingsPageBody {
-        if (!acpMode) ai.antigem.ui.agents.AgyCliCard()
         if (acpMode) {
             ai.antigem.ui.agents.AgyAcpAccountPage(embedded = true)
         } else {
@@ -184,6 +183,7 @@ internal fun AgyCliSettingsRoute(
                     showAccountCard = false,
                 )
             }
+            ai.antigem.ui.agents.AgyCliCard()
             if (agyStatus?.isReady == true) {
                 ai.antigem.ui.designsystem.DsDangerRow(
                     label = stringResource(R.string.accounts_ui_sign_out),

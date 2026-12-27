@@ -28,6 +28,7 @@ import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DS_DEEP_CHROMA_BASE_COLOR
@@ -303,72 +304,6 @@ private fun AppearanceSubScreen(
 
         AppearanceMaterialSection(cardBg)
 
-        // Popup & Card Motion
-        DsSectionHeader(stringResource(R.string.agclio_popup_motion_title))
-        DsSettingsGroup(1, containerColor = cardBg) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                var motionPreviewOpen by remember { mutableStateOf(false) }
-                val motionBouncyLabel = stringResource(R.string.agclio_popup_motion_bouncy)
-                val motionJellyLabel = stringResource(R.string.agclio_popup_motion_jelly)
-                val popupMotionOptions = remember(motionBouncyLabel, motionJellyLabel) {
-                    listOf(
-                        DsSegmentOption(PopupMotionStyle.BOUNCY, motionBouncyLabel),
-                        DsSegmentOption(PopupMotionStyle.JELLY, motionJellyLabel)
-                    )
-                }
-                DsOptionRow(
-                    title = stringResource(R.string.agclio_popup_motion_title),
-                    subtitle = when (manager.popupMotionStyle) {
-                        PopupMotionStyle.CRISP, PopupMotionStyle.BOUNCY -> stringResource(R.string.agclio_popup_motion_bouncy_detail)
-                        PopupMotionStyle.JELLY -> stringResource(R.string.agclio_popup_motion_jelly_detail)
-                    },
-                    options = popupMotionOptions,
-                    selected = manager.popupMotionStyle,
-                    onSelect = { manager.updatePopupMotionStyle(it) }
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = AgclioDesign.spacing.lg,
-                            end = AgclioDesign.spacing.lg,
-                            bottom = AgclioDesign.spacing.md
-                        ),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Box {
-                        val trigger = rememberDsPopupTriggerState()
-                        DsButton(
-                            text = stringResource(R.string.agclio_popup_motion_preview_button),
-                            onClick = { motionPreviewOpen = !motionPreviewOpen },
-                            kind = DsButtonKind.SECONDARY,
-                            minHeight = 32.dp,
-                            modifier = Modifier.dsCollapseRebound(expanded = motionPreviewOpen, trigger = trigger)
-                        )
-                        DsAnchoredPopup(
-                            expanded = motionPreviewOpen,
-                            trigger = trigger,
-                            onDismissRequest = { motionPreviewOpen = false },
-                            fitContent = true
-                        ) {
-                            DsActionItem(
-                                text = { Text(stringResource(R.string.agclio_popup_motion_preview_item_1)) },
-                                onClick = { motionPreviewOpen = false }
-                            )
-                            DsActionItem(
-                                text = { Text(stringResource(R.string.agclio_popup_motion_preview_item_2)) },
-                                onClick = { motionPreviewOpen = false }
-                            )
-                            DsActionItem(
-                                text = { Text(stringResource(R.string.agclio_popup_motion_preview_item_3)) },
-                                onClick = { motionPreviewOpen = false }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         // 7. General & Chat Display
         DsSectionHeader(stringResource(R.string.agclio_ui_general))
         DsSettingsGroup(2, containerColor = cardBg) { index ->
@@ -420,7 +355,44 @@ private fun AppearanceSubScreen(
                 }
                 1 -> {
                     var draftFontScale by remember(chatFontScale) { mutableStateOf(chatFontScale.coerceIn(0.75f, 1.60f)) }
-                    AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${kotlin.math.round(draftFontScale * 100f).toInt()}%") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = stringResource(R.string.agclio_ui_chat_font),
+                                style = AgclioDesign.typography.rowTitle,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                            ) {
+                                Text(
+                                    text = "${kotlin.math.round(draftFontScale * 100f).toInt()}%",
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (draftFontScale != 1.0f) {
+                                    DsButton(
+                                        text = stringResource(R.string.agclio_ui_reset),
+                                        onClick = {
+                                            draftFontScale = 1.0f
+                                            onSetChatFontScale(1.0f)
+                                        },
+                                        kind = DsButtonKind.TEXT,
+                                        size = DsButtonSize.COMPACT,
+                                    )
+                                }
+                            }
+                        }
                         DsSlider(
                             value = draftFontScale,
                             onValueChange = { value ->
@@ -432,57 +404,13 @@ private fun AppearanceSubScreen(
                             valueRange = 0.75f..1.60f,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        if (draftFontScale != 1.0f) {
-                            DsJoinedActionPair(
-                                first = DsAction(
-                                    label = stringResource(R.string.settings_dialog_live_preview),
-                                    onClick = { toggle("fontPreview") }
-                                ),
-                                second = DsAction(
-                                    label = stringResource(R.string.agclio_ui_reset),
-                                    onClick = {
-                                        draftFontScale = 1.0f
-                                        onSetChatFontScale(1.0f)
-                                    }
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else {
-                            DsButton(
-                                text = stringResource(R.string.settings_dialog_live_preview),
-                                onClick = { toggle("fontPreview") },
-                                kind = DsButtonKind.SECONDARY,
-                                minHeight = 36.dp,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        DsExpandableContent(opened == "fontPreview") {
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = AgclioDesign.spacing.sm),
-                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-                            ) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(AgclioDesign.radii.lg))
-                                            .background(dsSoftSelectedFill())
-                                    ) {
-                                        Text(
-                                            stringResource(R.string.settings_dialog_how_does_agclio_connect_to_agy_hub),
-                                            modifier = Modifier.padding(AgclioDesign.spacing.md),
-                                            fontSize = (13 * draftFontScale).sp
-                                        )
-                                    }
-                                }
-                                Text(
-                                    stringResource(R.string.settings_dialog_preview_assistant_sample),
-                                    fontSize = (13 * draftFontScale).sp,
-                                    lineHeight = (19 * draftFontScale).sp
-                                )
-                            }
-                        }
+                        Text(
+                            text = stringResource(R.string.settings_dialog_preview_assistant_sample),
+                            fontSize = (13 * draftFontScale).sp,
+                            lineHeight = (19 * draftFontScale).sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2
+                        )
                     }
                 }
             }
@@ -491,9 +419,7 @@ private fun AppearanceSubScreen(
         DsSectionHeader(stringResource(R.string.agclio_ui_chat))
         DsSettingsGroup(2, containerColor = cardBg) { index ->
             when (index) {
-                0 -> AppearanceInlineControl(stringResource(R.string.chat_palette_title)) {
-                    ChatPaletteControls()
-                }
+                0 -> ChatPaletteControls()
                 else -> {
                     val style by ChatDisplayPrefs.visualStyle.collectAsStateWithLifecycle()
                     val options = listOf(
@@ -501,37 +427,12 @@ private fun AppearanceSubScreen(
                         ChatVisualStyle.STANDARD to stringResource(R.string.agclio_chat_style_standard),
                         ChatVisualStyle.ENGINEERING to stringResource(R.string.agclio_chat_style_engineering)
                     ).map { (v, l) -> DsSegmentOption(v, l) }
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        DsOptionRow(
-                            title = stringResource(R.string.agclio_chat_style),
-                            options = options,
-                            selected = style,
-                            onSelect = ChatDisplayPrefs::setVisualStyle
-                        )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    start = AgclioDesign.spacing.lg,
-                                    end = AgclioDesign.spacing.lg,
-                                    bottom = AgclioDesign.spacing.md
-                                ),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                        ) {
-                            DsButton(
-                                text = stringResource(R.string.settings_dialog_live_preview),
-                                onClick = { toggle("chatStylePreview") },
-                                kind = DsButtonKind.SECONDARY,
-                                minHeight = 36.dp,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            DsExpandableContent(opened == "chatStylePreview") {
-                                CompositionLocalProvider(LocalChatVisualStyle provides style) {
-                                    MarkdownContent(stringResource(R.string.agclio_chat_style_preview))
-                                }
-                            }
-                        }
-                    }
+                    DsOptionRow(
+                        title = stringResource(R.string.agclio_chat_style),
+                        options = options,
+                        selected = style,
+                        onSelect = ChatDisplayPrefs::setVisualStyle
+                    )
                 }
             }
         }

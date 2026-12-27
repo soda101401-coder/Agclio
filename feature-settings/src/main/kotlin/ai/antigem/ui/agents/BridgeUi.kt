@@ -181,11 +181,11 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
         }
         if (installed) {
             val updatedTo by BridgeInfo.agyUpdatedTo.collectAsStateWithLifecycle()
-            DsHairlineDivider()
             ai.antigem.ui.settings.AgentCliUpdateAction(
                 "agy", runtime, cli?.version,
                 enabled = !running, busy = running, revision = nativeJob?.inventoryRevision ?: job?.exitCode,
                 local = nativeJob,
+                showLeadingDivider = true,
             ) {
                 BridgeInfo.updateAgy(context)
             }
@@ -205,27 +205,6 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 job?.log.orEmpty(), local = nativeJob,
                 inlineProgressHandled = installed,
                 applyHorizontalPadding = true,
-            )
-        }
-        if (installed) DsInsetDivider() else DsHairlineDivider()
-        ai.antigem.ui.settings.AgentSettingsDetails(
-            title = stringResource(R.string.agclio_agent_cli_details),
-            icon = DsRoundedIcons.Terminal,
-            standalone = false,
-        ) {
-            cli?.takeIf { it.installed && it.deployed != null }?.let {
-                val state = when {
-                    it.executionVerified == true -> "已验证 Hub 运行"
-                    it.deployed == true -> "已绑定当前环境"
-                    else -> "已安装到组件库"
-                }
-                Text(state, style = AgclioDesign.typography.rowSubtitle, color = subtle)
-            }
-            cli?.path?.takeIf { it.isNotBlank() }?.let { Text(it, style = AgclioDesign.typography.codeInline, color = subtle) }
-            Text(
-                if (!remote && ai.antigem.data.preferences.AppBuildConfig.targetAbi == "x86_64") stringResource(R.string.upgrade_201_agy_x64_install_note)
-                else stringResource(R.string.main_ui_installed_with_google_s_official_installer_antigravity, if (remote) stringResource(R.string.main_ui_the_server) else stringResource(R.string.main_ui_this_device)),
-                style = AgclioDesign.typography.rowSubtitle, color = subtle
             )
         }
     }

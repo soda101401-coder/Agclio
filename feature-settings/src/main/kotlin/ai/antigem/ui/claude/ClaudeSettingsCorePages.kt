@@ -237,16 +237,17 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
                 }
             }
             if (showCliAction) {
-                DsHairlineDivider()
                 if (installed) {
                     ai.antigem.ui.settings.AgentCliUpdateAction(
                         "claude", runtime, cliVersion,
                         enabled = !running, busy = running, revision = nativeJob?.inventoryRevision ?: job?.exit_code,
                         local = nativeJob,
+                        showLeadingDivider = true,
                     ) {
                         deps.config.startCliJob("update")
                     }
                 } else {
+                    DsHairlineDivider()
                     AgentSettingAction(
                         stringResource(R.string.claude_settings_screen_install_claude_code), DsRoundedIcons.Download,
                         enabled = !running, busy = running
