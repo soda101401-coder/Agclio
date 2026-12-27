@@ -592,6 +592,16 @@ class TeamControlClient(
         return RustPublicServices.teamControlAdmission(appContext,body,host)?.takeIf { it.optBoolean("ok",false) }
     }
 
+    suspend fun dotStore(body: JSONObject, expectedHost: RustLocalBridge.Session? = null): JSONObject? {
+        val host = resolveHost(expectedHost) ?: return null
+        return RustPublicServices.teamControlDotStore(appContext, body, host)?.takeIf { it.optBoolean("ok", false) }
+    }
+
+    suspend fun subagentSchedule(body: JSONObject, expectedHost: RustLocalBridge.Session? = null): JSONObject? {
+        val host = resolveHost(expectedHost) ?: return null
+        return RustPublicServices.teamControlSubagentSchedule(appContext, body, host)?.takeIf { it.optBoolean("ok", false) }
+    }
+
     suspend fun updateNodePhase(
         sessionId: String,
         status: TeamControlNodeStatus,

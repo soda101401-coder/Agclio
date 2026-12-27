@@ -343,9 +343,24 @@ internal class TeamOrchestrator(
                 text = "Profile $profileId (${profile.agentKind.name}) does not support read_only mode. Inspect list_profiles capabilities to pick a read_only-capable profile.",
             )
         }
-        val title = requestedTitle.ifBlank { profile.displayName }
-        val roleInstructions = requestedRole ?: profile.roleInstructions.trim()
-        val prompt = buildString {
+        val prepared = controlPlane.subagentSchedule(
+            JSONObject()
+                .put("action", "prepare_delegation")
+                .put("profile_id", profile.id)
+                .put("display_name", profile.displayName)
+                .put("agent_kind", profile.agentKind.name)
+                .put("profile_role_instructions", profile.roleInstructions)
+                .put("requested_title", requestedTitle)
+                .put("requested_role", requestedRole ?: JSONObject.NULL)
+                .put("raw_prompt", rawPrompt)
+                .put("handoff_context", arguments["handoff_context"]?.let { runCatching { org.json.JSONTokener(it.toString()).nextValue() }.getOrNull() } ?: JSONObject.NULL)
+                .put("read_only", readOnly)
+                .put("supports_read_only", profile.capabilities.supportsReadOnly)
+                .put("idempotency_key", requestKey ?: JSONObject.NULL),
+        )
+        val title = prepared?.optString("title")?.takeIf { it.isNotBlank() } ?: requestedTitle.ifBlank { profile.displayName }
+        val roleInstructions = prepared?.optString("roleInstructions") ?: (requestedRole ?: profile.roleInstructions.trim())
+        val prompt = prepared?.optString("prompt")?.takeIf { it.isNotBlank() } ?: buildString {
             if (roleInstructions.isNotEmpty()) {
                 append("[Role Instructions (${profile.displayName} / ${profile.id})]\n")
                 append(roleInstructions)
@@ -484,10 +499,18 @@ internal class TeamOrchestrator(
         if (message.isBlank() && roleInstructions == null) {
             return TeamToolResult(ok = false, text = "Missing required argument: message")
         }
-        val mode = parseDeliveryMode(arguments.stringArg("mode") ?: if (roleInstructions != null) "steer" else null)
+        val formatted = controlPlane.subagentSchedule(
+            JSONObject()
+                .put("action", "format_follow_up")
+                .put("message", message)
+                .put("role_instructions", roleInstructions ?: JSONObject.NULL)
+                .put("mode", arguments.stringArg("mode") ?: JSONObject.NULL),
+        )
+        val mode = parseDeliveryMode(formatted?.optString("mode")?.takeIf { it.isNotBlank() } ?: arguments.stringArg("mode") ?: if (roleInstructions != null) "steer" else null)
             ?: return TeamToolResult(ok = false, text = "Invalid delivery mode: ${arguments.stringArg("mode")}")
 
-        val outgoing=if(roleInstructions==null)message else "[Updated Role Instructions]\n"+roleInstructions+if(message.isBlank())"" else "\n\n[Follow-up Task]\n$message"
+        val outgoing = formatted?.optString("outgoing")?.takeIf { it.isNotBlank() }
+            ?: if (roleInstructions == null) message else "[Updated Role Instructions]\n" + roleInstructions + if (message.isBlank()) "" else "\n\n[Follow-up Task]\n$message"
         val body=JSONObject().put("action","enqueue_send").put("caller",caller.sessionId).put("target",targetId).put("epoch",caller.bindingEpoch).put("mode",mode.name).put("body",outgoing)
         val reply=controlPlane.admission(body) ?: return TeamToolResult(false,"Rust Team delivery admission was not confirmed")
         return TeamToolResult(true,"Queued by Rust TeamControl; native delivery is not yet confirmed",Json.parseToJsonElement(reply.toString()) as JsonObject)
@@ -497,6 +520,25 @@ internal class TeamOrchestrator(
         caller: TeamSessionNode,
         arguments: JsonObject,
     ): TeamToolResult {
+        val targetIdArg = arguments.targetSessionId()
+        val rendered = controlPlane.subagentSchedule(
+            JSONObject()
+                .put("action", "render_status")
+                .put("caller", caller.sessionId)
+                .put("epoch", caller.bindingEpoch)
+                .put("target", targetIdArg ?: JSONObject.NULL),
+        )
+        if (rendered != null && rendered.optString("rootSessionId") == caller.rootSessionId) {
+            val text = rendered.optString("text")
+            val structuredObj = rendered.optJSONObject("structured")
+            if (text.isNotBlank() && structuredObj != null) {
+                return TeamToolResult(
+                    ok = true,
+                    text = text,
+                    structured = Json.parseToJsonElement(structuredObj.toString()) as JsonObject,
+                )
+            }
+        }
         val reply = controlPlane.admission(
             JSONObject().put("action", "status").put("caller", caller.sessionId).put("epoch", caller.bindingEpoch),
         ) ?: return TeamToolResult(false, "Rust Team status is unavailable for this binding")

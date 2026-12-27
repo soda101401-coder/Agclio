@@ -10,6 +10,7 @@ import ai.antigem.data.local.RustLocalBridge
 /** Native execution observations go directly to the Rust owner and return its actual receipt. */
 internal interface TeamControlBridge {
     suspend fun admission(body: org.json.JSONObject): org.json.JSONObject?
+    suspend fun subagentSchedule(body: org.json.JSONObject): org.json.JSONObject? = null
     suspend fun observeNodePhase(
         sessionId: String,
         status: TeamSessionStatus,
@@ -74,6 +75,11 @@ internal class RustTeamControlBridge(
     override suspend fun admission(body: org.json.JSONObject): org.json.JSONObject? {
         val host = hostProvider() ?: return null
         return client.admission(body, host)?.takeIf { hostProvider() === host }
+    }
+
+    override suspend fun subagentSchedule(body: org.json.JSONObject): org.json.JSONObject? {
+        val host = hostProvider() ?: return null
+        return client.subagentSchedule(body, host)?.takeIf { hostProvider() === host }
     }
 
     override suspend fun observeNodePhase(

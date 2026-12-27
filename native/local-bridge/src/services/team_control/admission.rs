@@ -23,12 +23,12 @@ pub(super) enum Action {
 type Failure=(StatusCode,String);
 fn bad(message:&str)->Failure{(StatusCode::BAD_REQUEST,message.to_owned())}fn conflict(message:&str)->Failure{(StatusCode::CONFLICT,message.to_owned())}fn offline(message:&str)->Failure{(StatusCode::SERVICE_UNAVAILABLE,message.to_owned())}
 pub(super) fn node_id(owner:&NativeOwner,epoch:&str)->String{let mut h=Sha256::new();for v in [owner.profile.as_str(),owner.provider.as_str(),owner.conversation_id.as_str(),epoch]{h.update(format!("{}:",v.as_bytes().len()));h.update(v.as_bytes());}format!("team-{:x}",h.finalize())}
-fn caller_scope<'a>(state:&'a PersistedControlState,caller:&str,epoch:&str)->Result<(&'a TeamNodeRecord,&'a RootScope),Failure>{
+pub(super) fn caller_scope<'a>(state:&'a PersistedControlState,caller:&str,epoch:&str)->Result<(&'a TeamNodeRecord,&'a RootScope),Failure>{
  let node=state.nodes.get(caller).filter(|node|node.binding_epoch==epoch&&!node.status.is_terminal()).ok_or_else(||conflict("Team caller no longer owns its binding"))?;
  let root=state.roots.get(&node.root_session_id).filter(|scope|scope.binding_epoch==epoch).ok_or_else(||conflict("Team root binding changed"))?;
  Ok((node,root))
 }
-fn descendant(state:&PersistedControlState,caller:&str,target:&str,epoch:&str)->bool{
+pub(super) fn descendant(state:&PersistedControlState,caller:&str,target:&str,epoch:&str)->bool{
  if caller==target{return false}let mut cursor=Some(target);let mut seen=std::collections::HashSet::new();while let Some(id)=cursor{if !seen.insert(id){return false}let Some(node)=state.nodes.get(id).filter(|n|n.binding_epoch==epoch)else{return false};cursor=node.parent_session_id.as_deref();if cursor==Some(caller){return true}}false
 }
 fn postorder(state:&PersistedControlState,root:&str,epoch:&str,out:&mut Vec<String>){fn walk(state:&PersistedControlState,root:&str,epoch:&str,out:&mut Vec<String>,seen:&mut std::collections::HashSet<String>){if !seen.insert(root.to_owned()){return;}for node in state.nodes.values().filter(|n|n.parent_session_id.as_deref()==Some(root)&&n.binding_epoch==epoch){walk(state,&node.session_id,epoch,out,seen);}if state.nodes.get(root).is_some_and(|n|!n.status.is_terminal()&&n.status!=TeamNodeStatus::CancelRequested){out.push(root.to_owned())}}walk(state,root,epoch,out,&mut std::collections::HashSet::new());}

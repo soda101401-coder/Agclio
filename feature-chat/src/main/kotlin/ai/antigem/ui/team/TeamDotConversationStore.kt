@@ -1,6 +1,7 @@
 package ai.antigem.ui.team
 
 import ai.antigem.data.agent.team.dotVisibleReply
+import ai.antigem.data.local.RustPublicServices
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -309,63 +310,22 @@ internal class TeamDotConversationStore private constructor(private val appConte
     }
 
     private fun loadIndexAndActiveLocked() = synchronized(lock) {
-        var loadedThreads = emptyList<TeamDotThreadMeta>()
-        var savedActiveId = ""
-        if (indexFile.exists()) {
-            runCatching {
-                val root = JSONObject(indexFile.readText(Charsets.UTF_8))
-                savedActiveId = root.optString("activeThreadId", "")
-                val hiddenArr = root.optJSONArray("hiddenBackendConversationIds")
-                if (hiddenArr != null) {
-                    for (i in 0 until hiddenArr.length()) {
-                        hiddenArr.optString(i, "").takeIf { it.isNotBlank() }?.let(retiredHiddenIds::add)
-                    }
-                }
-                val arr = root.optJSONArray("threads") ?: JSONArray()
-                val parsed = ArrayList<TeamDotThreadMeta>(arr.length())
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val id = obj.optString("id", "")
-                    val mode = when (id) {
-                        SOLO_STREAM_ID -> TeamDotMode.COORDINATOR
-                        GROUP_STREAM_ID -> TeamDotMode.GROUP_CHAT
-                        else -> continue
-                    }
-                    val boundArr = obj.optJSONArray("boundBackendConversationIds")
-                    val bound = LinkedHashSet<String>()
-                    if (boundArr != null) {
-                        for (j in 0 until boundArr.length()) {
-                            boundArr.optString(j, "").takeIf { it.isNotBlank() }?.let(bound::add)
-                        }
-                    }
-                    parsed += TeamDotThreadMeta(
-                        id = id,
-                        title = obj.optString("title", DEFAULT_THREAD_TITLE).ifBlank { DEFAULT_THREAD_TITLE },
-                        createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis()),
-                        updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis()),
-                        lastPreview = obj.optString("lastPreview", ""),
-                        mode = mode,
-                        boundBackendConversationIds = bound,
-                        boundTeamRootIds=obj.optJSONArray("boundTeamRootIds")?.let{a->(0 until a.length()).mapNotNull{a.optString(it).takeIf(String::isNotBlank)}.toSet()}.orEmpty(),
-                    )
-                }
-                loadedThreads = parsed.sortedByDescending { it.updatedAtMs }
-            }
-        }
-
         val now = System.currentTimeMillis()
         _threads.value = TeamDotMode.entries.map { mode ->
-            val id = canonicalStreamId(mode)
-            loadedThreads.firstOrNull { it.id == id } ?: TeamDotThreadMeta(
-                id = id,
+            TeamDotThreadMeta(
+                id = canonicalStreamId(mode),
                 title = DEFAULT_THREAD_TITLE,
                 mode = mode,
                 createdAtMs = now,
                 updatedAtMs = now,
             )
-        }.sortedByDescending { it.updatedAtMs }
-        _activeThreadId.value = savedActiveId.takeIf { it == SOLO_STREAM_ID || it == GROUP_STREAM_ID }
-            ?: SOLO_STREAM_ID
+        }
+        _activeThreadId.value = SOLO_STREAM_ID
+        if (indexFile.exists()) {
+            runCatching { JSONObject(indexFile.readText(Charsets.UTF_8)) }.getOrNull()?.let {
+                applyLoadedIndexJsonLocked(it)
+            }
+        }
         // The developer history only needs the index and its isolation IDs at startup.
         activeMessagesLoaded = false
         recomputeHiddenIdsLocked()
@@ -394,11 +354,52 @@ internal class TeamDotConversationStore private constructor(private val appConte
 
     private fun warmStreamCachesAsync() {
         persistScope.launch {
+            val rustIndex = RustPublicServices.teamControlDotStore(
+                appContext,
+                JSONObject().put("action", "load_index"),
+            )
+            if (rustIndex != null && rustIndex.optBoolean("ok", false)) {
+                val remoteObj = rustIndex.optJSONObject("index")
+                if (rustIndex.optBoolean("exists", false) && remoteObj != null) {
+                    applyLoadedIndexJsonLocked(remoteObj)
+                } else if (indexFile.exists()) {
+                    // One-time migration of legacy local index into Rust team_control/dot store.
+                    runCatching { JSONObject(indexFile.readText(Charsets.UTF_8)) }.getOrNull()?.let { legacy ->
+                        RustPublicServices.teamControlDotStore(
+                            appContext,
+                            JSONObject().put("action", "save_index").put("index", legacy),
+                        )
+                    }
+                }
+            }
             val idsToWarm = synchronized(lock) {
                 listOf(SOLO_STREAM_ID, GROUP_STREAM_ID).filter { it !in messagesCache }
             }
             for (streamId in idsToWarm) {
-                val loaded = loadMessagesLocked(streamId)
+                val remote = RustPublicServices.teamControlDotStore(
+                    appContext,
+                    JSONObject().put("action", "load_messages").put("thread_id", streamId),
+                )
+                val loaded = if (remote != null && remote.optBoolean("ok", false) && remote.optBoolean("exists", false)) {
+                    parseMessagesJson(remote.optJSONArray("messages")?.toString())
+                } else {
+                    val local = loadMessagesLocked(streamId)
+                    if (remote != null && remote.optBoolean("ok", false) && local.isNotEmpty()) {
+                        // One-time migration of legacy local thread messages into Rust dot-store.
+                        runCatching { threadFile(streamId).readText(Charsets.UTF_8) }.getOrNull()?.let { raw ->
+                            runCatching { JSONArray(raw) }.getOrNull()?.let { arr ->
+                                RustPublicServices.teamControlDotStore(
+                                    appContext,
+                                    JSONObject()
+                                        .put("action", "save_messages")
+                                        .put("thread_id", streamId)
+                                        .put("messages", arr),
+                                )
+                            }
+                        }
+                    }
+                    local
+                }
                 synchronized(lock) {
                     if (streamId !in messagesCache) {
                         messagesCache[streamId] = loaded
@@ -408,6 +409,63 @@ internal class TeamDotConversationStore private constructor(private val appConte
                     }
                 }
             }
+        }
+    }
+
+    private fun applyLoadedIndexJsonLocked(root: JSONObject) = synchronized(lock) {
+        val savedActiveId = root.optString("activeThreadId", "")
+        val hiddenArr = root.optJSONArray("hiddenBackendConversationIds")
+        if (hiddenArr != null) {
+            for (i in 0 until hiddenArr.length()) {
+                hiddenArr.optString(i, "").takeIf { it.isNotBlank() }?.let(retiredHiddenIds::add)
+            }
+        }
+        val arr = root.optJSONArray("threads") ?: return@synchronized
+        val parsed = ArrayList<TeamDotThreadMeta>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val id = obj.optString("id", "")
+            val mode = when (id) {
+                SOLO_STREAM_ID -> TeamDotMode.COORDINATOR
+                GROUP_STREAM_ID -> TeamDotMode.GROUP_CHAT
+                else -> continue
+            }
+            val boundArr = obj.optJSONArray("boundBackendConversationIds")
+            val bound = LinkedHashSet<String>()
+            if (boundArr != null) {
+                for (j in 0 until boundArr.length()) {
+                    boundArr.optString(j, "").takeIf { it.isNotBlank() }?.let(bound::add)
+                }
+            }
+            parsed += TeamDotThreadMeta(
+                id = id,
+                title = obj.optString("title", DEFAULT_THREAD_TITLE).ifBlank { DEFAULT_THREAD_TITLE },
+                createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis()),
+                updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis()),
+                lastPreview = obj.optString("lastPreview", ""),
+                mode = mode,
+                boundBackendConversationIds = bound,
+                boundTeamRootIds = obj.optJSONArray("boundTeamRootIds")?.let { a ->
+                    (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotBlank) }.toSet()
+                }.orEmpty(),
+            )
+        }
+        if (parsed.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            _threads.value = TeamDotMode.entries.map { mode ->
+                val id = canonicalStreamId(mode)
+                parsed.firstOrNull { it.id == id } ?: TeamDotThreadMeta(
+                    id = id,
+                    title = DEFAULT_THREAD_TITLE,
+                    mode = mode,
+                    createdAtMs = now,
+                    updatedAtMs = now,
+                )
+            }.sortedByDescending { it.updatedAtMs }
+            if (savedActiveId == SOLO_STREAM_ID || savedActiveId == GROUP_STREAM_ID) {
+                _activeThreadId.value = savedActiveId
+            }
+            recomputeHiddenIdsLocked()
         }
     }
 
@@ -560,7 +618,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
         }
     }
 
-    private fun flushPendingWrites() {
+    private suspend fun flushPendingWrites() {
         while (true) {
             val threadBatch: List<Pair<String, List<TeamDotThreadItem>>>
             val indexSnap: IndexSnapshot?
@@ -592,7 +650,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
         }
     }
 
-    private fun writeMessagesSnapshot(threadId: String, items: List<TeamDotThreadItem>) {
+    private suspend fun writeMessagesSnapshot(threadId: String, items: List<TeamDotThreadItem>) {
         runCatching {
             threadsDir.mkdirs()
             val arr = JSONArray()
@@ -688,7 +746,16 @@ internal class TeamDotConversationStore private constructor(private val appConte
             val staged = txn != null && runCatching { files.stageCopies(appContext, owner, txn, newAttachments) }
                 .onFailure { android.util.Log.e("AgclioResources", "Could not stage Dot resources", it) }.isSuccess
             // Product history must survive index failure; pending/draft holds and persisted history protect physical copies.
-            writeAtomically(threadFile(threadId), arr.toString())
+            val rustSaved = RustPublicServices.teamControlDotStore(
+                appContext,
+                JSONObject()
+                    .put("action", "save_messages")
+                    .put("thread_id", threadId)
+                    .put("messages", arr),
+            )?.optBoolean("ok", false) == true
+            if (!rustSaved) {
+                writeAtomically(threadFile(threadId), arr.toString())
+            }
             if (staged && txn != null) runCatching {
                 files.replaceCopies(appContext, owner, txn, newAttachments)
                 lastIndexedAttachments[threadId] = newAttachments
@@ -697,7 +764,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
         }
     }
 
-    private fun writeIndexSnapshot(snap: IndexSnapshot) {
+    private suspend fun writeIndexSnapshot(snap: IndexSnapshot) {
         runCatching {
             baseDir.mkdirs()
             val arr = JSONArray()
@@ -719,7 +786,15 @@ internal class TeamDotConversationStore private constructor(private val appConte
                 put("threads", arr)
                 put("hiddenBackendConversationIds", JSONArray(snap.hiddenIds.toList()))
             }
-            writeAtomically(indexFile, root.toString())
+            val rustSaved = RustPublicServices.teamControlDotStore(
+                appContext,
+                JSONObject()
+                    .put("action", "save_index")
+                    .put("index", root),
+            )?.optBoolean("ok", false) == true
+            if (!rustSaved) {
+                writeAtomically(indexFile, root.toString())
+            }
         }
     }
 

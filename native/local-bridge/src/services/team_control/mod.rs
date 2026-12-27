@@ -19,6 +19,8 @@ mod nodes;
 mod group_files;
 mod chat_routing;
 mod chat_context;
+mod dot_store;
+mod subagent_scheduler;
 pub mod store;
 
 use crate::services::ws_hub::WsHub;
@@ -367,6 +369,10 @@ impl TeamControlPlane {
             .route("/api/local/team/control/rooms/chat-routing", post(chat_routing::handle))
             .route("/api/local/team/control/rooms/chat-context",
                 post(chat_context::handle).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)))
+            .route("/api/local/team/control/dot-store",
+                post(dot_store::handle).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)))
+            .route("/api/local/team/control/subagent-schedule",
+                post(subagent_scheduler::handle))
             .with_state(self.clone())
     }
 }
