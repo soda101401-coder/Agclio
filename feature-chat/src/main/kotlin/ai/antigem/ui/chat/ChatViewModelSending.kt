@@ -11,6 +11,7 @@ import ai.antigem.data.context.DotSessionProfile
 import ai.antigem.data.context.DotSessionProfileRegistry
 import ai.antigem.data.local.LocalAgentLifecycleSignal
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.local.promptFacts
 import android.app.Application
 import androidx.compose.ui.text.TextRange
@@ -67,14 +68,17 @@ internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
         }
         bound ?: RuntimeEnvironments.current(app).id
     } else null
-    val hostKey = if (paseo) {
+    val agyCloud = conv?.takeIf { it.isCloud && it.agent == AgentKind.AGY && !it.paseo && it.acpProvider == null }
+    val hostKey = if (agyCloud != null) {
+        "agy-cloud:${ai.antigem.data.local.RustPublicServices.sharedBridgeScope()}"
+    } else if (paseo) {
         val cfg = paseoBackend.connectionConfig.value
         "${cfg.mode}:${cfg.endpoint}:${cfg.selection.hostId.orEmpty()}"
     } else {
         val runtimeKey = localRuntimeId ?: "external"
         "${AuthPreferences.currentRemoteMode}:${AuthPreferences.currentHubUrl}:${AuthPreferences.currentBridgeHttpUrl}:$runtimeKey"
     }
-    val cloudRoute = if (conv?.isCloud == true && conv.agent == AgentKind.AGY) agyCloudExecutionRoute() else ""
+    val cloudRoute = agyCloud?.let { agyCloudExecutionRoute(it) }.orEmpty()
     return SendOrigin(
         conversationId = conv?.id,
         agent = conv?.agent,

@@ -8,6 +8,7 @@ import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.session.draftCloudDispatchScope
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.ui.cloud.CloudRunCommandDialog
@@ -27,13 +28,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 
-/** The Cloud prompt uses the selected AGY Hub, including when the hub itself is local. */
-internal fun agyCloudExecutionRoute(): String {
-    val owner = ai.antigem.data.session.RustBridgeControlStore.currentAgyCloudOwner()
-    if (owner != null) return "${owner.host}:${owner.runtimeId}:${owner.generation}:${owner.profile}:${owner.account}"
-    val status = LocalServerManager.agyHubPreviewStatus.value
-    return "${ai.antigem.data.local.RustPublicServices.sharedBridgeScope()}:${status.runtimeId}:${status.hostGeneration}:${status.generation}:${status.accountRevision}:${ai.antigem.data.remote.AgyAccounts.executionGeneration}"
-}
+/** Drafts retain the selected native account/project receipt; existing sessions use their native ID.
+ * Actual Hub/account ownership is checked by Rust; incidental catalog/probe changes are not a new destination. */
+internal fun ChatViewModel.agyCloudExecutionRoute(conversation: Conversation): String =
+    backendRegistry.rustBackendFor(conversation)?.draftCloudDispatchScope(conversation.id)
+        ?: "native:${conversation.id}"
 
 private fun ChatViewModel.chatActionTarget(
     gitPath: String? = null,

@@ -202,3 +202,9 @@ internal fun Conversation?.agyCloudControlScope(): String? =
 /** Only the selected Cloud's existing Hub transport is used; its workspace stays in the native cloud. */
 fun RustAgentChatBackend.draftCloudTransportRuntimeId(id: String): String? =
     currentConversation.value?.takeIf { it.id == id && isDraft(id) }?.let { draftAgyCloudOwner(it) }?.runtimeId
+
+/** Identity of the user's frozen Cloud draft selection, not the live project list or a local Hub port. */
+fun RustAgentChatBackend.draftCloudDispatchScope(id: String): String? =
+    currentConversation.value?.takeIf { it.id == id && isDraft(id) }
+        ?.let { draftAgyCloudOwner(it) }
+        ?.let { "${it.profile}:${it.runtimeId}:${it.account}" }
