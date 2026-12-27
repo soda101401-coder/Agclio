@@ -60,11 +60,11 @@ class UnifiedComposerControlsProjectionTest {
         assertTrue(groups.first { it.id == "extra" }.advanced)
         assertFalse(groups.first { it.id == "persistent" }.advanced)
         assertEquals(
-            listOf("mode", "thinking", "perm", "fast", "persistent", "model"),
+            listOf("mode", "thinking", "perm"),
             projectQuickComposerControlGroups(groups).map { it.id },
         )
         assertEquals(
-            listOf("temp", "extra"),
+            listOf("fast", "temp", "persistent", "model", "extra"),
             projectMoreComposerControlGroups(groups).map { it.id },
         )
         val temperature = groups.single { it.id == "temp" }
@@ -131,10 +131,39 @@ class UnifiedComposerControlsProjectionTest {
         assertEquals(visible(before), visible(after))
         val quickBefore = projectQuickComposerControlGroups(before)
         val quickAfter = projectQuickComposerControlGroups(after)
-        assertEquals(listOf("mode", "reasoning", "permission", "speed", "model"), quickBefore.map { it.id })
+        assertEquals(listOf("mode", "reasoning", "permission"), quickBefore.map { it.id })
+        assertEquals(listOf("speed", "model"), projectMoreComposerControlGroups(before).map { it.id })
         assertEquals(visible(quickBefore), visible(quickAfter))
         quickBefore.single { it.id == "permission" }.options.single { it.id == "b" }.onSelect()
         assertEquals("permission" to "b", tapped)
+    }
+
+    @Test
+    fun `quick card keeps one primary control per axis and demotes sandbox and wide choice lists`() {
+        val wideChoices = (1..7).map { AgentControlChoice("m$it", "M$it") }
+        val raw = listOf(
+            control("approvalPolicy", AgentControlCategory.PERMISSION),
+            control("sandboxMode", AgentControlCategory.PERMISSION),
+            control("reasoning", AgentControlCategory.REASONING),
+            AgentControl(
+                id = "wide_mode",
+                label = "Mode",
+                selectedId = "m1",
+                choices = wideChoices,
+                category = "mode",
+                placement = AgentControlPlacement.QUICK,
+            ),
+            control("speed", AgentControlCategory.SPEED, AgentControlPlacement.MORE),
+        )
+        val groups = projectComposerControlGroups(raw, { it }) { _, _ -> }
+        assertEquals(
+            listOf("reasoning", "approvalPolicy"),
+            projectQuickComposerControlGroups(groups).map { it.id },
+        )
+        assertEquals(
+            listOf("wide_mode", "sandboxMode", "speed"),
+            projectMoreComposerControlGroups(groups).map { it.id },
+        )
     }
 
 }

@@ -45,6 +45,7 @@ internal fun ControlBlock(
     options: List<ComposerControlOption>,
     compactPermissionLabels: Boolean = false,
     type: AgentControlType = AgentControlType.SELECT,
+    allowBooleanSwitch: Boolean = true,
     status: String? = null,
     unmatchedSelection: Boolean = false,
     modifier: Modifier = Modifier,
@@ -55,7 +56,7 @@ internal fun ControlBlock(
         Text(title, modifier.padding(start = 2.dp), style = MaterialTheme.typography.labelMedium, color = composerPanelSecondaryTextColor())
         return
     }
-    val booleanChoice = type.canRenderSwitch(options.firstOrNull { it.selected }?.id, optionIds)
+    val booleanChoice = allowBooleanSwitch && type.canRenderSwitch(options.firstOrNull { it.selected }?.id, optionIds)
     if (booleanChoice) {
         Row(
             modifier.padding(vertical = 2.dp),
@@ -101,7 +102,7 @@ internal fun ControlBlock(
 
 @Composable
 private fun controlLabelStyle() =
-    MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+    MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium)
 
 @Composable
 internal fun ControlSelector(
@@ -151,7 +152,7 @@ internal fun ControlSelector(
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(modifier) {
-        val inset = DsSlidingSelectorSize.Compact.inset
+        val inset = DsSlidingSelectorSize.Slim.inset
         val spacing = 1.dp
         val textWidths = remember(labels, textStyle, density, textMeasurer) {
             labels.map { label ->
@@ -213,12 +214,12 @@ internal fun ControlSelector(
             style = DsSlidingSelectorStyle.HighContrast,
             equalWidth = false,
             unselectedContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.94f),
-            size = DsSlidingSelectorSize.Compact,
+            size = DsSlidingSelectorSize.Slim,
             minTouchHeight = touch,
             // If labels overflow, swiping must reveal offscreen choices rather than select a different permission.
             dragToSelect = !scroll,
             itemSpacing = spacing,
-            itemContentPadding = PaddingValues(vertical = DsSlidingSelectorSize.Compact.verticalPadding),
+            itemContentPadding = PaddingValues(vertical = DsSlidingSelectorSize.Slim.verticalPadding),
             textStyle = textStyle
         ) { option, _, contentColor ->
             Box(

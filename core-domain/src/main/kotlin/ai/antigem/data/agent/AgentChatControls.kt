@@ -61,7 +61,6 @@ data class AgentControl(
         scope != AgentControlScope.SESSION -> AgentControlPlacement.SETTINGS
         AgentControlCategory.fromWire(category) in setOf(
             AgentControlCategory.MODE, AgentControlCategory.REASONING, AgentControlCategory.PERMISSION,
-            AgentControlCategory.SPEED,
         ) -> AgentControlPlacement.QUICK
         else -> AgentControlPlacement.MORE
     },

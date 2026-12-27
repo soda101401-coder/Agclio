@@ -264,28 +264,8 @@ internal fun ComposerModelCardPopover(
                             addAll(projectQuickComposerControlGroups(controlGroups))
                         }
                     }
-                    val moreControls = remember(controlGroups) {
-                        projectMoreComposerControlGroups(controlGroups)
-                    }
-                    if (unifiedControls.isNotEmpty() || moreControls.isNotEmpty()) {
-                        if (unifiedControls.isNotEmpty()) {
-                            UnifiedControlsList(unifiedControls)
-                        }
-                        if (moreControls.isNotEmpty()) {
-                            var showMoreControls by remember(moreControls.map { it.id }) { mutableStateOf(false) }
-                            ai.antigem.ui.designsystem.DsDisclosureHeader(
-                                title = stringResource(R.string.acp_composer_more),
-                                expanded = showMoreControls,
-                                onToggle = { showMoreControls = !showMoreControls },
-                                compact = true,
-                                contentColor = composerPanelSecondaryTextColor(),
-                                minHeight = 32.dp,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                            ai.antigem.ui.designsystem.DsExpandableContent(expanded = showMoreControls) {
-                                UnifiedControlsList(moreControls)
-                            }
-                        }
+                    if (unifiedControls.isNotEmpty()) {
+                        UnifiedControlsList(unifiedControls, allowBooleanSwitch = false)
                         DsHairlineDivider(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         )
@@ -415,11 +395,14 @@ private fun unifiedCardTitle(group: ComposerOptionGroup, keepDistinctTitle: Bool
 }
 
 @Composable
-private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
+private fun UnifiedControlsList(
+    groups: List<ComposerOptionGroup>,
+    allowBooleanSwitch: Boolean = true,
+) {
     val categoryCounts = remember(groups) { groups.groupingBy { it.category }.eachCount() }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         groups.forEach { group ->
             key(group.id) {
@@ -428,6 +411,7 @@ private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
                     options = group.options,
                     compactPermissionLabels = group.category == AgentControlCategory.PERMISSION,
                     type = group.type,
+                    allowBooleanSwitch = allowBooleanSwitch,
                     status = composerControlStatus(group.transition, group.options),
                     unmatchedSelection = group.unmatchedSelection,
                     modifier = Modifier.fillMaxWidth()

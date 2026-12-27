@@ -18,6 +18,7 @@ data class DsSegmentOption<T>(
 
 /** Visual size presets; minimums grow with text and custom item content. */
 enum class DsSlidingSelectorSize(val indicatorMinHeight: Dp, val inset: Dp, val verticalPadding: Dp) {
+    Slim(28.dp, 3.dp, 2.dp),
     Compact(32.dp, 3.dp, 4.dp),
     Standard(38.dp, 3.dp, 5.dp)
 }

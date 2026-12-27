@@ -191,12 +191,62 @@ internal fun cardCategoryOrder(category: AgentControlCategory): Int = when (cate
     AgentControlCategory.OTHER -> 7
 }
 
-internal fun projectQuickComposerControlGroups(groups: List<ComposerOptionGroup>): List<ComposerOptionGroup> =
-    groups.filter { !it.advanced && (it.options.isNotEmpty() || it.type == AgentControlType.READ_ONLY) }
-        .sortedBy { cardCategoryOrder(it.category) }
+private const val MAX_QUICK_SLIDER_CHOICES = 6
 
-internal fun projectMoreComposerControlGroups(groups: List<ComposerOptionGroup>): List<ComposerOptionGroup> =
-    groups.filter { it.advanced && (it.options.isNotEmpty() || it.type == AgentControlType.READ_ONLY) }
+private val QUICK_PRIMARY_CATEGORIES = setOf(
+    AgentControlCategory.MODE,
+    AgentControlCategory.REASONING,
+    AgentControlCategory.PERMISSION,
+)
+
+private val QUICK_RUNTIME_CONTROL_IDS = setOf(
+    "execution-mode",
+    "busy-delivery-mode",
+    "paseo-turn-behavior",
+)
+
+private val SECONDARY_PERMISSION_IDS = setOf(
+    "sandbox",
+    "sandboxmode",
+    "sandbox_mode",
+    "fileaccesspolicy",
+    "file_access_policy",
+    "artifactreviewmode",
+    "artifact_review_mode",
+    "permissionprofile",
+    "permission_profile",
+)
+
+private fun isSecondaryPermissionControl(group: ComposerOptionGroup): Boolean =
+    group.category == AgentControlCategory.PERMISSION &&
+        group.id.trim().lowercase() in SECONDARY_PERMISSION_IDS
+
+private fun isEligibleForQuickCard(group: ComposerOptionGroup): Boolean {
+    if (group.advanced) return false
+    if (group.options.isEmpty() && group.type != AgentControlType.READ_ONLY) return false
+    if (group.id in QUICK_RUNTIME_CONTROL_IDS) return true
+    if (group.category !in QUICK_PRIMARY_CATEGORIES) return false
+    if (isSecondaryPermissionControl(group)) return false
+    if (group.options.size > MAX_QUICK_SLIDER_CHOICES) return false
+    return true
+}
+
+internal fun projectQuickComposerControlGroups(groups: List<ComposerOptionGroup>): List<ComposerOptionGroup> {
+    val seenAxes = mutableSetOf<AgentControlCategory>()
+    return groups
+        .filter(::isEligibleForQuickCard)
+        .sortedBy { cardCategoryOrder(it.category) }
+        .filter { group ->
+            group.id in QUICK_RUNTIME_CONTROL_IDS || seenAxes.add(group.category)
+        }
+}
+
+internal fun projectMoreComposerControlGroups(groups: List<ComposerOptionGroup>): List<ComposerOptionGroup> {
+    val quickIds = projectQuickComposerControlGroups(groups).mapTo(mutableSetOf()) { it.id }
+    return groups
+        .filter { (it.options.isNotEmpty() || it.type == AgentControlType.READ_ONLY) && it.id !in quickIds }
+        .sortedBy { cardCategoryOrder(it.category) }
+}
 
 internal data class ComposerControlOption(
     val id: String,
