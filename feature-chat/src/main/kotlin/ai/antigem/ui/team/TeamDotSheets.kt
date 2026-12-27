@@ -9,10 +9,13 @@ import ai.antigem.data.local.TeamControlNode
 import ai.antigem.data.local.TeamControlNodeStatus
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsActionGroup
-import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsCircleIconButton
@@ -21,13 +24,12 @@ import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsMorphingContent
+import androidx.compose.animation.AnimatedContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsSheetHeightCap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +38,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -134,16 +137,22 @@ internal fun TeamDotHubSheet(
         }
     }
 
-    DsBottomSheet(onDismiss = onDismiss) {
-        BackHandler(enabled = route.page != DotHubPage.PROFILE, onBack = navigateBack)
-        DsMorphingContent(
+    val reducedMotion = AgclioDesign.reducedMotion
+    BackHandler(onBack = navigateBack)
+    DsPageFrame(modifier = Modifier.fillMaxSize()) {
+        AnimatedContent(
             targetState = route,
-            modifier = Modifier.fillMaxWidth(),
-            direction = { from, to -> to.depth.compareTo(from.depth) },
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                AppMotion.Transitions.horizontalPush(
+                    forward = targetState.depth >= initialState.depth,
+                    reducedMotion = reducedMotion,
+                )
+            },
             label = "team_dot_hub_route",
         ) { shown ->
             pageState.SaveableStateProvider(shown.provider?.let { "${shown.page.name}:${it.name}" } ?: shown.page.name) {
-                Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxSize()) {
                     when (shown.page) {
                         DotHubPage.PROFILE -> DotProfileFeedPage(
                             state = state,
@@ -254,42 +263,24 @@ private fun DotProfileFeedPage(
         DotWorkFilter.DONE -> doneNodes
     }
 
-    // Top row: left X, center mode tag, right ⋮
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        DsCircleIconButton(
-            icon = DsRoundedIcons.Close,
-            contentDescription = stringResource(R.string.team_dot_profile_close_cd),
-            onClick = onClose,
-            size = 36.dp,
-            iconSize = 18.dp,
-        )
-        Text(
-            text = stringResource(
-                if (state.dotWorkProfile == DotWorkProfile.PURE_CHAT) R.string.team_dot_work_profile_pure_chat
-                else R.string.team_dot_work_profile_work
-            ),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        DsCircleIconButton(
-            icon = DsRoundedIcons.More,
-            contentDescription = stringResource(R.string.team_dot_profile_settings_cd),
-            onClick = onOpenSettings,
-            size = 36.dp,
-            iconSize = 18.dp,
-        )
-    }
+    DsTopBar(
+        title = "Dot",
+        navigationIcon = DsRoundedIcons.Back,
+        navigationDescription = stringResource(R.string.team_dot_back_cd),
+        onNavigateBack = onClose,
+        actions = {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Settings,
+                contentDescription = stringResource(R.string.team_dot_profile_settings_cd),
+                onClick = onOpenSettings,
+            )
+        },
+    )
 
     DsSheetScrollColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .dsSheetHeightCap(0.86f),
+            .weight(1f),
         contentPadding = PaddingValues(bottom = AgclioDesign.spacing.lg),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
     ) {

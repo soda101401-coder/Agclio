@@ -2,23 +2,26 @@ package ai.antigem.ui.team
 
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
-import ai.antigem.ui.designsystem.DsMorphingContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -101,16 +104,24 @@ internal fun TeamDotGroupInfoSheet(
     }
 
     val groupPageState = rememberSaveableStateHolder()
-    DsBottomSheet(onDismiss = onDismiss) {
-        BackHandler(enabled = showFiles) { showFiles = false }
-        DsMorphingContent(
+    val reducedMotion = AgclioDesign.reducedMotion
+    BackHandler {
+        if (showFiles) showFiles = false else onDismiss()
+    }
+    DsPageFrame(modifier = Modifier.fillMaxSize()) {
+        AnimatedContent(
             targetState = showFiles,
-            modifier = Modifier.fillMaxWidth(),
-            direction = { _, filesPage -> if (filesPage) 1 else -1 },
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                AppMotion.Transitions.horizontalPush(
+                    forward = targetState,
+                    reducedMotion = reducedMotion,
+                )
+            },
             label = "team_dot_group_info_route",
         ) { filesPage ->
             groupPageState.SaveableStateProvider(if (filesPage) "group_files" else "group_info") {
-                Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxSize()) {
                     if (filesPage) {
                         TeamDotGroupFilesContent(
                             threadId = state.activeThreadId,
@@ -120,12 +131,16 @@ internal fun TeamDotGroupInfoSheet(
                             onRemoveFile = onRemoveGroupFile,
                         )
                     } else {
-                        DsSheetHeader(
+                        DsTopBar(
                             title = stringResource(R.string.team_dot_group_info_title, state.groupMembers.size + 1),
-                            subtitle = displayGroupName,
-                            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
+                            navigationIcon = DsRoundedIcons.Back,
+                            navigationDescription = stringResource(R.string.team_dot_back_cd),
+                            onNavigateBack = onDismiss,
                         )
                         DsSheetScrollColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
                             contentPadding = PaddingValues(
                                 horizontal = AgclioDesign.spacing.screenHorizontal,
                                 vertical = AgclioDesign.spacing.md,
@@ -224,6 +239,12 @@ internal fun TeamDotGroupInfoSheet(
                             TeamDotModeSelector(mode = state.mode, onSetMode = onSetMode)
 
                             val showMaxRelayRounds = state.groupRoutingPolicy == GroupRoutingPolicy.AUTO_RELAY
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateContentSize(AppMotion.Springs.disclosureSize(reducedMotion)),
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                            ) {
                             DsSettingsGroup(count = if (showMaxRelayRounds) 2 else 1) { index ->
                                 when (index) {
                                     0 -> DsOptionRow(
@@ -250,6 +271,7 @@ internal fun TeamDotGroupInfoSheet(
 
                             if (state.groupRoutingPolicy == GroupRoutingPolicy.AUTONOMOUS && state.dotWorkProfile == DotWorkProfile.PURE_CHAT) {
                                 TeamDotDiscussionPaceSetting()
+                            }
                             }
 
                             DsSettingsGroup(count = 1) {

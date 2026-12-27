@@ -326,7 +326,9 @@ internal fun TeamDotController.sendMessage(rawText: String, fromVoice: Boolean =
         group.submit(roomId, user, config, members, snapshotPayloads)
         return
     }
-    if (sending.value || coordinatorRunning.value) return
+    if (sending.value || coordinatorRunning.value) {
+        stopCoordinatorReply()
+    }
     val activeCoordinator = activeAgent()
     val threadId = convStore.activeThreadId.value.ifBlank {
         convStore.ensureModeStream(TeamDotMode.COORDINATOR).id

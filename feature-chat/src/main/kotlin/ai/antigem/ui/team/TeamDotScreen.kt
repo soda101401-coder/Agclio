@@ -3,6 +3,8 @@ package ai.antigem.ui.team
 import ai.antigem.core.resources.R
 import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
+import androidx.compose.animation.AnimatedContent
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.SelectTextSheet
@@ -67,6 +69,8 @@ internal fun isMentionedInDraft(draft: String, handle: String): Boolean {
  * pure right/left chat bubbles + clean floating pill composer.
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+private enum class TeamDotScreenPage { CHAT, GROUP_INFO, HUB }
+
 @Composable
 internal fun TeamDotConversation(
     controller: TeamDotController,
@@ -105,10 +109,10 @@ internal fun TeamDotConversation(
         state.groupMembers.filter { it.baseModelKey in memberOptions }
     }
     val membersById = remember(members) { members.associateBy { it.memberId } }
-    val sendEnabled = if (inGroup) members.size >= 2 else !state.isSending
+    val sendEnabled = if (inGroup) members.size >= 2 else true
     val startVoiceCall = onStartVoiceCall.takeUnless { inGroup }
-    var showHubSheet by rememberSaveable { mutableStateOf(false) }
-    var showGroupInfoSheet by rememberSaveable { mutableStateOf(false) }
+    var activePage by rememberSaveable { mutableStateOf(TeamDotScreenPage.CHAT) }
+    var hubReturnPage by rememberSaveable { mutableStateOf(TeamDotScreenPage.CHAT) }
     var receiptSheetMessageId by remember { mutableStateOf<String?>(null) }
     var showQuickAnnouncementEditor by rememberSaveable { mutableStateOf(false) }
     var hubInitialPage by remember { mutableStateOf(DotHubPage.PROFILE) }
@@ -303,6 +307,19 @@ internal fun TeamDotConversation(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
+    AnimatedContent(
+        targetState = activePage,
+        modifier = Modifier.fillMaxSize(),
+        transitionSpec = {
+            AppMotion.Transitions.horizontalPush(
+                forward = targetState.ordinal > initialState.ordinal,
+                reducedMotion = AgclioDesign.reducedMotion,
+            )
+        },
+        label = "team_dot_screen_stack",
+    ) { page ->
+    when (page) {
+    TeamDotScreenPage.CHAT -> Box(modifier = Modifier.fillMaxSize()) {
     DsPageFrame(
         modifier = Modifier.fillMaxSize().then(blurModifier),
         overlayHeader = true,
@@ -314,21 +331,30 @@ internal fun TeamDotConversation(
                     onBackToChat = onBackToChat,
                     onOpenHub = {
                         if (inGroup) {
-                            showGroupInfoSheet = true
+                            activePage = TeamDotScreenPage.GROUP_INFO
                         } else {
+                            hubReturnPage = TeamDotScreenPage.CHAT
                             hubInitialPage = DotHubPage.PROFILE
-                            showHubSheet = true
+                            activePage = TeamDotScreenPage.HUB
                         }
                     },
-                    onStopReply = if (inGroup) controller::pauseGroupChat else controller::stopCoordinatorReply,
-                    onStartVoiceCall = startVoiceCall,
+                    onOpenMore = {
+                        if (inGroup) {
+                            activePage = TeamDotScreenPage.GROUP_INFO
+                        } else {
+                            hubReturnPage = TeamDotScreenPage.CHAT
+                            hubInitialPage = DotHubPage.PROFILE
+                            activePage = TeamDotScreenPage.HUB
+                        }
+                    },
                     onSwitchMode = controller::setMode,
                     onLongPressCapsule = {
                         if (inGroup) {
-                            showGroupInfoSheet = true
+                            activePage = TeamDotScreenPage.GROUP_INFO
                         } else {
+                            hubReturnPage = TeamDotScreenPage.CHAT
                             hubInitialPage = DotHubPage.MODEL_PROVIDERS
-                            showHubSheet = true
+                            activePage = TeamDotScreenPage.HUB
                         }
                     },
                     hudPull = dotHudPull,
@@ -366,8 +392,9 @@ internal fun TeamDotConversation(
                 members = members,
                 pendingAttachments = state.pendingAttachments,
                 onOpenHub = {
+                    hubReturnPage = TeamDotScreenPage.CHAT
                     hubInitialPage = DotHubPage.SETTINGS
-                    showHubSheet = true
+                    activePage = TeamDotScreenPage.HUB
                 },
                 isAttachmentMenuOpen = showAttachPicker,
                 attachmentMenuTrigger = attachmentMenuTrigger,
@@ -409,7 +436,7 @@ internal fun TeamDotConversation(
             headerHeight = headerHeight,
             footerHeight = footerHeight,
             runtimeHomePath = runtimeHomePath,
-            onOpenGroupInfo = { showGroupInfoSheet = true },
+            onOpenGroupInfo = { activePage = TeamDotScreenPage.GROUP_INFO },
             onSelectReply = { target, fromSwipe -> selectReply(target, fromSwipe = fromSwipe) },
             onOpenContext = { contextTarget = it },
             onOpenReceiptSheet = { receiptSheetMessageId = it },
@@ -428,14 +455,81 @@ internal fun TeamDotConversation(
             onSwitchMode = controller::setMode,
             onOpenSettings = {
                 if (inGroup) {
-                    showGroupInfoSheet = true
+                    activePage = TeamDotScreenPage.GROUP_INFO
                 } else {
+                    hubReturnPage = TeamDotScreenPage.CHAT
                     hubInitialPage = DotHubPage.PROFILE
-                    showHubSheet = true
+                    activePage = TeamDotScreenPage.HUB
                 }
             },
             onNudgeMember = if (inGroup) controller::nudgeGroupMember else null,
         )
+    }
+
+    TeamDotScreenPage.GROUP_INFO -> TeamDotGroupInfoSheet(
+        state = state,
+        onDismiss = { activePage = TeamDotScreenPage.CHAT },
+        onSetMode = { nextMode ->
+            controller.setMode(nextMode)
+            if (nextMode != TeamDotMode.GROUP_CHAT) activePage = TeamDotScreenPage.CHAT
+        },
+        onUpdateGroupProfile = controller::updateGroupProfile,
+        onUpdateAnnouncement = controller::updateGroupAnnouncement,
+        onAddMember = { option, name, role ->
+            controller.addGroupMember(option = option, displayName = name, roleTitle = role)
+        },
+        onUpdateMember = controller::updateGroupMember,
+        onRemoveMember = controller::removeGroupMember,
+        onUnpinMessage = controller::unpinMessage,
+        onAddGroupFile = controller::addGroupFile,
+        onRemoveGroupFile = controller::removeGroupFile,
+        onSummarizeGroup = controller::summarizeGroupDiscussion,
+        onSetRoutingPolicy = controller::setGroupRoutingPolicy,
+        onSetMaxRelayRounds = controller::setMaxRelayRounds,
+        onOpenDotSettings = {
+            hubReturnPage = TeamDotScreenPage.GROUP_INFO
+            hubInitialPage = DotHubPage.SETTINGS
+            activePage = TeamDotScreenPage.HUB
+        },
+        onClearHistory = controller::clearCurrentHistory,
+    )
+
+    TeamDotScreenPage.HUB -> TeamDotHubSheet(
+        state = state,
+        initialPage = hubInitialPage,
+        onTogglePinnedModel = controller::togglePinnedModel,
+        onSetMode = controller::setMode,
+        onToggleGroupMember = controller::toggleGroupMember,
+        onSetRoutingPolicy = controller::setGroupRoutingPolicy,
+        onSetMaxRelayRounds = controller::setMaxRelayRounds,
+        onSelectModel = { option ->
+            controller.selectModel(option)
+        },
+        onSelectReasoningTier = controller::selectReasoningTier,
+        onSelectAutoReasoning = controller::selectAutoReasoningTier,
+        onSetWorkProfile = controller::setDotWorkProfile,
+        onSetBuiltInEnabled = controller::setDotBuiltInEnabled,
+        onOpenBuiltInPrompt = {
+            showDotBuiltInPromptSheet = true
+        },
+        onSelectChatStyle = controller::setDotChatStyle,
+        onSelectBubbleStyle = controller::setDotBubbleStyle,
+        onUpdateCustomInstructions = controller::setDotCustomInstructions,
+        onOpenDotMemory = {
+            showDotMemorySheet = true
+        },
+        onStartNewTopic = controller::startNewTopic,
+        onCancelNode = controller::cancelNode,
+        onDismissNode = controller::dismissNode,
+        onResolveApproval = controller::resolveApproval,
+        onHoldMailbox = controller::holdRootMailbox,
+        onResumeMailbox = controller::resumeRootMailbox,
+        onFlushWakeups = controller::flushPendingWakeups,
+        onResetRoot = controller::resetRootState,
+        onDismiss = { activePage = hubReturnPage },
+    )
+    }
+    }
     }
 
     TeamDotMessageContextOverlay(
@@ -473,35 +567,6 @@ internal fun TeamDotConversation(
         )
     }
 
-    if (showGroupInfoSheet) {
-        TeamDotGroupInfoSheet(
-            state = state,
-            onDismiss = { showGroupInfoSheet = false },
-            onSetMode = { nextMode ->
-                controller.setMode(nextMode)
-                if (nextMode != TeamDotMode.GROUP_CHAT) showGroupInfoSheet = false
-            },
-            onUpdateGroupProfile = controller::updateGroupProfile,
-            onUpdateAnnouncement = controller::updateGroupAnnouncement,
-            onAddMember = { option, name, role ->
-                controller.addGroupMember(option = option, displayName = name, roleTitle = role)
-            },
-            onUpdateMember = controller::updateGroupMember,
-            onRemoveMember = controller::removeGroupMember,
-            onUnpinMessage = controller::unpinMessage,
-            onAddGroupFile = controller::addGroupFile,
-            onRemoveGroupFile = controller::removeGroupFile,
-            onSummarizeGroup = controller::summarizeGroupDiscussion,
-            onSetRoutingPolicy = controller::setGroupRoutingPolicy,
-            onSetMaxRelayRounds = controller::setMaxRelayRounds,
-            onOpenDotSettings = {
-                showGroupInfoSheet = false
-                hubInitialPage = DotHubPage.SETTINGS
-                showHubSheet = true
-            },
-            onClearHistory = controller::clearCurrentHistory,
-        )
-    }
 
     if (showQuickAnnouncementEditor) {
         TeamDotGroupAnnouncementSheet(
@@ -548,42 +613,6 @@ internal fun TeamDotConversation(
         )
     }
 
-    if (showHubSheet) {
-        TeamDotHubSheet(
-            state = state,
-            initialPage = hubInitialPage,
-            onTogglePinnedModel = controller::togglePinnedModel,
-            onSetMode = controller::setMode,
-            onToggleGroupMember = controller::toggleGroupMember,
-            onSetRoutingPolicy = controller::setGroupRoutingPolicy,
-            onSetMaxRelayRounds = controller::setMaxRelayRounds,
-            onSelectModel = { option ->
-                controller.selectModel(option)
-            },
-            onSelectReasoningTier = controller::selectReasoningTier,
-            onSelectAutoReasoning = controller::selectAutoReasoningTier,
-            onSetWorkProfile = controller::setDotWorkProfile,
-            onSetBuiltInEnabled = controller::setDotBuiltInEnabled,
-            onOpenBuiltInPrompt = {
-                showDotBuiltInPromptSheet = true
-            },
-            onSelectChatStyle = controller::setDotChatStyle,
-            onSelectBubbleStyle = controller::setDotBubbleStyle,
-            onUpdateCustomInstructions = controller::setDotCustomInstructions,
-            onOpenDotMemory = {
-                showDotMemorySheet = true
-            },
-            onStartNewTopic = controller::startNewTopic,
-            onCancelNode = controller::cancelNode,
-            onDismissNode = controller::dismissNode,
-            onResolveApproval = controller::resolveApproval,
-            onHoldMailbox = controller::holdRootMailbox,
-            onResumeMailbox = controller::resumeRootMailbox,
-            onFlushWakeups = controller::flushPendingWakeups,
-            onResetRoot = controller::resetRootState,
-            onDismiss = { showHubSheet = false },
-        )
-    }
 
     if (showDotMemorySheet) {
         DsBottomSheet(

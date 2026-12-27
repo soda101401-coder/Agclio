@@ -10,7 +10,7 @@ import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.compose.foundation.layout.height
 import ai.antigem.ui.designsystem.DsCircleIconButton
-import ai.antigem.ui.designsystem.DsMorphingContent
+import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsWorkspaceTopBar
@@ -25,7 +25,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,14 +49,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 
-private enum class HeaderActionSlot { STOP, CALL, NONE }
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TeamDotTopHeader(
@@ -65,8 +61,7 @@ internal fun TeamDotTopHeader(
     members: List<GroupMemberConfig>,
     onBackToChat: () -> Unit,
     onOpenHub: () -> Unit,
-    onStopReply: () -> Unit,
-    onStartVoiceCall: (() -> Unit)?,
+    onOpenMore: () -> Unit = onOpenHub,
     onSwitchMode: (TeamDotMode) -> Unit = {},
     onLongPressCapsule: () -> Unit = onOpenHub,
     hudPull: HudPull? = null,
@@ -97,18 +92,8 @@ internal fun TeamDotTopHeader(
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "dot_capsule_drag_scale",
     )
-    val actionSlot = when {
-        state.mode == TeamDotMode.GROUP_CHAT && state.groupRunning -> HeaderActionSlot.STOP
-        state.mode == TeamDotMode.COORDINATOR && (state.coordinatorTyping || state.coordinatorRunning) -> HeaderActionSlot.STOP
-        onStartVoiceCall != null -> HeaderActionSlot.CALL
-        else -> HeaderActionSlot.NONE
-    }
-
-    val activeActionSlot by rememberUpdatedState(actionSlot)
-    val groupHeaderLabel = if (state.groupName.isNotBlank()) {
-        "${state.groupName} · ${members.size + 1}"
-    } else {
-        stringResource(R.string.team_dot_group_title_count, members.size + 1)
+    val groupHeaderLabel = state.groupName.ifBlank {
+        stringResource(R.string.team_dot_group_default_name)
     }
 
     DsWorkspaceTopBar(
@@ -181,6 +166,10 @@ internal fun TeamDotTopHeader(
                                 }
                             },
                     ) {
+                        DsTopBarCapsuleSurface(
+                            color = controlBg,
+                            backdropBase = controlBg,
+                        ) {
                         Row(
                             modifier = Modifier
                                 .height(40.dp)
@@ -197,7 +186,7 @@ internal fun TeamDotTopHeader(
                                 )
                                 .padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
                             AnimatedContent(
                                 targetState = state.mode,
@@ -226,6 +215,7 @@ internal fun TeamDotTopHeader(
                                 }
                             }
                         }
+                        }
                     }
                 }
             }
@@ -244,40 +234,15 @@ internal fun TeamDotTopHeader(
         expandedHeight = 64.dp,
         containerColor = Color.Transparent, // ui-native: transparent floating IM header
         actions = {
-            DsMorphingContent(
-                targetState = actionSlot,
-                contentAlignment = Alignment.Center,
+            DsCircleIconButton(
+                icon = DsRoundedIcons.MoreHorizontal,
+                contentDescription = stringResource(R.string.team_dot_profile_settings_cd),
+                onClick = onOpenMore,
+                containerColor = controlBg,
+                separatedSurface = true,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(end = AgclioDesign.spacing.md),
-                label = "team_dot_header_action",
-            ) { slot ->
-                val actionSemantics = if (slot == activeActionSlot) Modifier
-                    else Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                when (slot) {
-                    HeaderActionSlot.STOP -> DsCircleIconButton(
-                        icon = DsRoundedIcons.Stop,
-                        contentDescription = stringResource(
-                            if (state.mode == TeamDotMode.GROUP_CHAT) R.string.team_dot_group_pause_cd
-                            else R.string.team_dot_stop_reply_cd,
-                        ),
-                        onClick = { if (slot == activeActionSlot) onStopReply() },
-                        modifier = actionSemantics,
-                        containerColor = controlBg,
-                        separatedSurface = true,
-                    )
-                    HeaderActionSlot.CALL -> if (onStartVoiceCall != null) {
-                        DsCircleIconButton(
-                            icon = DsRoundedIcons.Headset,
-                            contentDescription = stringResource(R.string.team_dot_call_cd),
-                            onClick = { if (slot == activeActionSlot) onStartVoiceCall() },
-                            modifier = actionSemantics,
-                            containerColor = controlBg,
-                            separatedSurface = true,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    HeaderActionSlot.NONE -> Spacer(Modifier.size(40.dp))
-                }
-            }
+            )
         },
     )
 }
@@ -333,7 +298,10 @@ internal fun TeamDotHeaderIdentity(
     }
     DsRollingText(
         text = if (isGroup) groupLabel else "Dot",
-        style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
+        style = MaterialTheme.typography.titleSmall.copy(
+            fontSize = 14.5.sp,
+            letterSpacing = (-0.15).sp,
+        ),
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
