@@ -126,6 +126,17 @@ internal fun rememberChatVoiceBinding(
         viewModel.attachments.value.isEmpty() && viewModel.pendingThreadContexts.value.isEmpty() &&
         !viewModel.isCurrentChatActivelyRunning.value
 
+    fun selectedCallEngine(configured: VoiceModeEngine): VoiceModeEngine {
+        val conv = viewModel.currentConversation.value
+        return resolveCallVoiceEngine(
+            configured = configured,
+            isAgyConversation = conv?.agent == AgentKind.AGY,
+            isCloud = conv?.isCloud == true || !conv?.cloudProjectId.isNullOrBlank(),
+            isAcp = conv?.acpProvider != null,
+            isLocalHub = ai.antigem.data.local.LocalServerManager.ownsAgyHub(),
+        )
+    }
+
     val reasoning = remember(viewModel) { PhoneCallReasoning(viewModel) }
     val controller = remember(viewModel, lifecycle) {
         var activeController: VoiceModeSessionController? = null
@@ -177,7 +188,7 @@ internal fun rememberChatVoiceBinding(
                     else if(beforeTurn!=null)viewModel.stopStreaming()
                 }
             },
-            resolveAutoEngine = { resolveEffectiveVoiceEngine(VoiceModeEngine.AUTO) },
+            resolveAutoEngine = { selectedCallEngine(VoiceModeEngine.AUTO) },
             prepareAgyVoiceTarget = {
                 if (!isOriginConversation()) {
                     return@VoiceModeSessionController Result.failure(
@@ -543,7 +554,8 @@ internal fun rememberChatVoiceBinding(
     fun startSession() {
         if (!settings.voiceEnabled) return
         withMicrophone {
-            if (resolveEffectiveVoiceEngine(settings.voiceModeEngine) == VoiceModeEngine.AGENT_CASCADED && !canSendVoice()) {
+            val engine = selectedCallEngine(VoicePreferences.settings.value.voiceModeEngine)
+            if (engine == VoiceModeEngine.AGENT_CASCADED && !canSendVoice()) {
                 AppToastHelper.showToast(context.getString(R.string.voice_mode_blocked), ChatToastType.ERROR)
             } else {
                 pauseChatMediaForVoice()
@@ -551,7 +563,7 @@ internal fun rememberChatVoiceBinding(
                 reader.stop()
                 beforeTurn = null
                 dotCallConfig = null
-                controller.start()
+                controller.start(engineOverride = engine)
             }
         }
     }

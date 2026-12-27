@@ -18,7 +18,8 @@
     <string name="voice_read_aloud_failed">朗读失败。</string>
     <string name="voice_read_aloud_failed_with_code">朗读失败（TTS 错误码：%1$d）。</string>
     <string name="voice_stop_reading">停止朗读</string>
-    <string name="voice_engine_auto">自动（智能体电话模式）</string>
+    <string name="voice_engine_auto">自动</string>
+    <string name="voice_settings_call_engine">通话引擎</string>
     <string name="voice_engine_cascaded">智能体级联</string>
     <string name="voice_engine_agy_native">AGY 原生</string>
     <string name="voice_engine_codex_native">Codex 原生（实验）</string>
@@ -109,10 +110,10 @@
     <string name="voice_settings_section_auto_routing">智能模型语音</string>
     <string name="voice_settings_auto_routing_title">随模型自动接通</string>
     <string name="voice_settings_section_experience">通话与朗读体验</string>
-    <string name="voice_settings_auto_routing_desc">语音会跟随当前模型的服务，无需在这里另选供应商。</string>
+    <string name="voice_settings_auto_routing_desc">自动模式在本地 AGY 对话使用原生语音，其他对话使用级联语音。听写和消息朗读独立设置。</string>
     <string name="voice_settings_grant_mic">允许使用麦克风</string>
     <string name="voice_settings_agy_voice_label">Antigravity 音色</string>
-    <string name="voice_settings_agy_voice_desc">选择 Antigravity 语音通话使用的音色。</string>
+    <string name="voice_settings_agy_voice_desc">选择 Antigravity 音色即启用其原生通话引擎。</string>
     <string name="voice_call_tap_to_interrupt">轻触球体可打断</string>
     <string name="voice_call_quick_text_placeholder">补一句文字…</string>
     <string name="voice_call_quick_text_send">在通话中发送文字</string>

@@ -18,7 +18,8 @@
     <string name="voice_read_aloud_failed">Read-aloud failed.</string>
     <string name="voice_read_aloud_failed_with_code">Read-aloud failed. (TTS error %1$d)</string>
     <string name="voice_stop_reading">Stop reading</string>
-    <string name="voice_engine_auto">Auto (Agent phone call)</string>
+    <string name="voice_engine_auto">Automatic</string>
+    <string name="voice_settings_call_engine">Call engine</string>
     <string name="voice_engine_cascaded">Agent Cascaded</string>
     <string name="voice_engine_agy_native">AGY Native</string>
     <string name="voice_engine_codex_native">Codex Native (Beta)</string>
@@ -109,10 +110,10 @@
     <string name="voice_settings_section_auto_routing">Smart Model Voice</string>
     <string name="voice_settings_auto_routing_title">Per-model voice routing</string>
     <string name="voice_settings_section_experience">Call &amp; Playback</string>
-    <string name="voice_settings_auto_routing_desc">Voice follows the selected model’s service. You don’t need to choose a separate provider here.</string>
+    <string name="voice_settings_auto_routing_desc">Automatic uses native AGY for local AGY chats and cascaded calls elsewhere. Dictation and message read-aloud use their own settings.</string>
     <string name="voice_settings_grant_mic">Allow microphone access</string>
     <string name="voice_settings_agy_voice_label">Antigravity voice</string>
-    <string name="voice_settings_agy_voice_desc">Choose the voice used for Antigravity calls.</string>
+    <string name="voice_settings_agy_voice_desc">Selecting an Antigravity voice selects its native call engine.</string>
     <string name="voice_call_tap_to_interrupt">Tap orb to interrupt</string>
     <string name="voice_call_quick_text_placeholder">Add a note…</string>
     <string name="voice_call_quick_text_send">Send message in call</string>

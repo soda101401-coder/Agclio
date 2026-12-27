@@ -250,9 +250,6 @@ internal fun resolveAutoSttConfig(context: Context, autoStopOnSilence: Boolean):
     return resolveFallbackSttConfig(autoStopOnSilence)
 }
 
-internal fun resolveEffectiveVoiceEngine(configured: VoiceModeEngine): VoiceModeEngine =
-    if (configured == VoiceModeEngine.AUTO) VoiceModeEngine.AGENT_CASCADED else configured
-
 internal fun resolveAvailableVoices(
     context: Context,
     engine: VoiceModeEngine,

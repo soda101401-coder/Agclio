@@ -11,6 +11,7 @@ import ai.antigem.core.voice.SttProviderKind
 import ai.antigem.core.voice.TtsProviderKind
 import ai.antigem.core.voice.VoiceCallThinkingTier
 import ai.antigem.core.voice.VoiceModeEngine
+import ai.antigem.core.voice.selectAgyCallVoice
 import ai.antigem.core.voice.VoicePreferences
 import ai.antigem.core.voice.VoiceSettings
 import ai.antigem.theme.AgclioDesign
@@ -201,10 +202,26 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                 ai.antigem.ui.designsystem.DsInsetDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm), startIndent = AgclioDesign.spacing.lg)
 
                 DsAnchoredChoiceRow(
+                    title = stringResource(R.string.voice_settings_call_engine),
+                    options = VoiceModeEngine.entries.map { engine ->
+                        DsSegmentOption(engine, stringResource(when (engine) {
+                            VoiceModeEngine.AUTO -> R.string.voice_engine_auto
+                            VoiceModeEngine.AGENT_CASCADED -> R.string.voice_engine_cascaded
+                            VoiceModeEngine.AGY_NATIVE -> R.string.voice_engine_agy_native
+                            VoiceModeEngine.CODEX_NATIVE -> R.string.voice_engine_codex_native
+                            VoiceModeEngine.OPENAI_REALTIME -> R.string.voice_engine_openai_realtime
+                            VoiceModeEngine.GEMINI_LIVE -> R.string.voice_engine_gemini_live
+                        }))
+                    },
+                    selected = settings.voiceModeEngine,
+                    onSelect = { engine -> VoicePreferences.update(context) { it.copy(voiceModeEngine = engine) } }
+                )
+                DsInsetDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm), startIndent = AgclioDesign.spacing.lg)
+                DsAnchoredChoiceRow(
                     title = stringResource(R.string.voice_settings_agy_voice_label),
                     options = agyVoiceOptions,
                     selected = agyVoiceSelected,
-                    onSelect = { chosen -> VoicePreferences.update(context) { it.copy(agyVoiceName = chosen) } }
+                    onSelect = { chosen -> VoicePreferences.update(context) { it.selectAgyCallVoice(chosen) } }
                 )
                 Text(
                     text = stringResource(R.string.voice_settings_agy_voice_desc),

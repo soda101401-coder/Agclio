@@ -739,7 +739,7 @@ class VoiceModeSessionController(
 
     internal fun fallbackToCascadedIfAllowed(settings: VoiceSettings, ticket: Long, reasonNote: String): Boolean {
         if (!sessionActive || generation != ticket) return false
-        if (settings.voiceModeEngine != VoiceModeEngine.AUTO || !canFallbackToCascaded()) return false
+        if (!allowsCascadedVoiceFallback(settings.voiceModeEngine, activeEngine) || !canFallbackToCascaded()) return false
         activeEngine = VoiceModeEngine.AGENT_CASCADED
         _state.update {
             it.copy(
