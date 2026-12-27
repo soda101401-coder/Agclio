@@ -48,6 +48,7 @@ fun DsInputDialog(
     resetLabel: String? = null,
     validator: ((String) -> String?)? = null,
     keyboardOptions: KeyboardOptions? = null,
+    showFieldLabel: Boolean = true,
 ) {
     var text by remember(initialValue) { mutableStateOf(initialValue) }
     var touched by remember(initialValue) { mutableStateOf(false) }
@@ -133,6 +134,7 @@ fun DsInputDialog(
                 },
                 modifier = Modifier.fillMaxWidth(),
                 label = label,
+                showLabel = showFieldLabel,
                 placeholder = placeholder,
                 supportingText = errorText ?: supportingText,
                 isError = errorText != null,

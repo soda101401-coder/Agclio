@@ -73,7 +73,7 @@
 严格遵循[信息层级与容器路由标准（L0–L5）](governance.md#信息层级与容器路由标准l0l5-硬门槛全端唯一标准)，按**「最小容器原则 + 量化门槛」**选型，禁止跨级混用或无序叠卡：
 
 - **能就地放进页面合理位置，就不单独弹窗**：信息量极少且与当前视图直接相关的内容，优先内联展示在页面或所属区块中，不为 1 句话说明或 2 项操作硬套半屏或独立弹窗。
-- **0–1 字段 vs ≥2 字段红线**：`DsConfirmDialog` / `DsInputDialog` 仅承接确认、警示或 **≤1 个输入字段**的轻输入；只要涉及 **≥2 个字段**或混合表单控件，一律进底部 Sheet，禁止往确认框里塞表单。
+- **0–1 字段 vs ≥2 字段红线**：`DsConfirmDialog` / `DsInputDialog` 仅承接确认、警示或 **≤1 个输入字段**的轻输入；只要涉及 **≥2 个字段**或混合表单控件，一律进底部 Sheet，禁止往确认框里塞表单。 单字段弹窗的输入标签与弹窗标题完全重复时，用 `showFieldLabel = false` 隐藏视觉标签，仍保留实际输入节点的无障碍标签。
 - **禁止给少量信息硬撑半屏，且 Sheet 内严禁卡套卡**：`DsBottomSheet` 默认开启键盘避让并使用主题底色 `dsSheetContainerColor()`（同时向下透传 `LocalSurfaceLevel = DsSurfaceLevel.Card`）；停驻高度由公共组件按内容决定，高度必须贴合内容；长列表可用 `Modifier.dsSheetHeightCap(fraction)` 限高而不拉长短内容。Sheet 内部直接放行项、表单行或输入槽，**不再套一层多余的外框卡片**。`DsBottomSheet` / `SettingsSheet` / `DsContentSheet` 共用 `DsSnapBottomSheet` 动画；内容需要主动触发动画关闭时使用 `DsSnapBottomSheet` 的关闭回调。不再新增 `SettingsFormDialog`。
 - **Sheet 内部翻页 vs 叠第二张卡**：同一任务的步骤钻取在卡内使用 `DsMorphingContent` 平滑切换（不叠卡）；仅当从详情卡发起独立模态编辑任务时，允许最多叠加第 2 张 Sheet（深度上限 2 层），严禁 Material3 无序套娃叠 3+ 张 Sheet。
 - 页面级半屏给 `DsBottomSheet` 传入 `title`，顶部固定显示 `DsSheetHeader`。可关闭时默认显示左侧关闭按钮，沿用整卡退场动画。已有返回、取消或标识的页面用 `leading` 接管左侧，右侧操作放 `headerActions`。正文按需直接放列表、表单、图表或日志，无需再套卡。可选 `footer` 固定在正文下方。轻提示仍用 `DsBottomNoticeCard`。

@@ -329,7 +329,8 @@ fun DsTextField(
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
     shape: Shape = DsSquircleShape(AgclioDesign.radii.md),
-    colors: TextFieldColors = dsTextFieldColors()
+    colors: TextFieldColors = dsTextFieldColors(),
+    showLabel: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -346,7 +347,7 @@ fun DsTextField(
     val resolvedMaxLines = if (effectiveSingleLine) 1 else maxLines.coerceAtLeast(resolvedMinLines)
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (label != null) {
+        if (showLabel && label != null) {
             val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
             val labelColor by animateColorAsState(
                 targetValue = when {

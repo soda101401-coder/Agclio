@@ -187,9 +187,10 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
         groups.forEach { group ->
             val first = group.first()
             val project = first.project.trim()
+            val title = if (project.isBlank()) stringResource(R.string.settings_history_no_folder) else first.projectName.ifBlank { project }
             HistoryGroupHeader(
-                title = if (project.isBlank()) stringResource(R.string.settings_history_no_folder) else first.projectName.ifBlank { project },
-                subtitle = project.ifBlank { null }
+                title = title,
+                subtitle = project.takeIf { it.isNotBlank() && it != title }
             )
             DsSettingsGroup(group.size) { index ->
                 val c = group[index]

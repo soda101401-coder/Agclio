@@ -189,7 +189,7 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                 )
             }
             StepCard(
-                stringResource(R.string.agy_cloud_ui_connect),
+                null,
                 if (connected != null) stringResource(R.string.connection_status_connected) else null,
                 cardBg
             ) {
@@ -456,7 +456,7 @@ private fun StatusCard(state: AdbConnectManager.State, cardBg: Color) {
 
 @Composable
 internal fun StepCard(
-    title: String,
+    title: String?,
     badge: String?,
     cardBg: Color,
     badgeColor: Color = QuotaGreen,
@@ -464,9 +464,11 @@ internal fun StepCard(
 ) {
     DsGroupedCard(containerColor = cardBg) {
         DsSpacedColumn(Modifier.fillMaxWidth().padding(SettingsDesign.PageGutter), verticalSpacing = AgclioDesign.spacing.md) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                badge?.let { DsStatusPill(label = it, dotColor = badgeColor) }
+            if (title != null || badge != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (title != null) Text(title, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                    badge?.let { DsStatusPill(label = it, dotColor = badgeColor) }
+                }
             }
             content()
         }

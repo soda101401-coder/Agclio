@@ -188,6 +188,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                         confirmLabel = stringResource(android.R.string.ok),
                         dismissLabel = stringResource(android.R.string.cancel),
                         label = stringResource(R.string.voice_settings_language),
+                        showFieldLabel = false,
                         placeholder = stringResource(R.string.voice_settings_language_placeholder),
                         resetValue = "",
                         resetLabel = stringResource(R.string.codex_fx_reset),
