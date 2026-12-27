@@ -656,7 +656,7 @@ class MainActivity : ComponentActivity() {
                                                             goBack()
                                                         },
                                                         onAskAiToEdit = { prompt ->
-                                                            navigateToRoute(AppViewMode.CHAT)
+                                                            navigateToRoute(AppRoute.Chat)
                                                             chatViewModel.sendMessage(prompt)
                                                         }
                                                     )
