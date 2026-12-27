@@ -181,9 +181,10 @@ fun ArtifactDeliveryCard(
     verifiedOwner: Any? = null,
     loadVerifiedFile: (suspend () -> VerifiedDeliveryFile?)? = null,
     onShareVerifiedFile: ((Uri) -> Unit)? = null,
+    unavailableLabel: String? = null,
 ) {
     val isScoped = block.nativeAttachment != null || block.requiresWorkspaceVerification
-    if (isScoped && (loadVerifiedFile == null || verifiedOwner == null)) return
+    if (isScoped && unavailableLabel == null && (loadVerifiedFile == null || verifiedOwner == null)) return
     val target = block.uri.ifBlank { block.name }
     when (if (isScoped) null else artifactMediaKind(block.name, block.uri)) {
         ArtifactMediaKind.IMAGE -> {
@@ -212,7 +213,7 @@ fun ArtifactDeliveryCard(
 
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val canOpen = if (isScoped) loadVerifiedFile != null else block.uri.isNotBlank() && onOpenUri != null
+    val canOpen = unavailableLabel == null && if (isScoped) loadVerifiedFile != null else block.uri.isNotBlank() && onOpenUri != null
     val scope = rememberCoroutineScope()
     var scopedBusy by remember(block, verifiedOwner) { mutableStateOf(false) }
     var scopedSaved by remember(block, verifiedOwner) { mutableStateOf<SavedArtifactDownload?>(null) }
@@ -227,7 +228,7 @@ fun ArtifactDeliveryCard(
     }
 
     fun scopedAction(action: VerifiedFileAction) {
-        if (loadVerifiedFile == null || scopedBusy) return
+        if (unavailableLabel != null || loadVerifiedFile == null || scopedBusy) return
         scopedBusy = true
         scope.launch {
             try {
@@ -259,6 +260,7 @@ fun ArtifactDeliveryCard(
     }
 
     fun triggerDownload() {
+        if (unavailableLabel != null) return
         if (loadVerifiedFile != null) {
             if (rowState == MediaDownloadState.IDLE) scopedAction(VerifiedFileAction.SAVE)
             if (rowState == MediaDownloadState.DONE) scopedAction(VerifiedFileAction.OPEN)
@@ -272,7 +274,7 @@ fun ArtifactDeliveryCard(
     }
 
     val isSaved = rowState == MediaDownloadState.DONE
-    val subtitle = if (isSaved) {
+    val subtitle = unavailableLabel ?: if (isSaved) {
         stringResource(R.string.agclio_delivery_saved_open)
     } else {
         attachmentDisplayMeta(
@@ -319,12 +321,12 @@ fun ArtifactDeliveryCard(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                     fontWeight = if (isSaved) FontWeight.Medium else FontWeight.Normal,
-                    color = if (isSaved) AppColors.success else scheme.onSurfaceVariant,
-                    maxLines = 1,
+                    color = if (isSaved && unavailableLabel == null) AppColors.success else scheme.onSurfaceVariant,
+                    maxLines = if (unavailableLabel != null) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (isScoped && onShareVerifiedFile != null) {
+            if (unavailableLabel == null && isScoped && onShareVerifiedFile != null) {
                 DsIconButton(
                     icon = DsRoundedIcons.Share,
                     label = stringResource(R.string.native_share_file, block.name),
@@ -332,11 +334,13 @@ fun ArtifactDeliveryCard(
                     onClick = { scopedAction(VerifiedFileAction.SHARE) },
                 )
             }
-            MediaDownloadCircleButton(
-                state = rowState,
-                enabled = if (isScoped) loadVerifiedFile != null else target.isNotBlank(),
-                onClick = ::triggerDownload,
-            )
+            if (unavailableLabel == null) {
+                MediaDownloadCircleButton(
+                    state = rowState,
+                    enabled = if (isScoped) loadVerifiedFile != null else target.isNotBlank(),
+                    onClick = ::triggerDownload,
+                )
+            }
         }
     }
 

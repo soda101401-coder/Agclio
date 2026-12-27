@@ -9,4 +9,6 @@
     <string name="agclio_artifact_permissions">请求的权限</string>
     <string name="agclio_artifact_previous">上一页</string>
     <string name="agclio_artifact_next">下一页</string>
+    <string name="agclio_delivery_cloud_unavailable">云端文件 · 暂无法读取</string>
+    <string name="agclio_delivery_remote_unavailable">远端文件 · 暂无法读取</string>
 </resources>

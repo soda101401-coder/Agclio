@@ -7,8 +7,28 @@ import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.StructuredBlock
 
+enum class ArtifactDeliveryRoute {
+    NATIVE_RESOURCE, LOCAL_WORKSPACE, AGY_CLOUD_REFERENCE, AGY_REMOTE_REFERENCE,
+}
+
+/** A presentation receipt identifies a file, not proof the current host can read its bytes. */
+internal fun presentedDeliveryRoute(
+    provider: ProviderId,
+    delivery: StructuredBlock.ArtifactDelivery,
+    nativeCloud: Boolean,
+    localHost: Boolean,
+): ArtifactDeliveryRoute? = when {
+    delivery.nativeAttachment != null -> ArtifactDeliveryRoute.NATIVE_RESOURCE
+    !delivery.requiresWorkspaceVerification -> null
+    provider == ProviderId.AGY && (delivery.agyCloudPresentation || nativeCloud) -> ArtifactDeliveryRoute.AGY_CLOUD_REFERENCE
+    localHost -> ArtifactDeliveryRoute.LOCAL_WORKSPACE
+    provider == ProviderId.AGY -> ArtifactDeliveryRoute.AGY_REMOTE_REFERENCE
+    else -> null
+}
+
 class SessionArtifactDeliveryScope internal constructor(
     val ownerToken: Any,
+    val route: ArtifactDeliveryRoute,
     val isCurrent: () -> Boolean,
     val currentNativeAttachment: () -> ChatAttachment?,
 )
@@ -32,12 +52,19 @@ fun RustAgentChatBackend.artifactDeliveryScope(
         currentMessage()?.attachments?.firstOrNull { it == native }
     }
 
-    fun current(): Boolean = if (expected != null) {
+    fun route() = presentedDeliveryRoute(
+        owner.key.provider, delivery,
+        nativeCloud = nativeExt.value.agyCloudProjectId() != null ||
+            currentConversation.value?.let { it.id == owner.key.conversationId && it.isCloud } == true,
+        localHost = !AuthPreferences.isRemoteEndpoint() && owner.route.scope == RustPublicServices.sharedBridgeScope(),
+    )
+    val selectedRoute = route() ?: return null
+
+    fun current(): Boolean = route() == selectedRoute && if (expected != null) {
         currentAttachment() != null
     } else {
-        !AuthPreferences.isRemoteEndpoint() && owner.route.scope == RustPublicServices.sharedBridgeScope() &&
-            delivery.requiresWorkspaceVerification && currentMessage()?.structuredBlocks?.any { it == delivery } == true
+        currentMessage()?.structuredBlocks?.any { it == delivery } == true
     }
 
-    return if (current()) SessionArtifactDeliveryScope(owner, ::current, ::currentAttachment) else null
+    return if (current()) SessionArtifactDeliveryScope(owner, selectedRoute, ::current, ::currentAttachment) else null
 }

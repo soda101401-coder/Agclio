@@ -219,6 +219,7 @@ fun SessionMessage.toChatMessage(
     conversationId: String,
     agyApprovals: Map<String, ApprovalItem>? = null,
     provider: ProviderId? = null,
+    agyCloudPresentation: Boolean = false,
 ): ChatMessage {
     val mappedRole = when (role.lowercase()) {
         "user" -> MessageRole.USER
@@ -229,7 +230,7 @@ fun SessionMessage.toChatMessage(
     }
     val metaObj = meta.objOrNull()
     val mappedToolCalls = toolCalls.map { it.toToolCall(agyApprovals != null, agyApprovals?.get(it.id)) }
-    val mappedBlocks = projectStructuredBlocks(mappedToolCalls) + projectPresentedDeliverables(provider)
+    val mappedBlocks = projectStructuredBlocks(mappedToolCalls) + projectPresentedDeliverables(provider, agyCloudPresentation)
     val userTags = if (mappedRole == MessageRole.USER) metaObj?.stringList("tags").orEmpty() else emptyList()
     val clientId = if (mappedRole == MessageRole.USER) {
         metaObj?.str("clientMessageId")
@@ -262,7 +263,9 @@ fun SessionMessage.toChatMessage(
     )
 }
 
-private fun SessionMessage.projectPresentedDeliverables(provider: ProviderId?): List<StructuredBlock.ArtifactDelivery> {
+private fun SessionMessage.projectPresentedDeliverables(
+    provider: ProviderId?, agyCloudPresentation: Boolean,
+): List<StructuredBlock.ArtifactDelivery> {
     if (role != "assistant" || streaming) return emptyList()
     val nativeMeta = meta.objOrNull()
     val files = nativeMeta?.get("presentedFiles") as? JsonArray
@@ -279,6 +282,7 @@ private fun SessionMessage.projectPresentedDeliverables(provider: ProviderId?): 
             id = "$id:$index", sequence = index, timestampMs = updatedAtMs,
             name = name, uri = path, summary = file.str("summary").orEmpty(),
             requiresWorkspaceVerification = true,
+            agyCloudPresentation = provider == ProviderId.AGY && agyCloudPresentation,
         )
     }.orEmpty()
 }
@@ -713,6 +717,7 @@ fun SessionSnapshot.toSessionUsageSummary(fallbackModelId: String = ""): Session
 
 internal fun SessionSnapshot.projectChatMessages(): List<ChatMessage> {
     val agyApprovals = if (key.provider == ProviderId.AGY) pendingApprovals.associateBy(ApprovalItem::requestId) else null
-    val projected = messages.map { it.toChatMessage(key.conversationId, agyApprovals, key.provider) }
+    val agyCloudPresentation = key.provider == ProviderId.AGY && nativeExt.agyCloudProjectId() != null
+    val projected = messages.map { it.toChatMessage(key.conversationId, agyApprovals, key.provider, agyCloudPresentation) }
     return foldClaudeSubagentMessages(messages, projected, key.provider)
 }

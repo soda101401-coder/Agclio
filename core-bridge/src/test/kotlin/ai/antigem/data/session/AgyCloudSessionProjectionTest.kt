@@ -24,6 +24,29 @@ class AgyCloudSessionProjectionTest {
     }
 
     @Test
+    fun realCloudPresentedReceiptDoesNotBecomeLocalEvenWithLocalLookingPaths() {
+        val meta = buildJsonObject {
+            put("notifyUser", true)
+            put("presentedFiles", kotlinx.serialization.json.Json.parseToJsonElement("""[{"path":"/work/result.pdf","name":"result.pdf"}]"""))
+        }
+        val row = SessionMessage(id = "step:3", role = "assistant", text = "Delivered", meta = meta)
+        val snapshot = SessionSnapshot(key = key, nativeExt = buildJsonObject { put("cloud", true) }, messages = listOf(row))
+        val receipt = snapshot.projectChatMessages().single().structuredBlocks.single() as ai.antigem.domain.model.StructuredBlock.ArtifactDelivery
+        assertTrue(receipt.agyCloudPresentation)
+        assertEquals("/work/result.pdf", receipt.uri)
+        assertEquals(ArtifactDeliveryRoute.AGY_CLOUD_REFERENCE, presentedDeliveryRoute(ProviderId.AGY, receipt, false, true))
+        val local = snapshot.copy(nativeExt = buildJsonObject { put("cloud", false) })
+            .projectChatMessages().single().structuredBlocks.single() as ai.antigem.domain.model.StructuredBlock.ArtifactDelivery
+        assertEquals(false, local.agyCloudPresentation)
+        assertEquals(ArtifactDeliveryRoute.LOCAL_WORKSPACE, presentedDeliveryRoute(ProviderId.AGY, local, false, true))
+        assertEquals(ArtifactDeliveryRoute.AGY_REMOTE_REFERENCE, presentedDeliveryRoute(ProviderId.AGY, local, false, false))
+        assertEquals(ArtifactDeliveryRoute.AGY_CLOUD_REFERENCE, presentedDeliveryRoute(ProviderId.AGY, local, true, true))
+        assertEquals(ArtifactDeliveryRoute.NATIVE_RESOURCE, presentedDeliveryRoute(ProviderId.AGY,
+            local.copy(nativeAttachment = ai.antigem.domain.model.ChatAttachment(name = "real.pdf", path = "", rustResourceId = "a".repeat(64))), true, false))
+        assertNull(presentedDeliveryRoute(ProviderId.DSH, local, false, false))
+    }
+
+    @Test
     fun cloudDraftUsesNativeProjectAndOwnerRatherThanLocalWorkingDirectory() {
         val params = draftCreateParams(ProviderId.AGY, "MODEL_NATIVE", "/wrong-local", null, draft, owner)
         assertEquals(JsonPrimitive(true), params["cloud"])

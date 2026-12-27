@@ -9,4 +9,6 @@
     <string name="agclio_artifact_permissions">Requested permissions</string>
     <string name="agclio_artifact_previous">Previous page</string>
     <string name="agclio_artifact_next">Next page</string>
+    <string name="agclio_delivery_cloud_unavailable">Cloud file · Reading unavailable</string>
+    <string name="agclio_delivery_remote_unavailable">Remote file · Reading unavailable</string>
 </resources>

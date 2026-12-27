@@ -3,7 +3,10 @@ package ai.antigem.ui.chat
 import ai.antigem.data.files.FileKinds
 import ai.antigem.data.files.FileOpener
 import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.session.ArtifactDeliveryRoute
 import ai.antigem.data.session.artifactDeliveryScope
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.ui.components.ArtifactDeliveryCard
@@ -36,10 +39,19 @@ internal fun ChatArtifactDelivery(
 
     val backend = viewModel.backendRegistry.rustBackendFor(conversation) ?: return
     val access = backend.artifactDeliveryScope(messageId, block) ?: return
+    val unavailableLabel = when (access.route) {
+        ArtifactDeliveryRoute.AGY_CLOUD_REFERENCE -> stringResource(R.string.agclio_delivery_cloud_unavailable)
+        ArtifactDeliveryRoute.AGY_REMOTE_REFERENCE -> stringResource(R.string.agclio_delivery_remote_unavailable)
+        else -> null
+    }
+    if (unavailableLabel != null) {
+        ArtifactDeliveryCard(block = block, verifiedOwner = access.ownerToken, unavailableLabel = unavailableLabel)
+        return
+    }
     val context = LocalContext.current
     val shownFile by androidx.compose.runtime.key(access.ownerToken, block) {
         produceState<Pair<File, Long>?>(null) {
-            if (block.requiresWorkspaceVerification) {
+            if (access.route == ArtifactDeliveryRoute.LOCAL_WORKSPACE && access.isCurrent()) {
                 val file = withContext(Dispatchers.IO) {
                     RustPublicServices.sharedReadableFile(block.uri)?.let { it to it.length() }
                 }
@@ -66,7 +78,8 @@ internal fun ChatArtifactDelivery(
                 val uri = local.localUri?.let(Uri::parse)?.takeIf { it.scheme == "content" } ?: return@load null
                 VerifiedDeliveryFile(uri, local.mimeType ?: FileKinds.mimeOf(block.name), local.size, current)
             } else {
-                val file = withContext(Dispatchers.IO) { RustPublicServices.sharedReadableFile(block.uri) }
+                if (access.route != ArtifactDeliveryRoute.LOCAL_WORKSPACE) return@load null
+                val file = withContext(Dispatchers.IO) { if (current()) RustPublicServices.sharedReadableFile(block.uri) else null }
                     ?.takeIf { current() && it == workspaceFile } ?: return@load null
                 // Use the existing scoped Rust read to materialize a fresh Android cache file.
                 // Do not grant another app a live share of an Agent-writable workspace path.

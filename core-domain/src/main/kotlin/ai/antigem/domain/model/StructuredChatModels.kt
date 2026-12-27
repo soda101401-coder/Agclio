@@ -259,6 +259,8 @@ sealed interface StructuredBlock {
         @kotlinx.serialization.Transient val nativeAttachment: ChatAttachment? = null,
         /** A hosted CLI presentation needs a real file in Android's shared-project mapping before display. */
         val requiresWorkspaceVerification: Boolean = false,
+        /** Native AGY cloud history is never a local workspace, even when its path looks local. */
+        val agyCloudPresentation: Boolean = false,
     ) : StructuredBlock
 
     @Serializable
