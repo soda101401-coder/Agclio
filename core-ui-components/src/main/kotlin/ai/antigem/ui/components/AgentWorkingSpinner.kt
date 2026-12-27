@@ -142,6 +142,7 @@ private fun formatLocalizedRetryLabel(snapshot: AgentRunSnapshot, nowMs: Long): 
 fun localizedWorkingStatusLabel(
     snapshot: AgentRunSnapshot?,
     fallback: String,
+    summarizeTools: Boolean = false,
 ): String {
     if (snapshot == null) return fallback
     if (snapshot.isCanceling) return stringResource(R.string.agclio_chat_run_status_canceling)
@@ -175,7 +176,9 @@ fun localizedWorkingStatusLabel(
                 stringResource(R.string.agclio_chat_run_status_slash_command)
             rawLabel == "分析结果中" -> stringResource(R.string.agclio_chat_run_status_analyzing)
             rawLabel == "继续执行中" -> stringResource(R.string.agclio_chat_run_status_continuing)
-            else -> mapRawStatusLabelResource(rawLabel)?.let { stringResource(it) }
+            else -> mapRawStatusLabelResource(rawLabel)?.let {
+                stringResource(workingLabelResource(it, summarizeTools))
+            }
         }
         if (localized != null) return localized
     }
@@ -187,7 +190,7 @@ fun localizedWorkingStatusLabel(
     ) {
         return stringResource(R.string.agclio_chat_run_status_hook_named, hookName)
     }
-    val phaseLabel = stringResource(snapshot.phase.compactLabelResource())
+    val phaseLabel = stringResource(workingLabelResource(snapshot.phase.compactLabelResource(), summarizeTools))
     return if (snapshot.phase == AgentRunPhase.DELEGATING && snapshot.activeSubagentCount > 1) {
         "$phaseLabel (${snapshot.activeSubagentCount})"
     } else {

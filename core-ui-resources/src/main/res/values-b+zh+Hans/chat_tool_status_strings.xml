@@ -4,6 +4,7 @@
     <string name="agclio_chat_run_phase_waiting_model">等待模型响应</string>
     <string name="agclio_chat_run_phase_thinking">思考中</string>
     <string name="agclio_chat_run_phase_generating">生成中</string>
+    <string name="agclio_chat_run_phase_executing">执行中</string>
     <string name="agclio_chat_run_phase_reading">读取文件</string>
     <string name="agclio_chat_run_phase_searching">搜索中</string>
     <string name="agclio_chat_run_phase_editing">编辑文件</string>

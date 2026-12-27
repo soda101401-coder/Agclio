@@ -376,8 +376,9 @@ fun TurnExecutionSummaryCard(
     val isLiveExpanded = isRunning && expanded && content != null && (hasDetails || stepCount > 0)
     val isAnimating = isRunning && !isLiveExpanded && !needsAttention && !AgclioDesign.reducedMotion
     val liveForeground = contentColors.runIndicator(activePhase, agentThinkingForeground(true))
-    val phaseFallbackLabel = activePhase?.let { stringResource(it.compactLabelResource()) }
-        ?: stringResource(R.string.agclio_execution_plan_in_progress)
+    val phaseLabelRes = activePhase?.let { workingLabelResource(it.compactLabelResource(), showRecent) }
+        ?: R.string.agclio_execution_plan_in_progress
+    val phaseFallbackLabel = stringResource(phaseLabelRes)
     val settledTitle = when {
         !isRunning && summaryText.isNotBlank() -> summaryText
         totalToolCalls > 0 -> stringResource(R.string.agclio_execution_executed_calls, totalToolCalls)
@@ -416,7 +417,7 @@ fun TurnExecutionSummaryCard(
     }
     val chevronRotation = AppMotion.disclosureRotation(expanded && content != null)
     val headerIcon = when {
-        isLiveExpanded -> DsRoundedIcons.ExecutionTrace
+        isLiveExpanded || phaseLabelRes == R.string.agclio_chat_run_phase_executing -> DsRoundedIcons.ExecutionTrace
         isRunning -> workingPhaseIcon(activePhase)
         stepCount > 0 -> DsRoundedIcons.ExecutionTrace
         else -> DsRoundedIcons.Agent

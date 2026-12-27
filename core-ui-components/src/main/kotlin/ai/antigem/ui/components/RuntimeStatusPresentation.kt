@@ -89,6 +89,21 @@ fun AgentRunPhase.toDsStatusTone(): DsStatusTone = when (this) {
     else -> DsStatusTone.NEUTRAL
 }
 
+/** The trace already shows individual actions. Keep other surfaces and exceptional phases specific. */
+@StringRes
+internal fun workingLabelResource(@StringRes label: Int, summarizeTools: Boolean): Int {
+    if (!summarizeTools) return label
+    return when (label) {
+        R.string.agclio_chat_run_phase_reading,
+        R.string.agclio_chat_run_phase_searching,
+        R.string.agclio_chat_run_phase_editing,
+        R.string.agclio_chat_run_phase_running_command,
+        R.string.agclio_chat_run_phase_calling_mcp,
+        R.string.agclio_chat_run_phase_testing_building -> R.string.agclio_chat_run_phase_executing
+        else -> label
+    }
+}
+
 /** The compact UI label, without rewriting native diagnostics or phase values. */
 @StringRes
 fun AgentRunPhase.compactLabelResource(): Int = when (this) {

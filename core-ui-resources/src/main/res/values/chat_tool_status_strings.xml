@@ -4,6 +4,7 @@
     <string name="agclio_chat_run_phase_waiting_model">Waiting for model</string>
     <string name="agclio_chat_run_phase_thinking">Thinking</string>
     <string name="agclio_chat_run_phase_generating">Generating</string>
+    <string name="agclio_chat_run_phase_executing">Executing</string>
     <string name="agclio_chat_run_phase_reading">Reading files</string>
     <string name="agclio_chat_run_phase_searching">Searching</string>
     <string name="agclio_chat_run_phase_editing">Editing files</string>

@@ -415,7 +415,8 @@ internal fun ChatTimeline(
                                                 val liveSummary = if (isLiveTrace) {
                                                     localizedWorkingStatusLabel(
                                                         workingSnapshot,
-                                                        stringResource(R.string.agent_working_spinner_running)
+                                                        stringResource(R.string.agent_working_spinner_running),
+                                                        summarizeTools = recent.isNotEmpty()
                                                     )
                                                 } else ""
                                                 Box(

@@ -17,6 +17,21 @@ import org.junit.Test
 class RuntimeStatusPresentationTest {
 
     @Test
+    fun onlyTraceHeadersSummarizeRoutineTools() {
+        val actions = listOf(AgentRunPhase.READING, AgentRunPhase.SEARCHING, AgentRunPhase.EDITING,
+            AgentRunPhase.RUNNING_COMMAND, AgentRunPhase.CALLING_MCP, AgentRunPhase.TESTING_BUILDING)
+        for (phase in AgentRunPhase.entries) {
+            val label = phase.compactLabelResource()
+            assertEquals(label, workingLabelResource(label, summarizeTools = false))
+            val expected = if (phase in actions) R.string.agclio_chat_run_phase_executing else label
+            assertEquals(expected, workingLabelResource(label, summarizeTools = true))
+        }
+        val analyzing = R.string.agclio_chat_run_status_analyzing
+        assertEquals(analyzing, workingLabelResource(analyzing, summarizeTools = true))
+    }
+
+
+    @Test
     fun terminalExecutionLabelsKeepDistinctResults() {
         val results = listOf(ExecutionState.SUCCESS, ExecutionState.FAILED, ExecutionState.REJECTED,
             ExecutionState.TERMINATED, ExecutionState.CANCELED)
