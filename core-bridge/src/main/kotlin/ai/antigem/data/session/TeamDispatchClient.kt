@@ -1,6 +1,7 @@
 package ai.antigem.data.session
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -52,9 +53,11 @@ class TeamDispatchClient(
         extraHeaders: Map<String, String> = emptyMap(),
     ): Result<JsonElement> = withContext(Dispatchers.IO) {
         runCatching {
+            val memory = currentCoroutineContext()[TeamDotMemoryDispatch]?.take(key)
             val body = buildJsonObject {
                 putDispatchTarget(key)
                 put("action", "send")
+                memory?.let { put("dot_memory", it) }
                 put("input", input)
                 if (attachments.isNotEmpty()) put("attachments", JsonArray(attachments.map {
                     SessionRuntimeJson.encodeToJsonElement(SessionAttachment.serializer(), it)

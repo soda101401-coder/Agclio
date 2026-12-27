@@ -56,9 +56,11 @@ class DotGroupRuntime internal constructor(
         val pureChat: Boolean,
         val cwd: String,
         val nativeRoot: Boolean,
+        val personalConversation: Boolean,
         var lastActiveMs: Long = System.currentTimeMillis(),
         var turnCount: Int = 0,
         var estimatedChars: Int = 0,
+        var lastPersonalRecall: String? = null,
     )
 
     private val members = ConcurrentHashMap<MemberKey, MemberSlot>()
@@ -164,6 +166,8 @@ class DotGroupRuntime internal constructor(
         attachments: List<ChatAttachment> = emptyList(),
         useFixedGroupWorkspace: Boolean = false,
         soloWork: Boolean = false,
+        personalMemory: DotPersonalMemoryInput? = null,
+        personalConversation: Boolean = personalMemory != null,
         onSession: suspend (String) -> Unit,
         onText: suspend (String) -> Unit,
         onTeamRoot:suspend(String)->Unit={},
@@ -219,7 +223,8 @@ class DotGroupRuntime internal constructor(
                 val cached = slot.session
                 val sameConfig = cached != null && cached.runtimeId == runtime.id && cached.profileId == profileId &&
                     cached.modelId == modelId && cached.effort == effort && cached.pureChat == pureChat &&
-                    cached.cwd == cwd && cached.nativeRoot == nativeRoot
+                    cached.cwd == cwd && cached.nativeRoot == nativeRoot &&
+                    cached.personalConversation == personalConversation
                 if (!sameConfig && !closeSession(slot, automatic = true)) {
                     return@withMemberTurn DotGroupTurnResult.Failed(cached?.child?.id,
                         "The current team is still working or its state is unconfirmed. Try the new settings after it finishes.")
@@ -229,6 +234,12 @@ class DotGroupRuntime internal constructor(
                     closeSession(slot, automatic = true)
                 }
                 val existing = slot.session
+                val personal = personalMemory?.takeIf { personalConversation && ai.antigem.data.memory.AgentMemory.enabled.value && it.userText.isNotBlank() && it.turnId.isNotBlank() }
+                    ?.let { DotPersonalMemoryTurn(it, kind, binding) }
+                val recalled = personal?.recall()?.takeUnless { it == existing?.lastPersonalRecall }
+                fun withRecall(prompt: String) = if (recalled == null) prompt else "Dot personal memory:\n$recalled\n\n$prompt"
+                suspend fun <T> sendPersonal(child: NativeTeamChild, send: suspend () -> T): T =
+                    if (personal == null) send() else personal.dispatch(child, send)
                 val session: MemberSession
                 val promptSize: Int
                 val outcome: NativeTeamOutcome?
@@ -236,20 +247,23 @@ class DotGroupRuntime internal constructor(
                     session = existing
                     sessionId = session.child.id
                     DotIsolatedSessionRegistry.get(app).register(session.child.id)
-                    promptSize = roomPrompt.length
+                    val prompt = withRecall(roomPrompt)
+                    promptSize = prompt.length
                     onSession(session.child.id)
                     if(session.nativeRoot)session.child.nativeOwner?.let{team.scopedRootFor(it)}?.let{onTeamRoot(it)}
                     // Delivery and observation are separate provider operations. Once delivery is
                     // attempted, a missing receipt or result cannot authorize another launch.
                     outcome = session.child.observeDotExecution(::ownsSlot, onExecution) {
-                        if (attachments.isEmpty()) session.child.queueAndObserveTurn(roomPrompt, stream)
-                        else session.child.queueAndObserveTurnWithAttachments(roomPrompt, attachments, stream)
+                        sendPersonal(session.child) {
+                            if (attachments.isEmpty()) session.child.queueAndObserveTurn(prompt, stream)
+                            else session.child.queueAndObserveTurnWithAttachments(prompt, attachments, stream)
+                        }
                     }
                 } else {
                     val available = provider.profiles(binding, kind).filter { it.available }
                     val resolved = resolveGroupProfile(available, modelId, displayName)
                         ?: return@withMemberTurn DotGroupTurnResult.Failed(null, "Model ${modelId.ifBlank { displayName }} is unavailable on ${kind.name}")
-                    val prompt = initialPrompt()
+                    val prompt = withRecall(initialPrompt())
                     if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(null)
                     val request = TeamChildSpawnRequest(
                         parentSessionId = roomId,
@@ -268,15 +282,17 @@ class DotGroupRuntime internal constructor(
                     } else provider.prepare(binding, request)
                     sessionId = child.id
                     DotIsolatedSessionRegistry.get(app).register(child.id)
-                    session = MemberSession(child, runtime.id, profileId, modelId, effort, pureChat, cwd, nativeRoot)
+                    session = MemberSession(child, runtime.id, profileId, modelId, effort, pureChat, cwd, nativeRoot, personalConversation)
                     slot.session = session
                     if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(child.id)
                     promptSize = prompt.length
                     onSession(child.id)
                     if(nativeRoot)child.nativeOwner?.let{team.scopedRootFor(it)}?.let{onTeamRoot(it)}
                     outcome = child.observeDotExecution(::ownsSlot, onExecution) {
-                        if (attachments.isEmpty()) child.run(prompt, update = {}, onText = stream)
-                        else child.runWithAttachments(prompt, attachments, update = {}, onText = stream)
+                        sendPersonal(child) {
+                            if (attachments.isEmpty()) child.run(prompt, update = {}, onText = stream)
+                            else child.runWithAttachments(prompt, attachments, update = {}, onText = stream)
+                        }
                     }
                 }
                 val result = if (outcome == null) {
@@ -286,6 +302,7 @@ class DotGroupRuntime internal constructor(
                 }
                 if (result is DotGroupTurnResult.Completed) {
                     session.lastActiveMs = System.currentTimeMillis()
+                    if (recalled != null) session.lastPersonalRecall = recalled
                     session.turnCount += 1
                     session.estimatedChars += promptSize + maxOf(result.text.length, streamedText.length)
                 } else closeSession(slot)

@@ -5,8 +5,7 @@ import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.team.DotGroupTurnResult
 import ai.antigem.data.agent.team.dotVisibleReply
 import ai.antigem.data.agent.team.TeamSessionNode
-import ai.antigem.data.memory.AgentMemory
-import ai.antigem.data.memory.MemoryBridgeClient
+import ai.antigem.data.agent.team.DotPersonalMemoryInput
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.local.TeamControlCapabilities
 import ai.antigem.data.local.TeamControlEvent
@@ -53,7 +52,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import ai.antigem.ui.chat.SendMessageResult
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -489,9 +487,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                     initialPrompt = {
                         buildIsolatedSoloInitialPrompt(
                             history = projected.history,
-                            userText = basePrompt,
                             outboundPrompt = outboundPrompt,
-                            activeCoordinator = activeCoordinator,
                             config = config,
                             enabledPool = enabledPool,
                             isComplex = projected.complex,
@@ -501,6 +497,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                     reasoningEffort = projected.effort,
                     pureChat = config.dotWorkProfile == DotWorkProfile.PURE_CHAT,
                     soloWork = config.dotWorkProfile == DotWorkProfile.WORK,
+                    personalMemory = DotPersonalMemoryInput(userBubbleId, text),
                     attachments = payloadAttachments,
                     onSession = { sessionId ->
                         ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(appContext).register(sessionId)
@@ -647,11 +644,9 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
     job.start()
 }
 
-private suspend fun TeamDotController.buildIsolatedSoloInitialPrompt(
+private fun TeamDotController.buildIsolatedSoloInitialPrompt(
     history: String,
-    userText: String,
     outboundPrompt: String,
-    activeCoordinator: AgentKind,
     config: TeamDotConfig,
     enabledPool: Set<AgentKind>,
     isComplex: Boolean,
@@ -661,25 +656,8 @@ private suspend fun TeamDotController.buildIsolatedSoloInitialPrompt(
         enabledPool = enabledPool.joinToString { agentDisplayName(it) },
         isComplex = isComplex,
     )
-    val memory = if (AgentMemory.enabled.value && AgentMemory.canRecall(activeCoordinator)) {
-        withTimeoutOrNull(1_500L) {
-            MemoryBridgeClient.recall(
-                project = null,
-                message = userText,
-                scope = MemoryBridgeClient.storageScope(),
-                limit = AgentMemory.listLimit.value,
-                namespace = MemoryBridgeClient.DOT_NAMESPACE,
-            )
-        }?.trim()?.takeIf { it.isNotEmpty() }
-    } else null
-
     return buildString {
         appendLine(systemContext)
-        if (memory != null) {
-            appendLine()
-            appendLine("Dot personal memory:")
-            appendLine(memory)
-        }
         append(history)
         appendLine()
         append(outboundPrompt)

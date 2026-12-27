@@ -5,8 +5,7 @@ import ai.antigem.data.agent.team.DotGroupExecutionUpdate
 import ai.antigem.data.session.ToolRecord
 import ai.antigem.data.agent.team.NativeTeamRuntime
 import ai.antigem.domain.model.ChatAttachment
-import ai.antigem.data.memory.AgentMemory
-import ai.antigem.data.memory.MemoryBridgeClient
+import ai.antigem.data.agent.team.DotPersonalMemoryInput
 import ai.antigem.core.resources.R
 import android.content.Context
 import kotlinx.coroutines.CancellationException
@@ -181,7 +180,7 @@ internal class GroupChatRouter(
             RustGroupChatRouting.Shape.SEQUENTIAL -> {
                 for (member in plan.targets) {
                     currentCoroutineContext().ensureActive()
-                    runMember(roomId, user, member, members, config, policy, attachments)
+                    runMember(roomId, user, member, members, config, policy, attachments, publicDiscussion = plan.publicDiscussion)
                     if (hasInterjection(roomId)) return
                 }
             }
@@ -189,7 +188,7 @@ internal class GroupChatRouter(
                 var speaker = plan.targets.firstOrNull() ?: return
                 repeat(plan.maxRounds) { round ->
                     currentCoroutineContext().ensureActive()
-                    val reply = runMember(roomId, user, speaker, members, config, policy, attachments) ?: return
+                    val reply = runMember(roomId, user, speaker, members, config, policy, attachments, publicDiscussion = plan.publicDiscussion) ?: return
                     if (reply.stop || hasInterjection(roomId) || round + 1 >= plan.maxRounds) return
                     val next = routing.relay(reply.text, speaker.memberId)?.targets?.firstOrNull() ?: return
                     if (hasInterjection(roomId)) return
@@ -292,6 +291,7 @@ internal class GroupChatRouter(
                         members = members,
                         config = loadGroupData(roomId, config),
                         policy = GroupRoutingPolicy.MENTION_ONLY,
+                        personalUserTurn = false,
                     )
                 } finally {
                     _running.value = false
@@ -374,24 +374,8 @@ internal class GroupChatRouter(
         val header = buildDotGroupSystemHeader(config, member, peerList, policy, projection.effort == "high")
         return GroupContext(
             initialPrompt = {
-                val memory = if (!publicDiscussion && AgentMemory.enabled.value && AgentMemory.canRecall(member.agentKind)) {
-                    withTimeoutOrNull(1_500L) {
-                        MemoryBridgeClient.recall(
-                            project = null,
-                            message = user.text,
-                            scope = MemoryBridgeClient.storageScope(),
-                            limit = AgentMemory.listLimit.value,
-                            namespace = MemoryBridgeClient.DOT_NAMESPACE,
-                        )
-                    }?.trim()?.takeIf { it.isNotEmpty() }
-                } else null
                 buildString {
                     appendLine(header)
-                    if (memory != null) {
-                        appendLine()
-                        appendLine("Dot personal memory:")
-                        appendLine(memory)
-                    }
                     appendLine()
                     append(projection.prompt)
                 }
@@ -415,6 +399,7 @@ internal class GroupChatRouter(
         isTaskOwner: Boolean = false,
         publicDiscussion: Boolean = false,
         deferBubbleInsert: Boolean = false,
+        personalUserTurn: Boolean = true,
     ): Reply? {
         currentCoroutineContext().ensureActive()
         val groupContext = buildGroupContext(
@@ -493,6 +478,9 @@ internal class GroupChatRouter(
                         reasoningEffort = groupContext.reasoningEffort,
                         pureChat = config.dotWorkProfile == DotWorkProfile.PURE_CHAT,
                         useFixedGroupWorkspace = true,
+                        personalConversation = !publicDiscussion,
+                        personalMemory = if (!publicDiscussion && personalUserTurn)
+                            DotPersonalMemoryInput(user.id, user.text) else null,
                         attachments = attachments,
                         onSession = { store.bindBackendConversation(roomId, it) },
                         onTeamRoot = { store.bindTeamRoot(roomId, it) },

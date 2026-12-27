@@ -39,6 +39,7 @@ pub(super) fn take_config(params:&mut Value)->Option<Config>{
 struct Job{
     key:SessionKey,txn:String,config:Config,stamp:Value,epoch:u64,
     baseline:Vec<String>,user_digest:String,created:i64,turn_id:Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")] personal_text:Option<String>,
     state:JobState,
 }
 #[derive(Clone,Serialize,Deserialize)]
@@ -91,13 +92,58 @@ fn completion(job:&Job,snap:&SessionSnapshot)->Option<(String,String,String)>{
     // flow. Do not send those replies to another model too.
     if assistants.iter().any(|m|m.text.contains("antigem-memory")||m.text.contains("agclio-memory")){return None}
     let last=assistants.last()?;
-    if visible(&user.text).chars().count()<12&&last.text.trim().chars().count()<40{return None}
-    let mut lines=vec![format!("User:\n{}",cap(&visible(&user.text),1500))];
+    let user_text=job.personal_text.clone().unwrap_or_else(||visible(&user.text));
+    if user_text.chars().count()<12&&last.text.trim().chars().count()<40{return None}
+    let mut lines=vec![format!("User:\n{}",cap(&user_text,1500))];
     for m in assistants.iter().take(5){lines.push(format!("Assistant:\n{}",cap(&m.text,1500)));}
     let project=if job.config.namespace=="dot"{String::new()}else{snap.canonical_meta.cwd.clone().or_else(||snap.native_ext["cwd"].as_str().map(str::to_owned)).unwrap_or_default()};
     let reply=digest(&serde_json::to_vec(&(user.id.as_str(),assistants.iter().map(|m|m.id.as_str()).collect::<Vec<_>>())).ok()?);
     Some((lines.join("\n\n"),project,reply))
 }
+
+/** The exact native Team input is hashed for receipt matching; only explicitly
+ * supplied private Dot user text may be presented to the personal extractor. */
+#[derive(Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct DotDispatchMemory {
+    config: Config,
+    txn: String,
+    user_text: String,
+}
+
+fn team_dot_text<'a>(input:&'a Value, personal:&str)->Option<&'a str> {
+    let text=if let Some(text)=input.as_str(){text}else{
+        let mut texts=input.as_array()?.iter().filter(|item|item["type"]=="text").filter_map(|item|item["text"].as_str());
+        let text=texts.next()?;
+        if texts.next().is_some(){return None}
+        text
+    };
+    let personal=personal.trim();
+    if personal.is_empty() || personal.starts_with('/') || !text.contains(personal){return None}
+    Some(text)
+}
+impl SessionRuntime {
+    pub(crate) async fn reserve_team_dot_memory(&self,ctx:&super::driver::DriverContext,key:&SessionKey,input:&Value,intent:Option<Value>)->Option<PathBuf>{
+        let intent:DotDispatchMemory=serde_json::from_value(intent?).ok()?;
+        if !ctx.team_dispatch || ctx.profile!=key.profile ||
+            ctx.runtime_selection()!=Some(intent.config.runtime_id.as_str()) ||
+            intent.config.namespace!="dot" || intent.config.agent!=key.provider.as_str() ||
+            intent.txn.is_empty() || intent.txn.len()>256 || intent.txn.chars().any(char::is_control){return None}
+        let text=team_dot_text(input,&intent.user_text)?;
+        let personal=cap(&visible(&intent.user_text),1500);
+        if personal.is_empty(){return None}
+        let txn=format!("dot:{}",intent.txn);
+        self.memory_jobs.reserve_text(self,key,&txn,intent.config,text,Some(personal)).await
+    }
+    pub(crate) fn finish_team_dot_memory(&self,job:Option<PathBuf>,result:&Result<Value,DriverError>){
+        match result {
+            Ok(value) if value["accepted"]==false || value["written"]==false => self.memory_jobs.rejected(job,true),
+            Ok(value)=>self.memory_jobs.accept(job,value),
+            Err(error)=>self.memory_jobs.rejected(job,matches!(error.outcome,Some("notDispatched"|"notSupported"))),
+        }
+    }
+}
+
 impl MemoryJobs{
     pub(super) fn new(home:Option<&Path>)->Self{Self{root:home.map(|p|p.join(".agclio/session_runtime/memory_jobs_v1")),started:Arc::default()}}
     fn dir(&self,name:&str)->io::Result<PathBuf>{
@@ -118,15 +164,18 @@ impl MemoryJobs{
     }
     fn put(path:&Path,job:&Job)->io::Result<()>{write_json_atomic(path,job)?;fs::File::open(path.parent().unwrap())?.sync_all()}
     pub(super) async fn reserve(&self,runtime:&SessionRuntime,key:&SessionKey,txn:&str,config:Config,input:&Value)->Option<PathBuf>{
+        self.reserve_text(runtime,key,txn,config,input.as_str()?,None).await
+    }
+    async fn reserve_text(&self,runtime:&SessionRuntime,key:&SessionKey,txn:&str,config:Config,input:&str,personal_text:Option<String>)->Option<PathBuf>{
         let broker=runtime.host_requests.as_ref()?;
         if !broker.has_android_binding()||!config.valid(){return None}
-        let text=visible(input.as_str()?);
+        let text=visible(input);
         if text.is_empty() || text.starts_with('/') {return None}
         let snap=runtime.store.snapshot_or_empty(key);
         if snap.run_state.phase!=RunPhase::Idle || snap.messages.iter().any(|m|m.streaming){return None}
         let stamp=broker.selected_runtime_stamp(&key.profile,&config.runtime_id).await.ok()?;
         let job=Job{key:key.clone(),txn:txn.into(),config,stamp,epoch:snap.bridge_epoch,
-            baseline:snap.messages.iter().map(|m|m.id.clone()).collect(),user_digest:digest(text.as_bytes()),created:now_ms(),turn_id:None,state:JobState::Reserved};
+            baseline:snap.messages.iter().map(|m|m.id.clone()).collect(),user_digest:digest(text.as_bytes()),created:now_ms(),turn_id:None,personal_text,state:JobState::Reserved};
         self.insert(job)
     }
     fn insert(&self,job:Job)->Option<PathBuf>{
@@ -146,7 +195,7 @@ impl MemoryJobs{
         let Some(user)=input.as_str() else{return};let text=visible(user);
         if text.is_empty()||text.starts_with('/') {return}
         let _=self.insert(Job{key:snapshot.key.clone(),txn,config,stamp,epoch:snapshot.bridge_epoch,
-            baseline:Vec::new(),user_digest:digest(text.as_bytes()),created:now_ms(),turn_id:None,state:JobState::Waiting});
+            baseline:Vec::new(),user_digest:digest(text.as_bytes()),created:now_ms(),turn_id:None,personal_text:None,state:JobState::Waiting});
     }
     pub(super) fn accept(&self,path:Option<PathBuf>,result:&Value){
         let Some(path)=path else{return};
@@ -163,6 +212,7 @@ impl MemoryJobs{
         job.state=JobState::Finished{status:status.into(),saved};
         // Keep only a compact receipt, not a duplicate transcript or reply.
         job.baseline.clear();
+        job.personal_text=None;
         Self::put(path,job)?;
         let dest=self.receipt_path(&job.key,&job.txn)?;
         // Publish newest summary before moving the durable job to receipts.
@@ -408,6 +458,43 @@ mod tests {
         assert!(tokio::time::timeout(Duration::from_millis(50),next(&http,&base)).await.is_err());
         server.abort();
     }
+
+    #[tokio::test]
+    async fn private_dot_dispatch_uses_only_its_actual_completed_user_turn() {
+        let (_home,rt,_http,_base,server)=fixture().await;
+        let mut config=config();config.namespace="dot".into();
+        let ctx=super::super::driver::DriverContext{profile:"work".into(),runtime_id:Some(config.runtime_id.clone()),team_dispatch:true,..Default::default()};
+        let user="I prefer quiet notifications for personal chats";
+        let sent=format!("System instructions and prior group history\nUser message:\n{user}");
+        let input=json!([{"type":"image","url":"data:fixture"},{"type":"text","text":sent}]);
+        let intent=json!({"config":config,"txn":"user-1","userText":user});
+        assert!(rt.reserve_team_dot_memory(&ctx,&key(),&input,None).await.is_none());
+        let mut foreign=ctx.clone();foreign.runtime_id=Some("app:linux:ubuntu".into());
+        assert!(rt.reserve_team_dot_memory(&foreign,&key(),&input,Some(intent.clone())).await.is_none());
+        let mut public=intent.clone();public["config"]["namespace"]=json!("default");
+        assert!(rt.reserve_team_dot_memory(&ctx,&key(),&input,Some(public)).await.is_none());
+        let mut unrelated=intent.clone();unrelated["userText"]=json!("Not the actual submitted user input");
+        assert!(rt.reserve_team_dot_memory(&ctx,&key(),&input,Some(unrelated)).await.is_none());
+        let path=rt.reserve_team_dot_memory(&ctx,&key(),&input,Some(intent.clone())).await.unwrap();
+        assert!(rt.reserve_team_dot_memory(&ctx,&key(),&input,Some(intent.clone())).await.is_none());
+        let mut snapshot=final_snapshot(&rt);
+        snapshot.messages[0].text=sent;
+        let job=MemoryJobs::read(&path).unwrap();
+        assert!(matches!(&job.state,JobState::Reserved));
+        rt.finish_team_dot_memory(Some(path.clone()),&Ok(json!({"turnId":"native-turn"})));
+        let job=MemoryJobs::read(&path).unwrap();
+        assert!(matches!(&job.state,JobState::Waiting));
+        snapshot.messages[1].streaming=true;
+        assert!(completion(&job,&snapshot).is_none());
+        snapshot.messages[1].streaming=false;
+        let (transcript,project,_)=completion(&job,&snapshot).unwrap();
+        assert!(transcript.contains(user));
+        assert!(!transcript.contains("prior group history") && !transcript.contains("System instructions"));
+        assert!(project.is_empty());
+        assert!(rt.reserve_team_dot_memory(&ctx,&key(),&input,Some(intent)).await.is_none());
+        server.abort();
+    }
+
     #[tokio::test]
     async fn recovered_synthetic_idle_is_not_native_completion(){
         let (home,rt,_http,_base,server)=fixture().await;
