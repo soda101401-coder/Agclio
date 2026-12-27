@@ -5,7 +5,12 @@ import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.designsystem.DsFormFieldRow
+import ai.antigem.ui.designsystem.DsTextField
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsOptionRow
@@ -111,15 +116,19 @@ internal fun ExternalPluginSourceSheet(
                 enabled = !submitting,
             )
         }
-        DsFormFieldRow(
-            label = stringResource(R.string.ext_plaza_add_marketplace_repo),
+        DsTextField(
             value = targetInput,
             onValueChange = { targetInput = it; failed = false },
+            label = stringResource(R.string.ext_plaza_add_marketplace_repo),
             placeholder = stringResource(R.string.ext_plaza_add_repo_example, "wshobson/agents"),
             enabled = !submitting,
-            imeAction = ImeAction.Done,
-            required = true,
-            showDivider = false,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

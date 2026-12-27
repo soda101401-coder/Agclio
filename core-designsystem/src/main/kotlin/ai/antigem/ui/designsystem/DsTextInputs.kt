@@ -12,6 +12,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -81,16 +82,22 @@ fun dsFieldContainerColor(): Color {
     return dsOpaqueInputSurface(base)
 }
 
-/** 统一无框凹槽输入框色板（iOS / Prism 风格）：平静圆角底槽，无聚焦白框、无底部发光横线，仅在错误态显示语义描边与底色。 */
+/** 统一柔和填充圆角输入框色板：平静底槽 + 轻描边，聚焦时平滑过渡为主色描边，错误态呈现语义描边与底色。 */
 @Composable
 fun dsTextFieldColors(containerColor: Color = dsFieldContainerColor()): TextFieldColors {
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val card = dsGroupedCardColor()
     val resolvedBase = if (containerColor == card) dsFieldContainerColor() else containerColor
+    val hasFill = resolvedBase.alpha > 0.001f
     fun overBase(fill: Color): Color =
         if (resolvedBase.alpha == 1f && fill.alpha < 1f) fill.compositeOver(resolvedBase) else fill
-    val focusedFill = overBase(lerp(resolvedBase, colors.onSurface, if (isDark) 0.05f else 0.035f))
+    val focusedFill = if (hasFill) {
+        overBase(
+            if (isDark) lerp(resolvedBase, colors.onSurface, 0.045f)
+            else lerp(resolvedBase, colors.surface, 0.55f)
+        )
+    } else resolvedBase
     val errorFill = overBase(lerp(resolvedBase, colors.errorContainer, if (isDark) 0.22f else 0.18f))
     val text = dsReadableForeground(resolvedBase, colors.onSurface)
     val hint = dsReadableForeground(resolvedBase, colors.onSurfaceVariant)
@@ -100,6 +107,15 @@ fun dsTextFieldColors(containerColor: Color = dsFieldContainerColor()): TextFiel
         lerp(resolvedBase, colors.onSurface, 0.04f)
     })
     val disabledText = dsReadableForeground(disabledFill, colors.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled), 3f)
+    val restingBorder = if (hasFill) {
+        colors.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.72f)
+    } else Color.Transparent
+    val focusedBorder = if (hasFill) {
+        dsReadableForeground(focusedFill, colors.primary, 3f)
+    } else Color.Transparent
+    val disabledBorder = if (hasFill) {
+        colors.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.35f)
+    } else Color.Transparent
     return OutlinedTextFieldDefaults.colors(
         focusedContainerColor = focusedFill,
         unfocusedContainerColor = resolvedBase,
@@ -121,9 +137,9 @@ fun dsTextFieldColors(containerColor: Color = dsFieldContainerColor()): TextFiel
         unfocusedLeadingIconColor = dsReadableForeground(resolvedBase, colors.onSurfaceVariant, 3f),
         focusedTrailingIconColor = dsReadableForeground(focusedFill, colors.primary, 3f),
         unfocusedTrailingIconColor = dsReadableForeground(resolvedBase, colors.onSurfaceVariant, 3f),
-        focusedBorderColor = Color.Transparent,
-        unfocusedBorderColor = Color.Transparent,
-        disabledBorderColor = Color.Transparent,
+        focusedBorderColor = focusedBorder,
+        unfocusedBorderColor = restingBorder,
+        disabledBorderColor = disabledBorder,
         errorBorderColor = colors.error,
         cursorColor = dsReadableForeground(focusedFill, colors.primary, 3f),
         errorCursorColor = dsReadableForeground(errorFill, colors.error, 3f)
@@ -169,24 +185,46 @@ private fun DsFieldFrame(
         focused -> colors.focusedTrailingIconColor
         else -> colors.unfocusedTrailingIconColor
     }
-    val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val isPill = shape == CircleShape
     val hasRestingFill = colors.unfocusedContainerColor.alpha > 0.001f
     val colorSpec = AppMotion.standardTween<Color>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
     val floatSpec = AppMotion.standardTween<Float>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
+    val dpSpec = AppMotion.standardTween<Dp>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
     val animatedFillState = animateColorAsState(targetValue = targetFill, animationSpec = colorSpec, label = "dsFieldFill")
     val errorOutlineColor = if (colors.errorIndicatorColor.alpha > 0.001f) {
         colors.errorIndicatorColor
     } else {
         MaterialTheme.colorScheme.error
     }
+    val focusedOutlineColor = if (colors.focusedIndicatorColor.alpha > 0.001f) {
+        colors.focusedIndicatorColor
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+    val targetOutlineColor = when {
+        !hasRestingFill -> Color.Transparent
+        !enabled -> colors.disabledIndicatorColor
+        isError -> errorOutlineColor
+        focused -> focusedOutlineColor
+        else -> colors.unfocusedIndicatorColor
+    }
+    val animatedOutlineColor by animateColorAsState(
+        targetValue = targetOutlineColor,
+        animationSpec = colorSpec,
+        label = "dsFieldOutlineColor"
+    )
+    val animatedOutlineWidth by animateDpAsState(
+        targetValue = if (hasRestingFill && enabled && (focused || isError)) 1.5.dp else 1.dp,
+        animationSpec = dpSpec,
+        label = "dsFieldOutlineWidth"
+    )
     val activeLineProgress by animateFloatAsState(
-        targetValue = if (enabled && (isError || (focused && !hasRestingFill))) 1f else 0f,
+        targetValue = if (!hasRestingFill && enabled && (isError || focused)) 1f else 0f,
         animationSpec = floatSpec,
         label = "dsFieldUnderline"
     )
     val activeLineColor by animateColorAsState(
-        targetValue = if (isError || hasRestingFill) errorOutlineColor else MaterialTheme.colorScheme.primary,
+        targetValue = if (isError) errorOutlineColor else MaterialTheme.colorScheme.primary,
         animationSpec = colorSpec,
         label = "dsFieldUnderlineColor"
     )
@@ -194,7 +232,11 @@ private fun DsFieldFrame(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = if (singleLine) 44.dp else 48.dp)
+            .heightIn(min = if (hasRestingFill && !isPill) {
+                if (singleLine) 46.dp else 52.dp
+            } else {
+                if (singleLine) 44.dp else 48.dp
+            })
             .clip(shape)
             .drawBehind {
                 val fillColor = animatedFillState.value
@@ -202,7 +244,7 @@ private fun DsFieldFrame(
                     val outline = shape.createOutline(size, layoutDirection, this)
                     drawOutline(outline = outline, color = fillColor)
                 }
-                if (!isPill && activeLineProgress > 0.001f) {
+                if (!isPill && !hasRestingFill && activeLineProgress > 0.001f) {
                     val insetPx = 14.dp.toPx().coerceAtMost(size.width * 0.25f)
                     val maxWidth = (size.width - insetPx * 2f).coerceAtLeast(0f)
                     val currentWidth = maxWidth * activeLineProgress
@@ -216,16 +258,18 @@ private fun DsFieldFrame(
                     )
                 }
             }
-            .dsSurfaceInnerRim(
-                shape = shape,
-                tier = DsSurfaceRimTier.TACTILE,
-                enabled = hasRestingFill && enabled && !isError,
+            .then(
+                if (hasRestingFill && animatedOutlineColor.alpha > 0.001f) {
+                    Modifier.border(width = animatedOutlineWidth, color = animatedOutlineColor, shape = shape)
+                } else {
+                    Modifier
+                }
             )
             .padding(
-                start = if (isPill) 14.dp else 12.dp,
+                start = if (isPill || hasRestingFill) 14.dp else 12.dp,
                 end = when {
                     trailingIcon != null -> 4.dp
-                    isPill -> 14.dp
+                    isPill || hasRestingFill -> 14.dp
                     else -> 12.dp
                 }
             ),
@@ -264,7 +308,7 @@ private fun DsFieldFrame(
     }
 }
 
-/** 标准无框凹槽输入框（iOS / Prism 风格）：平静圆角底槽，无聚焦白框与底部横线，仅在错误态显示语义描边。 */
+/** 标准柔和填充圆角输入框：顶部标签 + 轻描边底槽，聚焦时呈现主色描边环，错误态呈现语义描边。 */
 @Composable
 fun DsTextField(
     value: String,

@@ -37,4 +37,22 @@
     <string name="shared_mcp_search_extensions">Search extensions</string>
     <string name="shared_mcp_show_all">Show all</string>
     <string name="shared_mcp_show_less">Show less</string>
+    <string name="agent_mcp_subtitle">Manage MCP servers connected to this agent</string>
+    <string name="agent_mcp_add_remote">Add remote MCP</string>
+    <string name="agent_mcp_add_local">Add local command MCP</string>
+    <string name="agent_mcp_import_json">Paste config to import</string>
+    <string name="agent_mcp_mount_shared">Mount from Shared MCP</string>
+    <string name="agent_mcp_mount_empty">All shared MCP servers are already enabled for this agent</string>
+    <string name="agent_mcp_section_enabled">Enabled for this agent</string>
+    <string name="agent_mcp_section_available">Available in Shared MCP</string>
+    <string name="agent_mcp_empty_title">No MCP servers</string>
+    <string name="agent_mcp_empty_subtitle">Tap + in the top bar to add a server or mount one from Shared MCP.</string>
+    <string name="agent_mcp_source_shared">Shared</string>
+    <string name="agent_mcp_source_remote">HTTP</string>
+    <string name="agent_mcp_source_local">Stdio</string>
+    <string name="agent_mcp_detail_detach">Disable for this agent</string>
+    <string name="agent_mcp_detail_enable">Enable for this agent</string>
+    <string name="agent_mcp_detail_endpoint">Endpoint</string>
+    <string name="agent_mcp_detail_command">Command</string>
+    <string name="agent_mcp_detail_status">Status</string>
 </resources>

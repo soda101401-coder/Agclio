@@ -358,7 +358,7 @@ fun SettingsDialog(
                                         SettingsSection.CLAUDE_PAGE
                                     }
                                     ai.antigem.domain.model.AgentKind.OPENCODE -> {
-                                        openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.SKILLS
+                                        openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.PLUGINS
                                         SettingsSection.OPENCODE_PAGE
                                     }
                                     ai.antigem.domain.model.AgentKind.DSH -> {
@@ -598,6 +598,7 @@ fun SettingsDialog(
                             ai.antigem.ui.codex.CodexSettingsScreen(
                                 codex, codexPage,
                                 pluginEntry = codexPluginEntry,
+                                sharedMcpManager = sharedMcpManager,
                             )
                         } else {
                             ai.antigem.ui.agents.AgentManagementLink(
@@ -607,7 +608,7 @@ fun SettingsDialog(
                         }
 
                         SettingsSection.OPENCODE_PAGE -> if (openCode != null && providerReady(ai.antigem.domain.model.AgentKind.OPENCODE)) {
-                            ai.antigem.ui.opencode.OpenCodeSettingsScreen(openCode, openCodePage)
+                            ai.antigem.ui.opencode.OpenCodeSettingsScreen(openCode, openCodePage, sharedMcpManager)
                         } else {
                             ai.antigem.ui.agents.AgentManagementLink(
                                 onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
@@ -616,7 +617,7 @@ fun SettingsDialog(
                         }
 
                         SettingsSection.CLAUDE_PAGE -> if (claude != null && providerReady(ai.antigem.domain.model.AgentKind.CLAUDE)) {
-                            ai.antigem.ui.claude.ClaudeSettingsScreen(claude, claudePage) { navigateBackFrom(section) }
+                            ai.antigem.ui.claude.ClaudeSettingsScreen(claude, claudePage, sharedMcpManager) { navigateBackFrom(section) }
                         } else {
                             ai.antigem.ui.agents.AgentManagementLink(
                                 onOpenAgents = { openShortcut(section, SettingsSection.AGENTS) },
@@ -646,6 +647,7 @@ fun SettingsDialog(
 
                         SettingsSection.DSH_PAGE, SettingsSection.DSH_ACCOUNT_SERVER -> if (isDshPage && providerReady(ai.antigem.domain.model.AgentKind.DSH) && dsh != null) {
                             ai.antigem.ui.dsh.DshSettingsScreen(dsh, activeDshPage,
+                                sharedMcpManager = sharedMcpManager,
                                 onOpenServer = {
                                     if (isActive && currentSection == section) currentSection = SettingsSection.DSH_ACCOUNT_SERVER
                                 })

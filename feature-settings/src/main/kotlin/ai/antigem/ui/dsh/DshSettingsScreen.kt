@@ -72,6 +72,7 @@ enum class DshSettingsPage(@StringRes val titleRes: Int) {
     SERVER(R.string.agclio_settings_dsh_page_server),
     MODELS(R.string.agclio_settings_dsh_page_models),
     ENGINE(R.string.agclio_settings_dsh_page_engine),
+    MCP(R.string.settings_section_shared_mcp_title),
     PLUGINS(R.string.agclio_settings_dsh_page_plugins),
     SKILLS(R.string.agclio_settings_dsh_page_skills),
     SCHEDULES(R.string.agclio_settings_dsh_page_schedules),
@@ -229,12 +230,13 @@ fun DshSettingsGroup(
                 row(DshSettingsPage.INSTRUCTIONS, DsRoundedIcons.File)
             ),
             listOf(
-                row(DshSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
+                row(DshSettingsPage.MCP, DsRoundedIcons.Mcp),
                 row(
                     DshSettingsPage.SKILLS,
                     DsRoundedIcons.Skills,
                     value = if (runtimeSkills.isNotEmpty()) pluralStringResource(R.plurals.agclio_settings_dsh_skill_count, runtimeSkills.size, runtimeSkills.size) else null
                 ),
+                row(DshSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
                 row(
                     DshSettingsPage.SCHEDULES,
                     DsRoundedIcons.Notifications,
@@ -255,10 +257,12 @@ fun DshSettingsGroup(
 fun DshSettingsScreen(
     backend: DshChatBackend,
     page: DshSettingsPage = DshSettingsPage.ACCOUNT,
+    sharedMcpManager: ai.antigem.data.agent.extensions.SharedMcpManager? = null,
     onOpenServer: () -> Unit = {},
     onBack: () -> Unit = {}
 ) {
     when (page) {
+        DshSettingsPage.MCP -> ai.antigem.ui.settings.AgentNativeMcpPage(AgentKind.DSH, sharedMcpManager)
         DshSettingsPage.ACCOUNT -> DshAccountPage(backend, onOpenServer)
         DshSettingsPage.SERVER -> DshServerPage(backend)
         DshSettingsPage.MODELS -> DshModelsSettingsPage(backend, onBack)

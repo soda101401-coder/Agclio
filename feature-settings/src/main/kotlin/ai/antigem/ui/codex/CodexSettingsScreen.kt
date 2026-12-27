@@ -71,6 +71,7 @@ enum class CodexSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     ACCOUNT(R.string.claude_settings_screen_account, R.string.agent_settings_sign_in_with_chatgpt_or_sign_out),
     USAGE(R.string.codex_settings_screen_usage_limits, R.string.agent_settings_how_much_of_your_plan_s_limits_is_used_and_when_they_reset),
     PERMISSIONS(R.string.app_permissions_dialog_permissions, R.string.agent_settings_what_codex_asks_before_acting_in_new_chats),
+    MCP(R.string.settings_section_shared_mcp_title, R.string.agent_mcp_subtitle),
     PLUGINS(R.string.agclio_codex_native_plugins_title, R.string.agent_settings_install_plugins_from_codex_catalog_or_any_github_marketplace),
     SKILLS(R.string.agent_settings_skills, R.string.agent_settings_add_skills_from_github_update_or_remove_them),
     HOOKS(R.string.codex_hooks_title, R.string.codex_hooks_subtitle),
@@ -126,6 +127,7 @@ fun CodexSettingsGroup(backend: CodexSessionFacade, cardBg: Color, header: (@Com
             ),
             listOf(
                 row(CodexSettingsPage.PERMISSIONS, DsRoundedIcons.Security),
+                row(CodexSettingsPage.MCP, DsRoundedIcons.Mcp),
                 row(CodexSettingsPage.SKILLS, DsRoundedIcons.Skills),
                 row(CodexSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
                 row(CodexSettingsPage.MEMORY, DsRoundedIcons.Memory)
@@ -147,7 +149,12 @@ fun CodexSettingsScreen(
     backend: CodexSessionFacade,
     page: CodexSettingsPage = CodexSettingsPage.ACCOUNT,
     pluginEntry: CodexPluginEntry? = null,
+    sharedMcpManager: ai.antigem.data.agent.extensions.SharedMcpManager? = null,
 ) {
+    if (page == CodexSettingsPage.MCP) {
+        ai.antigem.ui.settings.AgentNativeMcpPage(AgentKind.CODEX, sharedMcpManager)
+        return
+    }
     if (page == CodexSettingsPage.REMOTE_CONTROL) {
         CodexRemoteControlPage(backend)
         return

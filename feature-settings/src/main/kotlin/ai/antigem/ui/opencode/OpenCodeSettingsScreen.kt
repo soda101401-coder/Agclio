@@ -74,7 +74,9 @@ enum class OpenCodeSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     SERVER(R.string.codex_settings_screen_server_install, R.string.agent_settings_install_update_and_restart_opencode),
     DEFAULTS(R.string.app_permissions_dialog_permissions, R.string.agent_settings_what_opencode_asks_before_acting_and_the_agent_of_new_chats),
     PROVIDERS(R.string.agent_settings_custom_providers, R.string.agent_settings_sign_in_or_add_an_api_key_or_add_any_openai_or_anthropic_com),
-    SKILLS(R.string.settings_section_skills_plugins_title, R.string.agent_settings_add_skills_from_github_update_or_remove_them),
+    MCP(R.string.settings_section_shared_mcp_title, R.string.agent_mcp_subtitle),
+    SKILLS(R.string.agent_settings_skills, R.string.agent_settings_add_skills_from_github_update_or_remove_them),
+    PLUGINS(R.string.android_dev_screen_plugins, R.string.agent_settings_installed_plugins_catalog_and_marketplaces),
     INSTRUCTIONS(R.string.agent_settings_native_instructions, R.string.agent_settings_native_instructions_subtitle)
 }
 
@@ -153,7 +155,9 @@ fun OpenCodeSettingsGroup(backend: OpenCodeSessionFacade, cardBg: Color, header:
             ),
             listOf(
                 row(OpenCodeSettingsPage.DEFAULTS, DsRoundedIcons.Settings),
+                row(OpenCodeSettingsPage.MCP, DsRoundedIcons.Mcp),
                 row(OpenCodeSettingsPage.SKILLS, DsRoundedIcons.Skills),
+                row(OpenCodeSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
                 row(OpenCodeSettingsPage.INSTRUCTIONS, DsRoundedIcons.File)
             )
         )
@@ -164,12 +168,22 @@ fun OpenCodeSettingsGroup(backend: OpenCodeSessionFacade, cardBg: Color, header:
 @Composable
 fun OpenCodeSettingsScreen(
     backend: OpenCodeSessionFacade,
-    page: OpenCodeSettingsPage = OpenCodeSettingsPage.SERVER
+    page: OpenCodeSettingsPage = OpenCodeSettingsPage.SERVER,
+    sharedMcpManager: ai.antigem.data.agent.extensions.SharedMcpManager? = null,
 ) {
+    if (page == OpenCodeSettingsPage.MCP) {
+        ai.antigem.ui.settings.AgentNativeMcpPage(ai.antigem.domain.model.AgentKind.OPENCODE, sharedMcpManager)
+        return
+    }
+    if (page == OpenCodeSettingsPage.PLUGINS) {
+        SettingsPageBody {
+            OpenCodeNativePluginsPanel(backend)
+        }
+        return
+    }
     if (page == OpenCodeSettingsPage.SKILLS) {
         var skillRevision by remember(backend) { mutableStateOf(0) }
         SettingsPageBody {
-            OpenCodeNativePluginsPanel(backend)
             OpenCodeRegisteredSkills(backend, skillRevision)
             ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.OPENCODE, AppColors.primary,
                 onChanged = { skillRevision++ })

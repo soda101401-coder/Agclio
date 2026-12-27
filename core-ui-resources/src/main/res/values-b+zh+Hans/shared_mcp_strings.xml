@@ -37,4 +37,22 @@
     <string name="shared_mcp_search_extensions">搜索扩展</string>
     <string name="shared_mcp_show_all">查看全部</string>
     <string name="shared_mcp_show_less">收起</string>
+    <string name="agent_mcp_subtitle">管理当前智能体接入的 MCP 服务器</string>
+    <string name="agent_mcp_add_remote">添加远程 MCP</string>
+    <string name="agent_mcp_add_local">添加本地命令 MCP</string>
+    <string name="agent_mcp_import_json">粘贴配置导入</string>
+    <string name="agent_mcp_mount_shared">从共享 MCP 挂载</string>
+    <string name="agent_mcp_mount_empty">共享 MCP 中的服务器均已启用</string>
+    <string name="agent_mcp_section_enabled">当前智能体已启用</string>
+    <string name="agent_mcp_section_available">可从共享 MCP 挂载</string>
+    <string name="agent_mcp_empty_title">暂无 MCP 服务器</string>
+    <string name="agent_mcp_empty_subtitle">点击右上角「+」添加服务器或从共享 MCP 挂载。</string>
+    <string name="agent_mcp_source_shared">共享</string>
+    <string name="agent_mcp_source_remote">远程</string>
+    <string name="agent_mcp_source_local">本地</string>
+    <string name="agent_mcp_detail_detach">从此智能体停用</string>
+    <string name="agent_mcp_detail_enable">为此智能体启用</string>
+    <string name="agent_mcp_detail_endpoint">地址</string>
+    <string name="agent_mcp_detail_command">命令</string>
+    <string name="agent_mcp_detail_status">状态</string>
 </resources>

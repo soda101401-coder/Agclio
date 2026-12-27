@@ -31,7 +31,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsFormFieldRow
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -186,15 +188,16 @@ private fun AgentMcpServerFormFields(
             enabled = !saving,
             modifier = Modifier.fillMaxWidth()
         )
-        DsFormFieldRow(
-            label = stringResource(R.string.browser_screen_name),
+        DsTextField(
             value = d.name,
             onValueChange = { onDraftChange(d.copy(name = it)) },
+            label = stringResource(R.string.browser_screen_name),
             placeholder = "filesystem / github",
             enabled = isNew && !saving,
             isError = d.name.isNotBlank() && !nameOk,
-            required = true,
-            showDivider = false
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth()
         )
         d.disabled?.let { disabled ->
             DsSettingsRow(
@@ -218,25 +221,30 @@ private fun AgentMcpServerFormFields(
             val details = if (remote) d.headers else d.env
             DsSpacedColumn(verticalSpacing = AgclioDesign.spacing.sm) {
                 if (remote) {
-                    DsFormFieldRow(
-                        label = "URL",
+                    DsTextField(
                         value = d.url,
                         onValueChange = { onDraftChange(d.copy(url = it)) },
+                        label = "URL",
                         placeholder = "https://example.com/mcp",
                         enabled = !saving,
-                        isUrl = true,
-                        required = true,
-                        showDivider = false
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Uri,
+                            imeAction = ImeAction.Done
+                        ),
+                        modifier = Modifier.fillMaxWidth()
                     )
                 } else {
-                    DsFormFieldRow(
-                        label = stringResource(R.string.agy_cloud_ui_command),
+                    DsTextField(
                         value = d.command,
                         onValueChange = { onDraftChange(d.copy(command = it)) },
+                        label = stringResource(R.string.agy_cloud_ui_command),
                         placeholder = "npx -y @modelcontextprotocol/server-filesystem ~/projects",
                         enabled = !saving,
-                        required = true,
-                        showDivider = false
+                        singleLine = false,
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
                 DsDisclosureHeader(
