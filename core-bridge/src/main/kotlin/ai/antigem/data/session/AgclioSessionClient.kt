@@ -1,6 +1,5 @@
 package ai.antigem.data.session
 
-import ai.antigem.data.local.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
@@ -35,7 +34,6 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.io.Closeable
 import java.io.IOException
-import java.net.Proxy
 import java.util.concurrent.TimeUnit
 
 /**
@@ -63,7 +61,7 @@ class AgclioSessionClient(
 
     companion object {
         const val CAPABILITY = "session-runtime-v2"
-        const val PROFILE_HEADER = "x-agclio-persistence-environment"
+        const val PROFILE_HEADER = AGCLIO_PROFILE_HEADER
         const val CODEX_GENERATION_HEADER = "x-agclio-codex-generation"
         const val INSTANCE_ID_HEADER = "x-agclio-instance-id"
         const val ERR_QUOTA_EXHAUSTED = -32003
@@ -72,11 +70,7 @@ class AgclioSessionClient(
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
     }
 
-    private val http: OkHttpClient = httpClient ?: SharedHttpClient.root.newBuilder()
-        .proxy(Proxy.NO_PROXY)
-        .retryOnConnectionFailure(false)
-        .readTimeout(150, TimeUnit.SECONDS)
-        .build()
+    private val http: OkHttpClient = httpClient ?: noProxyHttpClientBuilder(readTimeoutSeconds = 150).build()
 
     private val resourceHttp by lazy { http.newBuilder().followRedirects(false).followSslRedirects(false).build() }
 
@@ -727,25 +721,13 @@ class AgclioSessionClient(
             val raw = response.body?.string().orEmpty()
             val obj = runCatching { SessionRuntimeJson.parseToJsonElement(raw).jsonObject }.getOrNull()
             if (!response.isSuccessful || obj?.get("success")?.jsonPrimitive?.booleanOrNull != true) {
-                val errorEl = obj?.get("error")
-                val errorObj = errorEl as? JsonObject
-                val msg = (errorEl as? JsonPrimitive)?.contentOrNull
-                    ?: (errorObj?.get("message") as? JsonPrimitive)?.contentOrNull
-                    ?: "SessionRuntime HTTP ${response.code}"
-                val outcome = (obj?.get("outcome") as? JsonPrimitive)?.contentOrNull
-                val stringCode = (obj?.get("code") as? JsonPrimitive)?.contentOrNull
-                    ?: (errorObj?.get("code") as? JsonPrimitive)?.contentOrNull
-                    ?: (obj?.get("errorCode") as? JsonPrimitive)?.contentOrNull
-                val errorCode = (obj?.get("errorCode") as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
-                    ?: stringCode?.toIntOrNull()
-                val wakeRequired = (obj?.get("wakeRequired") as? JsonPrimitive)?.booleanOrNull == true ||
-                    stringCode.equals("RUNTIME_SLEEPING", ignoreCase = true)
+                val decoded = decodeBridgeErrorEnvelope(obj, "SessionRuntime HTTP ${response.code}")
                 throw SessionCommandFailure(
-                    message = msg,
-                    outcome = outcome,
-                    errorCode = errorCode,
-                    driverCode = stringCode,
-                    wakeRequired = wakeRequired,
+                    message = decoded.message,
+                    outcome = decoded.outcome,
+                    errorCode = decoded.numericCode,
+                    driverCode = decoded.code,
+                    wakeRequired = decoded.wakeRequired,
                 )
             }
             return obj

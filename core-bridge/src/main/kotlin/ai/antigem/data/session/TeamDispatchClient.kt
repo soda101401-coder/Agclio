@@ -1,6 +1,5 @@
 package ai.antigem.data.session
 
-import ai.antigem.data.local.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -17,14 +16,12 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.net.Proxy
-import java.util.concurrent.TimeUnit
 
 /**
  * Thin Kotlin client for the Rust `TeamControlPlane` routes,
  * enabling direct Rust-to-Rust team dispatch via `SessionRuntime`.
  */
-class TeamControlClient(
+class TeamDispatchClient(
     private val baseUrlProvider: () -> String,
     private val headersProvider: () -> Map<String, String> = { emptyMap() },
     private val requestAuthorizer: (suspend (Request) -> Request)? = null,
@@ -35,11 +32,7 @@ class TeamControlClient(
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
     }
 
-    private val http: OkHttpClient = httpClient ?: SharedHttpClient.root.newBuilder()
-        .proxy(Proxy.NO_PROXY)
-        .retryOnConnectionFailure(false)
-        .readTimeout(readTimeoutSeconds, TimeUnit.SECONDS)
-        .build()
+    private val http: OkHttpClient = httpClient ?: noProxyHttpClientBuilder(readTimeoutSeconds = readTimeoutSeconds).build()
 
     private fun baseUrl(): String = baseUrlProvider().trimEnd('/')
 

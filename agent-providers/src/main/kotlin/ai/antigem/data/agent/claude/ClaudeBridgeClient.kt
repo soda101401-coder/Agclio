@@ -17,26 +17,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.jsonObject
 import java.util.concurrent.TimeUnit
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
 
 /**
  * Talks to the bridge's `/api/claude/` endpoints. The bridge runs the `claude` processes; this client never touches
@@ -48,12 +40,6 @@ class ClaudeBridgeClient(
 ) {
     private val jsonType = "application/json".toMediaType()
     private fun managedRemote() = context?.let(RemoteServerManager::usesManagedRustClaude) == true
-    private data class RemoteBinding(val base: String, val header: String, val generation: Long, val first: Long) {
-        fun isCurrent() = AuthPreferences.isRemoteEndpoint() &&
-            AuthPreferences.currentBridgeHttpUrl.trimEnd('/') == base &&
-            AuthPreferences.currentFramedHeader == header
-    }
-    private val remoteBindings = java.util.concurrent.ConcurrentHashMap<String, RemoteBinding>()
 
     private suspend fun remoteState(id: String): JSONObject =
         get<kotlinx.serialization.json.JsonObject>("/sessions/$id/binding").getOrThrow().let {
@@ -62,17 +48,6 @@ class ClaudeBridgeClient(
             }
         }
 
-    private class TerminalSessionException(message: String) : IllegalStateException(message)
-
-    private fun remoteBinding(state: JSONObject, base: String, header: String): RemoteBinding {
-        if (!state.optBoolean("success")) {
-            error(state.optString("error", "Claude 远程进程未就绪"))
-        }
-        if (!state.optBoolean("live") || state.optBoolean("reaped") || (state.has("exists") && !state.optBoolean("exists"))) {
-            throw TerminalSessionException(state.optString("error", "Claude 远程进程未就绪"))
-        }
-        return RemoteBinding(base, header, state.getLong("generation"), state.getLong("bufferStartSeq"))
-    }
 
     private fun url(path: String) = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/claude" + path
 
@@ -453,120 +428,7 @@ class ClaudeBridgeClient(
         managedRemote = managedRemote(),
         managedComponent = context?.let(RemoteServerManager::usesManagedRustClaudeComponent) == true,
     )
-
-    /**
-     * Attaches to a session's WebSocket. Frames with `seq >= since` still in the bridge buffer are replayed first
-     * (`since = -1`: no replay). Spawn options apply when the bridge starts the process for the first message.
-     */
-    fun connect(sessionId: String, since: Long, spawn: BridgeConfigFrame): Flow<ClaudeSocketEvent> =
-        connectRust(sessionId, since)
-
-    private fun connectRust(sessionId: String, since: Long): Flow<ClaudeSocketEvent> = callbackFlow {
-        val current: () -> Boolean
-        val connectSocket: (WebSocketListener) -> WebSocket
-        try {
-            if (managedRemote()) {
-                val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-                val header = AuthPreferences.currentFramedHeader
-                val binding = remoteBinding(remoteState(sessionId), base, header)
-                val previous = remoteBindings[sessionId]
-                if (previous != null && since >= 0 &&
-                    !(previous.base == binding.base && previous.header == binding.header && previous.generation == binding.generation)) {
-                    throw TerminalSessionException("Claude 远程会话代际已切换，请重新加载历史。")
-                }
-                remoteBindings[sessionId] = binding
-                current = { binding.isCurrent() && managedRemote() && remoteBindings[sessionId]?.generation == binding.generation }
-                val target = "$base/api/claude/sessions/$sessionId/socket".toHttpUrl().newBuilder()
-                    .addQueryParameter("generation", binding.generation.toString())
-                    .addQueryParameter("since", (if (since < 0) binding.first else since).toString()).build()
-                connectSocket = { listener -> bridge.wsClient.newWebSocket(Request.Builder().url(target).build(), listener) }
-            } else if (AuthPreferences.isRemoteEndpoint()) {
-                throw TerminalSessionException("仅支持本地或托管远程 Rust Claude 会话，已停用旧版远程 Go 桥接连接。")
-            } else {
-                val binding = RustClaudeRuntime.chatBinding(sessionId)
-                    ?: throw TerminalSessionException("Claude 本地会话已结束")
-                current = binding::isCurrent
-                connectSocket = { listener -> binding.connect(since, listener) }
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            val msg = failure.message.orEmpty()
-            val isTerminal = failure is TerminalSessionException ||
-                failure is ClaudeBridgeOutdatedException ||
-                msg.contains("HTTP 404") ||
-                msg.contains("HTTP 410") ||
-                msg.contains("HTTP 401") ||
-                msg.contains("HTTP 403")
-            trySend(ClaudeSocketEvent.Closed(failure.message, terminal = isTerminal))
-            close()
-            return@callbackFlow
-        }
-        val terminal = java.util.concurrent.atomic.AtomicBoolean(false)
-        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
-        fun finishOnce(error: String?, isTerminal: Boolean) {
-            if (finished.compareAndSet(false, true)) {
-                trySend(ClaudeSocketEvent.Closed(error, terminal = isTerminal))
-                close()
-            }
-        }
-        val listener = object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (!current()) {
-                    webSocket.cancel()
-                    finishOnce("Claude Rust binding changed", isTerminal = true)
-                    return
-                }
-                trySend(ClaudeSocketEvent.Opened(ClaudeSocket(webSocket, current)))
-            }
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                if (!current()) {
-                    webSocket.cancel()
-                    finishOnce("Claude Rust binding changed", isTerminal = true)
-                    return
-                }
-                val frame = try {
-                    ClaudeJson.decodeFromString<BridgeFrame>(text)
-                } catch (_: Exception) {
-                    terminal.set(true)
-                    webSocket.cancel()
-                    finishOnce("Invalid Claude Rust stream frame", isTerminal = true)
-                    return
-                }
-                if (frame.type == "bridge_error" || frame.type == "bridge_state" && frame.event == "exited") terminal.set(true)
-                if (trySend(ClaudeSocketEvent.Frame(frame)).isFailure) {
-                    finished.set(true)
-                    webSocket.cancel()
-                    close(IllegalStateException("Claude Rust receive queue closed"))
-                }
-            }
-            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                // Never echo 1005/1006/1015 which OkHttp rejects with IllegalArgumentException.
-                webSocket.close(1000, null)
-            }
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                finishOnce(null, isTerminal = terminal.get() || code in setOf(1008, 4401, 4403))
-            }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                finishOnce(
-                    t.message.takeUnless { terminal.get() },
-                    isTerminal = terminal.get() || !current() || response?.code in setOf(401, 403, 404, 409)
-                )
-            }
-        }
-        val ws = try {
-            connectSocket(listener)
-        } catch (failure: Exception) {
-            finishOnce(failure.message, isTerminal = !current() || failure is TerminalSessionException)
-            return@callbackFlow
-        }
-        awaitClose {
-            finished.set(true)
-            if (!ws.close(1000, null)) ws.cancel()
-        }
-    }.buffer(Channel.UNLIMITED)
 }
-
 /** Nothing answered at the bridge address (not running yet, stopped, or unreachable). */
 fun Throwable.isBridgeUnreachable(): Boolean =
     this is java.net.ConnectException || this is java.net.NoRouteToHostException || this is java.net.UnknownHostException ||
@@ -614,17 +476,3 @@ object BridgeStartup {
 class ClaudeBridgeOutdatedException(
     message: String = "正在运行的桥接服务还不支持 Claude Code，重启本地服务加载新版本。"
 ) : IllegalStateException(message)
-
-class ClaudeSocket internal constructor(private val ws: WebSocket, private val current: (() -> Boolean)? = null) {
-    fun isCurrent(): Boolean = current?.invoke() == true
-    fun send(text: String): Boolean = current?.invoke() != false && ws.send(text)
-    fun close() {
-        ws.close(1000, null)
-    }
-}
-
-sealed interface ClaudeSocketEvent {
-    data class Opened(val socket: ClaudeSocket) : ClaudeSocketEvent
-    data class Frame(val frame: BridgeFrame) : ClaudeSocketEvent
-    data class Closed(val error: String?, val terminal: Boolean = false) : ClaudeSocketEvent
-}

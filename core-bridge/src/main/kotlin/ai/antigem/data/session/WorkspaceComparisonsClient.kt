@@ -9,8 +9,6 @@ import kotlinx.serialization.json.*
 import okhttp3.Request
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.net.Proxy
-import java.util.concurrent.TimeUnit
 
 class ComparisonRequestFailure(val status: Int, message: String) : IllegalStateException(message)
 
@@ -30,10 +28,7 @@ class WorkspaceComparisonsClient private constructor(
 
     companion object {
         private const val CAPABILITY = "workspace-comparisons-v1"
-        private val http by lazy {
-            SharedHttpClient.root.newBuilder().proxy(Proxy.NO_PROXY).connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(240, TimeUnit.SECONDS).retryOnConnectionFailure(false).build()
-        }
+        private val http by lazy { noProxyHttpClientBuilder(connectTimeoutSeconds = 10, readTimeoutSeconds = 240).build() }
 
         suspend fun open(context: Context, runtime: RuntimeEnvironment, selected: () -> Boolean): WorkspaceComparisonsClient {
             val app = context.applicationContext

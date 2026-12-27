@@ -23,7 +23,7 @@ import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.localTeamHosts
 import ai.antigem.data.session.AgclioSessionClient
-import ai.antigem.data.session.TeamControlClient
+import ai.antigem.data.session.TeamDispatchClient
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.SessionKey
 import ai.antigem.data.local.RustPermissionManager
@@ -243,7 +243,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
     ) : NativeTeamChild {
         private val key = SessionKey(binding.profile, ProviderId.CODEX, id)
         override val nativeOwner:TeamNativeOwner? get() = if(binding.isLive() && RustCodexRuntime.isActiveBinding(app,codexBinding)) TeamNativeOwner(key.profile,key.provider.wire,key.conversationId,binding.runtime.id,codexBinding.generation.toString()) else null
-        private val dispatch = TeamControlClient({ codexBinding.session.baseUrl }, { mapOf(codexBinding.session.authHeaderName to "1") }, readTimeoutSeconds = 150)
+        private val dispatch = TeamDispatchClient({ codexBinding.session.baseUrl }, { mapOf(codexBinding.session.authHeaderName to "1") }, readTimeoutSeconds = 150)
         private val route = mapOf(AgclioSessionClient.CODEX_GENERATION_HEADER to codexBinding.generation.toString())
         @Volatile private var activeTurnId: String? = null
         @Volatile private var running = false

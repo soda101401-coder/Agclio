@@ -3,7 +3,7 @@ package ai.antigem.data.agent.team
 import ai.antigem.data.session.AgclioSessionClient
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.SessionAttachment
-import ai.antigem.data.session.TeamControlClient
+import ai.antigem.data.session.TeamDispatchClient
 import ai.antigem.data.session.SessionKey
 import ai.antigem.data.session.SessionSnapshot
 import kotlinx.serialization.json.JsonArray
@@ -17,7 +17,7 @@ import kotlinx.serialization.json.put
 /** An ACP child is a Rust-owned session on exactly one acquired native execution. */
 internal class AcpTeamNativeWire(
     private val client: AgclioSessionClient,
-    private val dispatch: TeamControlClient,
+    private val dispatch: TeamDispatchClient,
     private val profile: String,
     private val providerId: String,
     private val runtimeId: String,

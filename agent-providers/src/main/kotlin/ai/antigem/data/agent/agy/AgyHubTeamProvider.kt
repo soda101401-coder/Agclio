@@ -19,7 +19,7 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.session.AgclioV2ServicesClient
 import ai.antigem.data.session.AgclioSessionClient
-import ai.antigem.data.session.TeamControlClient
+import ai.antigem.data.session.TeamDispatchClient
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.SessionKey
 import ai.antigem.data.session.SessionRuntimeJson
@@ -217,7 +217,7 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
         private val key=SessionKey(binding.profile,ProviderId.AGY,id)
         override val nativeOwner:TeamNativeOwner? get()=if(started && !canceled && binding.isLive() && host.isAlive && LocalServerManager.isCurrentAgyHubRpcBinding(hubOwner)) TeamNativeOwner(key.profile,key.provider.wire,key.conversationId,binding.runtime.id,hubOwner.generation.toString()) else null
         private val session=AgclioSessionClient({host.baseUrl},{mapOf(host.authHeaderName to "1")})
-        private val dispatch=TeamControlClient({host.baseUrl},{mapOf(host.authHeaderName to "1")},readTimeoutSeconds=150)
+        private val dispatch=TeamDispatchClient({host.baseUrl},{mapOf(host.authHeaderName to "1")},readTimeoutSeconds=150)
         private val route=mapOf("x-agclio-team-generation" to hubOwner.generation.toString())
         private suspend fun sendNative(text:String,attachments:List<ChatAttachment>,strategy:String,supplement:Boolean=false):Result<kotlinx.serialization.json.JsonElement>{
             pinned.verify()

@@ -210,12 +210,8 @@ object DshLocalRuntime {
         return runCatching {
             AgentPersistentStorage.withAgentLock(context, AgentPersistentStorage.AgentScope.DSH) {
                 val hostDir = AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.DSH)
-                val plugin=java.io.File(hostDir,pluginName)
-                val source=context.assets.open("linux/$pluginName").use{it.readBytes()}
-                if(!plugin.isFile||!plugin.readBytes().contentEquals(source)){
-                    val temp=java.nio.file.Files.createTempFile(hostDir.toPath(),".team-plugin-",".tmp")
-                    try{java.nio.file.Files.write(temp,source);java.nio.file.Files.move(temp,plugin.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING)}finally{java.nio.file.Files.deleteIfExists(temp)}
-                }
+                val plugin = java.io.File(hostDir, pluginName)
+                materializeAssetAtomically(context, "linux/$pluginName", plugin, ".team-plugin-")
                 val hostFile = java.io.File(hostDir, STARTUP_PATCH_FILENAME)
                 val existing = if (hostFile.isFile) runCatching { hostFile.readText(Charsets.UTF_8) }.getOrNull() else null
                 if (existing != yaml) {

@@ -1,7 +1,6 @@
 package ai.antigem.data.session
 
 import ai.antigem.data.local.RustPublicServices
-import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.local.routeSharedBridge
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
@@ -12,8 +11,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
-import java.net.Proxy
-import java.util.concurrent.TimeUnit
 
 @Serializable
 internal data class AgyWorkspaceSecurityIntent(
@@ -57,10 +54,7 @@ data class AgyWorkspaceSecurityReceipt(
 
 /** Thin, owner-bound transport. Native policy decisions and confirmation belong to Rust. */
 object AgyWorkspaceSecurityV2 {
-    private val http by lazy {
-        SharedHttpClient.root.newBuilder().proxy(Proxy.NO_PROXY).connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(120, TimeUnit.SECONDS).writeTimeout(20, TimeUnit.SECONDS).retryOnConnectionFailure(false).build()
-    }
+    private val http by lazy { noProxyHttpClientBuilder(connectTimeoutSeconds = 10, readTimeoutSeconds = 120, writeTimeoutSeconds = 20).build() }
 
     private suspend fun request(
         pinned: AgyHubPinnedOperation,

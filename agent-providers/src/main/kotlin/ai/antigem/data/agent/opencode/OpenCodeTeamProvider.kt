@@ -40,7 +40,7 @@ internal class OpenCodeTeamProvider(private val app:Application):NativeTeamProvi
         val conn=checkNotNull(target.connection);check(target.native&&conn.runtimeId==binding.runtime.id)
         val headers=mapOf(AgclioSessionClient.INSTANCE_ID_HEADER to conn.runtimeId,"x-agclio-opencode-generation" to conn.generation)
         val client=AgclioSessionClient(baseUrlProvider={conn.host.baseUrl},headersProvider={mapOf(conn.host.authHeaderName to "1")})
-        val dispatch=TeamControlClient(baseUrlProvider={conn.host.baseUrl},headersProvider={mapOf(conn.host.authHeaderName to "1")},readTimeoutSeconds=150)
+        val dispatch=TeamDispatchClient(baseUrlProvider={conn.host.baseUrl},headersProvider={mapOf(conn.host.authHeaderName to "1")},readTimeoutSeconds=150)
         val childId=OpenCodeSessionFacade.newId("ses",descending=true)
         val model=request.profile.modelId.ifBlank{client.providerControls(binding.profile,ProviderId.OPENCODE,runtimeId=conn.runtimeId,extraHeaders=headers,cwd=cwd).getOrThrow().catalog.configOptions.firstOrNull{it.id=="model"}?.value?.jsonPrimitive?.contentOrNull.orEmpty()}
         val created=client.createSession(binding.profile,ProviderId.OPENCODE,buildJsonObject{
@@ -62,7 +62,7 @@ internal class OpenCodeTeamProvider(private val app:Application):NativeTeamProvi
             throw failure
         }
     }
-    private inner class Child(private val backend:OpenCodeSessionFacade,private val target:OpenCodeBridgeClient.McpLocation,private val binding:TeamRuntimeBinding,created:SessionSnapshot,private val client:AgclioSessionClient,private val dispatch:TeamControlClient,private val headers:Map<String,String>,private val cwd:String):NativeTeamChild{
+    private inner class Child(private val backend:OpenCodeSessionFacade,private val target:OpenCodeBridgeClient.McpLocation,private val binding:TeamRuntimeBinding,created:SessionSnapshot,private val client:AgclioSessionClient,private val dispatch:TeamDispatchClient,private val headers:Map<String,String>,private val cwd:String):NativeTeamChild{
         private val key=created.key;override val id=key.conversationId;override val nativeOwner=TeamNativeOwner(key.profile,key.provider.wire,key.conversationId,target.runtimeId,generation=target.connection?.generation);private val cancelled=AtomicBoolean();private val closed=AtomicBoolean();private var lastObserved=created
         private var scopedActor=false
         override val nativeCapabilities get()=capabilities.copy(supportsMultiHop=scopedActor)

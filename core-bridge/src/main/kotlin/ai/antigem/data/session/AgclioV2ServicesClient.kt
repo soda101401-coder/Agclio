@@ -1,7 +1,6 @@
 package ai.antigem.data.session
 
 import ai.antigem.data.local.RustPublicServices
-import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.local.routeSharedBridge
 import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
@@ -28,7 +27,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.net.Proxy
 import java.util.concurrent.TimeUnit
 
 /**
@@ -44,7 +42,7 @@ class AgclioV2ServicesClient(
     httpClient: OkHttpClient? = null,
 ) {
     companion object {
-        const val PROFILE_HEADER = "x-agclio-persistence-environment"
+        const val PROFILE_HEADER = AGCLIO_PROFILE_HEADER
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
         private val WAKE_SAFE_AUTH_ACTIONS = setOf(
             "status", "rate_limits", "login-state", "login-start",
@@ -56,7 +54,7 @@ class AgclioV2ServicesClient(
             val scope=RustPublicServices.sharedBridgeScope()
             return AgclioV2ServicesClient(
                 baseUrlProvider={url},
-                httpClient=nativeHostTimeoutSeconds?.let { seconds -> SharedHttpClient.root.newBuilder().proxy(Proxy.NO_PROXY).connectTimeout(10,TimeUnit.SECONDS).readTimeout(seconds,TimeUnit.SECONDS).writeTimeout(20,TimeUnit.SECONDS).retryOnConnectionFailure(false).build() },
+                httpClient=nativeHostTimeoutSeconds?.let { seconds -> noProxyHttpClientBuilder(connectTimeoutSeconds=10,readTimeoutSeconds=seconds,writeTimeoutSeconds=20).build() },
                 requestAuthorizer={req ->
                     check(RustPublicServices.sharedBridgeScope()==scope) { "Rust Bridge 已切换" }
                     RustPublicServices.routeSharedBridge(req,scope,AgclioSessionClient.CAPABILITY).also {
@@ -78,13 +76,7 @@ class AgclioV2ServicesClient(
         )
     }
 
-    private val client: OkHttpClient = httpClient ?: SharedHttpClient.root.newBuilder()
-        .proxy(Proxy.NO_PROXY)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(false)
-        .build()
+    private val client: OkHttpClient = httpClient ?: noProxyHttpClientBuilder(connectTimeoutSeconds = 10, readTimeoutSeconds = 20, writeTimeoutSeconds = 20).build()
 
     private fun baseUrl(): String = baseUrlProvider().trimEnd('/')
 
@@ -406,27 +398,19 @@ class AgclioV2ServicesClient(
     var onWakeRequired: (suspend (BridgeApiException) -> Boolean)? = null
 
     private fun parseBridgeFailure(obj: JsonObject?, fallbackMessage: String, httpStatus: Int? = null): BridgeApiException {
-        val errorEl = obj?.get("error")
-        val errorObj = errorEl as? JsonObject
-        val msg = (errorEl as? JsonPrimitive)?.contentOrNull
-            ?: (errorObj?.get("message") as? JsonPrimitive)?.contentOrNull
-            ?: obj?.get("message")?.jsonPrimitive?.contentOrNull
-            ?: fallbackMessage
-        val rawCode = (obj?.get("code") as? JsonPrimitive)?.contentOrNull
-            ?: (errorObj?.get("code") as? JsonPrimitive)?.contentOrNull
-            ?: (obj?.get("errorCode") as? JsonPrimitive)?.contentOrNull
-        val numericCode = rawCode?.toIntOrNull()
-            ?: (obj?.get("errorCode") as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
-        val wakeRequired = (obj?.get("wakeRequired") as? JsonPrimitive)?.booleanOrNull == true ||
-            rawCode.equals("RUNTIME_SLEEPING", ignoreCase = true)
-        val outcome = (obj?.get("outcome") as? JsonPrimitive)?.contentOrNull
+        val decoded = decodeBridgeErrorEnvelope(
+            obj = obj,
+            fallbackMessage = fallbackMessage,
+            includeTopLevelMessage = true,
+            preferCodeForNumeric = true,
+        )
         return BridgeApiException(
-            message = msg,
-            code = rawCode,
-            numericCode = numericCode,
-            wakeRequired = wakeRequired,
+            message = decoded.message,
+            code = decoded.code,
+            numericCode = decoded.numericCode,
+            wakeRequired = decoded.wakeRequired,
             httpStatus = httpStatus,
-            outcome = outcome,
+            outcome = decoded.outcome,
         )
     }
 
@@ -689,7 +673,7 @@ class AgclioV2ServicesClient(
     suspend fun verifyDesignTarget(target:ai.antigem.data.webpreview.DesignTarget):Unit=withContext(Dispatchers.IO){
         val body=designTargetJson(target)
         val request=Request.Builder().url("${baseUrl()}/api/v2/design/verify")
-            .applyHeaders(extraHeaders=mapOf("x-agclio-persistence-environment" to target.key.profile))
+            .applyHeaders(extraHeaders=mapOf(PROFILE_HEADER to target.key.profile))
             .post(body.toString().toRequestBody(JSON_MEDIA_TYPE)).build()
         executeCheckedEnvelope(request)
         Unit

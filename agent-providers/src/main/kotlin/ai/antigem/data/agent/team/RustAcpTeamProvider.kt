@@ -10,7 +10,7 @@ import ai.antigem.data.session.RunPhase
 import ai.antigem.data.session.SessionAttachment
 import ai.antigem.data.session.SessionKey
 import ai.antigem.data.session.SessionSnapshot
-import ai.antigem.data.session.TeamControlClient
+import ai.antigem.data.session.TeamDispatchClient
 import ai.antigem.data.session.toSessionAttachment
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatAttachment
@@ -108,7 +108,7 @@ internal class RustAcpTeamProvider(
                 baseUrlProvider = { host.baseUrl },
                 headersProvider = { mapOf(host.authHeaderName to "1") },
             )
-            val dispatch = TeamControlClient(
+            val dispatch = TeamDispatchClient(
                 baseUrlProvider = { host.baseUrl },
                 headersProvider = { mapOf(host.authHeaderName to "1") },
                 readTimeoutSeconds = 150,

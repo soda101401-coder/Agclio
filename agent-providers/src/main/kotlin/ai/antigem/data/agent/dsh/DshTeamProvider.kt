@@ -31,7 +31,7 @@ internal class DshTeamProvider(private val app:Application,private val currentHo
     private fun enabled()=!AgentPreferences.hasChosenSync(app)||AgentKind.DSH in AgentPreferences.enabledSync(app)
     private fun current(binding:TeamRuntimeBinding)=currentHost()?.takeIf{binding.isLive()&&it.isAlive&&AgclioSessionClient.CAPABILITY in it.capabilities&&"team-control-v1" in it.capabilities&&enabled()&&!AuthPreferences.isRemoteEndpoint()&&!DshLocalRuntime.usesRemoteEndpoint(app)}
     private fun client(host:RustLocalBridge.Session)=AgclioSessionClient(baseUrlProvider={host.baseUrl},headersProvider={mapOf(host.authHeaderName to "1")})
-    private fun dispatch(host:RustLocalBridge.Session)=TeamControlClient(baseUrlProvider={host.baseUrl},headersProvider={mapOf(host.authHeaderName to "1")},readTimeoutSeconds=150)
+    private fun dispatch(host:RustLocalBridge.Session)=TeamDispatchClient(baseUrlProvider={host.baseUrl},headersProvider={mapOf(host.authHeaderName to "1")},readTimeoutSeconds=150)
     override suspend fun profiles(binding:TeamRuntimeBinding,filter:AgentKind?):List<TeamMemberProfile>{
         if(filter!=null&&filter!=AgentKind.DSH||AcpPreferences.get(app).selection(AgentKind.DSH)=="acp")return emptyList();val host=current(binding)?:return emptyList()
         val catalog=client(host).providerControls(binding.profile,ProviderId.DSH,runtimeId=binding.runtime.id).getOrNull()?.catalog?:return emptyList()
@@ -50,7 +50,7 @@ internal class DshTeamProvider(private val app:Application,private val currentHo
         check(child.belongs(created)&&created.key.profile==binding.profile&&created.key.provider==ProviderId.DSH&&created.key.conversationId.isNotBlank())
         try{if(request.isolatedDotBranch||request.dotImMode)DotIsolatedSessionRegistry.get(app).register(child.id);child.prepareScopedTeam();return child}catch(failure:Exception){withContext(NonCancellable){runCatching{child.close()}.exceptionOrNull()?.let(failure::addSuppressed)};throw failure}
     }
-    private class Child(private val client:AgclioSessionClient,private val dispatch:TeamControlClient,created:SessionSnapshot,private val runtimeId:String,private val generation:String,private val live:()->Boolean,private val baseCapabilities:TeamProviderCapabilities,private val endpoint:RustPublicServices.TeamMcpEndpoint?):NativeTeamChild{
+    private class Child(private val client:AgclioSessionClient,private val dispatch:TeamDispatchClient,created:SessionSnapshot,private val runtimeId:String,private val generation:String,private val live:()->Boolean,private val baseCapabilities:TeamProviderCapabilities,private val endpoint:RustPublicServices.TeamMcpEndpoint?):NativeTeamChild{
         private val key=created.key;override val id=key.conversationId;override val nativeOwner=TeamNativeOwner(key.profile,key.provider.wire,key.conversationId,runtimeId,generation=generation);private val closed=AtomicBoolean();private val cancelled=AtomicBoolean();private var lastObserved=created
         private var scopedActor:String?=null
         override val nativeCapabilities get()=baseCapabilities.copy(supportsMultiHop=scopedActor!=null)

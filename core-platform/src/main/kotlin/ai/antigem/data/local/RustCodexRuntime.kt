@@ -144,27 +144,19 @@ object RustCodexRuntime {
         }
 
     /** Retire only this environment's daemon, without disabling the Agent. */
-    internal suspend fun stopForRuntime(runtimeId: String) = withContext(Dispatchers.IO) {
-        instances.stopOne(runtimeId, { true }, LocalServerManager::localHostForCleanup) { host ->
-            host.call("/api/local/codex/stop", org.json.JSONObject().put("instance_id", runtimeId), timeoutSeconds = 65)
-        }
-    }
+    internal suspend fun stopForRuntime(runtimeId: String) =
+        instances.stopRustRuntimeInstance(runtimeId, "/api/local/codex/stop", "instance_id")
 
     /** Independent, non-blocking cleanup scoped strictly to the previous runtime. */
-    internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) = withContext(Dispatchers.IO) {
-        runCatching {
-            if (previousRuntime == null) {
-                stopNativeInstances { AuthPreferences.currentRemoteMode }
-            } else {
-                val id = previousRuntime.id
-                instances.stopOne(id, { AuthPreferences.currentRemoteMode }, LocalServerManager::localHostForCleanup) { host ->
-                    host.call("/api/local/codex/stop", org.json.JSONObject().put("instance_id", id), timeoutSeconds = 65)
-                }
-            }
-        }.onFailure {
-            android.util.Log.w("RustCodexRuntime", "Codex cleanup after runtime switch failed", it)
-        }
-    }
+    internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) =
+        instances.cleanupRustRuntimeOnChange(
+            previousRuntime = previousRuntime,
+            stopAllPath = "/api/local/codex/stop-all",
+            stopOnePath = "/api/local/codex/stop",
+            idField = "instance_id",
+            logTag = "RustCodexRuntime",
+            failureMessage = "Codex cleanup after runtime switch failed",
+        )
 
     private fun nativeBinding(instance: Instance, runtime: RuntimeEnvironment,
         session: RustLocalBridge.Session, profile: String): Binding? {

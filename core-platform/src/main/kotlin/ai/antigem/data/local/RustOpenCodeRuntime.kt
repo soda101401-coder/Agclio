@@ -276,27 +276,19 @@ object RustOpenCodeRuntime {
         }
 
     /** Retire only this environment's daemon, without disabling the Agent. */
-    internal suspend fun stopForRuntime(runtimeId: String) = withContext(Dispatchers.IO) {
-        instances.stopOne(runtimeId, { true }, LocalServerManager::localHostForCleanup) { host ->
-            host.call("/api/local/opencode/stop", org.json.JSONObject().put("runtime_id", runtimeId), timeoutSeconds = 65)
-        }
-    }
+    internal suspend fun stopForRuntime(runtimeId: String) =
+        instances.stopRustRuntimeInstance(runtimeId, "/api/local/opencode/stop", "runtime_id")
 
     /** Independent, non-blocking cleanup scoped strictly to the previous runtime. */
-    internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) = withContext(Dispatchers.IO) {
-        runCatching {
-            if (previousRuntime == null) {
-                stopNativeInstances { ai.antigem.data.preferences.AuthPreferences.currentRemoteMode }
-            } else {
-                val id = previousRuntime.id
-                instances.stopOne(id, { ai.antigem.data.preferences.AuthPreferences.currentRemoteMode }, LocalServerManager::localHostForCleanup) { host ->
-                    host.call("/api/local/opencode/stop", JSONObject().put("runtime_id", id), timeoutSeconds = 65)
-                }
-            }
-        }.onFailure {
-            android.util.Log.w("RustOpenCodeRuntime", "OpenCode cleanup after runtime switch failed", it)
-        }
-    }
+    internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) =
+        instances.cleanupRustRuntimeOnChange(
+            previousRuntime = previousRuntime,
+            stopAllPath = "/api/local/opencode/stop-all",
+            stopOnePath = "/api/local/opencode/stop",
+            idField = "runtime_id",
+            logTag = "RustOpenCodeRuntime",
+            failureMessage = "OpenCode cleanup after runtime switch failed",
+        )
 
     fun isStarting(runtimeId: String): Boolean = instances[runtimeId]?.starting == true
 
@@ -356,12 +348,8 @@ object RustOpenCodeRuntime {
             val root=java.io.File(java.io.File(configDir).parentFile ?: error("Missing XDG config root"),"opencode/plugins/agclio-native-team-v2")
             check(root.isDirectory||root.mkdirs())
             check(root.canonicalFile==root.absoluteFile)
-            val target=java.io.File(root,"index.js")
-            val source=context.assets.open("linux/agclio-opencode-team.js").use{it.readBytes()}
-            if(!target.isFile||!target.readBytes().contentEquals(source)) {
-                val temp=java.nio.file.Files.createTempFile(root.toPath(),".agclio-team-",".tmp")
-                try{java.nio.file.Files.write(temp,source);java.nio.file.Files.move(temp,target.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING)}finally{java.nio.file.Files.deleteIfExists(temp)}
-            }
+            val target = java.io.File(root, "index.js")
+            materializeAssetAtomically(context, "linux/agclio-opencode-team.js", target, ".agclio-team-")
             true
         }
     }.getOrDefault(false)
