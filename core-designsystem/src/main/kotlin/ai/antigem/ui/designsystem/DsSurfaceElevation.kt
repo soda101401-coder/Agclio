@@ -2,6 +2,8 @@ package ai.antigem.ui.designsystem
 
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint
+import ai.antigem.theme.GlassMaterialStyle
+import ai.antigem.theme.ThemeManager
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -249,6 +251,7 @@ fun Modifier.dsFloatingSurfaceChrome(
     rimTier: DsSurfaceRimTier = DsSurfaceRimTier.FLOATING,
     rimEnabled: Boolean = true,
     elevationEnabled: Boolean = true,
+    continuousControlRim: Boolean = false,
 ): Modifier {
     val shadowMod = when {
         !elevationEnabled || shadowAlphaScale <= 0.001f -> Modifier
@@ -265,12 +268,16 @@ fun Modifier.dsFloatingSurfaceChrome(
         )
     }
     val hasGlass = backdropBase != null && backdropBase.alpha > 0f && dsMaterialHasBackdrop()
+    val useControlRim = continuousControlRim && rimEnabled &&
+        ThemeManager.glassMaterialStyle != GlassMaterialStyle.SOLID
     val materialMod = when {
         hasGlass && backdropBase != null -> Modifier.dsMaterialBackdrop(
             shape = shape,
             base = backdropBase,
             pressedScale = pressedScale,
+            rim = !useControlRim,
         )
+        useControlRim -> Modifier
         rimEnabled -> Modifier.dsSurfaceInnerRim(
             shape = shape,
             tier = rimTier,
@@ -278,5 +285,6 @@ fun Modifier.dsFloatingSurfaceChrome(
         )
         else -> Modifier
     }
-    return this.then(shadowMod).then(materialMod)
+    val controlRim = if (useControlRim) Modifier.dsFloatingButtonOpticalRim(shape, isDark) else Modifier
+    return this.then(shadowMod).then(materialMod).then(controlRim)
 }

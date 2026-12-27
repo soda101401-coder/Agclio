@@ -98,7 +98,7 @@ fun DsCircleIconButton(
         backdropBase = if (useLiquidCapsulePress) containerColor else null,
         pressedScale = if (animatePress) 1.10f else 1f,
         elevationEnabled = useLiquidCapsulePress,
-        rimEnabled = useLiquidCapsulePress,
+        rimEnabled = useLiquidCapsulePress, continuousControlRim = true,
     )
     val interaction = remember { MutableInteractionSource() }
     val reducedMotion = LocalReducedMotion.current
@@ -230,7 +230,7 @@ fun DsTopBarCapsuleSurface(
         backdropBase = backdropBase,
         pressedScale = 1.06f,
         elevationEnabled = hasFloatingSurface,
-        rimEnabled = hasFloatingSurface,
+        rimEnabled = hasFloatingSurface, continuousControlRim = true,
     )
     Surface(
         modifier = modifier.then(chromeMod),

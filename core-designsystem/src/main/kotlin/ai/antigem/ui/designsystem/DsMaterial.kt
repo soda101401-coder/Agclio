@@ -522,6 +522,7 @@ fun Modifier.dsMaterialBackdrop(
     pressedScale: Float = 1.05f,
     adaptiveLuminance: Boolean = false,
     observePress: Boolean = true,
+    rim: Boolean = true,
 ): Modifier {
     val material = ThemeManager.glassMaterialStyle
     if (material == GlassMaterialStyle.SOLID) {
@@ -530,7 +531,7 @@ fun Modifier.dsMaterialBackdrop(
             .dsSurfaceInnerRim(
                 shape = shape,
                 tier = DsSurfaceRimTier.FLOATING,
-                enabled = base.alpha > 0.01f,
+                enabled = rim && base.alpha > 0.01f,
             )
     }
     val liquidBackdrop = LocalLiquidBackdrop.current
@@ -539,6 +540,7 @@ fun Modifier.dsMaterialBackdrop(
     val surfaceAlpha = rawTintAlpha.coerceIn(DsMaterialPreset.minSurfaceAlpha, 1f)
     if (liquidBackdrop == null) {
         val baseModifier = clip(shape).background(base.copy(alpha = surfaceAlpha))
+        if (!rim) return baseModifier
         return if (material == GlassMaterialStyle.FROSTED) {
             baseModifier.dsFrostedOpticalRim(shape = shape, isDark = isDark)
         } else {
@@ -560,9 +562,9 @@ fun Modifier.dsMaterialBackdrop(
             reducedMotion = reducedMotion,
             pressedScale = pressedScale,
         )
-        return glassModifier.dsLiquidOpticalRim(shape = shape, isDark = isDark)
+        return if (rim) glassModifier.dsLiquidOpticalRim(shape = shape, isDark = isDark) else glassModifier
     }
-    return dsFrostedSurface(liquidBackdrop, shape, base, isDark, fallback = Color.Transparent)
+    return dsFrostedSurface(liquidBackdrop, shape, base, isDark, rim = rim, fallback = Color.Transparent)
 }
 
 /**
