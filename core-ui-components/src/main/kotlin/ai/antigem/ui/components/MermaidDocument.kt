@@ -10,8 +10,14 @@ internal data class MermaidThemeColors(
     val surface: String,
     val nodeFill: String,
     val nodeBorder: String,
-    val accentFill: String,
-    val accentBorder: String,
+    val entryFill: String,
+    val entryInk: String,
+    val decisionFill: String,
+    val decisionBorder: String,
+    val decisionInk: String,
+    val outcomeFill: String,
+    val outcomeBorder: String,
+    val outcomeInk: String,
     val warmFill: String,
     val warmBorder: String,
     val clusterFill: String,
@@ -26,48 +32,55 @@ internal data class MermaidThemeColors(
     companion object {
         fun fromScheme(
             dark: Boolean,
-            accent: Color,
             surface: Color,
+            blockSurface: Color,
             ink: Color,
             mutedInk: Color
         ): MermaidThemeColors {
-            // Restrained modern blueprint palette: shares Agclio's neutral card surface and
-            // breathing room with A2UI, while keeping a distinct slate-teal technical character
-            // (with subtle app accent blending and warm amber notes) so diagrams don't feel
-            // identical to high-contrast data charts.
-            val baseSurface = if (dark) Color(0xFF151922) else Color(0xFFFAFBFC)
-            val effectiveSurface = lerp(baseSurface, surface, 0.7f)
-            val nodeBase = if (dark) Color(0xFF1D232E) else Color(0xFFFFFFFF)
-            val neutralBorder = if (dark) Color(0xFF354050) else Color(0xFFD5DDE8)
-            val blueprintTeal = if (dark) Color(0xFF4FB3C2) else Color(0xFF287D8E)
-            val blendedAccent = lerp(blueprintTeal, accent, 0.25f)
-            val nodeBorderColor = lerp(neutralBorder, blendedAccent, if (dark) 0.34f else 0.28f)
-            val accentFillColor = lerp(nodeBase, blueprintTeal, if (dark) 0.16f else 0.08f)
-            val accentBorderColor = lerp(neutralBorder, blueprintTeal, if (dark) 0.65f else 0.56f)
-            val warmAccent = if (dark) Color(0xFFE5B567) else Color(0xFFC98A2E)
-            val warmFillColor = lerp(nodeBase, warmAccent, if (dark) 0.13f else 0.08f)
-            val warmBorderColor = lerp(neutralBorder, warmAccent, if (dark) 0.54f else 0.45f)
-            val clusterFillColor = if (dark) Color(0xFF191F2A) else Color(0xFFF3F6F9)
-            val clusterBorderColor = if (dark) Color(0xFF323C4B) else Color(0xFFCFD9E4)
-            val lineColor = lerp(if (dark) Color(0xFF7B8DA3) else Color(0xFF64758A), blueprintTeal, 0.24f)
-            val edgeLabelBgColor = if (dark) Color(0xFF1A202B) else Color(0xFFFFFFFF)
-            val edgeLabelBorderColor = if (dark) Color(0xFF323D4E) else Color(0xFFD7E0EA)
+            // Shares the exact fixed high-contrast data palette with A2UI charts
+            // (independent of app theme accent so diagram semantics never clash).
+            val palette = sharedVisualPalette(dark)
+            val blue = palette[0]
+            val emerald = palette[1]
+            val amber = palette[3]
 
-            // Muted editorial palette distinct from A2UI's brighter data-chart series colors.
-            val piePalette = if (dark) {
-                listOf("#5FA8D3", "#52B7A0", "#9A8CE0", "#E2B264", "#DE7A8B", "#6EC4CF")
-            } else {
-                listOf("#3478A8", "#2E8B78", "#6F62B8", "#C48A2D", "#C2586B", "#3A94A3")
-            }
+            val nodeBase = if (dark) Color(0xFF1B1D22) else Color(0xFFFFFFFF)
+            val neutralBorder = if (dark) Color(0xFF2E313A) else Color(0xFFDFE2E8)
+            val clusterFillColor = if (dark) lerp(blockSurface, Color(0xFF1E2025), 0.5f) else lerp(blockSurface, Color(0xFFF5F6F8), 0.5f)
+            val clusterBorderColor = if (dark) Color(0xFF2B2E37) else Color(0xFFE5E8EE)
+
+            val entryFillColor = if (dark) Color(0xFFF2F3F5) else Color(0xFF111112)
+            val entryInkColor = if (dark) Color(0xFF111112) else Color(0xFFFFFFFF)
+
+            val decisionFillColor = if (dark) lerp(nodeBase, blue, 0.16f) else lerp(Color.White, blue, 0.08f)
+            val decisionBorderColor = if (dark) lerp(neutralBorder, blue, 0.48f) else lerp(neutralBorder, blue, 0.38f)
+            val decisionInkColor = if (dark) Color(0xFFBFDBFE) else Color(0xFF1D4ED8)
+
+            val outcomeFillColor = if (dark) lerp(nodeBase, emerald, 0.15f) else lerp(Color.White, emerald, 0.09f)
+            val outcomeBorderColor = if (dark) lerp(neutralBorder, emerald, 0.44f) else lerp(neutralBorder, emerald, 0.36f)
+            val outcomeInkColor = if (dark) Color(0xFF6EE7B7) else Color(0xFF047857)
+
+            val warmFillColor = if (dark) lerp(nodeBase, amber, 0.14f) else lerp(Color.White, amber, 0.09f)
+            val warmBorderColor = if (dark) lerp(neutralBorder, amber, 0.45f) else lerp(neutralBorder, amber, 0.38f)
+
+            val lineColor = if (dark) Color(0xFF64748B) else Color(0xFF94A3B8)
+            val edgeLabelBgColor = if (dark) Color(0xFF16181D) else Color(0xFFFFFFFF)
+            val edgeLabelBorderColor = if (dark) Color(0xFF2E313A) else Color(0xFFE2E5EC)
 
             return MermaidThemeColors(
                 ink = ink.toHexRgb(),
                 mutedInk = mutedInk.toHexRgb(),
-                surface = effectiveSurface.toHexRgb(),
+                surface = surface.toHexRgb(),
                 nodeFill = nodeBase.toHexRgb(),
-                nodeBorder = nodeBorderColor.toHexRgb(),
-                accentFill = accentFillColor.toHexRgb(),
-                accentBorder = accentBorderColor.toHexRgb(),
+                nodeBorder = neutralBorder.toHexRgb(),
+                entryFill = entryFillColor.toHexRgb(),
+                entryInk = entryInkColor.toHexRgb(),
+                decisionFill = decisionFillColor.toHexRgb(),
+                decisionBorder = decisionBorderColor.toHexRgb(),
+                decisionInk = decisionInkColor.toHexRgb(),
+                outcomeFill = outcomeFillColor.toHexRgb(),
+                outcomeBorder = outcomeBorderColor.toHexRgb(),
+                outcomeInk = outcomeInkColor.toHexRgb(),
                 warmFill = warmFillColor.toHexRgb(),
                 warmBorder = warmBorderColor.toHexRgb(),
                 clusterFill = clusterFillColor.toHexRgb(),
@@ -75,32 +88,75 @@ internal data class MermaidThemeColors(
                 line = lineColor.toHexRgb(),
                 edgeLabelBg = edgeLabelBgColor.toHexRgb(),
                 edgeLabelBorder = edgeLabelBorderColor.toHexRgb(),
-                shadowCss = if (dark) "0 3px 10px rgba(0, 0, 0, 0.28)" else "0 2px 6px rgba(15, 23, 42, 0.06)",
-                pieColors = piePalette,
+                shadowCss = if (dark) "0 2px 6px rgba(0, 0, 0, 0.28)" else "0 1.5px 4px rgba(15, 23, 42, 0.05)",
+                pieColors = palette.map { it.toHexRgb() },
                 pieSectionText = if (dark) "#0F172A" else "#FFFFFF"
             )
         }
 
         fun default(dark: Boolean): MermaidThemeColors = fromScheme(
             dark = dark,
-            accent = if (dark) Color(0xFF60A5FA) else Color(0xFF2563EB),
-            surface = if (dark) Color(0xFF161A23) else Color(0xFFF8FAFC),
-            ink = if (dark) Color(0xFFE6ECF5) else Color(0xFF0F172A),
-            mutedInk = if (dark) Color(0xFF94A3B8) else Color(0xFF475569)
+            surface = if (dark) Color(0xFF141416) else Color(0xFFFFFFFF),
+            blockSurface = if (dark) Color(0xFF1E2025) else Color(0xFFF5F6F8),
+            ink = if (dark) Color(0xFFF2F3F5) else Color(0xFF111112),
+            mutedInk = if (dark) Color(0xFF989BA6) else Color(0xFF646873)
         )
     }
 }
 
+private val HORIZONTAL_FLOW_HEADER = Regex("^(\\s*(?:flowchart|graph)\\s+)(?:LR|RL)\\b", RegexOption.IGNORE_CASE)
+private val HORIZONTAL_DIRECTION_LINE = Regex("^(\\s*direction\\s+)(?:LR|RL)(\\s*)$", RegexOption.IGNORE_CASE)
+
+/**
+ * Adapts horizontal flowcharts (`flowchart LR/RL` or `graph LR/RL`) to top-to-bottom (`TD`)
+ * for portrait mobile inline reading so nodes remain full-size without cramped horizontal panning.
+ * Fullscreen view keeps the untouched original source.
+ */
+internal fun adaptMermaidForMobileInline(code: String): String {
+    val lines = code.lines()
+    var headerIdx = -1
+    var inInitBlock = false
+    for (i in lines.indices) {
+        val trimmed = lines[i].trim()
+        if (trimmed.isEmpty()) continue
+        if (inInitBlock) {
+            if (trimmed.contains("}%%")) inInitBlock = false
+            continue
+        }
+        if (trimmed.startsWith("%%{")) {
+            if (!trimmed.contains("}%%")) inInitBlock = true
+            continue
+        }
+        if (trimmed.startsWith("%%")) continue
+        headerIdx = i
+        break
+    }
+    if (headerIdx < 0) return code
+    val headerLine = lines[headerIdx]
+    if (!HORIZONTAL_FLOW_HEADER.containsMatchIn(headerLine)) return code
+
+    return lines.mapIndexed { idx, line ->
+        when {
+            idx == headerIdx -> HORIZONTAL_FLOW_HEADER.replaceFirst(line, "\$1TD")
+            idx > headerIdx && HORIZONTAL_DIRECTION_LINE.matches(line) ->
+                HORIZONTAL_DIRECTION_LINE.replaceFirst(line, "\$1TB\$2")
+            else -> line
+        }
+    }.joinToString("\n")
+}
+
 private fun Color.toHexRgb(): String = String.format(java.util.Locale.US, "#%06X", toArgb() and 0xFFFFFF)
 
-/** Shared by the cached chat preview and the zoomable fullscreen viewer. */
+/** Shared by the cached inline chat preview and the zoomable fullscreen viewer. */
 internal fun mermaidDocument(
     code: String,
     dark: Boolean,
     scriptUrl: String,
-    colors: MermaidThemeColors = MermaidThemeColors.default(dark)
+    colors: MermaidThemeColors = MermaidThemeColors.default(dark),
+    inlineMobileLayout: Boolean = false
 ): String {
-    val source = code.trim().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    val prepared = if (inlineMobileLayout) adaptMermaidForMobileInline(code) else code
+    val source = prepared.trim().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     val p = colors.pieColors
     return """
         <!doctype html>
@@ -109,24 +165,37 @@ internal fun mermaidDocument(
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=0.1, maximum-scale=5, user-scalable=yes">
             <style>
-                body {
+                html, body {
                     margin: 0;
+                    padding: 0;
                     background: transparent;
                     color: ${colors.ink};
-                    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+                    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "PingFang SC", "Noto Sans CJK SC", sans-serif;
                     -webkit-font-smoothing: antialiased;
                 }
                 main {
                     box-sizing: border-box;
                     display: grid;
                     min-height: 100vh;
-                    padding: 24px 18px;
+                    padding: 24px 16px;
                     place-items: center;
                     grid-template-columns: minmax(0, 1fr);
                 }
-                .inline main { min-height: 0; }
-                main > svg { display: block; height: auto; overflow: visible; }
-                pre { margin: 0; padding: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+                .inline main {
+                    min-height: 0;
+                    padding: 18px 14px 68px;
+                }
+                .inline main.hscroll {
+                    display: block;
+                    overflow-x: auto;
+                    overflow-y: hidden;
+                    -webkit-overflow-scrolling: touch;
+                    scrollbar-width: none;
+                }
+                .inline main.hscroll::-webkit-scrollbar { display: none; }
+                main > svg { display: block; height: auto; overflow: visible; margin: 0 auto; }
+                .inline main.hscroll > svg { margin: 0; }
+                pre { margin: 0; padding: 16px 16px 68px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; }
                 [hidden] { display: none; }
             </style>
         </head>
@@ -138,17 +207,115 @@ internal fun mermaidDocument(
                 const dark = $dark;
                 const source = document.querySelector('pre');
                 const canvas = document.querySelector('main');
+                let diagramNaturalWidth = 0;
 
-                // Measure content, never the previous viewport height, so shorter diagrams can shrink.
                 if (window.MermaidSize) {
                     document.body.classList.add('inline');
                     window.reportDiagramSize = () => {
                         const visible = canvas.hidden ? source : canvas;
-                        MermaidSize.report(Math.ceil(visible.getBoundingClientRect().height));
+                        const h = Math.ceil(visible.getBoundingClientRect().height);
+                        const canScrollX = !canvas.hidden && (canvas.scrollWidth > canvas.clientWidth + 4);
+                        if (typeof MermaidSize.reportMetrics === 'function') {
+                            MermaidSize.reportMetrics(h, canScrollX);
+                        } else {
+                            MermaidSize.report(h);
+                        }
                     };
-                    const observer = new ResizeObserver(window.reportDiagramSize);
+                    const observer = new ResizeObserver(() => {
+                        applyInlineViewportScale();
+                        window.reportDiagramSize();
+                    });
                     observer.observe(canvas);
                     observer.observe(source);
+                }
+
+                function applyInlineViewportScale() {
+                    if (!window.MermaidSize || canvas.hidden) return;
+                    const svg = canvas.querySelector('svg');
+                    if (!svg || diagramNaturalWidth <= 0) return;
+                    const availW = Math.max(240, document.documentElement.clientWidth - 28);
+                    const minReadableScale = 0.72;
+                    if (diagramNaturalWidth <= availW) {
+                        canvas.classList.remove('hscroll');
+                        svg.style.width = Math.round(diagramNaturalWidth) + 'px';
+                        svg.style.maxWidth = '100%';
+                    } else if (diagramNaturalWidth * minReadableScale <= availW) {
+                        canvas.classList.remove('hscroll');
+                        svg.style.width = '100%';
+                        svg.style.maxWidth = Math.round(diagramNaturalWidth) + 'px';
+                    } else {
+                        // Wide non-rotatable diagrams keep readable text size and scroll horizontally.
+                        canvas.classList.add('hscroll');
+                        const targetW = Math.round(diagramNaturalWidth * minReadableScale);
+                        svg.style.width = targetW + 'px';
+                        svg.style.maxWidth = 'none';
+                    }
+                }
+
+                function hasExplicitFill(nodeEl) {
+                    const shapes = nodeEl.querySelectorAll('rect, polygon, circle, ellipse, path');
+                    for (const s of shapes) {
+                        const st = (s.getAttribute('style') || '').toLowerCase();
+                        if (st.includes('fill:') && !st.includes('fill:none')) return true;
+                    }
+                    return false;
+                }
+
+                function extractFlowNodeKey(rawId) {
+                    if (!rawId) return null;
+                    const m = rawId.match(/^flowchart-(.+)-\d+$/);
+                    return m ? m[1] : rawId;
+                }
+
+                function applyFlowchartRoleHierarchy(svg) {
+                    const nodes = Array.from(svg.querySelectorAll('g.node'));
+                    if (nodes.length < 2) return;
+                    const nodeByKey = new Map();
+                    const inDeg = new Map();
+                    const outDeg = new Map();
+                    for (const n of nodes) {
+                        const key = extractFlowNodeKey(n.getAttribute('id') || '');
+                        if (!key) continue;
+                        nodeByKey.set(key, n);
+                        inDeg.set(key, 0);
+                        outDeg.set(key, 0);
+                    }
+                    const edges = Array.from(svg.querySelectorAll('.edgePath, path.flowchart-link'));
+                    let edgeCount = 0;
+                    for (const e of edges) {
+                        let fromKey = null;
+                        let toKey = null;
+                        for (const cls of e.classList) {
+                            if (cls.startsWith('LS-')) fromKey = cls.slice(3);
+                            else if (cls.startsWith('LE-')) toKey = cls.slice(3);
+                        }
+                        if (!fromKey || !toKey) {
+                            const eid = e.getAttribute('id') || '';
+                            const m = eid.match(/^L[-_](.+?)[-_](.+?)[-_]\d+$/);
+                            if (m && nodeByKey.has(m[1]) && nodeByKey.has(m[2])) {
+                                fromKey = m[1];
+                                toKey = m[2];
+                            }
+                        }
+                        if (fromKey && toKey && nodeByKey.has(fromKey) && nodeByKey.has(toKey) && fromKey !== toKey) {
+                            outDeg.set(fromKey, (outDeg.get(fromKey) || 0) + 1);
+                            inDeg.set(toKey, (inDeg.get(toKey) || 0) + 1);
+                            edgeCount++;
+                        }
+                    }
+                    if (edgeCount === 0) return;
+
+                    for (const [key, nodeEl] of nodeByKey.entries()) {
+                        if (hasExplicitFill(nodeEl)) continue;
+                        if (nodeEl.querySelector('polygon')) continue;
+                        const ins = inDeg.get(key) || 0;
+                        const outs = outDeg.get(key) || 0;
+                        if (ins === 0 && outs > 0) {
+                            nodeEl.classList.add('ag-entry');
+                        } else if (outs === 0 && ins > 0) {
+                            nodeEl.classList.add('ag-outcome');
+                        }
+                    }
                 }
 
                 async function draw() {
@@ -156,7 +323,7 @@ internal fun mermaidDocument(
                         startOnLoad: false,
                         securityLevel: 'strict',
                         theme: 'base',
-                        fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Noto Sans CJK SC", sans-serif',
+                        fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "PingFang SC", "Noto Sans CJK SC", sans-serif',
                         themeVariables: {
                             darkMode: dark,
                             background: 'transparent',
@@ -164,9 +331,9 @@ internal fun mermaidDocument(
                             primaryColor: '${colors.nodeFill}',
                             primaryTextColor: '${colors.ink}',
                             primaryBorderColor: '${colors.nodeBorder}',
-                            secondaryColor: '${colors.accentFill}',
-                            secondaryTextColor: '${colors.ink}',
-                            secondaryBorderColor: '${colors.accentBorder}',
+                            secondaryColor: '${colors.decisionFill}',
+                            secondaryTextColor: '${colors.decisionInk}',
+                            secondaryBorderColor: '${colors.decisionBorder}',
                             tertiaryColor: '${colors.clusterFill}',
                             tertiaryTextColor: '${colors.ink}',
                             tertiaryBorderColor: '${colors.clusterBorder}',
@@ -178,11 +345,11 @@ internal fun mermaidDocument(
                             actorBkg: '${colors.nodeFill}',
                             actorBorder: '${colors.nodeBorder}',
                             actorTextColor: '${colors.ink}',
-                            actorLineColor: '${colors.clusterBorder}',
+                            actorLineColor: '${colors.nodeBorder}',
                             signalColor: '${colors.line}',
                             signalTextColor: '${colors.ink}',
-                            activationBkgColor: '${colors.accentFill}',
-                            activationBorderColor: '${colors.accentBorder}',
+                            activationBkgColor: '${colors.decisionFill}',
+                            activationBorderColor: '${colors.decisionBorder}',
                             noteBkgColor: '${colors.warmFill}',
                             noteBorderColor: '${colors.warmBorder}',
                             noteTextColor: '${colors.ink}',
@@ -202,47 +369,56 @@ internal fun mermaidDocument(
                             pieSectionTextColor: '${colors.pieSectionText}',
                             pieLegendTextColor: '${colors.ink}',
                             pieTitleTextColor: '${colors.ink}',
-                            pieTitleTextSize: '17px',
-                            pieLegendTextSize: '14px',
-                            pieSectionTextSize: '15px'
+                            pieTitleTextSize: '16px',
+                            pieLegendTextSize: '13.5px',
+                            pieSectionTextSize: '14px'
                         },
-                        flowchart: { curve: 'basis', nodeSpacing: 34, rankSpacing: 46, padding: 16, htmlLabels: true },
+                        flowchart: { curve: 'basis', nodeSpacing: 32, rankSpacing: 44, padding: 15, htmlLabels: true },
                         sequence: {
-                            width: 112,
+                            width: 116,
                             height: 44,
-                            actorMargin: 32,
+                            actorMargin: 30,
                             messageMargin: 38,
                             boxMargin: 12,
-                            actorFontSize: 13.5,
-                            messageFontSize: 13.5,
+                            actorFontSize: 13,
+                            messageFontSize: 13,
                             mirrorActors: false
                         },
                         themeCSS: [
-                            '.node rect, .node circle, .node ellipse, rect.actor { rx: 12px; ry: 12px; stroke-width: 1.35px; filter: drop-shadow(${colors.shadowCss}); }',
-                            '.node polygon { fill: ${colors.accentFill} !important; stroke: ${colors.accentBorder} !important; stroke-width: 1.45px; stroke-linejoin: round; filter: drop-shadow(${colors.shadowCss}); }',
-                            '.cluster rect { rx: 16px; ry: 16px; stroke-width: 1.2px; stroke-dasharray: 5 4; }',
-                            '.cluster-label .nodeLabel { color: ${colors.mutedInk}; font-size: 12.5px; font-weight: 600; letter-spacing: 0.02em; }',
+                            // Concentric lush radii aligned to Agclio 26dp DsCard: cluster 16px, all nodes 14px.
+                            '.node rect, .node circle, .node ellipse, rect.actor, .note { rx: 14px; ry: 14px; stroke-width: 1px; filter: drop-shadow(${colors.shadowCss}); }',
+                            '.node.ag-entry rect, .node.ag-entry circle, .node.ag-entry ellipse { fill: ${colors.entryFill} !important; stroke: ${colors.entryFill} !important; }',
+                            '.node.ag-entry .nodeLabel, .node.ag-entry span, .node.ag-entry p, .node.ag-entry text { color: ${colors.entryInk} !important; fill: ${colors.entryInk} !important; font-weight: 600; }',
+                            '.node.ag-outcome rect, .node.ag-outcome circle, .node.ag-outcome ellipse { fill: ${colors.outcomeFill} !important; stroke: ${colors.outcomeBorder} !important; }',
+                            '.node.ag-outcome .nodeLabel, .node.ag-outcome span, .node.ag-outcome p, .node.ag-outcome text { color: ${colors.outcomeInk} !important; fill: ${colors.outcomeInk} !important; font-weight: 600; }',
+                            '.node polygon { fill: ${colors.decisionFill} !important; stroke: ${colors.decisionBorder} !important; stroke-width: 1.1px; stroke-linejoin: round; }',
+                            '.node:has(polygon) .nodeLabel, .node:has(polygon) span, .node:has(polygon) p { color: ${colors.decisionInk} !important; font-weight: 600; }',
+                            '.cluster rect { rx: 16px; ry: 16px; stroke-width: 1px; stroke-dasharray: none !important; }',
+                            '.cluster-label .nodeLabel, .cluster-label span { color: ${colors.mutedInk} !important; font-size: 12px; font-weight: 600; letter-spacing: 0.01em; }',
                             '.nodeLabel, text.actor { font-weight: 500; letter-spacing: 0.01em; line-height: 1.45; }',
-                            '.edgePath path.path, .flowchart-link { stroke-width: 1.5px; stroke-linecap: round; stroke-linejoin: round; }',
-                            '.edgeLabel { font-size: 12px; font-weight: 500; color: ${colors.mutedInk}; }',
-                            '.edgeLabel rect { rx: 999px; ry: 999px; fill: ${colors.edgeLabelBg} !important; stroke: ${colors.edgeLabelBorder}; stroke-width: 1px; opacity: 0.96; }',
+                            '.edgePath path.path, .flowchart-link { stroke-width: 1.4px; stroke-linecap: round; stroke-linejoin: round; }',
+                            '.edgeLabel { font-size: 11.5px; font-weight: 600; color: ${colors.mutedInk}; }',
+                            '.edgeLabel rect { rx: 999px; ry: 999px; fill: ${colors.edgeLabelBg} !important; stroke: ${colors.edgeLabelBorder}; stroke-width: 0.9px; opacity: 0.98; }',
                             '.edgeLabel .labelBkg { background: ${colors.edgeLabelBg} !important; border: 1px solid ${colors.edgeLabelBorder}; border-radius: 999px; padding: 2px 8px; }',
                             '.edgeLabel span, .edgeLabel p { color: ${colors.mutedInk} !important; }',
-                            '.actor-line { stroke-dasharray: 4 5; stroke-width: 1.1px; }',
-                            '.note { rx: 10px; ry: 10px; stroke-width: 1.25px; }'
+                            '.actor-line { stroke-dasharray: 4 4; stroke-width: 1.1px; }'
                         ].join(' ')
                     });
                     const result = await mermaid.render('diagram', source.textContent);
                     canvas.innerHTML = result.svg;
                     const svg = canvas.querySelector('svg');
-                    const width = svg.viewBox.baseVal.width;
-                    if (width > 0) {
-                        svg.style.width = '100%';
-                        svg.style.maxWidth = width + 'px';
+                    applyFlowchartRoleHierarchy(svg);
+                    const vbWidth = svg?.viewBox?.baseVal?.width || 0;
+                    const rectWidth = svg ? svg.getBoundingClientRect().width : 0;
+                    diagramNaturalWidth = vbWidth > 0 ? vbWidth : rectWidth;
+                    if (diagramNaturalWidth > 0) {
                         if (window.MermaidSize) {
-                            // Fit the complete viewBox even for diagrams taller than Android layout limits.
+                            applyInlineViewportScale();
                             svg.style.maxHeight = Math.floor(30000 / window.devicePixelRatio) + 'px';
                             svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+                        } else {
+                            svg.style.width = '100%';
+                            svg.style.maxWidth = Math.round(diagramNaturalWidth) + 'px';
                         }
                     }
                     source.hidden = true;

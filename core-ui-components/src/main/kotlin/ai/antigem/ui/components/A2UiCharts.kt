@@ -5,29 +5,32 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import kotlin.math.ceil
 
-@Composable
-internal fun chartPalette(): List<Color> {
-    val dark = isAppInDarkTheme()
-    return if (dark) {
-        listOf(
-            Color(0xFF60A5FA), // chart1: Crisp Blue
-            Color(0xFF34D399), // chart2: Emerald
-            Color(0xFFA78BFA), // chart3: Violet
-            Color(0xFFFBBF24), // chart4: Amber
-            Color(0xFFF87171), // chart5: Coral
-            Color(0xFF2DD4BF)  // chart6: Teal
-        )
-    } else {
-        listOf(
-            Color(0xFF2563EB), // chart1: Crisp Blue
-            Color(0xFF10B981), // chart2: Emerald
-            Color(0xFF7C3AED), // chart3: Violet
-            Color(0xFFD97706), // chart4: Amber
-            Color(0xFFE11D48), // chart5: Coral
-            Color(0xFF0D9488)  // chart6: Teal
-        )
-    }
+/**
+ * Unified high-contrast data & diagram palette shared by A2UI charts and Mermaid diagrams.
+ * Intentionally decoupled from the user's app theme accent so semantic series hues stay stable.
+ */
+internal fun sharedVisualPalette(dark: Boolean): List<Color> = if (dark) {
+    listOf(
+        Color(0xFF60A5FA), // chart1: Crisp Blue
+        Color(0xFF34D399), // chart2: Emerald
+        Color(0xFFA78BFA), // chart3: Violet
+        Color(0xFFFBBF24), // chart4: Amber
+        Color(0xFFF87171), // chart5: Coral
+        Color(0xFF2DD4BF)  // chart6: Teal
+    )
+} else {
+    listOf(
+        Color(0xFF2563EB), // chart1: Crisp Blue
+        Color(0xFF10B981), // chart2: Emerald
+        Color(0xFF7C3AED), // chart3: Violet
+        Color(0xFFD97706), // chart4: Amber
+        Color(0xFFE11D48), // chart5: Coral
+        Color(0xFF0D9488)  // chart6: Teal
+    )
 }
+
+@Composable
+internal fun chartPalette(): List<Color> = sharedVisualPalette(isAppInDarkTheme())
 
 @Composable
 internal fun A2UiChartView(chart: A2UiNode.BarChart) {

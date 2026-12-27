@@ -83,6 +83,7 @@ internal fun A2UiCartesianChartView(
     var selectedIndex by remember(chart) {
         mutableIntStateOf(if (isLineOrArea && catCount > 0) catCount - 1 else -1)
     }
+    var focusedSeriesIndex by remember(chart) { mutableIntStateOf(-1) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (!chart.title.isNullOrBlank()) {
@@ -110,7 +111,16 @@ internal fun A2UiCartesianChartView(
                     chart.series.forEachIndexed { sIdx, s ->
                         val v = s.values.getOrNull(selectedIndex)?.takeIf { it.isFinite() }
                         if (v != null) {
+                            val isFocused = focusedSeriesIndex == sIdx
+                            val isFaded = focusedSeriesIndex != -1 && !isFocused
                             Row(
+                                modifier = Modifier
+                                    .alpha(if (isFaded) 0.34f else 1f)
+                                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                                    .clickable(enabled = showLegend) {
+                                        focusedSeriesIndex = if (isFocused) -1 else sIdx
+                                    }
+                                    .padding(horizontal = 2.dp, vertical = 1.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -156,12 +166,25 @@ internal fun A2UiCartesianChartView(
         } else if (showLegend) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 chart.series.forEachIndexed { idx, s ->
                     if (s.name.isNotBlank()) {
+                        val isFocused = focusedSeriesIndex == idx
+                        val isFaded = focusedSeriesIndex != -1 && !isFocused
+                        val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
                         Row(
+                            modifier = Modifier
+                                .alpha(if (isFaded) 0.36f else 1f)
+                                .clip(pillShape)
+                                .background(
+                                    if (isFocused) scheme.surfaceContainerHigh else androidx.compose.ui.graphics.Color.Transparent
+                                )
+                                .clickable {
+                                    focusedSeriesIndex = if (isFocused) -1 else idx
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -174,7 +197,8 @@ internal fun A2UiCartesianChartView(
                             Text(
                                 text = s.name,
                                 fontSize = 12.sp,
-                                color = scheme.onSurfaceVariant
+                                fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isFocused) scheme.onSurface else scheme.onSurfaceVariant
                             )
                         }
                     }
@@ -265,7 +289,7 @@ internal fun A2UiCartesianChartView(
                         val maxBarW = if (serCount == 1 && catCount <= 5) 44.dp.toPx() else 34.dp.toPx()
                         val barWidth = ((usableGroup - barGap * (serCount - 1)) / serCount).coerceIn(8.dp.toPx(), maxBarW)
                         val totalBarsWidth = barWidth * serCount + barGap * (serCount - 1)
-                        val cornerR = CornerRadius(7.dp.toPx(), 7.dp.toPx())
+                        val cornerR = CornerRadius(8.dp.toPx(), 8.dp.toPx())
 
                         for (c in 0 until catCount) {
                             val groupStart = c * groupWidth + (groupWidth - totalBarsWidth) / 2f
@@ -277,7 +301,13 @@ internal fun A2UiCartesianChartView(
                                 if (barH <= 0f) continue
                                 val left = groupStart + s * (barWidth + barGap)
                                 val top = topPad + plotH - barH
-                                val baseColor = seriesColors[s].copy(alpha = if (dimmed) 0.35f else 1f)
+                                val seriesDimmed = focusedSeriesIndex != -1 && focusedSeriesIndex != s
+                                val barAlpha = when {
+                                    seriesDimmed -> 0.18f
+                                    dimmed -> 0.35f
+                                    else -> 1f
+                                }
+                                val baseColor = seriesColors[s].copy(alpha = barAlpha)
                                 val barPath = Path().apply {
                                     addRoundRect(
                                         RoundRect(
@@ -310,7 +340,8 @@ internal fun A2UiCartesianChartView(
                     } else {
                         val isArea = chart.chartType == A2UiChartType.AREA
                         chart.series.forEachIndexed { sIdx, ser ->
-                            val color = seriesColors[sIdx]
+                            val seriesDimmed = focusedSeriesIndex != -1 && focusedSeriesIndex != sIdx
+                            val color = seriesColors[sIdx].copy(alpha = if (seriesDimmed) 0.22f else 1f)
                             val pts = mutableListOf<Pair<Int, Offset>>()
                             for (c in 0 until catCount) {
                                 val v = ser.values.getOrNull(c)?.takeIf { it.isFinite() } ?: continue

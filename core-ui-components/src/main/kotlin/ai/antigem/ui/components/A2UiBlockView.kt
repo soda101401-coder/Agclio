@@ -86,7 +86,7 @@ val LocalA2UiActionHandler = compositionLocalOf<((String) -> Unit)?> { null }
 internal fun A2UiAppCard(modifier: Modifier, content: @Composable () -> Unit) {
     DsCard(
         modifier = modifier.padding(vertical = AgclioDesign.spacing.sm),
-        cornerRadius = 20.dp,
+        cornerRadius = AgclioDesign.radii.cardGroup,
         contentPadding = PaddingValues(0.dp),
         flat = true
     ) { content() }
