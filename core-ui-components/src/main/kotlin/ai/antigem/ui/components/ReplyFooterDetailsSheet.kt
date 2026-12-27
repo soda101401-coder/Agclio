@@ -1,49 +1,30 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
-import ai.antigem.domain.model.ChatMessage
-import ai.antigem.domain.model.MetricSource
-import ai.antigem.domain.model.TokenUsage
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsCard
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSheetScrollColumn
-import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
 
 /**
  * Right-aligned completion duration trigger in [AssistantMessageFooter].
- * Displays the telemetry waveform, formatted duration, and chevron; tapping opens [ReplyActionsAndDetailsSheet].
+ * Displays the telemetry waveform, formatted duration, and chevron; tapping opens [ChatTelemetryContent].
  */
 @Composable
 internal fun ReplyFooterDurationLink(
@@ -86,196 +67,5 @@ internal fun ReplyFooterDurationLink(
             tint = tint.copy(alpha = 0.65f),
             modifier = Modifier.size(14.dp),
         )
-    }
-}
-
-private data class ReplyQuickAction(
-    val icon: ImageVector,
-    val label: String,
-    val active: Boolean = false,
-    val onClick: () -> Unit,
-)
-
-@Composable
-private fun ReplyQuickActionTile(
-    action: ReplyQuickAction,
-    modifier: Modifier = Modifier,
-) {
-    val tint = if (action.active) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    DsCard(
-        modifier = modifier
-            .clip(RoundedCornerShape(AgclioDesign.radii.md))
-            .clickable(role = Role.Button, onClick = action.onClick),
-        containerColor = if (action.active) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-        } else {
-            dsGroupedCanvasColor()
-        },
-        borderColor = Color.Transparent,
-        cornerRadius = AgclioDesign.radii.md,
-        contentPadding = PaddingValues(horizontal = AgclioDesign.spacing.xs, vertical = AgclioDesign.spacing.sm),
-        flat = true,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-        ) {
-            Icon(
-                imageVector = action.icon,
-                contentDescription = action.label,
-                tint = tint,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = action.label,
-                style = MaterialTheme.typography.labelSmall,
-                color = tint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-/**
- * Unified bottom sheet triggered by tapping the reply completion sign-off or waveform icon.
- * Combines iOS-style quick reply actions (top) with single-turn token & timing telemetry (bottom).
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun ReplyActionsAndDetailsSheet(
-    message: ChatMessage,
-    usage: TokenUsage?,
-    onShowArtifacts: (() -> Unit)?,
-    artifactsCount: Int,
-    onViewPayload: (() -> Unit)?,
-    onOpenFullTelemetry: (() -> Unit)?,
-    onDismiss: () -> Unit,
-) {
-    val nativeCounters = message.nativeReportedTokens
-    val responseDurationMs = message.replyDurationMs
-        ?: message.turnUsage?.durationMs?.takeIf { it > 0L }
-        ?: usage?.durationMs?.takeIf { it > 0L }
-    val effectiveSource = usage?.let {
-        if (it.isEstimated && it.source == MetricSource.EXACT) MetricSource.ESTIMATED else it.source
-    } ?: MetricSource.EXACT
-    val hasTurnTelemetry = nativeCounters != null || usage != null || (responseDurationMs != null && responseDurationMs > 0L)
-
-    val quickActions = buildList {
-        if (onShowArtifacts != null && artifactsCount > 0) {
-            add(
-                ReplyQuickAction(
-                    icon = DsRoundedIcons.Runtime,
-                    label = stringResource(R.string.message_bubble_view_artifacts, artifactsCount.toString()),
-                    onClick = {
-                        onDismiss()
-                        onShowArtifacts()
-                    },
-                )
-            )
-        }
-        if (onViewPayload != null) {
-            add(
-                ReplyQuickAction(
-                    icon = DsRoundedIcons.Code,
-                    label = stringResource(R.string.token_usage_details_sheet_view_raw_payload),
-                    onClick = {
-                        onDismiss()
-                        onViewPayload()
-                    },
-                )
-            )
-        }
-    }
-
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true, imePadding = false) {
-        DsSheetScrollColumn(
-            contentPadding = PaddingValues(
-                start = AgclioDesign.spacing.lg,
-                end = AgclioDesign.spacing.lg,
-                bottom = AgclioDesign.spacing.lg,
-            ),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-            ) {
-                Icon(
-                    imageVector = DsRoundedIcons.Usage,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = stringResource(R.string.reply_usage_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (nativeCounters == null && effectiveSource != MetricSource.EXACT) {
-                    MetricSourceBadge(effectiveSource)
-                }
-            }
-
-            if (quickActions.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                ) {
-                    quickActions.forEach { action ->
-                        ReplyQuickActionTile(
-                            action = action,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                        )
-                    }
-                }
-            }
-
-            if (hasTurnTelemetry) {
-                TurnUsageTotals(usage, nativeCounters)
-                TurnUsageDetailsBody(
-                    usage = usage,
-                    onViewPayload = null,
-                    onDismiss = onDismiss,
-                    stepCount = usage?.stepCount ?: 0,
-                    nativeCounters = nativeCounters,
-                    responseDurationMs = responseDurationMs,
-                )
-            } else {
-                DsGroupedCard {
-                    Text(
-                        text = stringResource(R.string.reply_usage_turn_empty),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(AgclioDesign.spacing.md),
-                    )
-                }
-            }
-
-            if (onOpenFullTelemetry != null) {
-                DsGroupedCard {
-                    DsSettingsRow(
-                        title = stringResource(R.string.reply_usage_view_session),
-                        icon = DsRoundedIcons.Usage,
-                        showChevron = true,
-                        onClick = {
-                            onDismiss()
-                            onOpenFullTelemetry()
-                        },
-                    )
-                }
-            }
-        }
     }
 }

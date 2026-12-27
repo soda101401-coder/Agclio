@@ -357,22 +357,16 @@ fun AssistantMessageFooter(
 ) {
     val usage = message.tokenUsage ?: message.turnUsage?.toTokenUsage()
     val responseText = remember(message.content, message.structuredBlocks) { responseTextForActions(message) }
-    val payload = message.rawContent ?: message.rawPayload
-    val viewPayload = onViewRawPayload?.let { open ->
-        payload?.takeIf(String::isNotBlank)?.let { raw -> { open(raw) } }
-    }
     val responseDurationMs = message.replyDurationMs
         ?: message.turnUsage?.durationMs?.takeIf { it > 0L }
         ?: usage?.durationMs?.takeIf { it > 0L }
-    val hasTelemetry = message.nativeReportedTokens != null || usage != null || (responseDurationMs != null && responseDurationMs > 0L)
     val canSelectText = diagnosticText == null && responseText.isNotBlank()
-    val hasDetailsSheet = hasTelemetry || viewPayload != null || (onShowArtifacts != null && artifactsCount > 0) || onOpenReplyTelemetry != null
+    val openTelemetry: (() -> Unit)? = onOpenReplyTelemetry?.let { open -> { open(message) } }
 
-    var showDetailsSheet by remember(message.id) { mutableStateOf(false) }
     var confirmRetry by remember(message.id) { mutableStateOf(false) }
     var showOfficeStudio by remember(message.id) { mutableStateOf(false) }
 
-    val showDurationLink = diagnosticText == null && responseDurationMs != null && responseDurationMs > 0L
+    val showDurationLink = diagnosticText == null && openTelemetry != null && responseDurationMs != null && responseDurationMs > 0L
 
     MessageContentActionBar(
         text = diagnosticText ?: responseText,
@@ -409,24 +403,31 @@ fun AssistantMessageFooter(
                 onClick = { showOfficeStudio = true }
             )
         }
+        if (onShowArtifacts != null && artifactsCount > 0) {
+            MessageActionIcon(
+                icon = DsRoundedIcons.Runtime,
+                label = stringResource(R.string.message_bubble_view_artifacts, artifactsCount.toString()),
+                onClick = onShowArtifacts
+            )
+        }
         // a mistaken tap must not replace the reply: ask first
         if (canRetry) MessageActionIcon(
             icon = DsRoundedIcons.Refresh,
             label = stringResource(R.string.message_bubble_regenerate_response),
             onClick = { confirmRetry = true }
         )
-        if (showDurationLink) {
+        if (showDurationLink && openTelemetry != null) {
             Spacer(Modifier.weight(1f))
             ReplyFooterDurationLink(
                 durationMs = responseDurationMs,
-                onClick = { showDetailsSheet = true }
+                onClick = openTelemetry
             )
-        } else if (hasDetailsSheet) {
+        } else if (openTelemetry != null) {
             Spacer(Modifier.weight(1f))
             MessageActionIcon(
                 icon = DsRoundedIcons.Usage,
                 label = stringResource(R.string.reply_usage_title),
-                onClick = { showDetailsSheet = true }
+                onClick = openTelemetry
             )
         }
     }
@@ -442,18 +443,6 @@ fun AssistantMessageFooter(
                 onRetry(message)
             },
             onDismiss = { confirmRetry = false }
-        )
-    }
-
-    if (showDetailsSheet) {
-        ReplyActionsAndDetailsSheet(
-            message = message,
-            usage = usage,
-            onShowArtifacts = onShowArtifacts,
-            artifactsCount = artifactsCount,
-            onViewPayload = viewPayload,
-            onOpenFullTelemetry = onOpenReplyTelemetry?.let { open -> { open(message) } },
-            onDismiss = { showDetailsSheet = false }
         )
     }
 

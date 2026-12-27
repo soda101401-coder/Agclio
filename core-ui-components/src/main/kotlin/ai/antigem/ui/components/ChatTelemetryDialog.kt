@@ -188,7 +188,9 @@ fun ChatTelemetryContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val subtitle = conversation?.title?.takeIf { it.isNotBlank() }
+                val subtitle = conversation?.title
+                    ?.let(ai.antigem.data.remote.PromptExpansion::cleanTitle)
+                    ?.takeIf { it.isNotBlank() }
                     ?: stringResource(R.string.chat_telemetry_current_chat)
                 Text(
                     text = subtitle,
