@@ -213,6 +213,53 @@ fn project_file_edit(step_idx: usize, step: &Value, status: &str) -> Option<Tool
     })
 }
 
+/// A read step carries its source and result in CortexStepViewFile, not in
+/// StepMetadata.toolSummary. Restore the existing shared file card contract from
+/// that native receipt; never open a file to manufacture missing result content.
+fn project_file_read(step_idx: usize, step: &Value, status: &str) -> Option<ToolRecord> {
+    let read = step.get("viewFile").or_else(|| step.get("view_file"));
+    let read_type = matches!(step["type"].as_str(), Some("CORTEX_STEP_TYPE_VIEW_FILE" | "8"))
+        || step["type"].as_u64() == Some(8);
+    if !read_type && !read.is_some_and(Value::is_object) { return None; }
+    let read = read.unwrap_or(&Value::Null);
+    let target = path(&read["absolutePathUri"])
+        .or_else(|| path(&read["absolute_path_uri"]))
+        .or_else(|| path(&read["absolutePath"]))
+        .or_else(|| argument_path(step));
+    let start = count(&read["startLine"]).or_else(|| count(&read["start_line"])).unwrap_or(0);
+    let end = count(&read["endLine"]).or_else(|| count(&read["end_line"])).unwrap_or(0);
+    let command = target.as_ref().map(|target| {
+        let file = target.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(target);
+        if end > 0 && end >= start {
+            format!("{file} (lines {}-{end})", start.max(1))
+        } else {
+            file.to_owned()
+        }
+    });
+    let mut meta = json!({"stepIndex":step_idx});
+    if let Some(target) = target { meta["filePaths"] = json!([target]); }
+    let output = ["content", "rawContent", "raw_content"].iter()
+        .find_map(|key| read[*key].as_str().filter(|s| !s.is_empty()))
+        .or_else(|| step["metadata"]["toolSummary"].as_str())
+        .unwrap_or("");
+    // History and incremental events share this projection. Keep the same bounded
+    // UTF-8 tail that SessionStore uses for tool output.
+    let output = if output.len() > PREVIEW_BYTES {
+        const MARKER: &str = "\n...[output truncated]...\n";
+        let mut start = output.len() - (PREVIEW_BYTES - MARKER.len());
+        while !output.is_char_boundary(start) { start += 1; }
+        format!("{MARKER}{}", &output[start..])
+    } else {
+        output.to_owned()
+    };
+    let name = step["metadata"]["toolCall"]["name"].as_str()
+        .filter(|s| !s.is_empty()).unwrap_or("view_file");
+    Some(ToolRecord {
+        id:format!("step:{step_idx}"), kind:"view_file".into(), name:name.into(), status:status.into(),
+        command, output, exit_code:None, meta,
+    })
+}
+
 pub(super) fn map_step_status(status: &Value) -> &'static str {
     match (status.as_str(), status.as_u64()) {
         (Some("CORTEX_STEP_STATUS_DONE" | "3"), _) | (_,Some(3)) => "SUCCESS",
@@ -231,6 +278,7 @@ pub(super) fn map_step_status(status: &Value) -> &'static str {
 pub(super) fn tool_record_from_step(step_idx: usize, step: &Value) -> Option<ToolRecord> {
     let status = map_step_status(&step["status"]).to_owned();
     if let Some(edit) = project_file_edit(step_idx, step, &status) { return Some(edit); }
+    if let Some(read) = project_file_read(step_idx, step, &status) { return Some(read); }
     if let Some(rc) = step.get("runCommand").filter(|v| v.is_object()) {
         let cmd = rc["commandLine"]
             .as_str()
@@ -289,7 +337,6 @@ pub(super) fn tool_record_from_step(step_idx: usize, step: &Value) -> Option<Too
     if matches!(
         step_type,
         "CORTEX_STEP_TYPE_CODE_ACTION"
-            | "CORTEX_STEP_TYPE_VIEW_FILE"
             | "CORTEX_STEP_TYPE_GREP_SEARCH"
             | "CORTEX_STEP_TYPE_FIND"
             | "CORTEX_STEP_TYPE_LIST_DIRECTORY"
@@ -317,3 +364,70 @@ pub(super) fn tool_record_from_step(step_idx: usize, step: &Value) -> Option<Too
     None
 }
 
+
+#[cfg(test)]
+mod view_file_tests {
+    use super::tool_record_from_step;
+    use serde_json::json;
+
+    #[test]
+    fn native_view_file_keeps_path_range_and_content() {
+        let tool = tool_record_from_step(6, &json!({
+            "type": "CORTEX_STEP_TYPE_VIEW_FILE", "status": "CORTEX_STEP_STATUS_DONE",
+            "viewFile":{"absolutePathUri":"file:///workspace/core/Foo.kt","startLine":12,"endLine":24,"content":"val hello = true\n"},
+            "metadata":{"toolCall":{"name":"view_file"},"toolSummary":"read source"}
+        })).unwrap();
+        assert_eq!(tool.id, "step:6");
+        assert_eq!(tool.status, "SUCCESS");
+        assert_eq!(tool.command.as_deref(), Some("Foo.kt (lines 12-24)"));
+        assert_eq!(tool.meta["filePaths"], json!(["/workspace/core/Foo.kt"]));
+        assert_eq!(tool.output, "val hello = true\n");
+    }
+
+    #[test]
+    fn pending_view_file_uses_real_argument_path_without_inventing_output() {
+        let tool = tool_record_from_step(3, &json!({
+            "type":8, "status":2,
+            "metadata":{"toolCall":{"name":"view_file","argumentsJson":"{\"AbsolutePath\":\"/workspace/a.txt\"}"}}
+        })).unwrap();
+        assert_eq!(tool.command.as_deref(), Some("a.txt"));
+        assert_eq!(tool.meta["filePaths"], json!(["/workspace/a.txt"]));
+        assert_eq!(tool.status, "RUNNING");
+        assert_eq!(tool.output, "");
+    }
+
+    #[test]
+    fn view_file_without_source_data_never_fabricates_a_path() {
+        let tool = tool_record_from_step(4, &json!({
+            "type":"CORTEX_STEP_TYPE_VIEW_FILE","status":7,
+            "viewFile":{},
+            "metadata":{"toolSummary":"Permission denied"}
+        })).unwrap();
+        assert!(tool.command.is_none());
+        assert!(tool.meta.get("filePaths").is_none());
+        assert_eq!(tool.output, "Permission denied");
+        assert_eq!(tool.status, "ERROR");
+    }
+
+    #[test]
+    fn native_raw_content_is_preserved_when_formatted_content_is_missing() {
+        let tool = tool_record_from_step(9, &json!({
+            "type":"CORTEX_STEP_TYPE_VIEW_FILE","status":3,
+            "viewFile":{"absolutePathUri":"file:///work/a","rawContent":"native raw"}
+        })).unwrap();
+        assert_eq!(tool.output,"native raw");
+        assert_eq!(tool.meta["filePaths"],json!(["/work/a"]));
+    }
+
+    #[test]
+    fn view_file_content_remains_bounded_utf8() {
+        let native = "界".repeat(100_000);
+        let tool = tool_record_from_step(5, &json!({
+            "type":"CORTEX_STEP_TYPE_VIEW_FILE","status":3,
+            "viewFile":{"absolutePathUri":"file:///work/a","content":native}
+        })).unwrap();
+        assert!(tool.output.len() <= 256 * 1024);
+        assert!(tool.output.starts_with("\n...[output truncated]...\n"));
+        assert!(tool.output.ends_with("界"));
+    }
+}
