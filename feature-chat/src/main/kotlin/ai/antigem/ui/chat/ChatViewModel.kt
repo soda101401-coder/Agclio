@@ -1063,7 +1063,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
     internal val observedAgyAcpAccount get() = acpBackend.agyAcpAccount
     internal val observedAgyAcpLoginUrl get() = acpBackend.agyLoginUrl
-    internal val acpDraftModels get() = acpBackend.draftModels
     internal fun acpControls(conversationId: String) = acpBackend.controls(conversationId)
     internal suspend fun loadConversationMessages(id: String): List<ChatMessage> {
         backendRegistry.findConversation(id, store.currentConversation.value)?.let { conversation ->

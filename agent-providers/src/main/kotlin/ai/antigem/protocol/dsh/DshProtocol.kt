@@ -318,17 +318,6 @@ data class DshLaunchUrl(
     val token: String
 )
 
-data class DshCookie(
-    val name: String,
-    val value: String,
-    val authority: String,
-    val expiresAtMs: Long? = null
-) {
-    val header: String get() = "$name=$value"
-    fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean =
-        expiresAtMs != null && nowMs >= expiresAtMs
-}
-
 class DshProtocolException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 class DshRemoteException(
@@ -417,25 +406,6 @@ data class DshAccountBalance(
 )
 
 // ── Session & Model Models ──────────────────────────────────────────────────
-
-data class DshSessionSummary(
-    val sessionId: String,
-    val title: String? = null,
-    val cwd: String? = null,
-    val workspaceId: String? = null,
-    val parentSessionId: String? = null,
-    val origin: String? = null,
-    val createdAtMs: Long = 0L,
-    val updatedAtMs: Long = 0L,
-    val archived: Boolean = false,
-    val running: Boolean = false
-)
-
-data class DshPromptImage(
-    val mediaType: String,
-    val base64Data: String,
-    val name: String? = null
-)
 
 data class DshModelSelection(
     val provider: String,

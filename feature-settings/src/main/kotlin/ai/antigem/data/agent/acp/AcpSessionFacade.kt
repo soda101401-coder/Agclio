@@ -108,7 +108,6 @@ class AcpSessionFacade private constructor(
     private val _backgroundReadinessChanges = MutableStateFlow(0L)
     val backgroundReadinessChanges: StateFlow<Long> = _backgroundReadinessChanges.asStateFlow()
 
-    val draftModels = AcpDraftModels()
 
     private var catalogCache: List<AcpCatalogEntry>? = null
 

@@ -148,7 +148,6 @@ data class PaseoMode(val id: String, val label: String, val description: String?
         fun from(json: JSONObject) = PaseoMode(json.optString("id"), json.optString("label"), json.optString("description").takeIf(String::isNotBlank))
     }
 }
-data class PaseoAgentActivity(val agentId: String, val updateCount: Int, val content: String, val currentModeId: String?)
 data class PaseoDiagnostic(
     val mode: PaseoConnectionMode,
     val endpoint: String,

@@ -4,8 +4,6 @@ import ai.antigem.data.agent.isPaseoDraftId
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentConnection
-import ai.antigem.data.agent.acp.AcpDraftModels
-import ai.antigem.data.agent.acp.AcpDraftModelsPhase
 import ai.antigem.data.agent.claude.ClaudeAccountManager
 import ai.antigem.data.agent.claude.ClaudeSessionFacade
 import ai.antigem.data.agent.codex.CodexSessionFacade
@@ -23,7 +21,6 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsInsetBlock
-import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.models.ModelSelectorBottomSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,7 +31,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -212,7 +208,6 @@ internal fun ChatCloudDialogsHost(
 internal fun ChatModelSheetsHost(
     currentConv: Conversation?,
     routedControls: ai.antigem.data.agent.AgentChatControls?,
-    acpDraftModels: AcpDraftModels,
     isClaudeChat: Boolean,
     isCodexChat: Boolean,
     isOpenCodeChat: Boolean,
@@ -245,56 +240,29 @@ internal fun ChatModelSheetsHost(
 ) {
     if (showModelSelector && currentConv?.acpProvider != null) {
         val id = currentConv.id
-        // Observe optional draft results only inside the existing full model picker.
-        val draftSignal by acpDraftModels.ui.collectAsStateWithLifecycle()
-        val draft = acpDraftModels.current(id, draftSignal)
         val controls = routedControls?.takeIf { it.conversationId == id }
         val connected = controls?.connection == AgentConnection.READY && currentConv.sessionId.isNotBlank()
-        val action = acpModelPickerAction(
-            currentConv.sessionId, controls?.connection, draft?.phase, acpDraftModels.canLoad(id),
-        )
-        // Opening the picker explicitly requests model discovery, never a native chat.
-        LaunchedEffect(id, currentConv.acpProvider) {
-            if (draft == null && action == AcpModelPickerAction.LOAD_DRAFT) acpDraftModels.load(id)
-        }
-        val ready = !connected && draft?.phase == AcpDraftModelsPhase.READY
+        val canReconnect = canReconnectAcpModelPicker(currentConv.sessionId, controls?.connection)
         val awaitingSessionModels = currentConv.sessionId.isNotBlank() && currentConv.parentConversationId == null &&
             !currentConv.readOnly && !currentConv.paseo && !currentConv.isCloud &&
             (controls?.connection == AgentConnection.DISCONNECTED || controls?.connection == AgentConnection.CONNECTING)
         val acpSettings = resolveAcpSessionSettingsTarget(currentConv, controls)
-        val footer: (@Composable () -> Unit)? = if (ready) {
-            { DsSectionFooter(text = stringResource(R.string.acp_start_model_pending)) }
-        } else null
         androidx.compose.runtime.key(id, currentConv.acpProvider) {
             ai.antigem.ui.models.AdvertisedModelSheet(
-                models = when {
-                    ready -> draft?.models.orEmpty()
-                    awaitingSessionModels -> emptyList()
-                    else -> controls?.models.orEmpty()
-                },
-                selectedModelId = if (ready) draft?.modelId.orEmpty() else controls?.modelId.orEmpty(),
-                refreshing = draft?.phase == AcpDraftModelsPhase.LOADING || controls?.connection == AgentConnection.CONNECTING,
-                onRefresh = when (action) {
-                    AcpModelPickerAction.LOAD_DRAFT -> { { acpDraftModels.load(id) } }
-                    AcpModelPickerAction.RECONNECT -> onReconnectControls
-                    AcpModelPickerAction.NONE -> null
-                },
+                models = if (awaitingSessionModels) emptyList() else controls?.models.orEmpty(),
+                selectedModelId = controls?.modelId.orEmpty(),
+                refreshing = controls?.connection == AgentConnection.CONNECTING,
+                onRefresh = onReconnectControls.takeIf { canReconnect },
                 onSelect = { modelId -> onSelectModel(id, modelId) },
                 onDismiss = onDismissModelSelector,
-                enabled = connected || ready,
-                modelExtra = footer,
+                enabled = connected,
                 onOpenSessionSettings = acpSettings?.let { target -> { onOpenAcpSessionSettings(target) } },
-                refreshLabel = if (action == AcpModelPickerAction.LOAD_DRAFT) stringResource(R.string.acp_start_model_load) else null,
                 emptyMessage = if (awaitingSessionModels) stringResource(
                     if (controls?.connection == AgentConnection.CONNECTING) R.string.agclio_connection_connecting
                     else R.string.agclio_connection_disconnected
-                ) else when (draft?.phase) {
-                    AcpDraftModelsPhase.FAILED -> stringResource(R.string.acp_start_model_load_failed)
-                    AcpDraftModelsPhase.UNSUPPORTED -> stringResource(R.string.acp_start_model_unsupported)
-                    else -> if (currentConv.sessionId.isBlank() && action == AcpModelPickerAction.NONE &&
-                        controls?.connection != AgentConnection.CONNECTING && !connected
-                    ) stringResource(R.string.acp_start_model_unsupported) else null
-                },
+                ) else if (currentConv.sessionId.isBlank() && controls?.connection != AgentConnection.CONNECTING) {
+                    stringResource(R.string.acp_start_model_unsupported)
+                } else null,
             )
         }
     } else if (showModelSelector && isClaudeChat) {

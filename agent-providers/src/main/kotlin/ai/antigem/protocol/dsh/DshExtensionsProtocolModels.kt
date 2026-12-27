@@ -302,12 +302,6 @@ data class DshSessionRefCandidate(
     val sameWorkspace: Boolean = false
 )
 
-data class DshActionCardResult(
-    val status: String,
-    val reason: String? = null,
-    val phase: String? = null
-)
-
 // ── Schedules, Notifications & Alerts Models ────────────────────────────────
 
 data class DshScheduleEntry(
