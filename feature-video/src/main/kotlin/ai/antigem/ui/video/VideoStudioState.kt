@@ -42,6 +42,7 @@ enum class VideoStudioSheet {
     PACING,
     EXPORT,
     ASR_CONFIG,
+    LINK_IMPORT,
 }
 
 @Immutable

@@ -162,6 +162,7 @@ fun VideoStudioScreen(
                 VideoEmptyImportStage(
                     asrConfigured = state.asrEndpoint.isNotBlank() && state.asrApiKey.isNotBlank(),
                     onPickVideo = launchPicker,
+                    onOpenLinkImport = { controller.openSheet(VideoStudioSheet.LINK_IMPORT) },
                     onOpenAsrConfig = { controller.openSheet(VideoStudioSheet.ASR_CONFIG) },
                     modifier = Modifier.weight(1f),
                 )
@@ -219,6 +220,7 @@ fun VideoStudioScreen(
                     onOpenAspect = { controller.openSheet(VideoStudioSheet.ASPECT) },
                     onOpenCaption = { controller.openSheet(VideoStudioSheet.CAPTION) },
                     onOpenPacing = { controller.openSheet(VideoStudioSheet.PACING) },
+                    onOpenLinkImport = { controller.openSheet(VideoStudioSheet.LINK_IMPORT) },
                     onPickAnother = launchPicker,
                 )
             }
@@ -278,6 +280,15 @@ fun VideoStudioScreen(
                 initialApiKey = state.asrApiKey,
                 initialModel = state.asrModel,
                 onSave = controller::saveAsrConfig,
+                onDismiss = controller::dismissSheet,
+            )
+        }
+        VideoStudioSheet.LINK_IMPORT -> {
+            VideoLinkImportSheet(
+                onImported = { uri ->
+                    controller.dismissSheet()
+                    controller.ingestVideo(uri)
+                },
                 onDismiss = controller::dismissSheet,
             )
         }
@@ -366,6 +377,7 @@ private fun VideoStudioTopBar(
 private fun VideoEmptyImportStage(
     asrConfigured: Boolean,
     onPickVideo: () -> Unit,
+    onOpenLinkImport: () -> Unit,
     onOpenAsrConfig: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -406,9 +418,17 @@ private fun VideoEmptyImportStage(
                 modifier = Modifier.fillMaxWidth(),
             )
             DsButton(
+                text = "从链接导入",
+                onClick = onOpenLinkImport,
+                kind = DsButtonKind.SECONDARY,
+                leadingIcon = DsRoundedIcons.Link,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            DsButton(
                 text = if (asrConfigured) "云端转写已配置" else "配置云端转写",
                 onClick = onOpenAsrConfig,
-                kind = DsButtonKind.SECONDARY,
+                kind = DsButtonKind.TEXT,
+                size = DsButtonSize.COMPACT,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -420,6 +440,7 @@ private fun VideoStudioBottomDock(
     onOpenAspect: () -> Unit,
     onOpenCaption: () -> Unit,
     onOpenPacing: () -> Unit,
+    onOpenLinkImport: () -> Unit,
     onPickAnother: () -> Unit,
 ) {
     Row(
@@ -451,6 +472,12 @@ private fun VideoStudioBottomDock(
             icon = DsRoundedIcons.Appearance,
             label = "节奏声音",
             onClick = onOpenPacing,
+            modifier = Modifier.weight(1f),
+        )
+        DockActionItem(
+            icon = DsRoundedIcons.Link,
+            label = "链接导入",
+            onClick = onOpenLinkImport,
             modifier = Modifier.weight(1f),
         )
         DockActionItem(
