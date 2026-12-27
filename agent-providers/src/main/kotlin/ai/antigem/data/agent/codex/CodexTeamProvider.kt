@@ -115,7 +115,9 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             provider = ProviderId.CODEX,
             runtimeId = binding.runtime.id,
             extraHeaders = native?.let { mapOf(AgclioSessionClient.CODEX_GENERATION_HEADER to it.generation.toString()) }.orEmpty(),
-            allowWake = false,
+            // A pinned generation uses its existing native process; resolving a
+            // lost generation fails rather than sending an APP prepare request.
+            allowWake = native != null,
             cacheOnly = native == null,
         ).getOrNull() ?: return emptyList()
         if (!current() || !catalog.success) return emptyList()
