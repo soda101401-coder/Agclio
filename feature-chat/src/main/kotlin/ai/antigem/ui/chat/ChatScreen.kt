@@ -540,7 +540,7 @@ fun ChatScreen(
             AgyHubReviewDialog(reviewConversationId, viewModel.agyBackend.rustBackend) { nativeReviewOpen = false }
         }
         if (nativeTerminalsOpen && terminalConversationId != null) {
-            AgyHubTerminalsSheet(terminalConversationId) { nativeTerminalsOpen = false }
+            AgyHubTerminalsSheet(terminalConversationId, viewModel.agyBackend.rustBackend) { nativeTerminalsOpen = false }
         }
         Box(modifier = Modifier.fillMaxSize()) {
             ChatHistoryNavigationDrawer(

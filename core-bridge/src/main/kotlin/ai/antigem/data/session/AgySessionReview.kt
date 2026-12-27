@@ -20,7 +20,9 @@ private fun SessionSnapshot.agyReviewOwner(): AgyReviewOwner? {
 fun RustAgentChatBackend.observeAgyReviewOwner(conversationId: String): Flow<AgyReviewOwner?> =
     observeFocusedSnapshot(conversationId).map { it?.agyReviewOwner() }.distinctUntilChanged()
 
-suspend fun RustAgentChatBackend.readAgySessionReview(expected: AgyReviewOwner): AgyTrajectoryReview.Snapshot {
+internal suspend fun RustAgentChatBackend.agyOwnedNativeAction(
+    expected: AgyReviewOwner, action: String, params: JsonObject = buildJsonObject {},
+): JsonElement {
     val owner = checkNotNull(focus?.takeIf(::isCurrentFocus))
     check(owner.key == expected.key && owner.key.provider == ProviderId.AGY)
     val conversationId = owner.key.conversationId
@@ -31,14 +33,18 @@ suspend fun RustAgentChatBackend.readAgySessionReview(expected: AgyReviewOwner):
     }
     verifyOwner()
     val receipt = client.nativeAction(
-        owner.key, "GetTrajectoryFileDiffs",
+        owner.key, action,
         buildJsonObject {
-            put("includeTurnMetadata", true)
+            params.forEach { (name, value) -> put(name, value) }
             put("generation", expected.generation)
         },
         extraHeaders = headersForSession(owner.key), runtimeId = expected.runtimeId,
         mayDispatch = { isCurrentFocus(owner) }, prepareHostTransport = false,
     ).getOrThrow()
     verifyOwner()
-    return AgyTrajectoryReview.fromRust(conversationId, receipt)
+    return receipt
 }
+
+suspend fun RustAgentChatBackend.readAgySessionReview(expected: AgyReviewOwner): AgyTrajectoryReview.Snapshot =
+    AgyTrajectoryReview.fromRust(expected.key.conversationId, agyOwnedNativeAction(expected,
+        "GetTrajectoryFileDiffs", buildJsonObject { put("includeTurnMetadata", true) }))

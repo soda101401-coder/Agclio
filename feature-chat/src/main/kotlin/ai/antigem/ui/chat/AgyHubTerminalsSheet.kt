@@ -1,7 +1,7 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.data.local.LocalServerManager
-import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.session.RustAgentChatBackend
+import ai.antigem.data.session.observeAgyReviewOwner
 import ai.antigem.data.remote.services.AgyHubTerminals
 import ai.antigem.ui.designsystem.*
 import ai.antigem.theme.AgclioDesign
@@ -18,10 +18,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit) {
-    val endpoint = AuthPreferences.currentHubUrl
-    val owner by LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
-    key(conversationId, endpoint, owner.hostGeneration, owner.generation, owner.accountRevision) {
+internal fun AgyHubTerminalsSheet(conversationId: String, backend: RustAgentChatBackend, onDismiss: () -> Unit) {
+    val ownerFlow = remember(backend, conversationId) { backend.observeAgyReviewOwner(conversationId) }
+    val owner by ownerFlow.collectAsStateWithLifecycle(initialValue = null)
+    key(conversationId, owner) {
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
         var snapshot by remember { mutableStateOf<AgyHubTerminals.Snapshot?>(null) }
@@ -31,8 +31,7 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
         var notice by remember { mutableStateOf<String?>(null) }
         var noticeTone by remember { mutableStateOf(DsStatusTone.WARNING) }
         suspend fun reload() {
-            snapshot = null
-            try { snapshot = AgyHubTerminals.list(conversationId, endpoint).getOrThrow() }
+            try { snapshot = AgyHubTerminals.list(backend, checkNotNull(owner)) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { noticeTone = DsStatusTone.WARNING; notice = context.getString(R.string.agy_native_terminals_unavailable) }
         }
@@ -126,7 +125,7 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
                     val current = snapshot
                     if (current != null) operation {
                         try {
-                            val result = AgyHubTerminals.close(current, terminal).getOrThrow()
+                            val result = AgyHubTerminals.close(backend, current, terminal)
                             snapshot = result.snapshot
                             if (terminal !in result.snapshot.terminals) detailTerminal = null
                             noticeTone = if (result.stillListed) DsStatusTone.WARNING else DsStatusTone.SUCCESS

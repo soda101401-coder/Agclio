@@ -6,6 +6,8 @@ use super::*;
 mod mcp_actions;
 #[path = "agy_cloud_actions.rs"]
 mod cloud_actions;
+#[path = "agy_terminals.rs"]
+mod terminals;
 
 impl AgyDriver {
     async fn read_receipt(
@@ -233,13 +235,12 @@ impl AgyDriver {
                     if let Some(uri) = params["workspaceUri"].as_str().filter(|s| !s.is_empty()) {
                         req.insert("workspaceUri".to_owned(), json!(uri));
                     }
-                    self.rpc(
-                        &target,
-                        "ListTerminals",
-                        &Value::Object(req),
-                        DEFAULT_RPC_TIMEOUT,
-                    )
-                    .await
+                    let result = self.read_receipt(&target, "ListTerminals", &Value::Object(req), DEFAULT_RPC_TIMEOUT).await?;
+                    self.confirm_read_owner(ctx, &target).await?;
+                    let inventory = terminals::project(&result, &key.conversation_id)?;
+                    let mut receipt = result;
+                    receipt["inventory"] = inventory;
+                    Ok(receipt)
                 }
                 "CloseTerminal" | "close_terminal" => {
                     let target = self.resolve_session_target(ctx,key,&params,false).await?;
@@ -254,8 +255,22 @@ impl AgyDriver {
                         "terminalId": terminal_id,
                         "force": params["force"].as_bool().unwrap_or(false)
                     });
-                    self.rpc(&target, "CloseTerminal", &body, DEFAULT_RPC_TIMEOUT)
-                        .await
+                    // The UI supplies the actual listed terminal identity. A native caller
+                    // using the existing action without a snapshot retains its original contract.
+                    if let Some(expected) = params.get("expectedTerminal") {
+                        let request = json!({"conversationId":key.conversation_id});
+                        let before = self.read_receipt(&target, "ListTerminals", &request, DEFAULT_RPC_TIMEOUT).await?;
+                        terminals::validate_close(&before, &key.conversation_id, terminal_id, expected)?;
+                        self.confirm_read_owner(ctx, &target).await?;
+                        self.resolve_session_target(ctx,key,&params,false).await?;
+                        self.rpc(&target, "CloseTerminal", &body, DEFAULT_RPC_TIMEOUT).await?;
+                        let after = self.read_receipt(&target, "ListTerminals", &request, DEFAULT_RPC_TIMEOUT).await?;
+                        self.confirm_read_owner(ctx, &target).await?;
+                        self.resolve_session_target(ctx,key,&params,false).await?;
+                        return Ok(json!({"inventory":terminals::project(&after,&key.conversation_id)?,
+                            "stillListed":terminals::still_listed(&after,terminal_id)?}));
+                    }
+                    self.rpc(&target, "CloseTerminal", &body, DEFAULT_RPC_TIMEOUT).await
                 }
                 "CancelCascadeSteps" | "cancel_cascade_steps" => {
                     let target = self.resolve_session_target(ctx,key,&params,false).await?;
