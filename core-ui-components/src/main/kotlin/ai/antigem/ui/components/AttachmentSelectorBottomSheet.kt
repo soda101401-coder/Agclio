@@ -70,6 +70,7 @@ fun AttachmentSelectorBottomSheet(
     onPickFromFiles: () -> Unit,
     onDismiss: () -> Unit,
     onOpenWorkspace: (() -> Unit)? = null,
+    onOpenVideoStudio: (() -> Unit)? = null,
     onOpenSkills: (() -> Unit)? = null,
     onOpenMcp: (() -> Unit)? = null,
     onRetainTurn: (() -> Unit)? = null,
@@ -123,6 +124,7 @@ fun AttachmentSelectorBottomSheet(
                     AttachmentAction(stringResource(R.string.agclio_attachment_menu_gallery), DsRoundedIcons.Image, afterClose == null) { close { onPickImage() } }
                     AttachmentAction(stringResource(R.string.agclio_attachment_menu_file), DsRoundedIcons.File, afterClose == null) { close { onPickFile() } }
                     if (showWorkspace) AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
+                    if (onOpenVideoStudio != null) AttachmentAction("视频剪辑", DsRoundedIcons.Video, afterClose == null) { close { onOpenVideoStudio() } }
                     if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null || onOpenNativeChildren != null ||
                         onRetainTurn != null || deliveryMode != null || onOpenCodexGoal != null ||
                         onOpenBackgroundTerminals != null || onOpenSessionChanges != null ||

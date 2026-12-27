@@ -654,6 +654,10 @@ class MainActivity : ComponentActivity() {
                                                         isVisible = isVideoVisible,
                                                         onNavigateBack = {
                                                             goBack()
+                                                        },
+                                                        onAskAiToEdit = { prompt ->
+                                                            navigateToRoute(AppViewMode.CHAT)
+                                                            chatViewModel.sendMessage(prompt)
                                                         }
                                                     )
                                                 }

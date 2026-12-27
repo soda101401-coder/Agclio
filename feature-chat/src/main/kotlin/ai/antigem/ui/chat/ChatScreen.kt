@@ -720,6 +720,7 @@ fun ChatScreen(
                 isActivelyRunning = isActivelyRunning,
                 onOpenAcpSessionSettings = ::openAcpSessionSettings,
                 canOpenCodexSessionActions = canOpenCodexSessionActions,
+                onNavigateToVideo = onNavigateToVideo,
                 onOpenNativeReview = remember(reviewConversationId) { reviewConversationId?.let { { nativeReviewOpen = true } } },
                 onOpenBackgroundTerminals = openBackgroundTerminals,
                 cloudEnabled = cloudEnabled,

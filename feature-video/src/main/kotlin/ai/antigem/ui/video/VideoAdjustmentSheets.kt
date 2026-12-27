@@ -42,6 +42,7 @@ import ai.antigem.data.local.LocalVoiceInstallTarget
 import ai.antigem.data.local.LocalVoiceModelPhase
 import ai.antigem.data.local.LocalVoiceModelState
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
@@ -640,4 +641,129 @@ private fun SheetRowDivider() {
         thickness = AgclioDesign.borders.hairline,
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
     )
+}
+
+@Composable
+internal fun VideoAiEditSheet(
+    planVersion: Int,
+    durationLabel: String,
+    savedLabel: String,
+    onSubmitInstruction: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var instruction by remember { mutableStateOf("") }
+    val presets = remember {
+        listOf(
+            "紧凑口播 · 去口癖与长停顿" to "请使用 video-edit 工作流对当前视频做紧凑口播精剪：先查看 video_inspect 和 video_transcript，再应用 style=tight，去除口癖、重录废句和长停顿并开启轻推镜。",
+            "自然节奏 · 9:16 竖屏加粗字幕" to "请使用 video-edit 工作流对当前视频设置 natural 自然节奏，画幅改为 9:16，字幕切换为 bold_card 加粗卡片样式，并去除明显重录废句。",
+            "仅删重录废句 · 保留自然气口" to "请先读取 video_transcript，只帮我删除重录废句和明显卡壳，保留自然停顿气口，不要强行压缩节奏。",
+            "自动精剪并准备 1080p 导出" to "请按 video-edit 标准流程完成精剪（去口癖、重录、长停顿，开启清晰字幕），生成新版本后告诉我节省了多少时长，如无问题再帮我触发 1080p 导出。",
+        )
+    }
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                .padding(bottom = AgclioDesign.spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "AI 智能剪辑",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "当前版本 v$planVersion · $durationLabel" + if (savedLabel.isNotBlank()) "（已省 $savedLabel）" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                Text(
+                    text = "快捷指令",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                presets.forEach { (title, prompt) ->
+                    val interaction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(AgclioDesign.radii.md))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                onClick = { onSubmitInstruction(prompt) },
+                            )
+                            .padding(horizontal = AgclioDesign.spacing.md, vertical = 12.dp),
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                Text(
+                    text = "自定义剪辑要求",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 76.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(AgclioDesign.radii.md))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(AgclioDesign.spacing.md),
+                ) {
+                    if (instruction.isBlank()) {
+                        Text(
+                            text = "例如：删掉开头卡壳、把「阿克里奥」改成 Agclio、输出 9:16 竖屏…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    BasicTextField(
+                        value = instruction,
+                        onValueChange = { instruction = it },
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            DsButton(
+                text = "交给 AI 智能体剪辑",
+                onClick = {
+                    val trimmed = instruction.trim()
+                    val finalPrompt = if (trimmed.isNotEmpty()) {
+                        "请使用 video-edit 工作流和 agclio-video 工具处理当前视频剪辑会话：$trimmed"
+                    } else {
+                        presets.first().second
+                    }
+                    onSubmitInstruction(finalPrompt)
+                },
+                kind = DsButtonKind.PRIMARY,
+                size = DsButtonSize.STANDARD,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }

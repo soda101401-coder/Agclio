@@ -66,6 +66,7 @@ import ai.antigem.ui.designsystem.dsTopEdgeMaterial
 fun VideoStudioScreen(
     isVisible: Boolean,
     onNavigateBack: () -> Unit,
+    onAskAiToEdit: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -227,10 +228,10 @@ fun VideoStudioScreen(
 
                 // Frosted bottom adjustment dock
                 VideoStudioBottomDock(
+                    onOpenAiEdit = { controller.openSheet(VideoStudioSheet.AI_EDIT) },
                     onOpenAspect = { controller.openSheet(VideoStudioSheet.ASPECT) },
                     onOpenCaption = { controller.openSheet(VideoStudioSheet.CAPTION) },
                     onOpenPacing = { controller.openSheet(VideoStudioSheet.PACING) },
-                    onOpenLinkImport = { controller.openSheet(VideoStudioSheet.LINK_IMPORT) },
                     onPickAnother = launchPicker,
                 )
             }
@@ -308,6 +309,21 @@ fun VideoStudioScreen(
                 onImported = { uri ->
                     controller.dismissSheet()
                     controller.ingestVideo(uri)
+                },
+                onDismiss = controller::dismissSheet,
+            )
+        }
+        VideoStudioSheet.AI_EDIT -> {
+            val activePlan = state.plan
+            val durationSec = ((activePlan?.outputDurationMs ?: 0L) / 1000.0)
+            val savedSec = ((activePlan?.savedDurationMs ?: 0L) / 1000.0)
+            VideoAiEditSheet(
+                planVersion = state.activeVersion.coerceAtLeast(activePlan?.version ?: 1),
+                durationLabel = String.format("%.1fs", durationSec),
+                savedLabel = if (savedSec >= 0.1) String.format("%.1fs", savedSec) else "",
+                onSubmitInstruction = { prompt ->
+                    controller.dismissSheet()
+                    onAskAiToEdit?.invoke(prompt)
                 },
                 onDismiss = controller::dismissSheet,
             )
@@ -465,10 +481,10 @@ private fun VideoEmptyImportStage(
 
 @Composable
 private fun VideoStudioBottomDock(
+    onOpenAiEdit: () -> Unit,
     onOpenAspect: () -> Unit,
     onOpenCaption: () -> Unit,
     onOpenPacing: () -> Unit,
-    onOpenLinkImport: () -> Unit,
     onPickAnother: () -> Unit,
 ) {
     Row(
@@ -484,6 +500,13 @@ private fun VideoStudioBottomDock(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        DockActionItem(
+            icon = DsRoundedIcons.Reasoning,
+            label = "AI 剪辑",
+            onClick = onOpenAiEdit,
+            highlighted = true,
+            modifier = Modifier.weight(1f),
+        )
         DockActionItem(
             icon = DsRoundedIcons.Image,
             label = "画幅",
@@ -503,12 +526,6 @@ private fun VideoStudioBottomDock(
             modifier = Modifier.weight(1f),
         )
         DockActionItem(
-            icon = DsRoundedIcons.Link,
-            label = "链接导入",
-            onClick = onOpenLinkImport,
-            modifier = Modifier.weight(1f),
-        )
-        DockActionItem(
             icon = DsRoundedIcons.FolderOpen,
             label = "换片",
             onClick = onPickAnother,
@@ -522,9 +539,11 @@ private fun DockActionItem(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
+    highlighted: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val tint = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Column(
         modifier = modifier
             .heightIn(min = AgclioDesign.sizes.touchTarget)
@@ -542,13 +561,14 @@ private fun DockActionItem(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = MaterialTheme.colorScheme.onSurface,
+            tint = tint,
             modifier = Modifier.size(DsRoundedIcons.toolbarSize),
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
+            color = tint,
             maxLines = 1,
         )
     }

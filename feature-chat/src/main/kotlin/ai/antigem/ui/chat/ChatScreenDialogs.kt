@@ -283,6 +283,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
     isActivelyRunning: Boolean,
     onOpenAcpSessionSettings: (AcpSessionSettingsTarget) -> Unit,
     canOpenCodexSessionActions: Boolean,
+    onNavigateToVideo: (() -> Unit)? = null,
     onOpenNativeReview: (() -> Unit)? = null,
     onOpenBackgroundTerminals: (() -> Unit)? = null,
     cloudEnabled: Boolean,
@@ -432,6 +433,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
         attachmentAnchor = dialogs.attachmentAnchor,
         attachmentMenuTrigger = dialogs.attachmentMenuTrigger,
         onDismissAttachmentSelector = { dialogs.showAttachmentSelector = false },
+        onOpenVideoStudio = onNavigateToVideo,
         onOpenSkills = openSkills,
         onOpenMcp = resolveOpenMcpAction(
             isReadOnlyChat = isReadOnlyChat,
