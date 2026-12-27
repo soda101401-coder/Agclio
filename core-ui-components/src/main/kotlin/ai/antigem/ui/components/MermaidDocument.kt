@@ -106,6 +106,60 @@ internal data class MermaidThemeColors(
 
 private val HORIZONTAL_FLOW_HEADER = Regex("^(\\s*(?:flowchart|graph)\\s+)(?:LR|RL)\\b", RegexOption.IGNORE_CASE)
 private val HORIZONTAL_DIRECTION_LINE = Regex("^(\\s*direction\\s+)(?:LR|RL)(\\s*)$", RegexOption.IGNORE_CASE)
+private val FRONTMATTER_TITLE_REGEX = Regex("^\\s*title\\s*:\\s*(.+?)\\s*$", RegexOption.IGNORE_CASE)
+private val DIAGRAM_TITLE_REGEX = Regex("^\\s*(?:pie\\s+showData\\s+|pie\\s+)?title\\s+(.+?)\\s*$", RegexOption.IGNORE_CASE)
+private val SUBGRAPH_QUOTED_TITLE_REGEX = Regex("^\\s*subgraph\\s+[^\\[\\s]+\\s*\\[\\s*\"?([^\"\\]]+)\"?\\s*]", RegexOption.IGNORE_CASE)
+private val SUBGRAPH_PLAIN_TITLE_REGEX = Regex("^\\s*subgraph\\s+\"?([^\"\\r\\n]+?)\"?\\s*$", RegexOption.IGNORE_CASE)
+private val FIRST_NODE_LABEL_REGEX = Regex("[A-Za-z0-9_]+\\s*(?:\\[\"?([^\"\\]]+)\"?]|\\(\"?([^\"\\)]+)\"?\\)|\\{\"?([^\"\\}]+)\"?\\})")
+
+private fun sanitizeMermaidTitle(raw: String): String = raw
+    .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), " ")
+    .replace(Regex("<[^>]+>"), "")
+    .trim()
+    .trim('"', '\'', '`')
+    .replace(Regex("\\s+"), " ")
+    .take(40)
+
+/** Extracts a concise human-readable title from Mermaid source, matching HTML's title resolution. */
+internal fun resolveMermaidTitle(code: String, fallback: String): String {
+    val lines = code.lines()
+    // 1. YAML frontmatter `--- title: ... ---`
+    val firstNonBlank = lines.indexOfFirst { it.isNotBlank() }
+    if (firstNonBlank >= 0 && lines[firstNonBlank].trim() == "---") {
+        for (i in (firstNonBlank + 1) until lines.size) {
+            val t = lines[i].trim()
+            if (t == "---") break
+            FRONTMATTER_TITLE_REGEX.find(t)?.groupValues?.getOrNull(1)
+                ?.let(::sanitizeMermaidTitle)?.takeIf { it.isNotEmpty() }?.let { return it }
+        }
+    }
+    // 2. Explicit `title ...` directive (pie, gantt, xychart-beta, timeline, etc.)
+    for (line in lines) {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("%%")) continue
+        DIAGRAM_TITLE_REGEX.find(trimmed)?.groupValues?.getOrNull(1)
+            ?.let(::sanitizeMermaidTitle)?.takeIf { it.isNotEmpty() }?.let { return it }
+    }
+    // 3. First subgraph title
+    for (line in lines) {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("%%")) continue
+        val sub = SUBGRAPH_QUOTED_TITLE_REGEX.find(trimmed)?.groupValues?.getOrNull(1)
+            ?: SUBGRAPH_PLAIN_TITLE_REGEX.find(trimmed)?.groupValues?.getOrNull(1)
+        val clean = sub?.let(::sanitizeMermaidTitle)
+        if (!clean.isNullOrEmpty()) return clean
+    }
+    // 4. First flowchart node label as lightweight fallback
+    for (line in lines) {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("%%")) continue
+        val m = FIRST_NODE_LABEL_REGEX.find(trimmed) ?: continue
+        val label = (1..3).firstNotNullOfOrNull { idx -> m.groupValues.getOrNull(idx)?.takeIf { it.isNotBlank() } }
+            ?.let(::sanitizeMermaidTitle)
+        if (!label.isNullOrEmpty()) return label
+    }
+    return fallback
+}
 
 /**
  * Adapts horizontal flowcharts (`flowchart LR/RL` or `graph LR/RL`) to top-to-bottom (`TD`)
@@ -183,7 +237,7 @@ internal fun mermaidDocument(
                 }
                 .inline main {
                     min-height: 0;
-                    padding: 18px 14px 68px;
+                    padding: 18px 14px 16px;
                 }
                 .inline main.hscroll {
                     display: block;
@@ -195,7 +249,7 @@ internal fun mermaidDocument(
                 .inline main.hscroll::-webkit-scrollbar { display: none; }
                 main > svg { display: block; height: auto; overflow: visible; margin: 0 auto; }
                 .inline main.hscroll > svg { margin: 0; }
-                pre { margin: 0; padding: 16px 16px 68px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; }
+                pre { margin: 0; padding: 16px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; }
                 [hidden] { display: none; }
             </style>
         </head>

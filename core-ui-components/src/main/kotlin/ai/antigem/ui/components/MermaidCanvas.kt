@@ -18,7 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 
-private const val MERMAID_INLINE_MAX_HEIGHT_DP = 440
+internal const val MERMAID_INLINE_MAX_HEIGHT_DP = 400
 
 private class MermaidPage(context: Context) : WebView(context) {
     var onMetrics: ((Int, Boolean) -> Unit)? = null
@@ -76,6 +76,7 @@ private class MermaidPage(context: Context) : WebView(context) {
 @Composable
 internal fun MermaidCanvas(
     html: String,
+    onOverflowChanged: (Boolean) -> Unit = {},
     onHorizontalScrollableChanged: (Boolean) -> Unit = {}
 ) {
     val slot = keptWebViewSlot("mermaid")
@@ -101,9 +102,11 @@ internal fun MermaidCanvas(
         update = { view ->
             val page = view as MermaidPage
             page.onMetrics = { measured, canScrollX ->
+                val overflowing = measured > MERMAID_INLINE_MAX_HEIGHT_DP
                 val next = measured.coerceIn(110, MERMAID_INLINE_MAX_HEIGHT_DP)
                 height = next
                 page.allowHorizontalPan = canScrollX
+                onOverflowChanged(overflowing)
                 onHorizontalScrollableChanged(canScrollX)
                 if (slot != null) cache?.setHeight(slot, next)
             }

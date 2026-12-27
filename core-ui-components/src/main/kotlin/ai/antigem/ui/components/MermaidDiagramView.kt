@@ -8,6 +8,7 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsFullScreenDialog
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -82,7 +83,10 @@ fun MermaidDiagramView(
     val scheme = MaterialTheme.colorScheme
     val cardColor = dsGroupedCardColor()
     val blockColor = if (isDark) scheme.surfaceContainerHigh else scheme.surfaceContainerLow
+    val fallbackTitle = stringResource(R.string.markdown_content_mermaid_diagram)
+    val resolvedTitle = remember(code, fallbackTitle) { resolveMermaidTitle(code, fallbackTitle) }
     var isFullscreen by remember { mutableStateOf(false) }
+    var isOverflowing by remember(code) { mutableStateOf(false) }
     var canHorizontalScroll by remember(code) { mutableStateOf(false) }
 
     val mermaidSrc = RenderBundle.MERMAID_CDN
@@ -127,35 +131,51 @@ fun MermaidDiagramView(
         contentPadding = PaddingValues(0.dp),
         flat = true
     ) {
-        // Keep AndroidView(WebView) out of AnimatedContent to avoid detached LayoutNode placement crashes.
-        Box(modifier = Modifier.fillMaxWidth()) {
-            MermaidCanvas(
-                html = inlineHtmlContent,
-                onHorizontalScrollableChanged = { canHorizontalScroll = it }
-            )
+        // Keep AndroidView(WebView) in a fixed slot so overflow transitions never remount it.
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                MermaidCanvas(
+                    html = inlineHtmlContent,
+                    onOverflowChanged = { isOverflowing = it },
+                    onHorizontalScrollableChanged = { canHorizontalScroll = it }
+                )
 
-            if (canHorizontalScroll) {
-                Box(modifier = Modifier.matchParentSize()) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .width(28.dp)
-                            .fillMaxHeight()
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(Color.Transparent, cardColor.copy(alpha = 0.92f))
+                if (canHorizontalScroll) {
+                    Box(modifier = Modifier.matchParentSize()) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .width(28.dp)
+                                .fillMaxHeight()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(Color.Transparent, cardColor.copy(alpha = 0.92f))
+                                    )
                                 )
-                            )
+                        )
+                    }
+                }
+
+                if (isOverflowing) {
+                    MermaidPreviewFooterBar(
+                        title = resolvedTitle,
+                        cardColor = cardColor,
+                        overflowFade = true,
+                        onOpenFullscreen = { isFullscreen = true },
+                        modifier = Modifier.align(Alignment.BottomCenter)
                     )
                 }
             }
 
-            MermaidPreviewFooterOverlay(
-                title = stringResource(R.string.markdown_content_mermaid_diagram),
-                cardColor = cardColor,
-                onOpenFullscreen = { isFullscreen = true },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
+            if (!isOverflowing) {
+                DsHairlineDivider()
+                MermaidPreviewFooterBar(
+                    title = resolvedTitle,
+                    cardColor = cardColor,
+                    overflowFade = false,
+                    onOpenFullscreen = { isFullscreen = true }
+                )
+            }
         }
     }
 
@@ -163,62 +183,66 @@ fun MermaidDiagramView(
         MermaidFullscreenDialog(
             code = code,
             htmlContent = fullscreenHtmlContent,
+            title = resolvedTitle,
             onDismiss = { isFullscreen = false }
         )
     }
 }
 
 /**
- * Clean bottom fade overlay aligned with [InteractiveUiPreviewFooterOverlay]:
- * title + open hint on the left, single theme-synced primary Fullscreen pill on the right.
+ * Single-line footer aligned with [InteractiveUiPreviewFooterOverlay] (`0becb3650`):
+ * resolved title on the left (no redundant second-line subtitle) and a single Fullscreen pill on
+ * the right. Uses the 5-stop bottom fade overlay only when the diagram actually overflows inline.
  */
 @Composable
-private fun MermaidPreviewFooterOverlay(
+private fun MermaidPreviewFooterBar(
     title: String,
     cardColor: Color,
+    overflowFade: Boolean,
     onOpenFullscreen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = modifier
+    val barModifier = if (overflowFade) {
+        modifier
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    0.46f to cardColor.copy(alpha = 0.88f),
-                    1.0f to cardColor.copy(alpha = 0.98f)
+                    0.00f to Color.Transparent,
+                    0.28f to cardColor.copy(alpha = 0.35f),
+                    0.52f to cardColor.copy(alpha = 0.86f),
+                    0.74f to cardColor,
+                    1.00f to cardColor,
                 )
             )
-            .padding(start = 16.dp, end = 14.dp, top = 26.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(start = 16.dp, end = 14.dp, top = 34.dp, bottom = 10.dp)
+    } else {
+        modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 14.dp, top = 9.dp, bottom = 10.dp)
+    }
+    val pillBg = if (overflowFade) scheme.primary else scheme.surfaceContainerHigh
+    val pillFg = if (overflowFade) scheme.onPrimary else scheme.onSurface
+
+    Row(
+        modifier = barModifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = title,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = stringResource(R.string.interactive_ui_view_open_fullscreen),
-                fontSize = 11.sp,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = title,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = scheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
 
         Row(
             modifier = Modifier
                 .clip(CircleShape)
-                .background(scheme.primary)
+                .background(pillBg)
                 .clickable(
                     role = Role.Button,
                     onClickLabel = stringResource(R.string.interactive_ui_view_open_fullscreen),
@@ -232,13 +256,13 @@ private fun MermaidPreviewFooterOverlay(
                 text = stringResource(R.string.interactive_ui_view_open_fullscreen),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = scheme.onPrimary,
+                color = pillFg,
                 maxLines = 1
             )
             Icon(
                 imageVector = DsRoundedIcons.External,
                 contentDescription = null,
-                tint = scheme.onPrimary,
+                tint = pillFg,
                 modifier = Modifier.size(13.dp)
             )
         }
@@ -250,6 +274,7 @@ private fun MermaidPreviewFooterOverlay(
 fun MermaidFullscreenDialog(
     code: String,
     htmlContent: String,
+    title: String? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -274,7 +299,7 @@ fun MermaidFullscreenDialog(
             overlayHeader = false,
             header = {
                 DsTopBar(
-                    title = stringResource(R.string.markdown_content_mermaid_diagram_2),
+                    title = title ?: stringResource(R.string.markdown_content_mermaid_diagram_2),
                     navigationIcon = DsRoundedIcons.Close,
                     navigationDescription = stringResource(R.string.accounts_ui_close),
                     onNavigateBack = onDismiss,

@@ -74,7 +74,7 @@
 
 - **审批与问答**：复用 `AgentRequestFrame` 和现有公共问答组件，固定在输入区上方，长内容内部滚动。仅呈现协议实际支持的选项；长期授权独立、明确范围。防重复提交，切换页面不丢未答请求；保留原生校验、失败与拒绝原因。
 - **正文**：复用 `MarkdownContent`、`CodeBlock`、`AssistantMessageFooter` 和 `SelectTextSheet`。保留聊天字号、公式、表格、Mermaid 和 HTML 预览，专业渲染不重写，代码执行沿用既有权限。表格宽时横滑，结构化单元格保留原文。
-- **Mermaid 与 A2UI 图表**：两者统一复用静态内容卡 `DsCard`（`AgclioDesign.radii.cardGroup` `26dp` 连续超椭圆、`dsGroupedCardColor()`、贴底禁玻璃）与同一套独立于主题强调色的高对比度 6 色语义色盘（`sharedVisualPalette`）。Mermaid 内部同心收敛为分组 `16dp` / 节点 `14dp` 圆角，自动按拓扑区分入口、判断与结果节点（不覆盖作者显式 `style`）；手机内联态将横向流程图（`LR/RL`）自动转为竖排（`TD`）阅读，不可转竖排的超宽图保底最小可读字号并支持单指横滑，底部对齐 HTML 预览的渐隐「打开全屏」主胶囊（图表/代码切换、复制与自由缩放收进全屏页，全屏保留原方向），加载或解析失败时显示原文；A2UI 保持既有协议与高对比度色板，多系列图例支持点击聚焦单一系列。
+- **Mermaid 与 A2UI 图表**：两者统一复用静态内容卡 `DsCard`（`AgclioDesign.radii.cardGroup` `26dp` 连续超椭圆、`dsGroupedCardColor()`、贴底禁玻璃）与同一套独立于主题强调色的高对比度 6 色语义色盘（`sharedVisualPalette`）。Mermaid 内部同心收敛为分组 `16dp` / 节点 `14dp` 圆角，自动按拓扑区分入口、判断与结果节点（不覆盖作者显式 `style`）；手机内联态将横向流程图（`LR/RL`）自动转为竖排（`TD`）阅读，不可转竖排的超宽图保底最小可读字号并支持单指横滑；底栏对齐 HTML 预览单行标题解析（去冗余副标题），短图（`≤400dp`）走 `DsHairlineDivider` 实底紧凑底栏无假渐隐，超长图（`>400dp`）才叠 5 段渐隐浮层与高亮「打开全屏」主胶囊（图表/代码切换、复制与缩放收进全屏页，全屏保留原方向），加载或解析失败时显示原文；A2UI 保持既有协议与高对比度色板，多系列图例支持点击聚焦单一系列。
 - **统计与额度**：复用 `DsMetricTile`、`DsMetricBar`、`MetricSourceBadge` 和现有额度组件。标明来源、单位、窗口、剩余或消耗，以及实测、估算、最近已知或未知；无数据不画进度。快速面板只放窗口、剩余和重置，窄屏与大字体允许改为纵向，不缩小正文。上下文摘要使用 `ActiveContextSummaryCard`、`LiveSummarizingCard` 与 `ContextSummaryCheckpointBanner`。
 
 #### 附件、媒体与产物交付（已确认）
