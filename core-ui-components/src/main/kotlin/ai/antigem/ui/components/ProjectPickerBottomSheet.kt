@@ -430,7 +430,6 @@ fun ProjectPickerContent(
                         }
                     },
                     moreContentDescription = projectInstructionsLabel,
-                    checkOnlySelection = inline
                 ) {
                     if (onSelectProject(project)) onDismiss()
                 }
@@ -506,7 +505,6 @@ fun WorkspacePickerRow(
     enabled: Boolean = true,
     onMoreClick: (() -> Unit)? = null,
     moreContentDescription: String? = null,
-    checkOnlySelection: Boolean = false,
     onClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
@@ -516,7 +514,7 @@ fun WorkspacePickerRow(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     title,
-                    fontWeight = if (selected && !checkOnlySelection) FontWeight.SemiBold else FontWeight.Medium,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -557,7 +555,6 @@ fun WorkspacePickerRow(
         } else null,
         selected = selected,
         enabled = enabled,
-        showSelectedFill = !checkOnlySelection,
         onClick = {
             if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()

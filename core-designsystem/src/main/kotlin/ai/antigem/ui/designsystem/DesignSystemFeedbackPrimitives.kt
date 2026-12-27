@@ -61,7 +61,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.selection.selectable
 
-/** 悬浮菜单与选择器内的标准选项行（柔和灰选中高亮 + 右侧勾选）。 */
+/** 悬浮菜单与选择器内的标准选项行：仅用右侧勾选显示当前项。 */
 @Composable
 fun DsChoiceRow(
     title: String,
@@ -73,25 +73,24 @@ fun DsChoiceRow(
     leading: (@Composable () -> Unit)? = null,
     badge: String? = null,
     enabled: Boolean = true,
-    titleFontWeight: FontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+    titleFontWeight: FontWeight = FontWeight.Medium,
     shape: Shape = RoundedCornerShape(AgclioDesign.radii.md),
     verticalPadding: Dp = AgclioDesign.spacing.sm,
     titleMaxLines: Int = 1,
     subtitleMaxLines: Int = 2,
 ) {
-    val bg by dsAnimatedSelectionFill(selected)
+    val hostSurface = dsCurrentSurfaceColor()
     val scheme = MaterialTheme.colorScheme
     val minimum = if (enabled) 4.5f else 3f
-    val titleColor = dsReadableForeground(bg, if (enabled) scheme.onSurface
+    val titleColor = dsReadableForeground(hostSurface, if (enabled) scheme.onSurface
         else scheme.onSurface.copy(alpha = AgclioDesign.alpha.disabled), minimum)
-    val subtitleColor = dsReadableForeground(bg, scheme.onSurfaceVariant, minimum)
-    val iconColor = dsReadableForeground(bg, if (selected) scheme.onSurface else scheme.onSurfaceVariant, 3f)
+    val subtitleColor = dsReadableForeground(hostSurface, scheme.onSurfaceVariant, minimum)
+    val iconColor = dsReadableForeground(hostSurface, scheme.onSurfaceVariant, 3f)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(bg)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .defaultMinSize(minHeight = AgclioDesign.sizes.touchTarget)
             .padding(horizontal = AgclioDesign.spacing.md, vertical = verticalPadding),

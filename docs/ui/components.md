@@ -35,7 +35,7 @@
   - **2–3 项平级视图/Tab 切换或 2 项面板模式头**：使用滑块分段选择器 **`DsAdaptiveSlidingSelector`**（如页面顶部 Tab、筛选器、或「跟随系统 / 自定义」类 2 项面板模式头），禁止把多个设置枚举堆叠成一排排滑块。
   - **≥6 项 / 分组 / 带副标题或需搜索的单选**（如语音音色、回滚缓冲、执行器、备份历史、模型预设、动态分页等）：统一使用 **`DsSelectionSheet`**（条目 `≥10` 时自动开启 `DsSearchField` 搜索栏）；已有锚点轻列表可复用 `DsAnchoredChoiceRow` / `DsAnchoredChoiceMenu`。
   - **严禁事项**：禁止用折叠手风琴包裹单选（如已移除的 `ChatExpandableSelectorRow`）、禁止用整页手写 `DsRadioButton` / `DsSelectionCheck` 列表或卡片内横排 `FlowRow` 预设 Chip（`DsPresetChip`）承接常规单选或预设套用、禁止将多选项拆成两排堆叠滑块。`DsSelectionCheck` 仅限多选或带多列复杂元数据的专用列表，`DsRadioButton` 仅限对话内 Agent 问答表单。
-- **浮层单选状态**：`DsActionItem` 默认用尾部勾选标记当前项。终端标签切换等需要持续高亮的场景显式启用 `showSelectedFill`。
+- **浮层及普通列表单选状态**：`DsActionItem` / `DsChoiceRow` 用尾部勾选标记当前项，已选与未选行使用相同底色和文字样式；工作区（包括无工作区、云端）同样使用该规则，不额外加选中底色。终端标签切换等需要持续高亮的对象导航场景显式启用 `showSelectedFill`；分段选择器、开关、多选复选框以及按压/跟手反馈遵循各自标准。
 - **预设与快捷套用**：`DsPresetChip` 仅用于极简标签过滤；设置页与表单内的服务预设/模板套用统一收口为 `DsOptionRow`（弹出预设菜单），不在表单卡片内插一排小胶囊按钮。扩展广场分类、各 Agent 的视图或作用域切换、文件搜索范围使用紧凑分段器。共享技能与共享 MCP 的目标分配使用设置行和开关。
 - 确认弹窗取消在左、确认在右，危险用对应语义色；选中项不用「当前」字样。密码默认隐藏；数字输入选对键盘，不替代校验。
 
