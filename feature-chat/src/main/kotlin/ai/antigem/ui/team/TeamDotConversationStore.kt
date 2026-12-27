@@ -497,6 +497,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
                             groupStatus = settledStatus,
                             errorReason = dotVisibleReply(obj.optString("errorReason")).takeIf { it.isNotBlank() },
                             failed = failed || settledStatus == GroupBubbleStatus.FAILED,
+                            executionTools = decodeDotExecutionTools(obj.optJSONArray("executionTools")),
                             replyTo = obj.optJSONObject("replyTo")?.let { r ->
                                 val refId = r.optString("messageId", "").ifBlank { return@let null }
                                 val refSnippet = r.optString("snippet", "").ifBlank { return@let null }
@@ -644,6 +645,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
                         if (item.groupStatus != GroupBubbleStatus.COMPLETED) obj.put("groupStatus", item.groupStatus.name)
                         item.errorReason?.let { obj.put("errorReason", it) }
                         if (item.failed) obj.put("failed", true)
+                        if (item.executionTools.isNotEmpty()) obj.put("executionTools", encodeDotExecutionTools(item.executionTools))
                         item.replyTo?.let { r ->
                             obj.put("replyTo", JSONObject().apply {
                                 put("messageId", r.messageId)

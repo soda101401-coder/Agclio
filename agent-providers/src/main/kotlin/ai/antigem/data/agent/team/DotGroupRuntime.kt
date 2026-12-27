@@ -167,6 +167,7 @@ class DotGroupRuntime internal constructor(
         onSession: suspend (String) -> Unit,
         onText: suspend (String) -> Unit,
         onTeamRoot:suspend(String)->Unit={},
+        onExecution: (suspend (DotGroupExecutionUpdate) -> Unit)? = null,
     ): DotGroupTurnResult = withContext(Dispatchers.IO) {
         if (!supports(kind)) {
             return@withContext DotGroupTurnResult.Failed(null, "${kind.name} is unavailable for Dot group chat")
@@ -240,7 +241,10 @@ class DotGroupRuntime internal constructor(
                     if(session.nativeRoot)session.child.nativeOwner?.let{team.scopedRootFor(it)}?.let{onTeamRoot(it)}
                     // Delivery and observation are separate provider operations. Once delivery is
                     // attempted, a missing receipt or result cannot authorize another launch.
-                    outcome = if (attachments.isEmpty()) session.child.queueAndObserveTurn(roomPrompt, stream) else session.child.queueAndObserveTurnWithAttachments(roomPrompt, attachments, stream)
+                    outcome = session.child.observeDotExecution(::ownsSlot, onExecution) {
+                        if (attachments.isEmpty()) session.child.queueAndObserveTurn(roomPrompt, stream)
+                        else session.child.queueAndObserveTurnWithAttachments(roomPrompt, attachments, stream)
+                    }
                 } else {
                     val available = provider.profiles(binding, kind).filter { it.available }
                     val resolved = resolveGroupProfile(available, modelId, displayName)
@@ -270,7 +274,10 @@ class DotGroupRuntime internal constructor(
                     promptSize = prompt.length
                     onSession(child.id)
                     if(nativeRoot)child.nativeOwner?.let{team.scopedRootFor(it)}?.let{onTeamRoot(it)}
-                    outcome = if (attachments.isEmpty()) child.run(prompt, update = {}, onText = stream) else child.runWithAttachments(prompt, attachments, update = {}, onText = stream)
+                    outcome = child.observeDotExecution(::ownsSlot, onExecution) {
+                        if (attachments.isEmpty()) child.run(prompt, update = {}, onText = stream)
+                        else child.runWithAttachments(prompt, attachments, update = {}, onText = stream)
+                    }
                 }
                 val result = if (outcome == null) {
                     DotGroupTurnResult.Failed(sessionId, "The member turn could not be confirmed")

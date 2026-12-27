@@ -431,6 +431,7 @@ internal fun TeamDotConversation(
                         controller = controller,
                         members = members,
                     )
+                    TeamDotGroupNativeRequests(controller, state.activeThreadId)
                 }
                 TeamDotComposerFooter(
                 draft = draft,
@@ -996,21 +997,24 @@ private fun TeamDotTimelineHost(
                                 !remember(item.text) { hasTeamDotHorizontalContent(item.text) },
                             onReply = { onSelectReply(target(it), true) },
                         ) {
-                            TeamDotLeftBubble(
-                                item = item,
-                                bubbleStyle = bubbleStyle,
-                                memberConfig = item.groupMemberId?.let { membersById[it] },
-                                showSenderHeader = inGroup && !sameSenderAsPrev,
-                                animateEnter = shouldAnimate,
-                                onEnterFinished = { animatedIds.add(stableKey) },
-                                onNudgeMember = if (inGroup) controller::nudgeGroupMember else null,
-                                onLongPress = { onOpenContext(target(it)) },
-                                runtimeHomePath = runtimeHomePath,
-                                onOpenOutputFile = onOpenOutputFile,
-                                onSaveOutputFile = onSaveOutputFile,
-                                onShareOutputFile = onShareOutputFile,
-                                modifier = itemModifier,
-                            )
+                            Column {
+                                if (inGroup) TeamDotGroupExecutionSteps(controller, item)
+                                TeamDotLeftBubble(
+                                    item = item,
+                                    bubbleStyle = bubbleStyle,
+                                    memberConfig = item.groupMemberId?.let { membersById[it] },
+                                    showSenderHeader = inGroup && !sameSenderAsPrev,
+                                    animateEnter = shouldAnimate,
+                                    onEnterFinished = { animatedIds.add(stableKey) },
+                                    onNudgeMember = if (inGroup) controller::nudgeGroupMember else null,
+                                    onLongPress = { onOpenContext(target(it)) },
+                                    runtimeHomePath = runtimeHomePath,
+                                    onOpenOutputFile = onOpenOutputFile,
+                                    onSaveOutputFile = onSaveOutputFile,
+                                    onShareOutputFile = onShareOutputFile,
+                                    modifier = itemModifier,
+                                )
+                            }
                         }
                     }
                     is TeamDotThreadItem.TopicDivider -> TeamDotTopicDividerRow(

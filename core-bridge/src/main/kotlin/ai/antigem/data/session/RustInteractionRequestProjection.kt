@@ -20,7 +20,7 @@ internal fun SessionSnapshot.nativeInteractionRequests(): List<ApprovalItem> {
 }
 
 /** Preserve exact UI DTO identity only within an already-confirmed key + bridge epoch. */
-internal fun SessionSnapshot.projectInteractionRequests(previous: List<ApprovalItem> = emptyList()): List<ApprovalItem> {
+fun SessionSnapshot.projectInteractionRequests(previous: List<ApprovalItem> = emptyList()): List<ApprovalItem> {
     val oldNative = previous.filter { it.nonBlockingInteraction }.associateBy { it.requestId }
     return pendingApprovals + nativeInteractionRequests().map { request ->
         oldNative[request.requestId]?.takeIf { it == request } ?: request

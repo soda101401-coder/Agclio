@@ -1,6 +1,8 @@
 package ai.antigem.ui.team
 
 import ai.antigem.data.agent.team.DotGroupTurnResult
+import ai.antigem.data.agent.team.DotGroupExecutionUpdate
+import ai.antigem.data.session.ToolRecord
 import ai.antigem.data.agent.team.NativeTeamRuntime
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.data.memory.AgentMemory
@@ -34,6 +36,9 @@ internal class GroupChatRouter(
     private val scope: CoroutineScope,
     private val loadGroupData: suspend (String, TeamDotConfig) -> TeamDotConfig,
 ) {
+    private val _executions = MutableStateFlow<Map<String, GroupExecutionPublication>>(emptyMap())
+    val executions = _executions.asStateFlow()
+
     private val _running = MutableStateFlow(false)
     val running = _running.asStateFlow()
 
@@ -448,6 +453,8 @@ internal class GroupChatRouter(
             setMemberReading(member.memberId, true)
             markMemberReceipt(user.id, member.memberId, GroupReadStatus.READING)
         }
+        val publicationLock = Any()
+        var latestTools = emptyList<ToolRecord>()
         var latestStreamText = ""
         var lastStreamEmitMs = 0L
         fun finish(
@@ -463,6 +470,7 @@ internal class GroupChatRouter(
                 errorReason = reason?.trim()?.take(240),
                 failed = status == GroupBubbleStatus.FAILED,
                 replyTo = replyTo,
+                executionTools = latestTools,
             )
             if (!bubbleInserted) {
                 store.upsertMessage(roomId, finalBubble, persist = true)
@@ -473,7 +481,7 @@ internal class GroupChatRouter(
         }
         try {
             val result = try {
-                withTimeoutOrNull(MEMBER_TURN_TIMEOUT_MS) {
+                val runNative: suspend () -> DotGroupTurnResult = {
                     runtime.dotGroup.runMemberTurn(
                         roomId = roomId,
                         memberId = member.memberId,
@@ -487,33 +495,51 @@ internal class GroupChatRouter(
                         useFixedGroupWorkspace = true,
                         attachments = attachments,
                         onSession = { store.bindBackendConversation(roomId, it) },
-                        onText = { rawPartial ->
-                            val stripped = stripSelfPrefix(rawPartial, member.displayName)
-                            val cleaned = if (policy == GroupRoutingPolicy.AUTONOMOUS) {
-                                TeamDotGroupProtocol.sanitizeStreamingText(stripped)
-                            } else {
-                                stripped
-                                    .replace(stopMarker, "")
-                                    .replace(partialStopTail, "")
-                                    .trimEnd()
-                            }
-                            if (cleaned.isNotBlank() && cleaned != latestStreamText) {
-                                latestStreamText = cleaned
-                                val now = System.currentTimeMillis()
-                                if (!bubbleInserted) {
+                        onTeamRoot = { store.bindTeamRoot(roomId, it) },
+                        onExecution = if (config.dotWorkProfile == DotWorkProfile.WORK) { state ->
+                            synchronized(publicationLock) {
+                                latestTools = state.tools
+                                if (!bubbleInserted && (state.tools.isNotEmpty() || state.requests.isNotEmpty())) {
                                     setMemberReading(member.memberId, false)
                                     markMemberReceipt(user.id, member.memberId, GroupReadStatus.SPEAKING)
-                                    store.upsertMessage(roomId, streamingBubble.copy(text = cleaned), persist = false)
+                                    store.upsertMessage(roomId, streamingBubble.copy(text = latestStreamText), persist = false)
                                     bubbleInserted = true
-                                    lastStreamEmitMs = now
+                                }
+                                _executions.update { it + (streamingBubble.id to GroupExecutionPublication(roomId, member, state)) }
+                            }
+                        } else null,
+                        onText = { rawPartial ->
+                            synchronized(publicationLock) {
+                                val stripped = stripSelfPrefix(rawPartial, member.displayName)
+                                val cleaned = if (policy == GroupRoutingPolicy.AUTONOMOUS) {
+                                    TeamDotGroupProtocol.sanitizeStreamingText(stripped)
                                 } else {
-                                    lastStreamEmitMs = now
-                                    streamCoalescer.enqueue(roomId to streamingBubble.id, streamingBubble.copy(text = cleaned))
+                                    stripped
+                                        .replace(stopMarker, "")
+                                        .replace(partialStopTail, "")
+                                        .trimEnd()
+                                }
+                                if (cleaned.isNotBlank() && cleaned != latestStreamText) {
+                                    latestStreamText = cleaned
+                                    val now = System.currentTimeMillis()
+                                    if (!bubbleInserted) {
+                                        setMemberReading(member.memberId, false)
+                                        markMemberReceipt(user.id, member.memberId, GroupReadStatus.SPEAKING)
+                                        store.upsertMessage(roomId, streamingBubble.copy(text = cleaned), persist = false)
+                                        bubbleInserted = true
+                                        lastStreamEmitMs = now
+                                    } else {
+                                        lastStreamEmitMs = now
+                                        streamCoalescer.enqueue(roomId to streamingBubble.id, streamingBubble.copy(text = cleaned))
+                                    }
                                 }
                             }
                         },
                     )
-                } ?: if (latestStreamText.isNotBlank()) {
+                }
+                (if (config.dotWorkProfile == DotWorkProfile.PURE_CHAT) {
+                    withTimeoutOrNull(MEMBER_TURN_TIMEOUT_MS) { runNative() }
+                } else runNative()) ?: if (latestStreamText.isNotBlank()) {
                     DotGroupTurnResult.Aborted(null, latestStreamText)
                 } else {
                     DotGroupTurnResult.Failed(null, "Reply timed out after 120s")
@@ -536,14 +562,14 @@ internal class GroupChatRouter(
                         )
                         val repeatsPublishedText = publicDiscussion && allowSilentPass &&
                             parsed.visibleText in groupContext.publishedTexts
-                        if (parsed.silent || repeatsPublishedText) {
+                        if ((parsed.silent || repeatsPublishedText) && latestTools.isEmpty()) {
                             if (bubbleInserted) {
                                 store.removeMessage(roomId, streamingBubble.id, persist = true)
                             }
                             markMemberReceipt(user.id, member.memberId, GroupReadStatus.PASSED)
                             return Reply("", stop = publicDiscussion && parsed.stopRelay, silent = true)
                         }
-                        if (parsed.visibleText.isBlank()) {
+                        if (parsed.visibleText.isBlank() && latestTools.isEmpty()) {
                             if (bubbleInserted) {
                                 store.removeMessage(roomId, streamingBubble.id, persist = true)
                             }
@@ -560,7 +586,7 @@ internal class GroupChatRouter(
                     }
                     val stop = stopMarker.containsMatchIn(cleaned)
                     val text = cleaned.replace(stopMarker, "").trim()
-                    if (text.isBlank() && !stop) {
+                    if (text.isBlank() && !stop && latestTools.isEmpty()) {
                         finish(GroupBubbleStatus.FAILED, reason = "Model returned an empty reply")
                     } else {
                         finish(GroupBubbleStatus.COMPLETED, text)
@@ -570,7 +596,7 @@ internal class GroupChatRouter(
                 }
                 is DotGroupTurnResult.Aborted -> {
                     val text = stripSelfPrefix(result.partialText, member.displayName).replace(stopMarker, "").trim()
-                    if (text.isBlank() && allowSilentPass) {
+                    if (text.isBlank() && allowSilentPass && latestTools.isEmpty()) {
                         if (bubbleInserted) store.removeMessage(roomId, streamingBubble.id, persist = true)
                     } else {
                         finish(GroupBubbleStatus.ABORTED, text)
@@ -586,7 +612,7 @@ internal class GroupChatRouter(
             return null
         } catch (e: CancellationException) {
             if (bubbleInserted) {
-                if (latestStreamText.isBlank() && allowSilentPass) {
+                if (latestStreamText.isBlank() && allowSilentPass && latestTools.isEmpty()) {
                     store.removeMessage(roomId, streamingBubble.id, persist = true)
                 } else {
                     finish(GroupBubbleStatus.ABORTED, latestStreamText)
@@ -594,6 +620,7 @@ internal class GroupChatRouter(
             }
             throw e
         } finally {
+            _executions.update { it - streamingBubble.id }
             setMemberReading(member.memberId, false)
         }
     }

@@ -154,6 +154,7 @@ internal sealed interface TeamDotThreadItem {
         val failed: Boolean = false,
         val replyTo: TeamDotReplyRef? = null,
         val stableKey: String = id,
+        val executionTools: List<ai.antigem.data.session.ToolRecord> = emptyList(),
     ) : TeamDotThreadItem
 
     @Immutable
