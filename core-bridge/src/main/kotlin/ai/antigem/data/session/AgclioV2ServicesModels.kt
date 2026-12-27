@@ -379,36 +379,6 @@ data class ClaudeVoiceTokenV2Response(
 // ── WebPreview, DSH Pricing & Extensions Marketplace (/api/v2/...) ──────────
 
 @Serializable
-data class WebPreviewSessionV2(
-    val id: String,
-    val url: String,
-    val port: Int? = null,
-    val title: String = "",
-    val viewport: String = "mobile",
-    val active: Boolean = true,
-    val attached: Boolean = false,
-    val consoleErrors: Int = 0,
-    val networkErrors: Int = 0,
-    val hmrStatus: String = "",
-    val colorScheme: String = "system",
-    val networkSim: String = "normal",
-    val label: String? = null,
-    val runtimeId: String? = null,
-    val createdAtMs: Long = 0L,
-    val updatedAtMs: Long = 0L,
-)
-
-@Serializable
-data class WebPreviewSessionsV2Response(
-    val success: Boolean = false,
-    val profile: String = "default",
-    val session: WebPreviewSessionV2? = null,
-    val sessions: List<WebPreviewSessionV2> = emptyList(),
-    val removed: Int? = null,
-    val updatedAtMs: Long = 0L,
-)
-
-@Serializable
 data class DshPerMillionRatesV2(
     val cacheHit: Double = 0.0,
     val cacheMiss: Double = 0.0,

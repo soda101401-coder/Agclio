@@ -142,11 +142,6 @@ class AgclioV2ServicesModelsTest {
         assertTrue(dshPricing.window.isPeak)
         assertEquals("deepseek-flash", dshPricing.estimate?.modelCanonicalId)
 
-        val preview = SessionRuntimeJson.decodeFromString(
-            WebPreviewSessionsV2Response.serializer(),
-            """{"success":true,"profile":"default","sessions":[{"id":"port-5173","url":"http://localhost:5173/","port":5173,"active":true}]}""",
-        )
-        assertEquals(5173, preview.sessions.single().port)
     }
 
     @Test

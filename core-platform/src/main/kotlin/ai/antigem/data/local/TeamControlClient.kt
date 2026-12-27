@@ -524,11 +524,6 @@ data class TeamControlEvent(
     }
 }
 
-data class TeamControlEnqueueResult(
-    val message: TeamControlMailboxMessage,
-    val degradedToQueue: Boolean,
-)
-
 sealed interface TeamControlEventsReplay {
     data class Current(val epoch: String, val seq: Long) : TeamControlEventsReplay
     data class Replay(val epoch: String, val seq: Long, val events: List<TeamControlEvent>) : TeamControlEventsReplay
@@ -597,42 +592,6 @@ class TeamControlClient(
         return RustPublicServices.teamControlAdmission(appContext,body,host)?.takeIf { it.optBoolean("ok",false) }
     }
 
-    suspend fun upsertNode(
-        sessionId: String,
-        rootSessionId: String,
-        parentSessionId: String? = null,
-        depth: Int = 0,
-        profileId: String = "",
-        agentKind: String = "",
-        modelId: String = "",
-        title: String = "",
-        status: TeamControlNodeStatus = TeamControlNodeStatus.RUNNING,
-        readOnly: Boolean = false,
-        worktreePath: String? = null,
-        bindingEpoch: String = "",
-        capabilities: TeamControlCapabilities = TeamControlCapabilities(),
-        expectedHost: RustLocalBridge.Session? = null,
-    ): TeamControlNode? {
-        val host = resolveHost(expectedHost) ?: return null
-        val body = JSONObject()
-            .put("action", "upsert")
-            .put("session_id", sessionId)
-            .put("root_session_id", rootSessionId)
-            .put("depth", depth)
-            .put("profile_id", profileId)
-            .put("agent_kind", agentKind)
-            .put("model_id", modelId)
-            .put("title", title)
-            .put("status", status.name)
-            .put("read_only", readOnly)
-            .put("binding_epoch", bindingEpoch)
-            .put("capabilities", capabilities.toJson())
-        if (!parentSessionId.isNullOrBlank()) body.put("parent_session_id", parentSessionId)
-        if (!worktreePath.isNullOrBlank()) body.put("worktree_path", worktreePath)
-        val raw = RustPublicServices.teamControlNodes(appContext, body, host) ?: return null
-        return raw.optJSONObject("node")?.let(TeamControlNode::fromJson)
-    }
-
     suspend fun updateNodePhase(
         sessionId: String,
         status: TeamControlNodeStatus,
@@ -693,35 +652,6 @@ class TeamControlClient(
             .put("root_session_id", rootSessionId)
         val raw = RustPublicServices.teamControlNodes(appContext, body, host) ?: return 0
         return raw.optInt("closed_nodes", 0)
-    }
-
-    suspend fun enqueueMailbox(
-        recipientSessionId: String,
-        senderSessionId: String,
-        bodyText: String,
-        mode: TeamControlDeliveryMode = TeamControlDeliveryMode.QUEUE,
-        fromSubscription: Boolean = false,
-        sourceTurn: Int? = null,
-        expectedHost: RustLocalBridge.Session? = null,
-        recordedDelivery: Boolean = false,
-    ): TeamControlEnqueueResult? {
-        val host = resolveHost(expectedHost) ?: return null
-        val body = JSONObject()
-            .put("action", "enqueue")
-            .put("recipient_session_id", recipientSessionId)
-            .put("sender_session_id", senderSessionId)
-            .put("mode", mode.name)
-            .put("body", bodyText)
-            .put("from_subscription", fromSubscription)
-            .put("recorded_delivery", recordedDelivery)
-        if (sourceTurn != null) body.put("source_turn", sourceTurn)
-        val raw = RustPublicServices.teamControlMailbox(appContext, body, host) ?: return null
-        if (!raw.optBoolean("ok", false)) return null
-        val msg = raw.optJSONObject("message")?.let(TeamControlMailboxMessage::fromJson) ?: return null
-        return TeamControlEnqueueResult(
-            message = msg,
-            degradedToQueue = raw.optBoolean("degraded_to_queue", false),
-        )
     }
 
     suspend fun claimNextMailboxMessage(

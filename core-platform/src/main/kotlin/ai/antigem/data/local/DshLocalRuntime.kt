@@ -240,8 +240,6 @@ object DshLocalRuntime {
     }
 
     /** Kept for cross-module binary compatibility; native execution validates the binary directly. */
-    fun requireSupportedBinary(runtime: RuntimeEnvironment, binary: String) = Unit
-
     private val daemon = RustManagedDaemon(
         spec = RustManagedDaemon.Spec(
             id = "dsh",
@@ -266,7 +264,6 @@ object DshLocalRuntime {
                 listOf(binary, "web", "--host", "127.0.0.1", "--port", port.toString(), "--no-open")
             },
             buildArgvForRuntime = { context, runtime, binary, port ->
-                requireSupportedBinary(runtime, binary)
                 val patchPath = prepareStartupPatchGuestPath(context, runtime)
                 val directNode = GuestNodeLauncher.resolveDirectNodeLaunch(context, runtime, binary, "dsh")
                 buildList {
