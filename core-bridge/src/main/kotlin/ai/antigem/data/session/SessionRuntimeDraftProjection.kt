@@ -12,6 +12,10 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 
+internal fun RustAgentChatBackend.DraftControlSelection.forModel(modelId: String): Map<String, JsonElement> =
+    choices.filterValues { if (it.modelControl) it.id == modelId else !it.modelScoped || it.modelId == modelId }
+        .mapValues { it.value.wireValue }
+
 /** Preserve scoped native option IDs and their JSON types until the Rust driver installs them. */
 internal fun JsonObject.withDraftNativeControls(values: Map<String, JsonElement>): JsonObject =
     if (values.isEmpty()) this else JsonObject(this + ("agclioDraftControls" to JsonObject(values)))

@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+
 import ai.antigem.data.session.draftCloudTransportRuntimeId
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.local.AgentPersistentStorage
@@ -76,7 +77,7 @@ import kotlinx.serialization.json.put
  * Rust `session-runtime-v2` ([RustAgentChatBackend] + [AgclioV2ServicesClient]).
  */
 class AgySessionFacade(
-    private val application: Application,
+    internal val application: Application,
     private val scope: CoroutineScope,
     private val authPrefs: AuthPreferences,
     val rustBackend: RustAgentChatBackend,
@@ -535,39 +536,6 @@ class AgySessionFacade(
                 _isAuthBusy.value = false
             }
         }
-    }
-
-    suspend fun ensureCascadeStartedForVoice(conversationId: String): Result<NativeVoiceStart> = runCatching {
-        val cid = conversationId.trim()
-        val conv = (rustBackend.currentConversation.value?.takeIf { it.id == cid }
-            ?: rustBackend.conversations.value.firstOrNull { it.id == cid })
-            ?.takeIf { cid.isNotBlank() && it.agent == AgentKind.AGY && it.acpProvider == null }
-            ?: throw IllegalStateException("Open an AGY Hub chat before starting native voice.")
-        if (conv.isCloud || !conv.cloudProjectId.isNullOrBlank()) {
-            throw IllegalStateException("cloud_chat_no_voice")
-        }
-        val manager = LocalServerManager
-        val local = manager.ownsAgyHub()
-        val target = if (local) {
-            if (rustBackend.isDraft(cid)) RuntimeEnvironments.current(application).id
-            else nativeRuntimeId(cid) ?: RuntimeEnvironments.current(application).id
-        } else null
-        if (local && target != null && manager.currentAgyHubRpcBinding(target) == null) {
-            manager.prepareLocalChatHost(application)
-            manager.prepareAgyChat(application, target)
-        }
-        val pinned = AgyHubPinnedOperation.capture(target)
-        val localBinding = if (local) {
-            target?.let { manager.currentAgyHubRpcBinding(it) }
-                ?.takeIf { it.loggedIn != false && it.port > 0 && it.csrf.isNotBlank() }
-        } else null
-        val hubUrl = localBinding?.let { "http://127.0.0.1:${it.port}" } ?: activeHubUrl(cid)
-        NativeVoiceStart(
-            conversationId = cid,
-            localBinding = localBinding,
-            hubUrl = hubUrl,
-            isCurrent = { runCatching { pinned.verify() }.isSuccess },
-        )
     }
 
     suspend fun ensureAgyHubReadyForDictation(conversationId: String): Result<AgyDictationTarget> = runCatching {

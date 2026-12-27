@@ -39,6 +39,7 @@ private fun ChatVoiceOverlayBridge(
     onOpenVoiceSettings: () -> Unit,
 ) {
     val teamDotState = if (isTeamDotPage) teamDotController.uiState.collectAsStateWithLifecycle().value else null
+    val previewingVoice by voice.controller.previewingAgyVoice.collectAsStateWithLifecycle()
     ChatVoiceOverlayHost(
         visible = voice.session.phase != VoiceSessionPhase.IDLE && !voice.minimized,
         state = voice.session,
@@ -51,6 +52,13 @@ private fun ChatVoiceOverlayBridge(
         availableVoices = voice.availableVoices,
         captionsVisible = voice.captionsVisible,
         onSelectVoice = voice.selectVoice,
+        previewingVoice = previewingVoice,
+        onPreviewVoice = if (voice.session.engine == ai.antigem.core.voice.VoiceModeEngine.AGY_NATIVE) {
+            { name -> voice.controller.previewAgyVoice(name) { message ->
+                ai.antigem.ui.components.AppToastHelper.showToast(message, ai.antigem.ui.components.ChatToastType.ERROR)
+            } }
+        } else null,
+        onStopVoicePreview = voice.controller::stopVoicePreview,
         onToggleCaptions = voice.toggleCaptions,
         onToggleDiscussOnly = voice.toggleDiscussOnly,
         onMinimize = { voice.setMinimized(true) },

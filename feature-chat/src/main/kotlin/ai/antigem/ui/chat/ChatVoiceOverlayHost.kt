@@ -88,7 +88,10 @@ internal fun ChatVoiceOverlayHost(
     callTitle: String? = null,
     onSendTextInCall: ((String) -> Boolean)? = null,
     inputAmplitudeFlow: StateFlow<Float>? = null,
-    outputAmplitudeFlow: StateFlow<Float>? = null
+    outputAmplitudeFlow: StateFlow<Float>? = null,
+    previewingVoice: String? = null,
+    onPreviewVoice: ((String) -> Unit)? = null,
+    onStopVoicePreview: () -> Unit = {},
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
     val haptics = LocalHapticFeedback.current
@@ -522,6 +525,9 @@ internal fun ChatVoiceOverlayHost(
             // In-overlay voice selector bottom sheet
             val picker = voicePicker
             if (visible && picker != null && availableVoices.isNotEmpty()) {
+                androidx.compose.runtime.DisposableEffect(picker) {
+                    onDispose { onStopVoicePreview() }
+                }
                 val dismissPicker: () -> Unit = { if (voicePicker === picker) voicePicker = null }
                 VoicePickerSheet(
                     voices = availableVoices,
@@ -533,7 +539,9 @@ internal fun ChatVoiceOverlayHost(
                             onSelectVoice(voice)
                         }
                     },
-                    onDismiss = dismissPicker
+                    onDismiss = dismissPicker,
+                    previewingVoice = previewingVoice,
+                    onPreview = onPreviewVoice
                 )
             }
         }

@@ -40,7 +40,7 @@ class VoiceModeSessionController(
     private val resolveAutoEngine: () -> VoiceModeEngine = { VoiceModeEngine.AGENT_CASCADED },
     internal val resolveAgyVoiceTarget: () -> AgyVoiceTarget? = { null },
     internal val prepareAgyVoiceTarget: (suspend () -> Result<AgyVoiceTarget>)? = null,
-    internal val onAgyConversationBound: (String) -> Unit = {},
+    internal val onAgyConversationBound: (suspend (String, String, () -> Boolean) -> Boolean) = { from, to, _ -> from == to },
     internal val prepareCodexTransport: suspend () -> Result<CodexRealtimeTransport> = {
         Result.failure(IllegalStateException("Codex native realtime requires an active Codex thread."))
     },
@@ -68,6 +68,18 @@ class VoiceModeSessionController(
     internal val realtimeClient = OpenAiRealtimeClient()
     internal val geminiLiveClient = GeminiLiveClient()
     internal val agyVoiceClient = AgyVoiceClient()
+    internal val agyPreview = AgyCallVoicePreview(appContext, scope, agyVoiceClient)
+    val previewingAgyVoice = agyPreview.playing
+
+    fun previewAgyVoice(voice: String, onError: (String) -> Unit) {
+        if (sessionActive && activeEngine == VoiceModeEngine.AGY_NATIVE) {
+            val target = agyCallTarget
+            if (target != null) agyPreview.play(target, voice, onError)
+            else onError(if (zh()) "AGY 原生通话尚未就绪。" else "AGY native voice is not ready.")
+        } else onError(if (zh()) "AGY 原生通话尚未就绪。" else "AGY native voice is not ready.")
+    }
+
+    fun stopVoicePreview() = agyPreview.stop()
     internal var agyPrepareJob: Job? = null
     internal var codexJob: Job? = null
     internal var codexPlaybackJob: Job? = null
@@ -106,6 +118,8 @@ class VoiceModeSessionController(
     internal var reconnectJob: Job? = null
     private var pendingTranscript: String? = null
     private var awaitingAnswer = false
+    @Volatile internal var agyCallTarget: AgyVoiceTarget? = null
+    @Volatile internal var pendingAgyVoiceStatus: AgyVoiceEvent.Status? = null
     internal var lastBoundAgyCascadeId: String? = null
     internal var lastAgyAssistantSeq: Int = -1
 
@@ -186,9 +200,10 @@ class VoiceModeSessionController(
         activeSettings = updated
         _state.update { it.copy(activeVoiceName = voiceNameFor(targetEngine, updated)) }
 
-        if (sessionActive && (
-                targetEngine == VoiceModeEngine.AGY_NATIVE ||
-                    targetEngine == VoiceModeEngine.GEMINI_LIVE ||
+        if (sessionActive && targetEngine == VoiceModeEngine.AGY_NATIVE) {
+            switchAgyCallVoice(updated)
+        } else if (sessionActive && (
+                targetEngine == VoiceModeEngine.GEMINI_LIVE ||
                     targetEngine == VoiceModeEngine.OPENAI_REALTIME
                 )
         ) {
@@ -228,6 +243,9 @@ class VoiceModeSessionController(
         pendingTranscript = null
         awaitingAnswer = false
         spokenSentenceCount = 0
+        agyPreview.stop()
+        agyCallTarget = null
+        pendingAgyVoiceStatus = null
         lastBoundAgyCascadeId = null
         lastAgyAssistantSeq = -1
 

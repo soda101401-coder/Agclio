@@ -55,6 +55,8 @@ internal fun VoiceModeSessionController.scheduleReconnectIfAllowed(
     geminiLiveClient.disconnect()
     agyPrepareJob?.cancel()
     agyPrepareJob = null
+    agyPreview.stop()
+    pendingAgyVoiceStatus = null
     agyVoiceClient.disconnect()
     engineToStop?.stop()
 

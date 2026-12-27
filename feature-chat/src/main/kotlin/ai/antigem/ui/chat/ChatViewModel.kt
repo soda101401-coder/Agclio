@@ -1017,8 +1017,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal fun logoutFromAgyHub() = agyBackend.logoutFromAgyHub()
     internal suspend fun ensureAgyHubReadyForDictation(conversationId: String) =
         agyBackend.ensureAgyHubReadyForDictation(conversationId)
-    internal suspend fun ensureAgyCascadeStartedForVoice(conversationId: String) =
-        agyBackend.ensureCascadeStartedForVoice(conversationId)
+    internal suspend fun ensureAgyCascadeStartedForVoice(conversationId: String, onCreated: (String) -> Unit) =
+        agyBackend.ensureCascadeStartedForVoice(conversationId, onCreated)
     internal fun agyModelOfChat(conversationId: String) = agyBackend.modelOfChat(conversationId)
     internal fun startAgyPersistentStream(cascadeId: String) = agyBackend.startPersistentStream(cascadeId)
     internal suspend fun resolveReadyAgyHubForPrewarm(conversationId: String) =

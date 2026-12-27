@@ -96,7 +96,7 @@ internal fun rememberChatVoiceBinding(
     val readState by reader.state.collectAsStateWithLifecycle()
     var dotCallConfig by remember { mutableStateOf<TeamDotConfig?>(null) }
     var dotVoiceCallActive by remember { mutableStateOf(false) }
-    var codexVoiceThreadId by remember { mutableStateOf<String?>(null) }
+    var nativeVoiceConversationId by remember { mutableStateOf<String?>(null) }
     var beforeTurn by remember { mutableStateOf<Set<String>?>(null) }
     var voiceTransaction by remember { mutableStateOf<Pair<RustAgentChatBackend,String>?>(null) }
     var voiceBoundConversation by remember { mutableStateOf<String?>(null) }
@@ -202,8 +202,14 @@ internal fun rememberChatVoiceBinding(
                     Result.failure(IllegalStateException("AGY native voice requires an active AGY Hub chat."))
                 } else {
                     val cid = snap.conversationId?.takeIf { it.isNotBlank() } ?: conv?.id.orEmpty()
-                    val started = viewModel.ensureAgyCascadeStartedForVoice(cid)
-                        .getOrElse { return@VoiceModeSessionController Result.failure(it) }
+                    val started = viewModel.ensureAgyCascadeStartedForVoice(cid) { nativeId ->
+                        if (origin == snap) {
+                            val input = draft.inputState
+                            viewModel.setDraft(nativeId, TextFieldValue(input.text.toString(), input.selection))
+                            nativeVoiceConversationId = nativeId
+                            origin = snap.copy(conversationId = nativeId, draftSessionId = null)
+                        }
+                    }.getOrElse { return@VoiceModeSessionController Result.failure(it) }
                     if (!isOriginConversation() || !started.isCurrent()) {
                         return@VoiceModeSessionController Result.failure(
                             IllegalStateException("The original AGY voice connection is no longer active.")
@@ -218,9 +224,17 @@ internal fun rememberChatVoiceBinding(
                     else Result.failure(IllegalStateException("The original AGY voice connection is no longer active."))
                 }
             },
-            onAgyConversationBound = { cascadeId ->
-                if (cascadeId.isNotBlank() && isOriginConversation()) {
+            onAgyConversationBound = { previousId, cascadeId, mayBind ->
+                val snap = origin
+                if (snap == null || !mayBind() || !isOriginConversation()) false
+                else if (cascadeId == previousId) {
                     viewModel.startAgyPersistentStream(cascadeId)
+                    true
+                } else viewModel.agyBackend.followVoiceConversation(previousId, cascadeId, mayBind) { nativeId ->
+                    if (origin == snap) {
+                        nativeVoiceConversationId = nativeId
+                        origin = snap.copy(conversationId = nativeId, draftSessionId = null)
+                    }
                 }
             },
             prepareCodexTransport = {
@@ -233,7 +247,7 @@ internal fun rememberChatVoiceBinding(
                         if (origin == snap) {
                             val input = draft.inputState
                             viewModel.setDraft(threadId, TextFieldValue(input.text.toString(), input.selection))
-                            codexVoiceThreadId = threadId
+                            nativeVoiceConversationId = threadId
                         }
                     }.map { target ->
                         CodexRealtimeBridge(target.client, target.threadId, scope, target.binding)
@@ -294,7 +308,7 @@ internal fun rememberChatVoiceBinding(
         releaseVoiceReceipt()
         reasoning.restore()
         origin = null
-        codexVoiceThreadId = null
+        nativeVoiceConversationId = null
         beforeTurn = null
         dispatchedPrompt = null
         pendingTaskResult?.cancel()
@@ -363,7 +377,7 @@ internal fun rememberChatVoiceBinding(
                     it.id !in beforeTurn.orEmpty() && PromptExpansion.collapse(it.content).trim() == voicePrompt
             })
         val promoted = conversationChanged && conversationId != null &&
-            (conversationId == codexVoiceThreadId || promotedVoiceTurn) &&
+            (conversationId == nativeVoiceConversationId || promotedVoiceTurn) &&
             origin?.copy(conversationId = conversationId, draftSessionId = null)?.matchesDestination(viewModel.currentSendOrigin().snapshot()) == true
         if (promoted) origin = origin?.copy(conversationId = conversationId, draftSessionId = null)
         if (!dotVoiceCallActive && (readOnly || (conversationChanged && !promoted))) {

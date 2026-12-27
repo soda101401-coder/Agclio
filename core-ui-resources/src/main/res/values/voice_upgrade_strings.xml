@@ -5,6 +5,7 @@
     <string name="voice_upgrade_captions_hide">Hide captions</string>
     <string name="voice_upgrade_pick_voice">Switch voice</string>
     <string name="voice_upgrade_pick_voice_title">Choose voice</string>
+    <string name="voice_upgrade_preview_voice">Preview %1$s</string>
     <string name="voice_upgrade_reconnecting">Reconnecting…</string>
     <string name="voice_upgrade_live_island_title">Show in Live Island by default</string>
     <string name="voice_upgrade_live_island_desc">Keep active voice sessions pinned to the floating island or live notification when minimized or locked.</string>

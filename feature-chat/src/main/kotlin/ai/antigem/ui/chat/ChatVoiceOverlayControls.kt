@@ -322,7 +322,9 @@ internal fun VoicePickerSheet(
     selectedVoice: String,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    previewingVoice: String? = null,
+    onPreview: ((String) -> Unit)? = null,
 ) {
     val itemFill = MaterialTheme.colorScheme.surfaceVariant
     val voiceItemShape = RoundedCornerShape(14.dp)
@@ -396,6 +398,18 @@ internal fun VoicePickerSheet(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
+                                    if (onPreview != null) {
+                                        DsCircleIconButton(
+                                            icon = if (previewingVoice == voice) DsRoundedIcons.Pause else DsRoundedIcons.Play,
+                                            contentDescription = stringResource(R.string.voice_upgrade_preview_voice, voice),
+                                            onClick = { onPreview(voice) },
+                                            size = 30.dp,
+                                            iconSize = 16.dp,
+                                            containerColor = Color.Transparent,
+                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            border = null
+                                        )
+                                    }
                                     if (isSelected) {
                                         Spacer(Modifier.width(6.dp))
                                         DsIcon(

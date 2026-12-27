@@ -546,10 +546,6 @@ class RustAgentChatBackend(
         else (conversation?.workingDirectory ?: conversation?.workspaceUri?.removePrefix("file://"))?.takeIf(String::isNotBlank)
             ?: policy.defaultDraftCwd
 
-    private fun DraftControlSelection.forModel(modelId: String): Map<String, JsonElement> = choices
-        .filterValues { if (it.modelControl) it.id == modelId else !it.modelScoped || it.modelId == modelId }
-        .mapValues { it.value.wireValue }
-
     private fun DraftControlOwner.matchesFirstSend(other: DraftControlOwner?): Boolean =
         other != null && copy(host = host.copy(generation = host.generation ?: other.host.generation)) == other
 

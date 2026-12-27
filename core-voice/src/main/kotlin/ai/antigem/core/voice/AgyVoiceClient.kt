@@ -241,15 +241,37 @@ class AgyVoiceClient(
                     if (webSocket !== this@AgyVoiceClient.webSocket) return
                     val msg = if (reason.isNotBlank()) {
                         val kind = classifyFailure(0, reason)
-                        if (kind != AgyVoiceFailureReason.UNSPECIFIED) formatFailureMessage(kind, reason)
-                        else reason
+                        formatFailureMessage(kind, reason)
                     } else {
                         if (isChinese(Locale.getDefault())) "AGY 语音连接已关闭。" else "AGY voice connection closed."
                     }
-                    onClosed(msg)
+                    onClosed("$msg (WS $code)")
                 }
             }
         )
+    }
+
+    internal fun fetchVoicePreview(target: AgyVoiceTarget, voice: String): ByteArray {
+        check(target.isCurrent()) { "The original AGY voice connection is no longer active." }
+        val request = buildVoicePreviewRequest(target, voice)
+        val client = clientForHost(request.url.host).newBuilder()
+            .followRedirects(false).followSslRedirects(false).build()
+        return client.newCall(request).execute().use { response ->
+            check(response.isSuccessful) { "AGY voice sample unavailable (HTTP ${response.code})." }
+            val body = checkNotNull(response.body)
+            val out = ByteArrayOutputStream()
+            body.byteStream().use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    check(out.size() + count <= 2 * 1024 * 1024) { "AGY voice sample is too large." }
+                    out.write(buffer, 0, count)
+                }
+            }
+            check(out.size() > 0 && target.isCurrent()) { "AGY voice sample unavailable." }
+            out.toByteArray()
+        }
     }
 
     fun sendAudioPcm(pcmBytes: ByteArray): Boolean {
@@ -333,6 +355,13 @@ class AgyVoiceClient(
                 built.startsWith("http://") -> "ws://" + built.substring(7)
                 else -> built
             }
+        }
+
+        internal fun buildVoicePreviewRequest(target: AgyVoiceTarget, voice: String): Request {
+            val name = sanitizeVoiceName(voice).lowercase(Locale.ROOT)
+            val url = parseHttpBaseUrl(target.hubUrl).newBuilder()
+                .encodedPath("/voices/${name}_1.mp3").query(null).build()
+            return Request.Builder().url(url).applyHubHeaders(target.headers).build()
         }
 
         fun buildWebSocketRequest(target: AgyVoiceTarget, sampleRate: Int = DEFAULT_SAMPLE_RATE): Request {
@@ -553,31 +582,20 @@ class AgyVoiceClient(
                     "This AGY conversation is not available on the Hub for native voice (cloud chats are unsupported). Open a local AGY chat and try again."
                 }
                 AgyVoiceFailureReason.OTHER, AgyVoiceFailureReason.UNSPECIFIED -> {
-                    val clean = rawMessage.trim()
-                    val codeSuffix = httpCode?.let { " (HTTP $it)" }.orEmpty()
-                    if (clean.isNotEmpty() && clean.length <= 180) {
-                        if (zh) "AGY 语音会话连接失败$codeSuffix：$clean"
-                        else "AGY voice session failed$codeSuffix: $clean"
-                    } else if (zh) {
-                        "AGY 语音会话连接失败$codeSuffix，请检查 Hub 状态与网络连接后重试。"
+                    if (zh) {
+                        "AGY 语音会话连接失败，请检查 Hub 状态与网络连接后重试。"
                     } else {
-                        "AGY voice session failed$codeSuffix. Check your Hub status and network connection, then try again."
+                        "AGY voice session failed. Check your Hub status and network connection, then try again."
                     }
                 }
             }
-            val cleanRaw = rawMessage.trim()
-            return if (
-                resolved != AgyVoiceFailureReason.OTHER &&
-                resolved != AgyVoiceFailureReason.UNSPECIFIED &&
-                cleanRaw.isNotEmpty() &&
-                cleanRaw.length <= 120 &&
-                !base.contains(cleanRaw, ignoreCase = true) &&
-                !containsAny(cleanRaw.lowercase(Locale.ROOT), "cloud_chat_no_voice", "rpc error:", "status{")
-            ) {
-                "$base ($cleanRaw)"
-            } else {
-                base
-            }
+            // The body is used for classification only. It may contain credentials or
+            // private provider output; keep the actionable native class and HTTP status.
+            val diagnostic = listOfNotNull(
+                httpCode?.let { "HTTP $it" }, resolved.name,
+                throwable?.javaClass?.simpleName
+            ).distinct().joinToString(" · ")
+            return "$base ($diagnostic)"
         }
 
         /**

@@ -5,6 +5,7 @@
     <string name="voice_upgrade_captions_hide">隐藏字幕</string>
     <string name="voice_upgrade_pick_voice">切换音色</string>
     <string name="voice_upgrade_pick_voice_title">选择音色</string>
+    <string name="voice_upgrade_preview_voice">试听 %1$s</string>
     <string name="voice_upgrade_reconnecting">正在重连…</string>
     <string name="voice_upgrade_live_island_title">默认上灵动岛</string>
     <string name="voice_upgrade_live_island_desc">最小化或锁屏时，在灵动岛或实时通知中保留语音通话控制。</string>
