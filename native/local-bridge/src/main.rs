@@ -25,7 +25,6 @@ mod opencode_models;
 mod daemon_host;
 mod dsh_host;
 mod permissions;
-mod phone_cli;
 mod server_info;
 pub(crate) mod protocols;
 mod session_runtime;
@@ -156,9 +155,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     if args.as_slice() == ["team-group-files-tool"] {
         services::team_control::run_group_files_tool()?;
         return Ok(());
-    }
-    if args.first().is_some_and(|mode| mode == "phone") {
-        return phone_cli::run(&args[1..]);
     }
     // The CLI invokes feedback hooks as one-shot commands, not a new host.
     // Dispatch before creating the asynchronous server runtime.

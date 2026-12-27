@@ -106,7 +106,6 @@ class AndroidLocalBridgeServer private constructor() {
                     }
                 }
                 Log.d(TAG, "Bridge MCP / REST Server running on http://127.0.0.1:$boundPort")
-                runCatching { ai.antigem.data.automation.PhoneCliInstaller.install(context.applicationContext, boundPort) }
                 // A remote server reaches this MCP server through an SSH reverse tunnel.
                 RemoteServerManager.resyncTunnels()
 
@@ -316,9 +315,7 @@ class AndroidLocalBridgeServer private constructor() {
 
             val managedPhone = headers[PhoneAgentMcp.HEADER.lowercase()]
             val clientDeviceId = headers["x-device-id"]
-            val authorized = if (path == "/api/phone/exec") {
-                managedPhone != null && PhoneAgentMcp.accepts(appContext!!, managedPhone)
-            } else if (managedPhone == null) clientDeviceId == cachedDeviceId
+            val authorized = if (managedPhone == null) clientDeviceId == cachedDeviceId
                 else path == AndroidAutomationMcpPreset.PATH && PhoneAgentMcp.accepts(appContext!!, managedPhone)
             if (!authorized) {
                 Log.w(TAG, "Blocked unauthorized request to $path (missing or invalid X-Device-Id header)")
@@ -340,9 +337,6 @@ class AndroidLocalBridgeServer private constructor() {
                             put("terminalsCount", LocalTerminalBridge.instance.listSessions().size)
                         }
                         sendResponse(out, 200, "application/json", res.toString())
-                    }
-                    path == "/api/phone/exec" -> {
-                        handlePhoneRest(method, body, out, checkNotNull(managedPhone))
                     }
                     path.startsWith("/api/terminal/") -> {
                         handleTerminalRest(path.removePrefix("/api/terminal/"), method, body, queryString, out) { target, code, type, data ->
@@ -648,51 +642,6 @@ class AndroidLocalBridgeServer private constructor() {
             })
         }
         return tools
-    }
-
-    private suspend fun handlePhoneRest(method: String, body: String, out: OutputStream, managedPhone: String) {
-        if (method != "POST") {
-            sendResponse(out, 405, "application/json", """{"ok":false,"text":"Use POST for /api/phone/exec"}""", allow = "POST, OPTIONS")
-            return
-        }
-        val req = runCatching { JSONObject(body) }.getOrNull()
-        val action = req?.optString("action")?.trim().orEmpty()
-        if (req == null || action.isEmpty()) {
-            sendResponse(out, 400, "application/json", """{"ok":false,"text":"Missing action in request body"}""")
-            return
-        }
-        val args = req.optJSONObject("args") ?: JSONObject()
-        if (action !in setOf("android_get_status", "android_adb_shell")) {
-            ai.antigem.data.automation.AndroidAutomation.notReadyMessage(appContext!!)?.let { msg ->
-                sendResponse(out, 200, "application/json", JSONObject().put("ok", false).put("text", msg).toString())
-                return
-            }
-        }
-        val raw = ai.antigem.data.automation.AndroidAutomation.call(appContext!!, action, args,
-            admitted = { PhoneAgentMcp.accepts(appContext!!, managedPhone) })
-        val isError = raw.optBoolean("isError", false)
-        val content = raw.optJSONArray("content")
-        val textParts = mutableListOf<String>()
-        var imageB64: String? = null
-        var mimeType: String? = null
-        if (content != null) {
-            for (i in 0 until content.length()) {
-                val item = content.optJSONObject(i) ?: continue
-                when (item.optString("type")) {
-                    "text" -> item.optString("text").takeIf { it.isNotEmpty() }?.let { textParts.add(it) }
-                    "image" -> {
-                        imageB64 = item.optString("data").takeIf { it.isNotEmpty() }
-                        mimeType = item.optString("mimeType").takeIf { it.isNotEmpty() }
-                    }
-                }
-            }
-        }
-        val response = JSONObject()
-            .put("ok", !isError)
-            .put("text", textParts.joinToString("\n"))
-        if (imageB64 != null) response.put("image_base64", imageB64)
-        if (mimeType != null) response.put("mime_type", mimeType)
-        sendResponse(out, 200, "application/json", response.toString())
     }
 
     private suspend fun executeMcpToolCall(toolName: String, args: JSONObject): JSONObject {

@@ -21,7 +21,7 @@ val RuntimeEnvironment.promptFacts: RuntimePromptFacts
         is RuntimeEnvironment.Native -> RuntimePromptFacts(
             displayName = "Android 原生环境",
             canReadAppFiles = true,
-            executionNotes = "- Android app permissions, Bionic. Use TMPDIR ($temporaryPath).\n- Phone automation CLI: only when the calling process has an existing managed phone grant (AGCLIO_PHONE_TOKEN), use `agclio-phone tree`, `agclio-phone batch`, or `agclio-phone shot`. Live screen control requires fresh system consent in the app.",
+            executionNotes = "- Android app permissions, Bionic. Use TMPDIR ($temporaryPath).",
         )
         is RuntimeEnvironment.IndependentLinux -> RuntimePromptFacts(
             displayName = if (isRootExecutor) "独立 Linux (Root)" else "独立 Linux",
@@ -33,8 +33,7 @@ val RuntimeEnvironment.promptFacts: RuntimePromptFacts
                 else "") +
                 (if (ai.antigem.data.adb.LinuxShizukuBridge.ready.value)
                     "\n- Authorized Android host shell: `shizuku PROGRAM [ARG ...]` or `shizuku -c 'COMMAND'`."
-                else "") +
-                "\n- Phone automation CLI: only when the calling process has an existing managed phone grant (AGCLIO_PHONE_TOKEN), use `agclio-phone tree`, `agclio-phone batch`, or `agclio-phone shot`. Live screen control requires fresh system consent in the app.",
+                else ""),
         )
         is RuntimeEnvironment.Termux -> RuntimePromptFacts(
             displayName = "Agclio 内置环境",
@@ -42,7 +41,6 @@ val RuntimeEnvironment.promptFacts: RuntimePromptFacts
             executionNotes = """
                 - Android app user (Termux). Use TMPDIR ($temporaryPath), PREFIX, home $homePath and phone storage /sdcard.
                 - Install with `pkg install <name>`. Ask before root access (su).
-                - Phone automation CLI: only when the calling process has an existing managed phone grant (AGCLIO_PHONE_TOKEN), use `agclio-phone tree`, `agclio-phone batch`, or `agclio-phone shot`. Live screen control requires fresh system consent in the app.
             """.trimIndent(),
         )
     }
