@@ -19,6 +19,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -231,6 +232,12 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/automation_accessibility_service" />
         </service>
+
+        <!-- Unified real-time screen-control foreground service (GPT Skydive driver) -->
+        <service
+            android:name="ai.antigem.data.automation.skydive.SkydiveLiveService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection|microphone" />
 
         <!-- Holds the ADB pairing notification (code entry) while the user is in Developer options -->
         <service

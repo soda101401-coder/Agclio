@@ -4,6 +4,12 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.adb.ShizukuAutomation
 import ai.antigem.data.automation.AndroidAutomation
+import ai.antigem.data.automation.skydive.SkydiveController
+import ai.antigem.data.automation.skydive.SkydivePhase
+import android.app.Activity
+import android.media.projection.MediaProjectionManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -241,6 +247,12 @@ fun AndroidAutomationScreen(
 
         PhoneAutomationSettings(running, shizuku)
 
+        SkydiveLiveControlSection(
+            cardBg = cardBg,
+            accessibilityRunning = running,
+        )
+
+
         FeatureGuideRow(
             title = "使用指南",
             subtitle = "MCP 接入方式、可用工具列表与受限设置排查",
@@ -294,6 +306,81 @@ fun AndroidAutomationScreen(
                         Hint("• 截图功能依赖 Android 11+ 无障碍截图能力，受 FLAG_SECURE 保护的页面无法截取。")
                         Hint(stringResource(R.string.phone_guide_shell))
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkydiveLiveControlSection(
+    cardBg: Color,
+    accessibilityRunning: Boolean,
+) {
+    val context = LocalContext.current
+    val skydive by SkydiveController.state.collectAsStateWithLifecycle()
+    val hasCodexAuth = remember(skydive.phase) { SkydiveController.hasCodexCredentials(context) }
+
+    val projectionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            SkydiveController.start(context, data, taskPrompt = "")
+        }
+    }
+
+    val isLive = skydive.phase == SkydivePhase.ACTIVE || skydive.phase == SkydivePhase.CONNECTING
+    val statusText = when (skydive.phase) {
+        SkydivePhase.ACTIVE -> if (skydive.muted) "已连接（已静音）" else "运行中"
+        SkydivePhase.CONNECTING -> "连接中"
+        SkydivePhase.ERROR -> "异常"
+        SkydivePhase.IDLE -> if (hasCodexAuth) "已就绪" else "未登录 Codex"
+    }
+    val statusColor = when (skydive.phase) {
+        SkydivePhase.ACTIVE -> QuotaGreen
+        SkydivePhase.CONNECTING -> Amber
+        SkydivePhase.ERROR -> MaterialTheme.colorScheme.error
+        SkydivePhase.IDLE -> if (hasCodexAuth) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    SettingsSection(
+        title = "GPT Skydive 实时控屏",
+        footer = "复用 Codex OAuth 凭证，通过 WebRTC 实时视频流与统一无障碍内核驱动手机（需 ChatGPT Pro / Business Premium 或限时 Plus 资格）。",
+    ) {
+        DsGroupedCard(containerColor = cardBg) {
+            Column(Modifier.fillMaxWidth()) {
+                DsSettingsRow(
+                    title = "连接状态",
+                    icon = DsRoundedIcons.AudioWave,
+                    subtitle = skydive.statusMessage.ifBlank {
+                        if (hasCodexAuth) "已检测到 Codex OAuth 凭证" else "请先在智能体账号中登录 Codex"
+                    },
+                    trailing = { Text(statusText, color = statusColor, style = AgclioDesign.typography.rowSubtitle) },
+                )
+                DsInsetDivider(startIndent = 54.dp)
+                AgentSettingAction(
+                    title = if (isLive) "停止实时控屏" else "启动语音实时控屏",
+                    icon = if (isLive) DsRoundedIcons.Stop else DsRoundedIcons.Play,
+                    enabled = isLive || (accessibilityRunning && hasCodexAuth),
+                    onClick = {
+                        if (isLive) {
+                            SkydiveController.stop(context)
+                        } else {
+                            val mgr = context.getSystemService(MediaProjectionManager::class.java)
+                            if (mgr != null) {
+                                projectionLauncher.launch(mgr.createScreenCaptureIntent())
+                            }
+                        }
+                    },
+                )
+                if (skydive.phase == SkydivePhase.ACTIVE && skydive.voiceMode) {
+                    DsInsetDivider(startIndent = 54.dp)
+                    AgentSettingAction(
+                        title = if (skydive.muted) "取消麦克风静音" else "静音麦克风（保持控屏）",
+                        icon = if (skydive.muted) DsRoundedIcons.MicOff else DsRoundedIcons.Mic,
+                        onClick = { SkydiveController.setMuted(!skydive.muted) },
+                    )
                 }
             }
         }

@@ -204,11 +204,15 @@ object AndroidAutomation {
             "android_type_text" -> typeText(svc, args)
             "android_scroll" -> scroll(context, svc, args)
             "android_swipe" -> {
-                val path = Path().apply {
-                    moveTo(args.getDouble("x1").toFloat(), args.getDouble("y1").toFloat())
-                    lineTo(args.getDouble("x2").toFloat(), args.getDouble("y2").toFloat())
-                }
-                if (!svc.gesture(path, args.optLong("duration_ms", 300))) return error("The swipe was cancelled (the screen may be off or locked).")
+                val x1 = args.getDouble("x1").toFloat()
+                val y1 = args.getDouble("y1").toFloat()
+                val x2 = args.getDouble("x2").toFloat()
+                val y2 = args.getDouble("y2").toFloat()
+                val dur = args.optLong("duration_ms", 300)
+                svc.overlay.showPointer(x1, y1, pulse = true)
+                svc.overlay.showPointer(x2, y2, pulse = false, glideMs = dur)
+                val path = Path().apply { moveTo(x1, y1); lineTo(x2, y2) }
+                if (!svc.gesture(path, dur)) return error("The swipe was cancelled (the screen may be off or locked).")
                 svc.awaitIdle()
                 text("Swiped. ${foreground(svc)}")
             }
@@ -548,8 +552,10 @@ object AndroidAutomation {
 
     // ---------------- actions ----------------
 
-    private suspend fun tapAt(svc: AutomationAccessibilityService, x: Float, y: Float, long: Boolean): Boolean =
-        svc.gesture(Path().apply { moveTo(x, y) }, if (long) 700 else 60)
+    private suspend fun tapAt(svc: AutomationAccessibilityService, x: Float, y: Float, long: Boolean): Boolean {
+        svc.overlay.showPointer(x, y, pulse = true)
+        return svc.gesture(Path().apply { moveTo(x, y) }, if (long) 600 else 45)
+    }
 
     private suspend fun tap(svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
         val long = args.optBoolean("long_press")
@@ -557,11 +563,12 @@ object AndroidAutomation {
         val what: String
         if (id != null) {
             node ?: return staleElement(id)
+            val r = Rect().also { node.getBoundsInScreen(it) }
+            svc.overlay.showPointer(r.exactCenterX(), r.exactCenterY(), pulse = true)
             val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
             val target = generateSequence(node) { it.parent }.firstOrNull { if (long) it.isLongClickable else it.isClickable }
             if (target?.performAction(action) != true) {
                 // Not clickable through accessibility (custom views, games): touch its center instead
-                val r = Rect().also { node.getBoundsInScreen(it) }
                 if (!tapAt(svc, r.exactCenterX(), r.exactCenterY(), long)) return error("Couldn't tap $id (the screen may be off or locked).")
             }
             what = id
@@ -579,30 +586,25 @@ object AndroidAutomation {
     private suspend fun typeText(svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
         val (id, node) = element(args)
         if (id != null && node == null) return staleElement(id)
-        val target = node ?: svc.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            ?: return error("No text field is focused. Tap one first, or pass its element_id.")
-        if (!target.isEditable) return error("${id ?: "The focused element"} is not a text field.")
-        val showingHint = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && target.isShowingHintText
-        val existing = if (args.optBoolean("append") && !showingHint) target.text?.toString().orEmpty() else ""
+        val input = args.getString("text")
+        val append = args.optBoolean("append")
         val submit = args.optBoolean("submit")
-        // Writing to the current editor needs no second focus request (which can reopen the IME).
-        if (submit || !target.isFocused) {
-            target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val safeTarget = svc.resolveSafeTarget(allowSelfPackage = true)
+        if (node != null && (node.isPassword || AutomationEditor.isSensitiveInputType(node.inputType))) {
+            return error("Refusing to type into a password field.")
         }
-        val ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, existing + args.getString("text"))
-        })
-        if (!ok) return error("The field didn't accept text. Try tapping it first, or android_adb_shell with `input text`.")
-        var note = ""
-        if (submit) {
-            val submitted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-                target.performAction(AccessibilityAction.ACTION_IME_ENTER.id)
-            note = when {
-                submitted -> " Submitted."
-                AutomationShell.run(svc, "input keyevent 66")?.code == 0 -> " Pressed enter."
-                else -> " Couldn't press enter (needs Android 11+, Shizuku or ADB); tap the send/search button instead."
-            }
+        val ok = AutomationEditor.commitText(
+            svc = svc,
+            text = input,
+            target = safeTarget,
+            explicitNode = node,
+            replaceExisting = !append,
+            submit = submit,
+        )
+        if (!ok) {
+            return error("No editable text field accepted text (password fields are blocked). Tap an input field first, or pass element_id.")
         }
+        val note = if (submit) " Submitted." else ""
         svc.awaitIdle()
         return text("Typed.$note ${foreground(svc)}")
     }
@@ -724,21 +726,28 @@ object AndroidAutomation {
     }
 
     private suspend fun pressKey(svc: AutomationAccessibilityService, key: String): JSONObject {
-        val name = key.trim().uppercase().removePrefix("KEYCODE_")
-        if (!Regex("^[A-Z0-9_]+$").matches(name)) return error("Invalid key \"$key\".")
+        val raw = key.trim()
+        val name = raw.uppercase().removePrefix("KEYCODE_")
+        if (!Regex("^[A-Za-z0-9_+]+$").matches(raw)) return error("Invalid key \"$key\".")
         val global = when (name) {
             "BACK", "4" -> AccessibilityService.GLOBAL_ACTION_BACK
             "HOME", "3" -> AccessibilityService.GLOBAL_ACTION_HOME
             "APP_SWITCH", "187" -> AccessibilityService.GLOBAL_ACTION_RECENTS
             else -> null
         }
-        if (global == null || !svc.performGlobalAction(global)) {
+        val handled = when {
+            global != null && svc.performGlobalAction(global) -> true
+            AutomationEditor.sendKeyChord(svc, raw, svc.resolveSafeTarget(allowSelfPackage = true)) -> true
+            else -> false
+        }
+        if (!handled) {
+            if (!Regex("^[A-Z0-9_]+$").matches(name)) return error("Key chord \"$key\" requires a focused editor.")
             val code = if (name.all(Char::isDigit)) name else "KEYCODE_$name"
             val result = AutomationShell.run(svc, "input keyevent $code", 15) ?: return error(ADB_NEEDED)
             if (result.code != 0) return error(result.output.ifBlank { "input keyevent failed" })
         }
         svc.awaitIdle()
-        return text("Pressed $name. ${foreground(svc)}")
+        return text("Pressed $raw. ${foreground(svc)}")
     }
 
     private suspend fun uninstall(context: Context, svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
