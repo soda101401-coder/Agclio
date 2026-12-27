@@ -5,8 +5,6 @@ import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Path
 import android.graphics.Rect
 import android.net.Uri
@@ -14,7 +12,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
-import android.util.Base64
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -25,13 +22,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * android_automation_mcp: lets the model see and drive the phone through the accessibility service,
- * with optional Shizuku or ADB system commands. Served by AndroidLocalBridgeServer at /android.
+ * Shared Android executor for native phone tools and the compatibility MCP endpoint.
  */
 object AndroidAutomation {
 
@@ -61,6 +56,8 @@ object AndroidAutomation {
     private fun component(context: Context) = ComponentName(context, AutomationAccessibilityService::class.java)
 
     fun isServiceRunning(): Boolean = AutomationAccessibilityService.instance != null
+
+    fun phoneControlReady(): Boolean = isServiceRunning() && AutomationControl.status.value.state == AutomationControl.State.READY
 
     fun isServiceEnabledInSettings(context: Context): Boolean {
         val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
@@ -132,6 +129,19 @@ object AndroidAutomation {
 
     fun tools(): JSONArray = AutomationTools.tools()
 
+    internal fun phoneTools(): JSONArray = tools().apply {
+        for (i in 0 until length()) {
+            val spec = getJSONObject(i)
+            val name = spec.getString("name")
+            if (name == "android_get_ui_tree") spec.put("description", spec.getString("description") + "\n" + INSTRUCTIONS)
+            if (name in AutomationTools.verifiable) {
+                spec.getJSONObject("inputSchema").getJSONObject("properties")
+                    .put("include_final_snapshot", JSONObject().put("type", "boolean").put("description",
+                        "Return a fresh compact foreground tree after success. Use to avoid a separate read when continuing."))
+            }
+        }
+    }
+
     // ---------------- results ----------------
 
     private fun text(message: String) = JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", message)))
@@ -150,7 +160,8 @@ object AndroidAutomation {
     // ---------------- calls ----------------
 
     suspend fun call(context: Context, name: String, args: JSONObject,
-                     currentAutomaticRead: (() -> Boolean)? = null, admitted: (() -> Boolean)? = null): JSONObject {
+                     currentAutomaticRead: (() -> Boolean)? = null, admitted: (() -> Boolean)? = null,
+                     binaryImage: ((ByteArray) -> Unit)? = null): JSONObject {
         notReadyMessage(context)?.let { return error(it) }
         val svc = AutomationAccessibilityService.instance ?: return error(notReadyMessage(context) ?: "Accessibility service not running")
         if (currentAutomaticRead != null && name != "android_get_ui_tree") return error("Read capability only.")
@@ -167,8 +178,11 @@ object AndroidAutomation {
                     if (args.optBoolean("all_windows")) return@execute error("Compact snapshots require the active window only.")
                     AutomationControl.foregroundReadGeneration(svc) ?: return@execute error("Unlock the phone before reading.")
                 } else null
+                val observe = admitted != null && name in AutomationTools.verifiable && args.optBoolean("include_final_snapshot")
                 val result = if (name == "android_get_ui_tree") {
                     text(uiTree(svc, args, compact))
+                } else if (name == "android_screenshot") {
+                    phoneScreenshot(context, svc, args, binaryImage)
                 } else dispatch(context, svc, name, args)
                 if (currentAutomaticRead?.invoke() == false || (epoch != null &&
                     (AutomationControl.foregroundReadGeneration(svc) != epoch || AutomationAccessibilityService.instance !== svc))) {
@@ -176,16 +190,26 @@ object AndroidAutomation {
                     return@execute revoked()
                 }
                 val expected = args.optString("expected_text")
-                if (result.optBoolean("isError") || expected.isBlank() || name !in AutomationTools.verifiable) result
-                else {
+                if (result.optBoolean("isError")) return@execute result
+                if (expected.isNotBlank() && name in AutomationTools.verifiable) {
                     val verification = waitFor(svc, JSONObject().put("text", expected))
                     if (verification.optBoolean("isError")) {
-                        error("Action dispatched, expected text not observed. Inspect the screen before retrying.")
-                    } else {
-                        result.getJSONArray("content").put(verification.getJSONArray("content").get(0))
-                        result
+                        return@execute error("Action dispatched, expected text not observed. Inspect the screen before retrying.")
                     }
+                    result.getJSONArray("content").put(verification.getJSONArray("content").get(0))
                 }
+                if (observe) {
+                    val readEpoch = AutomationControl.foregroundReadGeneration(svc)
+                    fun valid() = readEpoch != null && AutomationControl.foregroundReadGeneration(svc) == readEpoch &&
+                        AutomationAccessibilityService.instance === svc && admitted?.invoke() == true
+                    val tree = if (valid()) runCatching { uiTree(svc, JSONObject(), compact = true) }.getOrNull() else null
+                    val feedback = if (tree != null && valid()) tree else {
+                        forgetElements()
+                        "Action dispatched. Foreground snapshot unavailable. Do not replay."
+                    }
+                    result.getJSONArray("content").put(JSONObject().put("type", "text").put("text", feedback))
+                }
+                result
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -199,7 +223,6 @@ object AndroidAutomation {
         return when (name) {
             "android_get_status" -> status(context, svc)
             "android_get_device_info" -> text(deviceInfo(context, args.optString("sections")).toString(2))
-            "android_screenshot" -> screenshot(context, svc, args.optInt("max_width", 1080).coerceIn(200, 4000), args.optInt("quality", 70).coerceIn(10, 100))
             "android_tap" -> tap(svc, args)
             "android_type_text" -> typeText(svc, args)
             "android_scroll" -> scroll(context, svc, args)
@@ -257,14 +280,14 @@ object AndroidAutomation {
         return pkg
     }
 
-    private fun screenSize(context: Context): Pair<Int, Int> {
+    internal fun screenSize(context: Context): Pair<Int, Int> {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         context.getSystemService(WindowManager::class.java).defaultDisplay.getRealMetrics(metrics)
         return metrics.widthPixels to metrics.heightPixels
     }
 
-    private fun foreground(svc: AutomationAccessibilityService): String {
+    internal fun foreground(svc: AutomationAccessibilityService): String {
         val pkg = svc.rootInActiveWindow?.packageName ?: svc.foregroundPackage
         return "In front: ${pkg ?: "unknown"}"
     }
@@ -763,28 +786,5 @@ object AndroidAutomation {
         svc.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         svc.awaitIdle(500, 3_000)
         return text("ADB isn't connected, so Android's uninstall dialog is open for $pkg. Read the UI tree and tap OK/Uninstall to confirm.")
-    }
-
-    // ---------------- screenshot ----------------
-
-    private suspend fun screenshot(context: Context, svc: AutomationAccessibilityService, maxWidth: Int, quality: Int): JSONObject {
-        val bitmap: Bitmap = if (canTakeScreenshots()) {
-            svc.screenshot().getOrElse { return error("Screenshot failed: ${it.message}") }
-        } else {
-            val device = AdbConnectManager.ensureConnected()
-                ?: return error("Screenshots need Android 11+ or ADB.")
-            val b64 = AdbConnectManager.runAdb(device, "exec-out screencap -p | base64 | tr -d '\\n'", 30).output.trim()
-            val bytes = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull()
-            bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } ?: return error("adb screencap failed")
-        }
-        val (screenW, screenH) = screenSize(context)
-        val scaled = if (bitmap.width > maxWidth) Bitmap.createScaledBitmap(bitmap, maxWidth, bitmap.height * maxWidth / bitmap.width, true) else bitmap
-        val jpeg = ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
-        val factor = screenW.toFloat() / scaled.width
-        val note = if (factor in 0.99f..1.01f) "Screenshot ${scaled.width}x${scaled.height}; image pixels are screen pixels."
-            else "Screenshot ${scaled.width}x${scaled.height} of a ${screenW}x$screenH screen: multiply image coordinates by ${"%.3f".format(factor)} for android_tap/android_swipe."
-        return JSONObject().put("content", JSONArray()
-            .put(JSONObject().put("type", "image").put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP)).put("mimeType", "image/jpeg"))
-            .put(JSONObject().put("type", "text").put("text", "$note ${foreground(svc)}")))
     }
 }

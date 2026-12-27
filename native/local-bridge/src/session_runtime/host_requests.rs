@@ -1,6 +1,8 @@
 //! Internal host execution request/receipt channel. Rust owns the requests, Android only executes actual OS capability.
 #[path = "host_runtime_binding.rs"]
 mod runtime_binding;
+#[path = "phone_socket.rs"]
+mod phone_socket;
 
 use self::runtime_binding::{Binding, BindingLease};
 use super::{driver::DriverError,types::{ProviderId,valid_profile,valid_conversation_id}};
@@ -18,6 +20,7 @@ pub struct HostRequest {pub provider:ProviderId,pub profile:String,pub runtime_i
 pub struct HostRequests {inner:Arc<Inner>}
 impl fmt::Debug for HostRequests {fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result {f.write_str("HostRequests(private)")}}
 struct Inner {
+    phone: phone_socket::PhoneSocket,
     secret: String,
     seq: AtomicU64,
     state: Mutex<Queue>,
@@ -50,6 +53,7 @@ impl HostRequests {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Invalid host control credential"));
     }
     Ok(Self { inner: Arc::new(Inner {
+        phone: Default::default(),
         secret,
         seq: AtomicU64::new(1),
         state: Mutex::new(Queue::default()),
@@ -172,7 +176,7 @@ impl HostRequests {
  }
  pub(crate) fn has_pending_work(&self)->bool{self.inner.state.try_lock().map_or(true,|q|!q.slots.is_empty())}
  pub(crate) fn observed_activity(&self)->Option<super::residency::HostActivity>{self.inner.activity.lock().unwrap_or_else(|e|e.into_inner()).as_ref().and_then(super::residency::Observation::current)}
- pub fn routes<S:Clone+Send+Sync+'static>(&self)->Router<S>{Router::new().route("/api/local/session-host/next",post(next)).route("/api/local/session-host/receipt",post(receipt)).route("/api/local/session-host/activity",post(activity)).layer(DefaultBodyLimit::max(2*1024*1024)).with_state(self.clone())}
+ pub fn routes<S:Clone+Send+Sync+'static>(&self)->Router<S>{phone_socket::routes().route("/api/local/session-host/next",post(next)).route("/api/local/session-host/receipt",post(receipt)).route("/api/local/session-host/activity",post(activity)).layer(DefaultBodyLimit::max(2*1024*1024)).with_state(self.clone())}
 }
 async fn next(State(broker):State<HostRequests>,headers:HeaderMap)->Response {if !broker.authorized(&headers){return (StatusCode::FORBIDDEN,Json(json!({"success":false,"error":"Host control authorization required"}))).into_response()}
  let item=tokio::time::timeout(Duration::from_secs(20),broker.next()).await.ok().flatten();Json(json!({"success":true,"item":item})).into_response()}

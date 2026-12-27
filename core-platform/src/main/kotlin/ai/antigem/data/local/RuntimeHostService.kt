@@ -359,6 +359,7 @@ class RuntimeHostService : Service() {
                 when (kind) {
                     "voiceEndpoint" -> owner.bindVoiceEndpoint(profile, body.getString("slot"),
                         body.getString("leaseId"), body.optJSONObject("endpoint"))
+                    "phoneTicket" -> owner.phoneTicket(profile)
                     "voiceDevice" -> owner.publishVoiceDevice(profile, body)
                     "scheduleExecute" -> owner.executeScheduledTurn(profile, body)
                     "scheduleCancel" -> owner.cancelScheduledTurn(profile, body.getString("runId"))

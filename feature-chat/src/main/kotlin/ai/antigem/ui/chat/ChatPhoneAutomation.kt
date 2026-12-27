@@ -13,6 +13,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -28,17 +32,27 @@ private const val PHONE_SYNC_ATTEMPTS = 6
 internal fun ChatViewModel.installPhoneAutomationSync() {
     val app = getApplication<Application>()
     AutomationControl.initialize(app)
-    val owner: (String, String, String) -> Boolean = { thread, runtime, turn ->
-        val run = codexBackend.runState.value
-        store.currentConversation.value?.let {
-            it.id == thread && it.agent == AgentKind.CODEX && !it.readOnly && !it.isCloud &&
-                it.acpProvider == null && codexBackend.nativeRuntimeId(thread) == runtime &&
-                run.conversationId == thread && run.turnId == turn && !run.isCanceling && !run.terminalConfirmed
-        } == true
+    val owner: suspend (String, String, String, Long) -> (() -> Boolean)? = { thread, runtime, turn, generation ->
+        // The runtime service can own the CLI without a Kotlin binding in this process.
+        val snapshot = codexBackend.rustBackend.observeFocusedSnapshot(thread).first()
+        val native = (snapshot?.nativeExt as? JsonObject)?.get("codexOwner") as? JsonObject
+        if ((native?.get("generation") as? JsonPrimitive)?.longOrNull != generation ||
+            (native?.get("runtimeId") as? JsonPrimitive)?.content != runtime) null
+        else {
+            val verify = {
+                val run = codexBackend.runState.value
+                store.currentConversation.value?.let {
+                    it.id == thread && it.agent == AgentKind.CODEX && !it.readOnly && !it.isCloud &&
+                        it.acpProvider == null && codexBackend.nativeRuntimeId(thread) == runtime &&
+                        run.conversationId == thread && run.turnId == turn && !run.isCanceling && !run.terminalConfirmed
+                } == true
+            }
+            verify
+        }
     }
-    RuntimeBridgeHooks.ownsPhoneThread = owner
+    RuntimeBridgeHooks.phoneOwner = owner
     viewModelScope.coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion {
-        if (RuntimeBridgeHooks.ownsPhoneThread === owner) RuntimeBridgeHooks.ownsPhoneThread = { _, _, _ -> false }
+        if (RuntimeBridgeHooks.phoneOwner === owner) RuntimeBridgeHooks.phoneOwner = null
     }
     viewModelScope.launch {
         merge(

@@ -265,6 +265,10 @@ object RustLocalBridge {
             )
         }
 
+        internal fun phoneTicket(profile: String): JSONObject =
+            if (serviceOwned) serviceOperation("phoneTicket", profile, JSONObject(), 8)
+            else call("/api/local/phone/ticket", JSONObject().put("profile", profile), 5, hostControlHeaders())
+
         internal fun publishHostActivity(body:JSONObject):Boolean = call("/api/local/session-host/activity",body,8,hostControlHeaders()).optBoolean("success")
 
         internal fun nextSessionHostRequest(): JSONObject? = call("/api/local/session-host/next", JSONObject(), 25, hostControlHeaders()).optJSONObject("item")

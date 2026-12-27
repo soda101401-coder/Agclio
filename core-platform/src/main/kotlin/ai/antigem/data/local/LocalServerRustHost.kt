@@ -269,7 +269,14 @@ private fun LocalServerManager.startRustHostLocked(
             }
         }
         managerScope.launch(Dispatchers.IO) {
-            monitorRustHostExit(context.applicationContext, session)
+            val phone = managerScope.launch(Dispatchers.IO) {
+                maintainPhoneSocket(context.applicationContext, session)
+            }
+            try {
+                monitorRustHostExit(context.applicationContext, session)
+            } finally {
+                phone.cancel()
+            }
         }
         if (retired != null) {
             restoreLocalServices(context.applicationContext, recovery, skipRecoveryRuntimeId)
