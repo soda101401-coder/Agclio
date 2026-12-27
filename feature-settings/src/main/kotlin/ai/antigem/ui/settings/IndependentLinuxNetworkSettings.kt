@@ -7,7 +7,7 @@ import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsOptionRow
@@ -144,7 +144,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
                     }
                 )
                 DsExpandableContent(expanded = manualExpanded) {
-                    DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                    DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                     DsSpacedColumn(
                         modifier = Modifier
                             .fillMaxWidth()

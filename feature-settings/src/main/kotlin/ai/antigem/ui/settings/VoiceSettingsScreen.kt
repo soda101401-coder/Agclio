@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.core.resources.R
 import ai.antigem.core.voice.AgyVoiceClient
 import ai.antigem.core.voice.OpenAiAudioClient
@@ -21,11 +22,9 @@ import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsInputDialog
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsSlider
@@ -262,7 +261,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     }
                 )
 
-                DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.xs))
+                DsInsetDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.xs), startIndent = AgclioDesign.spacing.lg)
 
                 VoiceSwitchRow(
                     title = stringResource(R.string.voice_settings_speakable_code_filter),

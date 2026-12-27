@@ -1,4 +1,6 @@
 package ai.antigem.ui.settings
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsInlineHint
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -53,7 +55,6 @@ import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsFormFieldRow
@@ -578,7 +579,7 @@ private fun GitSetupCard(state: GitHubManager.State, cardBg: Color) {
             }
         }
         if (state.gitInstalled) {
-            DsHairlineDivider()
+            DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
             DsSettingsRow(
                 title = stringResource(R.string.git_hub_screen_commit_identity),
                 subtitle = listOfNotNull(state.gitUserName, state.gitUserEmail).joinToString(" · ").ifBlank {
@@ -652,7 +653,7 @@ private fun ReposCard(state: GitHubManager.State, cardBg: Color, onClone: (Strin
             contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
-            state.reposError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            state.reposError?.let { DsInlineHint(text = it, tone = DsStatusTone.DANGER) }
             if (state.repos.isNotEmpty()) {
                 DsSearchField(
                     value = query,
@@ -667,7 +668,7 @@ private fun ReposCard(state: GitHubManager.State, cardBg: Color, onClone: (Strin
                 DsLoadingRow(label = stringResource(R.string.git_clone_dialog_loading_your_repositories))
             }
             filtered.take(shown).forEachIndexed { i, repo ->
-                if (i > 0) DsHairlineDivider()
+                if (i > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                 RepoRow(repo, ownLogin = state.account?.login, onClone = { onClone(repo.cloneUrl) })
             }
             if (filtered.size > shown) {

@@ -232,7 +232,7 @@ internal fun AgyNativePermissionsPanel(
                     }
                 )
 
-                DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
 
                 val nonWorkspaceOn = nonWorkspaceField.boolOrFalse()
                 val nonWorkspaceEditable = nonWorkspaceField?.structuredEditable != false
@@ -253,7 +253,7 @@ internal fun AgyNativePermissionsPanel(
                     }
                 )
 
-                DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
 
                 val creditsOn = creditsField.boolOrFalse()
                 val creditsEditable = creditsField?.structuredEditable != false
@@ -275,7 +275,7 @@ internal fun AgyNativePermissionsPanel(
                     }
                 )
 
-                DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
 
                 DsSettingsRow(
                     title = stringResource(R.string.agclio_agy_permissions_rule_list),

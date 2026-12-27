@@ -1,5 +1,7 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsInlineHint
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.core.resources.R
@@ -180,13 +182,13 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                 Modifier.padding(AgclioDesign.spacing.cardPadding).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
-                DsHintBanner(text = stringResource(R.string.claude_providers_page_settings_json_sends_every_chat_to, endpoint.toString()), tone = DsStatusTone.WARNING)
+                DsInlineHint(text = stringResource(R.string.claude_providers_page_settings_json_sends_every_chat_to, endpoint.toString()), tone = DsStatusTone.WARNING)
                 Text(
                     stringResource(R.string.claude_providers_page_then_even_chats_on_claude_s_models),
                     style = AgclioDesign.typography.rowSubtitle, color = muted
                 )
             }
-            DsHairlineDivider()
+            DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
             AgentSettingAction(
                 title = if (importing) stringResource(R.string.claude_providers_page_moving) else stringResource(R.string.claude_providers_page_move_into_a_provider),
                 icon = DsRoundedIcons.Download,

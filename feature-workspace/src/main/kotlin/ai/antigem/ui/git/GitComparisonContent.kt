@@ -342,7 +342,7 @@ private fun ComparisonPanel(
                             }
                         })
                     if (dispatchUncertain[slot] == true) ComparisonCaption(stringResource(R.string.comparison_pending_refresh))
-                    DsButton(text = stringResource(R.string.comparison_dispatch), enabled = canDispatch, onClick = {
+                    DsButton(text = stringResource(R.string.comparison_dispatch), kind = DsButtonKind.SECONDARY, enabled = canDispatch, onClick = {
                         dispatching[slot] = true
                         dispatchUncertain[slot] = true
                         error = null
@@ -365,11 +365,11 @@ private fun ComparisonPanel(
                 if (current.completed && current.selected == null) {
                     val verifying = current.alternatives.any { it.verification?.state == "running" }
                     if (verificationPending[slot] != null) ComparisonCaption(stringResource(R.string.comparison_pending_refresh))
-                    DsButton(text = stringResource(R.string.comparison_verify), enabled = !busy && !verifying && verificationPending[slot] == null,
+                    DsButton(text = stringResource(R.string.comparison_verify), kind = DsButtonKind.SECONDARY, enabled = !busy && !verifying && verificationPending[slot] == null,
                         onClick = { confirmSlot = slot })
                 }
                 if (current.verified && current.selected == null && key != null) {
-                    DsButton(text = stringResource(R.string.comparison_choose), enabled = !busy, onClick = {
+                    DsButton(text = stringResource(R.string.comparison_choose), kind = DsButtonKind.SECONDARY, enabled = !busy, onClick = {
                         action { scoped ->
                             val result = scoped.select(current.id, slot)
                             accept(scoped, result)
@@ -468,7 +468,7 @@ private fun ComparisonBindControls(
     localError?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
     if (attempted) ComparisonCaption(stringResource(R.string.comparison_create_uncertain))
     provider?.let { selected ->
-        DsButton(text = stringResource(R.string.comparison_create_bind), enabled = !disabled && !attempted &&
+        DsButton(text = stringResource(R.string.comparison_create_bind), kind = DsButtonKind.SECONDARY, enabled = !disabled && !attempted &&
             (selected != ProviderId.ACP || acpProvider != null), onClick = {
                 draft.attempted[selected] = true
                 run {

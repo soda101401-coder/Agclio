@@ -13,7 +13,7 @@ import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsKeyValueItem
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -112,7 +112,7 @@ internal fun PlazaPlugins(
         }
         DsGroupedCard(Modifier.fillMaxWidth()) {
             matchedNativePlugins.forEachIndexed { i, item ->
-                if (i > 0) DsHairlineDivider()
+                if (i > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                 val busy = busyKeys["plug:${item.id}"] == true
                 UnifiedNativePluginRow(
                     item = item,
@@ -157,7 +157,7 @@ internal fun PlazaPlugins(
         DsSectionHeader(title = stringResource(R.string.ext_plaza_plugins_section_sources))
         DsGroupedCard(Modifier.fillMaxWidth()) {
             matchedSources.forEachIndexed { idx, src ->
-                if (idx > 0) DsHairlineDivider()
+                if (idx > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                 val targets = src.targetAgents.filter { t ->
                     (t == AgentKind.CLAUDE && t in activePluginAgents) ||
                         (t == AgentKind.CODEX && t in activePluginAgents)
@@ -205,7 +205,7 @@ internal fun PlazaPlugins(
         } else if (npmItems.isNotEmpty()) {
             DsGroupedCard(Modifier.fillMaxWidth()) {
                 npmItems.forEachIndexed { i, pkg ->
-                    if (i > 0) DsHairlineDivider()
+                    if (i > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                     val copySpec: () -> Unit = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("opencode-plugin", pkg.packageName))

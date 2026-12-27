@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsInlineHint
 import ai.antigem.data.preferences.AppBuildConfig
 import ai.antigem.core.resources.R
 import androidx.compose.ui.platform.LocalConfiguration
@@ -21,7 +22,6 @@ import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -286,13 +286,13 @@ internal fun RustHostControls() {
                 lifecycleDot = true
             )
             (status as? LocalServerStatus.Error)?.let {
-                DsHintBanner(text = it.message, tone = DsStatusTone.DANGER)
+                DsInlineHint(text = it.message, tone = DsStatusTone.DANGER)
             } ?: lastControlError?.takeIf { running && it.isNotBlank() }?.let { err ->
-                DsHintBanner(text = err, tone = DsStatusTone.WARNING)
+                DsInlineHint(text = err, tone = DsStatusTone.WARNING)
             }
         }
         if (hasDiagnostics) {
-            DsHairlineDivider()
+            DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
             ai.antigem.ui.designsystem.DsDisclosureHeader(
                 title = stringResource(R.string.settings_advanced_diagnostics),
                 summary = version,
@@ -351,7 +351,7 @@ internal fun RustHostControls() {
             }
         }
         if (status is LocalServerStatus.Error || status is LocalServerStatus.Idle || status is LocalServerStatus.Stopped) {
-            DsHairlineDivider()
+            DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
             val failed = status is LocalServerStatus.Error
             DsSettingsRow(
                 title = stringResource(if (failed) R.string.codex_settings_screen_restart else R.string.servers_settings_screen_start),
@@ -388,7 +388,7 @@ internal fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Uni
             Text(stringResource(R.string.servers_settings_screen_server_control), style = AgclioDesign.typography.rowTitle)
             DsStatusPill(label = label, tone = tone, lifecycleDot = true)
             errorMessage?.takeIf { it.isNotBlank() }?.let {
-                DsHintBanner(text = it, tone = DsStatusTone.DANGER)
+                DsInlineHint(text = it, tone = DsStatusTone.DANGER)
             }
             if (AppBuildConfig.isDebug || status is LocalServerStatus.Error) {
                 if (detail.isNotBlank() && detail != errorMessage) {
@@ -407,7 +407,7 @@ internal fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Uni
         val showRecovery = status is LocalServerStatus.Error || (!running && !busy && !ssh.connected)
         val showLog = status is LocalServerStatus.Error || AppBuildConfig.isDebug
         if (showRecovery) {
-            DsHairlineDivider()
+            DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
             DsSettingsRow(
                 title = stringResource(if (status is LocalServerStatus.Error) R.string.codex_settings_screen_restart else R.string.servers_settings_screen_start),
                 icon = if (status is LocalServerStatus.Error) DsRoundedIcons.Refresh else DsRoundedIcons.Play,
@@ -420,7 +420,7 @@ internal fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Uni
             )
         }
         if (showLog) {
-            if (showRecovery) DsInsetDivider() else DsHairlineDivider()
+            DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
             DsSettingsRow(
                 title = stringResource(R.string.servers_settings_screen_server_log),
                 icon = DsRoundedIcons.Terminal,

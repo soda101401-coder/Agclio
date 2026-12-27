@@ -292,10 +292,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeSessionFacade, integ: OpenCode
                     } else if (a.returnsToLoopback && remote) {
                         // server mode: the browser lands on this phone's 127.0.0.1; its address goes to the server
                         Spacer(Modifier.height(12.dp))
-                        DsGroupedCard(
-                            contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                        ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     stringResource(R.string.open_code_providers_page_after_you_sign_in),
@@ -310,18 +307,16 @@ internal fun ProviderSignInSheet(backend: OpenCodeSessionFacade, integ: OpenCode
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            DsFormGroup {
-                                DsFormFieldRow(
-                                    label = "URL",
-                                    value = pasted,
-                                    onValueChange = { pasted = it },
-                                    placeholder = "http://127.0.0.1:…/callback?code=…",
-                                    isUrl = true,
-                                    required = true,
-                                    imeAction = ImeAction.Done,
-                                    showDivider = false
-                                )
-                            }
+                            DsFormFieldRow(
+                                label = "URL",
+                                value = pasted,
+                                onValueChange = { pasted = it },
+                                placeholder = "http://127.0.0.1:…/callback?code=…",
+                                isUrl = true,
+                                required = true,
+                                imeAction = ImeAction.Done,
+                                showDivider = false
+                            )
                             DsButton(
                                 text = stringResource(R.string.open_code_providers_page_finish_sign_in),
                                 kind = DsButtonKind.SECONDARY,

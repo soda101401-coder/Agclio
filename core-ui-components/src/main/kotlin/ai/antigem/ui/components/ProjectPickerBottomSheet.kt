@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.theme.AgclioDesign
@@ -113,7 +114,7 @@ fun ProjectPickerDialog(
                 )
                 DsGroupedCard(contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)) {
                     addActions.forEachIndexed { idx, (icon, label, action) ->
-                        if (idx > 0) DsHairlineDivider(Modifier.padding(start = 48.dp, end = 8.dp, top = 2.dp, bottom = 2.dp))
+                        if (idx > 0) DsInsetDivider(startIndent = 48.dp, endIndent = 8.dp)
                         DsActionItem(
                             text = {
                                 Text(
@@ -208,7 +209,7 @@ private fun ProjectPickerSheetBody(
                                     }
                                     if (allowNoWorkspace) {
                                         if (listedProjects.isNotEmpty()) {
-                                            DsHairlineDivider(Modifier.padding(start = 48.dp, end = 8.dp, top = 4.dp, bottom = 4.dp))
+                                            DsInsetDivider(startIndent = 48.dp, endIndent = 8.dp)
                                         }
                                         WorkspacePickerRow(
                                             title = stringResource(R.string.workspace_picker_none),

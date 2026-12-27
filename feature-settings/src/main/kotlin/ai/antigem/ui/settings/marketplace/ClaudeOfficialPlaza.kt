@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings.marketplace
 
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.data.agent.extensions.marketplace.ClaudePlazaDirectory
@@ -15,7 +16,7 @@ import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsKeyValueItem
 import ai.antigem.ui.designsystem.DsLoadingState
@@ -96,7 +97,7 @@ internal fun ClaudeOfficialPlaza(
     }
     DsGroupedCard(Modifier.fillMaxWidth()) {
         matched.take(limit).forEachIndexed { index, entry ->
-            if (index > 0) DsHairlineDivider()
+            if (index > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
             val item = entry.resolve(inventory)
             val busy = busyKeys["plug:${item.id}"] == true
             val browseOnly = !item.installed && !item.canInstall

@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings.marketplace
 
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.extensions.marketplace.SkillsDirectoryItem
 import ai.antigem.data.agent.extensions.marketplace.SkillsPlazaCatalog
@@ -10,7 +11,7 @@ import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsKeyValueItem
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -66,7 +67,7 @@ internal fun PlazaSkills(
             } else {
                 DsGroupedCard(Modifier.fillMaxWidth()) {
                     matchedSkills.forEachIndexed { idx, repo ->
-                        if (idx > 0) DsHairlineDivider()
+                        if (idx > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                         val pin = repo.pinnedSkill
                         val installed = pin != null && pin.id in installedSkillIds
                         val launch = {
@@ -119,7 +120,7 @@ internal fun PlazaSkills(
             } else {
                 DsGroupedCard(Modifier.fillMaxWidth()) {
                     trendingSkills.forEachIndexed { i, item ->
-                        if (i > 0) DsHairlineDivider()
+                        if (i > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                         val installed = item.skillId.lowercase() in installedSkillIds || item.name.lowercase() in installedSkillIds
                         val installReq = SkillsInstallSheetRequest(
                             title = item.name.ifBlank { item.skillId },

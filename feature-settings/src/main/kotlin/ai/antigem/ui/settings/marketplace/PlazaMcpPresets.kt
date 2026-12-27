@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings.marketplace
 
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.extensions.marketplace.McpPlazaAuthType
 import ai.antigem.data.agent.extensions.marketplace.McpPlazaCatalog
@@ -8,7 +9,7 @@ import ai.antigem.data.agent.extensions.marketplace.McpPlazaRegion
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsKeyValueItem
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -79,7 +80,7 @@ internal fun PlazaMcpPresets(
             }
             DsGroupedCard(Modifier.fillMaxWidth()) {
                 (if(expand)presets else presets.take(4)).forEachIndexed { idx, preset ->
-                    if (idx > 0) DsHairlineDivider()
+                    if (idx > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                     val normalizedUrl = preset.url.trim().trimEnd('/')
                     val installed = normalizedUrl in existingUrls || preset.slug.lowercase() in existingNames
                     val needsKey = preset.authType == McpPlazaAuthType.API_KEY_HEADER ||

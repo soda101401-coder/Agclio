@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.data.preferences.AppBuildConfig
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -553,6 +554,7 @@ private fun HudMcpSection(state: TopBarContextHudState, dismiss: () -> Unit) {
                                     )
                                     DsButton(
                                         text = stringResource(R.string.chat_mcp_session_refresh),
+                                        kind = DsButtonKind.SECONDARY,
                                         inputEnabled = inputEnabled,
                                         size = DsButtonSize.COMPACT,
                                         onClick = { refreshSeq++ },
@@ -579,9 +581,9 @@ private fun HudMcpSection(state: TopBarContextHudState, dismiss: () -> Unit) {
                                 snap.servers.forEachIndexed { idx, server ->
                                     HudMcpServerRow(server, AppColors.success)
                                     if (idx < snap.servers.lastIndex) {
-                                        DsHairlineDivider(
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f),
-                                            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
+                                        DsInsetDivider(
+                                            startIndent = AgclioDesign.spacing.md,
+                                            endIndent = AgclioDesign.spacing.md,
                                         )
                                     }
                                 }

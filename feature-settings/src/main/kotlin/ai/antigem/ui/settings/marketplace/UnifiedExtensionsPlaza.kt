@@ -35,13 +35,12 @@ import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsKeyValueItem
 import ai.antigem.ui.designsystem.DsLoadingState
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
-import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -534,7 +533,7 @@ internal fun UnifiedExtensionsPlaza(
                     } else {
                         DsGroupedCard(Modifier.fillMaxWidth()) {
                             registryEntries.forEachIndexed { i, entry ->
-                                if (i > 0) DsHairlineDivider()
+                                if (i > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                                 val firstRemote = entry.preferredRemote
                                 val rUrl = firstRemote?.url?.trim()?.trimEnd('/')
                                 val installed = rUrl != null && rUrl in existingUrls
@@ -614,7 +613,7 @@ internal fun UnifiedExtensionsPlaza(
                     } else {
                         DsGroupedCard(Modifier.fillMaxWidth()) {
                             modelScopeEntries.forEachIndexed { i, entry ->
-                                if (i > 0) DsHairlineDivider()
+                                if (i > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                                 val installed = McpPlazaCatalog.sanitizeSlug(entry.name).lowercase() in existingNames
                                 val primaryEnabled = entry.canConfigureOrInstall(installed)
                                 val busy = busyKeys["reg:${entry.id}"] == true

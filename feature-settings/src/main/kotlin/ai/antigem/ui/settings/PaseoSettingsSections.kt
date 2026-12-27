@@ -137,24 +137,24 @@ internal fun PaseoLocalConnectionEditor(
 @Composable
 internal fun PaseoGuideDialog(onDismiss: () -> Unit) {
     FeatureGuideDialog(title = stringResource(R.string.agclio_paseo_guide), onDismiss = onDismiss) {
+        DsSectionHeader(stringResource(R.string.agclio_paseo_guide_connection))
         DsGroupedCard {
             Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                DsSectionHeader(stringResource(R.string.agclio_paseo_guide_connection))
                 Hint(stringResource(R.string.agclio_paseo_guide_auto))
                 Hint(stringResource(R.string.agclio_paseo_guide_manual))
                 Hint(stringResource(R.string.agclio_paseo_guide_test))
             }
         }
+        DsSectionHeader(stringResource(R.string.agclio_paseo_guide_startup))
         DsGroupedCard {
             Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                DsSectionHeader(stringResource(R.string.agclio_paseo_guide_startup))
                 Hint(stringResource(R.string.agclio_paseo_guide_demand))
                 Hint(stringResource(R.string.agclio_paseo_guide_managed))
             }
         }
+        DsSectionHeader(stringResource(R.string.agclio_paseo_guide_tools))
         DsGroupedCard {
             Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                DsSectionHeader(stringResource(R.string.agclio_paseo_guide_tools))
                 Hint(stringResource(R.string.agclio_paseo_guide_tools_desc))
             }
         }

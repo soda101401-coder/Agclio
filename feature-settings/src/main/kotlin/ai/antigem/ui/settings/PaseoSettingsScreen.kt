@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.paseo.PaseoV2Controller
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
@@ -230,7 +231,7 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller, onOpenAgents: () -> Unit) {
                 showChevron = true,
                 onClick = { page = PaseoSettingsPage.MODELS }
             )
-            DsHairlineDivider()
+            DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
             DsSettingsRow(
                 title = stringResource(R.string.agclio_paseo_ui_hosts),
                 subtitle = if (hosts.isEmpty()) null else pluralStringResource(R.plurals.agclio_paseo_ui_host_count, hosts.size, hosts.size),
@@ -238,7 +239,7 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller, onOpenAgents: () -> Unit) {
                 showChevron = true,
                 onClick = { page = PaseoSettingsPage.CONNECTION }
             )
-            DsHairlineDivider()
+            DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
             DsSettingsRow(
                 title = stringResource(R.string.agclio_paseo_diagnostics),
                 icon = DsRoundedIcons.About,
@@ -324,7 +325,7 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller, onOpenAgents: () -> Unit) {
                         showLocalEditor = true
                     })
                     if (saved.mode == PaseoConnectionMode.MANUAL && !connected) {
-                        DsHairlineDivider()
+                        DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                         DsSettingsRow(title = stringResource(R.string.agclio_paseo_test_connection), icon = DsRoundedIcons.About, enabled = connectionTest?.success != null || connectionTest == null, onClick = backend::testConnection)
                     }
                 }
@@ -439,7 +440,7 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller, onOpenAgents: () -> Unit) {
                     )
                     DsButton(
                         text = if (!connected) stringResource(R.string.agclio_paseo_ui_connect) else stringResource(R.string.agclio_paseo_ui_refresh_models),
-                        kind = DsButtonKind.PRIMARY,
+                        kind = if (!connected) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { if (!connected) backend.reconnect() else backend.refresh() },
                     )
@@ -453,13 +454,13 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller, onOpenAgents: () -> Unit) {
                         profile = null
                         backend.setDefaultPaseoSelection(provider, null, null)
                     }
-                    DsHairlineDivider()
+                    DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                     PaseoChoice(stringResource(R.string.agclio_paseo_model), selectedProvider?.models.orEmpty().filter { it.isSelectable }.map { it.id }, model.ifBlank { profile?.model.orEmpty() }) { value ->
                         model = value
                         profile = null
                         backend.setDefaultPaseoSelection(selectedProviderId, model, null)
                     }
-                    DsHairlineDivider()
+                    DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                     val availableProfiles = profiles.filter { candidate ->
                         providers.any { it.id == candidate.provider && it.available }
                     }.distinctBy { it.id }
@@ -518,16 +519,16 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller, onOpenAgents: () -> Unit) {
             title = stringResource(if (editingHostId == null) R.string.agclio_paseo_add_host_title else R.string.agclio_paseo_edit_host_title),
             onDismiss = { showHostDialog = false },
             leading = {
-                DsTopBarIconButton(
+                DsIconButton(
                     icon = DsRoundedIcons.Close,
-                    contentDescription = stringResource(R.string.accounts_ui_cancel),
+                    label = stringResource(R.string.accounts_ui_cancel),
                     onClick = { showHostDialog = false }
                 )
             },
             headerActions = {
-                DsTopBarIconButton(
+                DsIconButton(
                     icon = DsRoundedIcons.Check,
-                    contentDescription = stringResource(R.string.claude_providers_page_save),
+                    label = stringResource(R.string.claude_providers_page_save),
                     enabled = hostConnection.isNotBlank(),
                     onClick = {
                         val conn = hostConnection.trim()

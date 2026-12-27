@@ -19,7 +19,7 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsFormFieldRow
 import ai.antigem.ui.designsystem.DsFormGroup
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsPasswordFormFieldRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -264,7 +264,7 @@ internal fun DshServerPage(backend: DshChatBackend) {
                             }
                         }
                     }
-                    DsHairlineDivider()
+                    DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                 }
                 AgentSettingAction(
                     title = if (runtimeStatus.installed) stringResource(R.string.agclio_dsh_native_update_engine) else stringResource(R.string.agclio_dsh_native_install_engine),

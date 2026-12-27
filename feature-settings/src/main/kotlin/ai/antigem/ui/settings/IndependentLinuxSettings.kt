@@ -48,7 +48,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsInsetDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -600,7 +599,7 @@ private fun IndependentLinuxDetail(
                                 processingLabel = if (selectedStatus.phase != LinuxInstallPhase.DOWNLOADING) statusLabel else null
                             )
                         }
-                        if (actions.isNotEmpty()) DsHairlineDivider()
+                        if (actions.isNotEmpty()) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                     }
                     actions.forEachIndexed { index, action ->
                         if (index > 0) DsInsetDivider()

@@ -1,11 +1,11 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsInlineHint
 import androidx.compose.foundation.layout.Box
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsStatusPill
-import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.settings.AgentSettingAction
@@ -14,7 +14,6 @@ import ai.antigem.ui.settings.SettingsDesign
 import androidx.compose.material.icons.outlined.Logout
 
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -53,7 +52,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -167,7 +165,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                     )
                 }
             )
-            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            error?.let { DsInlineHint(text = it, tone = DsStatusTone.DANGER) }
             if (!installed && (managed || (cli?.installed == false && error == null))) {
                 DsButton(
                     text = stringResource(R.string.bridge_ui_install_agy),
@@ -192,7 +190,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
             // a newer agy was installed: the server was restarted so the hub runs it
             updatedTo?.takeIf { remote }?.let {
                 Box(Modifier.padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.xs)) {
-                    DsHintBanner(
+                    DsInlineHint(
                         text = stringResource(R.string.bridge_ui_updated_to_agy_the_server_restarted_to, it.toString()),
                         tone = DsStatusTone.SUCCESS
                     )
@@ -295,7 +293,7 @@ fun AgyAccountCard(
             }
         }
         if (showSignOutRow && entry?.isReady == true) {
-            DsHairlineDivider()
+            DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
             AgentSettingAction(
                 title = stringResource(R.string.accounts_ui_sign_out),
                 icon = DsRoundedIcons.Logout,

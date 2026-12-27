@@ -7,7 +7,6 @@ import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsSelectionCheck
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.heightIn
@@ -28,7 +27,6 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsExpandableContent
 import androidx.compose.material3.Text
-import androidx.compose.ui.text.font.FontFamily
 
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
@@ -478,7 +476,7 @@ internal fun <T> SettingsPickerSubPage(
             DsGroupedCard {
                 Column(Modifier.fillMaxWidth().selectableGroup()) {
                     filtered.forEachIndexed { index, item ->
-                        if (index > 0) ai.antigem.ui.designsystem.DsHairlineDivider()
+                        if (index > 0) ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                         val selected = isSelected(item)
                         DsObjectRow(
                             modifier = Modifier.semantics {

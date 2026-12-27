@@ -277,7 +277,7 @@ private fun CascadePluginCard(
                 }
             }
             if (hasCommandOrRemote && plugin.readme.isNotBlank()) {
-                ai.antigem.ui.designsystem.DsHairlineDivider()
+                ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
             }
             if (plugin.readme.isNotBlank()) {
                 DsSettingsRow(title = "README", icon = DsRoundedIcons.File, showChevron = true, onClick = onViewReadme)

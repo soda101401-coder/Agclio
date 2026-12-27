@@ -530,7 +530,7 @@ fun CodexSettingsScreen(
                                     LocalServerManager.startRustHost(context, restart = true)
                                 },
                             )
-                            if (showCodexActions && !installed) ai.antigem.ui.designsystem.DsHairlineDivider()
+                            if (showCodexActions && !installed) ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                         }
                         if (showCodexActions) {
                             if (!installed) {

@@ -1,5 +1,6 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpAgentInstaller
 import ai.antigem.data.agent.acp.AcpCatalogEntry
@@ -88,7 +89,7 @@ internal fun AcpBuiltInModesCard(
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
             Spacer(Modifier.height(12.dp))
-            DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
+            DsInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
 
             val managedAgy = LocalCliJobs.available(context) &&
                 RuntimeEnvironments.independentDistro(runtime)?.libc == RuntimeLibc.GLIBC
@@ -172,7 +173,7 @@ internal fun AcpBuiltInModesCard(
                 }
 
                 if (index < enabledList.lastIndex) {
-                    DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
+                    DsInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
                 }
             }
         }

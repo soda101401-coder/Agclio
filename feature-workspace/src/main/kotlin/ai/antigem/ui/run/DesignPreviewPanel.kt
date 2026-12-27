@@ -98,7 +98,7 @@ internal fun DesignPreviewPanel(runs:List<RunEntry>,visible:Boolean,target:()->D
             else -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("Compose · 通过 Android CLI 渲染项目 @Preview")
                 DsTextField(module,{module=it},label="Gradle 模块")
-                DsButton("查找预览",onClick={perform{
+                DsButton("查找预览",kind=DsButtonKind.SECONDARY,onClick={perform{
                     val o=requireOwner()
                     val receipt=AndroidDesignPreviewHost.discover(app,o.runtimeId,o.cwd,module)
                     requireOwner()
@@ -107,7 +107,7 @@ internal fun DesignPreviewPanel(runs:List<RunEntry>,visible:Boolean,target:()->D
                 }},enabled=!busy)
                 previews.forEach{item->DsButton(item,{fqn=item},kind=DsButtonKind.TEXT)}
                 DsTextField(fqn,{fqn=it},label="预览类全名")
-                DsButton("渲染预览",onClick={perform{
+                DsButton("渲染预览",kind=DsButtonKind.SECONDARY,onClick={perform{
                     val o=requireOwner()
                     require(fqn in previews){"Discover an actual preview first"}
                     image=null;tree=null;selected=null
@@ -119,7 +119,7 @@ internal fun DesignPreviewPanel(runs:List<RunEntry>,visible:Boolean,target:()->D
                     val bitmap=checkNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size))
                     requireOwner();image=bitmap;tree=JSONObject().put("nodes",frame.componentTree)
                 }},enabled=!busy&&fqn in previews)
-                if(busy)DsButton("取消",{job?.cancel()})
+                if(busy)DsButton("取消",{job?.cancel()},kind=DsButtonKind.SECONDARY)
                 image?.let{bitmap->
                     Image(bitmap.asImageBitmap(),contentDescription=fqn,modifier=Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat()/bitmap.height).pointerInput(bitmap,tree){
                         detectTapGestures{p->selected=hitComponent(tree,p.x/size.width*bitmap.width,p.y/size.height*bitmap.height,fqn)}

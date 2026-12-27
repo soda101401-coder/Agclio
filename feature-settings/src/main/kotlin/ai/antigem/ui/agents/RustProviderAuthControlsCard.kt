@@ -1,5 +1,6 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsInlineHint
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,14 +37,12 @@ import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -159,9 +158,9 @@ fun RustProviderAuthControlsCard(
                 ?.takeIf { it.isNotBlank() && it != "none" && it != "ready" }
             if (displayError != null) {
                 val errorTone = if (effectivePhase == AuthPhase.ERROR) DsStatusTone.DANGER else DsStatusTone.WARNING
-                DsHintBanner(text = displayError, tone = errorTone)
+                DsInlineHint(text = displayError, tone = errorTone)
             } else if (preflightActionHint != null) {
-                DsHintBanner(text = preflightActionHint.replace('_', ' '), tone = DsStatusTone.NEUTRAL)
+                DsInlineHint(text = preflightActionHint.replace('_', ' '), tone = DsStatusTone.NEUTRAL)
             }
             DsActionGroup(
                 actions = buildList {

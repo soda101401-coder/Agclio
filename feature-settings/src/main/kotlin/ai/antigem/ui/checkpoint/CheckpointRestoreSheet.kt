@@ -1,5 +1,6 @@
 package ai.antigem.ui.checkpoint
 
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -47,7 +48,6 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.settings.SettingsSectionFooter
 import kotlinx.coroutines.launch
@@ -371,7 +371,7 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
                     .padding(vertical = 4.dp)
             ) {
                 pv.files.forEachIndexed { i, f ->
-                    if (i > 0) DsHairlineDivider()
+                    if (i > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                     key(projectPath, cp.id, storage, f.path) { FileRow(projectPath, cp.id, f, storage) }
                 }
             }

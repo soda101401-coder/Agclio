@@ -1,5 +1,6 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.designsystem.DsInlineHint
 import android.content.res.Resources
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
@@ -241,11 +242,11 @@ internal fun OpenCodeDefaultShellPanel(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (busy && settings == null) DsLoadingRow(label = stringResource(R.string.open_code_default_shell_loading))
-                    failure?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+                    failure?.let { DsInlineHint(text = it, tone = DsStatusTone.WARNING) }
                 }
             }
             settings?.let { current ->
-                if (hasHeaderStatus) DsHairlineDivider()
+                if (hasHeaderStatus) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                 DsSettingsRow(
                     title = stringResource(R.string.open_code_default_shell_auto),
                     subtitle = if (current.selected == null) stringResource(R.string.open_code_default_shell_active) else null,

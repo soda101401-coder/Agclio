@@ -29,7 +29,6 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -532,7 +531,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
                     }
                 }
                 if (actionButtons.isNotEmpty()) {
-                    DsHairlineDivider()
+                    DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                     actionButtons.forEachIndexed { idx, act ->
                         if (idx > 0) DsInsetDivider()
                         DsSettingsRow(

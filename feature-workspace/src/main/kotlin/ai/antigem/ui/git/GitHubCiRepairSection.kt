@@ -202,6 +202,7 @@ internal fun GitHubCiRepairSection(cwd: String, isTargetCurrent: () -> Boolean) 
                         )
                         DsButton(
                             text = stringResource(R.string.ci_repair_find),
+                            kind = if (checkList == null) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
                             enabled = now && !busy && session != null &&
                                 repo.trim().matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")) && (pr.toLongOrNull() ?: 0) > 0,
                             onClick = {
@@ -238,6 +239,7 @@ internal fun GitHubCiRepairSection(cwd: String, isTargetCurrent: () -> Boolean) 
                             )
                             DsButton(
                                 text = stringResource(R.string.ci_repair_preview),
+                                kind = if (reviewed == null) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
                                 enabled = now && !busy && selectedId != null,
                                 onClick = {
                                     val target = session ?: return@DsButton

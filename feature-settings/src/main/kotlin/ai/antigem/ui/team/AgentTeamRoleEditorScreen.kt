@@ -2,6 +2,7 @@
 
 package ai.antigem.ui.team
 
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.team.AgentTeamRepository
@@ -16,7 +17,6 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsFullScreenDialog
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -49,7 +49,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,10 +59,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -358,37 +355,18 @@ internal fun AgentTeamRoleEditorScreen(
                     },
                 )
 
-                DsGroupedCard(
-                    contentPadding = PaddingValues(AgclioDesign.spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                 ) {
-                    val monoStyle = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = FontFamily.Monospace,
-                        lineHeight = 20.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    BasicTextField(
+                    DsTextField(
                         value = markdownContent,
                         onValueChange = { markdownContent = it },
-                        textStyle = monoStyle,
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        placeholder = stringResource(R.string.agent_team_editor_markdown_placeholder),
+                        singleLine = false,
                         minLines = 12,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 240.dp),
-                        decorationBox = { innerTextField ->
-                            Box(Modifier.fillMaxWidth()) {
-                                if (markdownContent.isEmpty()) {
-                                    Text(
-                                        text = stringResource(R.string.agent_team_editor_markdown_placeholder),
-                                        style = monoStyle.copy(
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                        ),
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        },
                     )
                     val lineCount = if (markdownContent.isEmpty()) 0 else markdownContent.count { it == '\n' } + 1
                     Text(
@@ -404,26 +382,20 @@ internal fun AgentTeamRoleEditorScreen(
 
                 // Section 3: Delete custom role or reset built-in role
                 if (onResetBuiltIn != null) {
-                    DsSettingsGroup(count = 1) {
-                        DsSettingsRow(
-                            destructive = true,
-                            title = stringResource(R.string.agent_team_reset_role),
-                            subtitle = stringResource(R.string.agent_team_reset_role_detail),
-                            icon = DsRoundedIcons.Refresh,
-                            onClick = { confirmReset = true },
-                        )
-                    }
+                    DsDangerRow(
+                        label = stringResource(R.string.agent_team_reset_role),
+                        detail = stringResource(R.string.agent_team_reset_role_detail),
+                        icon = DsRoundedIcons.Refresh,
+                        onClick = { confirmReset = true },
+                    )
                 }
                 if (onDelete != null) {
-                    DsSettingsGroup(count = 1) {
-                        DsSettingsRow(
-                            destructive = true,
-                            title = stringResource(R.string.agent_team_delete_role),
-                            subtitle = stringResource(R.string.agent_team_delete_role_detail),
-                            icon = DsRoundedIcons.Delete,
-                            onClick = { confirmDelete = true },
-                        )
-                    }
+                    DsDangerRow(
+                        label = stringResource(R.string.agent_team_delete_role),
+                        detail = stringResource(R.string.agent_team_delete_role_detail),
+                        icon = DsRoundedIcons.Delete,
+                        onClick = { confirmDelete = true },
+                    )
                 }
             }
         }

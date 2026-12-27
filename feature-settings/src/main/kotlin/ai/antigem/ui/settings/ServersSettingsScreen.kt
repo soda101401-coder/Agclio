@@ -24,7 +24,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -524,12 +523,12 @@ internal fun ServersSubScreen(
                     Column(Modifier.fillMaxWidth()) {
                         if (fullRuntimeOptions) {
                             advancedPages.forEachIndexed { idx, page ->
-                                if (idx == 0) DsHairlineDivider() else DsInsetDivider()
+                                DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                                 RuntimePageRow(page)
                             }
                         }
                         if (showProfiles) {
-                            DsHairlineDivider()
+                            DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                             DsSettingsRow(
                                 stringResource(R.string.agclio_ui_saved_profiles),
                                 icon = DsRoundedIcons.Folder,

@@ -1,5 +1,7 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsInlineHint
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeStatus
 import ai.antigem.data.local.LocalTerminalManager
@@ -16,7 +18,6 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -233,7 +234,7 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
             )
             statusError?.takeIf { state in setOf(ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.BRIDGE_OUTDATED, ClaudeStatus.ERROR) }?.let { err ->
                 Box(Modifier.padding(start = AgclioDesign.spacing.lg, end = AgclioDesign.spacing.lg, bottom = AgclioDesign.spacing.sm)) {
-                    DsHintBanner(text = err, tone = DsStatusTone.WARNING)
+                    DsInlineHint(text = err, tone = DsStatusTone.WARNING)
                 }
             }
             if (showCliAction) {
@@ -247,7 +248,7 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
                         deps.config.startCliJob("update")
                     }
                 } else {
-                    DsHairlineDivider()
+                    DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                     AgentSettingAction(
                         stringResource(R.string.claude_settings_screen_install_claude_code), DsRoundedIcons.Download,
                         enabled = !running, busy = running

@@ -1,5 +1,6 @@
 package ai.antigem.ui.cloud
 
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.DsSpacedColumn
 import ai.antigem.ui.designsystem.DsTopBar
@@ -50,7 +51,6 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsInputDialog
 import ai.antigem.ui.designsystem.DsSwitch
@@ -292,11 +292,14 @@ fun CloudProjectsDialog(
                             DsButton(
                                 text = stringResource(R.string.agy_cloud_ui_new_cloud_project),
                                 onClick = { editor = EditorTarget.New },
-                                kind = DsButtonKind.PRIMARY,
+                                kind = DsButtonKind.SECONDARY,
                                 leadingIcon = DsRoundedIcons.Add
                             )
                             if (error != null) DsHintBanner(text = error!!, tone = DsStatusTone.DANGER, modifier = Modifier.padding(vertical = 6.dp))
                             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+                                if (projects.isEmpty() && loading && error == null) item {
+                                    DsLoadingRow(label = stringResource(R.string.open_code_custom_provider_fetching))
+                                }
                                 if (projects.isEmpty() && !loading && error == null) item {
                                     DsEmptyState(icon = DsRoundedIcons.Cloud, title = "暂无云项目")
                                 }
@@ -419,7 +422,7 @@ private fun ProjectCard(
                 }
             }
         }
-        DsHairlineDivider()
+        DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
         if (onNewChat != null) {
             AgentSettingAction(stringResource(R.string.agy_cloud_ui_new_chat_here), DsRoundedIcons.Add, onClick = onNewChat)
             DsInsetDivider()

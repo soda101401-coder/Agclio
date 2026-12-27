@@ -51,7 +51,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import kotlinx.coroutines.launch
@@ -326,7 +326,7 @@ private fun ProjectCheckpointsScopedScreen(
                                 selected = s.retentionDays,
                                 onSelect = { if (it != s.retentionDays) scope.launch { ProjectCheckpoints.updateSettings(retentionDays = it, storage = storage).onFailure(::toastError) } }
                             )
-                            DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
+                            DsInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
                             DsOptionRow(
                                 title = stringResource(R.string.settings_checkpoint_per_chat),
                                 options = perChatOptions,
@@ -345,7 +345,7 @@ private fun ProjectCheckpointsScopedScreen(
                                 selectedLabel = maxProjectLabel,
                                 onSelect = { if (it != s.maxProjectMb) scope.launch { ProjectCheckpoints.updateSettings(maxProjectMb = it, storage = storage).onFailure(::toastError) } }
                             )
-                            DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
+                            DsInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
                             DsOptionRow(
                                 title = stringResource(R.string.project_checkpoints_file_size_limit),
                                 options = fileLimitOptions,

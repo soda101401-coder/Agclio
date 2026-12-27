@@ -667,7 +667,7 @@ internal fun AgentComposerRequests(
                 ai.antigem.ui.components.AgentRequestFrame(
                     title = request.title, subtitle = stringResource(R.string.agclio_chat_native_form_unsupported),
                     actions = {
-                        ai.antigem.ui.designsystem.DsButton(text = stringResource(R.string.accounts_ui_cancel), enabled = !submitting,
+                        ai.antigem.ui.designsystem.DsButton(text = stringResource(R.string.accounts_ui_cancel), kind = ai.antigem.ui.designsystem.DsButtonKind.SECONDARY, enabled = !submitting,
                             onClick = { if (mayAnswer(request.id)) viewModel.replyOpenCodeNativeForm(request, null) })
                     }
                 ) {}
@@ -694,7 +694,7 @@ internal fun AgentComposerRequests(
                     title = pending.request.optString("title").ifBlank { stringResource(R.string.agclio_chat_paseo_question_title) },
                     subtitle = stringResource(R.string.agclio_chat_native_question_unsupported),
                     actions = {
-                        ai.antigem.ui.designsystem.DsButton(text = stringResource(R.string.accounts_ui_cancel), enabled = !pending.responding,
+                        ai.antigem.ui.designsystem.DsButton(text = stringResource(R.string.accounts_ui_cancel), kind = ai.antigem.ui.designsystem.DsButtonKind.SECONDARY, enabled = !pending.responding,
                             onClick = { if (mayAnswer(pending.requestId)) viewModel.answerPaseoQuestion(pending, null) })
                     }
                 ) {}
