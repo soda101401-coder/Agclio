@@ -53,7 +53,8 @@ import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsObjectRow
 import ai.antigem.theme.rememberDsPopupTriggerState
-import ai.antigem.theme.dsJellyPopupRebound
+import ai.antigem.ui.designsystem.dsPopupMenuTrigger
+import ai.antigem.ui.designsystem.DsPopupSourceKind
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -725,7 +726,7 @@ private fun RepoRow(repo: GitHubManager.Repo, ownLogin: String?, onClone: () -> 
                     modifier = Modifier.size(AgclioDesign.iconSizes.md),
                 )
             },
-            modifier = Modifier.dsJellyPopupRebound(expanded = menu, trigger = popupTrigger),
+            modifier = Modifier.dsPopupMenuTrigger(expanded = menu, trigger = popupTrigger, onOpen = { afterClose = null; menu = true }, kind = DsPopupSourceKind.BARE),
             onClick = {
                 afterClose = null
                 menu = true

@@ -1,7 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.theme.rememberDsPopupTriggerState
-import ai.antigem.theme.dsJellyPopupRebound
+import ai.antigem.ui.designsystem.dsPopupMenuTrigger
 import ai.antigem.ui.designsystem.DsSwitch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -489,7 +489,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                                 icon = DsRoundedIcons.More,
                                 label = s.name,
                                 onClick = { expandedSkills = expandedSkills + s.id },
-                                modifier = Modifier.dsJellyPopupRebound(expanded = s.id in expandedSkills, trigger = popupTrigger),
+                                modifier = Modifier.dsPopupMenuTrigger(expanded = s.id in expandedSkills, trigger = popupTrigger, onOpen = { expandedSkills = expandedSkills + s.id }),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             DsAnchoredPopup(

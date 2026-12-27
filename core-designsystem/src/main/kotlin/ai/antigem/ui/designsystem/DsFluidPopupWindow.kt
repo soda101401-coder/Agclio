@@ -67,122 +67,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** The real visible control's draw layer, left in its original layout and hit target. */
-class DsFluidPopupTrigger internal constructor(internal val layer: GraphicsLayer) {
-    internal var bounds by mutableStateOf<IntRect?>(null)
-    internal var recorded by mutableStateOf(false)
-    internal var represented by mutableStateOf(false)
-    internal var takenOver by mutableStateOf(false)
-    internal var activePart by mutableStateOf<IntRect?>(null)
-    internal var remapTouches = false
-    internal var hitMap: PopupFluidHitMap? = null
-    val retainsPopup: Boolean get() = represented
-
-    /** Maps carried touch in the current drawing back to the ordinary menu layout. */
-    fun mapCarriedTouch(point: Offset?): Offset? =
-        if (point == null || !remapTouches) point else hitMap?.map(point)
-}
-
-@Composable
-fun rememberDsFluidPopupTrigger(): DsFluidPopupTrigger {
-    val layer = rememberGraphicsLayer()
-    return remember(layer) { DsFluidPopupTrigger(layer) }
-}
-
-@Composable
-fun Modifier.dsFluidPopupTrigger(trigger: DsFluidPopupTrigger, enabled: Boolean = true): Modifier {
-    if (!enabled) return this
-    DisposableEffect(trigger) {
-        onDispose {
-            trigger.bounds = null
-            trigger.recorded = false
-            trigger.represented = false
-            trigger.takenOver = false
-            trigger.activePart = null
-            trigger.remapTouches = false
-            trigger.hitMap = null
-        }
-    }
-    return onGloballyPositioned { coordinates ->
-        val p = coordinates.positionInWindow()
-        val x = p.x.roundToInt()
-        val y = p.y.roundToInt()
-        trigger.bounds = IntRect(x, y, x + coordinates.size.width, y + coordinates.size.height)
-    }.drawWithContent {
-        // Always record the latest control appearance; hide it in the host window once the popup
-        // window has committed its first frame so there is neither an empty hole nor a double-button ghost.
-        trigger.layer.record { this@drawWithContent.drawContent() }
-        trigger.layer.alpha = 1f
-        if (!trigger.takenOver) {
-            drawLayer(trigger.layer)
-        } else {
-            val whole = trigger.bounds
-            val part = trigger.activePart
-            if (whole != null && part != null && whole != part) {
-                clipRect(
-                    (part.left - whole.left).toFloat(), (part.top - whole.top).toFloat(),
-                    (part.right - whole.left).toFloat(), (part.bottom - whole.top).toFloat(),
-                    clipOp = ClipOp.Difference,
-                ) { drawLayer(trigger.layer) }
-            }
-        }
-        if (!trigger.recorded) trigger.recorded = true
-    }
-}
-
-internal data class PopupFluidSpace(val top: Int, val bottom: Int) {
-    val vertical get() = top + bottom
-    companion object { val None = PopupFluidSpace(0, 0) }
-
-    fun bodySize(size: IntSize) = IntSize(size.width, (size.height - vertical).coerceAtLeast(0))
-    fun windowOffset(bodyOffset: IntOffset) = IntOffset(bodyOffset.x, bodyOffset.y - top)
-}
-
-internal data class PopupFluidPlacement(val control: Rect, val body: Rect, val origin: IntOffset)
-
-internal data class PopupFluidHitMap(val from: Rect, val to: Rect, val screen: Offset) {
-    fun map(screenPoint: Offset): Offset? {
-        val local = screenPoint - screen
-        if (!from.contains(local)) return null
-        val scale = from.width / to.width.coerceAtLeast(1f)
-        return screen + to.topLeft + (local - from.topLeft) / scale.coerceAtLeast(.01f)
-    }
-}
-
-internal data class PopupFluidSample(
-    val pose: PopupFluidPose,
-    val origin: IntOffset,
-    val handoff: PopupFluidHandoff? = null,
-) {
-    private fun offsetTo(target: IntOffset) =
-        Offset((origin.x - target.x).toFloat(), (origin.y - target.y).toFloat())
-
-    fun at(target: IntOffset): PopupFluidPose {
-        val delta = offsetTo(target)
-        return pose.copy(platter = pose.platter.translate(delta), drop = pose.drop.translate(delta))
-    }
-
-    fun handoffAt(target: IntOffset): PopupFluidHandoff? = handoff?.translate(offsetTo(target))
-}
-
-internal fun popupFluidPlacement(
-    source: IntRect,
-    realWindow: IntOffset,
-    bodySize: IntSize,
-    space: PopupFluidSpace,
-    shadow: Int,
-): PopupFluidPlacement? {
-    if (source.width <= 0 || source.height <= 0 ||
-        bodySize.width <= shadow * 2 || bodySize.height <= shadow * 2) return null
-    return PopupFluidPlacement(
-        Rect((source.left - realWindow.x).toFloat(), (source.top - realWindow.y).toFloat(),
-            (source.right - realWindow.x).toFloat(), (source.bottom - realWindow.y).toFloat()),
-        Rect(shadow.toFloat(), (space.top + shadow).toFloat(),
-            (bodySize.width - shadow).toFloat(), (space.top + bodySize.height - shadow).toFloat()),
-        realWindow,
-    )
-}
-
 // The existing floating surface only drops its own paint while the shared silhouette is drawn.
 internal val LocalFluidPopupBody = compositionLocalOf<Boolean?> { null }
 
@@ -237,7 +121,7 @@ internal fun DsFluidPopupWindowBody(
     val shadowElevationStrength = (DsMaterialPreset.popoverShadowElevation.resolve(isDark) / 16.dp).coerceIn(0.35f, 1f)
     var popupScreen by remember { mutableStateOf<Offset?>(null) }
     var popupHeight by remember { mutableStateOf(0) }
-    val ready = placement != null && trigger.recorded
+    val ready = placement != null && (!trigger.kind.hasVisualSource || trigger.recorded)
     val dismiss by rememberUpdatedState(onDismissRequest)
     val closeAction by rememberUpdatedState(onClosed)
     val sourceTap by rememberUpdatedState(onSourceTap)
@@ -297,7 +181,7 @@ internal fun DsFluidPopupWindowBody(
             settledOpen = false
             moving = true
             trigger.represented = true
-            if (sameWindow && !closedBeforeVisibleOpen) {
+            if (sameWindow && trigger.kind.hasVisualSource && !closedBeforeVisibleOpen) {
                 // Same-window overlay commits in the exact same VSync as the host trigger,
                 // so takeover is atomic with zero 1-frame cross-window handoff latency.
                 trigger.takenOver = true
@@ -305,7 +189,7 @@ internal fun DsFluidPopupWindowBody(
         }
         val duration = (if (expanded) POPUP_FLUID_OPEN_MS else POPUP_FLUID_CLOSE_MS) / 1000f
         if (!closedBeforeVisibleOpen) {
-            val start = if (!sameWindow && !trigger.takenOver) {
+            val start = if (!sameWindow && trigger.kind.hasVisualSource && !trigger.takenOver) {
                 // Cross-window fallback (e.g. Dialog): wait one frame before hiding host trigger.
                 withFrameNanos { it }
                 trigger.takenOver = true
@@ -319,7 +203,7 @@ internal fun DsFluidPopupWindowBody(
         } else {
             seconds = duration
         }
-        if (!sameWindow) {
+        if (!sameWindow && trigger.kind.hasVisualSource) {
             if (!expanded || !overlaps) {
                 trigger.takenOver = false
                 withFrameNanos { it }
@@ -335,7 +219,7 @@ internal fun DsFluidPopupWindowBody(
                 trigger.represented = false
                 trigger.takenOver = false
             } else {
-                trigger.takenOver = overlaps
+                trigger.takenOver = trigger.kind.hasVisualSource && overlaps
             }
         }
         trigger.remapTouches = false
@@ -398,7 +282,7 @@ internal fun DsFluidPopupWindowBody(
                     lastDrawn[0] = PopupFluidSample(
                         popupFluidOpen(p.control, p.body, radiusPx, densityValue, POPUP_FLUID_OPEN_MS / 1000f),
                         p.origin,
-                        PopupFluidHandoff(p.control, if (trigger.takenOver) 0f else 1f, 1f, 1f),
+                        PopupFluidHandoff(p.control, if (!trigger.kind.hasVisualSource || trigger.takenOver) 0f else 1f, 1f, 1f),
                     )
                 } else {
                     val sample = initial ?: return@drawWithContent
@@ -411,12 +295,12 @@ internal fun DsFluidPopupWindowBody(
                     pose = if (opening) popupFluidOpen(p.control, p.body, radiusPx, densityValue, seconds, from.takeIf { interrupted })
                         else popupFluidReturn(p.control, from, densityValue, seconds)
                     val paintDetachedTrigger = !overlaps && !trigger.takenOver
-                    val attachedDrop = !overlaps && !paintDetachedTrigger
+                    val attachedDrop = trigger.kind.hasVisualSource && !overlaps && !paintDetachedTrigger
                     val frame = popupFluidResolveHandoff(
                         nominal = PopupFluidHandoff(
                             drop = if (attachedDrop) popupFluidAttachedDrop(p.control, p.body, opening, seconds, duration, densityValue)
                                 else pose.drop,
-                            sourceAlpha = if (overlaps) pose.sourceAlpha else 1f,
+                            sourceAlpha = if (!trigger.kind.hasVisualSource) 0f else if (overlaps) pose.sourceAlpha else 1f,
                             shellAlpha = popupFluidShellAlpha(opening, interrupted, seconds, duration),
                             shadowStrength = popupFluidShadowScale(opening, seconds, duration, pose.platter.width, p.body.width),
                         ),
@@ -536,7 +420,9 @@ internal fun DsFluidPopupWindowBody(
                     }
                 }
                 if (isMovingNow && dropAlpha > .002f && trigger.takenOver) {
-                    drawFluidSource(trigger, renderDrop, dropAlpha, feather, sourceMask, sourcePaint)
+                    popupFluidSourceGlyphBounds(renderDrop, p.control, p.sourceBounds)?.let { glyph ->
+                        drawFluidSource(trigger, glyph, dropAlpha, feather, sourceMask, sourcePaint)
+                    }
                 }
             },
         ) {

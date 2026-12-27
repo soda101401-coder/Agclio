@@ -227,4 +227,61 @@ class PopupFluidMotionTest {
         assertEquals(handoff.shadowStrength, rebased.shadowStrength, 0f)
     }
 
+
+    @Test fun bareValueHasOneOpticalEnvelopeButLandsOnActualGlyphs() {
+        val source = IntRect(300, 100, 408, 132)
+        val placement = popupFluidPlacement(source, IntOffset(150, 85), IntSize(304, 200),
+            PopupFluidSpace.None, 4, DsPopupSourceKind.BARE, density = 1f)!!
+        val actual = placement.sourceBounds!!
+        assertTrue(placement.control.width > actual.width)
+        assertTrue(placement.control.height > actual.height)
+        assertEquals(actual.center, placement.control.center)
+        val settled = popupFluidOpen(placement.control, placement.body, 24f, 1f, .45f)
+        val landing = popupFluidReturn(placement.control, settled, 1f, .5f)
+        assertEquals(actual, popupFluidSourceGlyphBounds(landing.drop, placement.control, actual))
+        val during = popupFluidSourceGlyphBounds(
+            Rect(0f, 0f, placement.control.width / 2f, placement.control.height / 2f),
+            placement.control, actual,
+        )!!
+        assertEquals(actual.width / 2f, during.width, .01f)
+        assertEquals(actual.height / 2f, during.height, .01f)
+    }
+
+    @Test fun controlSourceKeepsExactLegacyPlacementAndLandingGlyph() {
+        val placement = popupFluidPlacement(IntRect(50, 50, 98, 98), IntOffset(20, 20),
+            IntSize(240, 300), PopupFluidSpace.None, 4)!!
+        assertEquals(placement.control, placement.sourceBounds)
+        assertEquals(placement.control, popupFluidSourceGlyphBounds(
+            placement.control, placement.control, placement.sourceBounds))
+    }
+
+    @Test fun detachedShortMenuContractsIntoOwnCapsuleWithoutInventedSource() {
+        val placement = popupFluidPlacement(null, IntOffset(30, 100), IntSize(280, 200),
+            PopupFluidSpace.None, 4, DsPopupSourceKind.DETACHED, capsuleHeight = 40f)!!
+        val small = popupFluidPlacement(null, IntOffset(30, 100), IntSize(160, 60),
+            PopupFluidSpace.None, 4, DsPopupSourceKind.DETACHED, capsuleHeight = 40f)!!
+        assertEquals(placement.body.center, placement.control.center)
+        assertEquals(40f, placement.control.height, 0f)
+        assertTrue(placement.control.width > small.control.width)
+        assertTrue(small.body.width > small.control.width)
+        assertEquals(null, placement.sourceBounds)
+        val open = popupFluidOpen(placement.control, placement.body, 24f, 1f, .45f)
+        val close = popupFluidReturn(placement.control, open, 1f, .5f)
+        assertEquals(placement.body, open.platter)
+        assertEquals(placement.control, close.drop)
+        assertEquals(null, popupFluidSourceGlyphBounds(close.drop, placement.control, placement.sourceBounds))
+        assertEquals(0f, popupFluidShellAlpha(false, false, .5f, .5f), 0f)
+    }
+
+    @Test fun detachedAndBareReopenContinuouslyFromActualInterruptedPose() {
+        val body = Rect(0f, 0f, 240f, 180f)
+        val bare = popupFluidBareBounds(Rect(150f, 0f, 205f, 30f), body, 1f)
+        for (control in listOf(bare, popupFluidOwnCapsule(body, 40f))) {
+            val open = popupFluidOpen(control, body, 24f, 1f, .15f)
+            val close = popupFluidReturn(control, open, 1f, .17f)
+            assertEquals(open, popupFluidReturn(control, open, 1f, 0f))
+            assertEquals(close, popupFluidOpen(control, body, 24f, 1f, 0f, close))
+            assertEquals(body, popupFluidOpen(control, body, 24f, 1f, .45f, close).platter)
+        }
+    }
 }

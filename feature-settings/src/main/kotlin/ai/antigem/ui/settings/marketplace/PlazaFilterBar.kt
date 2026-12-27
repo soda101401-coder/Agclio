@@ -1,7 +1,8 @@
 package ai.antigem.ui.settings.marketplace
 
 import ai.antigem.theme.rememberDsPopupTriggerState
-import ai.antigem.theme.dsJellyPopupRebound
+import ai.antigem.ui.designsystem.dsPopupMenuTrigger
+import ai.antigem.ui.designsystem.DsPopupSourceKind
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
@@ -68,7 +69,7 @@ internal fun PlazaFilterBar(
         val popupTrigger = rememberDsPopupTriggerState()
         ai.antigem.ui.designsystem.DsSettingsGroup(1){
             ai.antigem.ui.designsystem.DsSettingsRow(title=stringResource(R.string.shared_mcp_browse_more),
-                modifier=Modifier.dsJellyPopupRebound(expanded = sourceMenuOpen, trigger = popupTrigger),
+                modifier=Modifier.dsPopupMenuTrigger(expanded = sourceMenuOpen, trigger = popupTrigger, onOpen = { onSourceMenuOpenChange(true) }, kind = DsPopupSourceKind.BARE),
                 subtitle=triggerLabel,showChevron=true,onClick={onSourceMenuOpenChange(!sourceMenuOpen)})
         }
             DsAnchoredPopup(

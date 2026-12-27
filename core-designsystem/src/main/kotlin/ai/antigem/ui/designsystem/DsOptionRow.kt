@@ -118,7 +118,11 @@ fun <T> DsOptionRow(
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.widthIn(max = 176.dp),
+                modifier = Modifier.widthIn(max = 176.dp).then(
+                    if (ai.antigem.theme.isJellyPopupMotionEnabled()) Modifier.dsCollapseRebound(
+                        expanded = expanded, trigger = trigger, kind = DsPopupSourceKind.BARE,
+                    ) else Modifier,
+                ),
             ) {
                 Text(
                     text = resolvedValue,
@@ -132,7 +136,8 @@ fun <T> DsOptionRow(
                     imageVector = DsRoundedIcons.Down,
                     contentDescription = null,
                     tint = valueColor,
-                    modifier = Modifier.dsCollapseRebound(expanded = expanded, trigger = trigger),
+                    modifier = if (ai.antigem.theme.isJellyPopupMotionEnabled()) Modifier else
+                        Modifier.dsCollapseRebound(expanded = expanded, trigger = trigger),
                 )
             }
         }

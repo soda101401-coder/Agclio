@@ -1,6 +1,6 @@
 package ai.antigem.ui.dsh
 import ai.antigem.theme.rememberDsPopupTriggerState
-import ai.antigem.theme.dsJellyPopupRebound
+import ai.antigem.ui.designsystem.dsPopupMenuTrigger
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Box
 import ai.antigem.ui.designsystem.DsIconButton
@@ -232,7 +232,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                                 label = stringResource(R.string.agclio_dsh_schedule_more),
                                 enabled = !isBusy,
                                 onClick = { schedMenuOpen = true },
-                                modifier = Modifier.dsJellyPopupRebound(expanded = schedMenuOpen, trigger = popupTrigger),
+                                modifier = Modifier.dsPopupMenuTrigger(expanded = schedMenuOpen, trigger = popupTrigger, onOpen = { schedMenuOpen = true }, enabled = !isBusy),
                             )
                             DsAnchoredPopup(
                                 expanded = schedMenuOpen, trigger = popupTrigger,

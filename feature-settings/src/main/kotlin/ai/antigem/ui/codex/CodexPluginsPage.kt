@@ -2,7 +2,7 @@ package ai.antigem.ui.codex
 
 
 import ai.antigem.theme.rememberDsPopupTriggerState
-import ai.antigem.theme.dsJellyPopupRebound
+import ai.antigem.ui.designsystem.dsPopupMenuTrigger
 import ai.antigem.ui.settings.Hint
 import ai.antigem.ui.settings.PluginActionProgress
 import ai.antigem.ui.settings.SettingsContentCard
@@ -455,7 +455,7 @@ private fun CodexPluginsContent(
                                     label = stringResource(R.string.agclio_codex_plugins_more),
                                     enabled = ops[p.id] == null,
                                     onClick = { pluginMenuOpen = true },
-                                    modifier = Modifier.dsJellyPopupRebound(expanded = pluginMenuOpen, trigger = popupTrigger),
+                                    modifier = Modifier.dsPopupMenuTrigger(expanded = pluginMenuOpen, trigger = popupTrigger, onOpen = { pluginMenuOpen = true }, enabled = ops[p.id] == null),
                                 )
                                 DsAnchoredPopup(
                                     expanded = pluginMenuOpen, trigger = popupTrigger,
@@ -664,7 +664,7 @@ private fun CodexPluginsContent(
                                                 icon = DsRoundedIcons.More,
                                                 label = stringResource(R.string.agclio_codex_plugins_more),
                                                 onClick = { mktMenuOpen = true },
-                                                modifier = Modifier.dsJellyPopupRebound(expanded = mktMenuOpen, trigger = popupTrigger),
+                                                modifier = Modifier.dsPopupMenuTrigger(expanded = mktMenuOpen, trigger = popupTrigger, onOpen = { mktMenuOpen = true }),
                                             )
                                             DsAnchoredPopup(expanded = mktMenuOpen, trigger = popupTrigger, onDismissRequest = { mktMenuOpen = false }, fitContent = true) {
                                                 DsActionItem(

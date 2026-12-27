@@ -1,7 +1,7 @@
 package ai.antigem.ui.agents
 
 import ai.antigem.theme.rememberDsPopupTriggerState
-import ai.antigem.theme.dsJellyPopupRebound
+import ai.antigem.ui.designsystem.dsPopupMenuTrigger
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpAgentInstaller
 import ai.antigem.data.agent.acp.AcpCatalogEntry
@@ -264,7 +264,7 @@ internal fun AcpOfficialCatalogSection(
                                             icon = DsRoundedIcons.More,
                                             label = stringResource(R.string.agclio_acp_providers_actions, entry.name),
                                             onClick = { menuOpen = true },
-                                            modifier = Modifier.width(32.dp).height(40.dp).dsJellyPopupRebound(expanded = menuOpen, trigger = popupTrigger),
+                                            modifier = Modifier.width(32.dp).height(40.dp).dsPopupMenuTrigger(expanded = menuOpen, trigger = popupTrigger, onOpen = { menuOpen = true }),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         DsAnchoredPopup(

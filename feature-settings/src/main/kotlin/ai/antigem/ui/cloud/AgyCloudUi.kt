@@ -1,7 +1,7 @@
 package ai.antigem.ui.cloud
 
 import ai.antigem.theme.rememberDsPopupTriggerState
-import ai.antigem.theme.dsJellyPopupRebound
+import ai.antigem.ui.designsystem.dsPopupMenuTrigger
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.DsSpacedColumn
@@ -412,7 +412,7 @@ private fun ProjectCard(
                     var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
                     DsIconButton(icon = DsRoundedIcons.More, label = stringResource(R.string.text_selection_more),
                         iconSize = 18.dp, onClick = { afterClose = null; menu = true },
-                        modifier = Modifier.dsJellyPopupRebound(expanded = menu, trigger = popupTrigger))
+                        modifier = Modifier.dsPopupMenuTrigger(expanded = menu, trigger = popupTrigger, onOpen = { afterClose = null; menu = true }))
                     DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }, trigger = popupTrigger,
                         onClosed = { val action = afterClose; afterClose = null; action?.invoke() }) {
                         DsActionItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, onClick = { afterClose = onRename; menu = false })

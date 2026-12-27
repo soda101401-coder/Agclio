@@ -259,9 +259,9 @@ fun rememberDsPopupTriggerState(): DsPopupTriggerState =
     remember { DsPopupTriggerState() }
 
 @Composable
-fun Modifier.dsCollapseRebound(expanded: Boolean, trigger: DsPopupTriggerState): Modifier {
+fun Modifier.dsCollapseRebound(expanded: Boolean, trigger: DsPopupTriggerState, kind: ai.antigem.ui.designsystem.DsPopupSourceKind = ai.antigem.ui.designsystem.DsPopupSourceKind.CONTROL): Modifier {
     val fluidEnabled = isJellyPopupMotionEnabled()
-    val fluid = rememberDsFluidPopupTrigger()
+    val fluid = rememberDsFluidPopupTrigger(kind)
     DisposableEffect(trigger, fluid, fluidEnabled) {
         trigger.fluidTrigger = if (fluidEnabled) fluid else null
         onDispose { if (trigger.fluidTrigger === fluid) trigger.fluidTrigger = null }
@@ -279,10 +279,10 @@ fun isPopupTriggerVisuallyOpen(expanded: Boolean, trigger: DsPopupTriggerState?)
     expanded && (trigger == null || !isJellyPopupMotionEnabled() || trigger.openForRebound || trigger.fluidTrigger != null)
 
 @Composable
-fun Modifier.dsJellyPopupRebound(expanded: Boolean, trigger: DsPopupTriggerState?): Modifier {
+fun Modifier.dsJellyPopupRebound(expanded: Boolean, trigger: DsPopupTriggerState?, kind: ai.antigem.ui.designsystem.DsPopupSourceKind = ai.antigem.ui.designsystem.DsPopupSourceKind.CONTROL): Modifier {
     if (trigger == null) return dsJellyPopupRebound(expanded, closeAlreadyLanded = true)
     val fluidEnabled = isJellyPopupMotionEnabled()
-    val fluid = rememberDsFluidPopupTrigger()
+    val fluid = rememberDsFluidPopupTrigger(kind)
     DisposableEffect(trigger, fluid, fluidEnabled) {
         trigger.fluidTrigger = if (fluidEnabled) fluid else null
         onDispose { if (trigger.fluidTrigger === fluid) trigger.fluidTrigger = null }

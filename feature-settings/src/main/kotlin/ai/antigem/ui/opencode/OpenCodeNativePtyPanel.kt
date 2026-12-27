@@ -1,7 +1,7 @@
 package ai.antigem.ui.opencode
 
 import ai.antigem.theme.rememberDsPopupTriggerState
-import ai.antigem.theme.dsJellyPopupRebound
+import ai.antigem.ui.designsystem.dsPopupMenuTrigger
 import androidx.compose.material3.MaterialTheme
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
@@ -132,7 +132,7 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
                             label = stringResource(R.string.open_code_saved_rules_more),
                             enabled = !loading && manager != null,
                             onClick = { ptyMenuOpen = true },
-                            modifier = Modifier.dsJellyPopupRebound(expanded = ptyMenuOpen, trigger = popupTrigger),
+                            modifier = Modifier.dsPopupMenuTrigger(expanded = ptyMenuOpen, trigger = popupTrigger, onOpen = { ptyMenuOpen = true }, enabled = !loading && manager != null),
                         )
                         DsAnchoredPopup(
                             expanded = ptyMenuOpen, trigger = popupTrigger,

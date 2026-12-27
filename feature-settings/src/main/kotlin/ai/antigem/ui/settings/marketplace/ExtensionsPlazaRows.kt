@@ -1,7 +1,7 @@
 package ai.antigem.ui.settings.marketplace
 
 import ai.antigem.theme.rememberDsPopupTriggerState
-import ai.antigem.theme.dsJellyPopupRebound
+import ai.antigem.ui.designsystem.dsPopupMenuTrigger
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.extensions.marketplace.McpPlazaPreset
 import ai.antigem.data.agent.extensions.marketplace.McpRegistryEntry
@@ -422,7 +422,7 @@ internal fun UnifiedPluginSourceRow(
                         val popupTrigger = rememberDsPopupTriggerState()
                         DsButton(
                             text = stringResource(R.string.ext_plaza_plugins_add_source),
-                            modifier = Modifier.dsJellyPopupRebound(expanded = pickerOpen, trigger = popupTrigger),
+                            modifier = Modifier.dsPopupMenuTrigger(expanded = pickerOpen, trigger = popupTrigger, onOpen = { pickerOpen = true }, enabled = !anyBusy),
                             onClick = { pickerOpen = true },
                             kind = DsButtonKind.SECONDARY,
                             size = DsButtonSize.COMPACT,

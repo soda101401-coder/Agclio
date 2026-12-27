@@ -1,7 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.theme.rememberDsPopupTriggerState
-import ai.antigem.theme.dsJellyPopupRebound
+import ai.antigem.ui.designsystem.dsPopupMenuTrigger
 import ai.antigem.core.resources.R
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.theme.AgclioDesign
@@ -247,7 +247,7 @@ internal fun ProjectOverridesSubPage(
                                 icon = DsRoundedIcons.More,
                                 label = "${project.name.ifBlank { project.id }} 权限预设",
                                 onClick = { menuProjectId = project.id },
-                                modifier = Modifier.dsJellyPopupRebound(expanded = menuProjectId == project.id, trigger = popupTrigger),
+                                modifier = Modifier.dsPopupMenuTrigger(expanded = menuProjectId == project.id, trigger = popupTrigger, onOpen = { menuProjectId = project.id }),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             DsAnchoredPopup(
