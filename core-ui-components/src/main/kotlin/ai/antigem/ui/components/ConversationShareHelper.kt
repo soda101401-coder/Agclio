@@ -37,7 +37,7 @@ internal suspend fun resolveConversationExportContent(
     if (!allowAgyFallback || !activeMessages.isNullOrEmpty()) {
         return null to activeMessages.orEmpty()
     }
-    val fallbackRes = AgyTrajectoryArchiveCodec.loadEncodedTrajectoryFallback(agyHubClient, conversationId)
+    val fallbackRes = AgyTrajectoryArchiveCodec.loadTrajectoryFallback(agyHubClient, conversationId)
     if (fallbackRes.isFailure) {
         withContext(Dispatchers.Main) {
             AppToastHelper.showToast(
@@ -48,7 +48,7 @@ internal suspend fun resolveConversationExportContent(
         return null
     }
     val fallback = fallbackRes.getOrThrow()
-    return fallback.encodedStepsBase64 to fallback.messages
+    return fallback.stepJsonEntries to fallback.messages
 }
 
 data class SharedConversationData(
@@ -192,11 +192,11 @@ object ConversationShareHelper {
         sb.append(header.toString()).append("\n")
 
         if (!encodedSteps.isNullOrEmpty()) {
-            encodedSteps.forEachIndexed { idx, base64 ->
+            encodedSteps.forEachIndexed { idx, stepJson ->
                 val lineObj = JSONObject().apply {
-                    put("type", "proto_step")
+                    put("type", "step_json")
                     put("index", idx)
-                    put("data", base64)
+                    put("data", stepJson)
                 }
                 sb.append(lineObj.toString()).append("\n")
             }
@@ -241,7 +241,7 @@ object ConversationShareHelper {
                     }
 
                     val type = json.optString("type")
-                    if (type == "proto_step" && json.has("data")) {
+                    if (type == "step_json" && json.has("data")) {
                         encodedSteps.add(json.getString("data"))
                     } else if (type == "chat_message" || json.has("role")) {
                         val id = json.optString("id", "msg_${System.currentTimeMillis()}_${fallbackMessages.size}")
@@ -266,7 +266,7 @@ object ConversationShareHelper {
         }
 
         val messages = if (encodedSteps.isNotEmpty()) {
-            AgyTrajectoryArchiveCodec.decodeProtoStepsToMessages(encodedSteps, conversationId)
+            AgyTrajectoryArchiveCodec.decodeJsonStepsToMessages(encodedSteps, conversationId)
                 .ifEmpty { fallbackMessages }
         } else {
             fallbackMessages

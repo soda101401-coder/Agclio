@@ -40,10 +40,7 @@ import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.MessageRole
 import android.app.Application
-import exa.language_server_pb.CascadeRunStatus
-import exa.language_server_pb.CortexStepStatus
-import exa.language_server_pb.MessageDeliveryStrategy
-import exa.language_server_pb.Step
+import org.json.JSONObject
 import java.util.TreeMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -220,15 +217,15 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
         private val session=AgclioSessionClient({host.baseUrl},{mapOf(host.authHeaderName to "1")})
         private val dispatch=TeamControlClient({host.baseUrl},{mapOf(host.authHeaderName to "1")},readTimeoutSeconds=150)
         private val route=mapOf("x-agclio-team-generation" to hubOwner.generation.toString())
-        private suspend fun sendNative(text:String,attachments:List<ChatAttachment>,strategy:MessageDeliveryStrategy,supplement:Boolean=false):Result<kotlinx.serialization.json.JsonElement>{
+        private suspend fun sendNative(text:String,attachments:List<ChatAttachment>,strategy:String,supplement:Boolean=false):Result<kotlinx.serialization.json.JsonElement>{
             pinned.verify()
             check(host.isAlive && currentHost()===host)
             val imageItems=attachments.filter { it.isImage && !it.base64.isNullOrBlank() }.map { it.toSessionAttachment().copy(path="",url=null,reference=false) }
             return dispatch.dispatchSend(key,binding.runtime.id,JsonPrimitive(text),imageItems,params=buildJsonObject {
-                put("modelEnum",modelEnum);put("autoExecutionPolicy",autoExecutionPolicy);put("deliveryStrategy",strategy.name);put("clientMessageId",UUID.randomUUID().toString());put("generation",hubOwner.generation);put("isSupplement",supplement)
+                put("modelEnum",modelEnum);put("autoExecutionPolicy",autoExecutionPolicy);put("deliveryStrategy",strategy);put("clientMessageId",UUID.randomUUID().toString());put("generation",hubOwner.generation);put("isSupplement",supplement)
             },extraHeaders=route)
         }
-        private val stepsByIndex = TreeMap<Int, Step>()
+        private val stepsByIndex = TreeMap<Int, JSONObject>()
         private val hubUrl = AuthPreferences.currentHubUrl
         private val modelEnum = AgyHubClient.resolveModelEnum(modelId)
 
@@ -295,7 +292,7 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
                 }
 
                 val formattedPrompt = formatTeamPromptWithAttachments(prompt, attachments)
-                val sendRes=sendNative("Task delegated by the local team:\n\n$formattedPrompt",attachments,MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION)
+                val sendRes=sendNative("Task delegated by the local team:\n\n$formattedPrompt",attachments,DELIVERY_NEXT_INVOCATION)
                 sendRes.exceptionOrNull()?.let { if(it is CancellationException) throw it }
                 if (sendRes.isFailure) {
                     return@withContext NativeTeamOutcome(
@@ -320,8 +317,8 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
             withContext(Dispatchers.IO + pinned) {
                 if (!started || canceled || !binding.isLive()) return@withContext false
                 val strategy = when (mode) {
-                    TeamDeliveryMode.STEER -> MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION
-                    TeamDeliveryMode.QUEUE -> MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE
+                    TeamDeliveryMode.STEER -> DELIVERY_NEXT_INVOCATION
+                    TeamDeliveryMode.QUEUE -> DELIVERY_WHEN_IDLE
                     TeamDeliveryMode.INTERRUPT -> return@withContext false
                 }
                 runCatching {
@@ -373,14 +370,24 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
                     pinned.verify()
                     hubClient.streamAgentStateUpdates(id, hubUrl).collect { resp ->
                         backoffMs = 500L
-                        val stateUpdate = resp.update ?: return@collect
-                        val stepsUpdate = stateUpdate.main_trajectory_update?.steps_update
-                        if (stepsUpdate != null && stepsUpdate.steps.isNotEmpty()) {
-                            val indices = stepsUpdate.indices
+                        val stateUpdate = resp.optJSONObject("update") ?: return@collect
+                        val mainUpdate = stateUpdate.optJSONObject("mainTrajectoryUpdate")
+                        val stepsUpdate = mainUpdate?.optJSONObject("stepsUpdate")
+                        val stepsArr = stepsUpdate?.optJSONArray("steps")
+                        if (stepsArr != null && stepsArr.length() > 0) {
+                            val indicesArr = stepsUpdate.optJSONArray("indices")
+                            val indices = buildList {
+                                if (indicesArr != null) {
+                                    for (i in 0 until indicesArr.length()) {
+                                        if (!indicesArr.isNull(i)) add(indicesArr.optInt(i))
+                                    }
+                                }
+                            }
                             if (indices.isEmpty() || indices.firstOrNull() == 0) {
                                 stepsByIndex.clear()
                             }
-                            stepsUpdate.steps.forEachIndexed { pos, step ->
+                            for (pos in 0 until stepsArr.length()) {
+                                val step = stepsArr.optJSONObject(pos) ?: continue
                                 val idx = indices.getOrNull(pos) ?: pos
                                 stepsByIndex[idx] = step
                             }
@@ -388,13 +395,12 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
 
                         val orderedSteps = stepsByIndex.values.toList()
                         val waitingStep = orderedSteps.lastOrNull(ProtoStepTranscriptMapper::isWaitingInteraction)
-                        val daemonActive = stateUpdate.status == CascadeRunStatus.CASCADE_RUN_STATUS_RUNNING ||
-                            stateUpdate.status == CascadeRunStatus.CASCADE_RUN_STATUS_BUSY ||
-                            stateUpdate.status == CascadeRunStatus.CASCADE_RUN_STATUS_CANCELING
-                        val hasErrorStep = orderedSteps.lastOrNull()?.status == CortexStepStatus.CORTEX_STEP_STATUS_ERROR ||
-                            stateUpdate.main_trajectory_update?.last_step_error != null
-                        val hasCanceledStep = orderedSteps.lastOrNull()?.status == CortexStepStatus.CORTEX_STEP_STATUS_CANCELED ||
-                            orderedSteps.lastOrNull()?.status == CortexStepStatus.CORTEX_STEP_STATUS_INTERRUPTED
+                        val daemonActive = isActiveRunStatus(stateUpdate.opt("status"))
+                        val lastStepStatus = orderedSteps.lastOrNull()?.let(ProtoStepTranscriptMapper::stepStatus)
+                        val hasErrorStep = lastStepStatus == ProtoStepTranscriptMapper.STATUS_ERROR ||
+                            mainUpdate?.optJSONObject("lastStepError") != null
+                        val hasCanceledStep = lastStepStatus == ProtoStepTranscriptMapper.STATUS_CANCELED ||
+                            lastStepStatus == ProtoStepTranscriptMapper.STATUS_INTERRUPTED
                         val phase = when {
                             waitingStep != null && ProtoStepTranscriptMapper.isAskInputStep(waitingStep) -> AgentRunPhase.WAITING_INPUT
                             waitingStep != null -> AgentRunPhase.WAITING_APPROVAL
@@ -403,7 +409,8 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
                             hasErrorStep -> AgentRunPhase.FAILED
                             else -> AgentRunPhase.IDLE
                         }
-                        val active = daemonActive || waitingStep != null || !stateUpdate.fully_idle
+                        val fullyIdle = !stateUpdate.isNull("fullyIdle") && stateUpdate.optBoolean("fullyIdle", false)
+                        val active = daemonActive || waitingStep != null || !fullyIdle
                         val messages = ProtoStepTranscriptMapper.projectSteps(orderedSteps, id)
                         val userCount = messages.count { it.role == MessageRole.USER }
 
@@ -483,5 +490,17 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
 
     companion object {
         private const val DEFAULT_POLICY = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"
+        private const val DELIVERY_NEXT_INVOCATION = "MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION"
+        private const val DELIVERY_WHEN_IDLE = "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE"
+
+        private fun isActiveRunStatus(raw: Any?): Boolean = when (raw) {
+            is Number -> raw.toInt() in setOf(2, 3, 4)
+            is String -> when (raw.trim()) {
+                "CASCADE_RUN_STATUS_RUNNING", "CASCADE_RUN_STATUS_BUSY", "CASCADE_RUN_STATUS_CANCELING",
+                "2", "3", "4" -> true
+                else -> false
+            }
+            else -> false
+        }
     }
 }

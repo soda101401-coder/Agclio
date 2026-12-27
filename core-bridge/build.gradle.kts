@@ -20,7 +20,6 @@ dependencies {
     api(project(":core-domain"))
     implementation(project(":core-prefs"))
     api(project(":core-platform"))
-    api(project(":protocol-agy-proto"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.core.ktx)

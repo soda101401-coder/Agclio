@@ -1,11 +1,6 @@
 package ai.antigem.data.remote.services
 
 import ai.antigem.data.preferences.AuthPreferences
-import exa.language_server_pb.ContextScopeItem
-import exa.language_server_pb.SlashCommandDefinition
-import exa.language_server_pb.SlashCommandScopeItem
-import exa.language_server_pb.SlashCommandType
-import exa.language_server_pb.TextOrScopeItem
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -29,75 +24,20 @@ class AgyChatService {
             if (!clientMessageId.isNullOrBlank()) add(clientMsgTag(clientMessageId))
             if (isSupplement) add(STEERING_TAG)
         }
-
-        // Only a leading command token is executable; ordinary absolute paths such as /a/b remain text.
-        internal fun slashName(text: String): String? =
-            Regex("""^/([A-Za-z0-9_.:-]+)(?=\s|$)""").find(text.trimStart())?.groupValues?.get(1)
-
-        /** Keep the Hub's actual command metadata, rather than asking the model to interpret /name. */
-        internal fun nativeSlashItems(
-            text: String, definitions: List<SlashCommandDefinition>, compactAction: Boolean = false,
-        ): List<TextOrScopeItem> {
-            if (compactAction) require(text == "/compact")
-            val name = slashName(text) ?: return listOf(TextOrScopeItem(text = text))
-            val definition = definitions.singleOrNull { command ->
-                command.info?.let { info ->
-                    info.name.removePrefix("/") == name &&
-                        (info.type == SlashCommandType.SLASH_COMMAND_TYPE_SYSTEM ||
-                            info.type == SlashCommandType.SLASH_COMMAND_TYPE_SKILL)
-                } == true
-            } ?: error("当前 AGY Hub 会话不支持 /$name；请使用原生终端或选择已支持的命令。")
-            if (compactAction) {
-                // A refreshed catalog must not turn the context action into a same-named skill.
-                require(definition.info?.type == SlashCommandType.SLASH_COMMAND_TYPE_SYSTEM &&
-                    definition.info?.plugin?.name.isNullOrBlank()) { "AGY Hub 未提供原生 /compact" }
-            }
-            val tail = text.trimStart().substring(name.length + 1).trim()
-            val arguments = definition.arguments
-            val values = linkedMapOf<String, String>()
-            if (arguments.size == 1) {
-                val arg = arguments.single()
-                require(tail.isNotBlank() || !arg.required || arg.default_value.isNotBlank()) {
-                    "/$name 缺少参数："+arg.name
-                }
-                if (tail.isNotBlank()) values[arg.name] = tail
-            } else if (arguments.size > 1) {
-                // A multi-argument command uses positional tokens, with the last argument consuming the remainder.
-                // Quoted individual arguments may contain spaces.
-                val tokens = Regex("""(?:"[^"]*"|'[^']*'|\S+)""").findAll(tail).map { it.value }.toList()
-                for ((index, arg) in arguments.withIndex()) {
-                    val raw = if (index == arguments.lastIndex) tokens.drop(index).joinToString(" ")
-                        else tokens.getOrNull(index).orEmpty()
-                    val value = raw.removeSurrounding("\"").removeSurrounding("'")
-                    require(value.isNotBlank() || !arg.required || arg.default_value.isNotBlank()) {
-                        "/$name 缺少参数："+arg.name
-                    }
-                    if (value.isNotBlank()) values[arg.name] = value
-                }
-            }
-            return buildList {
-                add(TextOrScopeItem(item = ContextScopeItem(slash_command = SlashCommandScopeItem(
-                    info = definition.info, argument_values = values
-                ))))
-                // Commands/skills without a named argument schema can still receive a task as accompanying text.
-                if (arguments.isEmpty() && tail.isNotBlank()) add(TextOrScopeItem(text = tail))
-            }
-        }
     }
 
     /**
-     * Streams real-time updates for an active conversation via StreamAgentStateUpdates using typed AgyLanguageService.
+     * Streams real-time updates for an active conversation via StreamAgentStateUpdates over framed gRPC-Web JSON.
      */
     fun streamAgentStateUpdates(
         cascadeId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
-    ): Flow<exa.language_server_pb.StreamAgentStateUpdatesResponse> {
-        val req = exa.language_server_pb.StreamAgentStateUpdatesRequest(
-            conversation_id = cascadeId,
-            subscriber_id = UUID.randomUUID().toString(),
-            trajectory_verbosity = exa.language_server_pb.ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_PROD_UI
-        )
-        return boundAgyHubStream(hubUrl, req, cascadeId = cascadeId) { it.StreamAgentStateUpdates() }
+    ): Flow<JSONObject> {
+        val req = JSONObject()
+            .put("conversationId", cascadeId)
+            .put("subscriberId", UUID.randomUUID().toString())
+            .put("trajectoryVerbosity", "CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_PROD_UI")
+        return boundAgyHubJsonStream(hubUrl, "StreamAgentStateUpdates", req, cascadeId = cascadeId)
     }
 
     /**

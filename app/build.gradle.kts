@@ -287,8 +287,6 @@ dependencies {
   androidTestImplementation(libs.androidx.test.runner)
 }
 
-// Wire Protobuf & gRPC generation now lives in :protocol-agy-proto
-
 // Remove the generated files left in the source tree by older builds before merging assets.
 val deleteLegacyPackagedAssets = tasks.register<Delete>("deleteLegacyPackagedAssets") {
   val bin = layout.projectDirectory.dir("src/main/assets/bin")

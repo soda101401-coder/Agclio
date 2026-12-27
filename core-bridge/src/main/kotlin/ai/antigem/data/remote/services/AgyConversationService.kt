@@ -1,35 +1,33 @@
 package ai.antigem.data.remote.services
 
 import ai.antigem.data.preferences.AuthPreferences
-import exa.language_server_pb.ClientTrajectoryVerbosity
-import exa.language_server_pb.GetCascadeTrajectoryStepsRequest
-import exa.language_server_pb.Step
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /**
  * Dedicated RPC service for loading conversation trajectory steps.
+ * Uses framed gRPC-Web JSON transport without generated protobuf stubs.
  */
 class AgyConversationService {
     companion object {
-        private const val TAG = "AgyConversationService"
         val instance by lazy { AgyConversationService() }
     }
 
     /**
-     * Loads raw trajectory steps for a conversation via Wire typed RPC
+     * Loads raw trajectory step JSON objects for a conversation via GetCascadeTrajectorySteps.
      */
     suspend fun getCascadeTrajectorySteps(
         cascadeId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<List<Step>> = withContext(Dispatchers.IO) {
-        val req = GetCascadeTrajectoryStepsRequest(
-            cascade_id = cascadeId,
-            trajectory_verbosity = ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_UNSPECIFIED
-        )
-        withAgyHubCascade(hubUrl, cascadeId) { client -> client.GetCascadeTrajectorySteps().execute(req) }.map { res ->
-            res.steps
+    ): Result<List<JSONObject>> = withContext(Dispatchers.IO) {
+        val req = JSONObject()
+            .put("cascadeId", cascadeId)
+            .put("stepOffset", 0)
+        withAgyHubJsonCascade(hubUrl, cascadeId) { client ->
+            client.unary("GetCascadeTrajectorySteps", req, requireBody = true)
+                .optJSONArray("steps")
+                .mapObjects { it }
         }
     }
-
 }

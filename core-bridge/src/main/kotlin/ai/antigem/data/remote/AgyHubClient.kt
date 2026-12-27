@@ -5,6 +5,7 @@ import ai.antigem.data.remote.services.*
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.McpServerState
 import kotlinx.coroutines.flow.Flow
+import org.json.JSONObject
 
 /**
  * Unified high-performance native facade for Antigravity (AGY) Hub.
@@ -103,7 +104,7 @@ class AgyHubClient {
     suspend fun getCascadeTrajectorySteps(
         cascadeId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<List<exa.language_server_pb.Step>> =
+    ): Result<List<JSONObject>> =
         conversationService.getCascadeTrajectorySteps(cascadeId, hubUrl)
 
     // ==================== CHAT & EXECUTION ====================
@@ -111,7 +112,7 @@ class AgyHubClient {
     fun streamAgentStateUpdates(
         cascadeId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
-    ): Flow<exa.language_server_pb.StreamAgentStateUpdatesResponse> =
+    ): Flow<JSONObject> =
         chatService.streamAgentStateUpdates(cascadeId, hubUrl)
 
     // ==================== MODELS & QUOTA ====================

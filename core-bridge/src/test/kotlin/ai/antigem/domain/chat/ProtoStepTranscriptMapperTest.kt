@@ -1,9 +1,7 @@
 package ai.antigem.domain.chat
 
 import ai.antigem.domain.model.MessageRole
-import exa.language_server_pb.CortexStepStatus
-import exa.language_server_pb.CortexStepType
-import exa.language_server_pb.Step
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,13 +15,12 @@ class ProtoStepTranscriptMapperTest {
 
     @Test
     fun detectsWaitingAndActiveStepStatuses() {
-        val waiting = Step(status = CortexStepStatus.CORTEX_STEP_STATUS_WAITING)
-        val running = Step(status = CortexStepStatus.CORTEX_STEP_STATUS_RUNNING)
-        val done = Step(status = CortexStepStatus.CORTEX_STEP_STATUS_DONE)
-        val ask = Step(
-            type = CortexStepType.CORTEX_STEP_TYPE_ASK_QUESTION,
-            status = CortexStepStatus.CORTEX_STEP_STATUS_RUNNING,
-        )
+        val waiting = JSONObject().put("status", ProtoStepTranscriptMapper.STATUS_WAITING)
+        val running = JSONObject().put("status", 2)
+        val done = JSONObject().put("status", ProtoStepTranscriptMapper.STATUS_DONE)
+        val ask = JSONObject()
+            .put("type", "CORTEX_STEP_TYPE_ASK_QUESTION")
+            .put("status", ProtoStepTranscriptMapper.STATUS_RUNNING)
         assertTrue(ProtoStepTranscriptMapper.isWaitingInteraction(waiting))
         assertTrue(ProtoStepTranscriptMapper.isWaitingInteraction(ask))
         assertTrue(ProtoStepTranscriptMapper.isAskInputStep(ask))
@@ -33,10 +30,21 @@ class ProtoStepTranscriptMapperTest {
     }
 
     @Test
-    fun detectsUserStepByType() {
-        val user = Step(type = CortexStepType.CORTEX_STEP_TYPE_USER_INPUT)
-        assertTrue(ProtoStepTranscriptMapper.isUserStep(user))
-        assertEquals(0, ProtoStepTranscriptMapper.projectSteps(listOf(user), "conv-1").size)
-        assertEquals(MessageRole.USER, MessageRole.USER)
+    fun detectsUserStepAndProjectsJsonTranscript() {
+        val emptyUser = JSONObject().put("type", "CORTEX_STEP_TYPE_USER_INPUT")
+        assertTrue(ProtoStepTranscriptMapper.isUserStep(emptyUser))
+        assertEquals(0, ProtoStepTranscriptMapper.projectSteps(listOf(emptyUser), "conv-1").size)
+
+        val steps = listOf(
+            """{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"hello"}]}}""",
+            """{"status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"thinking":"plan","response":"world"}}""",
+        )
+        val messages = AgyTrajectoryArchiveCodec.decodeJsonStepsToMessages(steps, "conv-1")
+        assertEquals(2, messages.size)
+        assertEquals(MessageRole.USER, messages[0].role)
+        assertEquals("hello", messages[0].content)
+        assertEquals(MessageRole.ASSISTANT, messages[1].role)
+        assertEquals("world", messages[1].content)
+        assertEquals("plan", messages[1].thoughtText)
     }
 }

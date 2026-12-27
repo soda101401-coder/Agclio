@@ -15,8 +15,7 @@ gradle.beforeProject { project ->
                     name == "compileclasspath" ||
                     name == "kotlincompilerclasspath" ||
                     (name.startsWith("kotlincompilerpluginclasspath") &&
-                        !name.contains("test") && !name.contains("debug")) ||
-                    name == "wirecompilerclasspath")
+                        !name.contains("test") && !name.contains("debug")))
             }.each { configuration ->
                 def artifacts = configuration.incoming.artifactView {
                     componentFilter { identifier -> identifier instanceof ModuleComponentIdentifier }
