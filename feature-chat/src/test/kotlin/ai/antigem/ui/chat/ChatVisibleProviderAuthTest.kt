@@ -12,12 +12,16 @@ import org.junit.Test
 class ChatVisibleProviderAuthTest {
     private val signedIn = ProviderAuthStatus(ProviderId.AGY, "profile-a", AuthPhase.SIGNED_IN)
 
-    @Test fun onlyCurrentLocalProfileLevelCatalogIsEligible() {
-        assertEquals(signedIn, localChatAuthStatus(signedIn, "profile-a", true))
-        assertNull(localChatAuthStatus(signedIn, "profile-b", true))
-        assertNull(localChatAuthStatus(signedIn, null, true))
-        assertNull(localChatAuthStatus(signedIn, "profile-a", false))
-        assertNull(localChatAuthStatus(signedIn.copy(runtimeId = "another-runtime"), "profile-a", true))
+    @Test fun onlyCurrentLocalProfileAndRuntimeCatalogIsEligible() {
+        val exact = signedIn.copy(runtimeId = "runtime-a")
+        assertEquals(exact, localChatAuthStatus(exact, "profile-a", true, "runtime-a"))
+        assertEquals(exact, localChatAuthStatus(exact, "shared:profile-a", true, "runtime-a"))
+        assertNull(localChatAuthStatus(exact, "profile-b", true, "runtime-a"))
+        assertNull(localChatAuthStatus(exact, null, true, "runtime-a"))
+        assertNull(localChatAuthStatus(exact, "profile-a", false, "runtime-a"))
+        assertNull(localChatAuthStatus(exact, "profile-a", true, "another-runtime"))
+        assertNull(localChatAuthStatus(signedIn, "profile-a", true, "runtime-a"))
+        assertEquals(signedIn, localChatAuthStatus(signedIn, "profile-a", true, null))
     }
 
     @Test fun onlyExplicitCredentialFailuresPreventRetryBySending() {

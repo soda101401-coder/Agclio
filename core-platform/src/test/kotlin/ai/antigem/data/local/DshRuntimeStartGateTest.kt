@@ -7,62 +7,42 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DshRuntimeStartGateTest {
     @Test
-    fun automaticStartupAndRecoveryStayStoppedUntilAnExplicitStart() = runBlocking {
+    fun nativeStartAndStopSerializeWithoutAnIndependentStopFlag() = runBlocking {
         val gate = DshRuntimeStartGate()
-        assertEquals("cold-start", gate.start(userInitiated = false) { "cold-start" })
-        gate.stop(userInitiated = true) {}
-        assertTrue(gate.wasExplicitlyStopped)
-        assertNull(gate.start(userInitiated = false) { error("automatic path must not launch") })
-        assertEquals("manual-start", gate.start(userInitiated = true) { "manual-start" })
-        assertFalse(gate.wasExplicitlyStopped)
-        assertEquals("recovered", gate.start(userInitiated = false) { "recovered" })
+        assertEquals("cold-start", gate.start { "cold-start" })
+        gate.stop {}
+        assertEquals("new-request", gate.start { "new-request" })
     }
 
     @Test
-    fun automaticRequestQueuedDuringStopDoesNotRelaunch() = runBlocking {
+    fun queuedRequestChecksCurrentOwnerIntentAfterStop() = runBlocking {
         val gate = DshRuntimeStartGate()
         val releaseStop = CompletableDeferred<Unit>()
+        var requested = true
         val stop = async(start = CoroutineStart.UNDISPATCHED) {
-            gate.stop(userInitiated = true) { releaseStop.await() }
+            gate.stop { requested = false; releaseStop.await() }
         }
         val pending = async(start = CoroutineStart.UNDISPATCHED) {
-            gate.start(userInitiated = false) { "unexpected restart" }
+            gate.start(stillRequested = { requested }) { error("stale request must not launch") }
         }
         assertFalse(pending.isCompleted)
         releaseStop.complete(Unit)
         stop.await()
         assertNull(pending.await())
+        requested = true
+        assertEquals("manual-start", gate.start(stillRequested = { requested }) { "manual-start" })
     }
 
     @Test
-    fun oldExplicitStartQueuedBehindStopIsRejectedWithoutClearingStop() = runBlocking {
+    fun oneOwnerStopDoesNotRejectOtherRuntime() = runBlocking {
         val gate = DshRuntimeStartGate()
-        val releaseStop = CompletableDeferred<Unit>()
-        val stop = async(start = CoroutineStart.UNDISPATCHED) {
-            gate.stop(userInitiated = true) { releaseStop.await() }
-        }
-        val pending = async(start = CoroutineStart.UNDISPATCHED) {
-            gate.start(userInitiated = true, stillRequested = { false }) { "stale manual restart" }
-        }
-        releaseStop.complete(Unit)
-        stop.await()
-        assertNull(pending.await())
-        assertTrue(gate.wasExplicitlyStopped)
-    }
-
-    @Test
-    fun stoppingOneRuntimeDoesNotChangeTheGlobalUserIntent() = runBlocking {
-        val gate = DshRuntimeStartGate()
-        gate.stop(userInitiated = false) {}
-        assertFalse(gate.wasExplicitlyStopped)
-        assertEquals("other-runtime", gate.start(userInitiated = false) { "other-runtime" })
-        gate.stop(userInitiated = true) {}
-        gate.stop(userInitiated = false) {}
-        assertTrue(gate.wasExplicitlyStopped)
+        var firstRequested = true
+        gate.stop { firstRequested = false }
+        assertNull(gate.start(stillRequested = { firstRequested }) { error("stopped owner") })
+        assertEquals("other-runtime", gate.start(stillRequested = { true }) { "other-runtime" })
     }
 }

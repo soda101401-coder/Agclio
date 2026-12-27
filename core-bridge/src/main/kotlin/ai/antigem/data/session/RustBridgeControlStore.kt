@@ -41,6 +41,17 @@ data class ScopedRustAuthCatalog internal constructor(
     internal fun controlRow(scope: String, connection: String, profile: String, provider: ProviderId, runtime: String?) =
         if (runtime == null) rowsFor(scope, connection)[provider]?.takeIf { it.profile == profile && it.runtimeId == null }
         else runtimeRowsFor(scope, connection)[Triple(profile, provider, runtime)]
+
+    internal fun visibleRow(scope: String, connection: String, provider: ProviderId, profile: String?, runtimeId: String?): ProviderAuthStatus? {
+        val normalizedProfile = profile?.removePrefix("shared:")
+        if (runtimeId != null) {
+            return normalizedProfile?.let { controlRow(scope, connection, it, provider, runtimeId) }
+        }
+        return rowsFor(scope, connection)[provider]?.takeIf {
+            it.runtimeId == null && (normalizedProfile == null || it.profile == normalizedProfile)
+        }
+    }
+
 }
 
 /**
@@ -98,22 +109,18 @@ object RustBridgeControlStore {
     fun currentAuthRows(snapshot: ScopedRustAuthCatalog): Map<ProviderId, ProviderAuthStatus> =
         snapshot.rowsFor(RustPublicServices.sharedBridgeScope(), currentScopeKey())
 
-    /** Prefers runtime-scoped observation when available, falling back to profile-level row. */
+    /** The transport scope (including host generation) owns this projection. */
+    fun authProjectionScope(): Pair<String, String> = captureScope()
+
+    /** An explicit runtime never borrows a profile-wide or other runtime's account. */
     fun currentAuthRow(
         snapshot: ScopedRustAuthCatalog,
         provider: ProviderId,
         profile: String? = null,
         runtimeId: String? = null,
     ): ProviderAuthStatus? {
-        val scope = RustPublicServices.sharedBridgeScope()
-        val connection = currentScopeKey()
-        if (!runtimeId.isNullOrBlank() && !profile.isNullOrBlank()) {
-            val normalizedProfile = profile.removePrefix("shared:")
-            val runtimeRows = snapshot.runtimeRowsFor(scope, connection)
-            runtimeRows[Triple(normalizedProfile, provider, runtimeId)]?.let { return it }
-            runtimeRows[Triple(profile, provider, runtimeId)]?.let { return it }
-        }
-        return snapshot.rowsFor(scope, connection)[provider]
+        val (scope, connection) = captureScope()
+        return snapshot.visibleRow(scope, connection, provider, profile, runtimeId)
     }
 
     private fun publishAuthCatalog(snapshot: ScopedRustAuthCatalog) {
@@ -611,18 +618,6 @@ object RustBridgeControlStore {
         return null
     }
 
-    private fun mergeAuthPreservingQuotas(
-        previous: ProviderAuthStatus?,
-        incoming: ProviderAuthStatus,
-    ): ProviderAuthStatus {
-        if (incoming.quotas.isNotEmpty() || previous == null || previous.quotas.isEmpty()) return incoming
-        // Orca rule: keep last-known quotas when a signed-in refresh omits/fails quota probe;
-        // never wipe valid quota data unless the account actually signed out or changed profile.
-        val keepQuotas = incoming.phase == AuthPhase.SIGNED_IN &&
-            incoming.profile == previous.profile &&
-            incoming.runtimeId == previous.runtimeId
-        return if (keepQuotas) incoming.copy(quotas = previous.quotas) else incoming
-    }
 
     @Synchronized
     private fun applyAuthList(resp: AuthStatusListResponse, scope: String, connection: String) {
@@ -662,6 +657,31 @@ object RustBridgeControlStore {
         publishAuthCatalog(ScopedRustAuthCatalog(scope, connection, next, scopedRows))
     }
 }
+
+internal fun mergeAuthPreservingQuotas(
+    previous: ProviderAuthStatus?,
+    incoming: ProviderAuthStatus,
+): ProviderAuthStatus {
+    if (previous == null || previous.profile != incoming.profile || previous.provider != incoming.provider ||
+        previous.runtimeId != incoming.runtimeId) return incoming
+    if (previous.updatedAtMs > 0 && incoming.updatedAtMs > 0 &&
+        incoming.updatedAtMs < previous.updatedAtMs) return previous
+    if (incoming.quotas.isNotEmpty() || previous.quotas.isEmpty()) return incoming
+    fun accountId(row: ProviderAuthStatus) =
+        ((row.nativeExt as? JsonObject)?.get("accountId") as? JsonPrimitive)?.contentOrNull
+            ?.takeIf { it.isNotBlank() }
+    // Only a confirmed unchanged native account may retain its last quota
+    // when a subsequent native observation omits quotas. Display names
+    // and an unknown account are not a stable account identity.
+    val priorAccount = accountId(previous)
+    val keepQuotas = incoming.phase == AuthPhase.SIGNED_IN &&
+        previous.phase == AuthPhase.SIGNED_IN &&
+        incoming.profile == previous.profile && incoming.provider == previous.provider &&
+        incoming.runtimeId == previous.runtimeId &&
+        priorAccount != null && accountId(incoming) == priorAccount
+    return if (keepQuotas) incoming.copy(quotas = previous.quotas) else incoming
+}
+
 
 fun AgentKind.toProviderId(): ProviderId = when (this) {
     AgentKind.AGY -> ProviderId.AGY

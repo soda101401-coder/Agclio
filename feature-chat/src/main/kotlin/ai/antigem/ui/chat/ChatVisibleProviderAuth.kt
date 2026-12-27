@@ -3,13 +3,14 @@ package ai.antigem.ui.chat
 import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.ProviderAuthStatus
 
-/** The at-rest catalog is profile-level, not a different runtime's active account status. */
+/** Only the actual local profile/runtime observation may describe this conversation. */
 internal fun localChatAuthStatus(
     status: ProviderAuthStatus?,
     activeProfile: String?,
     ownsLocalRoute: Boolean,
+    runtimeId: String?,
 ): ProviderAuthStatus? = status?.takeIf {
-    ownsLocalRoute && activeProfile != null && it.profile == activeProfile && it.runtimeId == null
+    ownsLocalRoute && activeProfile != null && it.profile == activeProfile.removePrefix("shared:") && it.runtimeId == runtimeId
 }
 
 /** Remote Rust Bridges publish profile-scoped auth under the active remote profile (typically "default"). */

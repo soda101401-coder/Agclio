@@ -18,16 +18,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.antigem.core.resources.R
 import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.AuthStatusUpdateRequest
 import ai.antigem.data.session.RustBridgeControlStore
 import ai.antigem.data.session.ProviderAuthStatus
+import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerStatus
-import ai.antigem.data.local.RustPublicServices
-import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
@@ -64,43 +64,48 @@ fun RustProviderAuthControlsCard(
     showAccountCard: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val authCatalog by RustBridgeControlStore.scopedAuthCatalog.collectAsStateWithLifecycle()
-    val authStatuses = RustBridgeControlStore.currentAuthRows(authCatalog)
     val preflight by RustBridgeControlStore.preflight.collectAsStateWithLifecycle()
     val refreshing by RustBridgeControlStore.refreshing.collectAsStateWithLifecycle()
     val rustHostStatus by LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
-    val bridgeReady = AuthPreferences.isRemoteEndpoint() || rustHostStatus is LocalServerStatus.Running
-    val routeScope = RustPublicServices.sharedBridgeScope()
-    var probing by remember(kind, runtimeId, routeScope) { mutableStateOf(false) }
-    var probeError by remember(kind, runtimeId, routeScope) { mutableStateOf<String?>(null) }
-    var observedStatus by remember(kind, runtimeId, routeScope) { mutableStateOf<ProviderAuthStatus?>(null) }
+    val remote = AuthPreferences.isRemoteEndpoint()
+    val activeProfile by remember(context) { AgentPersistentStorage.observeActiveProfile(context) }
+        .collectAsStateWithLifecycle(initialValue = remember(context) { AgentPersistentStorage.activeProfileOrNull(context) })
+    val profile = activeProfile.takeUnless { remote }
+    val bridgeReady = remote || rustHostStatus is LocalServerStatus.Running
+    val routeScope = RustBridgeControlStore.authProjectionScope()
+    var probing by remember(kind, runtimeId, profile, routeScope) { mutableStateOf(false) }
+    var probeError by remember(kind, runtimeId, profile, routeScope) { mutableStateOf<String?>(null) }
 
     val providerId = remember(kind) { RustBridgeControlStore.providerIdFor(kind) }
-    val status = observedStatus ?: authStatuses[providerId].takeIf { runtimeId == null }
-    val preflightProvider = preflight?.providers?.firstOrNull {
+    // Both passive refresh and explicit probe publish into this single scoped
+    // catalog. Never keep a separately preferred read-back in the card.
+    val status = if (remote || profile != null)
+        RustBridgeControlStore.currentAuthRow(authCatalog, providerId, profile, runtimeId)
+        else null
+    val preflightProvider = preflight?.takeIf { it.profile == profile }?.providers?.firstOrNull {
         it.provider.equals(providerId.wire, ignoreCase = true)
     }
-    val effectivePhase = status?.phase?.takeUnless { it == AuthPhase.UNKNOWN }
-        ?: preflightProvider?.authPhase.takeIf { runtimeId == null && observedStatus == null }
-        ?: AuthPhase.UNKNOWN
+    val effectivePhase = status?.phase ?: AuthPhase.UNKNOWN
 
-    LaunchedEffect(kind, refreshKey, runtimeId, routeScope) {
+    LaunchedEffect(kind, refreshKey, runtimeId, profile, routeScope) {
+        if (!remote && profile == null) return@LaunchedEffect
         if (runtimeId != null) {
             probing = true
             probeError = null
             try {
-                RustBridgeControlStore.readScopedAuthStatus(providerId, runtimeId)
-                    .onSuccess { observedStatus = it }
+                RustBridgeControlStore.readScopedAuthStatus(providerId, runtimeId, profile = profile)
                     .onFailure { err -> probeError = err.message }
             } finally {
                 probing = false
             }
         } else {
-            RustBridgeControlStore.refreshAuthStatuses()
+            RustBridgeControlStore.refreshAuthStatuses(profile)
         }
     }
 
-    val missingBinary = runtimeId == null && observedStatus == null && preflightProvider?.binaryInstalled == false
+    val missingBinary = runtimeId == null && status == null && preflightProvider?.binaryInstalled == false
     val (phaseLabel, phaseTone) = when (effectivePhase) {
         AuthPhase.SIGNED_IN -> stringResource(R.string.claude_settings_screen_signed_in) to DsStatusTone.SUCCESS
         AuthPhase.SIGNING_IN -> stringResource(R.string.agclio_acp_dialog_checking) to DsStatusTone.NEUTRAL
@@ -150,17 +155,10 @@ fun RustProviderAuthControlsCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            val displayError = probeError
-                ?: status?.error?.takeIf { it.isNotBlank() }
-                ?: preflightProvider?.authError?.takeIf { runtimeId == null && observedStatus == null && it.isNotBlank() }
-            val preflightActionHint = preflightProvider?.nextAction
-                ?.takeIf { runtimeId == null && observedStatus == null && displayError == null && effectivePhase != AuthPhase.SIGNED_IN }
-                ?.takeIf { it.isNotBlank() && it != "none" && it != "ready" }
+            val displayError = probeError ?: status?.error?.takeIf { it.isNotBlank() }
             if (displayError != null) {
                 val errorTone = if (effectivePhase == AuthPhase.ERROR) DsStatusTone.DANGER else DsStatusTone.WARNING
                 DsInlineHint(text = displayError, tone = errorTone)
-            } else if (preflightActionHint != null) {
-                DsInlineHint(text = preflightActionHint.replace('_', ' '), tone = DsStatusTone.NEUTRAL)
             }
             DsActionGroup(
                 actions = buildList {
@@ -176,10 +174,10 @@ fun RustProviderAuthControlsCard(
                             val res = RustBridgeControlStore.updateAuthStatus(
                                 AuthStatusUpdateRequest(
                                     provider = providerId,
+                                    profile = profile,
                                     probeOnly = true,
                                 ), runtimeId = runtimeId,
                             )
-                            res.onSuccess { observedStatus = it }
                             res.onFailure { err -> probeError = err.message }
                             probing = false
                             onAfterSync?.invoke()

@@ -462,7 +462,7 @@ object ManagedCliLifecycleRegistry {
         }
 
         override fun restartIfRunning(context: Context, runtimeId: String, scope: CoroutineScope) {
-            if (DshLocalRuntime.selectedSession(context) != null && !DshLocalRuntime.wasExplicitlyStopped()) {
+            if (DshLocalRuntime.selectedSession(context) != null) {
                 scope.launch { runCatching { DshLocalRuntime.prewarmIfInstalled(context, restart = true) } }
             }
         }

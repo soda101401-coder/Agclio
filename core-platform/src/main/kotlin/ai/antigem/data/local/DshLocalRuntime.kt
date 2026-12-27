@@ -154,11 +154,8 @@ object DshLocalRuntime {
 
     class ExplicitlyStopped : IOException("本地 DSH 已停止")
 
-    fun wasExplicitlyStopped(): Boolean = startGate.wasExplicitlyStopped
-
     private fun explicitlyStopped(context: Context, runtimeId: String): Boolean =
-        LocalAgentLifecycleSignal.key(AgentPersistentStorage.activeProfile(context), runtimeId, AgentKind.DSH) in
-            AppRuntimeStrategyPreferences.explicitlyStopped(context)
+        LocalAgentLifecycleSignal.isStopped(context, AgentKind.DSH, runtimeId)
 
     fun mayConnectPassively(context: Context): Boolean {
         val runtimeId = RuntimeEnvironments.current(context).id
@@ -170,7 +167,7 @@ object DshLocalRuntime {
      * main-chat focus, while still respecting user-initiated stop state.
      */
     fun mayConnectOnDemand(context: Context, runtimeId: String = RuntimeEnvironments.current(context).id): Boolean =
-        !wasExplicitlyStopped() && !explicitlyStopped(context, runtimeId)
+        !explicitlyStopped(context, runtimeId)
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -331,7 +328,7 @@ object DshLocalRuntime {
         fun current() = !usesRemoteEndpoint(context) && !explicitlyStopped(context, runtimeId) &&
             AgentPersistentStorage.configuredProfile(context) == profile &&
             RuntimeEnvironments.current(context).id == runtimeId
-        return startGate.start(userInitiated = false, stillRequested = ::current) {
+        return startGate.start(stillRequested = ::current) {
             daemon.prewarmIfInstalled(
                 context = context,
                 preferredPort = DEFAULT_PORT,
@@ -595,7 +592,7 @@ object DshLocalRuntime {
         val profile = AgentPersistentStorage.configuredProfile(context)
         fun current() = stillRequested() && AgentPersistentStorage.configuredProfile(context) == profile &&
             (runtimeId != null || RuntimeEnvironments.current(context).id == target)
-        return startGate.start(userInitiated, {
+        return startGate.start(stillRequested = {
             current() && (userInitiated || mayConnectPassively(context))
         }) {
             if (userInitiated) LocalAgentLifecycleSignal.userStart(context, AgentKind.DSH, target)
@@ -624,7 +621,7 @@ object DshLocalRuntime {
     /** Stops the Rust-hosted local `dsh web` daemon if running. */
     suspend fun stopExplicitly(context: Context) {
         val runtimeId = RuntimeEnvironments.current(context).id
-        startGate.stop(userInitiated = false) {
+        startGate.stop() {
             LocalAgentLifecycleSignal.manualStop(context, AgentKind.DSH, runtimeId)
             daemon.stop(runtimeId)
         }
@@ -635,7 +632,7 @@ object DshLocalRuntime {
         expectedHost: RustLocalBridge.Session? = null,
         nativeExecutionId: String? = null,
         stillRequested: () -> Boolean = { true },
-    ) = startGate.stop(userInitiated = false) {
+    ) = startGate.stop() {
         daemon.stop(runtimeId, stillRequested = stillRequested,
             expectedHost = expectedHost, nativeExecutionId = nativeExecutionId)
     }
@@ -652,7 +649,7 @@ object DshLocalRuntime {
             !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
             AgentPersistentStorage.configuredProfile(context) == profile &&
             RuntimeEnvironments.current(context).id == runtimeId
-        return startGate.start(userInitiated = true, stillRequested = ::current) {
+        return startGate.start(stillRequested = ::current) {
             val expected = daemon.currentSession(runtimeId)
             check(expected != null && expectedGeneration != null &&
                 expected.profile == profile && expected.generation == expectedGeneration) {

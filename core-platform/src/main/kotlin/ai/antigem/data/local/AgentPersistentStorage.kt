@@ -108,6 +108,9 @@ object AgentPersistentStorage {
         configuredProfile(context)
     }.getOrDefault(DEFAULT_PROFILE)
 
+    /** Read the exact active profile for a first-frame projection; malformed preferences remain unknown. */
+    fun activeProfileOrNull(context: Context): String? = runCatching { configuredProfile(context) }.getOrNull()
+
     /** Operations which must not fall back to a different profile on a bad preference. */
     internal fun configuredProfile(context: Context): String {
         RuntimeSharedBridgeScope.selected.value?.let { return it.profile }
