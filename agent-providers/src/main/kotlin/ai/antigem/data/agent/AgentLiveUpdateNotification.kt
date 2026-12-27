@@ -16,7 +16,6 @@ import android.text.Spanned
 import android.text.format.DateUtils
 import android.util.Log
 import ai.antigem.core.resources.R
-import ai.antigem.data.adb.ShizukuHyperIslandBypass
 import ai.antigem.core.resources.AppleChatPalette
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
@@ -24,6 +23,12 @@ import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ToolSemanticCategory
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Android 17 (API 37) Live Update for active agent turns (Dynamic Island / status bar chip / AOD).
@@ -92,13 +97,15 @@ internal object AgentLiveUpdateNotification {
     )
 
     private var lastCount = -1
-    private var lastPostedWithShizukuBypass = false
     private var lastSummaryKey: String? = null
     private var channelLocales: android.os.LocaleList? = null
     private var generation: String? = null
     private var postedGeneration: String? = null
     private var dismissed = false
     private var startedAt = 0L
+    private val terminalWindow = LiveNotificationTerminalWindow()
+    private val terminalScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var terminalClearJob: Job? = null
 
     fun initialize(app: Application) {
         runCatching {
@@ -152,6 +159,9 @@ internal object AgentLiveUpdateNotification {
         val wasIdle = previousCount <= 0
         // Track the task lifecycle separately from the last successfully posted presentation.
         lastCount = count
+        val hadTerminal = terminalWindow.invalidate()
+        terminalClearJob?.cancel()
+        terminalClearJob = null
         runCatching {
             val manager = app.getSystemService(NotificationManager::class.java) ?: return
             if (count == 0) {
@@ -159,14 +169,7 @@ internal object AgentLiveUpdateNotification {
                 postedGeneration = null
                 dismissed = false
                 startedAt = 0L
-                if (previousCount != 0 || lastSummaryKey != "") {
-                    if (lastPostedWithShizukuBypass && ShizukuHyperIslandBypass.isReady()) {
-                        ShizukuHyperIslandBypass.dispatchWithXmsfBlocked(app) { manager.cancel(NOTIFICATION_ID) }
-                    } else {
-                        manager.cancel(NOTIFICATION_ID)
-                    }
-                }
-                lastPostedWithShizukuBypass = false
+                if (previousCount != 0 || lastSummaryKey != "" || hadTerminal) manager.cancel(NOTIFICATION_ID)
                 lastSummaryKey = ""
                 return
             }
@@ -187,10 +190,7 @@ internal object AgentLiveUpdateNotification {
             // Check OEM capability on existing state events, not on an added polling timer.
             val island = ChatCompletionMonitor.island.value
             val xiaomiCustom = island && ChatCompletionMonitor.xiaomiCustomIsland.value
-            val shizukuBypassReady = ShizukuHyperIslandBypass.isReady()
-            val focus = if (xiaomiCustom && fixedCard) {
-                layout.focusPresentation(shizukuBypassAvailable = shizukuBypassReady)
-            } else null
+            val focus = if (xiaomiCustom && fixedCard) layout.focusPresentation() else null
             val useXiaomiFocus = focus?.allowed == true
             val useNativePromoted = shouldRequestNativePromotion(
                 islandEnabled = island,
@@ -283,22 +283,7 @@ internal object AgentLiveUpdateNotification {
             if (focus?.allowed == true && !focusReady && !useNativePromoted && fallbackNativePromoted) {
                 notification = buildLiveNotification(requestNativePromotion = true)
             }
-            if (focus?.usedShizukuBypass == true && focusReady) {
-                val fallbackNotification = buildLiveNotification(fallbackNativePromoted)
-                lastPostedWithShizukuBypass = true
-                ShizukuHyperIslandBypass.dispatchWithXmsfBlocked(
-                    context = app,
-                    onBlockedFailed = {
-                        lastPostedWithShizukuBypass = false
-                        manager.notify(NOTIFICATION_ID, fallbackNotification)
-                    },
-                ) {
-                    manager.notify(NOTIFICATION_ID, notification)
-                }
-            } else {
-                lastPostedWithShizukuBypass = false
-                manager.notify(NOTIFICATION_ID, notification)
-            }
+            manager.notify(NOTIFICATION_ID, notification)
             postedGeneration = token
             // Never suppress a retry after a failed post or local DIY construction.
             lastSummaryKey = if (focusReady) summaryKey else null
@@ -326,9 +311,12 @@ internal object AgentLiveUpdateNotification {
         displayName: String = ""
     ) {
         if (!phase.isTerminal) return
-        val elapsed = taskStartedAtMs?.takeIf { it > 0L }?.let {
+        val terminalStartedAt = taskStartedAtMs?.takeIf { it > 0L } ?: startedAt.takeIf { it > 0L }
+        val elapsed = terminalStartedAt?.let {
             DateUtils.formatElapsedTime(((System.currentTimeMillis() - it) / 1000L).coerceAtLeast(0L))
         }
+        terminalClearJob?.cancel()
+        val terminalToken = terminalWindow.begin()
         lastCount = 0
         lastSummaryKey = ""
         generation = null
@@ -337,7 +325,11 @@ internal object AgentLiveUpdateNotification {
         startedAt = 0L
         runCatching {
             val manager = app.getSystemService(NotificationManager::class.java) ?: return
-            if (!manager.areNotificationsEnabled()) return
+            if (!manager.areNotificationsEnabled()) {
+                manager.cancel(NOTIFICATION_ID)
+                terminalWindow.invalidate()
+                return
+            }
             if (channelLocales != app.resources.configuration.locales) initialize(app)
             val phaseLabel = phase.liveLabel(app)
             val finishedText = when (phase) {
@@ -349,8 +341,7 @@ internal object AgentLiveUpdateNotification {
             val island = ChatCompletionMonitor.island.value
             val xiaomiCustom = island && ChatCompletionMonitor.xiaomiCustomIsland.value
             val finLayout = AgentLiveUpdateLayout(app)
-            val shizukuBypassReady = ShizukuHyperIslandBypass.isReady()
-            val focus = if (xiaomiCustom) finLayout.focusPresentation(shizukuBypassAvailable = shizukuBypassReady) else null
+            val focus = if (xiaomiCustom) finLayout.focusPresentation() else null
             val useXiaomiFocus = focus?.allowed == true
             val useNativePromoted = shouldRequestNativePromotion(
                 islandEnabled = island,
@@ -364,13 +355,19 @@ internal object AgentLiveUpdateNotification {
                     .setSubText(listOfNotNull(displayName.ifBlank { agentShortLabel(agent) }, elapsed).joinToString(" · "))
                     .setContentTitle(buildSemanticContent(phase, phaseLabel))
                     .setContentText(finishedText)
-                    .apply { if (requestNativePromotion) setShortCriticalText(phaseLabel) }
-                    .setOngoing(false)
-                    .setAutoCancel(true)
+                    .apply {
+                        if (requestNativePromotion) {
+                            setShortCriticalText(phaseLabel)
+                            setRequestPromotedOngoing(true)
+                            setStyle(Notification.BigTextStyle().bigText(finishedText))
+                        }
+                    }
+                    .setOngoing(requestNativePromotion || useXiaomiFocus)
+                    .setAutoCancel(!requestNativePromotion && !useXiaomiFocus)
                     .setOnlyAlertOnce(true)
                     .setVisibility(Notification.VISIBILITY_PRIVATE)
                     .setShowWhen(false)
-                    .setTimeoutAfter(if (phase == AgentRunPhase.FAILED) 20_000L else 8_000L)
+                    .setTimeoutAfter(if (island) LiveNotificationTerminalWindow.DWELL_MS else if (phase == AgentRunPhase.FAILED) 20_000L else 8_000L)
                     .apply {
                         buildOpenConversationIntent(app, conversationId)?.let { pi ->
                             setContentIntent(pi)
@@ -395,7 +392,7 @@ internal object AgentLiveUpdateNotification {
                         actionIconOf(phase), finColor,
                         badgeColorOf(resolveIslandPalette(app, dark = false), phase),
                         resolveIslandPalette(app).apple,
-                        taskStartedAtMs?.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                        terminalStartedAt ?: System.currentTimeMillis(),
                         animate = false, firstPost = false,
                         openIntent = notification.contentIntent,
                         statusTag = phaseLabel, statusTagColor = finColor, frozenChronometer = true
@@ -406,20 +403,23 @@ internal object AgentLiveUpdateNotification {
             if (focus?.allowed == true && !focusReady && !useNativePromoted && fallbackNativePromoted) {
                 notification = buildFinishedNotification(requestNativePromotion = true)
             }
-            val needsShizukuDispatch = (focus?.usedShizukuBypass == true || lastPostedWithShizukuBypass) && shizukuBypassReady
-            lastPostedWithShizukuBypass = false
-            if (needsShizukuDispatch) {
-                val fallbackNotification = buildFinishedNotification(fallbackNativePromoted)
-                ShizukuHyperIslandBypass.dispatchWithXmsfBlocked(
-                    context = app,
-                    onBlockedFailed = { manager.notify(NOTIFICATION_ID, fallbackNotification) },
-                ) {
-                    manager.notify(NOTIFICATION_ID, notification)
+            manager.notify(NOTIFICATION_ID, notification)
+            if (island) {
+                terminalClearJob = terminalScope.launch {
+                    delay(LiveNotificationTerminalWindow.DWELL_MS)
+                    synchronized(this@AgentLiveUpdateNotification) {
+                        if (terminalWindow.consume(terminalToken)) {
+                            runCatching { manager.cancel(NOTIFICATION_ID) }.onFailure { Log.w(TAG, "Could not clear finished agent notification", it) }
+                            terminalClearJob = null
+                        }
+                    }
                 }
-            } else {
-                manager.notify(NOTIFICATION_ID, notification)
-            }
-        }.onFailure { Log.w(TAG, "Could not show finished agent notification", it) }
+            } else terminalWindow.invalidate()
+        }.onFailure {
+            terminalWindow.invalidate()
+            runCatching { app.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID) }
+            Log.w(TAG, "Could not show finished agent notification", it)
+        }
     }
 
     private fun resolveIslandPalette(context: Context, dark: Boolean = true): IslandAccentPalette {
@@ -727,4 +727,14 @@ class AgentLiveUpdateDismissReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         AgentLiveUpdateNotification.handleReceiverIntent(intent)
     }
+}
+
+/** One terminal display lease, invalidated by every subsequent active/clear post. */
+internal class LiveNotificationTerminalWindow {
+    companion object { const val DWELL_MS = 3_000L }
+    private var sequence = 0L
+    private var current: Long? = null
+    fun begin(): Long = (++sequence).also { current = it }
+    fun invalidate(): Boolean = (current != null).also { current = null }
+    fun consume(token: Long): Boolean = (current == token).also { if (it) current = null }
 }

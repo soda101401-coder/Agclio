@@ -51,6 +51,7 @@ class AgentLiveUpdateFocusParamsTest {
             val big = envelope.getValue("param_island").jsonObject.getValue("bigIslandArea").jsonObject
             assertTrue(big.containsKey("imageTextInfoLeft"))
             assertFalse(big.containsKey("sameWidthDigitInfo"))
+            assertEquals(LiveNotificationTerminalWindow.DWELL_MS, envelope.getValue("param_island").jsonObject.getValue("islandTimeout").jsonPrimitive.long)
         }
     }
 
@@ -68,6 +69,18 @@ class AgentLiveUpdateFocusParamsTest {
             .getValue("timerInfo").jsonObject
         assertEquals(1000L, timer.getValue("timerWhen").jsonPrimitive.long)
         assertEquals(8000L, timer.getValue("timerSystemCurrent").jsonPrimitive.long)
+    }
+
+    @Test
+    fun oldTerminalClearCannotCancelReplacementActivity() {
+        val window = LiveNotificationTerminalWindow()
+        val first = window.begin()
+        assertTrue(window.invalidate())
+        assertFalse(window.consume(first))
+        val next = window.begin()
+        assertFalse(window.consume(first))
+        assertTrue(window.consume(next))
+        assertFalse(window.consume(next))
     }
 
     @Test

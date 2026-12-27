@@ -5,7 +5,6 @@ import android.content.Context
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
-import ai.antigem.data.adb.ShizukuHyperIslandBypass
 import ai.antigem.data.history.UnifiedConversationStore
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
@@ -25,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -49,6 +49,8 @@ object ChatCompletionMonitor {
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
     private var started = false
+    private var observedSource: AgentRuntimeObservation? = null
+    private var observationJob: Job? = null
     private var prefs: android.content.SharedPreferences? = null
     private lateinit var app: Application
     private val _vibrate = MutableStateFlow(true)
@@ -77,9 +79,7 @@ object ChatCompletionMonitor {
             Build.BRAND.equals("Redmi", ignoreCase = true)
 
     fun isXiaomiFocusAuthorized(context: Context): Boolean =
-        AgentLiveUpdateLayout(context).focusPresentation(
-            shizukuBypassAvailable = ShizukuHyperIslandBypass.isReady()
-        ).allowed
+        AgentLiveUpdateLayout(context).focusPresentation().allowed
 
     private val _events = MutableSharedFlow<ChatTurnCompletion>(extraBufferCapacity = 8)
     /** A chat that has just finished working. */
@@ -96,15 +96,27 @@ object ChatCompletionMonitor {
 
     @Synchronized
     fun start(application: Application, source: AgentRuntimeObservation) {
-        if (started) return
-        started = true
-        app = application
-        prefs = application.getSharedPreferences("chat_alerts", Context.MODE_PRIVATE)
-        _vibrate.value = prefs?.getBoolean("vibrate_on_complete", true) ?: true
-        _island.value = prefs?.getBoolean("task_island", true) ?: true
-        _xiaomiCustomIsland.value = prefs?.getBoolean("xiaomi_custom_island", false) ?: false
-        AgentLiveUpdateNotification.initialize(application)
-        scope.launch { loop(source) }
+        if (observedSource === source && observationJob?.isActive == true) return
+        val previous = observationJob
+        previous?.cancel()
+        if (!started) {
+            started = true
+            app = application
+            prefs = application.getSharedPreferences("chat_alerts", Context.MODE_PRIVATE)
+            _vibrate.value = prefs?.getBoolean("vibrate_on_complete", true) ?: true
+            _island.value = prefs?.getBoolean("task_island", true) ?: true
+            _xiaomiCustomIsland.value = prefs?.getBoolean("xiaomi_custom_island", false) ?: false
+            AgentLiveUpdateNotification.initialize(application)
+        }
+        observedSource = source
+        observationJob = scope.launch {
+            previous?.join()
+            _liveRunStates.value = emptyMap()
+            ai.antigem.data.local.RuntimeBindingInventory.setActiveAgentWork("live_island", false)
+            // A notification from a disposed observer/process has no active owner.
+            AgentLiveUpdateNotification.update(app, emptyList())
+            loop(source)
+        }
     }
 
     // During this settle window a later native result for the same turn can correct the first observation.
@@ -117,10 +129,11 @@ object ChatCompletionMonitor {
         val isStreaming: Boolean
     )
 
-    private suspend fun loop(source: AgentRuntimeObservation) {
+    private suspend fun loop(source: AgentRuntimeObservation) = coroutineScope {
         val turns = HashMap<SessionRunOwner, ChatCompletionTurns>()
         val pending = HashMap<SessionRunOwner, Pair<ChatCompletionTurns.Turn, Job>>()
         var hasPostedActivity = false
+        var terminalOwner: SessionRunOwner? = null
 
         fun updateLiveNotification() {
             val states = _liveRunStates.value
@@ -132,7 +145,9 @@ object ChatCompletionMonitor {
             ai.antigem.data.local.RuntimeBindingInventory.setActiveAgentWork("live_island", states.any { (owner, run) ->
                 run.isActive && source.activeRunStates.value.isCurrent(owner)
             })
-            if (active.isNotEmpty() || (hasPostedActivity && pending.isEmpty())) {
+            val terminalInvalid = terminalOwner?.let { !source.activeRunStates.value.isCurrent(it) } == true
+            if (active.isNotEmpty() || terminalInvalid || (hasPostedActivity && pending.isEmpty())) {
+                terminalOwner = null
                 AgentLiveUpdateNotification.update(app, active, source.allConversations.value)
                 hasPostedActivity = active.isNotEmpty()
             }
@@ -194,7 +209,7 @@ object ChatCompletionMonitor {
 
                 if (merged != null && (merged.isActive || merged.phase != AgentRunPhase.IDLE)) {
                     mergedStates[owner] = merged
-                } else if (native == null && convBusy) {
+                } else if (native == null && convBusy && turn.catalogMayStillBeActive(c.updatedAt)) {
                     val phase = if (c.runPhase.isActive) c.runPhase else AgentRunPhase.GENERATING
                     mergedStates[owner] = AgentRunSnapshot(
                         conversationId = c.id,
@@ -215,17 +230,20 @@ object ChatCompletionMonitor {
                         val legacyHistoryScope = runCatching {
                             if (source.ownsLegacyConversationHistory(c)) UnifiedConversationStore.storageScope() else null
                         }.getOrNull()
-                        pending[owner] = qualified to scope.launch {
+                        pending[owner] = qualified to launch {
                             delay(settleMs(c))
                             pending.remove(owner)
                             // Read the source, not the merged phase captured before the delay.
                             val latestDirectory = source.activeRunStates.value
-                            if (!latestDirectory.isCurrent(owner)) return@launch
+                            if (!latestDirectory.isCurrent(owner)) {
+                                updateLiveNotification()
+                                return@launch
+                            }
                             val latest = latestDirectory[owner]?.copy(agent = c.agent)
                             turn.observe(latest)
-                            val finished = turn.finish(qualified, latest)
                             val conv = source.allConversations.value.firstOrNull { latestDirectory.owner(it) == owner }
                                 ?: source.currentConversation.value?.takeIf { latestDirectory.owner(it) == owner }
+                            val finished = turn.finish(qualified, latest, conv?.updatedAt)
                             if (finished != null && conv != null && finished.agent == conv.agent) {
                                 onFinished(ChatTurnCompletion(conv, finished, legacyHistoryScope?.takeIf {
                                     legacyHistorySourceMatches(c, conv, rustOwned = false)
@@ -235,6 +253,7 @@ object ChatCompletionMonitor {
                                         app, finished.agent, finished.phase, c.id, finished.startedAtMs,
                                         displayName.ifBlank { finished.displayName }
                                     )
+                                    terminalOwner = owner
                                     hasPostedActivity = false
                                 }
                             }

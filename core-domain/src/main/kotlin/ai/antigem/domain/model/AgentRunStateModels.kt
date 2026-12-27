@@ -119,6 +119,14 @@ data class OperationSummaryCount(
     val count: Int
 )
 
+/** Identity and outcome of an actual native terminal receipt, not an idle inference. */
+@Serializable
+data class AgentNativeTerminalReceipt(
+    val identity: String,
+    val turnId: String,
+    val phase: AgentRunPhase,
+)
+
 /**
  * Snapshot of an agent conversation's real-time execution state.
  */
@@ -174,6 +182,7 @@ data class AgentRunSnapshot(
     val liveDiffFileCount: Int? = null,
     /** Compact credit usage summary from AgentStateUpdate.credit_usage_summary. */
     val consumedCreditsSummary: String? = null,
+    val nativeTerminalReceipt: AgentNativeTerminalReceipt? = null,
 ) {
     val isActive: Boolean get() = phase.isActive
     val effectiveLabel: String get() = label.ifBlank { phase.defaultLabel() }

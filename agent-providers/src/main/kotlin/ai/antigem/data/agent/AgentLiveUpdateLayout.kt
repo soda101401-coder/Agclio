@@ -59,17 +59,15 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
         val night: Boolean,
         val animatorsEnabled: Boolean,
         val cardWidthDp: Float,
-        val fontScale: Float,
-        val usedShizukuBypass: Boolean = false
+        val fontScale: Float
     ) {
         val allowed get() = mode == FocusMode.STANDARD || mode == FocusMode.CUSTOM
     }
 
-    fun focusPresentation(shizukuBypassAvailable: Boolean = false): FocusPresentation {
+    fun focusPresentation(): FocusPresentation {
         val config = resources.configuration
         val xiaomi = Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true) ||
             Build.BRAND.equals("Redmi", ignoreCase = true)
-        var usedShizukuBypass = false
         val mode = if (!xiaomi) FocusMode.NOT_XIAOMI else {
             val allowed = runCatching {
                 context.contentResolver.call(
@@ -79,12 +77,7 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
             }.getOrNull()
             when (allowed) {
                 null -> FocusMode.UNAVAILABLE
-                false -> if (shizukuBypassAvailable) {
-                    usedShizukuBypass = true
-                    if (config.fontScale > 1.35f) FocusMode.STANDARD else FocusMode.CUSTOM
-                } else {
-                    FocusMode.DENIED
-                }
+                false -> FocusMode.DENIED
                 true -> if (config.fontScale > 1.35f) FocusMode.STANDARD else FocusMode.CUSTOM
             }
         }
@@ -92,7 +85,7 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
             mode,
             config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
             mode == FocusMode.CUSTOM && ValueAnimator.areAnimatorsEnabled(),
-            cardWidthDp, config.fontScale, usedShizukuBypass
+            cardWidthDp, config.fontScale
         )
     }
 

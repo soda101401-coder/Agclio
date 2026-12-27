@@ -614,6 +614,48 @@ fun SessionSnapshot.isCompacting(): Boolean {
     return false
 }
 
+/** Existing Rust terminal receipt, checked against the same native owner; it may precede idle. */
+internal fun SessionSnapshot.nativeTerminalReceipt(): ai.antigem.domain.model.AgentNativeTerminalReceipt? {
+    val ext = nativeExt.objOrNull() ?: return null
+    val receipt = ext["teamTurnReceipt"]?.objOrNull() ?: return null
+    val turn = receipt.str("turnId")?.takeIf(String::isNotBlank) ?: return null
+    val phase = when (receipt.str("status")) {
+        "COMPLETED" -> AgentRunPhase.COMPLETED
+        "FAILED" -> AgentRunPhase.FAILED
+        "CANCELLED" -> AgentRunPhase.CANCELED
+        else -> return null
+    }
+    // Numeric Hub/CLI generations and string transport generations share the same wire identity.
+    fun value(obj: JsonObject?, name: String): String? = (obj?.get(name) as? JsonPrimitive)?.contentOrNull
+    val runtime = value(receipt, "runtimeId")
+    val generation = value(receipt, "generation")
+    val execution = value(receipt, "executionId")
+    fun sameOwner(owner: JsonObject?) = owner != null && runtime != null && generation != null &&
+        runtime == value(owner, "runtimeId") && generation == value(owner, "generation")
+    val owned = when (key.provider) {
+        ProviderId.AGY -> sameOwner(ext["agyHub"]?.objOrNull())
+        ProviderId.CODEX -> sameOwner(ext["codexOwner"]?.objOrNull())
+        ProviderId.CLAUDE -> sameOwner(ext["claudeOwner"]?.objOrNull())
+        ProviderId.DSH -> {
+            val owner = ext["dshOwner"]?.objOrNull()
+            generation != null && generation == value(owner, "generation") &&
+                ((value(owner, "kind") == "hosted" && runtime != null && runtime == value(owner, "runtimeId")) ||
+                    (value(owner, "kind") == "direct" && runtime == null))
+        }
+        ProviderId.OPENCODE -> runtime != null && generation != null &&
+            runtime == value(ext, "openCodeRuntimeId") &&
+            generation == value(ext["openCodeTerminal"]?.objOrNull(), "generation") &&
+            turn == value(ext["openCodeTerminal"]?.objOrNull(), "executionId")
+        ProviderId.ACP -> runtime != null && execution != null &&
+            runtime == value(ext, "runtimeId") && execution == value(ext, "executionId")
+    }
+    if (!owned) return null
+    return ai.antigem.domain.model.AgentNativeTerminalReceipt(
+        listOf(runtime.orEmpty(), generation.orEmpty(), execution.orEmpty(), turn).joinToString("|") { "${it.length}:$it" },
+        turn, phase,
+    )
+}
+
 fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
     val rawPhase = runState.phase.toAgentRunPhase()
     val dshBlockingQuestions = if (key.provider == ProviderId.DSH) pendingApprovals.count { it.kind == "dsh_question" || it.kind == "dsh_plan_review" } else 0
@@ -621,7 +663,7 @@ fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
         pendingApprovals.isNotEmpty() && dshBlockingQuestions == pendingApprovals.size) AgentRunPhase.WAITING_INPUT
     else if (runState.phase != RunPhase.CANCELLING && isCompacting() && (rawPhase == AgentRunPhase.GENERATING || rawPhase == AgentRunPhase.WAITING_MODEL)) {
         AgentRunPhase.COMPACTING
-    } else {
+    } else if (agyHasBackgroundActivity()) AgentRunPhase.GENERATING else {
         rawPhase
     }
     val effectiveTurnId = runState.activeTurnId
@@ -633,12 +675,13 @@ fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
         label = runState.statusText ?: if (runState.phase == RunPhase.CANCELLING) "正在取消..." else phase.defaultLabel(),
         updatedAtMs = updatedAtMs,
         notice = runState.error,
-        foregroundActive = phase.isActive,
+        foregroundActive = rawPhase.isActive,
         allTasksIdle = !phase.isActive,
         pendingApprovalCount = pendingApprovals.size - dshBlockingQuestions,
         pendingInputCount = dshBlockingQuestions.takeIf { key.provider == ProviderId.DSH },
         turnId = effectiveTurnId,
-        terminalConfirmed = phase == AgentRunPhase.FAILED || phase == AgentRunPhase.IDLE,
+        terminalConfirmed = false,
+        nativeTerminalReceipt = nativeTerminalReceipt(),
         isCanceling = runState.phase == RunPhase.CANCELLING,
     )
 }

@@ -2025,7 +2025,8 @@ class RustAgentChatBackend(
             store.messages.value = snap.projectChatMessages()
         }
         if (isFreshScope || previous.runState !== snap.runState ||
-            approvalsChanged || compactingChanged) {
+            approvalsChanged || compactingChanged || previous.nativeTerminalReceipt() != snap.nativeTerminalReceipt() ||
+            previous.agyHasBackgroundActivity() != snap.agyHasBackgroundActivity()) {
             val run = snap.toAgentRunSnapshot()
             _runState.value = run
             _isStreaming.value = run.phase.isActive

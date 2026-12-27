@@ -21,7 +21,26 @@ class SessionSnapshotMapperTest {
         val stopped = snapshot.copy(runState = RunState(phase = RunPhase.IDLE)).toAgentRunSnapshot()
         assertEquals(false, stopped.phase.isActive)
         assertEquals(false, stopped.isCanceling)
-        assertTrue(stopped.terminalConfirmed)
+        assertEquals(false, stopped.terminalConfirmed)
+        assertEquals(null, stopped.nativeTerminalReceipt)
+    }
+
+    @Test
+    fun nativeTerminalReceiptRequiresExactOwnerAndRealStatus() {
+        val ext = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"codexOwner":{"runtimeId":"r","generation":7},"teamTurnReceipt":{"runtimeId":"r","generation":"7","turnId":"turn","status":"COMPLETED"}}"""
+        )
+        val snap = SessionSnapshot(key = SessionKey("default", ProviderId.CODEX, "c"),
+            runState = RunState(phase = RunPhase.IDLE), nativeExt = ext)
+        assertEquals(AgentRunPhase.COMPLETED, snap.toAgentRunSnapshot().nativeTerminalReceipt?.phase)
+        val stale = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"codexOwner":{"runtimeId":"r","generation":8},"teamTurnReceipt":{"runtimeId":"r","generation":"7","turnId":"turn","status":"COMPLETED"}}"""
+        )
+        assertEquals(null, snap.copy(nativeExt = stale).toAgentRunSnapshot().nativeTerminalReceipt)
+        val agy = SessionSnapshot(key = SessionKey("default", ProviderId.AGY, "c"), nativeExt =
+            kotlinx.serialization.json.Json.parseToJsonElement("""{"fullyIdle":false}"""))
+        assertTrue(agy.toAgentRunSnapshot().phase.isActive)
+        assertEquals(false, agy.toAgentRunSnapshot().foregroundActive)
     }
 
     @Test

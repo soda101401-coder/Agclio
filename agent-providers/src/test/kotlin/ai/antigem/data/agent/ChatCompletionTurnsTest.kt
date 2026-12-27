@@ -1,6 +1,7 @@
 package ai.antigem.data.agent
 
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentNativeTerminalReceipt
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import org.junit.Assert.assertEquals
@@ -56,4 +57,38 @@ class ChatCompletionTurnsTest {
         turns.observe(snapshot("historical", AgentRunPhase.RECONNECTING))
         assertNull(turns.candidate(completed))
     }
+    @Test fun idleAloneDoesNotCompleteButLaterNativeReceiptDoes() {
+        val turns = ChatCompletionTurns()
+        val old = AgentNativeTerminalReceipt("owner|old", "old", AgentRunPhase.COMPLETED)
+        val active = snapshot("trajectory", AgentRunPhase.GENERATING).copy(nativeTerminalReceipt = old)
+        turns.observe(active)
+        val idle = snapshot(null, AgentRunPhase.IDLE).copy(nativeTerminalReceipt = old)
+        turns.observe(idle)
+        assertNull(turns.candidate(idle))
+        val receipt = AgentNativeTerminalReceipt("owner|new", "client-message", AgentRunPhase.COMPLETED)
+        val settled = idle.copy(nativeTerminalReceipt = receipt, updatedAtMs = 50)
+        val candidate = checkNotNull(turns.candidate(settled))
+        assertEquals(AgentRunPhase.COMPLETED, turns.finish(candidate, settled)?.phase)
+        assertNull(turns.candidate(settled))
+        assertFalse(turns.catalogMayStillBeActive(49))
+    }
+
+    @Test fun nativeReceiptBeforeIdleKeepsRealFailureAndNewRunCancelsPending() {
+        val turns = ChatCompletionTurns()
+        turns.observe(snapshot("a", AgentRunPhase.GENERATING))
+        val receipt = AgentNativeTerminalReceipt("owner|a", "a", AgentRunPhase.FAILED)
+        val stillActive = snapshot("a", AgentRunPhase.GENERATING).copy(nativeTerminalReceipt = receipt)
+        turns.observe(stillActive)
+        assertNull(turns.candidate(stillActive))
+        val idle = snapshot(null, AgentRunPhase.IDLE).copy(nativeTerminalReceipt = receipt)
+        turns.observe(idle)
+        val first = checkNotNull(turns.candidate(idle))
+        turns.observe(snapshot("b", AgentRunPhase.GENERATING).copy(nativeTerminalReceipt = receipt))
+        assertNull(turns.finish(first, idle))
+        val canceled = snapshot(null, AgentRunPhase.IDLE).copy(
+            nativeTerminalReceipt = AgentNativeTerminalReceipt("owner|b", "b", AgentRunPhase.CANCELED))
+        turns.observe(canceled)
+        assertEquals(AgentRunPhase.CANCELED, turns.finish(checkNotNull(turns.candidate(canceled)), canceled)?.phase)
+    }
+
 }

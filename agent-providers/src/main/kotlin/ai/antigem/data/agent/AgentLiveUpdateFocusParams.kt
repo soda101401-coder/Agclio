@@ -33,7 +33,7 @@ internal object AgentLiveUpdateFocusParams {
             put("islandProperty", 1)
             put("islandPriority", 2)
             // Source-owned lifetime: cancellation/terminal state ends the notification.
-            put("islandTimeout", 86_400_000)
+            put("islandTimeout", if (frozenChronometer) LiveNotificationTerminalWindow.DWELL_MS else 86_400_000L)
             put("needCloseAnimation", true)
             put("smallIslandArea", buildJsonObject { put("picInfo", icon) })
             put("bigIslandArea", buildJsonObject {
