@@ -59,7 +59,6 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 
@@ -196,8 +195,8 @@ internal fun UnifiedThreadReferenceDialog(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true,
         containerColor = dsGroupedCanvasColor(),
+        title = stringResource(R.string.thread_history_reference_title),
     ) {
-        DsSheetHeader(title = stringResource(R.string.thread_history_reference_title))
         DsSheetScrollColumn {
         DsSearchField(
             value = query,

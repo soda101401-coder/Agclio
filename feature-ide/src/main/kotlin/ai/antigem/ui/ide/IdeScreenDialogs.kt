@@ -457,11 +457,6 @@ private fun AddRunProfileDialog(
                 } else {
                     DsSheetHeader(title = stringResource(R.string.ide_screen_add_run_configuration_2)) {
                         DsIconButton(
-                            icon = DsRoundedIcons.Close,
-                            label = stringResource(R.string.accounts_ui_cancel),
-                            onClick = onDismiss,
-                        )
-                        DsIconButton(
                             icon = DsRoundedIcons.Check,
                             label = stringResource(R.string.ide_screen_save_profile),
                             onClick = saveProfile,

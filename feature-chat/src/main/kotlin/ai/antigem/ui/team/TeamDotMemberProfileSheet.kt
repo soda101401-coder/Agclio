@@ -72,6 +72,7 @@ internal fun TeamDotMemberProfileSheet(
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         DsSheetHeader(
             title = stringResource(R.string.team_dot_member_profile_title),
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
             subtitle = "${providerDisplayName(member.agentKind)} · @${member.mentionHandle}",
             leading = {
                 TeamDotAvatarBadge(
@@ -201,6 +202,7 @@ internal fun TeamDotAddMemberSheet(
             title = stringResource(
                 if (choosingModel) R.string.team_dot_add_member_pick_model else R.string.team_dot_add_member_title,
             ),
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
             subtitle = if (choosingModel) null else stringResource(R.string.team_dot_add_member_subtitle),
             leading = {
                 DsTopBarIconButton(

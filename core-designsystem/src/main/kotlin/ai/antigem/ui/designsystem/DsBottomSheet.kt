@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
 internal val LocalDsSheetContainerColor = compositionLocalOf<Color?> { null }
+internal val LocalDsSheetDismiss = compositionLocalOf<(() -> Unit)?> { null }
 
 /** Limit a sheet body relative to the screen height, without double-shrinking at medium detent. */
 @Composable
@@ -107,15 +108,17 @@ fun DsBottomSheet(
         animateContentSize = animateContentSize,
     ) { dismissSheet ->
         if (title != null) {
-            val closeButton: @Composable () -> Unit = {
-                DsTopBarIconButton(DsRoundedIcons.Close, stringResource(R.string.accounts_ui_close), dismissSheet)
-            }
             DsSheetHeader(
                 title = title,
                 subtitle = subtitle,
-                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md),
-                leading = leading ?: if (dismissible) closeButton else null,
+                modifier = Modifier.padding(
+                    start = AgclioDesign.spacing.screenHorizontal,
+                    end = AgclioDesign.spacing.screenHorizontal,
+                    bottom = AgclioDesign.spacing.md,
+                ),
+                leading = leading,
                 actions = headerActions,
+                showDefaultClose = dismissible,
             )
         }
         if (footer == null) {
@@ -200,20 +203,27 @@ internal fun DsSheetDragHandle(color: Color) {
     }
 }
 
-/** Unified header for [DsBottomSheet]: optional leading mark, title, single-line subtitle, and trailing actions. */
+/** Unified header for [DsBottomSheet]: leading close/back button, centered title, optional short subtitle, and trailing actions. */
 @Composable
 fun DsSheetHeader(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     leading: (@Composable () -> Unit)? = null,
+    showDefaultClose: Boolean = true,
     actions: (@Composable RowScope.() -> Unit)? = null
 ) {
+    val sheetDismiss = LocalDsSheetDismiss.current
+    val resolvedLeading: (@Composable () -> Unit)? = leading ?: if (showDefaultClose && sheetDismiss != null) {
+        { DsTopBarIconButton(DsRoundedIcons.Close, stringResource(R.string.accounts_ui_close), sheetDismiss) }
+    } else {
+        null
+    }
     DsCenteredBarLayout(
         modifier = modifier.fillMaxWidth(),
         minRowHeight = AgclioDesign.sizes.sheetHeaderMinHeight,
     ) {
-        Box(Modifier.layoutId("nav")) { leading?.invoke() }
+        Box(Modifier.layoutId("nav")) { resolvedLeading?.invoke() }
         Column(
             modifier = Modifier.layoutId("center").padding(vertical = AgclioDesign.spacing.xxs),
             horizontalAlignment = Alignment.CenterHorizontally,

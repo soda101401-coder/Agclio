@@ -24,7 +24,6 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsChoiceRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.settings.linuxImageSourceLabel
@@ -453,17 +452,10 @@ fun OnboardingFlowScreen(
 
     if (showMirrorSheet) {
         val options = remember(distro) { LinuxEnvironmentManager.availableImageSources(distro) }
-        DsBottomSheet(onDismiss = { showMirrorSheet = false }) {
-            DsSheetHeader(
-                title = stringResource(R.string.onboarding_mirror_sheet_title),
-                actions = {
-                    DsTopBarIconButton(
-                        icon = DsRoundedIcons.Close,
-                        contentDescription = stringResource(R.string.onboarding_mirror_sheet_close),
-                        onClick = { showMirrorSheet = false },
-                    )
-                },
-            )
+        DsBottomSheet(
+            onDismiss = { showMirrorSheet = false },
+            title = stringResource(R.string.onboarding_mirror_sheet_title),
+        ) {
             DsSheetScrollColumn {
                 Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
                     options.forEach { option ->

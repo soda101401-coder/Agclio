@@ -92,11 +92,6 @@ internal fun GitConfigDialog(
                 .padding(horizontal = AgclioDesign.spacing.lg),
         ) {
             DsSheetHeader(title = title) {
-                DsIconButton(
-                    icon = DsRoundedIcons.Close,
-                    label = stringResource(R.string.accounts_ui_cancel),
-                    onClick = onDismiss,
-                )
                 DsIconButton(icon = DsRoundedIcons.Check, label = saveLabel, onClick = saveConfig)
             }
             DsSheetScrollColumn(

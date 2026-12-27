@@ -9,7 +9,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionFooter
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
@@ -41,34 +40,28 @@ internal fun TeamDotGroupProfileEditorSheet(
     var ownerName by remember(ownerNickname) { mutableStateOf(ownerNickname) }
     var ownerAvatar by remember(ownerAvatarEmoji) { mutableStateOf(ownerAvatarEmoji) }
 
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        DsSheetHeader(
-            title = stringResource(R.string.team_dot_group_profile_row_title),
-            subtitle = stringResource(R.string.team_dot_group_profile_editor_subtitle),
-            leading = {
-                DsTopBarIconButton(
-                    icon = DsRoundedIcons.Close,
-                    contentDescription = stringResource(R.string.team_dot_clear_history_cancel),
-                    onClick = onDismiss,
-                )
-            },
-            actions = {
-                DsTopBarIconButton(
-                    icon = DsRoundedIcons.Check,
-                    contentDescription = stringResource(R.string.team_dot_action_save),
-                    onClick = {
-                        onSave(name, groupAvatar, ownerName, ownerAvatar)
-                        onDismiss()
-                    },
-                )
-            },
-        )
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true,
+        title = stringResource(R.string.team_dot_group_profile_row_title),
+        headerActions = {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Check,
+                contentDescription = stringResource(R.string.team_dot_action_save),
+                onClick = {
+                    onSave(name, groupAvatar, ownerName, ownerAvatar)
+                    onDismiss()
+                },
+            )
+        },
+    ) {
         DsSheetScrollColumn(
             contentPadding = PaddingValues(
-                horizontal = AgclioDesign.spacing.screenHorizontal,
-                vertical = AgclioDesign.spacing.md,
+                start = AgclioDesign.spacing.screenHorizontal,
+                end = AgclioDesign.spacing.screenHorizontal,
+                bottom = AgclioDesign.spacing.md,
             ),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
             DsFormGroup {
                 DsFormFieldRow(
@@ -97,6 +90,7 @@ internal fun TeamDotGroupProfileEditorSheet(
                     showDivider = false,
                 )
             }
+            DsSectionFooter(text = stringResource(R.string.team_dot_group_profile_editor_subtitle))
         }
     }
 }
@@ -113,45 +107,39 @@ internal fun TeamDotGroupAnnouncementSheet(
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        DsSheetHeader(
-            title = stringResource(R.string.team_dot_group_announcement_label),
-            subtitle = stringResource(R.string.team_dot_group_announcement_editor_subtitle),
-            leading = {
-                DsTopBarIconButton(
-                    icon = DsRoundedIcons.Close,
-                    contentDescription = stringResource(R.string.team_dot_clear_history_cancel),
-                    onClick = onDismiss,
-                )
-            },
-            actions = {
-                DsTopBarIconButton(
-                    icon = DsRoundedIcons.Check,
-                    contentDescription = stringResource(R.string.team_dot_action_save),
-                    enabled = !saving,
-                    onClick = {
-                        if (!saving) {
-                            val submitted = text
-                            val shouldNotify = notifyAll
-                            saving = true
-                            scope.launch {
-                                try {
-                                    if (onSave(submitted, shouldNotify) && (draft ?: initialText) == submitted && notifyAll == shouldNotify) {
-                                        onDismiss()
-                                    }
-                                } finally {
-                                    saving = false
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true,
+        title = stringResource(R.string.team_dot_group_announcement_label),
+        headerActions = {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Check,
+                contentDescription = stringResource(R.string.team_dot_action_save),
+                enabled = !saving,
+                onClick = {
+                    if (!saving) {
+                        val submitted = text
+                        val shouldNotify = notifyAll
+                        saving = true
+                        scope.launch {
+                            try {
+                                if (onSave(submitted, shouldNotify) && (draft ?: initialText) == submitted && notifyAll == shouldNotify) {
+                                    onDismiss()
                                 }
+                            } finally {
+                                saving = false
                             }
                         }
-                    },
-                )
-            },
-        )
+                    }
+                },
+            )
+        },
+    ) {
         DsSheetScrollColumn(
             contentPadding = PaddingValues(
-                horizontal = AgclioDesign.spacing.screenHorizontal,
-                vertical = AgclioDesign.spacing.md,
+                start = AgclioDesign.spacing.screenHorizontal,
+                end = AgclioDesign.spacing.screenHorizontal,
+                bottom = AgclioDesign.spacing.md,
             ),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {

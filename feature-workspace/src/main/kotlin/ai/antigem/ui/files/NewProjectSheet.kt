@@ -85,12 +85,6 @@ internal fun NewProjectSheet(
                 } else {
                     DsSheetHeader(title = stringResource(R.string.explorer_dialogs_new_project)) {
                         DsIconButton(
-                            icon = DsRoundedIcons.Close,
-                            label = stringResource(R.string.accounts_ui_cancel),
-                            enabled = !busy,
-                            onClick = onDismiss,
-                        )
-                        DsIconButton(
                             icon = DsRoundedIcons.Check,
                             label = stringResource(R.string.explorer_dialogs_create_open),
                             enabled = canCreate,

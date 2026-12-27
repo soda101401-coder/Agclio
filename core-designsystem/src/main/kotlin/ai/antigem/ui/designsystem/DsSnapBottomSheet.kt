@@ -735,6 +735,7 @@ fun DsSnapBottomSheet(
                                 CompositionLocalProvider(
                                     LocalOverscrollFactory provides null,
                                     LocalDsSheetContainerColor provides containerColor,
+                                    LocalDsSheetDismiss provides if (dismissible) ({ requestAnimatedDismiss() }) else null,
                                 ) {
                                     Column(
                                         modifier = Modifier

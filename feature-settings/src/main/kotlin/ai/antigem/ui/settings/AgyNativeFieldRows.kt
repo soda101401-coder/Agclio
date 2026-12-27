@@ -91,6 +91,7 @@ internal fun AgyNativeFieldDialog(field: AgyNativeField, onDismiss: () -> Unit, 
         DsSheetHeader(
             title = field.label,
             subtitle = field.detail.ifBlank { stringResource(R.string.agclio_agy_extension_field_scope) },
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
         )
         DsSheetScrollColumn(
             contentPadding = PaddingValues(

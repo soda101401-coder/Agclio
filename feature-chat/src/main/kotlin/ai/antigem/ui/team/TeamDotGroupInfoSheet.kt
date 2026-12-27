@@ -128,7 +128,7 @@ internal fun TeamDotGroupInfoSheet(
                         DsSheetScrollColumn(
                             contentPadding = PaddingValues(
                                 horizontal = AgclioDesign.spacing.screenHorizontal,
-                                vertical = AgclioDesign.spacing.sm,
+                                vertical = AgclioDesign.spacing.md,
                             ),
                             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
                         ) {

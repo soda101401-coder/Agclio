@@ -342,18 +342,6 @@ internal fun VoicePickerSheet(
         ) {
             DsSheetHeader(
                 title = stringResource(R.string.voice_upgrade_pick_voice_title),
-                actions = {
-                    DsCircleIconButton(
-                        icon = DsRoundedIcons.Close,
-                        contentDescription = stringResource(R.string.accounts_ui_close),
-                        onClick = onDismiss,
-                        size = 32.dp,
-                        iconSize = 16.dp,
-                        containerColor = itemFill,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        border = null
-                    )
-                }
             )
 
             Column(
