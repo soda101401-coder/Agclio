@@ -552,7 +552,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             cwd = store.currentConversation.value?.let {
                 it.workingDirectory ?: it.workspaceUri?.removePrefix("file://")
             }?.takeIf(String::isNotBlank),
-            allowBypassBreaker = true,
         )
         return ownsSelectedRoute()
     }

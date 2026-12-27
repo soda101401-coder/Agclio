@@ -37,7 +37,7 @@ class AcpSessionSettingsPageTest {
     }
 
     @Test
-    fun entryRequiresCurrentReadyNativeOptionsAndDoesNotDependOnModel() {
+    fun entryUsesSameOwnerConfirmedOptionsWithoutConnectionOrModelGate() {
         val native = Conversation(id = "chat", sessionId = "session", acpProvider = "provider")
         val target = AcpSessionSettingsTarget("chat", "provider", "session")
         val option = AgentControl("mode", "Mode", "plan", listOf(AgentControlChoice("plan", "Plan")),
@@ -51,7 +51,7 @@ class AcpSessionSettingsPageTest {
         assertNull(resolveAcpSessionSettingsTarget(native.copy(sessionId = ""), ready))
         assertNull(resolveAcpSessionSettingsTarget(native.copy(acpProvider = null), ready))
         assertNull(resolveAcpSessionSettingsTarget(native, ready.copy(conversationId = "other")))
-        assertNull(resolveAcpSessionSettingsTarget(native, ready.copy(connection = AgentConnection.DISCONNECTED)))
+        assertEquals(target, resolveAcpSessionSettingsTarget(native, ready.copy(connection = AgentConnection.DISCONNECTED)))
         assertNull(resolveAcpSessionSettingsTarget(native, ready.copy(options = emptyList())))
         assertNull(resolveAcpSessionSettingsTarget(native, ready.copy(options = listOf(
             option.copy(placement = AgentControlPlacement.SETTINGS)))))

@@ -7,7 +7,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 
@@ -57,51 +56,37 @@ class LocalProviderWakeCoordinatorTest {
     }
 
     @Test
-    fun repeatedFailuresTripBreakerUntilExplicitBypass() = runBlocking {
+    fun repeatedFailuresDoNotBlockLaterLaunchOrAnotherOwner() = runBlocking {
         val key = LocalProviderWakeCoordinator.WakeKey("default", "app:linux:debian", "agy")
+        val calls = AtomicInteger(0)
+        repeat(3) {
+            val failure = runCatching {
+                LocalProviderWakeCoordinator.ensureReadyInternal(key = key, transientDelayMs = 1L) {
+                    calls.incrementAndGet()
+                    throw IllegalStateException("offline")
+                }
+            }.exceptionOrNull()
+            assertTrue(failure is IllegalStateException)
+            assertEquals("offline", failure?.message)
+        }
+        assertEquals(6, calls.get())
+        val anotherOwner = key.copy(profile = "another", runtimeId = "app:linux:ubuntu")
+        assertEquals("other-ready", LocalProviderWakeCoordinator.ensureReadyInternal(anotherOwner) { "other-ready" })
+        assertEquals("recovered", LocalProviderWakeCoordinator.ensureReadyInternal(key) { "recovered" })
+    }
 
-        // First call fails twice (initial + transient retry = 2 failures recorded).
-        try {
-            LocalProviderWakeCoordinator.ensureReadyInternal(key = key, transientDelayMs = 1L) {
-                throw IllegalStateException("offline-1")
+    @Test
+    fun immediatelyFailedFlightDoesNotLeaveAStaleDeferred() = runBlocking {
+        val key = LocalProviderWakeCoordinator.WakeKey("default", "app:linux:debian", "codex")
+        repeat(50) {
+            val failed = runCatching {
+                LocalProviderWakeCoordinator.ensureReadyInternal(key, stillValid = { false }) {
+                    throw IllegalStateException("fast-failure")
+                }
             }
-            fail("Expected failure")
-        } catch (_: IllegalStateException) {
-            // expected
+            assertEquals("fast-failure", failed.exceptionOrNull()?.message)
+            val recovered = LocalProviderWakeCoordinator.ensureReadyInternal(key) { "ready-$it" }
+            assertEquals("ready-$it", recovered)
         }
-
-        // Second call records 3rd failure and trips the breaker.
-        try {
-            LocalProviderWakeCoordinator.ensureReadyInternal(key = key, transientDelayMs = 1L) {
-                throw IllegalStateException("offline-2")
-            }
-            fail("Expected failure")
-        } catch (_: IllegalStateException) {
-            // expected
-        }
-
-        assertTrue(CliLaunchCircuitBreaker.isTripped("agy"))
-
-        // Automatic wake fails fast without invoking launcher.
-        val skippedCalls = AtomicInteger(0)
-        try {
-            LocalProviderWakeCoordinator.ensureReadyInternal(key = key) {
-                skippedCalls.incrementAndGet()
-                "should-not-run"
-            }
-            fail("Expected circuit-breaker rejection")
-        } catch (_: IllegalStateException) {
-            // expected
-        }
-        assertEquals(0, skippedCalls.get())
-
-        // Explicit user reconnect bypasses and resets the breaker.
-        val recovered = LocalProviderWakeCoordinator.ensureReadyInternal(
-            key = key,
-            allowBypassBreaker = true,
-        ) {
-            "recovered"
-        }
-        assertEquals("recovered", recovered)
     }
 }

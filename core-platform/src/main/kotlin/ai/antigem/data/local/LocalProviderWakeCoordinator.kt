@@ -5,6 +5,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,8 +24,8 @@ import org.json.JSONObject
  *    round-trip.
  * 2. Concurrent wake callers share the same in-flight launch instead of racing
  *    to spawn duplicate processes.
- * 3. All providers share [CliLaunchCircuitBreaker] (one 500ms transient retry,
- *    tripping after 3 failures within 60s; explicit user reconnect resets it).
+ * 3. A failed launch permits one short, scope-valid transient retry; a later
+ *    request always executes the actual launcher instead of a global failure gate.
  */
 object LocalProviderWakeCoordinator {
     internal data class WakeKey(
@@ -34,7 +35,7 @@ object LocalProviderWakeCoordinator {
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val inFlight = ConcurrentHashMap<WakeKey, Deferred<RuntimeBridgeHooks.SessionHostReceipt>>()
+    private val inFlight = ConcurrentHashMap<WakeKey, Deferred<*>>()
 
     suspend fun ensureReady(
         context: Context,
@@ -43,7 +44,6 @@ object LocalProviderWakeCoordinator {
         runtimeId: String,
         cwd: String? = null,
         intent: JSONObject = JSONObject(),
-        allowBypassBreaker: Boolean = false,
         stillValid: () -> Boolean = { true },
     ): RuntimeBridgeHooks.SessionHostReceipt {
         val normalizedProvider = provider.trim().lowercase(Locale.ROOT)
@@ -58,7 +58,6 @@ object LocalProviderWakeCoordinator {
 
         return ensureReadyInternal(
             key = WakeKey(profile = profile, runtimeId = runtimeId, provider = normalizedProvider),
-            allowBypassBreaker = allowBypassBreaker,
             stillValid = stillValid,
             launcher = { RuntimeBridgeHooks.executeSessionHostCapability(context.applicationContext, request) },
         )
@@ -66,68 +65,46 @@ object LocalProviderWakeCoordinator {
 
     internal suspend fun <T> ensureReadyInternal(
         key: WakeKey,
-        allowBypassBreaker: Boolean = false,
         stillValid: () -> Boolean = { true },
         transientDelayMs: Long? = null,
         launcher: suspend () -> T,
     ): T {
-        if (allowBypassBreaker) {
-            CliLaunchCircuitBreaker.recordSuccess(key.provider)
-        } else if (CliLaunchCircuitBreaker.isTripped(key.provider)) {
-            throw IllegalStateException(
-                "Provider ${key.provider} failed repeatedly; retry explicitly after checking login or environment",
-            )
-        }
+        while (true) {
+            val existing = inFlight[key]
+            if (existing != null) {
+                if (existing.isCompleted) {
+                    inFlight.remove(key, existing)
+                    continue
+                }
+                @Suppress("UNCHECKED_CAST")
+                return (existing as Deferred<T>).await()
+            }
 
-        @Suppress("UNCHECKED_CAST")
-        val existing = inFlight[key] as? Deferred<T>
-        if (existing != null && existing.isActive) {
-            return existing.await()
-        }
-
-        val created: Deferred<T> = scope.async {
-            try {
+            // Register the lazy flight before any launcher can complete. The
+            // completion callback removes only this exact flight, never its successor.
+            val created = scope.async(start = CoroutineStart.LAZY) {
                 try {
                     launcher()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (firstFailure: Exception) {
-                    val retryDelay = CliLaunchCircuitBreaker.recordFailure(key.provider)
-                    if (retryDelay != null && stillValid()) {
-                        delay(transientDelayMs ?: retryDelay)
-                        check(stillValid()) { "Local wake scope changed before retry" }
-                        try {
-                            launcher()
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (secondFailure: Exception) {
-                            CliLaunchCircuitBreaker.recordFailure(key.provider)
-                            throw secondFailure
-                        }
-                    } else {
-                        throw firstFailure
-                    }
-                }.also {
-                    CliLaunchCircuitBreaker.recordSuccess(key.provider)
+                } catch (failure: Exception) {
+                    if (!stillValid()) throw failure
+                    delay(transientDelayMs ?: 500L)
+                    check(stillValid()) { "Local wake scope changed before retry" }
+                    launcher()
                 }
-            } finally {
-                inFlight.remove(key)
             }
-        }
-
-        @Suppress("UNCHECKED_CAST")
-        val raceWinner = inFlight.putIfAbsent(key, created as Deferred<RuntimeBridgeHooks.SessionHostReceipt>)
-        if (raceWinner != null) {
+            val raceWinner = inFlight.putIfAbsent(key, created)
+            if (raceWinner == null) {
+                created.invokeOnCompletion { inFlight.remove(key, created) }
+                return created.await()
+            }
             created.cancel()
-            @Suppress("UNCHECKED_CAST")
-            return (raceWinner as Deferred<T>).await()
         }
-        return created.await()
     }
 
     internal fun resetForTests() {
         inFlight.values.forEach { it.cancel() }
         inFlight.clear()
-        CliLaunchCircuitBreaker.resetForTests()
     }
 }

@@ -5,15 +5,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 
 class AndroidCliSleepSchedulerTest {
-
-    @Before
-    fun setUp() {
-        CliLaunchCircuitBreaker.resetForTests()
-    }
 
     @Test
     fun tierConfigsMatchAgreedThresholds() {
@@ -192,17 +186,4 @@ class AndroidCliSleepSchedulerTest {
         assertEquals(15_000L, backedOff.nextWakeDelayMs)
     }
 
-    @Test
-    fun launchCircuitBreakerRetriesOnceThenTripsAtThreeFailures() {
-        assertFalse(CliLaunchCircuitBreaker.isTripped("claude", nowMs = 1_000L))
-        assertEquals(500L, CliLaunchCircuitBreaker.recordFailure("claude", nowMs = 1_000L))
-        assertFalse(CliLaunchCircuitBreaker.isTripped("claude", nowMs = 1_500L))
-        assertNull(CliLaunchCircuitBreaker.recordFailure("claude", nowMs = 2_000L))
-        assertFalse(CliLaunchCircuitBreaker.isTripped("claude", nowMs = 2_500L))
-        assertNull(CliLaunchCircuitBreaker.recordFailure("claude", nowMs = 3_000L))
-        assertTrue(CliLaunchCircuitBreaker.isTripped("claude", nowMs = 3_500L))
-
-        CliLaunchCircuitBreaker.recordSuccess("claude")
-        assertFalse(CliLaunchCircuitBreaker.isTripped("claude", nowMs = 4_000L))
-    }
 }

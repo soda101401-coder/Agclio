@@ -195,57 +195,6 @@ internal class CliSleepPolicyEngine(
     }
 }
 
-/**
- * Unified per-CLI launch failure circuit-breaker (60s window, 3 failures trip).
- * First transient failure allows one short retry (500ms); repeated failures
- * trip the breaker to prevent background crash-loops.
- */
-internal object CliLaunchCircuitBreaker {
-    private const val WINDOW_MS = 60_000L
-    private const val MAX_FAILURES_IN_WINDOW = 3
-    private const val TRANSIENT_RETRY_DELAY_MS = 500L
-
-    private val failuresByProvider = mutableMapOf<String, ArrayDeque<Long>>()
-
-    @Synchronized
-    fun isTripped(provider: String, nowMs: Long = SystemClock.elapsedRealtime()): Boolean {
-        val key = provider.trim().lowercase(Locale.ROOT)
-        val queue = failuresByProvider[key] ?: return false
-        prune(queue, nowMs)
-        return queue.size >= MAX_FAILURES_IN_WINDOW
-    }
-
-    /**
-     * Records a launch failure and returns the transient retry delay (500ms) only
-     * on the first failure in the window; returns null once further automatic
-     * retries should stop.
-     */
-    @Synchronized
-    fun recordFailure(provider: String, nowMs: Long = SystemClock.elapsedRealtime()): Long? {
-        val key = provider.trim().lowercase(Locale.ROOT)
-        val queue = failuresByProvider.getOrPut(key) { ArrayDeque() }
-        prune(queue, nowMs)
-        queue.addLast(nowMs)
-        return if (queue.size == 1) TRANSIENT_RETRY_DELAY_MS else null
-    }
-
-    @Synchronized
-    fun recordSuccess(provider: String) {
-        failuresByProvider.remove(provider.trim().lowercase(Locale.ROOT))
-    }
-
-    @Synchronized
-    fun resetForTests() {
-        failuresByProvider.clear()
-    }
-
-    private fun prune(queue: ArrayDeque<Long>, nowMs: Long) {
-        while (queue.isNotEmpty() && nowMs - queue.first() > WINDOW_MS) {
-            queue.removeFirst()
-        }
-    }
-}
-
 internal fun extractLiveLocalProviders(inventory: JSONObject): Set<String> {
     val live = mutableSetOf<String>()
 
