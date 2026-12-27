@@ -126,7 +126,7 @@
     <string name="main_ui_workspace">"工作区"</string>
     <string name="main_ui_y">"%1$s 年前"</string>
     <string name="main_ui_new_chat_title">"新建聊天"</string>
-    <string name="chat_history_drawer_new_chat_short">"对话"</string>
+    <string name="chat_history_drawer_new_chat_short">"新建"</string>
     <string name="main_ui_conversation_title">"聊天"</string>
     <string name="main_ui_walkthrough">"操作指南"</string>
 </resources>

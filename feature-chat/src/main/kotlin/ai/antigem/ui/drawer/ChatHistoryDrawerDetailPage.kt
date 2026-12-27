@@ -14,9 +14,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsDockCollapseLowerLayer
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.dsElasticPress
-import ai.antigem.ui.designsystem.dsFloatingSurfaceChrome
-import ai.antigem.ui.designsystem.dsMaterialCardColor
-import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
+import ai.antigem.ui.designsystem.dsFloatingControlElevation
 import ai.antigem.ui.designsystem.dsObjectItemMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -141,28 +139,24 @@ internal fun ChatHistoryV5WorkspaceDetailPage(
 
 @Composable
 internal fun ChatHistoryV5NewChatButton(
-    card: Color,
     colors: ColorScheme,
     dockProgress: () -> Float,
     onNewChat: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val newChatInteraction = remember { MutableInteractionSource() }
-    val newChatGlass = dsMaterialHasBackdrop()
     val isDark = isAppInDarkTheme()
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
             .dsDockCollapseLowerLayer(progress = dockProgress, slideDistanceDp = 64.dp)
-            .dsElasticPress(enabled = !newChatGlass, highlightShape = CircleShape)
-            .dsFloatingSurfaceChrome(
+            .dsElasticPress(enabled = true, highlightShape = CircleShape)
+            .dsFloatingControlElevation(
                 shape = CircleShape,
                 isDark = isDark,
-                backdropBase = card,
-                pressedScale = 1.03f,
             )
             .clip(CircleShape)
-            .background(if (newChatGlass) Color.Transparent else dsMaterialCardColor(card))
+            .background(colors.primary)
             .clickable(
                 interactionSource = newChatInteraction,
                 indication = LocalIndication.current,
@@ -172,7 +166,7 @@ internal fun ChatHistoryV5NewChatButton(
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(
-            LocalContentColor provides colors.primary,
+            LocalContentColor provides colors.onPrimary,
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 18.dp),

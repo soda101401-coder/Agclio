@@ -607,7 +607,6 @@ internal fun BoxScope.ChatHistoryDrawerChromeOverlays(
     )
 
     ChatHistoryV5NewChatButton(
-        card = card,
         colors = colors,
         dockProgress = drawerDockCollapseProgress,
         onNewChat = onNewChat,
