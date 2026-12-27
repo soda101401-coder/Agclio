@@ -410,8 +410,15 @@ object MemoryBridgeClient {
         return record
     }
 
-    suspend fun applied(key: String, scope: String = storageScope()): Result<Applied> =
-        get("/applied?key=${enc(key)}", scope).mapCatching { decodeApplied(it, key) }
+    fun isLocalStorageScope(scope: String): Boolean =
+        scope.startsWith("local:") || scope.startsWith("shared-local:")
+
+    suspend fun applied(
+        key: String,
+        scope: String = storageScope(),
+        namespace: String = DEFAULT_NAMESPACE,
+    ): Result<Applied> =
+        get("/applied?key=${enc(key)}", scope, namespace).mapCatching { decodeApplied(it, key) }
 
     @Serializable
     data class UndoFile(val id: String, val current: String?, val previous: String?)
@@ -422,10 +429,14 @@ object MemoryBridgeClient {
     fun canUndoLegacyBlock(scope: String): Boolean =
         scope == storageScope()
 
-    suspend fun previewUndo(key: String, scope: String): Result<UndoPreview> {
-        if (!canUndoLegacyBlock(scope) || !scope.startsWith("local:"))
+    suspend fun previewUndo(
+        key: String,
+        scope: String,
+        namespace: String = DEFAULT_NAMESPACE,
+    ): Result<UndoPreview> {
+        if (!canUndoLegacyBlock(scope) || !isLocalStorageScope(scope))
             return Result.failure(IllegalStateException("记忆存储环境已切换。"))
-        return post("/undo/preview", JSONObject().put("key", key), syncClient, scope).mapCatching {
+        return post("/undo/preview", JSONObject().put("key", key), syncClient, scope, namespace).mapCatching {
             val raw = (it["preview"] as? JsonObject)?.get("changes") as? kotlinx.serialization.json.JsonArray
                 ?: error("Missing memory undo changes")
             require(raw.all { row -> row is JsonObject && listOf("current", "previous").all { name ->
@@ -443,12 +454,17 @@ object MemoryBridgeClient {
         }
     }
 
-    suspend fun undo(key: String, scope: String = storageScope(), token: String? = null): Result<Applied> {
-        if (!canUndoLegacyBlock(scope) || (scope.startsWith("local:") && token.isNullOrBlank()))
+    suspend fun undo(
+        key: String,
+        scope: String = storageScope(),
+        token: String? = null,
+        namespace: String = DEFAULT_NAMESPACE,
+    ): Result<Applied> {
+        if (!canUndoLegacyBlock(scope) || (isLocalStorageScope(scope) && token.isNullOrBlank()))
             return Result.failure(IllegalStateException("请重新预览并确认记忆撤销。"))
         val body = JSONObject().put("key", key)
         if (token != null) body.put("token", token)
-        return post("/undo", body, syncClient, scope).mapCatching {
+        return post("/undo", body, syncClient, scope, namespace).mapCatching {
             decodeApplied(it, key).also { record ->
                 require(record.found && record.undone) { "Memory undo not confirmed" }
             }

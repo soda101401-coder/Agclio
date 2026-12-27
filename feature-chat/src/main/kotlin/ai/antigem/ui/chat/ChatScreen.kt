@@ -664,17 +664,21 @@ fun ChatScreen(
                 )
                         }
                     } else {
-                        ai.antigem.ui.team.TeamDotScreen(
-                            controller = teamDotController,
-                            onBackToChat = { scope.launch { teamDotPagerState.animateScrollToPage(0) } },
-                            onStartVoiceCall = if (voice.voiceEnabled && voice.session.phase == VoiceSessionPhase.IDLE) {
-                                {
-                                    if (teamDotController.prepareVoiceCall() != null) {
-                                        voice.startCascadedSession?.invoke()
+                        CompositionLocalProvider(
+                            ai.antigem.ui.components.LocalMemoryNamespace provides ai.antigem.data.memory.MemoryBridgeClient.DOT_NAMESPACE
+                        ) {
+                            ai.antigem.ui.team.TeamDotScreen(
+                                controller = teamDotController,
+                                onBackToChat = { scope.launch { teamDotPagerState.animateScrollToPage(0) } },
+                                onStartVoiceCall = if (voice.voiceEnabled && voice.session.phase == VoiceSessionPhase.IDLE) {
+                                    {
+                                        if (teamDotController.prepareVoiceCall() != null) {
+                                            voice.startCascadedSession?.invoke()
+                                        }
                                     }
-                                }
-                            } else null,
-                        )
+                                } else null,
+                            )
+                        }
                     }
                 }
             }

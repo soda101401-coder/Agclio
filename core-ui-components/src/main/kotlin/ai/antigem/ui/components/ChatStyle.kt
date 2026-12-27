@@ -114,6 +114,7 @@ internal enum class ChatStyle(
 
 val LocalChatVisualStyle = compositionLocalOf<ChatVisualStyle?> { null }
 val LocalChatDisplayMode = compositionLocalOf { ChatDisplayMode.STANDARD }
+val LocalMemoryNamespace = compositionLocalOf { ai.antigem.data.memory.MemoryBridgeClient.DEFAULT_NAMESPACE }
 
 internal fun ChatVisualStyle?.tokens(): ChatStyle? = when (this) {
     ChatVisualStyle.MINIMAL -> ChatStyle.MINIMAL

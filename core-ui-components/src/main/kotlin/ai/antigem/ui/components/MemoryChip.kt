@@ -1,44 +1,41 @@
 package ai.antigem.ui.components
 
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
 import ai.antigem.core.resources.R
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import kotlinx.coroutines.ensureActive
+import ai.antigem.data.memory.AgentMemory
+import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.chatContentColors
-import androidx.compose.ui.res.stringResource
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
+import ai.antigem.ui.designsystem.dsSheetHeightCap
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import ai.antigem.data.memory.AgentMemory
-import ai.antigem.data.memory.MemoryBridgeClient
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** Agent memory: the ```agclio-memory (and legacy ```antigem-memory) blocks agents write in their replies. */
@@ -107,10 +104,22 @@ object MemoryBlocks {
     }
 }
 
+private fun compactMemorySummary(description: String, text: String, file: String): String? {
+    val raw = description.trim().ifBlank {
+        text.lineSequence()
+            .map { it.trim().trimStart('#', '-', '*', '>', ' ').trim() }
+            .firstOrNull { it.isNotEmpty() }
+            .orEmpty()
+    }.ifBlank { file.trim() }
+    if (raw.isEmpty()) return null
+    val oneLine = raw.replace(Regex("\\s+"), " ").trim()
+    return if (oneLine.length > 18) oneLine.take(18).trimEnd() + "…" else oneLine
+}
+
 /**
- * An ```agclio-memory block in a reply: a full-width chip instead of the raw block, telling what the bridge did
- * with it (it gets the chat a moment after the turn). Tap to see what the agent wrote; Undo asks first (it cannot be
- * redone). [complete]: the block's closing fence arrived.
+ * An ```agclio-memory block in a reply: a 38dp single-row inline status capsule with a concise
+ * summary. Tap to reveal the borderless L0 summary body and scope/undo footer; Undo opens an L3
+ * bottom sheet to review current vs. restored content before confirming.
  */
 @Composable
 fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifier) {
@@ -118,6 +127,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     val key = remember(body) { MemoryBridgeClient.blockKey(body) }
     val enabled by AgentMemory.enabled.collectAsStateWithLifecycle()
     val changes by AgentMemory.changes.collectAsStateWithLifecycle()
+    val memoryNamespace = LocalMemoryNamespace.current
     val currentScope = observedPersistenceStorageScope()
     val storageScope = remember(key) { currentScope }
     val scopeMatches = storageScope == currentScope && MemoryBridgeClient.canUndoLegacyBlock(storageScope)
@@ -132,7 +142,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     val scope = rememberCoroutineScope()
 
     val readError = stringResource(R.string.memory_receipt_read_error)
-    LaunchedEffect(key, storageScope, complete, enabled, changes, scopeMatches, readError) {
+    LaunchedEffect(key, storageScope, memoryNamespace, complete, enabled, changes, scopeMatches, readError) {
         confirmUndo = false
         undoPreview = null
         if (!complete || !scopeMatches) return@LaunchedEffect
@@ -142,7 +152,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
         // Keep the previous remote opt-in gate for historical block lookups.
         if (storageScope.startsWith("remote:") && !enabled) return@LaunchedEffect
         // The completion handler writes the block; the renderer only reads its receipt.
-        val result = MemoryBridgeClient.applied(key, storageScope)
+        val result = MemoryBridgeClient.applied(key, storageScope, memoryNamespace)
         ensureActive()
         result.onSuccess { status = it }
             .onFailure { error = it.message ?: readError }
@@ -150,13 +160,15 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     }
 
     val s = status
+    val isSaveError = error != null || (s?.found == true && s.action == "error")
+    val isSavedSuccess = s?.found == true && !s.undone && s.action in setOf("saved", "updated")
     val title = when {
         !complete -> stringResource(R.string.memory_receipt_request)
         !scopeMatches -> stringResource(R.string.memory_receipt_scope_changed)
         storageScope.startsWith("remote:") && !enabled -> stringResource(R.string.memory_receipt_not_read)
         error != null && s == null -> stringResource(R.string.memory_receipt_read_failed)
         s?.found == true && s.undone -> stringResource(R.string.memory_receipt_undone)
-        s?.found == true && s.action == "error" -> stringResource(R.string.memory_receipt_save_failed, s.error.orEmpty())
+        s?.found == true && s.action == "error" -> "未保存记忆"
         s?.found == true && s.action == "deleted" -> stringResource(R.string.memory_receipt_deleted)
         s?.found == true && s.action == "updated" -> stringResource(R.string.memory_receipt_updated)
         s?.found == true -> stringResource(R.string.memory_receipt_saved)
@@ -164,99 +176,122 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
         else -> stringResource(R.string.memory_receipt_loading)
     }
     val description = s?.description?.takeIf { it.isNotBlank() } ?: info.description
-    val localRecord = storageScope.startsWith("local:")
+    val briefSummary = remember(description, info.text, info.file) {
+        compactMemorySummary(description, info.text, info.file)
+    }
+    val localRecord = MemoryBridgeClient.isLocalStorageScope(storageScope)
     val canUndo = complete && scopeMatches && (localRecord || enabled) &&
         s?.found == true && !s.undone && s.action in setOf("saved", "updated", "deleted")
 
-    val errorColor = chatContentColors().error
+    val contentColors = chatContentColors()
+    val iconTint = when {
+        isSaveError -> contentColors.error
+        isSavedSuccess -> contentColors.success
+        else -> agentThinkingForeground()
+    }
+    val savedScope = when {
+        s?.id?.startsWith("projects/") == true -> "project"
+        s?.id?.startsWith("global/") == true -> "global"
+        else -> info.scope
+    }
+    val scopeLabel = buildString {
+        append(
+            when (savedScope) {
+                "project" -> "此项目"
+                else -> "全局"
+            }
+        )
+        if (!info.delete && info.mode == "always") append(" · 始终生效")
+    }
+    val errorDetail = error ?: s?.error?.takeIf { s.found && s.action == "error" && it.isNotBlank() }
+    val bodyPreview = when {
+        info.delete -> "请求移除记忆“${info.file.ifBlank { "此记忆" }}”。"
+        info.text.isNotBlank() -> info.text
+        description.isNotBlank() -> description
+        else -> ""
+    }
+
     ChatInlineStatusCard(
         icon = DsRoundedIcons.Memory,
         title = title,
-        summary = info.file.takeIf { it.isNotBlank() },
-        iconTint = if (error != null) errorColor else agentThinkingForeground(),
+        summary = briefSummary,
+        iconTint = iconTint,
         active = !asked && complete && scopeMatches,
         expanded = expanded,
         onToggle = { expanded = !expanded },
         modifier = modifier,
-        subContent = error?.let { err ->
-            {
-                Text(
-                    text = err,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = errorColor,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
         expandedContent = {
-            Column(Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm)) {
-                if (busy || canUndo) {
-                    DsButton(
-                        text = stringResource(R.string.browser_screen_undo),
-                        onClick = {
-                            if (busy || !MemoryBridgeClient.canUndoLegacyBlock(storageScope)) return@DsButton
-                            undoPreview = null
-                            if (localRecord) {
-                                busy = true
-                                scope.launch {
-                                    try {
-                                        MemoryBridgeClient.previewUndo(key, storageScope)
-                                            .onSuccess { preview ->
-                                                if (MemoryBridgeClient.canUndoLegacyBlock(storageScope)) {
-                                                    undoPreview = preview
-                                                    error = null
-                                                    confirmUndo = true
-                                                }
-                                            }
-                                            .onFailure { error = it.message ?: "无法预览记忆撤销" }
-                                    } finally { busy = false }
-                                }
-                            } else confirmUndo = true
-                        },
-                        kind = DsButtonKind.TEXT,
-                        leadingIcon = DsRoundedIcons.Undo,
-                        enabled = !busy,
-                        loading = busy,
-                        minHeight = 36.dp
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            ) {
+                if (!errorDetail.isNullOrBlank()) {
+                    Text(
+                        text = errorDetail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = contentColors.error,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (description.isNotBlank() && description != info.description) MemoryField("实际描述", description)
-                if (info.delete) {
-                    MemoryField("请求删除", info.file.ifBlank { "（无名称）" })
-                } else {
-                    MemoryField("名称", info.file)
-                    MemoryField("模式", when (info.mode) {
-                        "always" -> "始终：每个聊天都会完整带上"
-                        "passive" -> "被动：相关时列出"
-                        else -> ""
-                    })
-                    val savedScope = when {
-                        s?.id?.startsWith("projects/") == true -> "project"
-                        s?.id?.startsWith("global/") == true -> "global"
-                        else -> info.scope
+                if (bodyPreview.isNotBlank()) {
+                    SelectionContainer {
+                        Text(
+                            text = bodyPreview,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 5,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
-                    MemoryField("范围", when (savedScope) {
-                        "project" -> "此项目"
-                        "global" -> "所有项目"
-                        else -> ""
-                    })
-                    MemoryField("描述", info.description)
                 }
-                if (s?.found == true && s.id.isNotBlank()) MemoryField("文件", s.id)
-                if (info.text.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Surface(
-                        shape = RoundedCornerShape(AgclioDesign.radii.sm),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        SelectionContainer {
-                            Text(info.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(AgclioDesign.spacing.md))
-                        }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = scopeLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (busy || canUndo) {
+                        DsButton(
+                            text = stringResource(R.string.browser_screen_undo),
+                            onClick = {
+                                if (busy || !MemoryBridgeClient.canUndoLegacyBlock(storageScope)) return@DsButton
+                                undoPreview = null
+                                if (localRecord) {
+                                    busy = true
+                                    scope.launch {
+                                        try {
+                                            MemoryBridgeClient.previewUndo(key, storageScope, memoryNamespace)
+                                                .onSuccess { preview ->
+                                                    if (MemoryBridgeClient.canUndoLegacyBlock(storageScope)) {
+                                                        undoPreview = preview
+                                                        error = null
+                                                        confirmUndo = true
+                                                    }
+                                                }
+                                                .onFailure { error = it.message ?: "无法预览记忆撤销" }
+                                        } finally { busy = false }
+                                    }
+                                } else {
+                                    confirmUndo = true
+                                }
+                            },
+                            kind = DsButtonKind.TEXT,
+                            leadingIcon = DsRoundedIcons.Undo,
+                            enabled = !busy,
+                            loading = busy,
+                            minHeight = 36.dp,
+                        )
                     }
                 }
             }
-        }
+        },
     )
 
     if (confirmUndo && canUndo) {
@@ -264,73 +299,104 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
         val what = when (s?.action) {
             "deleted" -> "记忆“$name”将恢复到原来的样子。"
             "updated" -> "记忆“$name”将恢复为之前的文本。"
-            else -> "记忆“$name”已移除。"
+            else -> "记忆“$name”将被移除。"
         }
-        DsConfirmDialog(
+        val confirmEnabled = !busy && scopeMatches && (!localRecord || undoPreview != null)
+        DsBottomSheet(
+            onDismiss = { confirmUndo = false; undoPreview = null },
             title = stringResource(R.string.memory_chip_undo_this_memory_change),
-            message = if (localRecord)
-                "旧记录只保留修改前的内容。请核对当前文件及恢复内容；确认后会按以下预览恢复，可能覆盖后续编辑。"
-            else "$what 此操作无法撤销：若要重新保存，请让智能体添加，或在“设置 → 智能体 → 智能体记忆与历史”中添加。",
-            confirmEnabled = !busy && scopeMatches && (!localRecord || undoPreview != null),
-            content = {
-                undoPreview?.let { preview ->
-                    Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
-                        for (file in preview.changes) {
-                            SelectionContainer { Text(file.id, style = MaterialTheme.typography.titleSmall) }
-                            MemoryUndoContent("当前内容", file.current, "（文件不存在）")
-                            MemoryUndoContent("恢复后内容", file.previous, "（删除文件）")
-                            DsHairlineDivider(Modifier.padding(vertical = 8.dp))
-                        }
+            footer = {
+                Column(Modifier.fillMaxWidth()) {
+                    DsHairlineDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DsButton(
+                            text = stringResource(R.string.accounts_ui_cancel),
+                            onClick = { confirmUndo = false; undoPreview = null },
+                            kind = DsButtonKind.SECONDARY,
+                        )
+                        DsButton(
+                            text = stringResource(R.string.browser_screen_undo),
+                            onClick = {
+                                if (busy || !MemoryBridgeClient.canUndoLegacyBlock(storageScope) || (localRecord && undoPreview == null)) {
+                                    confirmUndo = false
+                                    undoPreview = null
+                                    error = "记忆存储环境或预览已变化，请重新读取。"
+                                    return@DsButton
+                                }
+                                val token = undoPreview?.token
+                                confirmUndo = false
+                                undoPreview = null
+                                busy = true
+                                scope.launch {
+                                    MemoryBridgeClient.undo(key, storageScope, token, memoryNamespace)
+                                        .onSuccess {
+                                            status = it
+                                            error = null
+                                            AgentMemory.changed()
+                                        }
+                                        .onFailure { error = it.message ?: "撤销失败" }
+                                    busy = false
+                                }
+                            },
+                            kind = DsButtonKind.DANGER,
+                            enabled = confirmEnabled,
+                        )
                     }
                 }
             },
-            confirmLabel = stringResource(R.string.browser_screen_undo),
-            dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            destructive = true,
-            onConfirm = {
-                if (busy || !MemoryBridgeClient.canUndoLegacyBlock(storageScope) || (localRecord && undoPreview == null)) {
-                    confirmUndo = false
-                    undoPreview = null
-                    error = "记忆存储环境或预览已变化，请重新读取。"
-                    return@DsConfirmDialog
-                }
-                val token = undoPreview?.token
-                confirmUndo = false
-                undoPreview = null
-                busy = true
-                scope.launch {
-                    MemoryBridgeClient.undo(key, storageScope, token)
-                        .onSuccess {
-                            status = it
-                            error = null
-                            AgentMemory.changed()
-
+        ) {
+            DsSheetScrollColumn(
+                modifier = Modifier.dsSheetHeightCap(0.65f),
+                contentPadding = PaddingValues(
+                    horizontal = AgclioDesign.spacing.md,
+                    vertical = AgclioDesign.spacing.sm,
+                ),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            ) {
+                Text(
+                    text = if (localRecord) {
+                        "请核对当前文件与恢复后内容；确认后会按以下预览恢复，可能覆盖后续编辑。"
+                    } else {
+                        "$what 此操作无法撤销：若要重新保存，请让智能体添加，或在“设置 → 智能体 → 智能体记忆与历史”中添加。"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                undoPreview?.let { preview ->
+                    for (file in preview.changes) {
+                        SelectionContainer {
+                            Text(file.id, style = MaterialTheme.typography.titleSmall)
                         }
-                        .onFailure { error = it.message ?: "撤销失败" }
-                    busy = false
+                        MemoryUndoContent("当前内容", file.current, "（文件不存在）")
+                        MemoryUndoContent("恢复后内容", file.previous, "（删除文件）")
+                        DsHairlineDivider(Modifier.padding(vertical = 4.dp))
+                    }
                 }
-            },
-            onDismiss = { confirmUndo = false; undoPreview = null }
-        )
-    }
-}
-
-/** One "label  value" line of an expanded memory chip (nothing when the value is blank). */
-@Composable
-private fun MemoryField(label: String, value: String) {
-    if (value.isBlank()) return
-    Row(Modifier.padding(bottom = 4.dp)) {
-        Text("$label  ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
-        Text(value, fontSize = 12.sp)
+            }
+        }
     }
 }
 
 /** Stack complete content rather than squeeze it beside a label in the undo preview. */
 @Composable
 private fun MemoryUndoContent(label: String, content: String?, absent: String) {
-    Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp),
+    )
     SelectionContainer {
-        Text(content?.ifEmpty { "（空文件）" } ?: absent, style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+        Text(
+            text = content?.ifEmpty { "（空文件）" } ?: absent,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        )
     }
 }

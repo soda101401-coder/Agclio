@@ -68,6 +68,14 @@ pub(in crate::services) fn with_scope<T>(
     );
     let ns = header_ns.or_else(|| state.memory_namespace.clone());
     let Some(id) = headers.get(HEADER).and_then(|v| v.to_str().ok()) else {
+        if crate::bootstrap::runtime_core().is_some() {
+            let home = resolve_home(&state.home_dir, "shared:default")?;
+            let scoped = SharedStoreState {
+                home_dir: home,
+                memory_namespace: ns,
+            };
+            return action(&scoped);
+        }
         if ns == state.memory_namespace {
             return action(state);
         }

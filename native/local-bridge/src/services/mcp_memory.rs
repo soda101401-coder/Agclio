@@ -184,6 +184,7 @@ fn collect_memories(root: &Path) -> io::Result<Vec<MemoryItem>> {
         Err(e) if e.kind()==io::ErrorKind::NotFound => {},
         Err(e) => return Err(e),
     }
+    let mut global_files = std::collections::HashSet::new();
     for (dir, scope, project_dir) in dirs {
         match fs::symlink_metadata(&dir) {
             Ok(meta) if meta.is_dir() => {},
@@ -202,8 +203,31 @@ fn collect_memories(root: &Path) -> io::Result<Vec<MemoryItem>> {
             let fallback_updated = meta.modified().ok()
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_millis() as i64).unwrap_or(0);
+            if scope == "global" {
+                global_files.insert(file.clone());
+            }
             items.push(parse_memory_item(&p, file, scope.clone(), project_dir.clone(), &content, fallback_updated));
         }
+    }
+    // Also surface regular .md files written directly under the bind-mounted memory root
+    // (e.g. /root/.agclio/memory/<name>.md) so host Memory Management can read, edit, and delete them.
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let p = entry.path();
+        let file = match entry.file_name().into_string() {
+            Ok(name) => name,
+            Err(_) => continue,
+        };
+        if !file.ends_with(".md") || file.starts_with('.') || file.eq_ignore_ascii_case("INDEX.md") { continue; }
+        let meta = fs::symlink_metadata(&p)?;
+        if !meta.is_file() || global_files.contains(&file) { continue; }
+        let content = fs::read_to_string(&p)?;
+        let fallback_updated = meta.modified().ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as i64).unwrap_or(0);
+        let mut item = parse_memory_item(&p, file.clone(), "global".to_owned(), String::new(), &content, fallback_updated);
+        item.id = file;
+        items.push(item);
     }
     items.sort_by(|a, b| b.updated.cmp(&a.updated));
     Ok(items)
@@ -523,7 +547,7 @@ fn mcp_memory_tools_schema(read_only: bool) -> Value {
                         "description": { "type": "string", "description": "Short 1-line summary of this memory" },
                         "text": { "type": "string", "description": "Markdown body content" },
                         "scope": { "type": "string", "enum": ["global", "project"], "description": "Memory scope (default: global)" },
-                        "project": { "type": "string", "description": "Project name when scope is 'project'" }
+                        "project": { "type": "string", "description": "Absolute project directory path when scope is 'project' (e.g. '/root/my-project')" }
                     },
                     "required": ["text"]
                 }

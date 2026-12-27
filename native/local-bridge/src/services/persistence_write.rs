@@ -111,6 +111,7 @@ fn allowed(path: &str) -> bool {
     if matches!(path, STATE | SETTINGS | ".antigem/memory/INDEX.md") {return true;}
     match parts.as_slice() {
         [".antigem",mem_dir,"INDEX.md"] if is_allowed_memory_dir(mem_dir) => true,
+        [".antigem",mem_dir,f] if is_allowed_memory_dir(mem_dir) => f.ends_with(".md") && !f.starts_with('.'),
         [".antigem",mem_dir,"global",f] if is_allowed_memory_dir(mem_dir) => f.ends_with(".md"),
         [".antigem",mem_dir,"projects" | "history",_,f] if is_allowed_memory_dir(mem_dir) => f.ends_with(".md"),
         [".antigem_bridge",mem_dir,"state.json"] if is_allowed_memory_dir(mem_dir) => true,
@@ -193,7 +194,7 @@ pub(in crate::services::mcp_memory) fn memory_name(name:&str)->String {
 fn memory_relative(state:&SharedStoreState,id:&str)->Result<String> {
     let p:Vec<_>=id.split('/').collect();
     if p.iter().any(|s|s.is_empty()||*s=="."||*s==".."||s.contains('\\')) ||
-       !matches!(p.as_slice(),["global",_] | ["projects",_,_]) ||
+       !matches!(p.as_slice(),[_] | ["global",_] | ["projects",_,_]) ||
        !p.last().is_some_and(|s|s.ends_with(".md")&&!s.starts_with('.')&&!s.eq_ignore_ascii_case("INDEX.md")) {
         return Err(input("invalid memory id"));
     }
@@ -574,11 +575,12 @@ fn memory_sync(state: &SharedStoreState, body: &Value) -> Result<Value> {
         let ts = now().div_euclid(1000) * 1000;
         // Model-generated output is a save/update request, never an unrestricted
         // delete or a way to write into a different project.
-        let invalid_write = write_only && (is_delete || raw_file.is_empty()
+        let raw_scope = hget("scope").to_ascii_lowercase();
+        let invalid_write = write_only && (is_delete || file.is_empty()
             || raw_file.len() > 120 || raw_file.contains('/') || raw_file.contains('\\')
             || body_part.len() > 16 * 1024 || !hget("project").is_empty()
-            || !matches!(hget("scope").to_ascii_lowercase().as_str(), "global" | "project")
-            || (hget("scope").eq_ignore_ascii_case("project") && default_project.is_empty()));
+            || !matches!(raw_scope.as_str(), "" | "global" | "project")
+            || (raw_scope == "project" && default_project.is_empty()));
         if invalid_write || file.is_empty() || (!is_delete && body_part.is_empty()) {
             let err_msg = if invalid_write { "invalid automatic memory write" } else if file.is_empty() { "missing memory file name" } else { "empty memory content" };
             let rec = json!({
