@@ -92,11 +92,11 @@ class AgyHubClient {
     data class AgyLoginResult(val signedIn: Boolean, val message: String?, val verificationUrl: String?,
         val confirmationComplete: Boolean = false)
 
-    suspend fun login(hubUrl: String = AuthPreferences.currentHubUrl): Result<AgyLoginResult?> =
-        authService.login(hubUrl)
+    suspend fun login(hubUrl: String = AuthPreferences.currentHubUrl, profile: String? = null): Result<AgyLoginResult?> =
+        authService.login(hubUrl, profile)
 
-    suspend fun authLogout(hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> =
-        authService.authLogout(hubUrl)
+    suspend fun authLogout(hubUrl: String = AuthPreferences.currentHubUrl, profile: String? = null): Result<Unit> =
+        authService.authLogout(hubUrl, profile)
 
     // ==================== CONVERSATION MANAGEMENT ====================
 

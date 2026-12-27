@@ -438,7 +438,7 @@ class AgySessionFacade(
                     dispatchNative = {
                         val pinned = captureAccountTarget(runtimeId, strictAccount = false)
                         loginScopeCurrent = { current() && runCatching { pinned.verify() }.isSuccess }
-                        withContext(pinned) { agyHubClient.login() }.getOrThrow()
+                        withContext(pinned) { agyHubClient.login(profile = profile) }.getOrThrow()
                     },
                 )
                 check(current()) { "AGY 登录所属运行环境已变化，请重新登录。" }
@@ -487,7 +487,9 @@ class AgySessionFacade(
             try {
                 val pinned = runCatching { captureAccountTarget(accountRuntimeId(), strictAccount = false) }
                     .getOrElse { it.message?.let(_authFeedbackMessage::tryEmit); return@launch }
-                withContext(pinned) { agyHubClient.authLogout() }
+                val profile = if (LocalServerManager.ownsAgyHub()) AgentPersistentStorage.activeProfile(application)
+                    else AgentPersistentStorage.DEFAULT_PROFILE
+                withContext(pinned) { agyHubClient.authLogout(profile = profile) }
                     .onSuccess { checkAgyAuthStatus() }
                     .onFailure { err ->
                         err.message?.let { _authFeedbackMessage.tryEmit(it) }

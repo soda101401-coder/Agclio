@@ -1,11 +1,14 @@
 package ai.antigem.data.remote
 
 import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.hasSharedBridgeCapability
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.routeSharedBridge
 import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.session.AgclioSessionClient
+import ai.antigem.data.session.AgclioV2ServicesClient
+import ai.antigem.data.session.runAgyNativeAuthStream
 import ai.antigem.data.remote.AgyBridgeService.HubUpgradeRejected
 import ai.antigem.data.remote.AgyBridgeService.RemoteHubBinding
 import kotlinx.coroutines.Dispatchers
@@ -192,15 +195,17 @@ internal suspend fun AgyBridgeService.remoteHubAccountsImpl(action: String, body
 }
 
 internal suspend fun AgyBridgeService.managedAuthRpcImpl(
-    expected: LocalServerManager.AgyHubRpcBinding?, login: Boolean
+    expected: LocalServerManager.AgyHubRpcBinding?, login: Boolean, profile: String?
 ): JSONObject? {
     val request: Request
     val local = LocalServerManager.ownsAgyHub()
     val generation: Long
+    val runtimeId: String?
     val current: () -> Boolean
     if (local) {
         val binding = expected ?: checkNotNull(LocalServerManager.currentAgyHubRpcBinding())
         generation = binding.generation
+        runtimeId = binding.runtimeId
         current = { LocalServerManager.isCurrentAgyHubRpcBinding(binding) }
         request = LocalServerManager.agyHubAuthRequest(binding, login)
     } else {
@@ -209,6 +214,7 @@ internal suspend fun AgyBridgeService.managedAuthRpcImpl(
             "Remote Hub authentication binding unavailable"
         }
         generation = binding.generation
+        runtimeId = null
         current = { isCurrentRemoteHubBinding(binding, strictAccount = false) }
         val status = remoteHubCall("status")
         check(current() && status.getLong("generation") == generation) { "Remote Hub binding changed" }
@@ -218,6 +224,16 @@ internal suspend fun AgyBridgeService.managedAuthRpcImpl(
             .header(binding.header, "true").apply {
                 binding.edge?.let { (name, value) -> header(name, value) }
             }.build()
+    }
+    if (profile != null && RustPublicServices.hasSharedBridgeCapability("agy-native-auth-stream-v2")) {
+        // Both AGY chat and ACP now negotiate one native auth route. Old remote
+        // hosts keep their existing native transport; never retry a started login.
+        val receipt = AgclioV2ServicesClient.forPinnedSharedBridge(nativeHostTimeoutSeconds = 90)
+            .runAgyNativeAuthStream(if (login) "login" else "logout", profile, runtimeId,
+                mayDispatch = current, expectedGeneration = generation) { url -> _loginUrlEvents.tryEmit(url) }
+        check(current() && receipt.generation == generation) { "Hub authentication binding changed" }
+        return JSONObject().put("success", true).put("generation", receipt.generation)
+            .put("response", receipt.native)
     }
     val result = try {
         // Current local hosts return the native RPC result directly. Older remote

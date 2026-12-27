@@ -22,12 +22,12 @@ class AgyAuthService {
         val instance by lazy { AgyAuthService() }
     }
 
-    suspend fun login(hubUrl: String = AuthPreferences.currentHubUrl): Result<AgyLoginResult?> = withContext(Dispatchers.IO) {
+    suspend fun login(hubUrl: String = AuthPreferences.currentHubUrl, profile: String? = null): Result<AgyLoginResult?> = withContext(Dispatchers.IO) {
         val bridge = AgyBridgeService.instance
         val pinned = kotlinx.coroutines.currentCoroutineContext()[AgyHubPinnedOperation]
         try {
             pinned?.verify()
-            val managed = bridge.managedAuthRpc(pinned?.binding, login = true)
+            val managed = bridge.managedAuthRpc(pinned?.binding, login = true, profile = profile)
             if (managed != null) return@withContext Result.success(projectLogin(
                 managed.optJSONObject("response")?.optJSONObject("authResult"),
                 managed.opt("loginConfirmed") as? Boolean))
@@ -59,11 +59,11 @@ class AgyAuthService {
         }
     }
 
-    suspend fun authLogout(hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun authLogout(hubUrl: String = AuthPreferences.currentHubUrl, profile: String? = null): Result<Unit> = withContext(Dispatchers.IO) {
         val pinned = kotlinx.coroutines.currentCoroutineContext()[AgyHubPinnedOperation]
         try {
             pinned?.verify()
-            val managed = AgyBridgeService.instance.managedAuthRpc(pinned?.binding, login = false)
+            val managed = AgyBridgeService.instance.managedAuthRpc(pinned?.binding, login = false, profile = profile)
             if (managed != null) Result.success(Unit)
             else withAgyHub(hubUrl) { it.AuthLogout().execute(AuthLogoutRequest()); Unit }
         } catch (cancelled: CancellationException) {

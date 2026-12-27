@@ -44,7 +44,7 @@ fun nativeAuthMessages(provider:ProviderId,action:String,profile:String,runtimeI
 class AgyNativeAuthReceipt(val runtimeId:String,val generation:Long,val native:JSONObject)
 
 suspend fun AgclioV2ServicesClient.runAgyNativeAuthStream(action:String,profile:String,runtimeId:String?,
-    mayDispatch:()->Boolean,onUrl:(String)->Unit={}):AgyNativeAuthReceipt {
+    mayDispatch:()->Boolean,expectedGeneration:Long?=null,onUrl:(String)->Unit={}):AgyNativeAuthReceipt {
     require(action=="login"||action=="logout")
     val scope=RustPublicServices.sharedBridgeScope();val base=AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
     fun current()=mayDispatch()&&scope==RustPublicServices.sharedBridgeScope()&&base==AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
@@ -52,7 +52,7 @@ suspend fun AgclioV2ServicesClient.runAgyNativeAuthStream(action:String,profile:
     val descriptor=providerAuthAction(ProviderId.AGY,action,profile=profile,runtimeId=runtimeId,mayDispatch=::current).getOrThrow() as JsonObject
     fun str(key:String)=(descriptor[key] as? JsonPrimitive)?.takeIf{it.isString}?.contentOrNull
     val boundRuntime=checkNotNull(str("runtimeId")?.takeIf{it.isNotBlank()});val generation=checkNotNull((descriptor["generation"] as? JsonPrimitive)?.longOrNull)
-    check(current()&&str("provider")=="agy"&&str("profile")==profile&&str("action")==action&&str("executionMode")=="nativeInteractiveStream"&&str("streamPath")=="/api/v2/auth/stream"&&(runtimeId==null||runtimeId==boundRuntime)){"AGY authentication owner changed"}
+    check(current()&&str("provider")=="agy"&&str("profile")==profile&&str("action")==action&&str("executionMode")=="nativeInteractiveStream"&&str("streamPath")=="/api/v2/auth/stream"&&(runtimeId==null||runtimeId==boundRuntime)&&(expectedGeneration==null||expectedGeneration==generation)){"AGY authentication owner changed"}
     val frame=withTimeout(if(action=="login")130_000L else 35_000L){
         nativeAuthMessages(ProviderId.AGY,action,profile,boundRuntime,generation.toString(),mayDispatch=::current).first{item->
             val message=JSONObject(item.toString())

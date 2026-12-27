@@ -809,6 +809,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             tc_plane.attach_session_runtime(session_rt.clone());
         }
         protected = protected.merge(session_rt.routes());
+        if agy_hub_cleanup.is_some() { capabilities.push("agy-native-auth-stream-v2"); }
         protected = protected.merge(session_runtime::cli_stop_idle::routes(
             session_runtime::cli_stop_idle::CliStopIdleState {
                 runtime: Some(session_rt.clone()),

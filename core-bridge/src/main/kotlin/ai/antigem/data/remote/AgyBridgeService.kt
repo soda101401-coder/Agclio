@@ -302,8 +302,8 @@ class AgyBridgeService(
 
     /** A null return means the selected external bridge uses the legacy Wire RPC. */
     internal suspend fun managedAuthRpc(
-        expected: LocalServerManager.AgyHubRpcBinding?, login: Boolean
-    ): JSONObject? = managedAuthRpcImpl(expected, login)
+        expected: LocalServerManager.AgyHubRpcBinding?, login: Boolean, profile: String? = null
+    ): JSONObject? = managedAuthRpcImpl(expected, login, profile)
 
     /** Older Rust hosts expose only native login URL feedback. */
     internal suspend fun beginLegacyRemoteLoginFeedback() =
