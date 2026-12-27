@@ -173,7 +173,7 @@ object AndroidAutomation {
                     if (args.optBoolean("all_windows")) return@execute error("Compact snapshots require the active window only.")
                     AutomationControl.foregroundReadGeneration(svc) ?: return@execute error("Unlock the phone before reading.")
                 } else null
-                val observe = name in AutomationTools.verifiable && args.optBoolean("include_final_snapshot")
+                val observe = name in AutomationTools.verifiable && args.optBoolean("include_final_snapshot", true)
                 val observeEpoch = if (observe) AutomationControl.foregroundReadGeneration(svc) else null
                 val result = if (name == "android_get_ui_tree") {
                     text(uiTree(svc, args, compact))

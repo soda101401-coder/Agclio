@@ -7,6 +7,34 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
+/**
+ * Event-driven UI settle wait: waits up to [initialWaitMs] for the first UI change, then
+ * settles as soon as no further event arrives for [quietMs], bounded overall by [maxMs].
+ */
+internal suspend fun awaitUiIdle(
+    signals: StateFlow<Long>,
+    quietMs: Long = 160L,
+    initialWaitMs: Long = quietMs.coerceAtMost(300L),
+    maxMs: Long = 1_500L,
+    nowMs: () -> Long = System::currentTimeMillis,
+) {
+    if (maxMs <= 0L || quietMs <= 0L) return
+    val deadline = nowMs() + maxMs
+    val initialSeen = signals.value
+    val firstWait = minOf(initialWaitMs.coerceAtLeast(1L), maxMs)
+    val firstChange = withTimeoutOrNull(firstWait) { signals.first { it != initialSeen } }
+    if (firstChange == null) return
+
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val remaining = deadline - nowMs()
+        if (remaining <= 0L) return
+        val seen = signals.value
+        val next = withTimeoutOrNull(minOf(quietMs, remaining)) { signals.first { it != seen } }
+        if (next == null) return
+    }
+}
+
 /** See an event as a reason to test again, never as proof that the condition is true. */
 internal suspend fun awaitGuiCondition(
     signals: StateFlow<Long>, timeoutMs: Long, checkAccess: () -> Unit, ready: () -> Boolean

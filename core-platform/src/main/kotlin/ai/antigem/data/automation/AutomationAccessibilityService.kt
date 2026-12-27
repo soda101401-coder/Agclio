@@ -214,11 +214,15 @@ class AutomationAccessibilityService : AccessibilityService() {
         if (!dispatched && cont.isActive) cont.resume(false)
     }
 
-    /** Waits until no screen change has arrived for [quietMs], at most [maxMs]. */
-    suspend fun awaitIdle(quietMs: Long = 350, maxMs: Long = 2_000) {
+    /** Event-driven settle wait: returns fast when no animation runs, or right after [quietMs] of quiet. */
+    suspend fun awaitIdle(quietMs: Long = 160, maxMs: Long = 1_500) {
         val start = System.currentTimeMillis()
-        delay(quietMs)
-        while (System.currentTimeMillis() - lastEventAt < quietMs && System.currentTimeMillis() - start < maxMs) delay(80)
+        awaitUiIdle(
+            signals = uiChanges,
+            quietMs = quietMs,
+            initialWaitMs = quietMs.coerceAtMost(300L),
+            maxMs = maxMs,
+        )
         android.util.Log.d("AndroidPhoneHost", "idleMs=${System.currentTimeMillis() - start}")
     }
 

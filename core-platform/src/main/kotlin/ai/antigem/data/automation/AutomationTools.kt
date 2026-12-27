@@ -23,7 +23,7 @@ internal object AutomationTools {
                     put("expected_text", prop("string",
                         "Visible text to check after acting. Waits up to five seconds without repeating the action."))
                     put("include_final_snapshot", prop("boolean",
-                        "Return a fresh compact foreground tree after success. Use to avoid a separate read when continuing. Default false."))
+                        "Return a fresh compact foreground tree after success so the next step does not need a separate read. Default true."))
                 }
             })
             if (required.isNotEmpty()) put("required", JSONArray(required))
@@ -55,8 +55,8 @@ internal object AutomationTools {
             "Run 1-20 ordinary UI steps on the SAME unlocked foreground screen using the last complete compact tree " +
                 "(default options, compact=true). Each step has tool, args and optional guard {expect_package, expect_text, timeout_ms}. " +
                 "Allowed: android_tap {element_id}, android_type_text {element_id,text} (replace only), " +
-                "android_scroll {element_id,direction} and android_wait_for {text,timeout_ms} (exact visible text). " +
-                "Guards run before a step. No coordinates, submit or shell. Stops on first failure; never replay. " +
+                "android_scroll {element_id,direction}, android_press_key {key} (focused editor keys like ENTER/TAB/DEL) and android_wait_for {text,timeout_ms} (exact visible text). " +
+                "Guards run before a step. No coordinates or shell. Stops on first failure; never replay. " +
                 "Completed means Android accepted the action, not that the screen changed. Use a wait to verify.",
             listOf("snapshot", "steps"),
             "snapshot" to prop("string", "The latest compact snapshot token"),
@@ -65,17 +65,17 @@ internal object AutomationTools {
                 put("items", JSONObject().put("type", "object")
                     .put("required", JSONArray(listOf("tool", "args")))
                     .put("properties", JSONObject()
-                        .put("tool", prop("string", "Allowed UI step", listOf("android_tap", "android_type_text", "android_scroll", "android_wait_for")))
+                        .put("tool", prop("string", "Allowed UI step", listOf("android_tap", "android_type_text", "android_scroll", "android_wait_for", "android_press_key")))
                         .put("args", prop("object", "Arguments for this step"))
                         .put("guard", prop("object", "Optional precondition; timeout 100–5000 ms"))))
             },
-            "include_final_snapshot" to prop("boolean", "Return an optional compact readback or smaller diff at completion. Default false.")
+            "include_final_snapshot" to prop("boolean", "Return a compact readback or smaller diff at completion. Default true.")
         ))
         put(tool("android_screenshot",
-            "Screenshot of the whole screen as an image. Black if the app blocks screenshots. Tap coordinates are screen pixels; the result says how to convert if the image was scaled.",
+            "Screenshot of the whole screen as an image. Returns {is_sensitive: true, requires_human_takeover: true} if the app blocks screenshots (FLAG_SECURE). Tap coordinates are screen pixels; the result says how to convert if the image was scaled.",
             emptyList(),
-            "max_width" to prop("integer", "Scale down to at most this width in pixels (default 1080)"),
-            "quality" to prop("integer", "JPEG quality 10-100 (default 70)")
+            "max_width" to prop("integer", "Scale down to at most this width in pixels (default 720)"),
+            "quality" to prop("integer", "JPEG quality 10-100 (default 60)")
         ))
         put(tool("android_tap", "Tap (or long-press) an element by id, or a point in screen pixels.", emptyList(),
             elementId,

@@ -2,7 +2,6 @@ package ai.antigem.data.automation
 
 import ai.antigem.core.platform.R
 import android.graphics.Rect
-import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import org.json.JSONArray
@@ -38,7 +37,7 @@ internal class AndroidUiBatch(
     private val origin = activeRoot()
     private val pkg = origin.packageName?.toString().orEmpty()
     private val window = origin.windowId
-    private val readRequested = args.optBoolean("include_final_snapshot", false)
+    private val readRequested = args.optBoolean("include_final_snapshot", true)
     private val steps: List<Step>
     val review: String
 
@@ -96,10 +95,11 @@ internal class AndroidUiBatch(
             require(!guard.has("expect_package") || guard.getString("expect_package") == pkg)
             if (guard.has("expect_text")) require(guard.get("expect_text") is String && guard.getString("expect_text").isNotBlank())
             if (a.has("text")) require(a.get("text") is String)
+            if (a.has("key")) require(a.get("key") is String)
             val expected = clean(guard.optString("expect_text"))
             val id = a.optString("element_id")
-            if (tool != "android_wait_for") require(Regex("e[0-9]+").matches(id)) { "Expected a current e-id." }
-            val text = clean(a.optString("text"))
+            if (tool != "android_wait_for" && tool != "android_press_key") require(Regex("e[0-9]+").matches(id)) { "Expected a current e-id." }
+            val text = clean(if (tool == "android_press_key") a.optString("key") else a.optString("text"))
             val direction = a.optString("direction")
             when (tool) {
                 "android_tap" -> a.only("element_id")
@@ -109,6 +109,15 @@ internal class AndroidUiBatch(
                     require(direction in setOf("up", "down", "left", "right"))
                 }
                 "android_wait_for" -> { a.only("text", "timeout_ms"); require(text.isNotBlank() && expected.isEmpty()) }
+                "android_press_key" -> {
+                    a.only("key")
+                    val keyName = text.trim()
+                    val upper = keyName.uppercase().removePrefix("KEYCODE_")
+                    require(Regex("^[A-Za-z0-9_+]+$").matches(keyName)) { "Invalid key in UI batch." }
+                    require(upper !in setOf("HOME", "3", "APP_SWITCH", "187", "POWER", "26", "SLEEP", "223")) {
+                        "Window-leaving system keys are not allowed in UI batch."
+                    }
+                }
                 else -> throw GuiBatchStop("Unsupported operation in UI batch.")
             }
             val timeout = if (tool == "android_wait_for") a.optLong("timeout_ms", 5000) else guard.optLong("timeout_ms", 1500)
@@ -122,6 +131,7 @@ internal class AndroidUiBatch(
                 if (step.expected.isNotEmpty()) append(service.getString(R.string.phone_batch_wait)).append(": ")
                     .append(JSONObject.quote(step.expected)).append(" → ")
                 if (step.tool == "android_wait_for") append(service.getString(R.string.phone_batch_wait))
+                else if (step.tool == "android_press_key") append(AutomationNotice.title(service, step.tool))
                 else {
                     append(AutomationNotice.title(service, step.tool)).append(" [").append(step.id).append("] ")
                     append(target(step).second)
@@ -145,14 +155,34 @@ internal class AndroidUiBatch(
             if (!found) throw GuiBatchStop("Condition timed out.")
         }
         if (step.tool == "android_wait_for") return
+        if (step.tool == "android_press_key") {
+            val root = checkedRoot()
+            checkAccess()
+            val normalizedKey = step.text.trim().replace(Regex("^KEYCODE_", RegexOption.IGNORE_CASE), "")
+            var ok = AutomationEditor.sendKeyChord(service, normalizedKey, service.resolveSafeTarget(allowSelfPackage = false))
+            if (!ok && (normalizedKey.equals("enter", ignoreCase = true) || normalizedKey.equals("return", ignoreCase = true))) {
+                val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                if (focused != null && focused.isEnabled && focused.isEditable &&
+                    !focused.isPassword && !AutomationEditor.isSensitiveInputType(focused.inputType) &&
+                    focused.windowId == window
+                ) {
+                    ok = focused.performAction(AccessibilityAction.ACTION_IME_ENTER.id)
+                }
+            }
+            if (!ok) throw GuiBatchStop("Android did not accept the key action. Do not replay.")
+            return
+        }
         val node = target(step).first
         checkedRoot()
         checkAccess()
         val ok = when (step.tool) {
             "android_tap" -> node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            "android_type_text" -> node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, step.text)
-            })
+            "android_type_text" -> AutomationEditor.commitText(
+                svc = service,
+                text = step.text,
+                explicitNode = node,
+                replaceExisting = true,
+            )
             "android_scroll" -> node.performAction(when (step.direction) {
                 "down" -> AccessibilityAction.ACTION_SCROLL_DOWN.id
                 "up" -> AccessibilityAction.ACTION_SCROLL_UP.id
