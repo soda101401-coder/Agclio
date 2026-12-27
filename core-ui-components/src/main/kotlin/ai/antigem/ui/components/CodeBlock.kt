@@ -423,6 +423,17 @@ fun CodeBlock(
             onDismissRequest = { isFullscreen = false },
             systemBarSurfaceColor = MaterialTheme.colorScheme.background
         ) {
+            val layerController = rememberHtmlLayerEditorController()
+            val studioScope = rememberCoroutineScope()
+            var showExportSheet by remember { mutableStateOf(false) }
+
+            LaunchedEffect(selectedTab) {
+                if (selectedTab != 1) {
+                    layerController.setEditMode(false)
+                    showExportSheet = false
+                }
+            }
+
             DsPageFrame(
                 containerColor = MaterialTheme.colorScheme.background,
                 overlayHeader = true,
@@ -466,19 +477,39 @@ fun CodeBlock(
                             val copyIcon = if (modalCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector
 
                             if (isPreviewable && selectedTab == 1) {
+                                val layersDesc = stringResource(R.string.code_block_studio_layers_action)
+                                val exportDesc = stringResource(R.string.code_block_studio_export_action)
                                 val reloadDesc = stringResource(R.string.browser_screen_reload)
+                                val layersTint = if (layerController.editMode) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
                                 DsTopBarActionCapsule(
                                     actions = listOf(
+                                        DsTopBarCapsuleAction(
+                                            icon = DsRoundedIcons.Runtime,
+                                            contentDescription = layersDesc,
+                                            tint = layersTint,
+                                            onClick = {
+                                                val enabled = layerController.toggleEditMode()
+                                                if (enabled) {
+                                                    AppToastHelper.showToast(
+                                                        context.getString(R.string.code_block_studio_edit_enabled_toast),
+                                                        ChatToastType.INFO
+                                                    )
+                                                }
+                                            }
+                                        ),
+                                        DsTopBarCapsuleAction(
+                                            icon = DsRoundedIcons.Upload,
+                                            contentDescription = exportDesc,
+                                            onClick = { showExportSheet = true }
+                                        ),
                                         DsTopBarCapsuleAction(
                                             icon = DsRoundedIcons.Refresh,
                                             contentDescription = reloadDesc,
                                             onClick = { reloadKey++ }
-                                        ),
-                                        DsTopBarCapsuleAction(
-                                            icon = copyIcon,
-                                            contentDescription = copyDesc,
-                                            onClick = copyCode,
-                                            tint = copyTint
                                         )
                                     )
                                 )
@@ -497,14 +528,69 @@ fun CodeBlock(
                 val headerHeight = LocalPageHeaderHeight.current
                 val fullscreenTab = if (isPreviewable) selectedTab else 0
                 if (fullscreenTab == 1 && isPreviewable) {
-                    // Fullscreen WebView preview
+                    // Fullscreen WebView preview with lightweight layer editor dock
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = headerHeight)
                             .background(MaterialTheme.colorScheme.surface)
                     ) {
-                        HtmlPreviewWebView(code = code, isDark = isDark, reloadKey = reloadKey)
+                        HtmlPreviewWebView(
+                            code = code,
+                            isDark = isDark,
+                            reloadKey = reloadKey,
+                            controller = layerController
+                        )
+                        HtmlLayerEditDock(
+                            controller = layerController,
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
+                    if (showExportSheet) {
+                        HtmlPreviewExportSheet(
+                            onDismiss = { showExportSheet = false },
+                            onExportPng = {
+                                showExportSheet = false
+                                studioScope.launch {
+                                    layerController.exportPngToGallery(context).fold(
+                                        onSuccess = {
+                                            AppToastHelper.showToast(
+                                                context.getString(R.string.code_block_studio_png_saved),
+                                                ChatToastType.SUCCESS
+                                            )
+                                        },
+                                        onFailure = {
+                                            AppToastHelper.showToast(
+                                                context.getString(R.string.code_block_studio_png_failed),
+                                                ChatToastType.ERROR
+                                            )
+                                        }
+                                    )
+                                }
+                            },
+                            onExportPdf = {
+                                showExportSheet = false
+                                val jobTitle = context.getString(R.string.code_block_studio_pdf_job_title)
+                                layerController.printToPdf(context, jobTitle).onFailure {
+                                    AppToastHelper.showToast(
+                                        context.getString(R.string.code_block_studio_pdf_failed),
+                                        ChatToastType.ERROR
+                                    )
+                                }
+                            },
+                            onCopyHtml = {
+                                showExportSheet = false
+                                studioScope.launch {
+                                    val exported = layerController.exportCurrentHtml(code)
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("HTML Preview", exported))
+                                    AppToastHelper.showToast(
+                                        context.getString(R.string.code_block_studio_html_copied),
+                                        ChatToastType.SUCCESS
+                                    )
+                                }
+                            }
+                        )
                     }
                 } else {
                     // Fullscreen Code view with line numbers gutter

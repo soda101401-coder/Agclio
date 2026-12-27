@@ -6,8 +6,11 @@ import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsTopBarSelector
 import androidx.compose.ui.res.stringResource
+import android.annotation.SuppressLint
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -142,11 +145,13 @@ internal fun CodePreviewSelector(
     }
 }
 
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun HtmlPreviewWebView(
     code: String,
     isDark: Boolean,
-    reloadKey: Int
+    reloadKey: Int,
+    controller: HtmlLayerEditorController? = null
 ) {
     key(reloadKey) {
         val previewHtml = remember(code, isDark) {
@@ -167,15 +172,40 @@ internal fun HtmlPreviewWebView(
                     settings.useWideViewPort = true
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
+                    controller?.attach(this)
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            super.onPageFinished(view, url)
+                            if (view != null) {
+                                controller?.onPageFinished(view)
+                            }
+                        }
+
+                        override fun onRenderProcessGone(
+                            view: WebView?,
+                            detail: RenderProcessGoneDetail?
+                        ): Boolean {
+                            if (view != null) {
+                                controller?.detach(view)
+                            }
+                            return true
+                        }
+                    }
                     tag = previewHtml
                     loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
                 }
             },
             update = { webView ->
+                controller?.attach(webView)
                 if (webView.tag != previewHtml) {
                     webView.tag = previewHtml
                     webView.loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
                 }
+            },
+            onRelease = { webView ->
+                controller?.detach(webView)
+                webView.stopLoading()
+                webView.destroy()
             },
             modifier = Modifier.fillMaxSize()
         )
