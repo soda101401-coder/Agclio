@@ -2,6 +2,8 @@
 //! Runtime Core owns each process tree. The CLI owns tools, permissions and transcripts.
 #[path = "claude_control.rs"]
 mod control;
+#[path = "claude_runtime_stop.rs"]
+mod runtime_stop;
 #[path = "claude_history.rs"]
 pub(crate) mod native_history;
 #[path = "claude_feedback.rs"]
@@ -426,6 +428,12 @@ fn runtime_record(id:&str,guest:bool)->io::Result<PathBuf>{
     }
     Ok(path)
 }
+// Only callers with an already validated Runtime record may use this.
+fn record_runtime_id(record: Option<&FsPath>) -> Option<String> {
+    record.and_then(|r| std::fs::read_to_string(r.join("environment-use")).ok())
+        .and_then(|lock| FsPath::new(&lock).parent()?.file_name()?.to_str().map(str::to_owned))
+        .map(|name| if name == "termux" { "app:termux".to_owned() } else { format!("app:linux:{name}") })
+}
 impl Instance {
     async fn start(core: &FsPath, id: &str, mut plan: Launch) -> Result<Self, (io::Error, bool)> {
         if plan.execution_id.is_some()&&plan.host_execution_id.is_some(){return Err((invalid("Conflicting Claude execution records"), false));}
@@ -457,9 +465,7 @@ impl Instance {
         if let (Some(h),Some((marker,at)))=(&mut history,pending){h.cut=Some(at);h.rewind_marker=Some(marker);}
         // Runtime record has already been validated by runtime_record; only its
         // actual environment-use lease, not HTTP route intent, identifies the owner.
-        let runtime_id = record.as_ref().and_then(|r| std::fs::read_to_string(r.join("environment-use")).ok())
-            .and_then(|lock| FsPath::new(&lock).parent()?.file_name()?.to_str().map(str::to_owned))
-            .map(|name| if name == "termux" { "app:termux".to_owned() } else { format!("app:linux:{name}") });
+        let runtime_id = record_runtime_id(record.as_deref());
         // Privacy and storage ownership are scoped to this actual launch, never
         // to the currently selected UI profile or its model.
         let meter=(||{
@@ -1251,6 +1257,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         .route("/api/local/claude/{id}/binding",get(binding))
         .route("/api/local/claude/{id}/control",post(session_control))
         .route("/api/local/claude/{id}/stop",post(stop))
+        .route("/api/local/claude/stop-runtime",post(runtime_stop::stop_route))
         .route("/api/local/claude/{id}/restart",post(restart))
         .route("/api/local/claude/{id}/socket",get(socket))
         .route("/api/local/claude/{id}/history",get(history))

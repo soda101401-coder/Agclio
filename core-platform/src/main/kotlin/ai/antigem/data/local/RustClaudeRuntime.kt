@@ -367,7 +367,15 @@ object RustClaudeRuntime {
                     .filter { runtimeId == null || it.value.runtime.id == runtimeId }
                     .map { it.key to it.value }
                 val host = LocalServerManager.localHostForCleanup()
-                if (host != null) {
+                if (host != null && runtimeId != null) {
+                    // Native owner inventory is authoritative across Android processes.
+                    val receipt = host.call("/api/local/claude/stop-runtime",
+                        JSONObject().put("runtime_id", runtimeId), timeoutSeconds = 65)
+                    check(receipt.optBoolean("success") && receipt.optBoolean("reaped") &&
+                        receipt.optString("runtime_id") == runtimeId) { "Claude runtime cleanup not confirmed" }
+                    nativeLogin?.takeIf { it.hostGeneration == host.generation &&
+                        it.runtimeId == runtimeId }?.let { nativeLogin = null }
+                } else if (host != null) {
                     nativeLogin?.takeIf { it.hostGeneration == host.generation &&
                         (runtimeId == null || it.runtimeId == runtimeId) }?.let { login ->
                         runCatching {

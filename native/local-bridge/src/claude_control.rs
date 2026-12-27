@@ -43,8 +43,11 @@ impl Plan {
         let frame=self.frame(&["-p","--input-format","stream-json","--output-format","stream-json",
             "--verbose","--no-session-persistence","--setting-sources=user,project,local"])?;
         let record=self.record()?;
+        let runtime_id=record_runtime_id(record.as_deref());
         // Management has no persisted native conversation or metered model turn.
-        Instance::spawn(core,self.cwd.clone(),frame,None,None,None,record.as_deref(),None).await
+        let mut instance=Instance::spawn(core,self.cwd.clone(),frame,None,None,None,record.as_deref(),None).await?;
+        instance.runtime_id=runtime_id;
+        Ok(instance)
     }
 }
 
@@ -154,6 +157,24 @@ impl ControlHost {
     }
     pub(crate) async fn submit_login_code(&self,id:u64,code:String)->io::Result<Value> {
         submit_code(self.clone(),id,code).await
+    }
+    // Executor switching stops the actual pending login process in this
+    // runtime, never logs out an account or cancels another runtime's login.
+    pub(super) async fn stop_login_for_runtime(&self, runtime_id: &str) -> io::Result<bool> {
+        let proc = {
+            let mut login = self.login.lock().await;
+            let Some(entry) = login.as_mut().filter(|v| {
+                v.proc.as_ref().is_some_and(|p| p.runtime_id.as_deref() == Some(runtime_id))
+            }) else { return Ok(false); };
+            if entry.state == "pending" {
+                entry.state = "cancelled";
+                entry.manual.clear();
+                entry.automatic.clear();
+            }
+            entry.proc.clone().ok_or_else(|| invalid("Claude login process missing"))?
+        };
+        proc.stop().await?;
+        Ok(true)
     }
     pub(crate) async fn cancel_login_flow(&self,id:Option<u64>)->io::Result<Value> {
         let proc={
@@ -595,6 +616,31 @@ mod tests {
         let empty = native_usage_receipt(&known, json!({"rate_limits":{"five_hour":{}}})).unwrap();
         assert_eq!(empty["usage"]["quotaGroups"], json!([]));
         assert!(native_usage_receipt(&known, Value::Null).is_err());
+    }
+
+    #[tokio::test]
+    async fn executor_switch_cancels_only_the_owning_login_without_logout() {
+        let (_shutdown, shutdown) = watch::channel(false);
+        let host = ControlHost::new(PathBuf::from("/unused-runtime-core"), shutdown);
+        let (proc, mut stopped, reaped) = super::super::runtime_stop::test_instance(Some("app:linux:debian"), 1);
+        *host.login.lock().await = Some(Login {
+            id: 2, method: "claudeai".into(), proc: Some(proc.clone()), state: "pending",
+            error: None, manual: "fixture".into(), automatic: String::new(),
+            expected_state: None, started: Instant::now(), code_sent: false,
+        });
+        assert!(!host.stop_login_for_runtime("app:linux:ubuntu").await.unwrap());
+        assert!(!*proc.stop.borrow());
+        let waiter = tokio::spawn({
+            let host = host.clone();
+            async move { host.stop_login_for_runtime("app:linux:debian").await }
+        });
+        stopped.wait_for(|value| *value).await.unwrap();
+        assert!(!waiter.is_finished());
+        reaped.send_replace(true);
+        assert!(waiter.await.unwrap().unwrap());
+        let state = host.login.lock().await;
+        assert_eq!(state.as_ref().unwrap().state, "cancelled");
+        assert!(state.as_ref().unwrap().manual.is_empty());
     }
 
     #[test]
