@@ -794,6 +794,9 @@ class RustAgentChatBackend(
 
     override fun selectConversation(id: String) {
         if (currentConversation.value?.id != id) releaseAbandonedAcpPreview()
+        val cloudResumeHint = provider == ProviderId.AGY &&
+            (currentConversation.value?.takeIf { it.id == id }?.isCloud == true ||
+                conversations.value.any { it.id == id && it.isCloud })
         val route = currentRoute()
         val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
         val owner = selectFocus(key, route)
@@ -815,7 +818,9 @@ class RustAgentChatBackend(
                     val headers = sessionCommandHeaders(key.conversationId, start = !local)
                     if (!isCurrentFocus(owner)) return@launch
                     (if (policy.resumeEnsuresConnected) resumeAcp(owner, headers)
-                    else client.resumeSession(key, extraHeaders = headers)).getOrThrow()
+                    else client.resumeSession(key, params = buildJsonObject {
+                        if (cloudResumeHint) put("cloud", true)
+                    }, extraHeaders = headers)).getOrThrow()
                 }
             }.recoverCatching { failure ->
                 if (failure is CancellationException) throw failure
