@@ -15,24 +15,36 @@ data class AgentControlChoice(
     /** Native permission-request option kind; distinct from configuration presets. */
     val approvalKind: String? = null,
     val modelVariant: AiModel? = null,
+    val speedBase: String? = null,
 ) {
     val displayLabel: String get() = groupLabel?.takeIf { it.isNotBlank() }?.let { "$it · $label" } ?: label
 }
 
 /** Stable application semantics. Protocol-specific aliases are resolved by their adapters. */
 enum class AgentControlCategory {
-    MODEL, MODE, REASONING, REVIEW, SPEED, PERMISSION, OTHER, MODEL_CONFIG;
+    MODEL, MODE, PRESET, REASONING, REVIEW, SPEED, PERMISSION, OTHER, MODEL_CONFIG;
 
     companion object {
-        fun fromWire(category: String?): AgentControlCategory = when (category?.trim()?.lowercase()) {
-            "model" -> MODEL
-            "model_config" -> MODEL_CONFIG
-            "mode", "collaboration_mode" -> MODE
-            "thought_level", "reasoning", "thinking" -> REASONING
-            "review" -> REVIEW
-            "speed", "service_tier" -> SPEED
-            "permission", "approval", "sandbox" -> PERMISSION
-            else -> OTHER
+        fun fromWire(category: String?, id: String = ""): AgentControlCategory {
+            val kind = category?.trim()?.lowercase()
+            // Older catalogs exposed independent agent presets as mode or unclassified controls.
+            if (kind == null || kind == "other" || kind == "mode" || kind == "model_config") {
+                when (id.trim().lowercase().replace("_", "").replace("-", "")) {
+                    "agentpreset", "preset" -> return PRESET
+                    "thinkingenabled", "enablethinking", "thinking", "reasoningeffort", "thinkinglevel" -> return REASONING
+                }
+            }
+            return when (kind) {
+                "agent_preset", "agentpreset", "preset" -> PRESET
+                "model" -> MODEL
+                "model_config" -> MODEL_CONFIG
+                "mode", "collaboration_mode" -> MODE
+                "thought_level", "reasoning", "thinking" -> REASONING
+                "review" -> REVIEW
+                "speed", "service_tier" -> SPEED
+                "permission", "approval", "sandbox" -> PERMISSION
+                else -> OTHER
+            }
         }
     }
 }
@@ -60,8 +72,8 @@ data class AgentControl(
     // Scope determines what is changed; placement determines where it is edited.
     val placement: AgentControlPlacement = when {
         scope != AgentControlScope.SESSION -> AgentControlPlacement.SETTINGS
-        AgentControlCategory.fromWire(category) in setOf(
-            AgentControlCategory.MODE, AgentControlCategory.REASONING, AgentControlCategory.PERMISSION,
+        AgentControlCategory.fromWire(category, id) in setOf(
+            AgentControlCategory.MODE, AgentControlCategory.PRESET, AgentControlCategory.REASONING, AgentControlCategory.PERMISSION,
         ) -> AgentControlPlacement.QUICK
         else -> AgentControlPlacement.MORE
     },
@@ -70,7 +82,7 @@ data class AgentControl(
     /** A request/native pending state; never a substitute for [selectedId]. */
     val transition: AgentControlTransition? = null,
 ) {
-    val semantic: AgentControlCategory get() = AgentControlCategory.fromWire(category)
+    val semantic: AgentControlCategory get() = AgentControlCategory.fromWire(category, id)
     val isChatControl: Boolean get() = placement != AgentControlPlacement.SETTINGS &&
         (choices.isNotEmpty() || type == AgentControlType.READ_ONLY)
 

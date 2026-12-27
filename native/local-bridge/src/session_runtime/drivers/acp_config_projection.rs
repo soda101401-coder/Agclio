@@ -5,23 +5,27 @@ use serde_json::Value;
 use std::collections::HashSet;
 
 fn normalize_acp_category(raw_category: Option<&str>, id: &str) -> &'static str {
+    let key = id.trim().to_ascii_lowercase();
+    let compact = key.replace(['_', '-'], "");
     match raw_category
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_ascii_lowercase)
         .as_deref()
     {
+        Some("agent_preset" | "agentpreset" | "preset") => return "agent_preset",
         Some("model") => return "model",
+        Some("permission" | "approval" | "sandbox") => return "permission",
+        _ if matches!(compact.as_str(), "agentpreset" | "preset") => return "agent_preset",
+        _ if matches!(compact.as_str(), "thinkingenabled" | "enablethinking" | "thinking" | "reasoningeffort" | "thinkinglevel") => return "thought_level",
         Some("model_config") => return "model_config",
         Some("mode" | "collaboration_mode") => return "mode",
         Some("thought_level" | "reasoning" | "thinking") => return "thought_level",
         Some("speed" | "service_tier") => return "speed",
-        Some("permission" | "approval" | "sandbox") => return "permission",
         Some("review") => return "review",
         _ => {}
     }
 
-    let key = id.trim().to_ascii_lowercase();
     if key == "model" {
         return "model";
     }
@@ -104,6 +108,9 @@ mod tests {
             json!({"id": "service_tier", "category": "other", "name": "Speed", "type": "select", "currentValue": "fast", "options": [{"value": "fast", "name": "Fast"}]}),
             json!({"id": "web_search", "category": "other", "name": "Web Search", "currentValue": true}),
             json!({"id": "web_search", "category": "other", "name": "Duplicate", "currentValue": false}),
+            json!({"id":"agentPreset", "category":"mode"}),
+            json!({"id":"thinkingEnabled", "category":"other", "currentValue":true}),
+            json!({"id":"permissionPreset", "category":"permission"}),
         ];
         let parsed = parse_config_options(&raw);
         let pairs: Vec<(&str, &str)> = parsed
@@ -118,6 +125,9 @@ mod tests {
                 ("approval_policy", "permission"),
                 ("service_tier", "speed"),
                 ("web_search", "other"),
+                ("agentPreset", "agent_preset"),
+                ("thinkingEnabled", "thought_level"),
+                ("permissionPreset", "permission"),
             ]
         );
         assert_eq!(parsed[4].control_type.as_deref(), Some("boolean"));

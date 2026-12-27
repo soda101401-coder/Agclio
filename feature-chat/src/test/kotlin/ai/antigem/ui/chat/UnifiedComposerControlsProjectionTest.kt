@@ -5,6 +5,11 @@ import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.session.ProviderId
 import ai.antigem.domain.model.AiModel
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.Conversation
+import ai.antigem.ui.dsh.DshSettingsPage
+import ai.antigem.ui.opencode.OpenCodeSettingsPage
+import ai.antigem.ui.settings.SettingsSection
 import org.junit.Assert.assertNull
 import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentControlChoice
@@ -17,20 +22,69 @@ import org.junit.Test
 
 class UnifiedComposerControlsProjectionTest {
 
+    @Test fun modelSettingsFollowTheOwnerAndKeepDirectDestinations() {
+        fun target(agent: AgentKind) = modelPickerSettings(ChatAgentMode(null, agent))
+        assertEquals(SettingsSection.CODEX, target(AgentKind.CODEX).section)
+        assertEquals(SettingsSection.CLAUDE, target(AgentKind.CLAUDE).section)
+        assertEquals(SettingsSection.ANTIGRAVITY, target(AgentKind.AGY).section)
+        assertEquals(DshSettingsPage.ACCOUNT, target(AgentKind.DSH).dshPage)
+        assertEquals(OpenCodeSettingsPage.PROVIDERS, target(AgentKind.OPENCODE).openCodePage)
+        val acp = Conversation(id = "c", sessionId = "s", acpProvider = "provider")
+        assertEquals(SettingsSection.AGENTS, modelPickerSettings(ChatAgentMode(acp)).section)
+    }
+
     @Test fun wideReasoningAndIndependentThinkingRemainSelectable() {
-        val ids = listOf("low", "medium", "high", "xhigh", "max", "ultra", "persistent")
+        val ids = listOf("minimal", "low", "medium", "high", "xhigh", "max", "ultra")
         val effort = control("effort", AgentControlCategory.REASONING).copy(
             choices = ids.map { AgentControlChoice(it, it) }, selectedId = "high")
-        val raw = listOf(effort, control("thinking", AgentControlCategory.REASONING))
+        val toggle = control("thinking", AgentControlCategory.REASONING, type = AgentControlType.TOGGLE)
+            .copy(choices = listOf(AgentControlChoice("false", "Off"), AgentControlChoice("true", "On")), selectedId = "true")
+        val raw = listOf(toggle, effort)
         val writes = mutableListOf<Pair<String, String>>()
         val quick = projectQuickComposerControlGroups(projectComposerControlGroups(raw, { it }) { item, id ->
             writes.add(item.id to id)
         })
-        assertEquals(listOf("effort", "thinking"), quick.map { it.id })
+        assertEquals("effort", quick.single().id)
+        assertEquals("thinking", quick.single().thinkingToggle?.id)
         assertEquals(ids, quick.first().options.map { it.id })
         assertTrue(writes.isEmpty())
         quick.first().options.last().onSelect()
-        assertEquals(listOf("effort" to "persistent"), writes)
+        quick.single().thinkingToggle!!.options.first().onSelect()
+        assertEquals(listOf("effort" to "ultra", "thinking" to "false"), writes)
+    }
+
+    @Test fun thinkingAloneOccupiesReasoningAndRuntimeActionsStayOut() {
+        val controls = listOf(
+            control("thinking", AgentControlCategory.REASONING, type = AgentControlType.TOGGLE),
+            control("busy-delivery-mode", AgentControlCategory.OTHER),
+            control("execution-mode", AgentControlCategory.OTHER),
+            control("serviceTier", AgentControlCategory.SPEED),
+        )
+        val groups = projectComposerControlGroups(controls, { it }) { _, _ -> }
+        assertEquals("thinking", projectQuickComposerControlGroups(groups).single().id)
+    }
+
+    @Test fun persistentIsAnExplicitPickerActionAndNeverAnOrdinaryLevel() {
+        val effort = control("effort", AgentControlCategory.REASONING).copy(
+            choices = listOf(AgentControlChoice("low", "Low"), AgentControlChoice("persistent", "Persistent")))
+        fun levels(id: String) = projectComposerControlGroups(listOf(effort.copy(selectedId = id)), { it }) { _, _ ->
+            error("Rendering must never send a choice")
+        }.withoutPersistentEffort()
+        assertEquals("low", levels("low").single().options.single().id)
+        assertTrue(levels("persistent").isEmpty())
+    }
+
+    @Test fun speedVariantsStayBoundToTheSelectedModelFamily() {
+        val model = control("model", AgentControlCategory.MODEL).copy(
+            selectedId = "a-fast", choices = listOf(AgentControlChoice("a", "A"),
+                AgentControlChoice("a-fast", "A Fast", speedBase = "a"),
+                AgentControlChoice("b-fast", "B Fast", speedBase = "b")))
+        val writes = mutableListOf<Pair<String, String>>()
+        val group = projectComposerControlGroups(listOf(model), { it }) { raw, id -> writes.add(raw.id to id) }.single()
+        val speed = checkNotNull(modelSpeedGroup(group))
+        assertEquals(listOf("a", "a-fast"), speed.options.map { it.id })
+        speed.options.first().onSelect()
+        assertEquals(listOf("model" to "a"), writes)
     }
 
     @Test fun permissionProfilesRemainVisibleAlongsideReviewerMetadata() {
@@ -192,10 +246,10 @@ class UnifiedComposerControlsProjectionTest {
     }
 
     @Test
-    fun `quick card keeps one primary control per axis and demotes sandbox and wide choice lists`() {
+    fun `wide primary controls remain visible and sandbox stays secondary`() {
         val wideChoices = (1..7).map { AgentControlChoice("m$it", "M$it") }
         val raw = listOf(
-            control("approvalPolicy", AgentControlCategory.PERMISSION),
+            control("approvalPolicy", AgentControlCategory.PERMISSION).copy(choices = wideChoices),
             control("sandboxMode", AgentControlCategory.PERMISSION),
             control("reasoning", AgentControlCategory.REASONING),
             AgentControl(
@@ -210,11 +264,11 @@ class UnifiedComposerControlsProjectionTest {
         )
         val groups = projectComposerControlGroups(raw, { it }) { _, _ -> }
         assertEquals(
-            listOf("reasoning", "approvalPolicy"),
+            listOf("wide_mode", "reasoning", "approvalPolicy"),
             projectQuickComposerControlGroups(groups).map { it.id },
         )
         assertEquals(
-            listOf("wide_mode", "sandboxMode", "speed"),
+            listOf("sandboxMode", "speed"),
             projectMoreComposerControlGroups(groups).map { it.id },
         )
     }
@@ -229,7 +283,7 @@ class UnifiedComposerControlsProjectionTest {
         )
         val groups = projectComposerControlGroups(raw, { it }) { _, _ -> }
         assertEquals(
-            listOf("agentPreset", "mode", "reasoningEffort", "permissionPreset"),
+            listOf("mode", "reasoningEffort", "permissionPreset", "agentPreset"),
             projectQuickComposerControlGroups(groups).map { it.id },
         )
     }

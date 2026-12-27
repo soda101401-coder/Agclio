@@ -94,7 +94,28 @@ class AcpSessionControlWireTest {
     }
 
     @Test
-    fun promotesOtherPermissionAndSpeedIdsToQuickWhileKeepingUnknownOtherAsMore() {
+    fun presetAndThinkingKeepNativeTypesAlongsideLegacyMode() {
+        val options = snapshot(listOf(
+            ConfigOption("agentPreset", "mode", "Preset", JsonPrimitive("basic"),
+                listOf(choice("basic", "Basic"), choice("custom", "Custom"))),
+            ConfigOption("thinkingEnabled", "other", "Thinking", JsonPrimitive(true), controlType = "boolean"),
+        ), buildJsonObject {
+            put("modes", buildJsonObject {
+                put("availableModes", buildJsonArray {
+                    add(buildJsonObject { put("modeId", "plan"); put("name", "Plan") })
+                })
+            })
+        }).acpSessionOptions()
+        assertEquals(listOf(AgentControlCategory.PRESET, AgentControlCategory.REASONING, AgentControlCategory.MODE),
+            options.map { it.control.semantic })
+        assertEquals(JsonPrimitive("custom"), options[0].patch("custom")?.get("value"))
+        assertEquals(JsonPrimitive("agentPreset"), options[0].patch("custom")?.get("configId"))
+        assertEquals(JsonPrimitive(false), options[1].patch("false")?.get("value"))
+        assertEquals(JsonPrimitive("plan"), options[2].patch("plan")?.get("modeId"))
+    }
+
+    @Test
+    fun promotesPermissionAndLeavesSpeedInSecondaryControls() {
         val snap = snapshot(
             configOptions = listOf(
                 ConfigOption(
@@ -125,7 +146,7 @@ class AcpSessionControlWireTest {
         assertEquals(AgentControlCategory.PERMISSION, controls[0].semantic)
         assertEquals(AgentControlPlacement.QUICK, controls[0].placement)
         assertEquals(AgentControlCategory.SPEED, controls[1].semantic)
-        assertEquals(AgentControlPlacement.QUICK, controls[1].placement)
+        assertEquals(AgentControlPlacement.MORE, controls[1].placement)
         assertEquals(AgentControlCategory.OTHER, controls[2].semantic)
         assertEquals(AgentControlPlacement.MORE, controls[2].placement)
         assertEquals(AgentControlType.TOGGLE, controls[2].type)

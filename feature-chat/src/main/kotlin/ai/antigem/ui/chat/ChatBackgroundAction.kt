@@ -64,7 +64,7 @@ internal suspend fun retainOriginalBackgroundTurn(
     return stillFocused() && retain(fresh)
 }
 
-/** Resolve the action only while the shortcut panel is open. It remains bound to the original turn. */
+/** Resolve the action only while the attachment menu is open. It remains bound to the original turn. */
 @Composable
 internal fun rememberChatBackgroundMenuAction(
     viewModel: ChatViewModel,

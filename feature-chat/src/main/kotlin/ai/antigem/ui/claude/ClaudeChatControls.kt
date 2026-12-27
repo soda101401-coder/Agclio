@@ -5,6 +5,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.core.resources.R
+import ai.antigem.ui.models.ModelChoiceTools
 import ai.antigem.ui.agents.AgentMark
 import androidx.compose.foundation.lazy.itemsIndexed
 import ai.antigem.ui.models.modelMatches
@@ -81,6 +82,7 @@ import kotlinx.coroutines.delay
 /** Model picker for Claude chats: CLI models, provider models and plan quota groups. */
 @Composable
 fun ClaudeModelSheet(
+    tools: ModelChoiceTools,
     backend: ClaudeSessionFacade,
     account: ClaudeAccountManager,
     onDismiss: () -> Unit
@@ -137,6 +139,7 @@ fun ClaudeModelSheet(
     }
     val modelGroup = stringResource(R.string.codex_chat_ui_all_models)
     ModelChoiceSheet(
+        tools = tools,
         onDismiss = onDismiss,
         refreshing = refreshingModels || refreshingUsage,
         modelCount = rows.size + customSections.sumOf { it.models.size },

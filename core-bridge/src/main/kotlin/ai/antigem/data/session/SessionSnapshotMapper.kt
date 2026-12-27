@@ -437,6 +437,7 @@ fun ConfigOption.toAgentControl(): AgentControl {
                     permissionKind = elem.str("permissionKind"),
                     groupLabel = elem.str("groupLabel") ?: inheritedGroup,
                     approvalKind = elem.str("approvalKind"),
+                    speedBase = elem.str("speedBase"),
                     modelVariant = if (category == "model") elem.str("catalogKey")?.let { key ->
                         val native = elem["native"] as? JsonObject
                         AiModel(id = cid, displayName = clabel, key = key,

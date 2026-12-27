@@ -2,10 +2,10 @@ package ai.antigem.ui.models
 
 import androidx.compose.foundation.LocalIndication
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsObjectRow
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
@@ -44,7 +44,6 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.ui.graphics.vector.ImageVector
 import ai.antigem.ui.components.ModelBrandLogo
 import ai.antigem.ui.components.BrandLogoTone
 import androidx.compose.material3.*
@@ -61,8 +60,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+class ModelChoiceTools(
+    val openSettings: () -> Unit,
+    val secondary: (@Composable () -> Unit)? = null,
+)
+
 @Composable
 fun ModelChoiceSheet(
+    tools: ModelChoiceTools,
     onDismiss: () -> Unit,
     @Suppress("UNUSED_PARAMETER") refreshing: Boolean,
     @Suppress("UNUSED_PARAMETER") onRefresh: (() -> Unit)?,
@@ -83,7 +88,6 @@ fun ModelChoiceSheet(
         dismiss()
         applySelection()
     }
-    val showBottomBar = showSearch || actions != null
     val bottomBar: @Composable () -> Unit = {
         Column(
             Modifier.fillMaxWidth()
@@ -114,6 +118,11 @@ fun ModelChoiceSheet(
                     Spacer(Modifier.weight(1f))
                 }
                 actions?.invoke(this)
+                DsIconButton(
+                    icon = DsRoundedIcons.Settings,
+                    label = stringResource(R.string.chat_history_drawer_settings),
+                    onClick = { choose(tools.openSettings) },
+                )
             }
         }
     }
@@ -121,7 +130,7 @@ fun ModelChoiceSheet(
         onDismiss = { dismiss() },
         imePadding = true,
         title = stringResource(R.string.main_ui_choose_model),
-        footer = if (showBottomBar) bottomBar else null,
+        footer = bottomBar,
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth()
@@ -129,10 +138,12 @@ fun ModelChoiceSheet(
                 .padding(horizontal = AgclioDesign.spacing.md)
                 .selectableGroup(),
             contentPadding = PaddingValues(
-                bottom = if (showBottomBar) AgclioDesign.spacing.sm else AgclioDesign.spacing.lg
+                bottom = AgclioDesign.spacing.sm
             ),
         ) {
             content(if (showSearch) query.trim() else "", noMatches, choose)
+            val secondary = tools.secondary
+            if (query.isBlank() && secondary != null) item("model-secondary") { secondary() }
         }
     }
 }
@@ -153,21 +164,9 @@ fun AdvertisedModelSheet(
     modelExtra: (@Composable () -> Unit)? = null,
     refreshLabel: String? = null,
     emptyMessage: String? = null,
-    onOpenSessionSettings: (() -> Unit)? = null,
+    tools: ModelChoiceTools,
 ) {
-    val actions: (@Composable RowScope.() -> Unit)? = onOpenSessionSettings?.let { open ->
-        {
-            DsButton(
-                text = stringResource(R.string.acp_composer_session_settings),
-                kind = DsButtonKind.SECONDARY,
-                onClick = {
-                    onDismiss()
-                    open()
-                },
-            )
-        }
-    }
-    ModelChoiceSheet(onDismiss, refreshing, onRefresh, models.size, actions = actions) { query, noMatches, choose ->
+    ModelChoiceSheet(tools, onDismiss, refreshing, onRefresh, models.size) { query, noMatches, choose ->
         if (query.isBlank() && modelExtra != null) item("model-extra") { modelExtra() }
         val shown = models.filter { modelMatches(query, it.id, it.displayName, it.description) }
         if (shown.isEmpty()) item("empty") {
@@ -219,12 +218,9 @@ fun GroupedModelChoiceSheet(
     emptyMessage: (@Composable () -> String)? = null,
     titleFor: (AiModel) -> String = { it.displayName },
     descriptionFor: @Composable (provider: String, model: AiModel) -> String = { _, model -> model.description },
-    footerActionTitle: String? = null,
-    footerActionSubtitle: String? = null,
-    onFooterAction: (() -> Unit)? = null,
-    footerActionKey: String = "settings",
+    tools: ModelChoiceTools,
 ) {
-    ModelChoiceSheet(onDismiss, refreshing, onRefresh, modelCount = modelCount) { query, noMatches, choose ->
+    ModelChoiceSheet(tools, onDismiss, refreshing, onRefresh, modelCount = modelCount) { query, noMatches, choose ->
         if (!error.isNullOrBlank()) {
             item("error") { ModelChoiceMessage(error, error = true) }
         }
@@ -266,17 +262,6 @@ fun GroupedModelChoiceSheet(
                 val message = if (query.isNotEmpty()) noMatches
                 else emptyMessage?.invoke() ?: stringResource(R.string.main_ui_no_models_loaded)
                 ModelChoiceMessage(message)
-            }
-        }
-        if (footerActionTitle != null && onFooterAction != null) {
-            item(footerActionKey) {
-                ModelChoiceAction(
-                    title = footerActionTitle,
-                    subtitle = footerActionSubtitle,
-                ) {
-                    onDismiss()
-                    onFooterAction()
-                }
             }
         }
     }
@@ -396,45 +381,6 @@ fun ModelChoiceRow(
         }
         if (extra != null) Box(Modifier.padding(start = AgclioDesign.spacing.cardPadding, end = AgclioDesign.spacing.cardPadding, bottom = AgclioDesign.spacing.md)) { extra() }
     }
-}
-
-/**
- * Trailing navigation row of a model picker ("manage account", "configure providers").
- *
- * It is a destination, not an add action: render it as the shared object row after a hairline,
- * so it carries the same weight as the model rows instead of competing with them.
- */
-@Composable
-fun ModelChoiceAction(
-    title: String,
-    subtitle: String? = null,
-    icon: ImageVector = DsRoundedIcons.Settings,
-    onClick: () -> Unit,
-) {
-    DsHairlineDivider(
-        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm)
-    )
-    DsObjectRow(
-        title = title,
-        subtitle = subtitle,
-        onClick = onClick,
-        leading = {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(AgclioDesign.iconSizes.md),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        },
-        trailing = {
-            Icon(
-                imageVector = DsRoundedIcons.Right,
-                contentDescription = null,
-                modifier = Modifier.size(AgclioDesign.iconSizes.md),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        },
-    )
 }
 
 @Composable

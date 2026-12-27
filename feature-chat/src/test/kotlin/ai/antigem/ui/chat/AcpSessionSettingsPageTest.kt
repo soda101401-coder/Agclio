@@ -45,9 +45,8 @@ class AcpSessionSettingsPageTest {
         val ready = AgentChatControls("chat", AgentConnection.READY, modelId = "a", options = listOf(option))
         assertEquals(target, resolveAcpSessionSettingsTarget(native, ready))
         assertEquals(target, resolveAcpSessionSettingsTarget(native, ready.copy(modelId = "b")))
-        assertNull(resolveAcpSessionSettingsTarget(native, ready, advancedOnly = true))
         assertEquals(target, resolveAcpSessionSettingsTarget(native, ready.copy(
-            options = listOf(option.copy(placement = AgentControlPlacement.MORE))), advancedOnly = true))
+            options = listOf(option.copy(placement = AgentControlPlacement.MORE)))))
         assertNull(resolveAcpSessionSettingsTarget(native.copy(readOnly = true), ready))
         assertNull(resolveAcpSessionSettingsTarget(native.copy(sessionId = ""), ready))
         assertNull(resolveAcpSessionSettingsTarget(native.copy(acpProvider = null), ready))

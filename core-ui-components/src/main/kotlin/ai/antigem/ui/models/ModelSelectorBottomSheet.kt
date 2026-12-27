@@ -33,6 +33,7 @@ import ai.antigem.ui.designsystem.DsExpandableContent
  */
 @Composable
 fun ModelSelectorBottomSheet(
+    tools: ModelChoiceTools,
     selectedModelId: String,
     availableModels: List<AiModel>,
     @Suppress("UNUSED_PARAMETER") quotas: List<ModelQuota>,
@@ -69,6 +70,7 @@ fun ModelSelectorBottomSheet(
         }
     }
     ModelChoiceSheet(
+        tools = tools,
         onDismiss = onDismiss,
         refreshing = isRefreshing,
         onRefresh = onRefresh,

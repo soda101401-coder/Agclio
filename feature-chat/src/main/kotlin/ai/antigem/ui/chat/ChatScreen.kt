@@ -458,11 +458,6 @@ fun ChatScreen(
         rustAuthStatus = statuses.focusedRustAuth,
         rustPreflightProvider = statuses.focusedRustPreflight,
     )
-    val retainBackgroundTurn = rememberChatBackgroundMenuAction(
-        viewModel, currentConv, selectedModelId,
-        visible = isVisible && !isReadOnlyChat && dialogs.settingsRequest == null && drawerState.isClosed,
-        menuOpen = showModelPopover,
-    )
     fun openAcpSessionSettings(target: AcpSessionSettingsTarget) {
         val chat = viewModel.currentConversation.value ?: return
         if (!isVisible || isReadOnlyChat || chat.id != target.conversationId || chat.acpProvider != target.providerId) return
@@ -472,7 +467,6 @@ fun ChatScreen(
     }
     val latestCurrentConv by rememberUpdatedState(currentConv)
     val latestChatDisplayPolicy by rememberUpdatedState(chatDisplayPolicy)
-    val latestOpenAcpSessionSettings by rememberUpdatedState(::openAcpSessionSettings)
     val composerCallbacks = remember(
         statuses.openClaudeSetup,
         commands.handleClaudeCommand,
@@ -480,7 +474,6 @@ fun ChatScreen(
         statuses.openClaudeChatLogin,
         dialogs,
         viewModel,
-        retainBackgroundTurn,
         scrollState.onUserSentMessage,
         onNavigateToTerminal,
         voice.voiceEnabled,
@@ -499,15 +492,12 @@ fun ChatScreen(
             onOpenCloudRunCommand = { viewModel.openChatCloudCommand(latestCurrentConv) },
             onOpenModelSelector = { dialogs.showModelSelector = true },
             onSetModelPopoverOpen = { showModelPopover = it },
-            onRetainBackgroundTurn = retainBackgroundTurn,
-            onOpenAcpSessionSettings = { target -> latestOpenAcpSessionSettings(target) },
             onOpenAcpSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
             onOpenAttachmentSelector = {
                 showModelPopover = false
                 dialogs.showAttachmentSelector = !dialogs.showAttachmentSelector
             },
             onOpenStopConfirm = { dialogs.showStopConfirmDialog = true },
-            onSetBusyDeliveryMode = viewModel::setBusyDeliveryMode,
             onSetExpandedToolRuns = { expandedToolRuns = it },
             onUserSentMessage = scrollState.onUserSentMessage,
             onOpenChatTelemetry = {

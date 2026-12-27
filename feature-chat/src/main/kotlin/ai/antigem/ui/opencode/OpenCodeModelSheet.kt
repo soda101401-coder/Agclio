@@ -1,6 +1,7 @@
 package ai.antigem.ui.opencode
 
 import ai.antigem.core.resources.R
+import ai.antigem.ui.models.ModelChoiceTools
 import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
 import ai.antigem.domain.model.AiModel
 import ai.antigem.ui.models.GroupedModelChoiceSheet
@@ -12,7 +13,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
-fun OpenCodeModelSheet(backend: OpenCodeSessionFacade, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
+fun OpenCodeModelSheet(backend: OpenCodeSessionFacade, tools: ModelChoiceTools, onDismiss: () -> Unit) {
     val models by backend.chatAvailableModels.collectAsStateWithLifecycle()
     val selected by backend.selectedModelId.collectAsStateWithLifecycle()
     val refreshing by backend.chatIsRefreshingModels.collectAsStateWithLifecycle()
@@ -53,10 +54,7 @@ fun OpenCodeModelSheet(backend: OpenCodeSessionFacade, onOpenSettings: () -> Uni
                 if (rawId != null) add(rawId)
             }.joinToString(" · ")
         },
-        footerActionTitle = stringResource(R.string.open_code_model_sheet_configure_providers),
-        footerActionSubtitle = stringResource(R.string.open_code_model_sheet_connect_providers_or_add_an_openai_compatible),
-        onFooterAction = onOpenSettings,
-        footerActionKey = "providers",
+        tools = tools,
     )
 }
 

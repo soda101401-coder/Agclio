@@ -343,15 +343,11 @@ internal fun BoxScope.ChatScreenDialogsHost(
             onRefreshQuotas = { viewModel.refreshQuotas(force = true, showToastFeedback = false) },
             onSelectModel = viewModel::selectModelForConversation,
             onReconnectControls = viewModel::reconnectChatControls,
-            onOpenCodexSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.CODEX) },
-            onOpenOpenCodeProviders = { dialogs.settingsRequest = ChatSettingsRequest(openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS) },
-            onOpenDshSettings = {
-                dialogs.settingsRequest = ChatSettingsRequest(
-                    section = ai.antigem.ui.settings.SettingsSection.DSH_PAGE,
-                    dshPage = ai.antigem.ui.dsh.DshSettingsPage.ACCOUNT
-                )
-            },
-            onOpenAcpSessionSettings = onOpenAcpSessionSettings,
+            tools = if (dialogs.showModelSelector) rememberModelChoiceTools(
+                viewModel, currentConv, mode, selectedModelId, statuses.focusedRustAuth, backendControls,
+                onOpenSettings = { dialogs.settingsRequest = it },
+                onOpenSessionSettings = onOpenAcpSessionSettings,
+            ) else null,
             onDismissModelSelector = { dialogs.showModelSelector = false }
         )
     }
@@ -408,8 +404,13 @@ internal fun BoxScope.ChatScreenDialogsHost(
             runCatching { scrollState.chatInputFocusRequester.requestFocus() }
         },
     )
-    val acpSettings = if (dialogs.showAttachmentSelector && !isReadOnlyChat) {
-        resolveAcpSessionSettingsTarget(currentConv, backendControls, advancedOnly = true)
+    val turnActionsVisible = isVisible && !isReadOnlyChat && dialogs.settingsRequest == null && drawerState.isClosed
+    val retainTurn = rememberChatBackgroundMenuAction(
+        viewModel, currentConv, selectedModelId, turnActionsVisible, dialogs.showAttachmentSelector,
+    )
+    val runningControls = if (dialogs.showAttachmentSelector && turnActionsVisible && isActivelyRunning) {
+        (backendControls ?: viewModel.unifiedComposerControls.collectAsStateWithLifecycle().value)
+            ?.takeIf { it.conversationId == currentConv?.id && it.canSend && it.canQueue && it.canSteer }
     } else null
     ChatUtilityDialogsHost(
         viewModel = viewModel,
@@ -445,7 +446,9 @@ internal fun BoxScope.ChatScreenDialogsHost(
             currentConv?.isCloud != true && (mode.isCodex || mode.isAcp)) {
             { dialogs.nativeLiveChildId = null; dialogs.nativeChildrenConversation = currentConv?.id }
         } else null,
-        onOpenSessionSettings = acpSettings?.let { target -> { onOpenAcpSessionSettings(target) } },
+        onRetainTurn = retainTurn,
+        deliveryMode = runningControls?.let { viewModel.busyDeliveryMode.collectAsStateWithLifecycle().value },
+        onDeliveryMode = viewModel::setBusyDeliveryMode,
         onOpenCodexGoal = if (canOpenCodexSessionActions) {
             { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.GOAL) }
         } else null,

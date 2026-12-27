@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agent_control_permissions">Permissions</string>
+    <string name="agent_control_preset">Agent preset</string>
+    <string name="agent_control_exit_persistent">Persistent mode is on. Choose a reasoning level to turn it off.</string>
     <string name="agent_control_mode">Mode</string>
     <string name="agent_control_thinking_toggle">Thinking</string>
     <string name="agent_control_reasoning">Reasoning</string>

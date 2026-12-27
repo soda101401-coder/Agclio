@@ -1,7 +1,7 @@
 package ai.antigem.ui.codex
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.AgentControlRequest
+import ai.antigem.ui.models.ModelChoiceTools
 import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.agent.codex.CodexPending
 import ai.antigem.data.agent.codex.codexApprovalDecision
@@ -13,41 +13,25 @@ import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
-import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.agents.ApprovalChoice
 import ai.antigem.ui.agents.ApprovalItem
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
-import ai.antigem.ui.designsystem.DsSlidingSelectorSize
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
-import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.dsStatusContentColor
 import ai.antigem.ui.models.ModelChoiceGroupLabel
 import ai.antigem.ui.models.ModelChoiceMessage
 import ai.antigem.ui.models.ModelChoiceRow
 import ai.antigem.ui.models.ModelChoiceSheet
 import ai.antigem.ui.models.modelMatches
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import android.content.res.Resources
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -188,7 +172,7 @@ fun codexQuotaWindows(limits: ai.antigem.data.agent.codex.CodexRateLimits?, reso
 
 /** Codex's model picker, with the account's shared quota above the available models. */
 @Composable
-fun CodexModelSheet(backend: CodexSessionFacade, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
+fun CodexModelSheet(backend: CodexSessionFacade, tools: ModelChoiceTools, onDismiss: () -> Unit) {
     val models by backend.availableModels.collectAsStateWithLifecycle()
     val selected by backend.selectedModelId.collectAsStateWithLifecycle()
     val refreshing by backend.isRefreshingModels.collectAsStateWithLifecycle()
@@ -196,8 +180,6 @@ fun CodexModelSheet(backend: CodexSessionFacade, onOpenSettings: () -> Unit, onD
     val limits by backend.chatRateLimits.collectAsStateWithLifecycle()
     val conversation by backend.currentConversation.collectAsStateWithLifecycle()
     val conversationId = conversation?.id
-    val tierControl by remember(backend, conversationId, selected) { backend.observeNextTurnSpeed(selected) }
-        .collectAsStateWithLifecycle(initialValue = null)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     suspend fun refreshFocusedLimits() {
         if (backend.currentConversation.value?.id != conversationId) return
@@ -213,14 +195,12 @@ fun CodexModelSheet(backend: CodexSessionFacade, onOpenSettings: () -> Unit, onD
     val locales = LocalConfiguration.current.locales
     val windows = remember(limits, locales) { codexQuotaWindows(limits, resources) }
 
-    ModelChoiceSheet(onDismiss, refreshing, modelCount = models.size, onRefresh = {
+    ModelChoiceSheet(tools, onDismiss, refreshing, modelCount = models.size, onRefresh = {
         backend.refreshModels()
         scope.launch { refreshFocusedLimits() }
     }) { query, noMatches, choose ->
         if (error != null) item("error") { ModelChoiceMessage(error.orEmpty(), error = true) }
         val shown = models.filter { modelMatches(query, "Codex", it.displayName, it.id, it.description) }
-        val activeTiers = tierControl?.takeIf { query.isBlank() && conversationId != null && it.choices.isNotEmpty() }
-        val totalRows = shown.size + if (activeTiers != null && shown.isNotEmpty()) 1 else 0
         if (shown.isNotEmpty()) {
             item("quota") {
                 val title = stringResource(R.string.codex_chat_ui_all_models)
@@ -234,7 +214,7 @@ fun CodexModelSheet(backend: CodexSessionFacade, onOpenSettings: () -> Unit, onD
                     model.id.takeIf { it.isNotBlank() && !it.equals(title, ignoreCase = true) }?.let { add(it) }
                 }.joinToString(" · ")
                 ModelChoiceRow(
-                    title, description, index, totalRows, model.id == selected,
+                    title, description, index, shown.size, model.id == selected,
                     onSelect = {
                         choose {
                             if (backend.currentConversation.value?.id == conversationId &&
@@ -243,69 +223,6 @@ fun CodexModelSheet(backend: CodexSessionFacade, onOpenSettings: () -> Unit, onD
                     },
                     leading = { ai.antigem.ui.components.ProviderBrandLogo(providerId = "openai", size = 22.dp) }
                 )
-            }
-            if (activeTiers != null) {
-                item("native-tier-slider") {
-                    val binding = backend.controlBinding(conversationId, selected, activeTiers)
-                    val options = activeTiers.choices
-                    val selectedId = activeTiers.selectedId
-                    val prepared = options.firstOrNull { it.id == activeTiers.transition?.targetId }
-                    val selectedOption = options.firstOrNull { it.id == selectedId }
-                    val visibleOption = prepared ?: selectedOption
-                    val isWarning = visibleOption != null && visibleOption.id !in setOf("default", "flex", "inherit")
-                    val segmentOptions = options.map { DsSegmentOption<String?>(value = it.id, label = it.label) }
-                    val hintText = when {
-                        prepared != null -> prepared.label + " · " + stringResource(R.string.composer_applies_on_send)
-                        !selectedOption?.description.isNullOrBlank() -> selectedOption?.description.orEmpty()
-                        else -> stringResource(R.string.agclio_native_chat_codex_tier_no_override)
-                    }
-                    val colors = MaterialTheme.colorScheme
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.xs)
-                    ) {
-                        DsHairlineDivider(
-                            modifier = Modifier.padding(
-                                horizontal = AgclioDesign.spacing.xs,
-                                vertical = AgclioDesign.spacing.xs
-                            )
-                        )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(AgclioDesign.spacing.xs),
-                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.agclio_native_chat_codex_service_tier),
-                                style = AgclioDesign.typography.sectionTitle.copy(fontWeight = FontWeight.SemiBold),
-                                color = colors.onSurface,
-                                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xxs)
-                            )
-                            DsAdaptiveSlidingSelector(
-                                options = segmentOptions,
-                                selected = selectedId,
-                                onSelect = { targetId ->
-                                    if (targetId != null && binding != null) {
-                                        backend.selectChatOption(AgentControlRequest(binding, activeTiers.id, targetId, activeTiers.semantic))
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                style = DsSlidingSelectorStyle.HighContrast,
-                                enabled = !refreshing && binding != null,
-                                size = DsSlidingSelectorSize.Compact,
-                                textStyle = AgclioDesign.typography.rowSubtitle.copy(fontWeight = FontWeight.Medium)
-                            )
-                            Text(
-                                text = hintText,
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = if (isWarning) dsStatusContentColor(DsStatusTone.WARNING) else colors.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xxs)
-                            )
-                        }
-                    }
-                }
             }
         } else if (error == null) {
             item("empty") {

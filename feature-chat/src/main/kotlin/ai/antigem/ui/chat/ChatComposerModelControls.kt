@@ -201,44 +201,14 @@ internal fun ChatComposerModelControls(
             viewModel, checkNotNull(nativeOptionsBackend), currentConv?.id, currentModel, selectedModelId, state.showModelQuota,
         )
     }
-    val draftControls = rememberDraftQuickPanelControls(viewModel, state,
-        currentConv?.toProviderId() ?: primaryAgent?.toProviderId(), sections.controlGroups.isNotEmpty())
+    val provider = currentConv?.toProviderId() ?: primaryAgent.toProviderId()
+    val draftControls = rememberDraftQuickPanelControls(viewModel, currentConv, selectedModelId, state.rustAuthStatus,
+        provider, sections.controlGroups.isNotEmpty())
 
     // Keep selectedModelId out of the popover key so switching reasoning tiers
     // (including AGY Hub model-variant tiers) preserves DsSlidingSelector spring
     // animations instead of tearing down and recreating the popup on every slide.
-    val unifiedControlGroups = buildList {
-        addAll(draftControls?.groups ?: sections.controlGroups)
-        if (state.isActivelyRunning && effectiveControls?.canSteer == true && effectiveControls.canQueue) {
-            add(
-                ComposerOptionGroup(
-                    category = AgentControlCategory.OTHER,
-                    title = stringResource(R.string.agclio_composer_send_while_running),
-                    advanced = false,
-                    id = "busy-delivery-mode",
-                    options = listOf(
-                        ComposerControlOption(
-                            id = "followUp",
-                            label = stringResource(R.string.composer_delivery_mode_queue),
-                            selected = state.busyDeliveryMode != "steer",
-                            onSelect = { callbacks.onSetBusyDeliveryMode("followUp") }
-                        ),
-                        ComposerControlOption(
-                            id = "steer",
-                            label = stringResource(R.string.composer_delivery_mode_steer),
-                            selected = state.busyDeliveryMode == "steer",
-                            onSelect = { callbacks.onSetBusyDeliveryMode("steer") }
-                        )
-                    )
-                )
-            )
-        }
-    }
-    val shortcutActions = callbacks.onRetainBackgroundTurn?.let {
-        listOf(stringResource(R.string.chat_background_start) to it)
-    }.orEmpty()
-    val acpSettings = resolveAcpSessionSettingsTarget(currentConv, activeControls)
-    key(currentConv?.toProviderId() ?: primaryAgent?.toProviderId()) {
+    key(provider) {
         ComposerModelCardPopover(
             currentModel = currentModel,
             composerSpan = composerSpan,
@@ -249,12 +219,11 @@ internal fun ChatComposerModelControls(
             accountBalance = sections.accountBalance.takeIf { state.showModelQuota },
             quotaLoading = state.showModelQuota && source == ComposerControlSource.ROUTED && chatControlQuota?.loading == true,
             quotaError = chatControlQuota?.error.takeIf { state.showModelQuota && source == ComposerControlSource.ROUTED },
-            executionModes = emptyList(),
-            controlGroups = unifiedControlGroups,
-            extraActions = shortcutActions,
+            controlGroups = (draftControls?.groups ?: sections.controlGroups).let { groups ->
+                if (provider == ProviderId.CODEX) groups.withoutPersistentEffort() else groups
+            },
             retryControlRead = draftControls?.retry?.let { stringResource(R.string.chat_screen_retry) to it },
             onOpenFullPicker = { callbacks.onOpenModelSelector() },
-            onOpenAcpSessionSettings = acpSettings?.let { target -> { callbacks.onOpenAcpSessionSettings(target) } },
             onDismiss = { callbacks.onSetModelPopoverOpen(false) },
         )
     }
@@ -317,24 +286,26 @@ internal suspend fun readSelectedDraftCatalog(
 ): ai.antigem.data.session.ProviderControlCatalogResponse =
     cached?.takeIf { it.source == "atRestCached" } ?: readNative()
 
-private data class DraftQuickPanelPresentation(
+internal data class DraftQuickPanelPresentation(
     val groups: List<ComposerOptionGroup>,
     val retry: (() -> Unit)? = null,
 )
 
 /** One catalog, same composer groups while the native session is being created or asleep. */
 @Composable
-private fun rememberDraftQuickPanelControls(
+internal fun rememberDraftQuickPanelControls(
     viewModel: ChatViewModel,
-    state: ChatComposerUiState,
+    currentConv: Conversation?,
+    selectedModelId: String,
+    rustAuthStatus: ai.antigem.data.session.ProviderAuthStatus?,
     provider: ProviderId?,
     hasNativeOptions: Boolean,
 ): DraftQuickPanelPresentation? {
     val panelProvider = provider ?: return null
     val backend = viewModel.backendRegistry.rustBackend(panelProvider) ?: return null
     val context = LocalContext.current
-    val conversationId by rememberUpdatedState(state.currentConv?.id)
-    val currentModel by rememberUpdatedState(state.selectedModelId)
+    val conversationId by rememberUpdatedState(currentConv?.id)
+    val currentModel by rememberUpdatedState(selectedModelId)
     fun ownerNow() = backend.draftControlOwner(conversationId)
     val owners = remember(viewModel, context, backend, panelProvider) {
         combine(
@@ -352,7 +323,7 @@ private fun rememberDraftQuickPanelControls(
     val owner = ownerNow()
     val nativeSignal: Any? = if ((owner?.runtimeId == null && owner?.host?.scope?.startsWith("dsh-direct:") != true) ||
         ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
-        state.rustAuthStatus?.let { listOf(it.profile, it.phase, it.accountLabel, it.email, it.authMode) }
+        rustAuthStatus?.let { listOf(it.profile, it.phase, it.accountLabel, it.email, it.authMode) }
     } else when (panelProvider) {
         ProviderId.CODEX -> listOf(viewModel.codexState.collectAsStateWithLifecycle().value,
             viewModel.codexAccount.collectAsStateWithLifecycle().value)
@@ -397,7 +368,7 @@ private fun rememberDraftQuickPanelControls(
             // launch. A passive model panel must never wake or restart it.
             if (localNative) {
                 check(viewModel.prepareVisibleNativeAgent(backend.kind,
-                    viewModel.chatSessionKeyFor(state.currentConv), checkNotNull(owner.runtimeId), checkOnly = true)) {
+                    viewModel.chatSessionKeyFor(currentConv), checkNotNull(owner.runtimeId), checkOnly = true)) {
                     "Selected native provider scope changed"
                 }
             }
@@ -443,7 +414,7 @@ private fun rememberDraftQuickPanelControls(
         else if (hasNativeOptions) painting = null
     }
     val handoff = painting?.takeIf { owner == null && !hasNativeOptions &&
-        backend.isDraftControlPromotion(it.first, state.currentConv?.id) }
+        backend.isDraftControlPromotion(it.first, currentConv?.id) }
     val target = owner ?: handoff?.first ?: return null
     val status = if (owner == null || catalog != null) null else if (resolving) stringResource(R.string.main_ui_loading_models) else failure
     val statusGroups = status?.let {
@@ -454,7 +425,7 @@ private fun rememberDraftQuickPanelControls(
     val currentCatalog = catalog ?: handoff?.second ?: return DraftQuickPanelPresentation(statusGroups, retryAction)
     val staged = selection?.takeIf { it.owner == target }?.choices.orEmpty()
     fun visibleModel(): String = currentModel.ifBlank {
-        backend.selectedModelId.value.ifBlank { state.currentConv?.modelId.orEmpty() }
+        backend.selectedModelId.value.ifBlank { currentConv?.modelId.orEmpty() }
     }.ifBlank {
         if (panelProvider == ProviderId.DSH) {
             val default = currentCatalog.configOptions.firstOrNull { it.id == "model" }?.value
@@ -473,7 +444,7 @@ private fun rememberDraftQuickPanelControls(
         current.copy(selectedId = desired?.id?.takeIf { id -> current.choices.any { it.id == id } } ?: current.selectedId)
     }
     val byId = native.associateBy { it.id }
-    val nativeConversation = state.currentConv?.id
+    val nativeConversation = currentConv?.id
     val acpKey = target.conversationId.takeIf { panelProvider == ProviderId.ACP }
     val groups = projectComposerControlGroups(options, {
         if (panelProvider == ProviderId.ACP) acpControlText(context, it) else AgentControlText.localize(context, it)

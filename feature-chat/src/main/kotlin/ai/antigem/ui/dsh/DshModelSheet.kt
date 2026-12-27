@@ -1,6 +1,7 @@
 package ai.antigem.ui.dsh
 
 import ai.antigem.core.resources.R
+import ai.antigem.ui.models.ModelChoiceTools
 import ai.antigem.data.agent.dsh.DshAccountManager
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.ui.models.GroupedModelChoiceSheet
@@ -15,7 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 fun DshModelSheet(
     backend: DshChatBackend,
     onSelectModel: (String) -> Unit,
-    onOpenSettings: () -> Unit,
+    tools: ModelChoiceTools,
     onDismiss: () -> Unit
 ) {
     val models by backend.availableModels.collectAsStateWithLifecycle()
@@ -76,9 +77,6 @@ fun DshModelSheet(
                 if (rawId != null) add(rawId)
             }.joinToString(" · ")
         },
-        footerActionTitle = stringResource(if (signedOut) R.string.dsh_model_picker_sign_in else R.string.dsh_model_picker_manage),
-        footerActionSubtitle = if (signedOut) null else stringResource(R.string.dsh_model_picker_manage_detail),
-        onFooterAction = onOpenSettings,
-        footerActionKey = "dsh_settings",
+        tools = tools,
     )
 }

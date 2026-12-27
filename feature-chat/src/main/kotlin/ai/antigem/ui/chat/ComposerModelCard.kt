@@ -87,7 +87,7 @@ import ai.antigem.ui.models.localizedQuotaWindowLabel
 import ai.antigem.domain.model.quotaPercentText
 import ai.antigem.ui.models.quotaLeftColor
 
-private enum class PopoverExit { DISMISS, OPEN_PICKER, OPEN_ACP_SETTINGS }
+private enum class PopoverExit { DISMISS, OPEN_PICKER }
 
 @Composable
 internal fun ComposerModelCardPopover(
@@ -100,11 +100,8 @@ internal fun ComposerModelCardPopover(
     accountBalance: ComposerBalanceUi? = null,
     quotaLoading: Boolean = false,
     quotaError: String? = null,
-    executionModes: List<ComposerControlOption> = emptyList(),
     controlGroups: List<ComposerOptionGroup>,
-    extraActions: List<Pair<String, () -> Unit>> = emptyList(),
     onOpenFullPicker: () -> Unit,
-    onOpenAcpSessionSettings: (() -> Unit)? = null,
     retryControlRead: Pair<String, () -> Unit>? = null,
     onDismiss: () -> Unit,
 ) {
@@ -147,7 +144,6 @@ internal fun ComposerModelCardPopover(
         onDismiss()
         when (action) {
             PopoverExit.OPEN_PICKER -> onOpenFullPicker()
-            PopoverExit.OPEN_ACP_SETTINGS -> onOpenAcpSessionSettings?.invoke()
             else -> Unit
         }
     }
@@ -247,23 +243,7 @@ internal fun ComposerModelCardPopover(
                         )
                     }
 
-                    val executionModeTitle = stringResource(R.string.composer_panel_run_mode)
-                    val unifiedControls = remember(executionModes, controlGroups, executionModeTitle) {
-                        buildList {
-                            if (executionModes.size > 1) {
-                                add(
-                                    ComposerOptionGroup(
-                                        category = AgentControlCategory.OTHER,
-                                        title = executionModeTitle,
-                                        options = executionModes,
-                                        advanced = false,
-                                        id = "execution-mode"
-                                    )
-                                )
-                            }
-                            addAll(projectQuickComposerControlGroups(controlGroups))
-                        }
-                    }
+                    val unifiedControls = remember(controlGroups) { projectQuickComposerControlGroups(controlGroups) }
                     if (unifiedControls.isNotEmpty()) {
                         UnifiedControlsList(unifiedControls, allowBooleanSwitch = false)
                         DsHairlineDivider(
@@ -339,38 +319,27 @@ internal fun ComposerModelCardPopover(
                         }
                     }
 
-                    val acpSettingsLabel = stringResource(R.string.acp_composer_session_settings)
-                    val actions = listOfNotNull(onOpenAcpSessionSettings?.let {
-                        acpSettingsLabel to { exit = PopoverExit.OPEN_ACP_SETTINGS }
-                    }) + extraActions + listOfNotNull(retryControlRead)
-                    if (actions.isNotEmpty()) {
+                    retryControlRead?.let { (actionLabel, onAction) ->
                         DsHairlineDivider(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         )
-                        actions.forEach { (actionLabel, onAction) ->
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.md))
-                                    .clickable(enabled = exit == null, role = Role.Button) {
-                                        // A retry refreshes this same panel; dismissing
-                                        // would cancel the catalog request before it starts.
-                                        if (onAction !== retryControlRead?.second) exit = PopoverExit.DISMISS
-                                        onAction()
-                                    }.padding(horizontal = 6.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = actionLabel,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Icon(
-                                    DsRoundedIcons.Right,
-                                    contentDescription = null,
-                                    tint = composerPanelSecondaryTextColor(),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.md))
+                                .clickable(enabled = exit == null, role = Role.Button, onClick = onAction).padding(horizontal = 6.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = actionLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                DsRoundedIcons.Right,
+                                contentDescription = null,
+                                tint = composerPanelSecondaryTextColor(),
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
                     }
                 }
@@ -387,6 +356,7 @@ private fun unifiedCardTitle(group: ComposerOptionGroup, keepDistinctTitle: Bool
     if (title.contains("自定义") || title.contains("待同步") || title.contains("Custom", ignoreCase = true) || title.contains("Syncing", ignoreCase = true)) return title
     return when (group.category) {
         AgentControlCategory.MODE -> stringResource(R.string.composer_panel_mode)
+        AgentControlCategory.PRESET -> stringResource(R.string.agent_control_preset)
         AgentControlCategory.REASONING -> stringResource(R.string.composer_panel_reasoning)
         AgentControlCategory.PERMISSION -> stringResource(R.string.composer_panel_permission)
         AgentControlCategory.SPEED -> stringResource(R.string.composer_panel_speed)
@@ -395,7 +365,7 @@ private fun unifiedCardTitle(group: ComposerOptionGroup, keepDistinctTitle: Bool
 }
 
 @Composable
-private fun UnifiedControlsList(
+internal fun UnifiedControlsList(
     groups: List<ComposerOptionGroup>,
     allowBooleanSwitch: Boolean = true,
 ) {
@@ -410,6 +380,7 @@ private fun UnifiedControlsList(
                     title = unifiedCardTitle(group, keepDistinctTitle = (categoryCounts[group.category] ?: 0) > 1),
                     options = group.options,
                     compactPermissionLabels = group.category == AgentControlCategory.PERMISSION,
+                    thinkingToggle = group.thinkingToggle,
                     type = group.type,
                     allowBooleanSwitch = allowBooleanSwitch,
                     status = composerControlStatus(group.transition, group.options),

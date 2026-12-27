@@ -72,7 +72,9 @@ fun AttachmentSelectorBottomSheet(
     onOpenWorkspace: (() -> Unit)? = null,
     onOpenSkills: (() -> Unit)? = null,
     onOpenMcp: (() -> Unit)? = null,
-    onOpenSessionSettings: (() -> Unit)? = null,
+    onRetainTurn: (() -> Unit)? = null,
+    deliveryMode: String? = null,
+    onDeliveryMode: ((String) -> Unit)? = null,
     onOpenNativeCli: (() -> Unit)? = null,
     onOpenNativeChildren: (() -> Unit)? = null,
     showCamera: Boolean = true,
@@ -122,7 +124,7 @@ fun AttachmentSelectorBottomSheet(
                     AttachmentAction(stringResource(R.string.agclio_attachment_menu_file), DsRoundedIcons.File, afterClose == null) { close { onPickFile() } }
                     if (showWorkspace) AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
                     if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null || onOpenNativeChildren != null ||
-                        onOpenSessionSettings != null || onOpenCodexGoal != null ||
+                        onRetainTurn != null || deliveryMode != null || onOpenCodexGoal != null ||
                         onOpenBackgroundTerminals != null || onOpenSessionChanges != null ||
                         onOpenAgyHooksRules != null || onOpenAgyCliSettings != null ||
                         onOpenClaudeMemory != null || onOpenClaudeHooks != null || onOpenClaudePlugins != null ||
@@ -135,9 +137,20 @@ fun AttachmentSelectorBottomSheet(
                     if (onOpenMcp != null) {
                         AttachmentAction("MCP", DsRoundedIcons.Mcp, afterClose == null) { close { onOpenMcp() } }
                     }
-                    if (onOpenSessionSettings != null) {
-                        AttachmentAction(stringResource(R.string.acp_composer_more), DsRoundedIcons.Settings,
-                            afterClose == null) { close { onOpenSessionSettings() } }
+                    if (deliveryMode != null && onDeliveryMode != null) {
+                        val steer = deliveryMode == "steer"
+                        AttachmentAction(stringResource(R.string.composer_delivery_mode_queue),
+                            if (!steer) DsRoundedIcons.Check else DsRoundedIcons.Clock, afterClose == null) {
+                            close { if (steer) onDeliveryMode("followUp") }
+                        }
+                        AttachmentAction(stringResource(R.string.composer_delivery_mode_steer),
+                            if (steer) DsRoundedIcons.Check else DsRoundedIcons.Right, afterClose == null) {
+                            close { if (!steer) onDeliveryMode("steer") }
+                        }
+                    }
+                    if (onRetainTurn != null) {
+                        AttachmentAction(stringResource(R.string.chat_background_start), DsRoundedIcons.Play,
+                            afterClose == null) { close { onRetainTurn() } }
                     }
                     if (onOpenCodexGoal != null) {
                         AttachmentAction(stringResource(R.string.slash_goal_label), DsRoundedIcons.Lightbulb, afterClose == null) { close { onOpenCodexGoal() } }

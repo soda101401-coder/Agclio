@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -48,6 +49,7 @@ internal fun ControlBlock(
     allowBooleanSwitch: Boolean = true,
     status: String? = null,
     unmatchedSelection: Boolean = false,
+    thinkingToggle: ComposerOptionGroup? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -87,6 +89,14 @@ internal fun ControlBlock(
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = secondaryColor)
             if (status != null) Text(status, style = MaterialTheme.typography.labelSmall, color = secondaryColor)
+            thinkingToggle?.let { toggle ->
+                val selected = toggle.options.firstOrNull { it.selected }?.id
+                val known = toggle.type.canRenderSwitch(selected, toggle.options.map { it.id })
+                val toggleStatus = composerControlStatus(toggle.transition, toggle.options)
+                if (toggleStatus != null) Text(toggleStatus, style = MaterialTheme.typography.labelSmall, color = secondaryColor)
+                ControlSelector(toggle.options, (if (known) Modifier else Modifier.fillMaxWidth(0.5f))
+                    .semantics { contentDescription = toggle.title }, booleanToggle = known)
+            }
         }
         ControlSelector(options, Modifier.fillMaxWidth(), compactPermissionLabels)
         hintText?.let { hint ->
@@ -130,7 +140,7 @@ internal fun ControlSelector(
         option.onSelect()
     }
     if (booleanToggle) {
-        DsSwitch(checked = selectedId == "true", enabled = true,
+        DsSwitch(checked = selectedId == "true", enabled = true, modifier = modifier,
             onCheckedChange = { select(it.toString()) })
         return
     }

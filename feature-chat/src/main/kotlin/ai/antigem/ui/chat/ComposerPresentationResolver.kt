@@ -183,30 +183,13 @@ internal fun cardCategoryOrder(category: AgentControlCategory): Int = when (cate
     AgentControlCategory.MODE -> 0
     AgentControlCategory.REASONING -> 1
     AgentControlCategory.PERMISSION -> 2
-    AgentControlCategory.SPEED -> 3
-    AgentControlCategory.REVIEW -> 4
-    AgentControlCategory.MODEL_CONFIG -> 5
-    AgentControlCategory.MODEL -> 6
-    AgentControlCategory.OTHER -> 7
+    AgentControlCategory.PRESET -> 3
+    AgentControlCategory.SPEED -> 4
+    AgentControlCategory.REVIEW -> 5
+    AgentControlCategory.MODEL_CONFIG -> 6
+    AgentControlCategory.MODEL -> 7
+    AgentControlCategory.OTHER -> 8
 }
-
-private const val MAX_QUICK_SLIDER_CHOICES = 6
-
-private val QUICK_PRIMARY_CATEGORIES = setOf(
-    AgentControlCategory.MODE,
-    AgentControlCategory.REASONING,
-    AgentControlCategory.PERMISSION,
-)
-
-private val QUICK_RUNTIME_CONTROL_IDS = setOf(
-    "execution-mode",
-    "busy-delivery-mode",
-)
-
-private val QUICK_DISTINCT_MODE_IDS = setOf(
-    "agentpreset",
-    "agent_preset",
-)
 
 private val SECONDARY_PERMISSION_IDS = setOf(
     "sandbox",
@@ -222,31 +205,23 @@ private fun isSecondaryPermissionControl(group: ComposerOptionGroup): Boolean =
     group.category == AgentControlCategory.PERMISSION &&
         group.id.trim().lowercase() in SECONDARY_PERMISSION_IDS
 
-private fun isEligibleForQuickCard(group: ComposerOptionGroup): Boolean {
-    if (group.advanced) return false
-    if (group.options.isEmpty() && group.type != AgentControlType.READ_ONLY) return false
-    if (group.id in QUICK_RUNTIME_CONTROL_IDS) return true
-    if (group.category !in QUICK_PRIMARY_CATEGORIES) return false
-    if (isSecondaryPermissionControl(group)) return false
-    if (group.category != AgentControlCategory.REASONING && group.options.size > MAX_QUICK_SLIDER_CHOICES) return false
-    return true
-}
-
+/** One row per semantic slot. A separate thinking switch shares the tier heading. */
 internal fun projectQuickComposerControlGroups(groups: List<ComposerOptionGroup>): List<ComposerOptionGroup> {
-    val seenAxes = mutableSetOf<AgentControlCategory>()
-    return groups
-        .filter(::isEligibleForQuickCard)
-        .sortedBy { cardCategoryOrder(it.category) }
-        .filter { group ->
-            group.category == AgentControlCategory.REASONING ||
-                group.id in QUICK_RUNTIME_CONTROL_IDS ||
-                group.id.trim().lowercase() in QUICK_DISTINCT_MODE_IDS ||
-                seenAxes.add(group.category)
-        }
+    val available = groups.filter { !it.advanced && (it.options.isNotEmpty() || it.type == AgentControlType.READ_ONLY) }
+    val reasoning = available.filter { it.category == AgentControlCategory.REASONING }
+    val levels = reasoning.firstOrNull { it.type == AgentControlType.SELECT }
+    val toggle = reasoning.firstOrNull { it.type == AgentControlType.TOGGLE }
+    val permissions = available.filter { it.category == AgentControlCategory.PERMISSION }
+    return listOfNotNull(
+        available.firstOrNull { it.category == AgentControlCategory.MODE },
+        levels?.copy(thinkingToggle = toggle) ?: toggle ?: reasoning.firstOrNull(),
+        permissions.firstOrNull { !isSecondaryPermissionControl(it) },
+        available.firstOrNull { it.category == AgentControlCategory.PRESET },
+    )
 }
 
 internal fun projectMoreComposerControlGroups(groups: List<ComposerOptionGroup>): List<ComposerOptionGroup> {
-    val quickIds = projectQuickComposerControlGroups(groups).mapTo(mutableSetOf()) { it.id }
+    val quickIds = projectQuickComposerControlGroups(groups).flatMap { listOfNotNull(it.id, it.thinkingToggle?.id) }.toSet()
     return groups
         .filter { (it.options.isNotEmpty() || it.type == AgentControlType.READ_ONLY) && it.id !in quickIds }
         .sortedBy { cardCategoryOrder(it.category) }
@@ -261,6 +236,7 @@ internal data class ComposerControlOption(
     val confirming: Boolean = false,
     val prepared: Boolean = false,
     val description: String = "",
+    val speedBase: String? = null,
     val onSelect: () -> Unit = {},
 )
 
@@ -281,6 +257,7 @@ internal data class ComposerOptionGroup(
     val sessionKey: String? = null,
     val transition: AgentControlTransition? = null,
     val unmatchedSelection: Boolean = false,
+    val thinkingToggle: ComposerOptionGroup? = null,
 ) {
     val acp: Boolean get() = sessionKey != null
 }
@@ -297,7 +274,8 @@ private fun composerControlOrder(category: AgentControlCategory): Int = when (ca
     AgentControlCategory.PERMISSION -> 4
     AgentControlCategory.REVIEW -> 5
     AgentControlCategory.MODEL_CONFIG -> 6
-    AgentControlCategory.OTHER -> 7
+    AgentControlCategory.PRESET -> 7
+    AgentControlCategory.OTHER -> 8
 }
 
 private fun AgentControl.withModelTiers(): AgentControl {
@@ -341,6 +319,7 @@ internal fun projectComposerControlGroups(
                 confirming = requestState == AgentControlWriteState.AwaitingNative,
                 prepared = requestState == AgentControlWriteState.PreparedForNextTurn,
                 description = choice.description.ifBlank { display.description },
+                speedBase = choice.speedBase,
                 onSelect = { onSelect(raw, choice.id) },
             )
         },
@@ -376,17 +355,13 @@ internal data class AcpSessionSettingsTarget(
 internal fun resolveAcpSessionSettingsTarget(
     conversation: Conversation?,
     controls: AgentChatControls?,
-    advancedOnly: Boolean = false,
 ): AcpSessionSettingsTarget? {
     val chat = conversation?.takeUnless { it.readOnly } ?: return null
     val provider = chat.acpProvider ?: return null
     val session = chat.sessionId.takeIf(String::isNotBlank) ?: return null
     val live = controls?.takeIf { it.conversationId == chat.id && it.connection == AgentConnection.READY }
         ?: return null
-    if (live.options.none {
-            it.isChatControl && (!advancedOnly || it.placement == AgentControlPlacement.MORE)
-        }
-    ) return null
+    if (live.options.none { it.isChatControl }) return null
     return AcpSessionSettingsTarget(chat.id, provider, session)
 }
 

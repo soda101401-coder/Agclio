@@ -127,13 +127,11 @@ internal fun ChatModelSheetsHost(
     onRefreshQuotas: () -> Unit,
     onSelectModel: (String?, String) -> Unit,
     onReconnectControls: () -> Unit,
-    onOpenCodexSettings: () -> Unit,
-    onOpenOpenCodeProviders: () -> Unit,
-    onOpenDshSettings: () -> Unit = {},
-    onOpenAcpSessionSettings: (AcpSessionSettingsTarget) -> Unit,
+    tools: ai.antigem.ui.models.ModelChoiceTools?,
     onDismissModelSelector: () -> Unit
 ) {
-    if (showModelSelector && currentConv?.acpProvider != null) {
+    if (!showModelSelector || tools == null) return
+    if (currentConv?.acpProvider != null) {
         val id = currentConv.id
         val controls = routedControls?.takeIf { it.conversationId == id }
         val connected = controls?.connection == AgentConnection.READY && currentConv.sessionId.isNotBlank()
@@ -141,7 +139,6 @@ internal fun ChatModelSheetsHost(
         val awaitingSessionModels = currentConv.sessionId.isNotBlank() && currentConv.parentConversationId == null &&
             !currentConv.readOnly && !currentConv.isCloud &&
             (controls?.connection == AgentConnection.DISCONNECTED || controls?.connection == AgentConnection.CONNECTING)
-        val acpSettings = resolveAcpSessionSettingsTarget(currentConv, controls)
         androidx.compose.runtime.key(id, currentConv.acpProvider) {
             ai.antigem.ui.models.AdvertisedModelSheet(
                 models = if (awaitingSessionModels) emptyList() else controls?.models.orEmpty(),
@@ -151,7 +148,7 @@ internal fun ChatModelSheetsHost(
                 onSelect = { modelId -> onSelectModel(id, modelId) },
                 onDismiss = onDismissModelSelector,
                 enabled = connected,
-                onOpenSessionSettings = acpSettings?.let { target -> { onOpenAcpSessionSettings(target) } },
+                tools = tools,
                 emptyMessage = if (awaitingSessionModels) stringResource(
                     if (controls?.connection == AgentConnection.CONNECTING) R.string.agclio_connection_connecting
                     else R.string.agclio_connection_disconnected
@@ -160,29 +157,30 @@ internal fun ChatModelSheetsHost(
                 } else null,
             )
         }
-    } else if (showModelSelector && isClaudeChat) {
-        ai.antigem.ui.claude.ClaudeModelSheet(claudeBackend, claudeAccount, onDismissModelSelector)
-    } else if (showModelSelector && isCodexChat) {
+    } else if (isClaudeChat) {
+        ai.antigem.ui.claude.ClaudeModelSheet(tools, claudeBackend, claudeAccount, onDismissModelSelector)
+    } else if (isCodexChat) {
         ai.antigem.ui.codex.CodexModelSheet(
             codexBackend,
-            onOpenSettings = onOpenCodexSettings,
+            tools = tools,
             onDismiss = onDismissModelSelector
         )
-    } else if (showModelSelector && isOpenCodeChat) {
+    } else if (isOpenCodeChat) {
         ai.antigem.ui.opencode.OpenCodeModelSheet(
             openCodeBackend,
-            onOpenSettings = onOpenOpenCodeProviders,
+            tools = tools,
             onDismiss = onDismissModelSelector
         )
-    } else if (showModelSelector && isDshChat && dshBackend != null) {
+    } else if (isDshChat && dshBackend != null) {
         ai.antigem.ui.dsh.DshModelSheet(
             backend = dshBackend,
             onSelectModel = { modelId -> onSelectModel(currentConv?.id, modelId) },
-            onOpenSettings = onOpenDshSettings,
+            tools = tools,
             onDismiss = onDismissModelSelector
         )
-    } else if (showModelSelector) {
+    } else {
         ModelSelectorBottomSheet(
+            tools = tools,
             selectedModelId = selectedModelId,
             availableModels = enabledModels,
             quotas = quotas,
