@@ -15,6 +15,10 @@ mod tool_projection;
 mod deliverables;
 #[path = "agy_session.rs"]
 mod session;
+#[path = "agy_cloud_session.rs"]
+mod cloud_session;
+#[path = "agy_summary.rs"]
+mod summary;
 #[path = "agy_recovery.rs"]
 mod recovery;
 #[path = "agy_queue.rs"]
@@ -307,6 +311,9 @@ impl AgyDriver {
             *actual_runtime != runtime || (!resuming && *actual_generation != old_generation)) {
             return Err(DriverError::conflict("AGY Hub does not own this session"));
         }
+        if let Some(expected) = self.session_config(key).cloud_account {
+            if Self::cloud_account_at_target(&target).await? != expected { return Err(DriverError::conflict("AGY cloud session belongs to another account")); }
+        }
         Ok(target)
     }
 
@@ -341,6 +348,7 @@ impl AgyDriver {
         let store = self.store.clone();
         let target_key = key.clone();
         let cascade_id = key.conversation_id.clone();
+        let cloud_account = self.session_config(key).cloud_account;
 
         spawn_grpc_web_stream_pump(
             self.active_streams.clone(),
@@ -351,6 +359,7 @@ impl AgyDriver {
                 let ctx = ctx_cloned.clone();
                 let params = reconnect_params.clone();
                 let cascade_id = cascade_id.clone();
+                let cloud_account = cloud_account.clone();
                 Box::pin(async move {
                     let target = resolver
                         .resolve(&ctx, &params)
@@ -358,6 +367,9 @@ impl AgyDriver {
                         .map_err(|e| e.message)?;
                     if target.profile != ctx.profile {
                         return Err("AGY Hub belongs to another storage profile".to_owned());
+                    }
+                    if let Some(expected) = cloud_account.as_deref() {
+                        if Self::cloud_account_at_target(&target).await.map_err(|e| e.message)? != expected { return Err("AGY cloud account changed".to_owned()); }
                     }
                     let body = json!({
                         "conversationId": cascade_id,
@@ -396,7 +408,10 @@ impl AgyDriver {
 
     fn saved_session_config(&self, key: &SessionKey) -> SessionCascadeConfig {
         let mut config = SessionCascadeConfig::default();
-        self.store.inspect_snapshot(key, |snapshot| config.merge_patch(&snapshot.native_ext["config"]));
+        self.store.inspect_snapshot(key, |snapshot| {
+            config.merge_patch(&snapshot.native_ext["config"]);
+            config.observe_cloud(&snapshot.native_ext);
+        });
         config
     }
 
@@ -452,7 +467,7 @@ impl AgyDriver {
                         target.framed_header.clone(),
                         &target.csrf,
                         "JetboxSubscribeToSummaries",
-                        &json!({}),
+                        &if self.session_config(key).cloud { json!({"backend":"BACKEND_TYPE_REMOTE_AICODE"}) } else { json!({}) },
                         STREAM_FIRST_FRAME_TIMEOUT,
                     )
                     .await

@@ -14,6 +14,9 @@ pub(crate) struct SessionCascadeConfig {
     pub(crate) thinking_enabled: Option<bool>,
     pub(crate) max_output_tokens: Option<u32>,
     pub(crate) cloud: bool,
+    pub(super) cloud_project_id: Option<String>,
+    pub(super) cloud_environment_id: Option<String>,
+    pub(super) cloud_account: Option<String>,
     pub(crate) is_interactive: Option<bool>,
     // Discovery only; a resumed/created session's durable Hub owner lives in its snapshot.
     pub(crate) discovered_hub: Option<(String, u64)>,
@@ -67,6 +70,30 @@ impl SessionCascadeConfig {
         }
         if let Some(v) = patch["isInteractive"].as_bool() {
             self.is_interactive = Some(v);
+        }
+    }
+
+    /// Only call with accepted native creation or authoritative history metadata.
+    pub(super) fn observe_cloud(&mut self, metadata: &Value) {
+        if metadata["cloud"] != true { return; }
+        self.cloud = true;
+        let read = |name: &str| metadata[name].as_str().filter(|id| !id.is_empty()).map(str::to_owned);
+        if let Some(id) = read("cloudProjectId") { self.cloud_project_id = Some(id); }
+        if let Some(id) = read("cloudEnvironmentId") { self.cloud_environment_id = Some(id); }
+        if let Some(account) = read("cloudAccount") { self.cloud_account = Some(account); }
+        if self.model.is_none() { self.model = read("planModel"); }
+    }
+
+    pub(super) fn publish_cloud(&self, ext: &mut Value) {
+        if !self.cloud { return; }
+        if !ext.is_object() { *ext = json!({}); }
+        ext["cloud"] = json!(true);
+        ext["cloudProjectId"] = json!(self.cloud_project_id);
+        ext["cloudEnvironmentId"] = json!(self.cloud_environment_id);
+        ext["cloudAccount"] = json!(self.cloud_account);
+        ext["planModel"] = json!(self.model);
+        if let Some(obj) = ext.as_object_mut() {
+            for field in ["cwd", "directory", "workspaceUris"] { obj.remove(field); }
         }
     }
 

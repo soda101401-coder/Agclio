@@ -13,11 +13,9 @@ use axum::{
 };
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
-
 const TEST_FRAMED_TOKEN: &str = "abcdefghijkl";
 const TEST_FRAMED_HEADER: &str = "x-agabcdefghijkl_9qx";
 const TEST_CSRF: &str = "live-csrf-secret";
-
 #[derive(Clone, Default)]
 struct MockHubState {
     calls: Arc<Mutex<Vec<(String, Value)>>>,
@@ -29,6 +27,7 @@ struct MockHubState {
     discovery_no_data: bool,
     discovery_empty: bool,
     auth_status: Option<Value>,
+    cloud_summaries: Option<Value>,
 }
 
 fn grpc_web_ok(payload: &Value) -> Vec<u8> {
@@ -91,7 +90,6 @@ async fn spawn_mock_hub(state: MockHubState) -> (AgyHubTarget, tokio::task::Join
     };
     (target, handle)
 }
-
 async fn handle_mock_rpc(
     State(state): State<MockHubState>,
     Path(method): Path<String>,
@@ -115,6 +113,7 @@ async fn handle_mock_rpc(
         .push((method.clone(), req_json.clone()));
 
     let bytes = match method.as_str() {
+        "JetboxSubscribeToSummaries" if req_json["backend"] == "BACKEND_TYPE_REMOTE_AICODE" => match &state.cloud_summaries { Some(Value::Null) => grpc_web_err(9,"cloud unavailable"), Some(rows) => grpc_web_ok(rows), None => grpc_web_ok(&json!({"updates":{}})) },
         "JetboxSubscribeToSummaries" => grpc_web_ok(&json!({
             "updates": {
                 "cas-1": {
@@ -302,7 +301,7 @@ async fn agy_driver_executes_real_grpc_web_lifecycle_and_streams_updates() {
         ..Default::default()
     };
 
-    // 1. list_sessions via GetAllCascadeTrajectories
+    // 1. native summary inventory
     let list = driver.list_sessions(&ctx).await.unwrap();
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].title, "AGY Native Rewrite");
@@ -1072,3 +1071,4 @@ async fn agy_discovery_native_unsupported_is_not_an_empty_success() {
         hub.abort();
     }
 }
+include!("agy_cloud_tests.rs");

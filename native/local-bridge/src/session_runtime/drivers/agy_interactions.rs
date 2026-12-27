@@ -202,7 +202,7 @@ pub(crate) fn build_send_message_request(
     override_items: Option<Vec<Value>>,
 ) -> (String, Value) {
     let mut effective_cfg = session_cfg.clone();
-    effective_cfg.merge_patch(params);
+    effective_cfg.merge_patch(params); effective_cfg.cloud = session_cfg.cloud;
     effective_cfg
         .auto_execution_policy
         .get_or_insert_with(|| DEFAULT_AUTO_EXECUTION_POLICY.to_owned());

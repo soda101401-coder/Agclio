@@ -37,7 +37,7 @@ pub(crate) use account::project_models as project_native_models;
 #[path = "agy_extras/workspace_security.rs"]
 mod workspace_security;
 #[path = "agy_extras/cloud_projects.rs"]
-mod cloud_projects;
+pub(crate) mod cloud_projects;
 
 #[path = "agy_extras/native_cache.rs"]
 mod native_cache;

@@ -1,7 +1,7 @@
 //! Existing AGY Cloud project CRUD, all through the selected native Hub.
-use super::{generate_ephemeral_id, reply_err, reply_msg_code, reply_ok, resolve_profile, HubQuery, REMOTE_BACKEND, RPC_TIMEOUT};
+use super::{generate_ephemeral_id, reply_err, reply_msg_code, reply_ok, resolve_profile, ensure_hub_for_profile, AgyExtrasState, HubQuery, REMOTE_BACKEND, RPC_TIMEOUT};
 use crate::{agy_hub_host::{CloudHubOwner, LiveHubEndpoint}, agy_hub_rpc::{unary_rpc, unary_rpc_with_body}};
-use axum::{extract::Query, http::{HeaderMap, StatusCode}, response::Response, Json};
+use axum::{extract::{Query, State}, http::{HeaderMap, StatusCode}, response::Response, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::{BTreeMap, BTreeSet}, sync::OnceLock};
@@ -107,6 +107,20 @@ async fn ids(ep: &LiveHubEndpoint) -> Result<Vec<String>, String> {
 async fn project(ep: &LiveHubEndpoint, id: &str) -> Result<Value, String> {
     read_project(id, read(ep, "ReadProject", json!({"id":id})).await?)
 }
+/// Revalidate a selected project against the current native account. A receipt's
+/// old generation may have slept; the actual live lease and native ReadProject own creation.
+pub(crate) async fn verify_creation(lease: &CloudHubOwner, expected: &Value, project_id: &str) -> Result<(), String> {
+    if !expected.is_null() {
+        let expected: Owner = serde_json::from_value(expected.clone()).map_err(|_| "Invalid AGY cloud project owner".to_owned())?;
+        let current = owner(lease);
+        if expected.runtime_id != current.runtime_id || expected.profile != current.profile || expected.account != current.account {
+            return Err("AGY cloud project owner changed; select the project again".into());
+        }
+    }
+    project(&lease.endpoint, project_id).await?;
+    lease.verify().await
+}
+
 async fn inventory(ep: &LiveHubEndpoint) -> Result<Vec<Value>, String> {
     let mut rows = Vec::new();
     for id in ids(ep).await? {
@@ -199,9 +213,10 @@ async fn apply(ep: &LiveHubEndpoint, account: &str, action: Action) -> Result<St
     Ok(id)
 }
 
-pub(super) async fn list(headers: HeaderMap, Query(query): Query<HubQuery>) -> Response {
+pub(super) async fn list(State(state): State<AgyExtrasState>, headers: HeaderMap, Query(query): Query<HubQuery>) -> Response {
     let profile = match resolve_profile(&headers) { Ok(p) => p, Err(e) => return reply_err(e) };
-    let lease = match CloudHubOwner::acquire(query.runtime_id.as_deref(),query.generation,&profile).await {
+    let endpoint = match ensure_hub_for_profile(state.host.as_ref(), query.runtime_id.as_deref(), query.generation, Some(&profile)).await { Ok(ep)=>ep, Err(response)=>return response };
+    let lease = match CloudHubOwner::acquire(Some(&endpoint.runtime_id),Some(endpoint.generation),&profile).await {
         Ok(v)=>v,Err(e)=>return reply_msg_code(StatusCode::SERVICE_UNAVAILABLE,"AGY_CLOUD_HUB_UNAVAILABLE",e),
     };
     let rows = match inventory(&lease.endpoint).await { Ok(v)=>v,Err(e)=>return reply_msg_code(StatusCode::BAD_GATEWAY,"AGY_CLOUD_INVENTORY_FAILED",e) };
