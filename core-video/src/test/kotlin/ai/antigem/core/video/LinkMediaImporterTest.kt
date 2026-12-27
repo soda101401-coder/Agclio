@@ -18,6 +18,16 @@ class LinkMediaImporterTest {
     }
 
     @Test
+    fun stopsAtChineseProseWithoutConsumingAdjacentText() {
+        val url = "https://example.com/视频?token=1,2&label=甲%EF%BC%8C乙#位置"
+        for (separator in listOf('，', '。', '；', '！', '？', '、', '：', '”', '…')) {
+            assertEquals(url, LinkMediaImporter.extractFirstUrl("查看视频$url${separator}还有更多内容"))
+        }
+        assertEquals(url, LinkMediaImporter.extractFirstUrl("打开【$url】查看"))
+        assertEquals(url, LinkMediaImporter.extractFirstUrl(url))
+    }
+
+    @Test
     fun classifiesDirectVideoUrlsAndRejectsStreamingManifests() {
         assertTrue(LinkMediaImporter.looksLikeDirectVideoUrl("https://cdn.example.com/clip/demo.mp4?token=1"))
         assertTrue(LinkMediaImporter.looksLikeDirectVideoUrl("https://cdn.example.com/stream?mime_type=video_mp4"))

@@ -7,7 +7,9 @@ import org.junit.Test
 class ScreenshotPickerRequestTest {
     private val origin = SendOriginSnapshot("same-id", "CODEX", "host", "/repo")
     private val target = ScreenshotDraftTarget(
-        "same-id" to 2L, origin, "session", 1L, "/repo", null, null, null, null, true,
+        focus = "same-id" to 2L, destination = origin, sessionId = "session", createdAt = 1L,
+        workingDirectory = "/repo", cloudProject = null, draftAgent = null, draftWorkspace = null,
+        writable = true,
     )
     private val request = ScreenshotPickerRequest(token = "saved", target = target)
 

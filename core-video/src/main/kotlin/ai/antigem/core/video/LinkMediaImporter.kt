@@ -17,7 +17,8 @@ import kotlin.coroutines.coroutineContext
  * Local streaming downloader for video URLs imported directly or resolved from a share link.
  */
 object LinkMediaImporter {
-    private val urlRegex = Regex("""https?://[^\s\u3000"'<>（）【】「」]+""")
+    // Raw CJK prose delimiters terminate a pasted URL; percent-encoded punctuation remains intact.
+    private val urlRegex = Regex("""https?://[^\s\u3000"'<>（）【】「」『』《》〈〉“”‘’，。；！？、：…]+""")
     private val trailingPunctuation = charArrayOf('.', ',', ';', '!', '?', ')', ']', '}', '。', '，', '；', '！', '？')
     private val directVideoExtensions = listOf(".mp4", ".mov", ".m4v", ".webm", ".mkv")
     private val unsupportedManifestExtensions = listOf(".m3u8", ".mpd")

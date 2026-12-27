@@ -32,15 +32,13 @@ class CodexCloudSendGuardTest {
             resolvedCwd = "/should/not/be/sent",
             providerId = null,
             focused = draft,
-            text = "fix tests",
-            attachments = emptyList(),
         )
         assertEquals(true, params["cloud"]?.jsonPrimitive?.booleanOrNull)
         assertEquals("env-prod", params["cloudProjectId"]?.jsonPrimitive?.content)
         assertNull(params["cwd"])
 
         val created = SessionSnapshot(
-            key = SessionKey(ProviderId.CODEX, "default", "codex-cloud-1"),
+            key = SessionKey(profile = "default", provider = ProviderId.CODEX, conversationId = "codex-cloud-1"),
             nativeExt = buildJsonObject {
                 put("cloud", true)
                 put("cloudProjectId", "env-prod")

@@ -16,7 +16,7 @@ class ClaudeSubagentFoldingTest {
 
     @Test
     fun foldsClaudeChildMessagesIntoOwningParentSubagentCard() {
-        val key = SessionKey(ProviderId.CLAUDE, "default", "claude-conv-1")
+        val key = SessionKey(profile = "default", provider = ProviderId.CLAUDE, conversationId = "claude-conv-1")
         val parentMsg = SessionMessage(
             id = "m-parent",
             role = "assistant",
@@ -34,6 +34,7 @@ class ClaudeSubagentFoldingTest {
                     },
                 )
             ),
+            blocks = listOf(MessageBlock.ToolCall("agent-tu-1")),
             updatedAtMs = 1000L,
         )
         val childToolMsg = SessionMessage(
@@ -50,6 +51,7 @@ class ClaudeSubagentFoldingTest {
                 )
             ),
             meta = buildJsonObject { put("parent_tool_use_id", "agent-tu-1") },
+            blocks = listOf(MessageBlock.ToolCall("child-grep-1"), MessageBlock.Text("Scanning session_runtime")),
             updatedAtMs = 1500L,
         )
         val snap = SessionSnapshot(
@@ -70,7 +72,7 @@ class ClaudeSubagentFoldingTest {
 
     @Test
     fun preservesOrphanedClaudeChildMessageWhenParentCardMissing() {
-        val key = SessionKey(ProviderId.CLAUDE, "default", "claude-conv-2")
+        val key = SessionKey(profile = "default", provider = ProviderId.CLAUDE, conversationId = "claude-conv-2")
         val orphan = SessionMessage(
             id = "m-orphan",
             role = "assistant",
@@ -87,12 +89,12 @@ class ClaudeSubagentFoldingTest {
 
     @Test
     fun subagentDeltaRoundTripsAndEnforcesMonotonicMergePatch() {
-        val key = SessionKey(ProviderId.ACP, "default", "acp-conv-1")
+        val key = SessionKey(profile = "default", provider = ProviderId.ACP, conversationId = "acp-conv-1")
         val initial = SessionSnapshot(key = key, updatedAtMs = 100L)
         val updatedJson = """{"kind":"subagentUpdated","subagent":{"subagentId":"sa-1","childSessionId":"child-1","role":"Explorer","status":"running","taskPrompt":"Audit","updatedAtMs":200,"canCancel":true}}"""
         val delta1 = wireJson.decodeFromString(SessionDeltaSerializer, updatedJson)
-        val after1 = initial.applyDelta(
-            SessionEventEnvelope(key = key, revision = 1uL, delta = delta1, tsMs = 200L)
+        val after1 = initial.applyEnvelope(
+            SessionEventEnvelope(key = key, revision = 1L, delta = delta1, tsMs = 200L)
         )
         assertEquals(1, after1.subagents.size)
         assertEquals(ExecutionState.RUNNING, after1.subagents[0].toExecutionState())
@@ -106,8 +108,8 @@ class ClaudeSubagentFoldingTest {
                 canCancel = true,
             )
         )
-        val afterDone = after1.applyDelta(
-            SessionEventEnvelope(key = key, revision = 2uL, delta = doneDelta, tsMs = 300L)
+        val afterDone = after1.applyEnvelope(
+            SessionEventEnvelope(key = key, revision = 2L, delta = doneDelta, tsMs = 300L)
         )
         assertEquals("Explorer", afterDone.subagents[0].role)
         assertEquals("completed", afterDone.subagents[0].status)
@@ -118,15 +120,15 @@ class ClaudeSubagentFoldingTest {
         val staleRunning = SessionDelta.SubagentUpdated(
             SessionSubagent(subagentId = "sa-1", status = "running", updatedAtMs = 250L)
         )
-        val afterStale = afterDone.applyDelta(
-            SessionEventEnvelope(key = key, revision = 3uL, delta = staleRunning, tsMs = 250L)
+        val afterStale = afterDone.applyEnvelope(
+            SessionEventEnvelope(key = key, revision = 3L, delta = staleRunning, tsMs = 250L)
         )
         assertEquals("completed", afterStale.subagents[0].status)
 
         val removedJson = """{"kind":"subagentRemoved","subagent_id":"sa-1"}"""
         val removedDelta = wireJson.decodeFromString(SessionDeltaSerializer, removedJson)
-        val afterRemoved = afterStale.applyDelta(
-            SessionEventEnvelope(key = key, revision = 4uL, delta = removedDelta, tsMs = 400L)
+        val afterRemoved = afterStale.applyEnvelope(
+            SessionEventEnvelope(key = key, revision = 4L, delta = removedDelta, tsMs = 400L)
         )
         assertTrue(afterRemoved.subagents.isEmpty())
     }
