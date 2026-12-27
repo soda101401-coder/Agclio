@@ -8,7 +8,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.atomic.AtomicLong
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,10 +41,10 @@ class VoiceModeSessionController(
     internal val resolveAgyVoiceTarget: () -> AgyVoiceTarget? = { null },
     internal val prepareAgyVoiceTarget: (suspend () -> Result<AgyVoiceTarget>)? = null,
     internal val onAgyConversationBound: (String) -> Unit = {},
-    private val prepareCodexTransport: suspend () -> Result<CodexRealtimeTransport> = {
+    internal val prepareCodexTransport: suspend () -> Result<CodexRealtimeTransport> = {
         Result.failure(IllegalStateException("Codex native realtime requires an active Codex thread."))
     },
-    private val onExecuteAgentTask: (suspend (String) -> String)? = null,
+    internal val onExecuteAgentTask: (suspend (String) -> String)? = null,
     resolveClaudeAccessToken: suspend () -> Result<ClaudeVoiceAccess> = {
         Result.failure(IllegalStateException("Claude Code OAuth is not configured."))
     },
@@ -56,7 +55,7 @@ class VoiceModeSessionController(
     private val canFallbackToCascaded: () -> Boolean = { true },
     private val onCascadedCallEnded: ((CascadedCallSummarySnapshot) -> Unit)? = null,
 ) {
-    private val appContext = context.applicationContext
+    internal val appContext = context.applicationContext
     private val dictationController = VoiceDictationController(
         context = appContext,
         scope = scope,
@@ -66,12 +65,12 @@ class VoiceModeSessionController(
         resolveFallbackConfig = resolveFallbackSttConfig
     )
     private val readAloudController = VoiceReadAloudController(appContext, scope, resolveAutoTtsConfig)
-    private val realtimeClient = OpenAiRealtimeClient()
-    private val geminiLiveClient = GeminiLiveClient()
+    internal val realtimeClient = OpenAiRealtimeClient()
+    internal val geminiLiveClient = GeminiLiveClient()
     internal val agyVoiceClient = AgyVoiceClient()
     internal var agyPrepareJob: Job? = null
-    private var codexJob: Job? = null
-    private var codexPlaybackJob: Job? = null
+    internal var codexJob: Job? = null
+    internal var codexPlaybackJob: Job? = null
 
     internal val _state = MutableStateFlow(VoiceSessionState())
     val state: StateFlow<VoiceSessionState> = _state.asStateFlow()
@@ -104,7 +103,7 @@ class VoiceModeSessionController(
     @Volatile internal var generation = 0L
     @Volatile internal var liveReady = false
     internal var reconnectAttempts = 0
-    private var reconnectJob: Job? = null
+    internal var reconnectJob: Job? = null
     private var pendingTranscript: String? = null
     private var awaitingAnswer = false
     internal var lastBoundAgyCascadeId: String? = null
@@ -738,249 +737,6 @@ class VoiceModeSessionController(
         }
     }
 
-    private fun startOpenAiRealtimeSession(settings: VoiceSettings) {
-        val apiKey = VoicePreferences.getApiKey(appContext, VoiceCredentialSlot.OPENAI_REALTIME)
-        if (apiKey.isBlank()) {
-            failSession(
-                if (zh()) "未配置 OpenAI Realtime API Key。"
-                else "OpenAI Realtime API key is not configured."
-            )
-            return
-        }
-        val ticket = generation
-        startDuplexAudio(ticket = ticket, captureRate = 24_000, hardwareAec = settings.hardwareAecEnabled) { pcm, _ ->
-            realtimeClient.sendAudioPcm24k(pcm)
-        } ?: return
-
-        val bridgeEnabled = settings.liveAgentBridgeEnabled && onExecuteAgentTask != null
-        realtimeClient.connect(
-            baseUrl = settings.realtimeBaseUrl,
-            apiKey = apiKey,
-            model = settings.realtimeModel,
-            voice = settings.realtimeVoice,
-            instructions = buildTalkerSystemPrompt(settings.systemPrompt, bridgeEnabled),
-            bargeInEnabled = settings.bargeInEnabled,
-            enableAgentBridge = bridgeEnabled,
-            onEvent = { event -> if (generation == ticket) handleRealtimeEvent(event, settings, ticket) },
-            onClosed = { reason ->
-                scope.launch {
-                    if (sessionActive && generation == ticket) {
-                        val msg = reason ?: if (zh()) "语音连接已断开。" else "Voice connection closed."
-                        if (!scheduleReconnectIfAllowed(VoiceModeEngine.OPENAI_REALTIME, settings, ticket, msg)) {
-                            failSession(msg)
-                        }
-                    }
-                }
-            }
-        )
-    }
-
-    private fun handleRealtimeEvent(event: RealtimeServerEvent, settings: VoiceSettings, ticket: Long) {
-        if (!sessionActive) return
-        when (event) {
-            RealtimeServerEvent.SessionReady -> {
-                liveReady = true
-                reconnectAttempts = 0
-                _state.update {
-                    it.copy(
-                        phase = VoiceSessionPhase.LISTENING,
-                        isReconnecting = false,
-                        error = null,
-                        statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening"
-                    )
-                }
-            }
-
-            RealtimeServerEvent.SpeechStarted -> {
-                if (settings.bargeInEnabled) synchronized(engineLock) { duplexEngine }?.flushPlayback()
-                _outputAmplitude.value = 0f
-                _state.update {
-                    it.copy(
-                        phase = VoiceSessionPhase.LISTENING,
-                        outputAmplitude = 0f,
-                        assistantTranscript = "",
-                        statusDetail = if (zh()) "正在聆听" else "Listening"
-                    )
-                }
-            }
-
-            RealtimeServerEvent.SpeechStopped ->
-                _state.update {
-                    it.copy(
-                        phase = VoiceSessionPhase.THINKING,
-                        statusDetail = if (zh()) "思考中…" else "Thinking..."
-                    )
-                }
-
-            is RealtimeServerEvent.InputTranscriptCompleted ->
-                _state.update { it.copy(userTranscript = event.transcript) }
-
-            is RealtimeServerEvent.OutputAudioDelta -> {
-                synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k)
-                val speakingLabel = if (zh()) "正在说话" else "Speaking"
-                _state.update { cur ->
-                    if (cur.phase == VoiceSessionPhase.SPEAKING && cur.statusDetail == speakingLabel) cur
-                    else cur.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = speakingLabel)
-                }
-            }
-
-            is RealtimeServerEvent.OutputTranscriptDelta ->
-                _state.update { it.copy(assistantTranscript = it.assistantTranscript + event.delta) }
-
-            is RealtimeServerEvent.ToolCall -> runLiveAgentToolCall(ticket, event.instruction) { result ->
-                realtimeClient.sendToolOutput(event.callId, result)
-            }
-
-            RealtimeServerEvent.ResponseDone -> {
-                _outputAmplitude.value = 0f
-                _state.update {
-                    it.copy(
-                        phase = VoiceSessionPhase.LISTENING,
-                        outputAmplitude = 0f,
-                        statusDetail = if (zh()) "正在聆听" else "Listening"
-                    )
-                }
-            }
-
-            is RealtimeServerEvent.Error -> {
-                if (isPermanentReconnectError(event.message) ||
-                    !scheduleReconnectIfAllowed(VoiceModeEngine.OPENAI_REALTIME, settings, ticket, event.message)
-                ) {
-                    failSession(event.message)
-                }
-            }
-        }
-    }
-
-    private fun startGeminiLiveSession(settings: VoiceSettings) {
-        val apiKey = VoicePreferences.getApiKey(appContext, VoiceCredentialSlot.GEMINI_LIVE)
-        if (apiKey.isBlank()) {
-            failSession(
-                if (zh()) "未配置 Gemini Live API Key。"
-                else "Gemini Live API key is not configured."
-            )
-            return
-        }
-        val ticket = generation
-        startDuplexAudio(ticket = ticket, captureRate = 16_000, hardwareAec = settings.hardwareAecEnabled) { pcm, _ ->
-            geminiLiveClient.sendAudioPcm16k(pcm)
-        } ?: return
-
-        val bridgeEnabled = settings.liveAgentBridgeEnabled && onExecuteAgentTask != null
-        geminiLiveClient.connect(
-            apiKey = apiKey,
-            model = settings.geminiLiveModel,
-            voiceName = settings.geminiLiveVoice,
-            systemPrompt = buildTalkerSystemPrompt(settings.systemPrompt, bridgeEnabled),
-            bargeInEnabled = settings.bargeInEnabled,
-            enableAgentBridge = bridgeEnabled,
-            onEvent = { event -> if (generation == ticket) handleGeminiLiveEvent(event, settings, ticket) },
-            onClosed = { reason ->
-                scope.launch {
-                    if (sessionActive && generation == ticket) {
-                        val msg = reason ?: if (zh()) "语音连接已断开。" else "Voice connection closed."
-                        if (!scheduleReconnectIfAllowed(VoiceModeEngine.GEMINI_LIVE, settings, ticket, msg)) {
-                            failSession(msg)
-                        }
-                    }
-                }
-            }
-        )
-    }
-
-    private fun handleGeminiLiveEvent(event: GeminiLiveEvent, settings: VoiceSettings, ticket: Long) {
-        if (!sessionActive) return
-        when (event) {
-            GeminiLiveEvent.SetupComplete -> {
-                liveReady = true
-                reconnectAttempts = 0
-                _state.update {
-                    it.copy(
-                        phase = VoiceSessionPhase.LISTENING,
-                        isReconnecting = false,
-                        error = null,
-                        statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening"
-                    )
-                }
-            }
-
-            GeminiLiveEvent.Interrupted -> {
-                synchronized(engineLock) { duplexEngine }?.flushPlayback()
-                _outputAmplitude.value = 0f
-                _state.update {
-                    it.copy(
-                        phase = VoiceSessionPhase.INTERRUPTED,
-                        outputAmplitude = 0f,
-                        statusDetail = if (zh()) "已打断" else "Interrupted"
-                    )
-                }
-            }
-
-            is GeminiLiveEvent.InputTranscript ->
-                _state.update { it.copy(userTranscript = (it.userTranscript + " " + event.text).trim()) }
-
-            is GeminiLiveEvent.OutputTranscript ->
-                _state.update { it.copy(assistantTranscript = it.assistantTranscript + event.text) }
-
-            is GeminiLiveEvent.ToolCall -> runLiveAgentToolCall(ticket, event.instruction) { result ->
-                geminiLiveClient.sendToolResponse(event.id, event.name, result)
-            }
-
-            is GeminiLiveEvent.OutputAudioChunk -> {
-                synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k)
-                val speakingLabel = if (zh()) "正在说话" else "Speaking"
-                _state.update { cur ->
-                    if (cur.phase == VoiceSessionPhase.SPEAKING && cur.statusDetail == speakingLabel) cur
-                    else cur.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = speakingLabel)
-                }
-            }
-
-            GeminiLiveEvent.TurnComplete -> {
-                _outputAmplitude.value = 0f
-                _state.update {
-                    it.copy(
-                        phase = VoiceSessionPhase.LISTENING,
-                        outputAmplitude = 0f,
-                        statusDetail = if (zh()) "正在聆听" else "Listening"
-                    )
-                }
-            }
-
-            is GeminiLiveEvent.Error -> {
-                if (isPermanentReconnectError(event.message) ||
-                    !scheduleReconnectIfAllowed(VoiceModeEngine.GEMINI_LIVE, settings, ticket, event.message)
-                ) {
-                    failSession(event.message)
-                }
-            }
-        }
-    }
-
-    private fun runLiveAgentToolCall(ticket: Long, instruction: String, respond: (String) -> Unit) {
-        val executor = onExecuteAgentTask ?: run {
-            respond("Background coding agent is unavailable.")
-            return
-        }
-        val clean = instruction.trim()
-        if (clean.isEmpty()) {
-            respond("No task instruction was provided.")
-            return
-        }
-        _state.update {
-            it.copy(
-                phase = VoiceSessionPhase.THINKING,
-                statusDetail = if (zh()) "正在执行 Agent 任务…" else "Running agent task..."
-            )
-        }
-        scope.launch(Dispatchers.IO) {
-            val raw = runCatching { executor(clean) }
-                .getOrElse { err -> "Task failed: ${err.message ?: "unknown error"}" }
-            if (sessionActive && generation == ticket) {
-                respond(raw.trim().ifEmpty { "Task completed with no text reply." }.take(MAX_TOOL_RESULT_CHARS))
-            }
-        }
-    }
-
     internal fun fallbackToCascadedIfAllowed(settings: VoiceSettings, ticket: Long, reasonNote: String): Boolean {
         if (!sessionActive || generation != ticket) return false
         if (settings.voiceModeEngine != VoiceModeEngine.AUTO || !canFallbackToCascaded()) return false
@@ -1000,255 +756,4 @@ class VoiceModeSessionController(
         return true
     }
 
-    private fun startCodexNativeSession(settings: VoiceSettings) {
-        val ticket = generation
-        val previous = codexJob
-        codexJob = scope.launch {
-            previous?.join()
-            try {
-                val transport = prepareCodexTransport().getOrThrow()
-                runCodexVoiceSession(
-                    transport = transport,
-                    startAudio = { capture ->
-                        startDuplexAudio(ticket, 24_000, settings.hardwareAecEnabled) { pcm, _ -> capture(pcm) } != null
-                    },
-                    onEvent = { if (generation == ticket) handleCodexRealtimeEvent(it, ticket) },
-                )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                if (sessionActive && generation == ticket) {
-                    if (!liveReady) {
-                        val engine = synchronized(engineLock) { duplexEngine.also { duplexEngine = null } }
-                        engine?.stop()
-                        val detail = if (zh()) "Codex 原生实时语音暂不可用，已自动切换为级联语音"
-                        else "Codex realtime unavailable. Switching to cascaded voice…"
-                        if (fallbackToCascadedIfAllowed(settings, ticket, detail)) return@launch
-                    }
-                    failSession(failure.message ?: "Failed to start Codex realtime.")
-                }
-            }
-        }
-    }
-
-    private fun handleCodexRealtimeEvent(event: CodexRealtimeEvent, ticket: Long) {
-        if (!sessionActive) return
-        when (event) {
-            CodexRealtimeEvent.Started -> {
-                liveReady = true
-                _outputAmplitude.value = 0f
-                _state.update {
-                    it.copy(
-                        phase = VoiceSessionPhase.LISTENING,
-                        outputAmplitude = 0f,
-                        isReconnecting = false,
-                        statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening",
-                        error = null
-                    )
-                }
-            }
-            is CodexRealtimeEvent.OutputAudioDelta -> {
-                liveReady = true
-                synchronized(engineLock) { duplexEngine }?.writePlayback(event.pcm24k)
-                val speakingLabel = if (zh()) "正在说话" else "Speaking"
-                _state.update { cur ->
-                    if (cur.phase == VoiceSessionPhase.SPEAKING && cur.statusDetail == speakingLabel) cur
-                    else cur.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = speakingLabel)
-                }
-                codexPlaybackJob?.cancel()
-                codexPlaybackJob = scope.launch {
-                    delay(700L)
-                    if (sessionActive && generation == ticket && _state.value.phase == VoiceSessionPhase.SPEAKING) {
-                        _outputAmplitude.value = 0f
-                        _state.update {
-                            it.copy(
-                                phase = VoiceSessionPhase.LISTENING,
-                                outputAmplitude = 0f,
-                                statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening",
-                            )
-                        }
-                    }
-                }
-            }
-            is CodexRealtimeEvent.TranscriptDelta -> {
-                if (event.role.equals("user", ignoreCase = true)) {
-                    _state.update { it.copy(userTranscript = it.userTranscript + event.delta) }
-                } else {
-                    _state.update { it.copy(assistantTranscript = it.assistantTranscript + event.delta) }
-                }
-            }
-            is CodexRealtimeEvent.TranscriptDone -> {
-                val isUser = event.role.equals("user", ignoreCase = true)
-                _state.update { cur ->
-                    if (isUser) cur.copy(userTranscript = event.text) else cur.copy(assistantTranscript = event.text)
-                }
-            }
-            is CodexRealtimeEvent.Error, is CodexRealtimeEvent.Closed -> Unit
-        }
-    }
-
-    internal fun isPermanentReconnectError(message: String): Boolean {
-        val lower = message.lowercase()
-        return lower.contains("401") ||
-            lower.contains("403") ||
-            lower.contains("unauthorized") ||
-            lower.contains("forbidden") ||
-            lower.contains("invalid api key") ||
-            lower.contains("api key") ||
-            lower.contains("auth") ||
-            lower.contains("quota") ||
-            lower.contains("billing") ||
-            lower.contains("insufficient_quota")
-    }
-
-    internal fun scheduleReconnectIfAllowed(
-        engine: VoiceModeEngine,
-        settings: VoiceSettings,
-        ticket: Long,
-        reason: String
-    ): Boolean {
-        if (!sessionActive || generation != ticket) return false
-        if (engine != VoiceModeEngine.AGY_NATIVE &&
-            engine != VoiceModeEngine.GEMINI_LIVE &&
-            engine != VoiceModeEngine.OPENAI_REALTIME
-        ) {
-            return false
-        }
-        if (isPermanentReconnectError(reason)) return false
-        if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) return false
-
-        val attempt = reconnectAttempts + 1
-        reconnectAttempts = attempt
-        val delayMs = RECONNECT_DELAYS_MS[(attempt - 1).coerceIn(0, RECONNECT_DELAYS_MS.lastIndex)]
-
-        val engineToStop: DuplexAudioEngine?
-        val nextTicket: Long
-        synchronized(engineLock) {
-            generation++
-            nextTicket = generation
-            liveReady = false
-            engineToStop = duplexEngine
-            duplexEngine = null
-        }
-
-        realtimeClient.disconnect()
-        geminiLiveClient.disconnect()
-        agyPrepareJob?.cancel()
-        agyPrepareJob = null
-        agyVoiceClient.disconnect()
-        engineToStop?.stop()
-
-        _inputAmplitude.value = 0f
-        _outputAmplitude.value = 0f
-        _state.update {
-            it.copy(
-                phase = VoiceSessionPhase.CONNECTING,
-                isReconnecting = true,
-                inputAmplitude = 0f,
-                outputAmplitude = 0f,
-                error = null,
-                statusDetail = if (zh()) "网络波动，正在重连 ($attempt/$MAX_RECONNECT_ATTEMPTS)…"
-                else "Network hiccup, reconnecting ($attempt/$MAX_RECONNECT_ATTEMPTS)…"
-            )
-        }
-
-        reconnectJob?.cancel()
-        reconnectJob = scope.launch {
-            delay(delayMs)
-            if (!sessionActive || generation != nextTicket) return@launch
-            runCatching {
-                when (engine) {
-                    VoiceModeEngine.AGY_NATIVE -> startAgyNativeSession(settings)
-                    VoiceModeEngine.GEMINI_LIVE -> startGeminiLiveSession(settings)
-                    VoiceModeEngine.OPENAI_REALTIME -> startOpenAiRealtimeSession(settings)
-                    else -> Unit
-                }
-            }.onFailure { err ->
-                if (sessionActive && generation == nextTicket) {
-                    failSession(
-                        err.message?.takeIf { it.isNotBlank() }
-                            ?: if (zh()) "重连失败。" else "Reconnect failed."
-                    )
-                }
-            }
-        }
-        return true
-    }
-
-    internal fun startDuplexAudio(
-        ticket: Long, captureRate: Int, hardwareAec: Boolean, onUnmutedFrame: (ByteArray, Float) -> Unit
-    ): DuplexAudioEngine? {
-        if (!sessionActive || generation != ticket) return null
-        val engine = DuplexAudioEngine(appContext, captureRate, 24_000, hardwareAec, automaticGainControlEnabled = false)
-        return runCatching {
-            engine.start(
-                scope = scope, enablePlayback = true,
-                onCaptureFrame = { pcm, rms ->
-                    _inputAmplitude.value = rms
-                    val isCurrent = synchronized(engineLock) { duplexEngine === engine }
-                    if (sessionActive && liveReady && isCurrent && !engine.isMuted()) onUnmutedFrame(pcm, rms)
-                },
-                onError = { err ->
-                    scope.launch {
-                        if (synchronized(engineLock) { duplexEngine === engine }) {
-                            failSession(err.message ?: if (zh()) "音频采集出错。" else "Audio capture error")
-                        }
-                    }
-                },
-                onFocusPaused = { paused ->
-                    scope.launch {
-                        if (sessionActive && synchronized(engineLock) { duplexEngine === engine }) {
-                            if (paused) {
-                                _inputAmplitude.value = 0f
-                                _outputAmplitude.value = 0f
-                            }
-                            _state.update {
-                                it.copy(
-                                    inputAmplitude = 0f,
-                                    outputAmplitude = 0f,
-                                    statusDetail = if (paused) {
-                                        if (zh()) "音频焦点暂时中断，已暂停…" else "Audio focus paused..."
-                                    } else {
-                                        if (zh()) "已恢复 · 聆听中" else "Resumed · Listening"
-                                    }
-                                )
-                            }
-                        }
-                    }
-                },
-                onPlaybackAmplitude = { rms ->
-                    if (sessionActive && synchronized(engineLock) { duplexEngine === engine }) {
-                        _outputAmplitude.value = rms
-                    }
-                }
-            )
-            val bound = synchronized(engineLock) {
-                if (sessionActive && generation == ticket) { duplexEngine = engine; true } else false
-            }
-            if (!bound) { engine.stop(); return null }
-            engine
-        }.getOrElse { err ->
-            engine.stop()
-            failSession(err.message ?: if (zh()) "无法启动双工音频。" else "Unable to start duplex audio.")
-            null
-        }
-    }
-
-    internal fun failSession(message: String) {
-        stop()
-        _inputAmplitude.value = 0f
-        _outputAmplitude.value = 0f
-        _state.update {
-            it.copy(
-                phase = VoiceSessionPhase.ERROR, inputAmplitude = 0f, outputAmplitude = 0f,
-                statusDetail = message, error = message, isReconnecting = false
-            )
-        }
-    }
-
-    private companion object {
-        const val MAX_TOOL_RESULT_CHARS = 2_000
-        const val MAX_RECONNECT_ATTEMPTS = 3
-        val RECONNECT_DELAYS_MS = longArrayOf(1_200L, 2_500L, 5_000L)
-    }
 }

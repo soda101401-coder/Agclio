@@ -3,16 +3,13 @@ package ai.antigem.ui.chat
 import ai.antigem.data.session.blocksComposer
 import ai.antigem.data.agent.isPaseoDraftId
 
-import ai.antigem.core.resources.R
 import ai.antigem.core.voice.VoiceSessionPhase
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.preferences.ChatDisplayPrefs
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.domain.model.ChatMessage
 import ai.antigem.ui.components.AppToastHelper
-import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.LocalChatDisplayMode
 import ai.antigem.ui.components.LocalChatVisualStyle
 import ai.antigem.ui.components.LocalFileLinkHandler
@@ -22,7 +19,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.DrawerValue
@@ -786,139 +782,13 @@ fun ChatScreen(
                 )
             }
 
-            ChatVoiceOverlayBridge(
-                voice = voice,
-                teamDotController = teamDotController,
-                isTeamDotPage = teamDotPagerState.currentPage == 1,
-                fallbackAgent = currentConv?.agent ?: newChatAgent,
-                onOpenVoiceSettings = {
-                    dialogs.settingsRequest = ChatSettingsRequest(
-                        section = ai.antigem.ui.settings.SettingsSection.VOICE
-                    )
-                },
-            )
-
-            VoiceModelSetupGuideDialog(
-                visible = voice.needsVoiceModelSetup,
-                onOpenVoiceSettings = {
-                    voice.dismissVoiceModelGuide()
-                    dialogs.settingsRequest = ChatSettingsRequest(
-                        section = ai.antigem.ui.settings.SettingsSection.VOICE
-                    )
-                },
-                onDismiss = voice.dismissVoiceModelGuide
-            )
-
-            if (voice.session.phase != VoiceSessionPhase.IDLE && voice.minimized) {
-                MinimizedVoiceBar(
-                    state = voice.session,
-                    activeVoiceName = voice.activeVoiceName,
-                    onExpand = { voice.setMinimized(false) },
-                    onToggleMute = voice.controller::toggleMute,
-                    onEnd = voice.controller::stop,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = 56.dp, start = 16.dp, end = 16.dp)
-                        .zIndex(29f)
-                )
+            ChatScreenVoiceHost(
+                voice, teamDotController, teamDotPagerState.currentPage == 1,
+                currentConv?.agent ?: newChatAgent,
+            ) {
+                dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.VOICE)
             }
         }
         }
     }
 } // End of fun ChatScreen
-
-
-@Composable
-private fun ChatBtwSideQuestionOverlayHost(
-    viewModel: ChatViewModel,
-    currentConvId: String?,
-    visibleBase: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val activeSideQuestion by viewModel.focusedSideQuestion.collectAsStateWithLifecycle()
-    ChatBtwSideQuestionCard(
-        sideQuestion = activeSideQuestion,
-        visible = visibleBase && activeSideQuestion?.parentConversationId == currentConvId,
-        onDismiss = viewModel::dismissSideQuestion,
-        modifier = modifier,
-    )
-}
-
-@Composable
-private fun ChatVoiceOverlayBridge(
-    voice: ChatVoiceBinding,
-    teamDotController: ai.antigem.ui.team.TeamDotController,
-    isTeamDotPage: Boolean,
-    fallbackAgent: AgentKind,
-    onOpenVoiceSettings: () -> Unit,
-) {
-    val teamDotState = if (isTeamDotPage) teamDotController.uiState.collectAsStateWithLifecycle().value else null
-    ChatVoiceOverlayHost(
-        visible = voice.session.phase != VoiceSessionPhase.IDLE && !voice.minimized,
-        state = voice.session,
-        onToggleMute = voice.controller::toggleMute,
-        onInterrupt = voice.controller::interrupt,
-        onSubmit = voice.controller::submitTranscript,
-        onEnd = voice.controller::stop,
-        onRetry = voice.startSession,
-        activeVoiceName = voice.activeVoiceName,
-        availableVoices = voice.availableVoices,
-        captionsVisible = voice.captionsVisible,
-        onSelectVoice = voice.selectVoice,
-        onToggleCaptions = voice.toggleCaptions,
-        onToggleDiscussOnly = voice.toggleDiscussOnly,
-        onMinimize = { voice.setMinimized(true) },
-        onOpenVoiceSettings = onOpenVoiceSettings,
-        activeAgent = teamDotState?.coordinatorAgent ?: fallbackAgent,
-        callTitle = teamDotState?.coordinatorDisplayName?.ifBlank { "Dot" },
-        onSendTextInCall = voice.controller::submitTextTurn,
-    )
-}
-
-// Ignore unavailable history entries while preserving the empty-history loading fallback.
-internal fun conversationBackTargetIndex(
-    stack: List<String>,
-    conversations: List<ai.antigem.domain.model.Conversation>,
-): Int = if (conversations.isEmpty()) {
-    stack.lastIndex
-} else {
-    stack.indexOfLast { id -> conversations.any { it.id.equals(id, ignoreCase = true) } }
-}
-
-internal fun popConversationBackStack(
-    stack: MutableList<String>,
-    conversations: List<ai.antigem.domain.model.Conversation>,
-): String? {
-    val index = conversationBackTargetIndex(stack, conversations)
-    val target = stack.getOrNull(index)
-    while (stack.size > index.coerceAtLeast(0)) stack.removeAt(stack.lastIndex)
-    return target
-}
-
-internal fun saveVisibleConversationScroll(
-    id: String?,
-    hasFeedItems: Boolean,
-    listState: LazyListState,
-    isAtBottom: Boolean,
-) {
-    if (id.isNullOrBlank() || !hasFeedItems) return
-    ConversationScrollCache.save(id, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom)
-}
-
-enum class MessageActionType { EDIT, RETRY }
-data class PendingMessageAction(val type: MessageActionType, val message: ChatMessage)
-
-/** A `/command` being typed (no space after it yet): where its `/` is, the text after it, and whether only blanks precede it. */
-internal data class SlashTrigger(val index: Int, val query: String, val nothingBefore: Boolean)
-
-internal fun findSlashTrigger(text: CharSequence): SlashTrigger? {
-    val index = text.lastIndexOf('/')
-    val isCommand = index == 0 || (index > 0 && text[index - 1].isWhitespace())
-    return if (isCommand && !text.subSequence(index, text.length).contains(' ')) {
-        SlashTrigger(index, text.subSequence(index + 1, text.length).toString(), text.subSequence(0, index).isBlank())
-    } else null
-}
-
-/** An `@file` mention being typed (no space after it yet): where its `@` is and the text after it. */
-internal data class MentionTrigger(val index: Int, val query: String)
