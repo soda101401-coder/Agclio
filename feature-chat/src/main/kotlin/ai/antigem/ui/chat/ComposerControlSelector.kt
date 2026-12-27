@@ -160,10 +160,11 @@ internal fun ControlSelector(
     BoxWithConstraints(modifier) {
         val inset = DsSlidingSelectorSize.Slim.inset
         val spacing = 1.dp
-        val textWidths = remember(labels, textStyle, density, textMeasurer) {
+        val measureStyle = remember(textStyle) { textStyle.copy(fontWeight = FontWeight.SemiBold) }
+        val textWidths = remember(labels, measureStyle, density, textMeasurer) {
             labels.map { label ->
                 textMeasurer.measure(
-                    text = AnnotatedString(label), style = textStyle, maxLines = 1, softWrap = false
+                    text = AnnotatedString(label), style = measureStyle, maxLines = 1, softWrap = false
                 ).size.width
             }
         }
@@ -220,7 +221,6 @@ internal fun ControlSelector(
                 .semantics { if (options.any { it.confirming }) stateDescription = confirmingLabel },
             style = DsSlidingSelectorStyle.HighContrast,
             equalWidth = false,
-            unselectedContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.94f),
             size = DsSlidingSelectorSize.Slim,
             minTouchHeight = touch,
             // If labels overflow, swiping must reveal offscreen choices rather than select a different permission.
@@ -228,14 +228,16 @@ internal fun ControlSelector(
             itemSpacing = spacing,
             itemContentPadding = PaddingValues(vertical = DsSlidingSelectorSize.Slim.verticalPadding),
             textStyle = textStyle
-        ) { option, _, contentColor ->
+        ) { option, isHighlighted, contentColor ->
             Box(
                 modifier = Modifier.width(with(density) { widthsById.getValue(requireNotNull(option.value)).toDp() }),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = option.label,
-                    style = textStyle,
+                    style = textStyle.copy(
+                        fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Medium
+                    ),
                     color = contentColor,
                     maxLines = 1,
                     softWrap = false

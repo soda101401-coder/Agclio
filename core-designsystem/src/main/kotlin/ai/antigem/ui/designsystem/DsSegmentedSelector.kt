@@ -5,6 +5,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.GlassMaterialStyle
 import ai.antigem.theme.LocalReducedMotion
+import ai.antigem.theme.SlidingSelectorColorStyle
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -106,11 +107,21 @@ fun <T> DsSlidingSelector(
     containerColor: Color = when {
         style == DsSlidingSelectorStyle.Soft -> Color.Transparent
         isAppInDarkTheme() -> Color.Black.copy(alpha = 0.24f)
-        else -> Color.Black.copy(alpha = 0.065f)
+        else -> Color.Black.copy(alpha = 0.055f)
     },
-    indicatorColor: Color = dsSegmentIndicatorColor(style, isAppInDarkTheme()),
+    indicatorColor: Color = dsSegmentIndicatorColor(
+        style = style,
+        dark = isAppInDarkTheme(),
+        colorStyle = ThemeManager.slidingSelectorColorStyle,
+        primary = MaterialTheme.colorScheme.primary,
+    ),
     indicatorBorderColor: Color = Color.Transparent,
-    selectedContentColor: Color = MaterialTheme.colorScheme.onSurface,
+    selectedContentColor: Color = dsSegmentSelectedContentColor(
+        colorStyle = ThemeManager.slidingSelectorColorStyle,
+        scheme = MaterialTheme.colorScheme,
+        indicatorColor = indicatorColor,
+        dark = isAppInDarkTheme(),
+    ),
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     border: BorderStroke? = null,
     size: DsSlidingSelectorSize = DsSlidingSelectorSize.Standard,
@@ -288,6 +299,9 @@ fun <T> DsSlidingSelector(
     val hairlineWidth = AgclioDesign.borders.hairline
     val isDark = isAppInDarkTheme()
     val materialStyle = ThemeManager.glassMaterialStyle
+    val selectorColorStyle = ThemeManager.slidingSelectorColorStyle
+    val restingShadowEnabled = containerColor.alpha > 0.01f || floatingTrack ||
+        selectorColorStyle == SlidingSelectorColorStyle.ACCENT_FILL
     val useGlassLift = !reducedMotion && materialStyle == GlassMaterialStyle.LIQUID_GLASS
     val useFrostedLift = !reducedMotion && materialStyle == GlassMaterialStyle.FROSTED
     val currentUseGlassLift by rememberUpdatedState(useGlassLift)
@@ -376,7 +390,7 @@ fun <T> DsSlidingSelector(
                     .dsSurfaceInnerRim(
                         shape = shape,
                         tier = DsSurfaceRimTier.TACTILE,
-                        enabled = containerColor.alpha > 0.01f,
+                        enabled = isDark && containerColor.alpha > 0.01f,
                     )
             )
         }
@@ -630,6 +644,7 @@ fun <T> DsSlidingSelector(
                         glassLiftEnabled = useGlassLift,
                         ambientShadow = pillAmbientShadow,
                         contactShadow = pillContactShadow,
+                        restingShadowEnabled = restingShadowEnabled,
                     )
                 }
             }

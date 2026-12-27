@@ -1,9 +1,14 @@
 package ai.antigem.ui.designsystem
 
+import ai.antigem.theme.SlidingSelectorColorStyle
+import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.ThemeTokens
+import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -32,11 +37,54 @@ enum class DsSlidingSelectorStyle {
     Soft
 }
 
-/** Keep the resting pill independent of accent, selection and press colors. */
-internal fun dsSegmentIndicatorColor(style: DsSlidingSelectorStyle, dark: Boolean): Color = when {
-    dark -> Color(0xFF414141)
-    style == DsSlidingSelectorStyle.Soft -> Color(0xFFE6E6E6)
-    else -> Color(0xFFFAFAFA)
+/** Resolves the resting indicator pill fill for the active selector color style. */
+internal fun dsSegmentIndicatorColor(
+    style: DsSlidingSelectorStyle,
+    dark: Boolean,
+    colorStyle: SlidingSelectorColorStyle = ThemeManager.slidingSelectorColorStyle,
+    primary: Color = Color.Unspecified,
+): Color = when (colorStyle) {
+    SlidingSelectorColorStyle.ACCENT_FILL -> if (primary != Color.Unspecified) {
+        primary
+    } else if (dark) {
+        Color(0xFF414141)
+    } else {
+        Color(0xFF18181B)
+    }
+    SlidingSelectorColorStyle.NEUTRAL,
+    SlidingSelectorColorStyle.ACCENT_TINT -> when {
+        dark -> Color(0xFF414141)
+        style == DsSlidingSelectorStyle.Soft -> Color(0xFFEAECEF)
+        else -> Color.White
+    }
+}
+
+/** Ensures accent-tinted selector labels preserve hue while meeting readable contrast on the pill. */
+internal fun dsSegmentAccentTextColor(
+    accent: Color,
+    pillFill: Color,
+    dark: Boolean,
+    minimum: Float = 4.5f,
+): Color {
+    if (pillFill.alpha < 1f || ThemeTokens.contrast(pillFill, accent) >= minimum) return accent
+    val target = if (dark) Color.White else Color(0xFF111114)
+    for (step in 1..12) {
+        val candidate = lerp(accent, target, step / 12f)
+        if (ThemeTokens.contrast(pillFill, candidate) >= minimum) return candidate
+    }
+    return target
+}
+
+/** Resolves the active segment label color for the configured selector color style. */
+internal fun dsSegmentSelectedContentColor(
+    colorStyle: SlidingSelectorColorStyle,
+    scheme: ColorScheme,
+    indicatorColor: Color,
+    dark: Boolean,
+): Color = when (colorStyle) {
+    SlidingSelectorColorStyle.NEUTRAL -> scheme.onSurface
+    SlidingSelectorColorStyle.ACCENT_TINT -> dsSegmentAccentTextColor(scheme.primary, indicatorColor, dark)
+    SlidingSelectorColorStyle.ACCENT_FILL -> scheme.onPrimary
 }
 
 /** Geometry for the moving indicator, allowing horizontal overhang margin for rubber-band reach. */

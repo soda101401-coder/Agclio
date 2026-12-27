@@ -1,19 +1,65 @@
 package ai.antigem.ui.designsystem
 
+import ai.antigem.theme.DefaultAccentSeedPresets
+import ai.antigem.theme.SlidingSelectorColorStyle
+import ai.antigem.theme.ThemeTokens
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DsSurfaceRimAndSegmentedTest {
     @Test
-    fun segmentedIndicatorsStayOpaqueAndNeutral() {
+    fun segmentedIndicatorsMatchColorStylesAndRemainOpaque() {
+        val sampleAccent = Color(0xFF0064D4)
         for (style in DsSlidingSelectorStyle.entries) {
             for (dark in listOf(false, true)) {
-                val fill = dsSegmentIndicatorColor(style, dark)
-                assertEquals(1f, fill.alpha, 0f)
-                assertEquals(fill.red, fill.green, 0f)
-                assertEquals(fill.green, fill.blue, 0f)
-                assertEquals(dark, fill.red < 0.5f)
+                val neutralFill = dsSegmentIndicatorColor(
+                    style = style,
+                    dark = dark,
+                    colorStyle = SlidingSelectorColorStyle.NEUTRAL,
+                    primary = sampleAccent,
+                )
+                assertEquals(1f, neutralFill.alpha, 0f)
+                assertEquals(dark, neutralFill.red < 0.5f)
+
+                val tintFill = dsSegmentIndicatorColor(
+                    style = style,
+                    dark = dark,
+                    colorStyle = SlidingSelectorColorStyle.ACCENT_TINT,
+                    primary = sampleAccent,
+                )
+                assertEquals(neutralFill, tintFill)
+
+                val accentFill = dsSegmentIndicatorColor(
+                    style = style,
+                    dark = dark,
+                    colorStyle = SlidingSelectorColorStyle.ACCENT_FILL,
+                    primary = sampleAccent,
+                )
+                assertEquals(sampleAccent, accentFill)
+            }
+        }
+    }
+
+    @Test
+    fun accentTintSelectorTextAlwaysMeetsReadableContrast() {
+        for (dark in listOf(false, true)) {
+            val pillFill = dsSegmentIndicatorColor(
+                style = DsSlidingSelectorStyle.HighContrast,
+                dark = dark,
+                colorStyle = SlidingSelectorColorStyle.ACCENT_TINT,
+            )
+            for (seed in DefaultAccentSeedPresets) {
+                val resolved = dsSegmentAccentTextColor(
+                    accent = Color(seed),
+                    pillFill = pillFill,
+                    dark = dark,
+                )
+                assertTrue(
+                    "Accent tint text for ${seed.toString(16)} dark=$dark should reach 4.5:1 contrast",
+                    ThemeTokens.contrast(pillFill, resolved) >= 4.5f,
+                )
             }
         }
     }

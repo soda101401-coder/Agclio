@@ -27,4 +27,11 @@
     <string name="prism_color_style_tinted">Tinted</string>
     <string name="prism_color_style_soft">Soft</string>
     <string name="prism_color_style_monochrome">Mono</string>
+    <string name="prism_selector_style_title">Selector style</string>
+    <string name="prism_selector_style_accent_tint">Accent tint</string>
+    <string name="prism_selector_style_accent_tint_desc">Elevated pill with theme accent text</string>
+    <string name="prism_selector_style_accent_fill">Accent fill</string>
+    <string name="prism_selector_style_accent_fill_desc">Solid theme accent pill for high contrast</string>
+    <string name="prism_selector_style_neutral">Soft neutral</string>
+    <string name="prism_selector_style_neutral_desc">Pure neutral elevated pill with subtle depth</string>
 </resources>

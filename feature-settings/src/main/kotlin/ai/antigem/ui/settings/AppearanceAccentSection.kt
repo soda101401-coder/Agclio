@@ -10,6 +10,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.BuiltInThemes
 import ai.antigem.theme.DefaultAccentSeedPresets
 import ai.antigem.theme.META_BLUE_ACCENT_SEED
+import ai.antigem.theme.SlidingSelectorColorStyle
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.ThemeColorStyle
 import ai.antigem.theme.ThemeManager
@@ -161,6 +162,33 @@ internal fun AppearanceAccentSection(
                 options = styleOptions,
                 selected = colorStyle,
                 onSelect = { manager.updateColorStyle(it) },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+
+            val accentTintLabel = stringResource(R.string.prism_selector_style_accent_tint)
+            val accentFillLabel = stringResource(R.string.prism_selector_style_accent_fill)
+            val neutralLabel = stringResource(R.string.prism_selector_style_neutral)
+            val selectorStyleOptions = remember(accentTintLabel, accentFillLabel, neutralLabel) {
+                listOf(
+                    DsSegmentOption(SlidingSelectorColorStyle.ACCENT_TINT, accentTintLabel),
+                    DsSegmentOption(SlidingSelectorColorStyle.ACCENT_FILL, accentFillLabel),
+                    DsSegmentOption(SlidingSelectorColorStyle.NEUTRAL, neutralLabel)
+                )
+            }
+            DsOptionRow(
+                title = stringResource(R.string.prism_selector_style_title),
+                subtitle = stringResource(
+                    when (manager.slidingSelectorColorStyle) {
+                        SlidingSelectorColorStyle.ACCENT_TINT -> R.string.prism_selector_style_accent_tint_desc
+                        SlidingSelectorColorStyle.ACCENT_FILL -> R.string.prism_selector_style_accent_fill_desc
+                        SlidingSelectorColorStyle.NEUTRAL -> R.string.prism_selector_style_neutral_desc
+                    }
+                ),
+                options = selectorStyleOptions,
+                selected = manager.slidingSelectorColorStyle,
+                onSelect = { manager.updateSlidingSelectorColorStyle(it) },
                 modifier = Modifier.fillMaxWidth()
             )
         }

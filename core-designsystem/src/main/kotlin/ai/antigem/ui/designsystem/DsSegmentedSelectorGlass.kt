@@ -122,46 +122,84 @@ internal fun DrawScope.drawSlidingPillSurface(
     glassLiftEnabled: Boolean,
     ambientShadow: SlidingPillShadow,
     contactShadow: SlidingPillShadow,
+    restingShadowEnabled: Boolean = true,
 ) {
     val corner = CornerRadius(radiusPx, radiusPx)
     val isFrosted = !glassLiftEnabled && materialStyle == GlassMaterialStyle.FROSTED
     val fillAlpha = if (glassLiftEnabled) (1f - liftProgress * 1.15f).coerceIn(0f, 1f) else 1f
 
-    // Cached exterior elevation shadow for SOLID and FROSTED lifted pills (zero per-frame Paint allocation)
-    if (!glassLiftEnabled && liftProgress > 0.01f && width > 0f && height > 0f) {
-        val elevBlur = ((if (isFrosted) 9.dp else 10.dp).toPx() * liftProgress).coerceAtLeast(0.5f)
-        val elevDy = (if (isFrosted) 3.dp else 3.5.dp).toPx() * liftProgress
-        val contactBlur = (2.6.dp.toPx() * liftProgress).coerceAtLeast(0.5f)
-        val contactDy = 1.dp.toPx() * liftProgress
-        val ambientAlpha = if (isFrosted) {
-            (if (isDark) 0.20f else 0.09f) * liftProgress
+    // Cached exterior elevation shadow: subtle keycap lift at rest, smoothly deepened on press/drag.
+    if (width > 0f && height > 0f) {
+        val restAmbientAlpha = if (restingShadowEnabled) (if (isDark) 0.20f else 0.08f) else 0f
+        val restContactAlpha = if (restingShadowEnabled) (if (isDark) 0.10f else 0.05f) else 0f
+        val restElevBlur = 4.dp.toPx()
+        val restElevDy = 1.5.dp.toPx()
+        val restContactBlur = 1.2.dp.toPx()
+        val restContactDy = 0.5.dp.toPx()
+
+        val elevBlur: Float
+        val elevDy: Float
+        val contactBlur: Float
+        val contactDy: Float
+        val ambientAlpha: Float
+        val contactAlpha: Float
+
+        if (glassLiftEnabled) {
+            elevBlur = restElevBlur
+            elevDy = restElevDy
+            contactBlur = restContactBlur
+            contactDy = restContactDy
+            ambientAlpha = restAmbientAlpha * fillAlpha
+            contactAlpha = restContactAlpha * fillAlpha
         } else {
-            (if (isDark) 0.34f else 0.18f) * liftProgress
+            val liftT = liftProgress.coerceIn(0f, 1f)
+            val liftElevBlur = (if (isFrosted) 9.dp else 10.dp).toPx()
+            val liftElevDy = (if (isFrosted) 3.dp else 3.5.dp).toPx()
+            val liftContactBlur = 2.6.dp.toPx()
+            val liftContactDy = 1.dp.toPx()
+            val liftAmbient = if (isFrosted) {
+                if (isDark) 0.20f else 0.09f
+            } else {
+                if (isDark) 0.34f else 0.18f
+            }
+            val liftContact = if (isFrosted) {
+                if (isDark) 0.12f else 0.05f
+            } else {
+                if (isDark) 0.22f else 0.10f
+            }
+            elevBlur = (restElevBlur + (liftElevBlur - restElevBlur) * liftT).coerceAtLeast(0.5f)
+            elevDy = restElevDy + (liftElevDy - restElevDy) * liftT
+            contactBlur = (restContactBlur + (liftContactBlur - restContactBlur) * liftT).coerceAtLeast(0.5f)
+            contactDy = restContactDy + (liftContactDy - restContactDy) * liftT
+            ambientAlpha = restAmbientAlpha + (liftAmbient - restAmbientAlpha) * liftT
+            contactAlpha = restContactAlpha + (liftContact - restContactAlpha) * liftT
         }
-        val contactAlpha = if (isFrosted) {
-            (if (isDark) 0.12f else 0.05f) * liftProgress
-        } else {
-            (if (isDark) 0.22f else 0.10f) * liftProgress
-        }
-        drawIntoCanvas { canvas ->
-            canvas.nativeCanvas.drawRoundRect(
-                left,
-                top + elevDy,
-                left + width,
-                top + height + elevDy,
-                radiusPx,
-                radiusPx,
-                ambientShadow.paintAt(elevBlur, Color.Black.copy(alpha = ambientAlpha).toArgb()),
-            )
-            canvas.nativeCanvas.drawRoundRect(
-                left,
-                top + contactDy,
-                left + width,
-                top + height + contactDy,
-                radiusPx,
-                radiusPx,
-                contactShadow.paintAt(contactBlur, Color.Black.copy(alpha = contactAlpha).toArgb()),
-            )
+
+        if (ambientAlpha > 0.004f || contactAlpha > 0.004f) {
+            drawIntoCanvas { canvas ->
+                if (ambientAlpha > 0.004f) {
+                    canvas.nativeCanvas.drawRoundRect(
+                        left,
+                        top + elevDy,
+                        left + width,
+                        top + height + elevDy,
+                        radiusPx,
+                        radiusPx,
+                        ambientShadow.paintAt(elevBlur.coerceAtLeast(0.5f), Color.Black.copy(alpha = ambientAlpha).toArgb()),
+                    )
+                }
+                if (contactAlpha > 0.004f) {
+                    canvas.nativeCanvas.drawRoundRect(
+                        left,
+                        top + contactDy,
+                        left + width,
+                        top + height + contactDy,
+                        radiusPx,
+                        radiusPx,
+                        contactShadow.paintAt(contactBlur.coerceAtLeast(0.5f), Color.Black.copy(alpha = contactAlpha).toArgb()),
+                    )
+                }
+            }
         }
     }
 

@@ -30,7 +30,7 @@
     - 仅当 `floating = true` 且位于独立采样层时采样实时背景（`dsMaterialBackdrop`）；内嵌或无采样层时走 `dsInsetMaterialSurface` / `dsSurfaceInnerRim`，绝不递归采样自身。
     - 顶栏横向空间紧张时使用 `DsCollapsibleSearchBar`；JELLY 动效开启时自动切换为 `DsJellySearchBarHost` 单胶囊 Container Transform（常规动效走 `AppMotion.Transitions.searchBarSwitch`）。
     - **IDE / 日志微工具栏搜索（`DsCompactSearchField`）**：严格限定于 `36.dp` 密集工具栏，不用于常规页面。
-- **分段选择（`DsSlidingSelector` / `DsAdaptiveSlidingSelector`）**：优先用 `DsAdaptiveSlidingSelector`（按实测文本宽度在等宽拖拽与自然宽横滑间自动切换），支持 `Compact` / `Standard` 尺寸与 `Surface` / `HighContrast` / `Soft` 三种样式；液态档按压或拖拽选中块时通过 `DsSlidingPillGlassOverlay`（绘制期零重组）平滑浮起为实时折射胶囊，静止态旁路着色器，默认使用轻透主题色填充；等待后端时不移动布局，失败回到已确认项。大字体增高，不裁字。
+- **分段选择（`DsSlidingSelector` / `DsAdaptiveSlidingSelector`）**：优先用 `DsAdaptiveSlidingSelector`（按实测文本宽度在等宽拖拽与自然宽横滑间自动切换），支持 `Compact` / `Standard` 尺寸、`Surface` / `HighContrast` / `Soft` 三种结构样式，以及跟随外观主题设置的 `SlidingSelectorColorStyle` 三档配色（默认 `ACCENT_TINT` 主题点缀、`ACCENT_FILL` 主题反差、`NEUTRAL` 柔白浮起）；静止态带柔和微阴影，液态档按压或拖拽选中块时通过 `DsSlidingPillGlassOverlay`（绘制期零重组）平滑浮起为实时折射胶囊，静止态旁路着色器；等待后端时不移动布局，失败回到已确认项。大字体增高，不裁字。
 - **单选控件三场景铁律（全端统一，与 `governance.md` 完全一致）**：
   - **2–5 项设置枚举单选**：统一使用锚定弹出菜单行 **`DsOptionRow`**（整行触发 `DsAnchoredPopup`，右侧显示当前值和下箭头），默认只写标题，影响选择的短信息可用副标题；解释性说明统一下沉到卡片外 `DsSectionFooter` / `SettingsSection(footer = ...)`；涉及高风险切换时在回调中接入 `DsConfirmDialog` 守卫。
   - **2–3 项平级视图/Tab 切换或 2 项面板模式头**：使用滑块分段选择器 **`DsAdaptiveSlidingSelector`**（如页面顶部 Tab、筛选器、或「跟随系统 / 自定义」类 2 项面板模式头），禁止把多个设置枚举堆叠成一排排滑块。

@@ -27,4 +27,11 @@
     <string name="prism_color_style_tinted">微染</string>
     <string name="prism_color_style_soft">柔和</string>
     <string name="prism_color_style_monochrome">单色</string>
+    <string name="prism_selector_style_title">滑块样式</string>
+    <string name="prism_selector_style_accent_tint">主题点缀</string>
+    <string name="prism_selector_style_accent_tint_desc">浮起滑块搭配主题强调色文字</string>
+    <string name="prism_selector_style_accent_fill">主题反差</string>
+    <string name="prism_selector_style_accent_fill_desc">实心主题强调色滑块，高对比辨识</string>
+    <string name="prism_selector_style_neutral">柔白浮起</string>
+    <string name="prism_selector_style_neutral_desc">纯粹中性色滑块与柔和立体微阴影</string>
 </resources>

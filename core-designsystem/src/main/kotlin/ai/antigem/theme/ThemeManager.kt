@@ -99,6 +99,8 @@ object ThemeManager {
         get() = darkSurfaceStyle == DarkSurfaceStyle.DEEP_CHROMA
     var colorStyle by mutableStateOf(ThemeColorStyle.VIVID)
         private set
+    var slidingSelectorColorStyle by mutableStateOf(SlidingSelectorColorStyle.ACCENT_TINT)
+        private set
     var customAccentArgb by mutableStateOf<Long?>(null)
         private set
     var customAccentPresets by mutableStateOf<List<Long>>(DefaultAccentSeedPresets)
@@ -219,6 +221,13 @@ object ThemeManager {
         }
     }
 
+    fun updateSlidingSelectorColorStyle(style: SlidingSelectorColorStyle) {
+        if (slidingSelectorColorStyle != style) {
+            slidingSelectorColorStyle = style
+            prefs?.edit()?.putString("sliding_selector_color_style", style.name)?.apply()
+        }
+    }
+
     private data class ResolveKey(
         val theme: AppTheme,
         val pureBlack: Boolean,
@@ -250,6 +259,7 @@ object ThemeManager {
         colorStyle = runCatching {
             p.getString("color_style", null)?.let { ThemeColorStyle.valueOf(it) }
         }.getOrNull() ?: ThemeColorStyle.VIVID
+        slidingSelectorColorStyle = readSlidingSelectorColorStyle(p)
         customAccentArgb = if (p.contains("custom_accent_argb")) {
             p.getLong("custom_accent_argb", 0L) or 0xFF000000L
         } else {
