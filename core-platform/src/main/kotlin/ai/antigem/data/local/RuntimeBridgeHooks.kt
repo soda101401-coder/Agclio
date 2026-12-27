@@ -14,8 +14,8 @@ object RuntimeBridgeHooks {
     @Volatile var nativeMemoryChanges: kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.emptyFlow()
     fun confirmedDetachedMemoryPolicy(): NativeMemoryPolicy? = RuntimeSharedBridgeScope.selected.value?.memoryPolicy
 
-    /** Resolve the focused native owner once, then recheck it before dispatch and during batch steps. */
-    @Volatile var phoneOwner: (suspend (thread: String, runtime: String, turn: String, generation: Long) -> (() -> Boolean)?)? = null
+    /** Host focus only. Native runtime and turn authority belong to the authenticated Rust socket. */
+    @Volatile var phoneFocus: ((thread: String) -> Boolean)? = null
 
     data class SessionHostReceipt(val result: org.json.JSONObject, val releaseIfUnclaimed: suspend () -> Unit = {})
     @Volatile var executeSessionHostCapability: suspend (Context, org.json.JSONObject) -> SessionHostReceipt = { _, _ ->

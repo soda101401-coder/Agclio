@@ -1,4 +1,4 @@
-use super::{io, BTreeMap, BTreeSet, Codex, Value};
+use super::{io, watch, BTreeMap, BTreeSet, Codex, Value};
 
 /// Per-process admission state. A call timing out cannot prove the turn was not submitted.
 #[derive(Default)]
@@ -6,12 +6,14 @@ pub(super) struct TurnGate {
     starting: BTreeMap<u64, String>,
     restricted_starts: BTreeSet<u64>,
     restricted_turns: BTreeSet<(String, String)>,
+    restricted_threads: BTreeSet<String>,
     active: BTreeSet<(String, String)>,
     completed_while_starting: BTreeSet<(String, String)>,
     uncertain: bool,
     goal_mutations: BTreeMap<u64, (String, bool, bool)>,
     protected_goals: BTreeSet<String>,
     realtime_threads: BTreeSet<String>,
+    phone_leases: BTreeMap<(String, String), watch::Sender<()>>,
 }
 
 impl TurnGate {
@@ -36,7 +38,38 @@ impl TurnGate {
 
     pub(super) fn owns_phone_turn(&self, thread: &str, turn: &str) -> bool {
         self.interrupt_candidate(thread).ok().flatten().as_deref() == Some(turn)
+            && !self.restricted_threads.contains(thread)
             && !self.restricted_turns.contains(&(thread.to_owned(), turn.to_owned()))
+    }
+
+    /// A host request owns only the exact live native turn. Dropping the sender
+    /// drops the outstanding phone request, causing the host socket to cancel it.
+    pub(super) fn phone_lease(&mut self, thread: &str, turn: &str) -> Option<watch::Receiver<()>> {
+        if !self.owns_phone_turn(thread, turn) { return None; }
+        Some(self.phone_leases.entry((thread.to_owned(), turn.to_owned()))
+            .or_insert_with(|| watch::channel(()).0).subscribe())
+    }
+
+    pub(super) fn interrupt_phone_turn(&mut self, params: &Value) {
+        let Some((thread, turn)) = identifier(&params["threadId"]).zip(identifier(&params["turnId"])) else { return; };
+        let key = (thread.to_owned(), turn.to_owned());
+        if self.active.contains(&key) {
+            // An explicit user interrupt revokes device work immediately, even
+            // if the native interrupt acknowledgement is delayed or ambiguous.
+            self.restricted_turns.insert(key.clone());
+            self.phone_leases.remove(&key);
+        }
+    }
+
+    pub(super) fn revoke_phone_thread(&mut self, thread: &str) {
+        self.phone_leases.retain(|(owner, _), _| owner != thread);
+    }
+
+    fn note_active_turn(&mut self, key: (String, String)) {
+        if self.active.iter().any(|other| other.0 == key.0 && other.1 != key.1) {
+            self.revoke_phone_thread(&key.0);
+        }
+        self.active.insert(key);
     }
 
     pub(super) fn admit(&mut self, id: u64, params: &Value) {
@@ -61,12 +94,14 @@ impl TurnGate {
     pub(super) fn clear_on_exit(&mut self) {
         self.restricted_starts.clear();
         self.restricted_turns.clear();
+        self.restricted_threads.clear();
         self.starting.clear();
         self.active.clear();
         self.completed_while_starting.clear();
         self.goal_mutations.clear();
         self.protected_goals.clear();
         self.realtime_threads.clear();
+        self.phone_leases.clear();
         self.uncertain = false;
     }
 
@@ -119,7 +154,7 @@ impl TurnGate {
                 let key = (thread, turn.to_owned());
                 if !self.completed_while_starting.contains(&key) {
                     if restricted { self.restricted_turns.insert(key.clone()); }
-                    self.active.insert(key);
+                    self.note_active_turn(key);
                 }
             } else {
                 self.uncertain = true;
@@ -135,6 +170,20 @@ impl TurnGate {
                     self.realtime_threads.insert(thread.to_owned());
                 } else {
                     self.realtime_threads.remove(thread);
+                }
+            }
+            return;
+        }
+        if method == "thread/settings/updated" {
+            if let Some(thread) = identifier(&params["threadId"]) {
+                // Realtime's native handoff has no client turn/start permission
+                // payload. Respect the same native read-only/plan policy as text turns.
+                let settings = &params["threadSettings"];
+                if crate::permissions::codex::restricts_device_tools(settings) {
+                    self.restricted_threads.insert(thread.to_owned());
+                    self.revoke_phone_thread(thread);
+                } else if settings["sandboxPolicy"].is_object() && settings["collaborationMode"].is_object() {
+                    self.restricted_threads.remove(thread);
                 }
             }
             return;
@@ -167,8 +216,9 @@ impl TurnGate {
         };
         let key = (thread.to_owned(), turn.to_owned());
         if method == "turn/started" {
-            self.active.insert(key);
+            self.note_active_turn(key);
         } else {
+            self.phone_leases.remove(&key);
             self.restricted_turns.remove(&key);
             self.active.remove(&key);
             if self.starting.values().any(|id| id == thread) {
@@ -246,13 +296,59 @@ mod tests {
         // The host receives a turn notification, not a second client turn/start RPC.
         gate.event("turn/started", &json!({"threadId":"voice","turn":{"id":"handoff"}}));
         assert!(gate.owns_phone_turn("voice", "handoff"));
-        assert!(!gate.owns_phone_turn("other", "handoff"));
-        assert!(!gate.owns_phone_turn("voice", "old"));
+        let lease = gate.phone_lease("voice", "handoff").unwrap();
+        assert!(gate.phone_lease("other", "handoff").is_none());
+        assert!(gate.phone_lease("voice", "old").is_none());
         gate.event("turn/completed", &json!({"threadId":"voice","turn":{"id":"handoff","status":"interrupted"}}));
         assert!(!gate.owns_phone_turn("voice", "handoff"));
+        assert!(lease.has_changed().is_err()); // Sender dropped; no in-flight phone work remains admitted.
         assert!(gate.is_busy()); // Voice is still connected after the work turn ends.
         gate.event("thread/realtime/closed", &json!({"threadId":"voice"}));
         assert!(!gate.is_busy());
+    }
+
+    #[test]
+    fn native_interrupt_revokes_only_its_turn_before_provider_ack() {
+        let mut gate = TurnGate::default();
+        for (thread, turn) in [("a","first"),("b","other")] {
+            gate.event("turn/started", &json!({"threadId":thread,"turn":{"id":turn}}));
+        }
+        let first = gate.phone_lease("a","first").unwrap();
+        let other = gate.phone_lease("b","other").unwrap();
+        gate.interrupt_phone_turn(&json!({"threadId":"a","turnId":"stale"}));
+        assert!(first.has_changed().is_ok());
+        gate.interrupt_phone_turn(&json!({"threadId":"a","turnId":"first"}));
+        assert!(first.has_changed().is_err());
+        assert!(other.has_changed().is_ok());
+        assert!(gate.phone_lease("a","first").is_none());
+        gate.event("turn/completed", &json!({"threadId":"a","turn":{"id":"first"}}));
+        gate.event("turn/started", &json!({"threadId":"a","turn":{"id":"next"}}));
+        let next = gate.phone_lease("a","next").unwrap();
+        assert!(gate.phone_lease("a","first").is_none());
+        gate.revoke_phone_thread("a");
+        assert!(next.has_changed().is_err());
+        gate.clear_on_exit();
+        assert!(other.has_changed().is_err());
+    }
+
+    #[test]
+    fn realtime_phone_tools_obey_native_read_only_and_plan_settings() {
+        let mut gate = TurnGate::default();
+        gate.event("turn/started", &json!({"threadId":"voice","turn":{"id":"live"}}));
+        let live = gate.phone_lease("voice","live").unwrap();
+        gate.event("thread/settings/updated", &json!({"threadId":"voice","threadSettings":{
+            "sandboxPolicy":{"type":"workspaceWrite"},"collaborationMode":{"mode":"plan"}
+        }}));
+        assert!(live.has_changed().is_err());
+        assert!(gate.phone_lease("voice","live").is_none());
+        gate.event("thread/settings/updated", &json!({"threadId":"voice","threadSettings":{
+            "sandboxPolicy":{"type":"readOnly"},"collaborationMode":{"mode":"default"}
+        }}));
+        assert!(gate.phone_lease("voice","live").is_none());
+        gate.event("thread/settings/updated", &json!({"threadId":"voice","threadSettings":{
+            "sandboxPolicy":{"type":"workspaceWrite"},"collaborationMode":{"mode":"default"}
+        }}));
+        assert!(gate.phone_lease("voice","live").is_some());
     }
 
     #[test]

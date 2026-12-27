@@ -1,5 +1,5 @@
 //! Codex children share the Android host and have independent instance lifecycles.
-use crate::codex_stdio::{self, Codex, LaunchPlan};
+use crate::{codex_stdio::{self, Codex, LaunchPlan}, session_runtime::{host_requests::HostRequests, store::SessionStore}};
 use axum::{
     extract::{Request, State},
     http::StatusCode,
@@ -50,12 +50,12 @@ pub(crate) struct Host {
     core: Arc<str>,
     instances: Arc<RwLock<BTreeMap<String, Arc<Instance>>>>,
     shutdown: watch::Receiver<bool>,
-    host_requests: Arc<std::sync::OnceLock<crate::session_runtime::host_requests::HostRequests>>,
+    host_requests: Arc<std::sync::OnceLock<(HostRequests, SessionStore)>>,
 }
 
 impl Host {
-    pub(crate) fn attach_host_requests(&self, broker: crate::session_runtime::host_requests::HostRequests) {
-        let _ = self.host_requests.set(broker);
+    pub(crate) fn attach_host_requests(&self, broker: HostRequests, owners: SessionStore) {
+        let _ = self.host_requests.set((broker, owners));
     }
 
     fn instance(&self, id: &str) -> io::Result<Arc<Instance>> {
@@ -108,8 +108,8 @@ impl Host {
             codex.stop().await?;
             return Err(io::Error::other("Bridge is stopping"));
         }
-        if let Some(broker) = self.host_requests.get() {
-            codex.attach_phone_host(id, broker);
+        if let Some((broker, owners)) = self.host_requests.get() {
+            codex.attach_phone_host(id, broker, owners);
         }
         let result = codex.binding();
         *instance.child.write().unwrap() = Some(codex);
@@ -384,7 +384,7 @@ async fn select(State(host): State<Host>, mut request: Request, next: Next) -> R
         }
         return Json(json!({"success": true, "running": false, "bound": false})).into_response();
     }
-    if let Some(broker) = host.host_requests.get() {
+    if let Some((broker, _)) = host.host_requests.get() {
         let profile = request
             .headers()
             .get("x-agclio-profile")
@@ -484,7 +484,7 @@ mod wake_tests {
         let (_shutdown_tx, shutdown_rx) = watch::channel(false);
         let (router, host) = routes::<()>(std::env::current_exe().unwrap(), shutdown_rx).unwrap();
         let broker = HostRequests::new("c".repeat(64)).unwrap();
-        host.attach_host_requests(broker.clone());
+        host.attach_host_requests(broker.clone(), SessionStore::new());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {

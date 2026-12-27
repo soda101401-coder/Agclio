@@ -140,7 +140,10 @@ fn track_subscription(session: &mut Session, method: &str, params: &Value, resul
             }
         }
         "thread/unsubscribe" | "thread/archive" | "thread/delete" | "thread/revert" => {
-            if let Some(id) = thread_id(params) { session.subscribed.remove(id); }
+            if let Some(id) = thread_id(params) {
+                session.subscribed.remove(id);
+                session.turns.revoke_phone_thread(id);
+            }
         }
         _ => {}
     }
@@ -511,6 +514,8 @@ impl Codex {
                 .then(|| params["loginId"].as_str().map(str::to_owned)).flatten();
             if method == "turn/start" {
                 session.turns.admit(id, &params);
+            } else if method == "turn/interrupt" {
+                session.turns.interrupt_phone_turn(&params);
             }
             session.turns.admit_goal(id, method, &params);
             session.calls.insert(id, (method.to_owned(), login_id, tx));

@@ -667,7 +667,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             acp_cleanup = Some(acp.clone());
             let (codex_routes, codex_host) = codex_host::routes(core.clone(), shutdown_requested.subscribe())?;
             if let Some(ref broker) = host_requests_for_codex {
-                codex_host.attach_host_requests(broker.clone());
+                codex_host.attach_host_requests(broker.clone(), session_builder.store());
             }
             let codex_driver = Arc::new(session_runtime::drivers::codex::CodexDriver::new(
                 session_runtime::drivers::codex::CodexSource::Hosted(codex_host.clone()),
