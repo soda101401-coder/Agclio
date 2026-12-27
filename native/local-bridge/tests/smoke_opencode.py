@@ -394,7 +394,14 @@ for line in sys.stdin:
             assert request(port, health, headers(remaining))[0] == 200
             shutdown_records = (fixtures[remaining][2], codex_record)
             for record in shutdown_records:
-                receipt = json.loads(subprocess.check_output([core, "session-status-v1", str(record)]))
+                # The child can answer RPC after spawn but before runtime-core
+                # durably transitions its owned receipt from launching to running.
+                deadline = time.monotonic() + 5
+                while True:
+                    receipt = json.loads(subprocess.check_output([core, "session-status-v1", str(record)]))
+                    if receipt["phase"] != "launching" or receipt["lease_inactive"] or time.monotonic() >= deadline:
+                        break
+                    time.sleep(.02)
                 assert receipt["phase"] == "running" and not receipt["lease_inactive"], receipt
         for record in shutdown_records:
             receipt = json.loads(subprocess.check_output([core, "session-status-v1", str(record)]))
