@@ -264,7 +264,7 @@ class AgySessionFacade(
         _pendingLoginUrl.value == url && loginScopeCurrent?.invoke() == true
     fun clearAgyLoginIssue() { _agyLoginIssue.value = null }
 
-    fun nativeRuntimeId(id: String): String? = rustBackend.agyHubRuntimeId(id)
+    fun nativeRuntimeId(id: String): String? = rustBackend.sessionRuntimeId(id)
 
     fun activeHubUrl(@Suppress("UNUSED_PARAMETER") conversationId: String? = null): String =
         AuthPreferences.currentHubUrl

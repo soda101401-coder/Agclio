@@ -392,12 +392,12 @@ class OpenCodeSessionFacade(
     fun selectModel(modelId: String) = rustBackend.selectModel(modelId)
 
     fun providerOf(modelId: String): String = modelId.substringBefore('/')
-    fun nativeRuntimeId(sessionId: String): String? = rustBackend.openCodeRuntimeId(sessionId)
+    fun nativeRuntimeId(sessionId: String): String? = rustBackend.sessionRuntimeId(sessionId)
 
     suspend fun prepareNativeSessionHeaders(conversationId: String?, ownerRuntimeId: String?, start: Boolean): Map<String, String> {
         if (!client.usesRustRuntime()) return emptyMap()
-        val knownOwner = ownerRuntimeId ?: conversationId?.let(rustBackend::openCodeRuntimeId)
-        check(ownerRuntimeId==null || conversationId==null || rustBackend.openCodeRuntimeId(conversationId)?.let{it==ownerRuntimeId}!=false) { "OpenCode 会话所属运行环境已切换。" }
+        val knownOwner = ownerRuntimeId ?: conversationId?.let(rustBackend::sessionRuntimeId)
+        check(ownerRuntimeId==null || conversationId==null || rustBackend.sessionRuntimeId(conversationId)?.let{it==ownerRuntimeId}!=false) { "OpenCode 会话所属运行环境已切换。" }
         check(conversationId == null || knownOwner != null) { "OpenCode 会话所属运行环境未确认，请先刷新会话列表。" }
         val runtimeId = knownOwner ?: RuntimeEnvironments.current(application).id
         val connection = if (start) RustOpenCodeRuntime.bindForRuntime(application, runtimeId)
