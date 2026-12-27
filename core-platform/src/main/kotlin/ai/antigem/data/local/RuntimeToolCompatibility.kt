@@ -20,7 +20,7 @@ data class RuntimeToolReport(
 object RuntimeToolCompatibility {
     internal val checkNames = listOf("cwd", "shell", "atomic-file", "ripgrep", "git-worktree",
         "python-stdio", "mcp-legacy-stdio", "node-stdio", "bun-stdio", "shell-streams", "npm", "npx", "pnpm", "socat", "bwrap", "unshare",
-        "userns-launch", "bwrap-launch", "bwrap-readonly")
+        "userns-launch", "bwrap-launch", "bwrap-readonly", "native-runner-guest-contract")
     private val helpers = setOf("npm", "npx", "pnpm", "socat", "bwrap", "unshare")
     private val mandatory = setOf("cwd", "shell", "atomic-file", "shell-streams")
 
@@ -209,6 +209,43 @@ object RuntimeToolCompatibility {
             mark bwrap-launch missing
             mark bwrap-readonly missing
         fi
+        # Match the separately verified Linux runner's host-network CLI profile,
+        # not a weaker fallback for its isolated network profile. A successful
+        # guest check is still not a native Android executor result.
+        native_runner_guest_contract() (
+            mkdir "${'$'}d/native-project" "${'$'}d/native-profile" "${'$'}d/native-ro" "${'$'}d/native-root" || exit 1
+            for anchor in dev proc tmp run mnt bin lib lib64 usr; do
+                mkdir "${'$'}d/native-root/${'$'}anchor" || exit 1
+            done
+            printf original > "${'$'}d/native-ro/canary" || exit 1
+            printf '%s\0' --setenv AGCLIO_PREVIEW_VALUE "literal ; --bind" > "${'$'}d/native-args" || exit 1
+            wrapper="${'$'}(command -v bwrap)" || exit 1
+            result="${'$'}(env -i PATH=/usr/local/bin:/usr/bin:/bin "${'$'}wrapper" \
+                --unshare-user --disable-userns --unshare-pid --unshare-ipc --unshare-uts \
+                --cap-drop ALL --new-session --die-with-parent --ro-bind "${'$'}d/native-root" / \
+                --ro-bind /bin /bin --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind-try /lib64 /lib64 \
+                --dev /dev --proc /proc --perms 1777 --size 67108864 --tmpfs /tmp \
+                --size 16777216 --tmpfs /run --size 1048576 --tmpfs /mnt \
+                --dir /mnt/agclio --bind "${'$'}d/native-project" /mnt/agclio \
+                --dir /mnt/agclio-profile --bind "${'$'}d/native-profile" /mnt/agclio-profile \
+                --dir /mnt/agclio-ro --ro-bind "${'$'}d/native-ro" /mnt/agclio-ro \
+                --clearenv --setenv PATH /mnt/agclio-profile/.local/bin:/mnt/agclio-profile/.npm-global/bin:/usr/local/bin:/usr/bin:/bin \
+                --setenv HOME /mnt/agclio-profile --setenv NPM_CONFIG_PREFIX /mnt/agclio-profile/.npm-global \
+                --setenv LANG C --setenv TMPDIR /tmp --chdir /mnt/agclio --args 3 -- \
+                /bin/sh -c \
+                'test "${'$'}(pwd -P)" = /mnt/agclio && test "${'$'}HOME" = /mnt/agclio-profile &&
+                 test "${'$'}NPM_CONFIG_PREFIX" = /mnt/agclio-profile/.npm-global &&
+                 test "${'$'}AGCLIO_PREVIEW_VALUE" = "literal ; --bind" &&
+                 test "${'$'}(cat /mnt/agclio-ro/canary)" = original || exit 10
+                 if (printf changed > /mnt/agclio-ro/canary) 2>/dev/null; then exit 11; fi
+                 printf project > /mnt/agclio/result && printf profile > "${'$'}HOME/result" &&
+                 printf agclio-native-contract' 3< "${'$'}d/native-args" 2>/dev/null)" &&
+            test "${'$'}result" = agclio-native-contract &&
+            test "${'$'}(cat "${'$'}d/native-ro/canary")" = original &&
+            test "${'$'}(cat "${'$'}d/native-project/result")" = project &&
+            test "${'$'}(cat "${'$'}d/native-profile/result")" = profile
+        )
+        optional native-runner-guest-contract bwrap native_runner_guest_contract
         printf '%s\n' 'agclio-tool:complete'
     """.trimIndent()
 }

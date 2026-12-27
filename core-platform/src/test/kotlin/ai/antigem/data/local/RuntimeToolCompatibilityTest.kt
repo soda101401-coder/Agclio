@@ -27,6 +27,23 @@ class RuntimeToolCompatibilityTest {
         assertEquals(ToolProbeState.UNKNOWN, report.sandboxIsolation)
     }
 
+    @Test fun guestRunnerContractDoesNotDeclareAnIndependentAndroidExecutor() {
+        val passed = RuntimeToolCompatibility.parse(runtime, output(), 0)
+        assertTrue(passed.complete)
+        assertEquals(ToolProbeState.PASSED, passed.checks["native-runner-guest-contract"])
+        assertEquals(ToolProbeState.UNKNOWN, passed.sandboxIsolation)
+        val failed = RuntimeToolCompatibility.parse(runtime,
+            output().replace("native-runner-guest-contract=passed", "native-runner-guest-contract=failed"), 0)
+        assertTrue(failed.complete)
+        assertEquals(ToolProbeState.FAILED, failed.checks["native-runner-guest-contract"])
+        assertEquals(ToolProbeState.UNKNOWN, failed.sandboxIsolation)
+        val missing = RuntimeToolCompatibility.parse(runtime,
+            output().replace("native-runner-guest-contract=passed", "native-runner-guest-contract=missing"), 0)
+        assertTrue(missing.complete)
+        assertEquals(ToolProbeState.MISSING, missing.checks["native-runner-guest-contract"])
+        assertEquals(ToolProbeState.UNKNOWN, missing.sandboxIsolation)
+    }
+
     @Test fun failedAndIncompleteAreDifferent() {
         val failure = RuntimeToolCompatibility.parse(runtime, output().replace("shell=passed", "shell=failed"), 0)
         assertTrue(failure.complete)

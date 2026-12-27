@@ -111,3 +111,11 @@ python3 scripts/bench_executors.py compare > output/linux-executors/comparison.j
 Crest 和 Burrow 使用相同的 `guest-executor-suite.sh` 参数，`--bind-dir` 指向可写项目挂载下的独立空目录。对比 `compat.openat2-hardlink` 和 `compat.openat2-project-hardlink`。两个目录均先打开普通文件，再检查双成员、删除别名后的单成员、受限打开、inode、链接计数、内容、真实符号链接拒绝及独占创建。只有两项均为 pass 才能确认这一项一致。另保留 `compat.openat2` 对上级路径和逃逸链接的检查。
 
 Crest 0005 的设备验收要覆盖内核直接解析和设置 `CNG_OPENAT2_DENY=1` 后的模拟解析。确认普通绝对链接仍被 BENEATH 拒绝，IN_ROOT 仍以目录描述符为根。同一设备核对 APK 的 Crest 0005 与 Burrow 0013 补丁哈希后再记录结果。
+
+## 自研执行器入口预览（下一版诊断）
+
+独立 [Agclio-Executor 3fb3235](https://github.com/soda101401-coder/Agclio-Executor/tree/3fb32353ce8ae9e7c7e0b123583a1bbb90f5c9d6) 已在真实 Linux 宿主验证原生文件、进程、PTY、Node/npm/Git、profile 独立发布及本地网络。其原生 Linux 入口依赖正常 Bubblewrap / Linux namespace，普通 Android APK 的 Bionic 进程并不因此获得客体 Linux 执行能力。
+
+下一版在现有「Linux 环境 → 诊断 → 工具执行检测」结果增加 **自研执行器预览 · 来宾入口条件**。显式运行诊断才启动当前已有的 Crest/Burrow/其他经授权的 Linux 环境，使用一次性独立工作区、profile 和只读测试文件，实际检查自研 Linux runner 所需的 namespace、挂载、FD 参数和环境契约（正常可联网 CLI 使用的 host-network 模式；检测本身不发网络请求）。没有安装 bwrap 就记缺失，实际执行失败就记失败，不自动下载、申请 Root 或换执行器。本项即使通过也只说明当前 guest 报告的离线契约成立，不能证明它具有真实 Linux namespace、普通 Android 独立执行入口或 CLI 聊天能力。
+
+当前不新增自研执行器切换选项，不替换默认 Crest/Burrow，不动现有 profile、rootfs 格式与数据。真机诊断后按[独立项目 CLI 验收矩阵](https://github.com/soda101401-coder/Agclio-Executor/blob/3fb32353ce8ae9e7c7e0b123583a1bbb90f5c9d6/docs/cli-acceptance.md) 确认官方支持的实际独立运行入口与五个原生 CLI 的安装、登录、发送、停止、恢复。未通过这条实际入口不注册为可用执行器。

@@ -98,8 +98,14 @@ internal fun IndependentLinuxDiagnostics(
                             ToolProbeState.SKIPPED -> R.string.linux_tool_probe_skipped
                             ToolProbeState.UNKNOWN -> R.string.linux_tool_probe_unknown
                         })
-                        DsSettingsRow(title = name, trailingText = label)
+                        DsSettingsRow(
+                            title = if (name == "native-runner-guest-contract") {
+                                stringResource(R.string.linux_native_runner_preview_title)
+                            } else name,
+                            trailingText = label
+                        )
                     }
+                    DsSectionFooter(stringResource(R.string.linux_native_runner_preview_scope))
                     DsSectionFooter(
                         stringResource(if (inspection.complete) R.string.linux_tool_probe_complete else R.string.linux_tool_probe_incomplete)
                     )

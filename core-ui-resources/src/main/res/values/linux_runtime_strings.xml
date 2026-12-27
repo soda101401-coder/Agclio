@@ -21,6 +21,8 @@
     <string name="linux_tool_probe_title">Tool execution diagnostics</string>
     <string name="linux_tool_probe_start">Run offline check</string>
     <string name="linux_tool_probe_running">Checking…</string>
+    <string name="linux_native_runner_preview_title">Independent executor preview · guest prerequisites</string>
+    <string name="linux_native_runner_preview_scope">Runs the Linux host prerequisites inside the current guest. Even a pass does not verify independent Android CLI execution.</string>
     <string name="linux_tool_probe_complete">Probe completed; inspect individual results.</string>
     <string name="linux_tool_probe_incomplete">Probe incomplete; results are not verified.</string>
     <string name="linux_tool_probe_passed">Passed</string>

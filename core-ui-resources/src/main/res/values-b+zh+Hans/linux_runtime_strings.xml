@@ -21,6 +21,8 @@
     <string name="linux_tool_probe_title">工具执行检测</string>
     <string name="linux_tool_probe_start">运行离线检测</string>
     <string name="linux_tool_probe_running">检测中…</string>
+    <string name="linux_native_runner_preview_title">自研执行器预览 · 来宾入口条件</string>
+    <string name="linux_native_runner_preview_scope">仅检测当前 Linux 来宾中的宿主条件，即使通过也不代表自研执行器已能在 Android 独立启动 CLI。</string>
     <string name="linux_tool_probe_complete">检测结束，请查看各项结果。</string>
     <string name="linux_tool_probe_incomplete">检测未完整结束，结果尚未确认。</string>
     <string name="linux_tool_probe_passed">通过</string>
