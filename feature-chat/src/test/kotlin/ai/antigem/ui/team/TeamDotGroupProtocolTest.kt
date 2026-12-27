@@ -8,6 +8,20 @@ import org.junit.Test
 
 class TeamDotGroupProtocolTest {
     @Test
+    fun workGroupDoesNotInheritPureChatPersona() {
+        val member = GroupMemberConfig("member", ai.antigem.domain.model.AgentKind.CODEX, "model", "Sol", "sol")
+        val config = TeamDotConfig()
+        val chat = buildDotGroupSystemHeader(config, member, "", GroupRoutingPolicy.ROUND_ROBIN, false)
+        val work = buildDotGroupSystemHeader(config.copy(dotWorkProfile = DotWorkProfile.WORK), member, "", GroupRoutingPolicy.ROUND_ROBIN, false)
+        assertTrue(chat.contains("isolated from workspace/coding sessions"))
+        assertFalse(work.contains("isolated from workspace/coding sessions"))
+        assertFalse(work.contains("personal IM companion"))
+        assertFalse(work.contains("never mention tools"))
+        assertTrue(work.contains("WORK"))
+        assertTrue(work.contains("native tools"))
+    }
+
+    @Test
     fun streamingKeepsQuoteAndStopMarkersOutOfTheBubble() {
         for (marker in listOf("[reply:#m1]", "[reply:m1]", "[PASS]", "[DONE]", "[SKIP]", "[STOP]")) {
             for (end in 1..marker.length) {

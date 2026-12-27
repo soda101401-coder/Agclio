@@ -197,8 +197,10 @@ fn plan(request: &Request) -> Plan<'_> {
                     let primary = explicit.first().copied().or_else(|| implicit_owner(members, &lower, last_speaker.as_deref()));
                     let mut plan = Plan::targets(Shape::Autonomous, primary);
                     plan.public_discussion = public_discussion;
-                    plan.allow_silent_pass = !task && !addressed;
-                    plan.task_targeted = task && addressed;
+                    plan.allow_silent_pass = *pure_chat && !task && !addressed;
+                    // The selected work-mode primary owns the turn even without a keyword
+                    // or an explicit mention. Its prompt decides whether work was requested.
+                    plan.task_targeted = !*pure_chat || (task && addressed);
                     plan.continue_on_silence = public_discussion && !addressed;
                     plan
                 }
@@ -283,6 +285,16 @@ mod tests {
         let mut attached = wave("hello", "AUTONOMOUS");
         attached["hasAttachments"] = json!(true);
         assert_eq!(choose(attached)["publicDiscussion"], false);
+    }
+
+    #[test]
+    fn explicit_work_profile_does_not_depend_on_task_keywords_or_mentions() {
+        let mut input = wave("Prepare the file", "AUTONOMOUS");
+        input["pureChat"] = json!(false);
+        let chosen = choose(input);
+        assert_eq!(chosen["taskTargeted"], true);
+        assert_eq!(chosen["allowSilentPass"], false);
+        assert_eq!(chosen["publicDiscussion"], false);
     }
 
     #[test]

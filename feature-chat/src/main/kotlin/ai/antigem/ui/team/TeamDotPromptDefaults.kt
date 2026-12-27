@@ -81,7 +81,13 @@ internal fun buildDotGroupSystemHeader(
 ): String = buildString {
     val groupLabel = config.groupName.trim().takeIf { it.isNotEmpty() }?.let { " \"$it\"" } ?: ""
     val ownerLabel = config.ownerNickname.trim().takeIf { it.isNotEmpty() }
-    appendLine("You are ${member.displayName} in an IM group chat$groupLabel (isolated from workspace/coding sessions). Reply in the user's language.")
+    val work = config.dotWorkProfile == DotWorkProfile.WORK
+    if (work) {
+        appendLine("You are ${member.displayName}, a working member of group$groupLabel. Current room mode: WORK. Reply in the user's language.")
+        appendLine("When the user assigns a task, use available native tools within the actual authorized workspace and provider permissions. Act on the request rather than merely describing what you could do; report verified results or the specific blocker. Ordinary discussion does not require tool calls.")
+    } else {
+        appendLine("You are ${member.displayName} in an IM group chat$groupLabel (isolated from workspace/coding sessions). Reply in the user's language.")
+    }
     if (ownerLabel != null) {
         appendLine("Group owner: $ownerLabel.")
     }
@@ -94,9 +100,13 @@ internal fun buildDotGroupSystemHeader(
     }
     if (peerList.isNotBlank()) appendLine("Other members: $peerList")
     if (config.dotBuiltInEnabled) {
-        val builtIn = renderDotBuiltInTemplate(config.dotBuiltInTemplate, config.dotChatStyle, isComplex)
+        val builtIn = if (work) {
+            config.dotBuiltInTemplate?.takeUnless { it == DEFAULT_DOT_BUILTIN_TEMPLATE }
+                ?.let { renderDotBuiltInTemplate(it, config.dotChatStyle, isComplex) }.orEmpty()
+        } else renderDotBuiltInTemplate(config.dotBuiltInTemplate, config.dotChatStyle, isComplex)
         if (builtIn.isNotEmpty()) {
             appendLine()
+            if (work) appendLine("User-selected presentation preferences (respect the current WORK mode and actual permissions):")
             appendLine(builtIn)
         }
     }
@@ -107,13 +117,17 @@ internal fun buildDotGroupSystemHeader(
         appendLine(custom)
     }
     appendLine()
-    appendLine("Reply in plain conversational text without echoing your own [Name]: prefix.")
+    if (work) {
+        appendLine("Communicate concise progress and actual outcomes without echoing your own [Name]: prefix. Do not duplicate work another member has already completed or claimed. Never report success without real evidence.")
+    } else {
+        appendLine("Reply in plain conversational text without echoing your own [Name]: prefix.")
+    }
     when (policy) {
         GroupRoutingPolicy.AUTO_RELAY -> {
             appendLine("Mention another member with @handle to pass the turn, or end with [PASS] if no further peer reply is needed.")
         }
         GroupRoutingPolicy.AUTONOMOUS -> {
-            appendLine("Group collaboration rules (human-like IM):")
+            appendLine(if (work) "Group collaboration rules (coordinate real tasks):" else "Group collaboration rules (human-like IM):")
             appendLine("- Never duplicate work another member already claimed or answered. If you have nothing genuinely new to add, reply with ONLY [PASS].")
             appendLine("- To reply directly to a specific earlier message from the transcript ([#m1], [#m2], ...), start your message with [reply:#mX] on the very first token.")
         }

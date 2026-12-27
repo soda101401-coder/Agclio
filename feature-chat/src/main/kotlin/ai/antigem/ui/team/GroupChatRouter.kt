@@ -360,6 +360,7 @@ internal class GroupChatRouter(
             peers = peerList,
             shared = if (publicDiscussion) "" else buildDotGroupSharedContextBlock(config),
             policy = policy,
+            workProfile = config.dotWorkProfile,
             publicDiscussion = publicDiscussion,
             allowSilentPass = allowSilentPass,
             taskOwner = isTaskOwner,

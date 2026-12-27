@@ -27,6 +27,7 @@ internal object RustTeamDotContext {
         peers: String,
         shared: String,
         policy: GroupRoutingPolicy,
+        workProfile: DotWorkProfile,
         publicDiscussion: Boolean,
         allowSilentPass: Boolean,
         taskOwner: Boolean,
@@ -34,6 +35,7 @@ internal object RustTeamDotContext {
     ): Group? = withContext(Dispatchers.Default) {
         val raw = RustPublicServices.projectTeamDotContext(context, JSONObject()
             .put("mode", "group")
+            .put("pureChat", workProfile == DotWorkProfile.PURE_CHAT)
             .put("transcript", toWire(transcript, group = true, handles = handles))
             .put("trigger", user(trigger))
             .put("announcement", announcement)

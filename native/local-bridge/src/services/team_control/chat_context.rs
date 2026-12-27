@@ -51,6 +51,8 @@ pub(super) enum Request {
         owner: String,
         peers: String,
         shared: String,
+        #[serde(default = "default_pure_chat")]
+        pure_chat: bool,
         autonomous: bool,
         relay: bool,
         public_discussion: bool,
@@ -70,6 +72,8 @@ pub(super) enum Request {
         manual_effort: String,
     },
 }
+
+fn default_pure_chat() -> bool { true }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -159,7 +163,7 @@ fn clip(text: &str) -> String {
 
 fn group_context(request: &Request) -> GroupContext<'_> {
     let Request::Group { transcript, trigger, announcement, owner, peers, shared,
-        autonomous, relay, public_discussion, allow_silent_pass, task_owner } = request else { unreachable!() };
+        pure_chat, autonomous, relay, public_discussion, allow_silent_pass, task_owner } = request else { unreachable!() };
     let (topic, trigger_index) = topic_and_trigger(transcript, &trigger.id);
     let complex = is_complex(&trigger.text) || topic[..trigger_index].iter()
         .any(|row| matches!(row.kind, Kind::User) && is_complex(&row.text));
@@ -186,7 +190,13 @@ fn group_context(request: &Request) -> GroupContext<'_> {
         transcript_lines.push((row, sender, fitted));
     }
 
-    let mut room_prompt = String::from("[Group Announcement / Global Context]\nThis is the current saved announcement. It replaces any earlier group announcement.\n");
+    let mode = if *pure_chat {
+        "[Current room mode: PURE_CHAT]\nDo not execute tasks or call tools in this mode. Discuss, answer or explain in chat; the current mode supersedes earlier app session modes.\n\n"
+    } else {
+        "[Current room mode: WORK]\nEarlier messages are conversation history, not a statement of current session capabilities. For the user's current task, perform the authorized work using available native tools, within the bound workspace and actual provider permissions. Do not merely claim to act or assert a previous chat-only limitation. For ordinary discussion, reply normally without unnecessary tool calls; report actual results or a concrete blocker. Respect the user's instructions and native approval requirements.\n\n"
+    };
+    let mut room_prompt = String::from(mode);
+    room_prompt.push_str("[Group Announcement / Global Context]\nThis is the current saved announcement. It replaces any earlier group announcement.\n");
     let announcement = announcement.trim();
     room_prompt.push_str(if announcement.is_empty() { "(No active announcement.)" } else { announcement });
     room_prompt.push_str("\n\n");
@@ -221,15 +231,32 @@ fn group_context(request: &Request) -> GroupContext<'_> {
     }
 
     room_prompt.push_str(&format!("\n{owner} message for this turn:\n{}\n", quoted(trigger, "\n", &trigger.text)));
-    room_prompt.push_str(match (*autonomous, *task_owner, *public_discussion, *allow_silent_pass, *relay) {
-        (true, true, _, _, _) => "You're the only member offered this task. If it fits your role, take ownership and handle it. If it does not, do not start work; reply with ONLY [PASS].",
-        (_, _, true, true, _) => "Discuss the current idea in the group, not as a work assignment. Treat the listed messages as already published. Only speak to add evidence, a useful correction, a distinct idea, or a reasoned disagreement. If someone already made your point, reply with ONLY [PASS]. Start with [reply:#mX] to reply to a specific message. Use [STOP] only when the whole discussion should end.",
-        (_, _, true, false, _) => "Discuss the current idea in the group, not as a work assignment. Treat the listed messages as already published. Answer the person who addressed you without repeating another member's points. Start with [reply:#mX] to reply to a specific message. Use [STOP] only when the whole discussion should end.",
-        (true, _, _, true, _) => "Only speak if you have something useful to add (optionally starting with [reply:#mX]); otherwise reply with ONLY [PASS].",
-        (true, _, _, _, _) => "Reply naturally in a concise chat bubble. Start with [reply:#mX] if replying to a specific earlier message.",
-        (_, _, _, _, true) => "Reply to this turn in a short chat bubble and build on any answers already given. End with [PASS] if no further peer reply is needed.",
-        _ => "Reply to this turn in a short chat bubble and build on any answers already given.",
-    });
+    if !*pure_chat {
+        room_prompt.push_str(if *task_owner {
+            "You are the primary member for this turn. Carry out the assigned task within native permissions; coordinate with peers where useful. If the user asks for discussion only, answer normally."
+        } else {
+            "Handle the part of the task addressed to you within native permissions. Avoid duplicating work already completed or claimed by peers. If your part cannot run, report the actual blocker."
+        });
+        if *autonomous {
+            room_prompt.push_str(" Start with [reply:#mX] when replying to an earlier message.");
+        }
+        if *allow_silent_pass {
+            room_prompt.push_str(" If you have no additional work or useful contribution, reply with ONLY [PASS].");
+        }
+        if *relay {
+            room_prompt.push_str(" Mention the next member when a handoff is needed, otherwise end with [PASS].");
+        }
+    } else {
+        room_prompt.push_str(match (*autonomous, *task_owner, *public_discussion, *allow_silent_pass, *relay) {
+            (true, true, _, _, _) => "You're the only member asked about this task. Discuss what is needed without executing it in PURE_CHAT. If it does not fit your role, reply with ONLY [PASS].",
+            (_, _, true, true, _) => "Discuss the current idea in the group, not as a work assignment. Treat the listed messages as already published. Only speak to add evidence, a useful correction, a distinct idea, or a reasoned disagreement. If someone already made your point, reply with ONLY [PASS]. Start with [reply:#mX] to reply to a specific message. Use [STOP] only when the whole discussion should end.",
+            (_, _, true, false, _) => "Discuss the current idea in the group, not as a work assignment. Treat the listed messages as already published. Answer the person who addressed you without repeating another member's points. Start with [reply:#mX] to reply to a specific message. Use [STOP] only when the whole discussion should end.",
+            (true, _, _, true, _) => "Only speak if you have something useful to add (optionally starting with [reply:#mX]); otherwise reply with ONLY [PASS].",
+            (true, _, _, _, _) => "Reply naturally in a concise chat bubble. Start with [reply:#mX] if replying to a specific earlier message.",
+            (_, _, _, _, true) => "Reply to this turn in a short chat bubble and build on any answers already given. End with [PASS] if no further peer reply is needed.",
+            _ => "Reply to this turn in a short chat bubble and build on any answers already given.",
+        });
+    }
     let published_texts = if *public_discussion {
         recent.into_iter().filter(|row| matches!(row.kind, Kind::Peer)).map(|row| row.text.trim()).collect()
     } else { Vec::new() };
@@ -288,6 +315,32 @@ mod tests {
         }
         assert_eq!(output.refs.last().unwrap().message_id, "peer");
         assert_eq!(output.published_texts, ["A useful point"]);
+    }
+
+    #[test]
+    fn work_profile_is_current_even_when_transcript_was_pure_chat() {
+        let mut input = json!({
+            "mode":"group","pureChat":false,"announcement":"","owner":"Soda","peers":"@a",
+            "shared":"","autonomous":false,"relay":false,"publicDiscussion":false,
+            "allowSilentPass":false,"taskOwner":false,
+            "trigger":{"id":"now","kind":"user","text":"Generate the file"},
+            "transcript":[{"id":"old","kind":"peer","text":"I can only chat","sender":"Sol"}]
+        });
+        for autonomous in [false, true] {
+            input["autonomous"] = json!(autonomous);
+            let request = serde_json::from_value(input.clone()).unwrap();
+            let work = group_context(&request).room_prompt;
+            assert!(work.starts_with("[Current room mode: WORK]"));
+            assert!(work.contains("native tools"));
+            assert!(work.contains("I can only chat"));
+            assert!(work.contains("Generate the file"));
+            assert!(!work.contains("Reply to this turn in a short chat bubble"));
+        }
+        input["pureChat"] = json!(true);
+        let request = serde_json::from_value(input).unwrap();
+        let chat = group_context(&request).room_prompt;
+        assert!(chat.starts_with("[Current room mode: PURE_CHAT]"));
+        assert!(chat.contains("Do not execute tasks or call tools"));
     }
 
     #[test]
