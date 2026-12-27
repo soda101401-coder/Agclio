@@ -329,6 +329,8 @@ pub(crate) fn project_dsh_todos(store: &SessionStore, key: &SessionKey, todos: &
             SessionDelta::PlanUpdated {
                 plan: SessionPlan {
                     plan_id: "dsh-todos".to_owned(),
+                    kind: "items".to_owned(),
+                    path: None,
                     explanation: None,
                     markdown: None,
                     entries,
@@ -347,7 +349,7 @@ mod tests {
     #[test]
     fn projects_acp_nested_state_and_preserves_status_when_state_omitted() {
         let store = SessionStore::new();
-        let key = SessionKey::new(ProviderId::Acp, "default", "conv-1");
+        let key = SessionKey::validated("default", ProviderId::Acp, "conv-1").unwrap();
         project_acp_subagent(
             &store,
             &key,
@@ -415,7 +417,7 @@ mod tests {
         assert_eq!(finished.result_summary.as_deref(), Some("Found 2 issues"));
 
         let store = SessionStore::new();
-        let key = SessionKey::new(ProviderId::Dsh, "default", "dsh-1");
+        let key = SessionKey::validated("default", ProviderId::Dsh, "dsh-1").unwrap();
         project_dsh_todos(
             &store,
             &key,

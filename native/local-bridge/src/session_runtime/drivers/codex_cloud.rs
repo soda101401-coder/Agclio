@@ -6,6 +6,7 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
+    io::Read,
     path::Path,
     sync::{Arc, Mutex, OnceLock},
 };
@@ -139,12 +140,20 @@ pub(crate) fn build_cloud_exec_argv(
     argv
 }
 
+fn cloud_id(prefix: &str) -> Result<String, DriverError> {
+    let mut bytes = [0u8; 16];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .map_err(|e| DriverError::internal(format!("Failed to allocate Codex Cloud ID: {e}")))?;
+    Ok(format!("{prefix}{}", hex::encode(bytes)))
+}
+
 pub(crate) fn create_cloud_session(
     store: &SessionStore,
     ctx: &DriverContext,
     params: Value,
 ) -> Result<SessionSnapshot, DriverError> {
-    let conv_id = format!("codex-cloud-{}", uuid::Uuid::new_v4().simple());
+    let conv_id = cloud_id("codex-cloud-")?;
     let key = SessionKey::validated(&ctx.profile, ProviderId::Codex, &conv_id)
         .map_err(DriverError::internal)?;
     let env_id = params
@@ -229,6 +238,7 @@ pub(crate) async fn send_cloud_turn(
     }))
     .map_err(|e| DriverError::internal(format!("Failed to encode Codex Cloud launch: {e}")))?;
 
+    let turn_id = cloud_id("cloud-turn-")?;
     let (mut child, _stdin, mut stdout, mut stderr) = crate::runtime_stdio::launch_runtime(
         Path::new(&launch.core),
         Path::new(&launch.cwd),
@@ -238,7 +248,6 @@ pub(crate) async fn send_cloud_turn(
     .await
     .map_err(|e| DriverError::internal(format!("Failed to launch Codex Cloud CLI: {e}")))?;
 
-    let turn_id = format!("cloud-turn-{}", uuid::Uuid::new_v4().simple());
     let user_msg_id = format!("user-{turn_id}");
     store.apply_delta(
         &key,
@@ -449,6 +458,8 @@ pub(crate) fn apply_cloud_jsonl_event(
                             SessionDelta::PlanUpdated {
                                 plan: SessionPlan {
                                     plan_id: turn_id.to_owned(),
+                                    kind: "items".to_owned(),
+                                    path: None,
                                     explanation: None,
                                     markdown: None,
                                     entries,
@@ -574,7 +585,7 @@ mod tests {
     #[test]
     fn projects_codex_exec_cloud_jsonl_stream() {
         let store = SessionStore::new();
-        let key = SessionKey::new(ProviderId::Codex, "default", "codex-cloud-1");
+        let key = SessionKey::validated("default", ProviderId::Codex, "codex-cloud-1").unwrap();
         assert!(!apply_cloud_jsonl_event(&store, &key, "t1", &json!({ "type": "thread.started", "thread_id": "thr-cloud-7" })));
         assert!(!apply_cloud_jsonl_event(&store, &key, "t1", &json!({
             "type": "item.completed",

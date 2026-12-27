@@ -133,7 +133,7 @@ impl Codex {
     }
 }
 
-async fn reply(
+pub(super) async fn reply(
     Extension(codex): Extension<Codex>,
     Path(key): Path<String>,
     Json(body): Json<Value>,

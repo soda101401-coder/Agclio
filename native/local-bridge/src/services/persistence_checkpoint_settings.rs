@@ -42,7 +42,7 @@ pub(in crate::services::mcp_memory) fn checkpoint_project(state:&SharedStoreStat
     Ok(json!({"success":true,"project":project_status(&settings(state)?,&project)?}))
 }
 
-fn tree_size(dir:&Path)->Result<u64>{
+pub(super) fn tree_size(dir:&Path)->Result<u64>{
     let mut todo=vec![dir.to_path_buf()];
     let mut size=0u64;
     while let Some(p)=todo.pop(){

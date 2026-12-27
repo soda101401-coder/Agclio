@@ -15,7 +15,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Typed HTTP client talking to Agclio's local Rust bridge `/api/video/*` routes.
+ * Typed HTTP client talking to Agclio's local Rust bridge the `/api/video/` routes.
  * Reuses the bridge's ephemeral loopback port and per-launch auth header.
  */
 class VideoBridgeClient(

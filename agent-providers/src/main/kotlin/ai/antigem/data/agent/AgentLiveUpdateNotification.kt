@@ -135,8 +135,7 @@ internal object AgentLiveUpdateNotification {
         val layout = AgentLiveUpdateLayout(app)
         val phone = ai.antigem.data.automation.AutomationControl.status.value
         val rawTitle = if (count == 1 && attentionTarget == null && phone.activity != null) {
-            if (phone.request != null) app.getString(R.string.phone_waiting)
-            else app.getString(R.string.phone_running, phone.activity)
+            app.getString(R.string.phone_running, phone.activity)
         } else buildContentTitle(app, active)
         val rawContent = buildContentText(app, active, conversation, conversations)
         val fixedCard = count >= 1 && (count > 1 || primary?.totalSteps?.let { it > 0 } != true)

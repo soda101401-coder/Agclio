@@ -258,7 +258,7 @@ async fn idle_eviction_waits_for_native_resolution_after_reply() {
         } else {
             None
         };
-        let answer = tokio::spawn(reply(Extension(codex.clone()), Path(key), Json(json!({"result":{"decision":decision}}))));
+        let answer = tokio::spawn(super::http::reply(Extension(codex.clone()), Path(key), Json(json!({"result":{"decision":decision}}))));
         tokio::time::timeout(Duration::from_secs(2), async {
             while !codex.inner.lock().await.pending_snapshot().is_empty() {
                 tokio::task::yield_now().await;

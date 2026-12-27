@@ -1,4 +1,5 @@
 use super::*;
+use super::super::checkpoint_settings::tree_size;
 
 impl<'a> Store<'a>{
     pub(super) fn open(state:&'a SharedStoreState,project:String,settings:Value,create:bool)->Result<Self>{
