@@ -142,7 +142,6 @@ private fun formatLocalizedRetryLabel(snapshot: AgentRunSnapshot, nowMs: Long): 
 fun localizedWorkingStatusLabel(
     snapshot: AgentRunSnapshot?,
     fallback: String,
-    nowMs: Long = System.currentTimeMillis(),
 ): String {
     if (snapshot == null) return fallback
     if (snapshot.isCanceling) return stringResource(R.string.agclio_chat_run_status_canceling)
@@ -150,6 +149,16 @@ fun localizedWorkingStatusLabel(
         (snapshot.phase == AgentRunPhase.RETRYING || snapshot.phase == AgentRunPhase.RATE_LIMITED) &&
         (snapshot.retryAtEpochMs != null || snapshot.retryAttempt > 0)
     ) {
+        val retryAt = snapshot.retryAtEpochMs
+        var nowMs by remember(retryAt) { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(retryAt) {
+            if (retryAt == null) return@LaunchedEffect
+            while (isActive && System.currentTimeMillis() < retryAt + 1000L) {
+                nowMs = System.currentTimeMillis()
+                delay(1000L)
+            }
+            nowMs = System.currentTimeMillis()
+        }
         return formatLocalizedRetryLabel(snapshot, nowMs)
     }
     val hookName = snapshot.activeHookName
@@ -192,17 +201,7 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
     val active = snapshot?.isActive ?: true
     val needsAttention = snapshot?.phase?.needsAttention == true
     val isAnimating = active && !needsAttention && !AgclioDesign.reducedMotion
-    val retryAt = snapshot?.retryAtEpochMs
-    var nowMs by remember(retryAt) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(retryAt) {
-        if (retryAt == null) return@LaunchedEffect
-        while (isActive && System.currentTimeMillis() < retryAt + 1000L) {
-            nowMs = System.currentTimeMillis()
-            delay(1000L)
-        }
-        nowMs = System.currentTimeMillis()
-    }
-    val label = localizedWorkingStatusLabel(snapshot, stringResource(R.string.agent_working_spinner_running), nowMs)
+    val label = localizedWorkingStatusLabel(snapshot, stringResource(R.string.agent_working_spinner_running))
     val foreground = workingForeground(active, snapshot?.phase)
     val sharedPhase = AppMotion.repeatingPhase(
         isAnimating,

@@ -330,8 +330,7 @@ fun RawEventFallbackCard(
 }
 
 /**
- * OpenCode-Mobile-inspired compact collapsible step group header for an assistant turn
- * (e.g., "已执行 6 步 · 读 3 · 搜 2 · 改 1").
+ * Turn summary with a live preview and a single disclosure for the full execution history.
  */
 @Composable
 fun TurnExecutionSummaryCard(
@@ -347,6 +346,8 @@ fun TurnExecutionSummaryCard(
     activePhase: AgentRunPhase? = null,
     failureCount: Int = 0,
     hasDetails: Boolean = false,
+    showRecent: Boolean = false,
+    recentContent: @Composable () -> Unit = {},
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val categorySummary = formatCategoryCounts(categoryCounts)
@@ -384,6 +385,7 @@ fun TurnExecutionSummaryCard(
         else -> stringResource(R.string.agclio_execution_records_title)
     }
     val primaryTitle = when {
+        showRecent -> summaryText.ifBlank { phaseFallbackLabel }
         isLiveExpanded -> when {
             countsLabel.isNotBlank() -> stringResource(R.string.agclio_execution_in_progress_summary, countsLabel)
             stepCount > 0 -> stringResource(R.string.agclio_execution_in_progress_steps, stepCount)
@@ -393,6 +395,11 @@ fun TurnExecutionSummaryCard(
         else -> settledTitle
     }
     val secondaryCount = when {
+        showRecent -> {
+            val calls = stringResource(R.string.agclio_execution_executed_calls, totalToolCalls)
+            val details = if (isLiveExpanded) countsLabel.takeIf { it.isNotBlank() } else failureLabel
+            listOfNotNull(calls, details).joinToString(" · ")
+        }
         isLiveExpanded -> null
         isRunning -> when {
             countsLabel.isNotBlank() -> countsLabel
@@ -488,6 +495,12 @@ fun TurnExecutionSummaryCard(
                         .graphicsLayer { rotationZ = chevronRotation.value }
                 )
             }
+        }
+        DsExpandableContent(expanded = showRecent && !expanded) {
+            CompositionLocalProvider(
+                LocalRecentExecution provides true,
+                LocalSuppressChildExecutionShimmer provides true
+            ) { recentContent() }
         }
         DsExpandableContent(expanded = expanded && content != null) {
             Column(

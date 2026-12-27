@@ -1,40 +1,45 @@
-@file:OptIn(
-    androidx.compose.material3.ExperimentalMaterial3Api::class,
-    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
-)
-
 package ai.antigem.ui.chat
 
-
-
-import androidx.compose.animation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import ai.antigem.theme.*
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.AgentRunSnapshot
 
 /**
- * Returns the key of the trailing CompletedTools group in the active turn if no prose
- * has started after it yet. Once prose (AssistantBlock) or AssistantFooter appears after
- * a tool group, or the turn settles, that group folds in place instead of staying live.
+ * The group stays above narration for the entire turn. A later tool can therefore
+ * belong to the group even when the last visible row is an earlier paragraph.
  */
 internal fun activeTailTraceKey(
     feedItems: List<ChatFeedItem>,
-    workingSnapshot: ai.antigem.domain.model.AgentRunSnapshot?
+    workingSnapshot: AgentRunSnapshot?
 ): String? {
     if (workingSnapshot == null) return null
-    for (i in feedItems.lastIndex downTo 0) {
-        when (val item = feedItems[i]) {
-            is ChatFeedItem.User -> if (!item.message.isSupplement) return null
+    val writing = workingSnapshot.phase == AgentRunPhase.GENERATING && !workingSnapshot.isCanceling
+    for (i in feedItems.indices.reversed()) {
+        val item = feedItems[i]
+        if (item.isTurnBoundary()) return null
+        when (item) {
             is ChatFeedItem.CompletedTools -> return item.key
-            is ChatFeedItem.AssistantBlock,
-            is ChatFeedItem.AssistantFooter -> return null
+            is ChatFeedItem.AssistantBlock -> if (writing && !item.isIntermediate) return null
+            is ChatFeedItem.StreamingMessage -> if (writing && item.message.content.isNotBlank()) return null
             else -> Unit
         }
     }
     return null
+}
+
+/** Only fall back to the tail when no visible component already reports the current phase. */
+internal fun needsTailWorkingRow(
+    feedItems: List<ChatFeedItem>,
+    snapshot: AgentRunSnapshot?,
+    traceKey: String?
+): Boolean {
+    if (snapshot == null || traceKey != null || isStreamingProseAtTail(feedItems, snapshot)) return false
+    if (snapshot.isCanceling || snapshot.phase != AgentRunPhase.THINKING) return true
+    for (i in feedItems.indices.reversed()) {
+        val item = feedItems[i]
+        if (item.isTurnBoundary()) break
+        if (item is ChatFeedItem.AssistantThinking) return !item.isStreaming
+    }
+    return true
 }
 
 /**
@@ -43,17 +48,17 @@ internal fun activeTailTraceKey(
  */
 internal fun isStreamingProseAtTail(
     feedItems: List<ChatFeedItem>,
-    workingSnapshot: ai.antigem.domain.model.AgentRunSnapshot?
+    workingSnapshot: AgentRunSnapshot?
 ): Boolean {
-    if (workingSnapshot == null || workingSnapshot.phase != ai.antigem.domain.model.AgentRunPhase.GENERATING) {
+    if (workingSnapshot == null || workingSnapshot.isCanceling || workingSnapshot.phase != AgentRunPhase.GENERATING) {
         return false
     }
     for (i in feedItems.lastIndex downTo 0) {
         when (val item = feedItems[i]) {
             is ChatFeedItem.User -> if (!item.message.isSupplement) return false
+            is ChatFeedItem.StreamingMessage -> return item.message.content.isNotBlank()
             is ChatFeedItem.AssistantBlock -> return true
-            is ChatFeedItem.CompletedTools,
-            is ChatFeedItem.AssistantFooter -> return false
+            is ChatFeedItem.Summary, is ChatFeedItem.Divider, is ChatFeedItem.CompletedTools -> return false
             else -> Unit
         }
     }
@@ -63,8 +68,8 @@ internal fun isStreamingProseAtTail(
 /**
  * Determines whether a unified Trace block should display its vertical-rail step list:
  * - While actively running at the turn tail, it stays collapsed by default (showing only
- *   the crisp live action) and expands on tap to switch to counts + step/diff details.
- * - The instant prose begins after the block or the turn settles, it folds shut in place
+ *   the live action and recent calls) and expands on tap to switch to counts + step/diff details.
+ * - When the final answer starts or the turn settles, it folds shut in place
  *   unless explicitly expanded in settled history.
  */
 internal fun resolveTraceExpanded(

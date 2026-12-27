@@ -204,7 +204,7 @@ private inline fun emitNonExecutionItems(
 /** Turn-level boundaries that separate distinct assistant turns. Mid-turn approvals,
  * questions, inline media tools, and errors stay in-place in the turn body without
  * splitting the turn's single execution capsule. */
-private fun ChatFeedItem.isTurnBoundary(): Boolean = when (this) {
+internal fun ChatFeedItem.isTurnBoundary(): Boolean = when (this) {
     is ChatFeedItem.User -> !message.isSupplement
     is ChatFeedItem.Summary, is ChatFeedItem.Divider -> true
     else -> false
@@ -320,7 +320,7 @@ private fun ToolCall.isGroupableProcess(): Boolean {
 private fun ChatFeedItem.isThinkingStep(): Boolean =
     this is ChatFeedItem.AssistantThinking || (this is ChatFeedItem.AssistantBlock && block is MarkdownBlock.AgentThought)
 
-private fun ChatFeedItem.isSystemNotice(): Boolean {
+internal fun ChatFeedItem.isSystemNotice(): Boolean {
     val tool = ((this as? ChatFeedItem.AssistantBlock)?.block as? MarkdownBlock.AgentTool)?.toolCall ?: return false
     return tool.toolType == ToolType.SYSTEM_NOTIFICATION || tool.name == "system_notice"
 }

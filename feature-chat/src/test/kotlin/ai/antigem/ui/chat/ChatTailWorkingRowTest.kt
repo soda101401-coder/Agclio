@@ -10,6 +10,7 @@ import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
+import ai.antigem.ui.components.MarkdownBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -220,6 +221,62 @@ class ChatTailWorkingRowTest {
 
         // Turn settled (workingSnapshot == null): nothing is live
         assertEquals(null, activeTailTraceKey(wave2Feed, null))
+    }
+
+    @Test fun anchoredTraceKeepsTheLiveStatusAcrossNarrationAndSupplement() {
+        val reading = AgentRunSnapshot(conversationId = "chat", phase = AgentRunPhase.READING)
+        val group = ChatFeedItem.CompletedTools("trace", count = 2, expanded = false)
+        val progress = ChatFeedItem.AssistantBlock(
+            "progress", 0, MarkdownBlock.Paragraph("Checking files"), true, true, isIntermediate = true
+        )
+        val feed = listOf(
+            ChatFeedItem.User(message("start")), group, progress,
+            ChatFeedItem.AssistantFooter(message("progress", MessageRole.ASSISTANT)),
+            ChatFeedItem.User(message("more").copy(isSupplement = true))
+        )
+        for (phase in listOf(AgentRunPhase.READING, AgentRunPhase.THINKING, AgentRunPhase.GENERATING, AgentRunPhase.RETRYING)) {
+            val run = reading.copy(phase = phase)
+            val key = activeTailTraceKey(feed, run)
+            assertEquals(group.key, key)
+            assertFalse(needsTailWorkingRow(feed, run, key))
+        }
+        val next = feed + ChatFeedItem.User(message("next"))
+        assertEquals(null, activeTailTraceKey(next, reading))
+        assertTrue(needsTailWorkingRow(next, reading, null))
+        val thought = next + ChatFeedItem.AssistantThinking("next-reply", "…", null, true)
+        val thinking = reading.copy(phase = AgentRunPhase.THINKING)
+        assertFalse(needsTailWorkingRow(thought, thinking, null))
+        assertTrue(needsTailWorkingRow(thought, thinking.copy(isCanceling = true), null))
+        assertFalse(needsTailWorkingRow(thought, null, null))
+    }
+
+    @Test fun previewUsesTheFilteredTurnWithoutChangingCountsOrDetails() {
+        val user = ChatFeedItem.User(message("start"))
+        fun tool(index: Int, type: ToolType = ToolType.VIEW_FILE) = ChatFeedItem.AssistantBlock(
+            "reply", index, MarkdownBlock.AgentTool(ToolCall(
+                id = "call-$index", toolType = type, command = "file-$index", output = "result",
+                status = if (index == 5) "RUNNING" else "SUCCESS"
+            )), true, true
+        )
+        val child = ChatFeedItem.Structured("reply", StructuredBlock.SubagentActivity(
+            id = "child", status = ai.antigem.domain.model.ExecutionState.SUCCESS
+        ))
+        val rows = listOf(user, tool(1), tool(2), tool(3), child, tool(5),
+            tool(6, ToolType.SYSTEM_NOTIFICATION), ChatFeedItem.AssistantThinking("reply", "…", null, false))
+        val policy = ChatDisplayPolicy.forMode(ChatDisplayMode.STANDARD)
+        fun group(p: ChatDisplayPolicy) = applyDisplayPolicyAndFolding(rows, p, emptySet())
+            .filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        val trace = group(policy)
+        val window = recentExecutionWindow(trace.records)
+        assertEquals(listOf(tool(2), tool(3), child, tool(5)), window)
+        assertEquals(4, trace.categoryCounts.sumOf { it.count })
+        assertEquals(7, trace.records.size)
+        assertEquals(1, trace.noticeCount)
+        assertEquals(1, trace.thinkingCount)
+        val hidden = group(policy.copy(showToolCalls = false, showToolResults = false))
+        val live = recentExecutionWindow(hidden.records).single() as ChatFeedItem.AssistantBlock
+        assertEquals(tool(5).key, live.key)
+        assertEquals("", (live.block as MarkdownBlock.AgentTool).toolCall.output)
     }
 
     @Test fun coarseRustRunningPhaseUsesOnlyTheCurrentReplysLiveToolSemantics() {

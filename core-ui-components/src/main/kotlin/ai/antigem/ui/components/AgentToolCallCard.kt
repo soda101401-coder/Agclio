@@ -43,6 +43,8 @@ import ai.antigem.theme.*
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 
+internal val LocalRecentExecution = compositionLocalOf { false }
+
 private val IMAGE_FILE_REGEX = Regex(".*\\.(png|jpe?g|webp|gif)(\\?.*)?$", RegexOption.IGNORE_CASE)
 
 /**
@@ -136,6 +138,21 @@ fun AgentToolCallCard(
         else -> actionLabel
     }
 
+    val preview = LocalRecentExecution.current && !isExpanded
+    val previewTitle = if (preview && (isRunning || isSuccess)) {
+        nativeDescription?.takeUnless { it == actionLabel || it == toolCall.command }
+    } else null
+    val previewTarget = if (preview && previewTitle == null && (isRunning || isSuccess)) {
+        toolCall.filePaths.firstOrNull()?.substringAfterLast('/')?.takeIf(String::isNotBlank)
+            ?: shortDiagnosticTitle(toolCall.command)?.let { target ->
+                when {
+                    target.startsWith('{') || target.startsWith('[') -> null
+                    isViewFile || isEditFile || isListDir -> target.trimEnd('/').substringAfterLast('/')
+                    isGrep || isFind || isSearch -> target
+                    else -> null
+                }
+            }
+    } else null
     val contentColors = chatContentColors()
     val neutralColor = MaterialTheme.colorScheme.onSurfaceVariant
     val behaviorColor = contentColors.runIndicator(runPhase, neutralColor)
@@ -188,9 +205,9 @@ fun AgentToolCallCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = actionPrefix,
+                            text = previewTitle ?: actionPrefix,
                             modifier = Modifier
-                                .weight(1f, fill = false)
+                                .then(if (previewTarget == null) Modifier.weight(1f, fill = false) else Modifier)
                                 .agentLabelShimmer(
                                     active = isRunning && !LocalSuppressChildExecutionShimmer.current,
                                     color = actionColor
@@ -200,7 +217,18 @@ fun AgentToolCallCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (isRunning && toolCall.output.isNotBlank() && !isImageOutput) {
+                        if (previewTarget != null) {
+                            Spacer(Modifier.width(AgclioDesign.spacing.sm))
+                            Text(
+                                text = previewTarget,
+                                modifier = Modifier.weight(1f, fill = false),
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = neutralColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isRunning && toolCall.output.isNotBlank() && !isImageOutput && !preview) {
                             Spacer(Modifier.width(AgclioDesign.spacing.xs))
                             Text(stringResource(R.string.agclio_chat_tool_live_output), style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -235,7 +263,7 @@ fun AgentToolCallCard(
                         attention -> commandTitle ?: toolName
                         else -> ""
                     }
-                    if (summary.isNotBlank()) {
+                    if (!preview && summary.isNotBlank()) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = summary,

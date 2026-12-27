@@ -18,6 +18,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.graphicsLayer
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppIconImage
+import ai.antigem.ui.components.LocalChatDisplayMode
+import ai.antigem.domain.model.ChatDisplayMode
 import ai.antigem.ui.components.localizedWorkingStatusLabel
 import ai.antigem.ui.components.ArtifactDeliveryGroupFrame
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -123,12 +125,13 @@ internal fun ChatTimeline(
     val conversationError = state.conversationError
     val isAtBottom = state.isAtBottom
     val showScrollButton = state.showScrollButton
+    val standardMode = LocalChatDisplayMode.current == ChatDisplayMode.STANDARD
     val workingSnapshot = state.workingSnapshot
     val activeTraceKey = remember(feedItems, workingSnapshot) {
         activeTailTraceKey(feedItems, workingSnapshot)
     }
     val showTailWorkingSpinner = remember(feedItems, workingSnapshot, activeTraceKey) {
-        workingSnapshot != null && activeTraceKey == null && !isStreamingProseAtTail(feedItems, workingSnapshot)
+        needsTailWorkingRow(feedItems, workingSnapshot, activeTraceKey)
     }
     var expandedLiveTraceKeys by remember(currentConv?.id) { mutableStateOf(emptySet<String>()) }
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
@@ -404,8 +407,11 @@ internal fun ChatTimeline(
                                                 expandedToolRuns = expandedToolRuns,
                                                 expandedLiveTraceKeys = expandedLiveTraceKeys
                                             )
-                                            val isRunningGroup = isLiveTrace || feedItem.isRunning
-                                            if (isRunningGroup || feedItem.count > 0 || isExpanded) {
+                                            val recent = remember(isLiveTrace, standardMode, feedItem.records) {
+                                                if (isLiveTrace && standardMode) recentExecutionWindow(feedItem.records)
+                                                else emptyList()
+                                            }
+                                            if (isLiveTrace || hasRecords || feedItem.count > 0 || isExpanded) {
                                                 val liveSummary = if (isLiveTrace) {
                                                     localizedWorkingStatusLabel(
                                                         workingSnapshot,
@@ -428,7 +434,13 @@ internal fun ChatTimeline(
                                                         failureCount = feedItem.failureCount,
                                                         hasDetails = hasRecords,
                                                         expanded = isExpanded,
-                                                        isRunning = isRunningGroup,
+                                                        isRunning = isLiveTrace,
+                                                        showRecent = recent.isNotEmpty(),
+                                                        recentContent = {
+                                                            key(state.activeConversationKey, feedItem.key) {
+                                                                RecentExecutionRows(recent, renderExecutionRecord)
+                                                            }
+                                                        },
                                                         onToggle = {
                                                             if (isLiveTrace) {
                                                                 expandedLiveTraceKeys =
