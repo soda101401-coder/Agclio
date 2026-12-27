@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -62,31 +63,47 @@ internal fun HistorySubagentCountButton(count: Int, onClick: () -> Unit) {
     val label = stringResource(R.string.chat_history_drawer_subagents_count, count)
     val locale = LocalConfiguration.current.locales[0]
     val number = remember(locale, count) { NumberFormat.getIntegerInstance(locale).format(count) }
-    val surface = RoundedCornerShape(AgclioDesign.radii.sm)
-    Row(
+    val scheme = MaterialTheme.colorScheme
+    Box(
         modifier = Modifier
             .widthIn(min = AgclioDesign.sizes.touchTarget)
             .heightIn(min = AgclioDesign.sizes.touchTarget)
-            .clip(surface)
+            .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
             .padding(horizontal = AgclioDesign.spacing.xs),
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            DsRoundedIcons.List,
-            null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(AgclioDesign.iconSizes.sm),
-        )
-        Text(
-            number,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            modifier = Modifier.clearAndSetSemantics {},
-        )
+        Row(
+            modifier = Modifier
+                .height(26.dp)
+                .clip(CircleShape)
+                .background(scheme.onSurface.copy(alpha = AgclioDesign.alpha.subtleBg))
+                .padding(start = 8.dp, end = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = DsRoundedIcons.Branch,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = number,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+                maxLines = 1,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+            Icon(
+                imageVector = DsRoundedIcons.Right,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(11.dp),
+            )
+        }
     }
 }
 
