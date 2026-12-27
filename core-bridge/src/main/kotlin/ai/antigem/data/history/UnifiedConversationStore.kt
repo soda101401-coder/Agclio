@@ -48,6 +48,9 @@ object UnifiedConversationStore {
                 if (routed != null) {
                     chain.proceed(routed)
                 } else {
+                    if (req.url.encodedPath == "/api/conversations/cleanup") {
+                        throw java.io.IOException("Local history service unavailable")
+                    }
                     val b = req.newBuilder()
                     val header = AuthPreferences.currentFramedHeader
                     if (header.isNotBlank()) b.header(header, "1")
@@ -267,6 +270,18 @@ object UnifiedConversationStore {
                 .post(body.toString().toRequestBody(jsonType))
                 .build()
         ).map { Unit }
+    }
+
+    /** Storage management only addresses the selected profile on this device. */
+    suspend fun cleanupLocal(profile: String, cutoffMs: Long?): Result<Long> {
+        val scope = storageScope()
+        if (!scope.startsWith("shared-local:") || scope.substringAfterLast(':') != profile) {
+            return Result.failure(java.io.IOException("Local history service or profile unavailable"))
+        }
+        val body = if (cutoffMs == null) JSONObject().put("mode", "all") else
+            JSONObject().put("mode", "older_than").put("cutoff_ms", cutoffMs)
+        return call(requestBuilder("/cleanup", scope).post(body.toString().toRequestBody(jsonType)).build())
+            .mapCatching { json.decodeFromJsonElement<Long>(it.getValue("reclaimed_bytes")) }
     }
 
     /** Wraps a handoff or `@thread` reference block so the receiving model sees it while the chat UI hides it. */

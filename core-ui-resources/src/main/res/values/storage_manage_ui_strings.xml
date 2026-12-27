@@ -48,6 +48,8 @@
     <string name="storage_manage_tools_cleaned">Items removed: %1$d. Freed %2$s.</string>
     <string name="storage_manage_confirm_prune_title">Clear history over %1$d days old?</string>
     <string name="storage_manage_confirm_prune_body">Deletes Agent sessions and logs not updated for over %1$d days. Estimated space freed: %2$s.\n\nSign-ins, API settings, projects, and shared memory stay.</string>
+    <string name="storage_manage_history_cleanup_pending">Freed %1$s. Unified history cleanup could not be confirmed. Try again with the local service running.</string>
+    <string name="storage_manage_history_cleanup_failed">History cleanup could not be confirmed. Scan storage again to check what remains.</string>
     <string name="storage_manage_history_pruned">Cleared history over %1$d days old. Freed %2$s.</string>
     <string name="storage_manage_unified_history_scope">Deletes unified session copies and ACP records only. Agent sign-ins stay.</string>
     <string name="storage_manage_agent_history_scope">Deletes session history and logs only. Keeps sign-ins, API settings, and shared memory.</string>

@@ -48,6 +48,8 @@
     <string name="storage_manage_tools_cleaned">已清理 %1$d 项工具与环境，释放 %2$s。</string>
     <string name="storage_manage_confirm_prune_title">清理 %1$d 天前的历史？</string>
     <string name="storage_manage_confirm_prune_body">删除超过 %1$d 天未更新的智能体会话和日志，预计释放 %2$s。\n\n保留登录、API 配置、项目和共享记忆。</string>
+    <string name="storage_manage_history_cleanup_pending">已确认释放 %1$s。统一历史清理未确认，请在本地服务运行时重试。</string>
+    <string name="storage_manage_history_cleanup_failed">历史清理未确认，请重新扫描查看剩余数据。</string>
     <string name="storage_manage_history_pruned">已清理 %1$d 天前的历史，释放 %2$s。</string>
     <string name="storage_manage_unified_history_scope">只清理统一会话镜像与 ACP 记录，保留智能体登录。</string>
     <string name="storage_manage_agent_history_scope">只清理会话历史和日志，保留登录、API 配置与共享记忆。</string>

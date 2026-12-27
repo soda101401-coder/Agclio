@@ -250,18 +250,28 @@ internal fun RustPublicServices.sharedConversationsRoute(
     tag: RustPublicServices.ConversationRequest,
 ): Request? {
     if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("历史存储配置已切换，请重试。")
-    if (AuthPreferences.isRemoteEndpoint()) return null
+    val operation = request.url.encodedPath.removePrefix("/api/conversations/")
+    if (AuthPreferences.isRemoteEndpoint()) {
+        if (operation == "cleanup") throw IOException("统一历史清理需要本地 Rust 服务。")
+        return null
+    }
     if (!LocalServerManager.rustHostAvailable(context))
         throw IOException("当前 Rust 持久化服务不可用，请检查本地运行服务。")
-    val operation = request.url.encodedPath.removePrefix("/api/conversations/")
     val reads = setOf("list", "get")
-    val writes = setOf("upsert", "handoff", "delete")
+    val writes = setOf("upsert", "handoff", "delete", "cleanup")
     if (!(request.method == "GET" && operation in reads || request.method == "POST" && operation in writes))
         throw IOException("不支持此统一历史操作。")
-    val profile = AgentPersistentStorage.activeProfile(context)
+    val profile = if (operation == "cleanup") {
+        val captured = tag.scope.substringAfterLast(':')
+        if (!tag.scope.startsWith("shared-local:") || captured != AgentPersistentStorage.configuredProfile(context))
+            throw IOException("统一历史清理需要本机存储配置。")
+        captured
+    } else AgentPersistentStorage.activeProfile(context)
     AgentPersistentStorage.hostConversationsDir(context, profile)
     val session = host(context)
-    if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("历史存储配置已切换，请重试。")
+    if (!isPersistenceScopeCurrent(tag.scope) ||
+        operation == "cleanup" && profile != AgentPersistentStorage.configuredProfile(context))
+        throw IOException("历史存储配置已切换，请重试。")
     val address = session.baseUrl.toHttpUrl()
     val target = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
     return request.newBuilder().url(target.build())

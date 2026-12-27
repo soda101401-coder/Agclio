@@ -59,6 +59,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -174,7 +175,11 @@ internal fun ManageSpaceScreen(
     var isCalculating by remember { mutableStateOf(false) }
     var isCleaning by remember { mutableStateOf(false) }
     val isBusy = isCalculating || isCleaning
-    var lastActionMessage by remember { mutableStateOf<String?>(null) }
+    var lastAction by remember { mutableStateOf<Pair<String, DsStatusTone>?>(null) }
+
+    fun reportAction(message: String, tone: DsStatusTone = DsStatusTone.SUCCESS) {
+        lastAction = message to tone
+    }
 
     var pendingDeleteTool by remember { mutableStateOf<AppStorageCleaner.RedundantToolItem?>(null) }
     var confirmCleanAllTools by remember { mutableStateOf(false) }
@@ -183,6 +188,37 @@ internal fun ManageSpaceScreen(
     var pendingClearAgentHistory by remember { mutableStateOf<AppStorageCleaner.AgentHistorySummary?>(null) }
     var showResetConfirmation by remember { mutableStateOf(false) }
     var resetCountdown by remember { mutableIntStateOf(5) }
+
+    fun cleanHistory(
+        action: suspend () -> AppStorageCleaner.HistoryCleanup,
+        successMessage: (String) -> String,
+    ) {
+        val previousReport = report
+        isCleaning = true
+        scope.launch {
+            try {
+                val (result, updatedReport) = withContext(Dispatchers.IO) {
+                    action() to AppStorageCleaner.refreshHistoryReport(context, previousReport)
+                }
+                totalDataBytes = (totalDataBytes - result.reclaimedBytes).coerceAtLeast(0L)
+                report = updatedReport
+                val freed = Formatter.formatFileSize(context, result.reclaimedBytes)
+                if (result.unifiedHistoryPending) {
+                    reportAction(
+                        context.getString(R.string.storage_manage_history_cleanup_pending, freed),
+                        DsStatusTone.WARNING,
+                    )
+                } else reportAction(successMessage(freed))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                android.util.Log.w("ManageSpaceActivity", "Could not confirm history cleanup", failure)
+                reportAction(context.getString(R.string.storage_manage_history_cleanup_failed), DsStatusTone.DANGER)
+            } finally {
+                isCleaning = false
+            }
+        }
+    }
 
     fun refreshSizes() {
         if (isBusy) return
@@ -264,11 +300,8 @@ internal fun ManageSpaceScreen(
                 .then(if (applyPageGutter) Modifier.padding(SettingsDesign.PageGutter) else Modifier),
             verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
         ) {
-            lastActionMessage?.let { msg ->
-                DsHintBanner(
-                    text = msg,
-                    tone = DsStatusTone.SUCCESS,
-                )
+            lastAction?.let { (message, tone) ->
+                DsHintBanner(text = message, tone = tone)
             }
 
             // ================================================================
@@ -395,7 +428,7 @@ internal fun ManageSpaceScreen(
                                 report = report.copy(
                                     safeCache = AppStorageCleaner.SafeCacheSummary(0L, 0L, 0L, 0L, 0L)
                                 )
-                                lastActionMessage = context.getString(R.string.storage_manage_cache_cleaned, Formatter.formatFileSize(context, reclaimed))
+                                reportAction(context.getString(R.string.storage_manage_cache_cleaned, Formatter.formatFileSize(context, reclaimed)))
                                 isCleaning = false
                             }
                         }
@@ -610,7 +643,7 @@ internal fun ManageSpaceScreen(
                             orphanFilesBytes = 0L,
                             chatAttachmentsBytes = (report.chatAttachmentsBytes - orphanBytes).coerceAtLeast(0L)
                         )
-                        lastActionMessage = context.getString(R.string.storage_manage_orphans_cleaned, orphanCount, Formatter.formatFileSize(context, orphanBytes))
+                        reportAction(context.getString(R.string.storage_manage_orphans_cleaned, orphanCount, Formatter.formatFileSize(context, orphanBytes)))
                         isCleaning = false
                     }
                 }
@@ -639,7 +672,7 @@ internal fun ManageSpaceScreen(
                         report = report.copy(
                             redundantTools = report.redundantTools.filterNot { it == item }
                         )
-                        lastActionMessage = context.getString(R.string.storage_manage_item_cleaned, item.title, Formatter.formatFileSize(context, reclaimed))
+                        reportAction(context.getString(R.string.storage_manage_item_cleaned, item.title, Formatter.formatFileSize(context, reclaimed)))
                         isCleaning = false
                     }
                 }
@@ -670,7 +703,7 @@ internal fun ManageSpaceScreen(
                         report = report.copy(
                             redundantTools = report.redundantTools.filterNot { it in removed }
                         )
-                        lastActionMessage = context.getString(R.string.storage_manage_tools_cleaned, snapshot.size, Formatter.formatFileSize(context, reclaimed))
+                        reportAction(context.getString(R.string.storage_manage_tools_cleaned, snapshot.size, Formatter.formatFileSize(context, reclaimed)))
                         isCleaning = false
                     }
                 }
@@ -689,19 +722,8 @@ internal fun ManageSpaceScreen(
             destructive = true,
             onConfirm = {
                 pendingPruneHistoryDays = null
-                isCleaning = true
-                scope.launch(Dispatchers.IO) {
-                    val reclaimed = runCatching { AppStorageCleaner.pruneHistoryOlderThanDays(context, days) }.getOrDefault(0L)
-                    withContext(Dispatchers.Main) {
-                        val delta = if (reclaimed > 0L) reclaimed else expectedBytes
-                        totalDataBytes = (totalDataBytes - delta).coerceAtLeast(0L)
-                        report = report.copy(
-                            historyOlderThan30DaysBytes = if (days <= 30) 0L else (report.historyOlderThan30DaysBytes - delta).coerceAtLeast(0L),
-                            historyOlderThan90DaysBytes = if (days <= 90) 0L else (report.historyOlderThan90DaysBytes - delta).coerceAtLeast(0L)
-                        )
-                        lastActionMessage = context.getString(R.string.storage_manage_history_pruned, days, Formatter.formatFileSize(context, reclaimed))
-                        isCleaning = false
-                    }
+                cleanHistory({ AppStorageCleaner.pruneHistoryOlderThanDays(context, days) }) { freed ->
+                    context.getString(R.string.storage_manage_history_pruned, days, freed)
                 }
             },
             onDismiss = { pendingPruneHistoryDays = null }
@@ -723,18 +745,8 @@ internal fun ManageSpaceScreen(
             destructive = true,
             onConfirm = {
                 pendingClearAgentHistory = null
-                isCleaning = true
-                scope.launch(Dispatchers.IO) {
-                    val reclaimed = runCatching { AppStorageCleaner.clearAgentHistory(context, entry.target) }.getOrDefault(0L)
-                    withContext(Dispatchers.Main) {
-                        val delta = if (reclaimed > 0L) reclaimed else entry.bytes
-                        totalDataBytes = (totalDataBytes - delta).coerceAtLeast(0L)
-                        report = report.copy(
-                            agentHistories = report.agentHistories.filterNot { it.target == entry.target }
-                        )
-                        lastActionMessage = context.getString(R.string.storage_manage_agent_history_cleared, label, Formatter.formatFileSize(context, reclaimed))
-                        isCleaning = false
-                    }
+                cleanHistory({ AppStorageCleaner.clearAgentHistory(context, entry.target) }) { freed ->
+                    context.getString(R.string.storage_manage_agent_history_cleared, label, freed)
                 }
             },
             onDismiss = { pendingClearAgentHistory = null }

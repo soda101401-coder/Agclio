@@ -1,6 +1,7 @@
 package ai.antigem.data.files
 
 import ai.antigem.data.agent.AgentPreferences
+import ai.antigem.data.history.UnifiedConversationStore
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeEnvironments
@@ -459,8 +460,10 @@ object AppStorageCleaner {
     private fun acpHistoryPaths(filesDir: File): List<File> =
         listOf(File(filesDir, "acp-transcripts"), File(filesDir, "acp-attachments"))
 
-    private fun whitelistedHistoryPaths(context: Context, target: AgentHistoryTarget): List<File> {
-        val profile = AgentPersistentStorage.activeProfile(context)
+    private fun unifiedHistoryDir(context: Context, profile: String): File =
+        readOnlyProfileAgentDir(context, AgentPersistentStorage.AgentScope.CONVERSATIONS, profile)
+
+    private fun nativeHistoryPaths(context: Context, target: AgentHistoryTarget, profile: String): List<File> {
         val filesDir = context.applicationContext.filesDir
         return when (target) {
             AgentHistoryTarget.AGY -> {
@@ -509,11 +512,7 @@ object AppStorageCleaner {
                     File(dshDir, "history"),
                 )
             }
-            AgentHistoryTarget.UNIFIED_AND_ACP -> {
-                listOf(
-                    readOnlyProfileAgentDir(context, AgentPersistentStorage.AgentScope.CONVERSATIONS, profile),
-                ) + acpHistoryPaths(filesDir)
-            }
+            AgentHistoryTarget.UNIFIED_AND_ACP -> acpHistoryPaths(filesDir)
         }
     }
 
@@ -531,19 +530,25 @@ object AppStorageCleaner {
         var olderThan90DaysBytes = 0L
         var acpBytes = 0L
         val unscannedAcpPaths = acpHistoryPaths(context.filesDir).toMutableSet()
+        val profile = AgentPersistentStorage.activeProfile(context)
+        val unified = unifiedHistoryDir(context, profile)
         val agents = AgentHistoryTarget.entries.map { target ->
             var bytes = 0L
             var count = 0
-            whitelistedHistoryPaths(context, target).forEach { path ->
+            val nativePaths = nativeHistoryPaths(context, target, profile)
+            val paths = if (target == AgentHistoryTarget.UNIFIED_AND_ACP) nativePaths + unified else nativePaths
+            paths.forEach { path ->
                 val countAcp = unscannedAcpPaths.remove(path)
-                walkRegularFiles(path) { _, attrs ->
+                walkRegularFiles(path) { entry, attrs ->
                     val size = attrs.size()
                     val modified = attrs.lastModifiedTime().toMillis()
                     bytes += size
                     if (countAcp) acpBytes += size
                     count += 1
-                    if (modified in 1L until cutoff30) olderThan30DaysBytes += size
-                    if (modified in 1L until cutoff90) olderThan90DaysBytes += size
+                    if (path != unified || entry.parent == unified.toPath().resolve("threads")) {
+                        if (modified in 1L until cutoff30) olderThan30DaysBytes += size
+                        if (modified in 1L until cutoff90) olderThan90DaysBytes += size
+                    }
                 }
             }
             val desc = when (target) {
@@ -562,61 +567,73 @@ object AppStorageCleaner {
         return HistoryInspection(agents, olderThan30DaysBytes, olderThan90DaysBytes, acpBytes)
     }
 
-    /**
-     * Deletes whitelisted history/transcript/log files older than [days] days.
-     * Never touches credentials, auth tokens, settings, or shared memory.
-     */
+    data class HistoryCleanup(val reclaimedBytes: Long, val unifiedHistoryPending: Boolean = false)
+
+    suspend fun pruneHistoryOlderThanDays(context: Context, days: Int): HistoryCleanup {
+        if (days <= 0) return HistoryCleanup(0)
+        val cutoff = (System.currentTimeMillis() - days.toLong() * DAY_MS).coerceAtLeast(1L)
+        val profile = AgentPersistentStorage.activeProfile(context)
+        val paths = AgentHistoryTarget.entries.flatMap { nativeHistoryPaths(context, it, profile) }
+        val nativeBytes = cleanNativeHistory(paths, cutoff)
+        return cleanUnifiedHistory(context, profile, cutoff, nativeBytes)
+    }
+
+    suspend fun clearAgentHistory(context: Context, target: AgentHistoryTarget): HistoryCleanup {
+        val profile = AgentPersistentStorage.activeProfile(context)
+        val nativeBytes = cleanNativeHistory(nativeHistoryPaths(context, target, profile), null)
+        return if (target == AgentHistoryTarget.UNIFIED_AND_ACP) {
+            cleanUnifiedHistory(context, profile, null, nativeBytes)
+        } else HistoryCleanup(nativeBytes)
+    }
+
+    private suspend fun cleanUnifiedHistory(
+        context: Context, profile: String, cutoff: Long?, nativeBytes: Long,
+    ): HistoryCleanup {
+        val root = unifiedHistoryDir(context, profile)
+        if (root.list().orEmpty().all { it == "threads" } && File(root, "threads").list().isNullOrEmpty()) {
+            return HistoryCleanup(nativeBytes)
+        }
+        return UnifiedConversationStore.cleanupLocal(profile, cutoff).fold(
+            onSuccess = { HistoryCleanup(nativeBytes + it) },
+            onFailure = {
+                android.util.Log.w("AppStorageCleaner", "Unified history cleanup was not confirmed", it)
+                HistoryCleanup(nativeBytes, unifiedHistoryPending = true)
+            },
+        )
+    }
+
+    /** Files owned by Android or by the native CLI use their existing cleanup scope. */
     @Synchronized
-    fun pruneHistoryOlderThanDays(context: Context, days: Int): Long {
-        if (days <= 0) return 0L
-        val cutoff = System.currentTimeMillis() - days.toLong() * DAY_MS
+    private fun cleanNativeHistory(paths: List<File>, cutoff: Long?): Long {
         var reclaimed = 0L
-        AgentHistoryTarget.entries.forEach { target ->
-            whitelistedHistoryPaths(context, target).forEach { path ->
-                if (!path.exists() || isSymlink(path)) return@forEach
-                if (path.isFile) {
-                    if (path.lastModified() in 1L until cutoff) {
-                        val sz = path.length()
-                        if (path.delete()) reclaimed += sz
+        for (path in paths) {
+            if (!path.exists() || isSymlink(path)) continue
+            if (cutoff == null) {
+                if (path.isFile) reclaimed += safeDeleteFileOrDir(path)
+                else path.listFiles().orEmpty().forEach { reclaimed += safeDeleteFileOrDir(it) }
+            } else {
+                path.walkBottomUp().onEnter { !isSymlink(it) }.forEach { entry ->
+                    if (isSymlink(entry)) return@forEach
+                    if (entry.isFile && entry.lastModified() in 1L until cutoff) {
+                        val size = entry.length()
+                        if (entry.delete()) reclaimed += size
+                    } else if (entry != path && entry.isDirectory && entry.list().isNullOrEmpty()) {
+                        entry.delete()
                     }
-                } else {
-                    path.walkBottomUp()
-                        .onEnter { sub -> !isSymlink(sub) }
-                        .forEach { entry ->
-                            if (entry == path || isSymlink(entry)) return@forEach
-                            if (entry.isFile && entry.lastModified() in 1L until cutoff) {
-                                val sz = entry.length()
-                                if (entry.delete()) reclaimed += sz
-                            } else if (entry.isDirectory && entry.list().isNullOrEmpty()) {
-                                entry.delete()
-                            }
-                        }
                 }
             }
         }
         return reclaimed
     }
 
-    /**
-     * Clears only whitelisted history/session/log subpaths for a specific [target].
-     * Strictly preserves login credentials, settings, and shared memory.
-     */
-    @Synchronized
-    fun clearAgentHistory(context: Context, target: AgentHistoryTarget): Long {
-        var reclaimed = 0L
-        whitelistedHistoryPaths(context, target).forEach { path ->
-            if (!path.exists() || isSymlink(path)) return@forEach
-            if (path.isFile) {
-                val sz = path.length()
-                if (path.delete()) reclaimed += sz
-            } else {
-                // Keep top-level whitelisted directory itself if it may be expected by daemons; clear children.
-                path.listFiles().orEmpty().forEach { child ->
-                    reclaimed += safeDeleteFileOrDir(child)
-                }
-            }
-        }
-        return reclaimed
+    fun refreshHistoryReport(context: Context, report: FullStorageReport): FullStorageReport {
+        val history = inspectAgentHistories(context, System.currentTimeMillis())
+        return report.copy(
+            acpHistoryBytes = history.acpBytes,
+            agentHistories = history.agents,
+            historyOlderThan30DaysBytes = history.olderThan30DaysBytes,
+            historyOlderThan90DaysBytes = history.olderThan90DaysBytes,
+        )
     }
 
     // ------------------------------------------------------------------------
