@@ -1,112 +1,36 @@
-//! Native event projection and shared attachment path mapping. No tool/task executor.
+//! Pending callback accounting and shared attachment path mapping.
 use super::*;
 use std::os::unix::fs::OpenOptionsExt;
 
-const MAX_TASKS:usize=256;
-const MAX_PENDING_BYTES:usize=2*1024*1024;
-const MAX_CONTEXT_BYTES:usize=512*1024;
-const MAX_RESULT_BYTES:usize=256*1024;
+const MAX_PENDING_BYTES: usize = 2 * 1024 * 1024;
 
-fn small(value:&Value,limit:usize)->Option<Value> {
-    serde_json::to_vec(value).ok().filter(|v|v.len()<=limit).map(|_|value.clone())
-}
-fn selected(value:&Value,keys:&[&str])->Value {
-    Value::Object(keys.iter().filter_map(|k|value.get(*k).map(|v|((*k).to_owned(),v.clone()))).collect())
-}
-fn identity(value:&Value)->Option<&str> {
-    value.as_str().filter(|s|!s.is_empty()&&s.len()<=512)
-}
-fn terminal(status:&str)->bool {
-    matches!(status,"completed"|"failed"|"stopped"|"killed"|"cancelled"|"canceled"|"error")
-}
-
+// Callbacks are replayed by the transport. Here only account for their size.
 #[derive(Default)]
-#[allow(dead_code)]
 pub(super) struct Feedback {
-    pending:BTreeMap<String,(usize,Value)>,
-    pending_bytes:usize,
-    tasks:BTreeMap<String,Value>,
-    task_overflow:bool,
-    last_result:Option<Value>,
-    last_context:Option<Value>,
-    rate_limit:Option<Value>,
-    revision:u64,
+    pending: BTreeMap<String, usize>,
+    pending_bytes: usize,
 }
+
 impl Feedback {
-    pub(super) fn pending_insert(&mut self,id:&str,v:&Value)->io::Result<()> {
-        let bytes=serde_json::to_vec(v)?.len();
-        if bytes>MAX_PENDING_BYTES.saturating_sub(self.pending_bytes) {
+    pub(super) fn pending_insert(&mut self, id: &str, v: &Value) -> io::Result<()> {
+        let bytes = serde_json::to_vec(v)?.len();
+        if bytes > MAX_PENDING_BYTES.saturating_sub(self.pending_bytes) {
             return Err(invalid("Claude pending callback snapshot exceeds limit"));
         }
-        self.pending.insert(id.to_owned(),(bytes,v.clone()));
-        self.pending_bytes+=bytes;
-        self.revision=self.revision.wrapping_add(1);
+        self.pending.insert(id.to_owned(), bytes);
+        self.pending_bytes += bytes;
         Ok(())
     }
-    pub(super) fn pending_remove(&mut self,id:&str) {
-        if let Some((bytes,_))=self.pending.remove(id) {
-            self.pending_bytes-=bytes;
-            self.revision=self.revision.wrapping_add(1);
+
+    pub(super) fn pending_remove(&mut self, id: &str) {
+        if let Some(bytes) = self.pending.remove(id) {
+            self.pending_bytes -= bytes;
         }
     }
-    pub(super) fn response(&mut self,kind:&str,v:&Value) {
-        let body=&v["response"];
-        if kind=="get_context_usage"&&body["subtype"]=="success" {
-            // Preserve native units/categories, including explicit zero/null; never
-            // compute a guessed context window or sum partial stream counters.
-            self.last_context=small(&body["response"],MAX_CONTEXT_BYTES).filter(Value::is_object);
-            self.revision=self.revision.wrapping_add(1);
-        }
-    }
-    pub(super) fn observe(&mut self,v:&Value) {
-        match v["type"].as_str() {
-            Some("result")=>{
-                self.last_result=small(&selected(v,&["uuid","session_id","subtype","is_error","api_error_status","usage","modelUsage","total_cost_usd","duration_ms","duration_api_ms","num_turns","stop_reason"]),MAX_RESULT_BYTES);
-                self.revision=self.revision.wrapping_add(1);
-            }
-            Some("rate_limit_event")=>{
-                self.rate_limit=small(&selected(v,&["rate_limit_info","rateLimitInfo","session_id"]),64*1024);
-                self.revision=self.revision.wrapping_add(1);
-            }
-            Some("system") if matches!(v["subtype"].as_str(),Some("task_started"|"task_progress"|"task_updated"|"task_notification"))=>self.task(v),
-            _=>{}
-        }
-    }
-    fn task(&mut self,v:&Value) {
-        let Some(id)=identity(&v["task_id"]) else {return};
-        if !self.tasks.contains_key(id) && self.tasks.len()>=MAX_TASKS {
-            self.task_overflow=true;
-            self.revision=self.revision.wrapping_add(1);
-            return;
-        }
-        let mut current=self.tasks.get(id).cloned().unwrap_or_else(||json!({"task_id":id,"status":"unknown"}));
-        let old_terminal=current["status"].as_str().is_some_and(terminal);
-        let fields=selected(v,&["task_id","parent_task_id","tool_use_id","task_type","agent_type","description","summary","usage","last_tool_name","output_file"]);
-        if let Some(fields)=small(&fields,16*1024).and_then(|v|v.as_object().cloned()) {
-            for (k,val) in fields {current[k.as_str()]=val;}
-        }
-        let event=v["subtype"].as_str().unwrap_or("");
-        if !old_terminal {
-            if let Some(status)=identity(&v["status"]) {
-                current["status"]=json!(status);
-            } else if event=="task_started" || event=="task_progress" {
-                current["status"]=json!("running");
-            }
-        }
-        current["last_event"]=json!(event);
-        self.tasks.insert(id.to_owned(),current);
-        self.revision=self.revision.wrapping_add(1);
-    }
+
     pub(super) fn close(&mut self) {
-        self.pending.clear(); self.pending_bytes=0;
-        for v in self.tasks.values_mut() {
-            if !v["status"].as_str().is_some_and(terminal) {
-                let status=v["status"].clone();
-                v["last_native_status"]=status;
-                v["status"]=json!("unknown");
-            }
-        }
-        self.revision=self.revision.wrapping_add(1);
+        self.pending.clear();
+        self.pending_bytes = 0;
     }
 }
 
@@ -132,16 +56,6 @@ impl AttachmentMapping {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn result_does_not_finish_background_task() {
-        let mut s=Feedback::default();
-        s.observe(&json!({"type":"system","subtype":"task_started","task_id":"a"}));
-        s.observe(&json!({"type":"result","usage":{"input_tokens":12}}));
-        assert_eq!(s.tasks["a"]["status"],"running");
-        s.observe(&json!({"type":"system","subtype":"task_notification","task_id":"a","status":"completed"}));
-        s.observe(&json!({"type":"system","subtype":"task_progress","task_id":"a"}));
-        assert_eq!(s.tasks["a"]["status"],"completed");
-    }
     #[test]
     fn cancellation_removes_pending_snapshot() {
         let mut f=Feedback::default();

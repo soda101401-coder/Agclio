@@ -213,7 +213,7 @@ struct Stream {
     pending: BTreeSet<String>,
     seen_requests: BTreeSet<String>,
     // IDs of outstanding client control requests, independent of CLI request IDs.
-    outbound: BTreeMap<String,String>,
+    outbound: BTreeSet<String>,
     seen_outbound: BTreeSet<String>,
     feedback: feedback::Feedback,
     initialized: bool,
@@ -233,7 +233,7 @@ struct Stream {
 impl Stream {
     fn new() -> Self {
         Self { live:true, next:0, bytes:0, replay:VecDeque::new(),
-            pending:BTreeSet::new(), seen_requests:BTreeSet::new(), outbound:BTreeMap::new(), seen_outbound:BTreeSet::new(), feedback:feedback::Feedback::default(), initialized:false, session_id:None, open_prompts:VecDeque::new(),
+            pending:BTreeSet::new(), seen_requests:BTreeSet::new(), outbound:BTreeSet::new(), seen_outbound:BTreeSet::new(), feedback:feedback::Feedback::default(), initialized:false, session_id:None, open_prompts:VecDeque::new(),
             seen_prompts:BTreeSet::new(), anonymous:0, saw_lifecycle:false, result_prompt:None, ambiguous_result_prompt:false,
             exit_code:None, reason:None, last_activity:std::time::Instant::now(), usage:usage_owner::Meter::default() }
     }
@@ -284,9 +284,7 @@ impl Stream {
             }
             Some("control_response") => {
                 let id = request_id(&v["response"]["request_id"])?;
-                if let Some(kind)=self.outbound.remove(id) {
-                    self.feedback.response(&kind,&v);
-                }
+                self.outbound.remove(id);
             }
             Some("system") if v["subtype"] == "init" => {
                 if let Some(expected) = &self.session_id {
@@ -305,7 +303,6 @@ impl Stream {
             Some(_) => {}
             None => return Err(invalid("Missing Claude event type")),
         }
-        self.feedback.observe(&v);
         self.replay.push_back((self.next, bytes, v));
         self.next += 1;
         self.bytes += bytes;
@@ -347,13 +344,13 @@ impl Stream {
             }
             Some("control_request") => {
                 let id = request_id(&frame["request_id"])?;
-                let kind=frame["request"]["subtype"].as_str().filter(|s|!s.is_empty()&&s.len()<=128)
+                frame["request"]["subtype"].as_str().filter(|s|!s.is_empty()&&s.len()<=128)
                     .ok_or_else(||invalid("Invalid Claude control subtype"))?;
                 if self.outbound.len()>=MAX_PENDING || self.seen_outbound.len()>=16384
                     || !self.seen_outbound.insert(id.to_owned()) {
                     return Err(invalid("Invalid or duplicate Claude control request"));
                 }
-                self.outbound.insert(id.to_owned(),kind.to_owned());
+                self.outbound.insert(id.to_owned());
             }
             Some("control_response") => {
                 let response = &frame["response"];
