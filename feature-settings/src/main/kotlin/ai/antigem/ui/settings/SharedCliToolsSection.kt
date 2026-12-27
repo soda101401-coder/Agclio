@@ -5,9 +5,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.ui.dsh.DshInstallTransfer
 import ai.antigem.data.local.LocalCliJobs
-import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.RuntimeEnvironments
-import ai.antigem.data.local.SharedToolInventory
 import ai.antigem.data.local.SharedTools
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionItem
@@ -67,7 +65,9 @@ import kotlinx.coroutines.launch
 internal fun CliRepositoryImportSection(
     cardBg: Color,
     runtime: ai.antigem.data.local.RuntimeEnvironment,
+    owner: SharedToolsRouteOwner,
     refreshRevision: Int,
+    onInventoryChanged: () -> Unit,
 ) {
     val resources = LocalResources.current
     val context = LocalContext.current
@@ -79,48 +79,14 @@ internal fun CliRepositoryImportSection(
     var dshRequestError by remember(runtime.id, dshCompletion) { mutableStateOf<String?>(null) }
     val dshInstallError = dshRequestError ?: dshCompletion?.error
     var refreshTick by remember { mutableStateOf(0) }
-    val revisions = cliJobs.mapValues { it.value.inventoryRevision }
-    val environmentStates by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
-    val environmentPhases = environmentStates.mapValues { (_, state) -> state.phase }
-    val executorRevision by LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
-    val environments by produceState<List<SharedTools.EnvironmentTarget>>(
-        emptyList(), refreshTick, refreshRevision, runtime.identity, environmentPhases,
-    ) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            SharedTools.installedEnvironments(context)
-        }
-    }
-    // Same-environment inspections replace the previous result only when they finish.
-    val envStatuses by key(runtime.identity) {
-        produceState<Map<String, List<SharedTools.EnvToolStatus>>?>(
-            null, environments, executorRevision, refreshTick, refreshRevision, revisions, dshCompletion,
-        ) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val ids = SharedTools.cliTools.map { it.id }.toSet()
-                environments.mapNotNull { env ->
-                    try {
-                        env.id to SharedTools.inspectEnvironment(context, env).filter { it.toolId in ids }
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        // Failed inspection cannot be shown as “not installed”.
-                        null
-                    }
-                }.toMap()
-            }
-        }
-    }
-    val cliInventoryResult by produceState<Result<Map<String, SharedToolInventory>>?>(null, refreshTick, refreshRevision, revisions, dshCompletion) {
-        try {
-            value = Result.success(SharedTools.cliInventories(context))
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            value = Result.failure(failure)
-        }
-    }
-    val cliInventories = cliInventoryResult?.getOrNull().orEmpty()
-    val currentStatuses = envStatuses?.get(runtime.id).orEmpty().associateBy { it.toolId }
+    val environmentRead = sharedToolsRouteState(SharedToolsRouteProjection.environment, owner)
+    val environment = environmentRead.snapshot?.value
+    val environments = environment?.installed.orEmpty()
+    val currentStatuses = environment?.selected.orEmpty().associateBy { it.toolId }
+    val cliRead = sharedToolsRouteState(SharedToolsRouteProjection.cliInventory, owner)
+    val cliInventoryResult = cliRead.snapshot?.value?.let { Result.success(it) }
+        ?: cliRead.error?.let { Result.failure(it) }
+    val cliInventories = cliRead.snapshot?.value.orEmpty()
     val jobBusy = cliJobs.values.any { it.running }
     var showImportSheet by remember { mutableStateOf(false) }
     var showCaptureSheet by remember { mutableStateOf(false) }
@@ -128,6 +94,27 @@ internal fun CliRepositoryImportSection(
     var selectedEnvs by remember { mutableStateOf<Set<String>>(emptySet()) }
     var importBusy by remember { mutableStateOf(false) }
     var importFeedback by remember { mutableStateOf<List<SharedTools.ImportOutcome>>(emptyList()) }
+
+    // Other installed environments are only inspected when the user opens Capture.
+    val captureStatuses by produceState<Map<String, List<SharedTools.EnvToolStatus>>?>(
+        null, showCaptureSheet, owner, environment, refreshTick,
+    ) {
+        if (!showCaptureSheet) return@produceState
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val ids = SharedTools.cliTools.map { it.id }.toSet()
+            environments.mapNotNull { env ->
+                try {
+                    val statuses = if (env.id == runtime.id) environment?.selected.orEmpty()
+                        else SharedTools.inspectEnvironment(context, env)
+                    env.id to statuses.filter { it.toolId in ids }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            }.toMap()
+        }
+    }
 
     val checks = SharedTools.cliTools.associate { tool ->
         val job = cliJobs[tool.id]
@@ -169,8 +156,8 @@ internal fun CliRepositoryImportSection(
         )
     }
 
-    DsSectionHeader("Agent CLI · ${environments.firstOrNull { it.id == runtime.id }?.title ?: runtime.id}")
-    cliInventoryResult?.exceptionOrNull()?.let {
+    DsSectionHeader("Agent CLI · ${RuntimeEnvironments.independentDistro(runtime)?.title ?: runtime.id}")
+    (cliRead.error ?: environmentRead.error)?.let {
         CliIssueSummary(resources.getString(R.string.agclio_shared_tool_ui_cli_read_failed), it.message)
     }
 
@@ -195,7 +182,7 @@ internal fun CliRepositoryImportSection(
         val isChecking = check.checking
         val installedLabel = when {
             installed?.installed == true -> installed.version ?: resources.getString(R.string.agclio_shared_tool_ui_version_unknown)
-            envStatuses == null -> resources.getString(R.string.agclio_shared_tool_ui_reading)
+            environment == null -> resources.getString(R.string.agclio_shared_tool_ui_reading)
             installed == null -> resources.getString(R.string.agclio_shared_tool_ui_environment_not_ready)
             else -> resources.getString(R.string.agclio_shared_tool_ui_not_installed)
         }
@@ -399,6 +386,7 @@ internal fun CliRepositoryImportSection(
                                 try {
                                     importFeedback = SharedTools.importCliBatch(context, pickedTools.toList(), pickedEnvs.toList())
                                     refreshTick++
+                                    onInventoryChanged()
                                 } finally {
                                     importBusy = false
                                 }
@@ -454,7 +442,7 @@ internal fun CliRepositoryImportSection(
 
     if (showCaptureSheet) {
         val candidates = environments.flatMap { env ->
-            envStatuses?.get(env.id).orEmpty()
+            captureStatuses?.get(env.id).orEmpty()
                 .filter { it.installed && it.compatible }
                 .map { item -> env to item }
         }
@@ -467,7 +455,9 @@ internal fun CliRepositoryImportSection(
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (candidates.isEmpty()) {
+            if (captureStatuses == null) {
+                DsEmptyState(icon = DsRoundedIcons.Download, title = stringResource(R.string.cli_import_checking))
+            } else if (candidates.isEmpty()) {
                 DsEmptyState(icon = DsRoundedIcons.Download, title = stringResource(R.string.cli_import_capture_empty))
             } else {
                 DsGroupedCard {
@@ -489,6 +479,7 @@ internal fun CliRepositoryImportSection(
                                                 SharedTools.importCliFromEnvironmentToStore(context, item.toolId, env)
                                             )
                                             refreshTick++
+                                            onInventoryChanged()
                                         } finally {
                                             importBusy = false
                                         }

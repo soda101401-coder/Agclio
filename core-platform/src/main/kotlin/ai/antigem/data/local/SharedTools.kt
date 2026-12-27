@@ -226,6 +226,12 @@ object SharedTools {
         val executionVerified: Boolean = false,
     )
 
+    /** Identity of the selected installed root, including replacement of the same distro. */
+    fun environmentInventoryIdentity(context: Context, runtime: RuntimeEnvironment): String? =
+        RuntimeEnvironments.independentDistro(runtime)?.let {
+            LinuxMaintenanceTransaction.environmentIdentity(context, it)
+        }
+
     fun installedEnvironment(context: Context, runtimeId: String): EnvironmentTarget? =
         installedEnvironmentImpl(context, runtimeId)
 

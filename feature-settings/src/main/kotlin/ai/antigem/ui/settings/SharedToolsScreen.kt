@@ -1,7 +1,6 @@
 package ai.antigem.ui.settings
 
 
-import ai.antigem.ui.designsystem.DsLoadingRow
 
 
 
@@ -13,8 +12,11 @@ import ai.antigem.core.resources.R
 import androidx.compose.ui.platform.LocalResources
 import ai.antigem.data.local.SharedAndroidSdk
 import ai.antigem.data.local.SharedTool
-import ai.antigem.data.local.SharedToolInventory
 import ai.antigem.data.local.SharedTools
+import ai.antigem.data.local.LocalCliJobs
+import ai.antigem.data.local.DshLocalRuntime
+import ai.antigem.data.local.LinuxEnvironmentManager
+import ai.antigem.ui.designsystem.rememberRouteMotionSettled
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonSize
@@ -51,13 +53,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
@@ -75,41 +76,50 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
     LaunchedEffect(context) { SharedTools.restoreRepositoryJobs(context) }
     val runtimeFlow = remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
     val runtime by runtimeFlow.collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    // Completion revisions survive StateFlow conflation for very short version changes.
+    // A route entry and a mounted page share the same verified read projection.
     val revisions = states.mapValues { it.value.inventoryRevision }
-    var inventoryRetry by remember { mutableStateOf(0) }
-    // Keep the last real repository inventory while a same-scope refresh is in flight.
-    val inventoryResult by produceState<Result<Map<SharedTool, ai.antigem.data.local.SharedToolInventory>>?>(null, revisions, inventoryRetry) {
-        try {
-            value = Result.success(SharedTools.inventory(context))
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            value = Result.failure(failure)
+    val cliJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsStateWithLifecycle(initialValue = emptyMap())
+    val cliRevisions = cliJobs.mapValues { it.value.inventoryRevision }
+    val dshProgress by DshLocalRuntime.installProgress.collectAsStateWithLifecycle()
+    val dshCompletion = dshProgress?.takeIf { it.finished && it.runtimeId == runtime.id }
+    val executor by LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
+    val environmentStates by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
+    val environmentPhases = environmentStates.mapValues { it.value.phase }
+    val owner = remember(context, runtime, executor, environmentPhases) {
+        SharedToolsRouteProjection.owner(context, runtime)
+    }
+    var inventoryRetry by remember(owner) { mutableStateOf(0) }
+    var appliedRetry by remember(owner) { mutableStateOf(0) }
+    LaunchedEffect(owner, revisions, cliRevisions, dshCompletion, environmentPhases, inventoryRetry) {
+        val retry = inventoryRetry != appliedRetry
+        appliedRetry = inventoryRetry
+        SharedToolsRouteProjection.refresh(context, owner, always = retry)
+    }
+    val settled by rememberRouteMotionSettled()
+    var appliedSdkRetry by remember(owner) { mutableStateOf(0) }
+    LaunchedEffect(owner, revisions, inventoryRetry, settled) {
+        if (settled) {
+            val retry = inventoryRetry != appliedSdkRetry
+            appliedSdkRetry = inventoryRetry
+            SharedToolsRouteProjection.refreshSdk(context, owner, always = retry)
         }
     }
-    val inventory = inventoryResult?.getOrNull()
-    val sdkStatus by key(runtime.identity) {
-        produceState<SharedAndroidSdk.SdkStatus?>(null, revisions, runtime.id) {
-            value = SharedAndroidSdk.prepare(context, runtime.id)
-        }
+    val inventoryRead = sharedToolsRouteState(SharedToolsRouteProjection.inventory, owner)
+    val inventory = inventoryRead.snapshot?.value
+    val environmentRead = sharedToolsRouteState(SharedToolsRouteProjection.environment, owner)
+    val environment = environmentRead.snapshot?.value
+    val currentEnvDevTools = environment?.selected.orEmpty().associateBy { it.toolId }.let { statuses ->
+        SharedTool.entries.filterNot { it.sdkData }.mapNotNull { tool -> statuses[tool.id]?.let { tool to it } }.toMap()
     }
-    val currentEnvDevTools by key(runtime.identity) {
-        produceState<Map<SharedTool, SharedTools.EnvToolStatus>>(emptyMap(), revisions, inventoryRetry, runtime.id) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val currentId = runtime.id
-                val env = SharedTools.installedEnvironment(context, currentId)
-                    ?: return@withContext emptyMap()
-                val statuses=SharedTools.inspectEnvironment(context,env).associateBy{it.toolId}
-                SharedTool.entries.filterNot{it.sdkData}.mapNotNull{tool->statuses[tool.id]?.let{tool to it}}.toMap()
-            }
-        }
-    }
-    val toolMenu = remember(runtime.identity) { SharedToolMenuState<SharedTool>() }
+    val sdkRead = sharedToolsRouteState(SharedToolsRouteProjection.sdk, owner)
+    val sdkStatus = sdkRead.snapshot?.value
+    val inventoryError = inventoryRead.error
+    val inventoryReady = inventory != null && environment != null
+    val toolMenu = remember(owner) { SharedToolMenuState<SharedTool>() }
     var licenseTool by remember { mutableStateOf<SharedTool?>(null) }
-    var confirmRemoveTool by remember(runtime.identity) { mutableStateOf<SharedTool?>(null) }
+    var confirmRemoveTool by remember(owner) { mutableStateOf<SharedTool?>(null) }
     confirmRemoveTool?.let { tool ->
-        val confirmRuntimeIdentity = runtime.identity
+        val confirmOwner = owner
         val sizeText = inventory?.get(tool)?.takeIf { it.bytes > 0L }?.let { Formatter.formatFileSize(context, it.bytes) }
         val envTool = currentEnvDevTools[tool]
         val hasEnvInstall = envTool?.installed == true && envTool.compatible
@@ -131,7 +141,7 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
             onDismiss = { confirmRemoveTool = null },
             onConfirm = {
                 confirmRemoveTool = null
-                if (ai.antigem.data.local.RuntimeEnvironments.current(context).identity == confirmRuntimeIdentity) {
+                if (SharedToolsRouteProjection.owner(context, ai.antigem.data.local.RuntimeEnvironments.current(context)) == confirmOwner) {
                     SharedTools.remove(context, tool)
                 }
             }
@@ -152,8 +162,7 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
         )
     }
     DsSettingsSubPage {
-        if (inventoryResult == null) DsLoadingRow(stringResource(R.string.shared_tools_loading))
-        inventoryResult?.exceptionOrNull()?.let { error ->
+        (inventoryError ?: environmentRead.error)?.let { error ->
             CliIssueSummary(
                 summary = stringResource(R.string.shared_tools_inventory_load_failed),
                 detail = error.message
@@ -174,7 +183,10 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                 }
             }
         }
-        CliRepositoryImportSection(cardBg = cardBg, runtime = runtime, refreshRevision = inventoryRetry)
+        key(owner) {
+            CliRepositoryImportSection(cardBg = cardBg, runtime = runtime, owner = owner, refreshRevision = inventoryRetry,
+                onInventoryChanged = { inventoryRetry++ })
+        }
         val pendingImportTools = remember(inventory, currentEnvDevTools, runtime.id) {
             SharedTool.entries.filter { tool ->
                 !tool.sdkData &&
@@ -191,7 +203,7 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                 DsSettingsRow(
                     title = resources.getString(R.string.agclio_shared_tool_ui_offline_import_into, ai.antigem.data.local.RuntimeEnvironments.independentDistro(runtime)?.title ?: runtime.id),
                     subtitle = resources.getString(R.string.agclio_shared_tool_ui_offline_import_detail, pendingImportTools.size),
-                    enabled = !anyImportBusy,
+                    enabled = inventoryReady && !anyImportBusy,
                     onClick = { SharedTools.importAllStoreToolsToCurrentEnvironment(context) }
                 )
             }
@@ -251,7 +263,7 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                         )
                     }
                 }
-                sdk?.error?.let { rawSdkError ->
+                (sdkRead.error?.message ?: sdk?.error)?.let { rawSdkError ->
                     CliIssueSummary(
                         summary = stringResource(R.string.shared_tools_sdk_status_failed),
                         detail = rawSdkError
@@ -260,6 +272,7 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
             }
             DsSettingsGroup(tools.size, containerColor = cardBg) { toolIndex ->
                 val tool = tools[toolIndex]
+                val rowInventoryReady = inventory != null && (tool.sdkData || environment != null)
                     val targetRuntime = runtime
                     val nativeGit = tool == SharedTool.GIT && SharedTools.canInstallNative(targetRuntime, tool)
                     fun installTool() {
@@ -322,8 +335,8 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                         readyInEnv -> envTool?.version ?: version ?: resources.getString(R.string.agclio_shared_tool_ui_installed)
                         version != null -> version
                         hasReleases -> resources.getString(R.string.agclio_shared_tool_ui_mount_paused)
-                        inventoryResult?.isFailure == true -> resources.getString(R.string.agclio_shared_tool_ui_read_failed)
-                        inventory == null -> stringResource(R.string.shared_tools_loading)
+                        inventoryError != null || (!tool.sdkData && environmentRead.error != null) -> resources.getString(R.string.agclio_shared_tool_ui_read_failed)
+                        !rowInventoryReady -> stringResource(R.string.shared_tools_loading)
                         else -> tool.source
                     }
                     val sizeLabel = info?.takeIf { it.bytes > 0L }?.let { Formatter.formatFileSize(context, it.bytes) }
@@ -366,6 +379,7 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                             val showPrimaryAction = busy || retry || nativeGit || !installedAny || needsEnvImport || (version == null && hasReleases) || activeInstalled
                             if (showPrimaryAction) {
                                 val actionText = when {
+                                    !rowInventoryReady && !busy && !retry -> stringResource(R.string.shared_tools_loading)
                                     busy -> stringResource(R.string.shared_tools_working)
                                     retry -> stringResource(R.string.shared_tools_retry)
                                     nativeGit || !installedAny -> stringResource(
@@ -388,6 +402,7 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                                 val actionLoading = !busy && !retry && !(nativeGit || !installedAny) && !needsEnvImport && !(version == null && hasReleases) && activeInstalled && isChecking
                                 val actionEnabled = when {
                                     busy -> false
+                                    !rowInventoryReady && !retry -> false
                                     needsEnvImport || (version == null && hasReleases) -> true
                                     retry || nativeGit || !installedAny -> SharedTools.supported(context)
                                     else -> SharedTools.supported(context) && !isChecking
