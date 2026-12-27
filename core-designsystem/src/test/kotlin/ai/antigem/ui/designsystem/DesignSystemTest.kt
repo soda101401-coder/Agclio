@@ -324,11 +324,12 @@ class DesignSystemTest {
         assertTrue(frostedDark.outerRingStop0 > frostedDark.outerRingStop4 && frostedDark.outerRingStop4 > frostedDark.outerRingStop2)
         assertTrue(frostedLight.outerRingStop0 >= 0.94f && frostedLight.outerRingStop4 >= 0.80f)
 
-        // Liquid glass remains unchanged: 0.67dp side-weighted outer dark hairline + exponential luminous tail + crisp specular rim
-        assertEquals(DS_PRISM_HAIRLINE_WIDTH.value, liquidDark.outerHairlineWidth.value, 0.001f)
-        assertTrue(liquidDark.outerHairlineSideAlpha > liquidDark.outerHairlineFlatAlpha)
-        assertTrue(liquidLight.outerHairlineSideAlpha > liquidLight.outerHairlineFlatAlpha)
-        assertTrue(liquidDark.luminousTailWidth.value >= 3.0f && liquidDark.luminousTailPrimaryAlpha > 0f)
+        // Liquid glass: zero black outer hairline + Kyant SDF normal highlight (luminous tail + chromatic pickup + specular)
+        assertEquals(0f, liquidDark.outerHairlineWidth.value, 0.0001f)
+        assertEquals(0f, liquidLight.outerHairlineWidth.value, 0.0001f)
+        assertEquals(0f, liquidDark.outerHairlineSideAlpha, 0.0001f)
+        assertEquals(0f, liquidLight.outerHairlineSideAlpha, 0.0001f)
+        assertTrue(liquidDark.luminousTailWidth.value >= 2.5f && liquidDark.luminousTailPrimaryAlpha > 0f)
         assertTrue(liquidDark.specularPrimaryAlpha > liquidDark.specularSecondaryAlpha)
         assertTrue(liquidLight.specularPrimaryAlpha >= 0.85f)
     }

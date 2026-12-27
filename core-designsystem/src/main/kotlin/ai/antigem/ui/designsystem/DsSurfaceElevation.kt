@@ -305,7 +305,7 @@ fun Modifier.dsFloatingSurfaceChrome(
     rimTier: DsSurfaceRimTier = DsSurfaceRimTier.FLOATING,
     rimEnabled: Boolean = true,
     elevationEnabled: Boolean = true,
-    continuousControlRim: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") continuousControlRim: Boolean = false,
 ): Modifier {
     val activeMaterial = ThemeManager.glassMaterialStyle
     val shadowMod = when {
@@ -325,16 +325,13 @@ fun Modifier.dsFloatingSurfaceChrome(
         )
     }
     val hasGlass = backdropBase != null && backdropBase.alpha > 0f && dsMaterialHasBackdrop()
-    val useControlRim = continuousControlRim && rimEnabled &&
-        activeMaterial == GlassMaterialStyle.LIQUID_GLASS
     val materialMod = when {
         hasGlass && backdropBase != null -> Modifier.dsMaterialBackdrop(
             shape = shape,
             base = backdropBase,
             pressedScale = pressedScale,
-            rim = !useControlRim,
+            rim = rimEnabled,
         )
-        useControlRim -> Modifier
         rimEnabled -> Modifier.dsSurfaceInnerRim(
             shape = shape,
             tier = rimTier,
@@ -342,6 +339,5 @@ fun Modifier.dsFloatingSurfaceChrome(
         )
         else -> Modifier
     }
-    val controlRim = if (useControlRim) Modifier.dsFloatingButtonOpticalRim(shape, isDark) else Modifier
-    return this.then(shadowMod).then(materialMod).then(controlRim)
+    return this.then(shadowMod).then(materialMod)
 }

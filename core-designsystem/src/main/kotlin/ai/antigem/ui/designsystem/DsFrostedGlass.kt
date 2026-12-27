@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -250,10 +249,9 @@ internal fun dsFrostedOpticalSpec(isDark: Boolean): DsFrostedOpticalSpec = if (i
 }
 
 /**
- * Optical rim parameters for Agclio's liquid-glass material:
- * - Outer 0.67dp side-weighted dark hairline anchoring the glass silhouette against any backdrop
- * - Inset exponential-decay luminous tail + ColorDodge chromatic pickup
- * - Razor-sharp dual-corner & top/bottom specular catchlight (zero frosted inner groove)
+ * Optical rim parameters for Agclio's liquid-glass material (Kyant SDF normal highlight):
+ * - Zero dark outer hairline so liquid glass stays pure without black wireframe outlines;
+ * - Soft luminous SDF normal tail + ColorDodge chromatic pickup + crisp SDF specular catchlight.
  */
 internal data class DsLiquidOpticalRimSpec(
     val outerHairlineWidth: Dp,
@@ -276,41 +274,41 @@ internal data class DsLiquidOpticalRimSpec(
 
 internal fun dsLiquidOpticalRimSpec(isDark: Boolean): DsLiquidOpticalRimSpec = if (isDark) {
     DsLiquidOpticalRimSpec(
-        outerHairlineWidth = DS_PRISM_HAIRLINE_WIDTH,
-        outerHairlineSideAlpha = 0.52f,
-        outerHairlineCornerAlpha = 0.18f,
-        outerHairlineFlatAlpha = 0.10f,
-        luminousTailWidth = 3.2.dp,
+        outerHairlineWidth = 0.dp,
+        outerHairlineSideAlpha = 0f,
+        outerHairlineCornerAlpha = 0f,
+        outerHairlineFlatAlpha = 0f,
+        luminousTailWidth = 2.8.dp,
         luminousTailPrimaryAlpha = 0.14f,
         luminousTailSecondaryAlpha = 0.09f,
         chromaticRimWidth = 1.25.dp,
-        chromaticPrimaryAlpha = 0.42f,
+        chromaticPrimaryAlpha = 0.36f,
         chromaticMidAlpha = 0.08f,
-        chromaticSecondaryAlpha = 0.26f,
-        specularRimWidth = 1.0.dp,
-        specularPrimaryAlpha = 0.46f,
-        specularShoulderAlpha = 0.14f,
-        specularMidAlpha = 0.04f,
-        specularSecondaryAlpha = 0.28f,
+        chromaticSecondaryAlpha = 0.24f,
+        specularRimWidth = 1.15.dp,
+        specularPrimaryAlpha = 0.64f,
+        specularShoulderAlpha = 0.18f,
+        specularMidAlpha = 0.05f,
+        specularSecondaryAlpha = 0.36f,
     )
 } else {
     DsLiquidOpticalRimSpec(
-        outerHairlineWidth = DS_PRISM_HAIRLINE_WIDTH,
-        outerHairlineSideAlpha = 0.36f,
-        outerHairlineCornerAlpha = 0.18f,
-        outerHairlineFlatAlpha = 0.12f,
-        luminousTailWidth = 3.2.dp,
-        luminousTailPrimaryAlpha = 0.22f,
-        luminousTailSecondaryAlpha = 0.14f,
+        outerHairlineWidth = 0.dp,
+        outerHairlineSideAlpha = 0f,
+        outerHairlineCornerAlpha = 0f,
+        outerHairlineFlatAlpha = 0f,
+        luminousTailWidth = 2.8.dp,
+        luminousTailPrimaryAlpha = 0.20f,
+        luminousTailSecondaryAlpha = 0.13f,
         chromaticRimWidth = 1.25.dp,
-        chromaticPrimaryAlpha = 0.85f,
-        chromaticMidAlpha = 0.22f,
-        chromaticSecondaryAlpha = 0.68f,
-        specularRimWidth = 1.0.dp,
-        specularPrimaryAlpha = 0.90f,
+        chromaticPrimaryAlpha = 0.72f,
+        chromaticMidAlpha = 0.18f,
+        chromaticSecondaryAlpha = 0.56f,
+        specularRimWidth = 1.15.dp,
+        specularPrimaryAlpha = 0.92f,
         specularShoulderAlpha = 0.28f,
         specularMidAlpha = 0.08f,
-        specularSecondaryAlpha = 0.64f,
+        specularSecondaryAlpha = 0.66f,
     )
 }
 
@@ -634,119 +632,6 @@ internal fun Modifier.dsFrostedOpticalRim(
                         style = outerStroke,
                         blendMode = outerBlend,
                     )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Multi-pass crystalline optical rim for liquid-glass surfaces and buttons:
- * 1) Outer 0.67dp side-weighted dark hairline anchoring the edge against any backdrop;
- * 2) Inset exponential-decay luminous tail + ColorDodge chromatic pickup;
- * 3) Crisp dual-corner specular rim highlight.
- */
-internal fun Modifier.dsLiquidOpticalRim(
-    shape: Shape,
-    isDark: Boolean,
-    isAccentFill: Boolean = false,
-): Modifier {
-    val spec = dsLiquidOpticalRimSpec(isDark)
-    return drawWithCache {
-        if (size.width <= 0f || size.height <= 0f) {
-            onDrawWithContent { drawContent() }
-        } else {
-            val outline = shape.createOutline(size, layoutDirection, this)
-            val clipOutlinePath = Path().apply { addOutline(outline) }
-
-            val hairlinePx = spec.outerHairlineWidth.toPx()
-            val hairlineStroke = Stroke(width = hairlinePx * 2f)
-            val hairlineScale = if (isAccentFill) 0.55f else 1f
-            val hairlineBrush = dsPrismHairlineBrush(
-                width = size.width,
-                height = size.height,
-                tint = Color.Black,
-                alphas = DsPrismHairlineAlphas(
-                    side = spec.outerHairlineSideAlpha * hairlineScale,
-                    corner = spec.outerHairlineCornerAlpha * hairlineScale,
-                    flat = spec.outerHairlineFlatAlpha * hairlineScale,
-                ),
-            )
-
-            val innerSize = androidx.compose.ui.geometry.Size(
-                (size.width - hairlinePx * 2f).coerceAtLeast(0f),
-                (size.height - hairlinePx * 2f).coerceAtLeast(0f),
-            )
-            val innerOutline = if (innerSize.width > 0f && innerSize.height > 0f) {
-                shape.createOutline(innerSize, layoutDirection, this)
-            } else {
-                outline
-            }
-            val innerClipPath = Path().apply { addOutline(innerOutline) }
-            val innerDiagEnd = Offset(innerSize.width.coerceAtLeast(1f), innerSize.height.coerceAtLeast(1f))
-
-            val gain = if (isAccentFill) 0.72f else 1f
-            val tailStroke = Stroke(width = (spec.luminousTailWidth * 2f).toPx())
-            val tailBrush = Brush.linearGradient(
-                0.00f to Color.White.copy(alpha = (spec.luminousTailPrimaryAlpha * gain).coerceIn(0f, 1f)),
-                0.22f to Color.White.copy(alpha = (spec.luminousTailPrimaryAlpha * 0.28f * gain).coerceIn(0f, 1f)),
-                0.48f to Color.Transparent,
-                0.78f to Color.White.copy(alpha = (spec.luminousTailSecondaryAlpha * 0.28f * gain).coerceIn(0f, 1f)),
-                1.00f to Color.White.copy(alpha = (spec.luminousTailSecondaryAlpha * gain).coerceIn(0f, 1f)),
-                start = Offset.Zero,
-                end = innerDiagEnd,
-            )
-
-            val chromaticStroke = Stroke(width = (spec.chromaticRimWidth * 2f).toPx())
-            val chromaticBrush = Brush.linearGradient(
-                0.00f to Color.White.copy(alpha = (spec.chromaticPrimaryAlpha * gain).coerceIn(0f, 1f)),
-                0.48f to Color.White.copy(alpha = (spec.chromaticMidAlpha * gain).coerceIn(0f, 1f)),
-                1.00f to Color.White.copy(alpha = (spec.chromaticSecondaryAlpha * gain).coerceIn(0f, 1f)),
-                start = Offset.Zero,
-                end = innerDiagEnd,
-            )
-
-            val specularStroke = Stroke(width = (spec.specularRimWidth * 2f).toPx())
-            val specularBrush = Brush.linearGradient(
-                0.00f to Color.White.copy(alpha = (spec.specularPrimaryAlpha * gain).coerceIn(0f, 1f)),
-                0.28f to Color.White.copy(alpha = (spec.specularShoulderAlpha * gain).coerceIn(0f, 1f)),
-                0.52f to Color.White.copy(alpha = (spec.specularMidAlpha * gain).coerceIn(0f, 1f)),
-                1.00f to Color.White.copy(alpha = (spec.specularSecondaryAlpha * gain).coerceIn(0f, 1f)),
-                start = Offset.Zero,
-                end = innerDiagEnd,
-            )
-            val specularBlend = if (isDark || isAccentFill) BlendMode.Screen else DrawScope.DefaultBlendMode
-
-            onDrawWithContent {
-                drawContent()
-                clipPath(clipOutlinePath) {
-                    if (hairlinePx > 0f) {
-                        drawOutline(outline = outline, brush = hairlineBrush, style = hairlineStroke)
-                    }
-                    inset(hairlinePx) {
-                        clipPath(innerClipPath) {
-                            drawOutline(
-                                outline = innerOutline,
-                                brush = tailBrush,
-                                style = tailStroke,
-                                blendMode = BlendMode.Plus,
-                            )
-                            if (!isAccentFill) {
-                                drawOutline(
-                                    outline = innerOutline,
-                                    brush = chromaticBrush,
-                                    style = chromaticStroke,
-                                    blendMode = BlendMode.ColorDodge,
-                                )
-                            }
-                            drawOutline(
-                                outline = innerOutline,
-                                brush = specularBrush,
-                                style = specularStroke,
-                                blendMode = specularBlend,
-                            )
-                        }
-                    }
                 }
             }
         }
