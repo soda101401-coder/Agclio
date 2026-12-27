@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +40,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.antigem.core.video.VideoStudioPipeline
+import ai.antigem.data.local.AppVoiceModels
+import ai.antigem.data.local.LocalVoiceInstallTarget
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBlockScanIndicator
 import ai.antigem.ui.designsystem.DsButton
@@ -69,7 +72,12 @@ fun VideoStudioScreen(
     val scope = rememberCoroutineScope()
     val controller = remember(context, scope) { VideoStudioController(context, scope) }
     val state = controller.state
+    val localVoiceState by AppVoiceModels.state.collectAsState()
     var seekRequestMs by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(Unit) {
+        AppVoiceModels.check(context)
+    }
 
     LaunchedEffect(isVisible, state.plan?.planId) {
         if (isVisible && state.plan != null) {
@@ -160,7 +168,9 @@ fun VideoStudioScreen(
 
             state.plan == null || state.sourceUri == null -> {
                 VideoEmptyImportStage(
-                    asrConfigured = state.asrEndpoint.isNotBlank() && state.asrApiKey.isNotBlank(),
+                    localAsrReady = localVoiceState.hasModel,
+                    cloudAsrConfigured = state.hasCloudAsrConfig,
+                    preferCloudAsr = state.preferCloudAsr,
                     onPickVideo = launchPicker,
                     onOpenLinkImport = { controller.openSheet(VideoStudioSheet.LINK_IMPORT) },
                     onOpenAsrConfig = { controller.openSheet(VideoStudioSheet.ASR_CONFIG) },
@@ -276,9 +286,19 @@ fun VideoStudioScreen(
         }
         VideoStudioSheet.ASR_CONFIG -> {
             VideoAsrConfigSheet(
+                localVoiceState = localVoiceState,
                 initialEndpoint = state.asrEndpoint,
                 initialApiKey = state.asrApiKey,
                 initialModel = state.asrModel,
+                initialPreferCloud = state.preferCloudAsr,
+                onInstallLocalModel = {
+                    AppVoiceModels.requestInstall(
+                        context = context,
+                        useMirror = true,
+                        target = LocalVoiceInstallTarget.STT,
+                    ) {}
+                },
+                onCancelLocalInstall = { AppVoiceModels.cancelInstall() },
                 onSave = controller::saveAsrConfig,
                 onDismiss = controller::dismissSheet,
             )
@@ -375,7 +395,9 @@ private fun VideoStudioTopBar(
 
 @Composable
 private fun VideoEmptyImportStage(
-    asrConfigured: Boolean,
+    localAsrReady: Boolean,
+    cloudAsrConfigured: Boolean,
+    preferCloudAsr: Boolean,
     onPickVideo: () -> Unit,
     onOpenLinkImport: () -> Unit,
     onOpenAsrConfig: () -> Unit,
@@ -424,8 +446,14 @@ private fun VideoEmptyImportStage(
                 leadingIcon = DsRoundedIcons.Link,
                 modifier = Modifier.fillMaxWidth(),
             )
+            val asrStatusLabel = when {
+                preferCloudAsr && cloudAsrConfigured -> "语音转写：云端优先"
+                localAsrReady -> "语音转写：本地 SenseVoice 已就绪"
+                cloudAsrConfigured -> "语音转写：云端接口已配置"
+                else -> "配置语音转写"
+            }
             DsButton(
-                text = if (asrConfigured) "云端转写已配置" else "配置云端转写",
+                text = asrStatusLabel,
                 onClick = onOpenAsrConfig,
                 kind = DsButtonKind.TEXT,
                 size = DsButtonSize.COMPACT,

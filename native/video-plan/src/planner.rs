@@ -1,17 +1,24 @@
 use std::collections::BTreeSet;
 
+use crate::breaks::{contains_cjk, visual_units};
 use crate::captions::build_captions;
 use crate::model::{
     EditPlan, EditRequest, KeptSegment, MediaProbe, PlanStats, SafeZone, Token, TokenKind,
     Transcript,
 };
-use crate::rules::{is_filler_token, is_retake_cue, is_sentence_end, StyleRules};
+use crate::rules::{
+    is_filler_token, is_retake_cue, is_sentence_end, match_multi_token_filler,
+    match_multi_token_retake, normalize_token, StyleRules,
+};
 
 const MAX_RETAKE_LOOKBACK_TOKENS: usize = 32;
 const MAX_RETAKE_LOOKBACK_MS: u64 = 12_000;
 const RETAKE_SENTENCE_PAUSE_MS: u64 = 1_500;
 const EYE_LINE_FOCUS_Y: f32 = 0.38;
 const LARGE_CUT_PUNCH_MS: u64 = 1_000;
+const MAX_CJK_CPS: f32 = 13.0;
+const MAX_LATIN_CPS: f32 = 20.0;
+const MIN_COMFORTABLE_CUE_MS: u64 = 300;
 
 #[derive(Debug, Clone)]
 struct RawSpan {
@@ -43,28 +50,67 @@ pub fn build_plan(
     let manual_cuts: BTreeSet<usize> = req.cut_token_ids.iter().copied().collect();
     let manual_restores: BTreeSet<usize> = req.restore_token_ids.iter().copied().collect();
 
-    // Step 1: Normalize tokens and apply term replacements + filler classification.
+    // Step 1: Sort tokens and classify fillers / retake cues (single & multi-token) BEFORE
+    // subtitle term replacements so user typo fixes never trigger accidental deletions.
     let mut tokens: Vec<Token> = transcript.tokens.clone();
     tokens.sort_by_key(|t| (t.start_ms, t.id));
+    let normalized: Vec<String> = tokens.iter().map(|t| normalize_token(&t.text)).collect();
 
     for tok in &mut tokens {
-        for (from, to) in &req.replace_terms {
-            if !from.is_empty() && tok.text.contains(from.as_str()) {
-                tok.text = tok.text.replace(from.as_str(), to.as_str());
-            }
-        }
         tok.deleted = false;
         tok.reason = None;
-        if is_retake_cue(&tok.text) {
-            tok.kind = TokenKind::Retake;
-        } else if is_filler_token(&tok.text) {
-            tok.kind = TokenKind::Filler;
-            if req.remove_fillers {
-                tok.deleted = true;
-                tok.reason = Some("filler".to_owned());
-            }
-        } else if tok.kind != TokenKind::Silence {
+        if tok.kind != TokenKind::Silence {
             tok.kind = TokenKind::Word;
+        }
+    }
+
+    let mut idx = 0usize;
+    while idx < tokens.len() {
+        if tokens[idx].kind == TokenKind::Silence {
+            idx += 1;
+            continue;
+        }
+        if let Some(span_len) = match_multi_token_retake(&normalized, idx) {
+            for k in idx..idx + span_len {
+                tokens[k].kind = TokenKind::Retake;
+            }
+            idx += span_len;
+            continue;
+        }
+        if is_retake_cue(&tokens[idx].text) {
+            tokens[idx].kind = TokenKind::Retake;
+            idx += 1;
+            continue;
+        }
+        if let Some(span_len) = match_multi_token_filler(&normalized, idx) {
+            for k in idx..idx + span_len {
+                tokens[k].kind = TokenKind::Filler;
+                if req.remove_fillers {
+                    tokens[k].deleted = true;
+                    tokens[k].reason = Some("filler".to_owned());
+                }
+            }
+            idx += span_len;
+            continue;
+        }
+        if is_filler_token(&tokens[idx].text) {
+            tokens[idx].kind = TokenKind::Filler;
+            if req.remove_fillers {
+                tokens[idx].deleted = true;
+                tokens[idx].reason = Some("filler".to_owned());
+            }
+        }
+        idx += 1;
+    }
+
+    // Apply subtitle term replacements after classification.
+    if !req.replace_terms.is_empty() {
+        for tok in &mut tokens {
+            for (from, to) in &req.replace_terms {
+                if !from.is_empty() && tok.text.contains(from.as_str()) {
+                    tok.text = tok.text.replace(from.as_str(), to.as_str());
+                }
+            }
         }
     }
 
@@ -227,7 +273,8 @@ pub fn build_plan(
         }
     }
 
-    // Step 5: Active anti-flicker pass (`min_kept_island_ms`).
+    // Step 5: Active anti-flicker pass (`min_kept_island_ms`), capped by `max_bridge_gap_ms`
+    // so multi-second dead air is never bridged back into the output.
     let mut merged: Vec<RawSpan> = Vec::with_capacity(spans.len());
     for span in spans {
         if let Some(prev) = merged.last_mut() {
@@ -238,6 +285,7 @@ pub fn build_plan(
                 (prev.last_tok_idx + 1..span.first_tok_idx).any(|k| tokens[k].deleted);
 
             let should_bridge = !has_deleted_between
+                && gap_ms <= rules.max_bridge_gap_ms
                 && (gap_ms < rules.min_cut_worth_ms
                     || prev_dur < rules.min_kept_island_ms
                     || curr_dur < rules.min_kept_island_ms);
@@ -341,6 +389,37 @@ pub fn build_plan(
         req.caption_preset,
         rules.max_caption_chars,
     );
+
+    // Subtitle QC checks: reading speed (CPS) & flash-cue guard.
+    let mut fast_cues = 0usize;
+    let mut flash_cues = 0usize;
+    for cue in &captions {
+        let dur_ms = cue.out_end_ms.saturating_sub(cue.out_start_ms);
+        if dur_ms < MIN_COMFORTABLE_CUE_MS {
+            flash_cues += 1;
+        }
+        if dur_ms > 0 {
+            let cps = visual_units(&cue.text) / (dur_ms as f32 / 1000.0);
+            let limit = if contains_cjk(&cue.text) {
+                MAX_CJK_CPS
+            } else {
+                MAX_LATIN_CPS
+            };
+            if cps > limit {
+                fast_cues += 1;
+            }
+        }
+    }
+    if fast_cues > 0 {
+        stats.warnings.push(format!(
+            "{fast_cues} subtitle cue(s) exceed comfortable reading speed; consider shorter lines or slower pacing."
+        ));
+    }
+    if flash_cues > 0 {
+        stats.warnings.push(format!(
+            "{flash_cues} subtitle cue(s) are shorter than {MIN_COMFORTABLE_CUE_MS}ms."
+        ));
+    }
 
     EditPlan {
         plan_id: plan_id.into(),

@@ -12,9 +12,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import ai.antigem.core.video.AspectRatio
+import ai.antigem.core.video.AsrTranscriber
 import ai.antigem.core.video.CaptionEvent
 import ai.antigem.core.video.CaptionPreset
 import ai.antigem.core.video.CloudAsrClient
+import ai.antigem.core.video.LocalSenseVoiceAsrTranscriber
 import ai.antigem.core.video.EditPatch
 import ai.antigem.core.video.EditPlan
 import ai.antigem.core.video.EditRequest
@@ -69,12 +71,14 @@ data class VideoStudioUiState(
     val asrEndpoint: String = "",
     val asrApiKey: String = "",
     val asrModel: String = "whisper-1",
+    val preferCloudAsr: Boolean = false,
 ) {
     val isBusyIngesting: Boolean get() = ingestStage != null
     val isExporting: Boolean
         get() = exportState is Media3VideoEngine.ExportState.Preparing ||
             exportState is Media3VideoEngine.ExportState.Progress
     val canUndo: Boolean get() = activeVersion > 1
+    val hasCloudAsrConfig: Boolean get() = asrEndpoint.isNotBlank() && asrApiKey.isNotBlank()
 }
 
 /**
@@ -147,6 +151,7 @@ class VideoStudioController(
             asrEndpoint = prefs.getString(KEY_ASR_ENDPOINT, "") ?: "",
             asrApiKey = prefs.getString(KEY_ASR_API_KEY, "") ?: "",
             asrModel = prefs.getString(KEY_ASR_MODEL, "whisper-1") ?: "whisper-1",
+            preferCloudAsr = prefs.getBoolean(KEY_PREFER_CLOUD_ASR, false),
         ),
     )
         private set
@@ -169,9 +174,9 @@ class VideoStudioController(
             savedToGalleryMessage = null,
             activeSheet = VideoStudioSheet.NONE,
         )
-        val asr = buildAsrClientOrNull()
         activeJob = scope.launch {
             runCatching {
+                val asr = withContext(Dispatchers.IO) { buildAsrTranscriberOrNull() }
                 pipeline.ingestVideo(
                     videoUri = uri,
                     asrTranscriber = asr,
@@ -454,19 +459,27 @@ class VideoStudioController(
         }
     }.getOrNull()
 
-    fun saveAsrConfig(endpoint: String, apiKey: String, model: String) {
+    fun saveAsrConfig(
+        endpoint: String,
+        apiKey: String,
+        model: String,
+        preferCloud: Boolean = state.preferCloudAsr,
+    ) {
         val cleanEndpoint = endpoint.trim()
         val cleanKey = apiKey.trim()
         val cleanModel = model.trim().ifEmpty { "whisper-1" }
+        val cleanPreferCloud = preferCloud && cleanEndpoint.isNotBlank() && cleanKey.isNotBlank()
         prefs.edit()
             .putString(KEY_ASR_ENDPOINT, cleanEndpoint)
             .putString(KEY_ASR_API_KEY, cleanKey)
             .putString(KEY_ASR_MODEL, cleanModel)
+            .putBoolean(KEY_PREFER_CLOUD_ASR, cleanPreferCloud)
             .apply()
         state = state.copy(
             asrEndpoint = cleanEndpoint,
             asrApiKey = cleanKey,
             asrModel = cleanModel,
+            preferCloudAsr = cleanPreferCloud,
             activeSheet = VideoStudioSheet.NONE,
         )
     }
@@ -507,13 +520,22 @@ class VideoStudioController(
         state = state.copy(errorMessage = null)
     }
 
-    private fun buildAsrClientOrNull(): CloudAsrClient? {
-        if (state.asrEndpoint.isBlank() || state.asrApiKey.isBlank()) return null
-        return CloudAsrClient(
-            endpointUrl = state.asrEndpoint,
-            apiKey = state.asrApiKey,
-            model = state.asrModel,
-        )
+    private fun buildAsrTranscriberOrNull(): AsrTranscriber? {
+        val local = LocalSenseVoiceAsrTranscriber(appContext)
+        val cloud = if (state.hasCloudAsrConfig) {
+            CloudAsrClient(
+                endpointUrl = state.asrEndpoint,
+                apiKey = state.asrApiKey,
+                model = state.asrModel,
+            )
+        } else {
+            null
+        }
+        return when {
+            state.preferCloudAsr && cloud != null -> cloud
+            local.isAvailable() -> local
+            else -> cloud
+        }
     }
 
     companion object {
@@ -521,5 +543,6 @@ class VideoStudioController(
         private const val KEY_ASR_ENDPOINT = "asr_endpoint"
         private const val KEY_ASR_API_KEY = "asr_api_key"
         private const val KEY_ASR_MODEL = "asr_model"
+        private const val KEY_PREFER_CLOUD_ASR = "prefer_cloud_asr"
     }
 }

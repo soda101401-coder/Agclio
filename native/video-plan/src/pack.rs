@@ -91,6 +91,7 @@ pub fn pack_transcript(transcript: &Transcript, silence_threshold_ms: u64) -> Pa
 
 fn join_smart(tokens: &[&Token]) -> String {
     let mut out = String::new();
+    let mut last_raw_char: Option<char> = None;
     for tok in tokens {
         let part = tok.text.trim();
         if part.is_empty() {
@@ -101,7 +102,7 @@ fn join_smart(tokens: &[&Token]) -> String {
         } else {
             part.to_owned()
         };
-        if let (Some(prev), Some(next)) = (out.chars().last(), part.chars().next()) {
+        if let (Some(prev), Some(next)) = (last_raw_char, part.chars().next()) {
             let need_space = !is_han(prev)
                 && !is_han(next)
                 && !matches!(next, ',' | '.' | '!' | '?' | ';' | ':' | '，' | '。' | '！' | '？');
@@ -110,6 +111,7 @@ fn join_smart(tokens: &[&Token]) -> String {
             }
         }
         out.push_str(&formatted);
+        last_raw_char = part.chars().last();
     }
     out
 }

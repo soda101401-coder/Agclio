@@ -36,7 +36,8 @@ enum class VoiceCredentialSlot {
     VOICE_MODE_STT,
     VOICE_MODE_TTS,
     OPENAI_REALTIME,
-    GEMINI_LIVE
+    GEMINI_LIVE,
+    VIDEO_ASR
 }
 
 @Serializable
@@ -72,6 +73,8 @@ data class VoiceSettings(
     val voiceModeSttProvider: SttProviderKind = SttProviderKind.AUTO,
     val voiceModeSttBaseUrl: String = "https://api.openai.com/v1",
     val voiceModeSttModel: String = "gpt-4o-mini-transcribe",
+    val videoAsrBaseUrl: String = "https://api.openai.com/v1/audio/transcriptions",
+    val videoAsrModel: String = "whisper-1",
     val realtimeBaseUrl: String = "wss://api.openai.com/v1/realtime",
     val realtimeModel: String = "gpt-4o-mini-realtime-preview",
     val realtimeVoice: String = "marin",
@@ -96,6 +99,7 @@ data class VoiceSettings(
         VoiceCredentialSlot.VOICE_MODE_TTS -> ttsBaseUrl
         VoiceCredentialSlot.OPENAI_REALTIME -> realtimeBaseUrl
         VoiceCredentialSlot.GEMINI_LIVE -> "wss://generativelanguage.googleapis.com"
+        VoiceCredentialSlot.VIDEO_ASR -> videoAsrBaseUrl
     }
 
     companion object {

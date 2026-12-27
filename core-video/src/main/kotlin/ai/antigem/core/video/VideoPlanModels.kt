@@ -156,10 +156,18 @@ data class KeptSegment(
     val scale: Float = 1f,
     val focusX: Float = 0.5f,
     val focusY: Float = 0.38f,
-    val audioFadeMs: Int = 8,
+    val audioFadeMs: Int = 24,
 ) {
     val durationMs: Long get() = (srcEndMs - srcStartMs).coerceAtLeast(0L)
 }
+
+@Serializable
+data class CaptionWordTiming(
+    val tokenId: Int,
+    val text: String,
+    val outStartMs: Long,
+    val outEndMs: Long,
+)
 
 @Serializable
 data class CaptionEvent(
@@ -169,6 +177,7 @@ data class CaptionEvent(
     val text: String,
     val lines: List<String> = emptyList(),
     val tokenIds: List<Int> = emptyList(),
+    val words: List<CaptionWordTiming> = emptyList(),
 )
 
 @Serializable

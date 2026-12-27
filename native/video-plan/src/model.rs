@@ -116,12 +116,13 @@ pub struct SafeZone {
 impl SafeZone {
     pub fn for_aspect(aspect: AspectRatio) -> Self {
         match aspect {
-            // Conservative union clearing short-video bottom captions/progress and right action rail.
+            // 2026 short-form union (Douyin / TikTok / Reels / Shorts) clearing bottom
+            // description/progress overlays (~34%) and left/right action rails.
             AspectRatio::Portrait9x16 => Self {
                 top: 0.15,
-                bottom: 0.22,
-                left: 0.06,
-                right: 0.17,
+                bottom: 0.34,
+                left: 0.11,
+                right: 0.18,
             },
             AspectRatio::Landscape16x9 | AspectRatio::Square1x1 | AspectRatio::Original => Self {
                 top: 0.06,
@@ -275,10 +276,22 @@ impl EditRequest {
         }
 
         if let Some(cuts) = patch.cut_token_ids {
-            self.cut_token_ids = cuts;
+            let deduped: BTreeSet<usize> = cuts.into_iter().collect();
+            let mut restores: BTreeSet<usize> = self.restore_token_ids.iter().copied().collect();
+            for id in &deduped {
+                restores.remove(id);
+            }
+            self.cut_token_ids = deduped.into_iter().collect();
+            self.restore_token_ids = restores.into_iter().collect();
         }
         if let Some(restores) = patch.restore_token_ids {
-            self.restore_token_ids = restores;
+            let deduped: BTreeSet<usize> = restores.into_iter().collect();
+            let mut cuts: BTreeSet<usize> = self.cut_token_ids.iter().copied().collect();
+            for id in &deduped {
+                cuts.remove(id);
+            }
+            self.cut_token_ids = cuts.into_iter().collect();
+            self.restore_token_ids = deduped.into_iter().collect();
         }
 
         if !patch.add_cut_token_ids.is_empty() || !patch.add_restore_token_ids.is_empty() {
@@ -342,6 +355,16 @@ pub struct KeptSegment {
     pub audio_fade_ms: u32,
 }
 
+/// Output-timeline timing for an individual word/token inside a `CaptionEvent`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionWordTiming {
+    pub token_id: usize,
+    pub text: String,
+    pub out_start_ms: u64,
+    pub out_end_ms: u64,
+}
+
 /// A caption cue retimed to the output timeline.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -352,6 +375,8 @@ pub struct CaptionEvent {
     pub text: String,
     pub lines: Vec<String>,
     pub token_ids: Vec<usize>,
+    #[serde(default)]
+    pub words: Vec<CaptionWordTiming>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]

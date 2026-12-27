@@ -13,30 +13,50 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.RandomAccessFile
+import kotlin.math.sqrt
+
+/** Word- or character-level timed transcription unit emitted by offline SenseVoice inference. */
+data class TimedVoiceToken(
+    val text: String,
+    val startMs: Long,
+    val endMs: Long,
+)
 
 /** Actual Android JNI inference with no external process, socket, or API credentials. */
 object AndroidVoiceInference {
+    private const val ASR_SAMPLE_RATE = 16_000
+    private const val TARGET_WINDOW_SEC = 18
+    private const val MAX_WINDOW_SEC = 25
+    private const val VALLEY_SEARCH_SEC = 5
+    private const val ORT_BATCH_CONFIG_NAME = "agclio-ort-batch-stt.cfg"
+
     private val sttMutex = Mutex()
+    private val batchSttMutex = Mutex()
     private val ttsMutex = Mutex()
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var tts: OfflineTts? = null
     private var releaseJob: Job? = null
     private val threads get() = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
 
-    private fun recognizer(dir: File, language: String) = OfflineRecognizer(
+    private fun recognizer(
+        dir: File,
+        language: String,
+        providerSpec: String = "cpu",
+    ) = OfflineRecognizer(
         config = OfflineRecognizerConfig(modelConfig = OfflineModelConfig(
             senseVoice = OfflineSenseVoiceModelConfig(
                 model = File(dir, "model.int8.onnx").absolutePath,
@@ -44,9 +64,22 @@ object AndroidVoiceInference {
                 useInverseTextNormalization = true,
             ),
             tokens = File(dir, "tokens.txt").absolutePath,
-            numThreads = threads, provider = "cpu", modelType = "sense_voice",
+            numThreads = threads, provider = providerSpec, modelType = "sense_voice",
         ))
     )
+
+    /**
+     * Disables ONNX Runtime `EnableMemPattern` for multi-window batch decoding so repeated
+     * variable-length SenseVoice windows do not retain 2x RSS without releasing it.
+     */
+    private fun batchCpuProviderSpec(context: Context): String = runCatching {
+        val cfg = File(context.applicationContext.cacheDir, ORT_BATCH_CONFIG_NAME)
+        val content = "EnableMemPattern=0\n"
+        if (!cfg.isFile || cfg.readText() != content) {
+            cfg.writeText(content)
+        }
+        "cpu:${cfg.absolutePath}"
+    }.getOrDefault("cpu")
 
     private fun synthesizer(dir: File): OfflineTts {
         fun file(name: String) = File(dir, name).absolutePath
@@ -76,7 +109,7 @@ object AndroidVoiceInference {
                 try {
                     val stream = asr.createStream()
                     try {
-                        stream.acceptWaveform(FloatArray(16_000 / 2), 16_000)
+                        stream.acceptWaveform(FloatArray(ASR_SAMPLE_RATE / 2), ASR_SAMPLE_RATE)
                         asr.decode(stream)
                         asr.getResult(stream)
                     } finally { stream.release() }
@@ -109,12 +142,309 @@ object AndroidVoiceInference {
                     val samples = FloatArray(pcm16.size / 2) { i ->
                         ((pcm16[2*i].toInt() and 0xff) or (pcm16[2*i+1].toInt() shl 8)).toShort() / 32768f
                     }
-                    stream.acceptWaveform(samples, 16_000)
+                    stream.acceptWaveform(samples, ASR_SAMPLE_RATE)
                     asr.decode(stream)
                     currentCoroutineContext().ensureActive()
                     asr.getResult(stream).text.trim()
                 } finally { stream.release() }
             } finally { asr.release() }
+        }
+    }
+
+    /**
+     * Streams a 16 kHz mono 16-bit PCM WAV file in bounded RMS-valley-split windows (<= 25 s each)
+     * using a single SenseVoice [OfflineRecognizer] under [batchSttMutex], so long videos stay
+     * under ~3 MB heap overhead and never stall interactive voice dictation.
+     */
+    suspend fun transcribeTimed(
+        context: Context,
+        wavFile: File,
+        language: String = "zh",
+    ): List<TimedVoiceToken> = withContext(Dispatchers.IO) {
+        batchSttMutex.withLock {
+            check(AppVoiceModels.isInstalled(context, LocalVoiceInstallTarget.STT)) {
+                "Download the APP SenseVoice model in Voice settings first."
+            }
+            if (!wavFile.isFile || wavFile.length() <= 44L) return@withLock emptyList()
+
+            val result = mutableListOf<TimedVoiceToken>()
+            RandomAccessFile(wavFile, "r").use { raf ->
+                val (dataOffset, totalSamples) = findWavDataSpan(raf)
+                if (totalSamples <= 0L) return@withLock emptyList()
+
+                val maxWindowSamples = MAX_WINDOW_SEC * ASR_SAMPLE_RATE
+                val pcmBytes = ByteArray(maxWindowSamples * 2)
+                val windowBuf = FloatArray(maxWindowSamples)
+                val asr = recognizer(
+                    dir = AppVoiceModels.directory(context, LocalVoiceInstallTarget.STT),
+                    language = language,
+                    providerSpec = batchCpuProviderSpec(context),
+                )
+                try {
+                    var sampleCursor = 0L
+                    while (sampleCursor < totalSamples) {
+                        currentCoroutineContext().ensureActive()
+                        val remaining = totalSamples - sampleCursor
+                        val readSamples = minOf(maxWindowSamples.toLong(), remaining).toInt()
+                        if (readSamples <= 0) break
+
+                        val bytesToRead = readSamples * 2
+                        raf.seek(dataOffset + sampleCursor * 2L)
+                        raf.readFully(pcmBytes, 0, bytesToRead)
+                        for (i in 0 until readSamples) {
+                            val lo = pcmBytes[2 * i].toInt() and 0xff
+                            val hi = pcmBytes[2 * i + 1].toInt() shl 8
+                            windowBuf[i] = (lo or hi).toShort() / 32768f
+                        }
+
+                        val splitCount = if (remaining <= maxWindowSamples.toLong()) {
+                            readSamples
+                        } else {
+                            findSplitSampleIndex(windowBuf, 0, readSamples, ASR_SAMPLE_RATE)
+                                .coerceIn(1, readSamples)
+                        }
+                        val windowSamples = if (splitCount == windowBuf.size) {
+                            windowBuf
+                        } else {
+                            windowBuf.copyOf(splitCount)
+                        }
+                        val windowStartMs = (sampleCursor * 1000L) / ASR_SAMPLE_RATE
+                        val windowDurationMs = (splitCount.toLong() * 1000L) / ASR_SAMPLE_RATE
+
+                        val stream = asr.createStream()
+                        try {
+                            stream.acceptWaveform(windowSamples, ASR_SAMPLE_RATE)
+                            asr.decode(stream)
+                            currentCoroutineContext().ensureActive()
+                            val decoded = asr.getResult(stream)
+                            result += mergeTimedTokens(
+                                tokens = decoded.tokens,
+                                timestampsSec = decoded.timestamps,
+                                fallbackText = decoded.text,
+                                windowStartMs = windowStartMs,
+                                windowDurationMs = windowDurationMs,
+                            )
+                        } finally {
+                            stream.release()
+                        }
+                        sampleCursor += splitCount.toLong()
+                    }
+                } finally {
+                    asr.release()
+                }
+            }
+            result
+        }
+    }
+
+    /** Locates the PCM `data` chunk `(offsetBytes, totalSamples)` in a RIFF/WAVE file. */
+    private fun findWavDataSpan(raf: RandomAccessFile): Pair<Long, Long> {
+        val fileLen = raf.length()
+        if (fileLen <= 44L) return 44L to 0L
+        var dataOffset = 44L
+        var dataSize = (fileLen - 44L).coerceAtLeast(0L)
+
+        val header = ByteArray(12)
+        raf.seek(0L)
+        raf.readFully(header)
+        val isRiff = header[0] == 'R'.code.toByte() && header[1] == 'I'.code.toByte() &&
+            header[2] == 'F'.code.toByte() && header[3] == 'F'.code.toByte()
+        if (isRiff) {
+            var pos = 12L
+            val chunkHeader = ByteArray(8)
+            while (pos + 8L <= fileLen) {
+                raf.seek(pos)
+                raf.readFully(chunkHeader)
+                val chunkLen = ((chunkHeader[4].toInt() and 0xff) or
+                    ((chunkHeader[5].toInt() and 0xff) shl 8) or
+                    ((chunkHeader[6].toInt() and 0xff) shl 16) or
+                    ((chunkHeader[7].toInt() and 0xff) shl 24)).toLong() and 0xffffffffL
+                val isData = chunkHeader[0] == 'd'.code.toByte() && chunkHeader[1] == 'a'.code.toByte() &&
+                    chunkHeader[2] == 't'.code.toByte() && chunkHeader[3] == 'a'.code.toByte()
+                if (isData) {
+                    dataOffset = pos + 8L
+                    dataSize = minOf(chunkLen, (fileLen - dataOffset).coerceAtLeast(0L))
+                    break
+                }
+                val nextPos = pos + 8L + chunkLen + (chunkLen and 1L)
+                if (nextPos <= pos) break
+                pos = nextPos
+            }
+        }
+        return dataOffset to (dataSize / 2L).coerceAtLeast(0L)
+    }
+
+    /**
+     * Picks a split point near [TARGET_WINDOW_SEC] (capped at [MAX_WINDOW_SEC]) at the
+     * lowest-RMS 100 ms frame in the search band so speech is cut in a natural pause.
+     */
+    internal fun findSplitSampleIndex(
+        samples: FloatArray,
+        startSample: Int,
+        totalSamples: Int,
+        sampleRate: Int = ASR_SAMPLE_RATE,
+    ): Int {
+        val remaining = totalSamples - startSample
+        val maxWindow = MAX_WINDOW_SEC * sampleRate
+        if (remaining <= maxWindow) return totalSamples
+
+        val targetEnd = startSample + TARGET_WINDOW_SEC * sampleRate
+        val searchStart = (targetEnd - VALLEY_SEARCH_SEC * sampleRate).coerceAtLeast(startSample + sampleRate)
+        val searchEnd = minOf(startSample + maxWindow, totalSamples)
+        val frameSize = (sampleRate / 10).coerceAtLeast(1) // 100 ms
+
+        var bestIndex = targetEnd.coerceIn(searchStart, searchEnd)
+        var bestRms = Double.POSITIVE_INFINITY
+
+        var cursor = searchStart
+        while (cursor + frameSize <= searchEnd) {
+            var sumSq = 0.0
+            for (i in cursor until cursor + frameSize) {
+                val s = samples[i].toDouble()
+                sumSq += s * s
+            }
+            val rms = sqrt(sumSq / frameSize)
+            if (rms < bestRms) {
+                bestRms = rms
+                bestIndex = cursor + frameSize / 2
+            }
+            cursor += frameSize
+        }
+        return bestIndex
+    }
+
+    /**
+     * Converts SenseVoice subword tokens + relative timestamps into clean monotonic word/character
+     * [TimedVoiceToken]s strictly bounded within `[windowStartMs, windowStartMs + windowDurationMs]`.
+     */
+    internal fun mergeTimedTokens(
+        tokens: Array<String>,
+        timestampsSec: FloatArray,
+        fallbackText: String,
+        windowStartMs: Long,
+        windowDurationMs: Long,
+    ): List<TimedVoiceToken> {
+        val windowEndMs = windowStartMs + windowDurationMs.coerceAtLeast(1L)
+        if (tokens.isEmpty() || timestampsSec.size < tokens.size) {
+            return distributeFallbackText(fallbackText, windowStartMs, windowEndMs)
+        }
+
+        data class RawPiece(
+            val text: String,
+            val startsNewWord: Boolean,
+            val startMs: Long,
+            val endMs: Long,
+        )
+
+        val pieces = mutableListOf<RawPiece>()
+        var lastStartMs = windowStartMs
+        for (i in tokens.indices) {
+            val raw = tokens[i]
+            if (raw.isEmpty() || (raw.startsWith("<|") && raw.endsWith("|>"))) continue
+            val startsNewWord = raw.startsWith("\u2581") || raw.startsWith(" ")
+            val cleaned = raw.replace("\u2581", "").trim()
+            if (cleaned.isEmpty()) continue
+
+            val rawSec = timestampsSec[i]
+            val offsetMs = if (rawSec.isFinite() && rawSec > 0f) (rawSec * 1000f).toLong() else 0L
+            val startMs = (windowStartMs + offsetMs).coerceIn(lastStartMs, windowEndMs - 1L)
+            lastStartMs = startMs
+
+            val nextRawSec = if (i + 1 < timestampsSec.size) timestampsSec[i + 1] else Float.NaN
+            val nextStartMs = if (nextRawSec.isFinite() && nextRawSec >= 0f) {
+                windowStartMs + (nextRawSec * 1000f).toLong()
+            } else {
+                minOf(windowEndMs, startMs + 320L)
+            }
+            val minEndMs = minOf(windowEndMs, startMs + 60L).coerceAtLeast(startMs + 1L)
+            val maxEndMs = minOf(windowEndMs, startMs + 650L).coerceAtLeast(minEndMs)
+            val endMs = nextStartMs.coerceIn(minEndMs, maxEndMs)
+
+            pieces += RawPiece(
+                text = cleaned,
+                startsNewWord = startsNewWord,
+                startMs = startMs,
+                endMs = endMs,
+            )
+        }
+
+        if (pieces.isEmpty()) {
+            return distributeFallbackText(fallbackText, windowStartMs, windowEndMs)
+        }
+
+        val merged = mutableListOf<TimedVoiceToken>()
+        for (piece in pieces) {
+            val isTrailingPunctuation = piece.text.all { it in "，。！？、；：,.!?;:’”）)]】" }
+            if (isTrailingPunctuation && merged.isNotEmpty()) {
+                val prev = merged.removeAt(merged.lastIndex)
+                merged += prev.copy(
+                    text = prev.text + piece.text,
+                    endMs = minOf(windowEndMs, maxOf(prev.endMs, piece.endMs)),
+                )
+                continue
+            }
+
+            val isContractionJoiner = !piece.startsNewWord && (piece.text == "'" || piece.text == "-")
+            val isLatinSubword = !piece.startsNewWord &&
+                piece.text.all { it.code < 128 && (it.isLetterOrDigit() || it == '\'' || it == '-') }
+            if ((isLatinSubword || isContractionJoiner) && merged.isNotEmpty()) {
+                val prev = merged.last()
+                val prevTail = prev.text.lastOrNull()
+                val prevIsLatin = prevTail != null && prevTail.code < 128 &&
+                    (prevTail.isLetterOrDigit() || prevTail == '\'' || prevTail == '-')
+                if (prevIsLatin && piece.startMs - prev.endMs <= 220L) {
+                    merged[merged.lastIndex] = prev.copy(
+                        text = prev.text + piece.text,
+                        endMs = minOf(windowEndMs, maxOf(prev.endMs, piece.endMs)),
+                    )
+                    continue
+                }
+            }
+
+            merged += TimedVoiceToken(
+                text = piece.text,
+                startMs = piece.startMs,
+                endMs = minOf(windowEndMs, piece.endMs),
+            )
+        }
+        return merged
+    }
+
+    private fun distributeFallbackText(
+        text: String,
+        windowStartMs: Long,
+        windowEndMs: Long,
+    ): List<TimedVoiceToken> {
+        val cleaned = text.replace(Regex("<\\|[^|]+\\|>"), "").trim()
+        if (cleaned.isEmpty()) return emptyList()
+
+        val units = mutableListOf<String>()
+        val latinBuf = StringBuilder()
+        fun flushLatin() {
+            if (latinBuf.isNotEmpty()) {
+                units += latinBuf.toString()
+                latinBuf.clear()
+            }
+        }
+        for (ch in cleaned) {
+            when {
+                ch.isWhitespace() -> flushLatin()
+                ch.code < 128 && (ch.isLetterOrDigit() || ch == '\'' || ch == '-') -> latinBuf.append(ch)
+                else -> {
+                    flushLatin()
+                    units += ch.toString()
+                }
+            }
+        }
+        flushLatin()
+        if (units.isEmpty()) return emptyList()
+
+        val span = (windowEndMs - windowStartMs).coerceAtLeast(units.size.toLong())
+        val step = span.toDouble() / units.size.toDouble()
+        return units.mapIndexed { idx, unit ->
+            val s = windowStartMs + (idx * step).toLong()
+            val e = (windowStartMs + ((idx + 1) * step).toLong()).coerceAtLeast(s + 1L)
+            TimedVoiceToken(text = unit, startMs = s, endMs = minOf(windowEndMs, e))
         }
     }
 
@@ -174,7 +504,9 @@ object AndroidVoiceInference {
 
     internal suspend fun withModelReleased(target: LocalVoiceInstallTarget, block: () -> Unit) {
         when (target) {
-            LocalVoiceInstallTarget.STT -> sttMutex.withLock { block() }
+            LocalVoiceInstallTarget.STT -> sttMutex.withLock {
+                batchSttMutex.withLock { block() }
+            }
             LocalVoiceInstallTarget.TTS -> ttsMutex.withLock {
                 releaseJob?.cancel()
                 releaseTtsLocked()

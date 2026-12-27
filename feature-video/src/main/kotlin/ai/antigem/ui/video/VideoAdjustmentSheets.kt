@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,6 +38,9 @@ import ai.antigem.core.video.CaptionPreset
 import ai.antigem.core.video.EditRequest
 import ai.antigem.core.video.EditStyle
 import ai.antigem.core.video.Media3VideoEngine
+import ai.antigem.data.local.LocalVoiceInstallTarget
+import ai.antigem.data.local.LocalVoiceModelPhase
+import ai.antigem.data.local.LocalVoiceModelState
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -326,29 +331,107 @@ internal fun VideoExportSheet(
 
 @Composable
 internal fun VideoAsrConfigSheet(
+    localVoiceState: LocalVoiceModelState,
     initialEndpoint: String,
     initialApiKey: String,
     initialModel: String,
-    onSave: (endpoint: String, apiKey: String, model: String) -> Unit,
+    initialPreferCloud: Boolean,
+    onInstallLocalModel: () -> Unit,
+    onCancelLocalInstall: () -> Unit,
+    onSave: (endpoint: String, apiKey: String, model: String, preferCloud: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var endpoint by remember(initialEndpoint) { mutableStateOf(initialEndpoint) }
     var apiKey by remember(initialApiKey) { mutableStateOf(initialApiKey) }
     var model by remember(initialModel) { mutableStateOf(initialModel) }
+    var preferCloud by remember(initialPreferCloud) { mutableStateOf(initialPreferCloud) }
+    val isInstallingStt = localVoiceState.phase == LocalVoiceModelPhase.INSTALLING &&
+        localVoiceState.activeTarget == LocalVoiceInstallTarget.STT
+    val hasCloudFields = endpoint.isNotBlank() && apiKey.isNotBlank()
 
     DsSnapBottomSheet(
         onDismiss = onDismiss,
         heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { dismiss ->
-        SheetHeader(title = "云端转写设置", onDone = dismiss)
+        SheetHeader(title = "语音转写设置", onDone = dismiss)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
                 .padding(bottom = AgclioDesign.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            DsSectionHeader("Whisper 兼容接口")
+            DsSectionHeader("本地离线模型（默认）")
+            DsCard(
+                containerColor = dsGroupedCardColor(),
+                contentPadding = PaddingValues(AgclioDesign.spacing.md),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                ) {
+                    when {
+                        localVoiceState.hasModel -> {
+                            Text(
+                                text = "SenseVoice 离线模型已就绪",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "与语音输入共用同一本地模型，导入视频时自动生成逐词时间轴。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        isInstallingStt -> {
+                            val pct = (localVoiceState.progress ?: 0).coerceIn(0, 100) / 100f
+                            DsProgress(
+                                progress = pct,
+                                label = localVoiceState.detail.ifBlank { "正在下载 SenseVoice 模型…" },
+                                showPercent = localVoiceState.progress != null,
+                            )
+                            DsButton(
+                                text = "取消下载",
+                                onClick = onCancelLocalInstall,
+                                kind = DsButtonKind.TEXT,
+                                size = DsButtonSize.COMPACT,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = "尚未下载本地模型",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "约 228 MB，下载后支持完全离线识别，无需配置云端 API Key。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (localVoiceState.phase == LocalVoiceModelPhase.ERROR &&
+                                localVoiceState.activeTarget == LocalVoiceInstallTarget.STT &&
+                                localVoiceState.detail.isNotBlank()
+                            ) {
+                                Text(
+                                    text = localVoiceState.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                            DsButton(
+                                text = "下载离线模型",
+                                onClick = onInstallLocalModel,
+                                kind = DsButtonKind.SECONDARY,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+
+            DsSectionHeader("云端 Whisper 接口（可选）")
             DsCard(
                 containerColor = dsGroupedCardColor(),
                 contentPadding = PaddingValues(0.dp),
@@ -374,10 +457,18 @@ internal fun VideoAsrConfigSheet(
                     placeholder = "whisper-1",
                     onValueChange = { model = it },
                 )
+                if (hasCloudFields) {
+                    SheetRowDivider()
+                    UniformToggleRow(
+                        title = "优先使用云端转写",
+                        checked = preferCloud,
+                        onCheckedChange = { preferCloud = it },
+                    )
+                }
             }
             DsButton(
                 text = "保存设置",
-                onClick = { onSave(endpoint, apiKey, model) },
+                onClick = { onSave(endpoint, apiKey, model, preferCloud) },
                 kind = DsButtonKind.PRIMARY,
                 modifier = Modifier.fillMaxWidth(),
             )

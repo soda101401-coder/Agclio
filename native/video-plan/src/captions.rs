@@ -1,5 +1,5 @@
 use crate::breaks::{apart, contains_cjk, split_phrases, visual_units};
-use crate::model::{CaptionEvent, CaptionPreset, KeptSegment, Token};
+use crate::model::{CaptionEvent, CaptionPreset, CaptionWordTiming, KeptSegment, Token};
 use crate::rules::is_clause_end;
 
 /// Maps a source-timeline timestamp (ms) onto the continuous output timeline (ms).
@@ -33,7 +33,8 @@ pub fn wrap_caption_lines(text: &str, max_units_per_line: usize) -> Vec<String> 
         return Vec::new();
     }
     let limit = (max_units_per_line.max(6)) as f32;
-    if visual_units(trimmed) <= limit {
+    let total_units = visual_units(trimmed);
+    if total_units <= limit {
         return vec![trimmed.to_owned()];
     }
 
@@ -47,28 +48,56 @@ pub fn wrap_caption_lines(text: &str, max_units_per_line: usize) -> Vec<String> 
         }
     }
 
-    let mut lines: Vec<String> = Vec::new();
-    let mut current = String::new();
-    let mut current_units = 0.0f32;
+    if pieces.len() <= 1 {
+        return vec![trimmed.to_owned()];
+    }
 
-    for piece in pieces {
-        let piece_units = visual_units(&piece);
-        if !current.is_empty() && current_units + piece_units > limit {
-            lines.push(current.trim().to_owned());
-            current = piece;
-            current_units = piece_units;
-        } else {
-            current.push_str(&piece);
-            current_units += piece_units;
+    // Find the balanced 2-line split closest to half the total visual width while
+    // preferring splits where both lines fit inside `limit`.
+    let mut prefix_units = Vec::with_capacity(pieces.len() + 1);
+    prefix_units.push(0.0f32);
+    for p in &pieces {
+        let next = prefix_units.last().copied().unwrap_or(0.0) + visual_units(p);
+        prefix_units.push(next);
+    }
+
+    let half = total_units / 2.0;
+    let mut best_idx = 1usize;
+    let mut best_score = f32::INFINITY;
+
+    for split in 1..pieces.len() {
+        let left_u = prefix_units[split];
+        let right_u = total_units - left_u;
+        let overflow = (left_u - limit).max(0.0) + (right_u - limit).max(0.0);
+        let imbalance = (left_u - half).abs();
+        let score = overflow * 100.0 + imbalance;
+        if score < best_score {
+            best_score = score;
+            best_idx = split;
         }
     }
-    if !current.trim().is_empty() {
-        lines.push(current.trim().to_owned());
+
+    let line1 = pieces[..best_idx].concat().trim().to_owned();
+    let line2 = pieces[best_idx..].concat().trim().to_owned();
+    match (line1.is_empty(), line2.is_empty()) {
+        (true, true) => vec![trimmed.to_owned()],
+        (false, true) => vec![line1],
+        (true, false) => vec![line2],
+        (false, false) => vec![line1, line2],
     }
-    if lines.is_empty() {
-        vec![trimmed.to_owned()]
+}
+
+/// Strips trailing CJK periods/commas (`。`, `，`, `、`) that clutter short-form mobile captions,
+/// while preserving expressive punctuation (`？`, `！`, `…`).
+fn strip_trailing_cjk_punct(text: &str) -> String {
+    let trimmed = text.trim();
+    if contains_cjk(trimmed) {
+        trimmed
+            .trim_end_matches(['。', '，', '、', ',', '.'])
+            .trim()
+            .to_owned()
     } else {
-        lines
+        trimmed.to_owned()
     }
 }
 
@@ -80,15 +109,23 @@ fn join_tokens_text(tokens: &[&Token]) -> String {
             continue;
         }
         if idx > 0 {
-            let prev_cjk = out.chars().last().map(|c| contains_cjk(&c.to_string())).unwrap_or(false);
-            let curr_cjk = piece.chars().next().map(|c| contains_cjk(&c.to_string())).unwrap_or(false);
+            let prev_cjk = out
+                .chars()
+                .last()
+                .map(|c| contains_cjk(&c.to_string()))
+                .unwrap_or(false);
+            let curr_cjk = piece
+                .chars()
+                .next()
+                .map(|c| contains_cjk(&c.to_string()))
+                .unwrap_or(false);
             if !prev_cjk && !curr_cjk && !piece.starts_with([',', '.', '!', '?', ';', ':']) {
                 out.push(' ');
             }
         }
         out.push_str(piece);
     }
-    out
+    strip_trailing_cjk_punct(&out)
 }
 
 /// Generates output-timeline caption events from kept tokens & kept segments.
@@ -140,6 +177,19 @@ pub fn build_captions(
         }
         let lines = wrap_caption_lines(&text, max_units_per_line);
         let token_ids = bucket.iter().map(|t| t.id).collect();
+        let words = bucket
+            .iter()
+            .filter_map(|t| {
+                let ws = map_src_to_out(t.start_ms, segments)?;
+                let we = map_src_to_out(t.end_ms, segments).unwrap_or(ws).max(ws);
+                Some(CaptionWordTiming {
+                    token_id: t.id,
+                    text: t.text.trim().to_owned(),
+                    out_start_ms: ws,
+                    out_end_ms: we,
+                })
+            })
+            .collect();
         events.push(CaptionEvent {
             index: events.len() + 1,
             out_start_ms: out_start,
@@ -147,6 +197,7 @@ pub fn build_captions(
             text,
             lines,
             token_ids,
+            words,
         });
         bucket.clear();
     };

@@ -2,12 +2,13 @@
 //!
 //! Compiles `(MediaProbe, Transcript, EditRequest)` into immutable versioned `EditPlan`
 //! snapshots with:
-//! - True retake-pair deletion (cue + aborted preceding sentence)
+//! - True retake-pair deletion (single & multi-token cues + aborted preceding sentence)
 //! - Neighbor-clamped breath padding (never bleeds into adjacent deleted tokens)
 //! - Asymmetric 60/40 mid-sentence vs. end-of-sentence beat preservation on compressed pauses
 //! - Cooldown-gated jump-cut punch-in anchored to natural eye line (`0.38`)
-//! - Anti-flicker kept-island merging (`min_kept_island_ms`) & clamped audio declick fade
-//! - BudouX `zh-hans` Chinese subtitle phrase wrapping, platform safe zones, and SRT retiming
+//! - Anti-flicker kept-island merging (`min_kept_island_ms` capped by `max_bridge_gap_ms`)
+//! - BudouX `zh-hans` balanced 2-line Chinese subtitle wrapping, 2026 platform safe zones,
+//!   word-level output timings, CPS QC warnings, and SRT retiming
 //! - Incremental `EditPatch` merging so partial UI/Agent edits never clobber prior state
 
 pub mod breaks;
@@ -20,8 +21,8 @@ pub mod rules;
 pub use breaks::{apart, split_phrases, visual_units};
 pub use captions::{build_captions, map_src_to_out, render_srt, wrap_caption_lines};
 pub use model::{
-    AspectRatio, CaptionEvent, CaptionPreset, EditPatch, EditPlan, EditRequest, EditStyle,
-    KeptSegment, MediaProbe, PlanStats, SafeZone, Token, TokenKind, Transcript,
+    AspectRatio, CaptionEvent, CaptionPreset, CaptionWordTiming, EditPatch, EditPlan, EditRequest,
+    EditStyle, KeptSegment, MediaProbe, PlanStats, SafeZone, Token, TokenKind, Transcript,
 };
 pub use pack::{pack_transcript, PackedTranscript};
 pub use planner::build_plan;
@@ -82,6 +83,26 @@ mod tests {
     }
 
     #[test]
+    fn multi_word_retake_cue_deletes_aborted_take() {
+        let transcript = Transcript {
+            language: "en".to_owned(),
+            tokens: vec![
+                tok(0, "Hello.", 0, 400),
+                tok(1, "Today", 600, 900),
+                tok(2, "we", 920, 1100),
+                tok(3, "start", 1200, 1450),
+                tok(4, "over", 1460, 1750),
+                tok(5, "Today", 2200, 2600),
+            ],
+        };
+        let plan = build_plan("p_multi", 1, &sample_probe(), &transcript, &EditRequest::default());
+        assert!(!plan.tokens[0].deleted);
+        assert!(plan.tokens[1].deleted && plan.tokens[2].deleted);
+        assert!(plan.tokens[3].deleted && plan.tokens[4].deleted);
+        assert!(!plan.tokens[5].deleted);
+    }
+
+    #[test]
     fn breath_padding_never_bleeds_into_adjacent_deleted_filler() {
         let transcript = Transcript {
             language: "zh".to_owned(),
@@ -103,7 +124,7 @@ mod tests {
             language: "zh".to_owned(),
             tokens: vec![
                 tok(0, "第一句。", 0, 800),
-                // 2000ms pause after sentence end -> Natural keeps 450ms beat (270ms tail / 180ms head).
+                // 2000ms pause after sentence end -> Natural keeps 350ms beat (210ms tail / 140ms head).
                 tok(1, "第二句。", 2800, 3600),
             ],
         };
@@ -112,10 +133,33 @@ mod tests {
         assert_eq!(plan.kept_segments.len(), 2);
         let kept_tail = plan.kept_segments[0].src_end_ms - 800;
         let kept_head = 2800 - plan.kept_segments[1].src_start_ms;
-        assert_eq!(kept_tail, 270);
-        assert_eq!(kept_head, 180);
-        assert_eq!(plan.kept_segments[0].audio_fade_ms, 8);
+        assert_eq!(kept_tail, 210);
+        assert_eq!(kept_head, 140);
+        assert_eq!(plan.kept_segments[0].audio_fade_ms, 24);
         assert_eq!(plan.safe_zone, SafeZone::for_aspect(AspectRatio::Portrait9x16));
+    }
+
+    #[test]
+    fn pause_thresholds_fire_at_documented_style_floors() {
+        for (style, gap_ms) in [
+            (EditStyle::Tight, 320u64),
+            (EditStyle::Natural, 520u64),
+            (EditStyle::Podcast, 820u64),
+        ] {
+            let transcript = Transcript {
+                language: "zh".to_owned(),
+                tokens: vec![
+                    tok(0, "前半句", 0, 600),
+                    tok(1, "后半句", 600 + gap_ms, 1200 + gap_ms),
+                ],
+            };
+            let req = EditRequest {
+                style,
+                ..Default::default()
+            };
+            let plan = build_plan("p_thresh", 1, &sample_probe(), &transcript, &req);
+            assert_eq!(plan.stats.pause_cuts, 1, "style {style:?} should cut {gap_ms}ms pause");
+        }
     }
 
     #[test]
@@ -138,17 +182,29 @@ mod tests {
     }
 
     #[test]
-    fn anti_flicker_bridges_tiny_kept_island() {
-        let transcript = Transcript {
+    fn anti_flicker_bridges_short_gap_only_and_never_reinserts_long_dead_air() {
+        // Short gap (520ms -> cut gap ~300ms <= 600ms cap) bridges tiny island.
+        let short_gap = Transcript {
             language: "zh".to_owned(),
             tokens: vec![
                 tok(0, "开场", 0, 200),
-                tok(1, "正文很长一段内容。", 1400, 3000),
+                tok(1, "正文很长一段内容。", 720, 2200),
             ],
         };
-        let plan = build_plan("p4", 1, &sample_probe(), &transcript, &EditRequest::default());
-        assert_eq!(plan.kept_segments.len(), 1);
-        assert!(plan.stats.merged_islands >= 1);
+        let bridged = build_plan("p4a", 1, &sample_probe(), &short_gap, &EditRequest::default());
+        assert_eq!(bridged.kept_segments.len(), 1);
+        assert!(bridged.stats.merged_islands >= 1);
+
+        // Long gap (1800ms -> cut gap ~1580ms > 600ms cap) must NOT re-insert dead air.
+        let long_gap = Transcript {
+            language: "zh".to_owned(),
+            tokens: vec![
+                tok(0, "开场", 0, 200),
+                tok(1, "正文很长一段内容。", 2000, 3600),
+            ],
+        };
+        let unbridged = build_plan("p4b", 1, &sample_probe(), &long_gap, &EditRequest::default());
+        assert_eq!(unbridged.kept_segments.len(), 2);
     }
 
     #[test]
@@ -176,18 +232,49 @@ mod tests {
     }
 
     #[test]
-    fn budoux_wraps_chinese_without_orphaning_punctuation() {
+    fn budoux_wraps_into_at_most_two_balanced_lines_without_orphaning_punctuation() {
         let text = "今天天气非常好，我们一起去公园散步吧！";
         let phrases = split_phrases(text);
         assert!(phrases.len() > 2, "expected multiple Chinese phrases: {phrases:?}");
         assert_eq!(phrases.concat(), text);
 
         let lines = wrap_caption_lines(text, 10);
-        assert!(lines.len() >= 2, "expected wrapped lines: {lines:?}");
+        assert_eq!(lines.len(), 2, "expected balanced 2-line wrap: {lines:?}");
         for line in &lines {
             let first = line.chars().next().unwrap();
             assert!(!breaks::never_first(first), "line started with forbidden mark: {line}");
         }
+    }
+
+    #[test]
+    fn captions_strip_trailing_cjk_period_and_emit_word_timings() {
+        let transcript = Transcript {
+            language: "zh".to_owned(),
+            tokens: vec![
+                tok(0, "今天", 0, 400),
+                tok(1, "讲剪辑。", 420, 1000),
+            ],
+        };
+        let plan = build_plan("p_cap", 1, &sample_probe(), &transcript, &EditRequest::default());
+        assert_eq!(plan.captions.len(), 1);
+        assert_eq!(plan.captions[0].text, "今天讲剪辑");
+        assert_eq!(plan.captions[0].words.len(), 2);
+    }
+
+    #[test]
+    fn packed_transcript_avoids_bogus_space_after_strikethrough_cjk() {
+        let mut deleted = tok(0, "嗯", 0, 200);
+        deleted.deleted = true;
+        let kept = tok(1, "好的", 210, 500);
+        let packed = pack_transcript(
+            &Transcript {
+                language: "zh".to_owned(),
+                tokens: vec![deleted, kept],
+            },
+            500,
+        );
+        assert!(packed.markdown.contains("~~嗯~~好的"));
+        assert!(!packed.markdown.contains("~~嗯~~ 好的"));
     }
 
     #[test]

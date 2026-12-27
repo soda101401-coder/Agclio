@@ -25,21 +25,25 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import java.io.File
+import kotlin.math.abs
 
 /**
  * Hardware-accelerated Android Media3 composition & export engine for Agclio [EditPlan].
  *
  * Key mobile invariants enforced:
  * - Single-pass GPU composition via `Media3 Transformer` (no intermediate `.mov`/PNG bloat).
- * - OpenGL HDR-to-SDR tone-mapping (`HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL`) so 10-bit
- *   HLG / HDR10+ phone recordings export with accurate BT.709 colors.
- * - Eye-line anchored punch-in zoom (`focusX`, `focusY = 0.38`) clamped to frame bounds so
- *   zooming never exposes black edges.
+ * - Conditional OpenGL HDR-to-SDR tone-mapping (`HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL`)
+ *   when source media is HDR, with automatic fallback retry to `FORCE_INTERPRET_HDR_AS_SDR`
+ *   if a device GL driver fails.
+ * - Eye-line anchored punch-in zoom & `focusX` horizontal reframing clamped to frame bounds.
  * - Safe handling of silent/no-audio recordings (`removeAudio = !plan.probe.hasAudio`).
- * - Sample-accurate [DeclickAudioProcessor] at cut boundaries + single-pass [CaptionBitmapOverlay].
+ * - Sample-accurate [DeclickAudioProcessor] at cut boundaries + tight-cropped [CaptionBitmapOverlay].
  */
 @OptIn(UnstableApi::class)
 object Media3VideoEngine {
+
+    /** Shared sentinel returned by [nextPreviewJumpTargetMs] when playhead passes the final kept segment. */
+    const val PREVIEW_END_SENTINEL: Long = -1L
 
     enum class ExportResolution(val shortSidePx: Int?) {
         P720(720),
@@ -48,7 +52,10 @@ object Media3VideoEngine {
     }
 
     sealed interface ExportState {
-        data class Progress(val percent: Int) : ExportState
+        data object Preparing : ExportState
+        data class Progress(val percent: Int) : ExportState {
+            val fraction: Float get() = percent.coerceIn(0, 100) / 100f
+        }
         data class Completed(
             val outputFile: File,
             val srtFile: File? = null,
@@ -102,20 +109,19 @@ object Media3VideoEngine {
     }
 
     /**
-     * Maps a source playback timestamp (`srcMs`) to the next valid kept segment for instant
-     * skip-cut preview in `ExoPlayer` without re-encoding.
+     * Maps a source playback timestamp (`srcMs`) to the next valid kept segment.
      *
-     * Returns `null` if `srcMs` is already inside a kept segment, or the target `srcStartMs`
-     * to seek to (or `-1L` when past the final kept segment).
+     * Returns `null` if `srcMs` is already inside a kept segment, the target `srcStartMs`
+     * to jump to, or [PREVIEW_END_SENTINEL] (`-1L`) when past the final kept segment.
      */
     fun nextPreviewJumpTargetMs(plan: EditPlan, currentSrcMs: Long): Long? {
         val segs = plan.keptSegments
-        if (segs.isEmpty()) return -1L
+        if (segs.isEmpty()) return PREVIEW_END_SENTINEL
         for (seg in segs) {
             if (currentSrcMs < seg.srcStartMs) return seg.srcStartMs
             if (currentSrcMs in seg.srcStartMs..seg.srcEndMs) return null
         }
-        return -1L
+        return PREVIEW_END_SENTINEL
     }
 
     /**
@@ -144,11 +150,19 @@ object Media3VideoEngine {
         sourceUri: Uri,
         plan: EditPlan,
         resolution: ExportResolution = ExportResolution.P1080,
+        hdrModeOverride: Int? = null,
     ): Composition {
         require(plan.keptSegments.isNotEmpty()) { "EditPlan has no kept segments to export." }
 
         val (outW, outH) = resolveOutputDimensions(plan.probe, plan.aspectRatio, resolution)
         val hasAudio = plan.probe.hasAudio
+        val srcRatio = plan.probe.width.coerceAtLeast(1).toFloat() / plan.probe.height.coerceAtLeast(1).toFloat()
+        val dstRatio = outW.toFloat() / outH.toFloat()
+        val horizontalCropSlack = if (srcRatio > dstRatio * 1.02f) {
+            (srcRatio / dstRatio) - 1f
+        } else {
+            0f
+        }
 
         val editedItems = plan.keptSegments.mapIndexed { idx, seg ->
             val mediaItem = MediaItem.Builder()
@@ -162,6 +176,13 @@ object Media3VideoEngine {
                 .build()
 
             val videoEffects = mutableListOf<Effect>()
+            // Apply horizontal reframing prior to crop when converting e.g. 16:9 -> 9:16 with off-center focusX.
+            if (horizontalCropSlack > 0.01f && abs(seg.focusX - 0.5f) > 0.01f) {
+                val ndcFocusX = (seg.focusX.coerceIn(0f, 1f) * 2f) - 1f
+                val shiftX = (-ndcFocusX * horizontalCropSlack).coerceIn(-horizontalCropSlack, horizontalCropSlack)
+                val reframeMatrix = Matrix().apply { postTranslate(shiftX, 0f) }
+                videoEffects += MatrixTransformation { _ -> reframeMatrix }
+            }
             videoEffects += Presentation.createForWidthAndHeight(
                 outW,
                 outH,
@@ -201,10 +222,15 @@ object Media3VideoEngine {
             globalVideoEffects += OverlayEffect(listOf(captionOverlay))
         }
 
-        return Composition.Builder(listOf(sequence))
+        val builder = Composition.Builder(listOf(sequence))
             .setEffects(Effects(emptyList(), globalVideoEffects))
-            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-            .build()
+        val hdrMode = hdrModeOverride ?: if (plan.probe.isHdr) {
+            Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL
+        } else {
+            Composition.HDR_MODE_KEEP_HDR
+        }
+        builder.setHdrMode(hdrMode)
+        return builder.build()
     }
 
     /**
@@ -226,48 +252,60 @@ object Media3VideoEngine {
         var transformer: Transformer? = null
         val progressHolder = ProgressHolder()
         var pollRunnable: Runnable? = null
+        var retriedHdrFallback = false
+        @Volatile var cancelled = false
 
-        val listener = object : Transformer.Listener {
-            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                pollRunnable?.let(mainHandler::removeCallbacks)
-                val srtFile = if (!srtContent.isNullOrBlank()) {
-                    File(outputFile.parentFile, outputFile.nameWithoutExtension + ".srt").also {
-                        it.writeText(srtContent, Charsets.UTF_8)
-                    }
-                } else {
-                    null
-                }
-                trySend(ExportState.Progress(100))
-                trySend(
-                    ExportState.Completed(
-                        outputFile = outputFile,
-                        srtFile = srtFile,
-                        durationMs = exportResult.durationMs.takeIf { it > 0 }
-                            ?: plan.stats.outputDurationMs,
-                    )
-                )
-                close()
-            }
-
-            override fun onError(
-                composition: Composition,
-                exportResult: ExportResult,
-                exportException: ExportException,
-            ) {
-                pollRunnable?.let(mainHandler::removeCallbacks)
-                trySend(
-                    ExportState.Failed(
-                        message = exportException.message ?: "视频硬件导出失败",
-                        cause = exportException,
-                    )
-                )
-                close()
-            }
-        }
-
-        mainHandler.post {
+        fun launchTransformer(hdrModeOverride: Int?) {
+            if (cancelled) return
             runCatching {
-                val composition = buildComposition(sourceUri, plan, resolution)
+                if (outputFile.exists()) outputFile.delete()
+                val composition = buildComposition(sourceUri, plan, resolution, hdrModeOverride)
+                val listener = object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                        pollRunnable?.let(mainHandler::removeCallbacks)
+                        val srtFile = if (!srtContent.isNullOrBlank()) {
+                            File(outputFile.parentFile, outputFile.nameWithoutExtension + ".srt").also {
+                                it.writeText(srtContent, Charsets.UTF_8)
+                            }
+                        } else {
+                            null
+                        }
+                        trySend(ExportState.Progress(100))
+                        trySend(
+                            ExportState.Completed(
+                                outputFile = outputFile,
+                                srtFile = srtFile,
+                                durationMs = exportResult.durationMs.takeIf { it > 0 }
+                                    ?: plan.stats.outputDurationMs,
+                            )
+                        )
+                        close()
+                    }
+
+                    override fun onError(
+                        composition: Composition,
+                        exportResult: ExportResult,
+                        exportException: ExportException,
+                    ) {
+                        pollRunnable?.let(mainHandler::removeCallbacks)
+                        if (cancelled) return
+                        if (plan.probe.isHdr && !retriedHdrFallback) {
+                            retriedHdrFallback = true
+                            mainHandler.post {
+                                launchTransformer(Composition.HDR_MODE_EXPERIMENTAL_FORCE_INTERPRET_HDR_AS_SDR)
+                            }
+                            return
+                        }
+                        trySend(
+                            ExportState.Failed(
+                                message = exportException.message ?: "视频硬件导出失败",
+                                cause = exportException,
+                            )
+                        )
+                        close()
+                    }
+                }
+
                 val built = Transformer.Builder(appContext)
                     .addListener(listener)
                     .build()
@@ -292,7 +330,10 @@ object Media3VideoEngine {
             }
         }
 
+        mainHandler.post { launchTransformer(hdrModeOverride = null) }
+
         awaitClose {
+            cancelled = true
             mainHandler.post {
                 pollRunnable?.let(mainHandler::removeCallbacks)
                 runCatching { transformer?.cancel() }

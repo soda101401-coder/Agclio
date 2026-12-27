@@ -12,10 +12,13 @@
 //! - Broadcasts `video.plan.updated` and `video.export.requested` events via `WsHub`.
 //! - Safely materializes the built-in `video-edit` skill into `<home>/.agclio/skills/video-edit/SKILL.md`.
 
+use std::collections::hash_map::RandomState;
 use std::collections::HashMap;
 use std::fs;
+use std::hash::{BuildHasher, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, State};
@@ -49,6 +52,8 @@ pub struct SessionRecord {
     pub active_version: u32,
     pub requests: Vec<EditRequest>,
     pub versions: Vec<EditPlan>,
+    #[serde(default)]
+    pub parent_versions: Vec<Option<u32>>,
 }
 
 impl SessionRecord {
@@ -156,9 +161,16 @@ fn valid_plan_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+static PLAN_ID_SEQ: AtomicU64 = AtomicU64::new(0);
+
 fn generate_plan_id() -> String {
     let now = chrono::Utc::now().timestamp_millis();
-    format!("vp_{now}")
+    let seq = PLAN_ID_SEQ.fetch_add(1, Ordering::Relaxed);
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_i64(now);
+    hasher.write_u64(seq);
+    let suffix = hasher.finish() & 0xFFFF_FFFF;
+    format!("vp_{now}_{suffix:08x}")
 }
 
 /// Safely materializes `<home>/.agclio/skills/video-edit/SKILL.md` without following symlinks
@@ -308,8 +320,10 @@ async fn apply_patch_core(
         &next_req,
     );
 
+    let parent = Some(record.active_version);
     record.requests.push(next_req);
     record.versions.push(plan.clone());
+    record.parent_versions.push(parent);
     record.active_version = next_version;
 
     save_session(state, &record)
@@ -372,6 +386,7 @@ async fn create_session(
         active_version: 1,
         requests: vec![body.request],
         versions: vec![plan.clone()],
+        parent_versions: vec![None],
     };
 
     if let Err(err) = save_session(&state, &record).await {
@@ -700,10 +715,26 @@ fn tool_definitions() -> Value {
                     "addRestoreTokenIds": { "type": "array", "items": { "type": "integer" } },
                     "mergeReplaceTerms": { "type": "object", "additionalProperties": { "type": "string" } },
                     "overridePauseMs": { "type": "integer" },
+                    "clearOverridePauseMs": { "type": "boolean" },
                     "overrideMinCutMs": { "type": "integer" },
-                    "overrideMaxCaptionChars": { "type": "integer" }
+                    "clearOverrideMinCutMs": { "type": "boolean" },
+                    "overrideMaxCaptionChars": { "type": "integer" },
+                    "clearOverrideMaxCaptionChars": { "type": "boolean" }
                 },
                 "required": ["planId"]
+            }
+        },
+        {
+            "name": "video_session",
+            "description": "List saved video editing sessions for restart recovery or switch active plan version (undo/redo).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["list", "select_version"] },
+                    "planId": { "type": "string", "description": "Required when action is select_version." },
+                    "version": { "type": "integer", "description": "1-based version number to activate when action is select_version." }
+                },
+                "required": ["action"]
             }
         },
         {
@@ -762,6 +793,64 @@ async fn handle_mcp_tool(
     tool_name: &str,
     args: Value,
 ) -> Response {
+    if tool_name == "video_session" {
+        let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
+        return match action {
+            "list" => {
+                let store_dir = state.store_dir.clone();
+                let disk_ids = tokio::task::spawn_blocking(move || list_record_ids_blocking(&store_dir))
+                    .await
+                    .unwrap_or_else(|_| Ok(Vec::new()))
+                    .unwrap_or_default();
+                let mut ids: std::collections::BTreeSet<String> = disk_ids.into_iter().collect();
+                {
+                    let guard = state.sessions.lock().await;
+                    ids.extend(guard.keys().cloned());
+                }
+                let payload = json!({ "planIds": ids.into_iter().collect::<Vec<_>>() });
+                mcp_tool_text(id, serde_json::to_string_pretty(&payload).unwrap_or_default(), false)
+            }
+            "select_version" => {
+                let Some(plan_id) = args.get("planId").and_then(Value::as_str) else {
+                    return mcp_tool_text(id, "Missing required argument: planId".to_owned(), true);
+                };
+                let Some(version) = args.get("version").and_then(Value::as_u64).map(|v| v as u32) else {
+                    return mcp_tool_text(id, "Missing required argument: version".to_owned(), true);
+                };
+                let mut record = match load_or_get_session(state, plan_id).await {
+                    Ok(Some(r)) => r,
+                    Ok(None) => return mcp_tool_text(id, format!("Session not found: {plan_id}"), true),
+                    Err(err) => return mcp_tool_text(id, err, true),
+                };
+                if version == 0 || (version as usize) > record.versions.len() {
+                    return mcp_tool_text(id, format!("Version out of range: {version}"), true);
+                }
+                record.active_version = version;
+                if let Err(err) = save_session(state, &record).await {
+                    return mcp_tool_text(id, err, true);
+                }
+                if let Some(p) = record.active_plan() {
+                    state.ws_hub.broadcast_v1(
+                        "default",
+                        "video.plan.updated",
+                        &json!({
+                            "planId": p.plan_id,
+                            "version": p.version,
+                            "stats": p.stats,
+                        }),
+                    );
+                }
+                let payload = json!({
+                    "planId": record.plan_id,
+                    "activeVersion": record.active_version,
+                    "versionCount": record.versions.len(),
+                });
+                mcp_tool_text(id, serde_json::to_string_pretty(&payload).unwrap_or_default(), false)
+            }
+            other => mcp_tool_text(id, format!("Unknown video_session action: {other}"), true),
+        };
+    }
+
     let Some(plan_id) = args.get("planId").and_then(Value::as_str) else {
         return mcp_tool_text(id, "Missing required argument: planId".to_owned(), true);
     };

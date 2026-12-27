@@ -14,19 +14,15 @@ import androidx.media3.common.OverlaySettings
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.StaticOverlaySettings
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
  * Single-pass GPU subtitle overlay for Media3 `OverlayEffect`.
  *
- * Draws pre-wrapped CJK/Latin caption lines from [EditPlan.captions] using Android's native
- * [StaticLayout], strictly respecting [EditPlan.safeZone].
- *
- * Important Media3 texture-cache invariant:
- * Media3's `BitmapOverlay` compares `Bitmap` object identity to decide whether to re-upload the
- * GL texture. We therefore cache the current `Bitmap` across all frames of the same cue, and
- * allocate a fresh `Bitmap` only when the active cue changes (plus a shared 2x2 transparent
- * bitmap for silent gaps) so texture updates are guaranteed without per-frame allocation.
+ * Draws tightly-cropped CJK/Latin caption bitmaps anchored into [EditPlan.safeZone] via
+ * Media3 NDC [StaticOverlaySettings] (avoiding ~8.3 MB full-frame bitmaps per cue), and
+ * uses deferred bitmap retention so a bitmap is never recycled while GL is still uploading.
  */
 @OptIn(UnstableApi::class)
 class CaptionBitmapOverlay(
@@ -40,33 +36,47 @@ class CaptionBitmapOverlay(
     private val emptyBitmap: Bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
     private var currentCueIndex: Int = -1
     private var currentBitmap: Bitmap = emptyBitmap
-
-    private val overlaySettings: OverlaySettings = StaticOverlaySettings.Builder()
-        .setOverlayFrameAnchor(0f, 0f)
-        .setBackgroundFrameAnchor(0f, 0f)
-        .build()
+    // Keep the immediately previous bitmap alive until the *next* cue switch so GL texture
+    // upload / identity caching can never hit a use-after-recycle error.
+    private var retiredBitmap: Bitmap? = null
 
     private val textSizePx: Float = (minOf(frameWidth, frameHeight) * 0.052f).coerceIn(28f, 84f)
 
+    // Bottom of the tight-cropped caption box sits at `safeZone.bottom` in Media3 NDC [-1, 1].
+    private val overlaySettings: OverlaySettings = StaticOverlaySettings.Builder()
+        .setOverlayFrameAnchor(0f, -1f)
+        .setBackgroundFrameAnchor(
+            0f,
+            (-1f + 2f * safeZone.bottom.coerceIn(0.02f, 0.85f)).coerceIn(-0.96f, 0.70f),
+        )
+        .build()
+
     private val fillPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+        color = when (preset) {
+            CaptionPreset.BOLD_CARD -> Color.rgb(0xFF, 0xD1, 0x66)
+            else -> Color.WHITE
+        }
         textSize = textSizePx
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        if (preset == CaptionPreset.CLEAN) {
-            setShadowLayer(textSizePx * 0.14f, 0f, textSizePx * 0.05f, Color.argb(150, 0, 0, 0))
+        if (preset == CaptionPreset.CLEAN || preset == CaptionPreset.MINIMAL) {
+            setShadowLayer(textSizePx * 0.14f, 0f, textSizePx * 0.05f, Color.argb(190, 0, 0, 0))
         }
     }
 
     private val strokePaint = TextPaint(fillPaint).apply {
         style = Paint.Style.STROKE
-        strokeWidth = (textSizePx * 0.08f).coerceAtLeast(3f)
+        strokeWidth = (textSizePx * 0.13f).coerceAtLeast(4f)
         strokeJoin = Paint.Join.ROUND
-        color = Color.argb(235, 12, 12, 14)
+        color = Color.argb(242, 12, 12, 14)
         clearShadowLayer()
     }
 
     private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(204, 14, 15, 18)
+        color = when (preset) {
+            CaptionPreset.BOLD_CARD -> Color.argb(224, 20, 23, 31)
+            CaptionPreset.MINIMAL -> Color.argb(136, 20, 23, 31)
+            else -> Color.TRANSPARENT
+        }
         style = Paint.Style.FILL
     }
 
@@ -91,8 +101,11 @@ class CaptionBitmapOverlay(
         } else {
             renderCueBitmap(cue)
         }
-        if (previous !== emptyBitmap && previous !== currentBitmap && !previous.isRecycled) {
-            previous.recycle()
+
+        val toRecycle = retiredBitmap
+        retiredBitmap = if (previous !== emptyBitmap && previous !== currentBitmap) previous else null
+        if (toRecycle != null && toRecycle !== emptyBitmap && !toRecycle.isRecycled) {
+            toRecycle.recycle()
         }
         return currentBitmap
     }
@@ -116,13 +129,6 @@ class CaptionBitmapOverlay(
         val text = if (cue.lines.isNotEmpty()) cue.lines.joinToString("\n") else cue.text
         if (text.isBlank()) return emptyBitmap
 
-        val bmp = Bitmap.createBitmap(
-            frameWidth.coerceAtLeast(2),
-            frameHeight.coerceAtLeast(2),
-            Bitmap.Config.ARGB_8888,
-        )
-        val canvas = Canvas(bmp)
-
         val sideMarginFrac = maxOf(safeZone.left, safeZone.right)
         val availWidth = (frameWidth * (1f - 2f * sideMarginFrac)).roundToInt().coerceAtLeast(160)
         val fillLayout = StaticLayout.Builder.obtain(text, 0, text.length, fillPaint, availWidth)
@@ -131,31 +137,31 @@ class CaptionBitmapOverlay(
             .setIncludePad(false)
             .build()
 
-        val safeBottomY = frameHeight * (1f - safeZone.bottom)
-        val blockTopY = (safeBottomY - fillLayout.height - textSizePx * 0.45f)
-            .coerceAtLeast(frameHeight * safeZone.top)
-        val leftX = (frameWidth - availWidth) / 2f
+        var maxLineW = 0f
+        for (i in 0 until fillLayout.lineCount) {
+            maxLineW = maxOf(maxLineW, fillLayout.getLineWidth(i))
+        }
 
-        if (preset == CaptionPreset.BOLD_CARD) {
-            var maxLineW = 0f
-            for (i in 0 until fillLayout.lineCount) {
-                maxLineW = maxOf(maxLineW, fillLayout.getLineWidth(i))
-            }
-            val padX = textSizePx * 0.55f
-            val padY = textSizePx * 0.30f
-            val centerX = frameWidth / 2f
-            val rect = RectF(
-                (centerX - maxLineW / 2f - padX).coerceAtLeast(frameWidth * safeZone.left),
-                (blockTopY - padY).coerceAtLeast(frameHeight * safeZone.top),
-                (centerX + maxLineW / 2f + padX).coerceAtMost(frameWidth * (1f - safeZone.right)),
-                (blockTopY + fillLayout.height + padY).coerceAtMost(safeBottomY),
-            )
-            val radius = textSizePx * 0.36f
+        val hasCard = preset == CaptionPreset.BOLD_CARD || preset == CaptionPreset.MINIMAL
+        val padX = if (hasCard) textSizePx * 0.55f else textSizePx * 0.28f
+        val padY = if (hasCard) textSizePx * 0.30f else textSizePx * 0.22f
+        val strokePad = if (preset == CaptionPreset.CLEAN) strokePaint.strokeWidth else 0f
+
+        val bmpW = ceil(maxLineW + (padX + strokePad) * 2f).toInt().coerceIn(4, frameWidth.coerceAtLeast(4))
+        val bmpH = ceil(fillLayout.height + (padY + strokePad) * 2f).toInt().coerceIn(4, frameHeight.coerceAtLeast(4))
+        val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+
+        if (hasCard) {
+            val rect = RectF(0f, 0f, bmpW.toFloat(), bmpH.toFloat())
+            val radius = textSizePx * 0.32f
             canvas.drawRoundRect(rect, radius, radius, cardPaint)
         }
 
+        val translateX = (bmpW - availWidth) / 2f
+        val translateY = padY + strokePad
         canvas.save()
-        canvas.translate(leftX, blockTopY)
+        canvas.translate(translateX, translateY)
         if (preset == CaptionPreset.CLEAN) {
             val strokeLayout = StaticLayout.Builder.obtain(text, 0, text.length, strokePaint, availWidth)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
@@ -171,6 +177,10 @@ class CaptionBitmapOverlay(
 
     override fun release() {
         super.release()
+        if (retiredBitmap != null && retiredBitmap !== emptyBitmap && retiredBitmap?.isRecycled == false) {
+            retiredBitmap?.recycle()
+        }
+        retiredBitmap = null
         if (currentBitmap !== emptyBitmap && !currentBitmap.isRecycled) {
             currentBitmap.recycle()
         }

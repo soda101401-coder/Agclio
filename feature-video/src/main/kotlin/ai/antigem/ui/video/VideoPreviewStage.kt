@@ -1,5 +1,6 @@
 package ai.antigem.ui.video
 
+import android.graphics.Matrix
 import android.net.Uri
 import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
@@ -30,8 +31,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -58,6 +62,7 @@ import ai.antigem.core.video.AspectRatio
 import ai.antigem.core.video.CaptionEvent
 import ai.antigem.core.video.CaptionPreset
 import ai.antigem.core.video.EditPlan
+import ai.antigem.core.video.KeptSegment
 import ai.antigem.core.video.Media3VideoEngine
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -70,10 +75,10 @@ import kotlinx.coroutines.isActive
 
 /**
  * Hardware-decoded Media3 ExoPlayer preview stage with:
- * - Real-time cut-skipping driven by [Media3VideoEngine.nextPreviewJumpTargetMs]
- * - Hold-to-compare original clip toggle
- * - Live GPU punch-in preview honoring eye-line `focusX` / `focusY`
- * - Live Compose caption rendering inside [EditPlan.safeZone]
+ * - Seamless pre-buffered `MediaItem.ClippingConfiguration` playlist playback across jump cuts
+ * - Hold-to-compare original uncut clip toggle
+ * - Center-crop `TextureView` transform + GPU punch-in preview matching [Media3VideoEngine]
+ * - Live Compose caption rendering aligned with [EditPlan.safeZone] and [CaptionBitmapOverlay]
  */
 @Composable
 internal fun VideoPreviewStage(
@@ -102,17 +107,42 @@ internal fun VideoPreviewStage(
         }
     }
 
+    var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
+
     DisposableEffect(player) {
         onDispose {
             player.release()
         }
     }
 
-    LaunchedEffect(sourceUri) {
-        player.setMediaItem(MediaItem.fromUri(sourceUri))
+    val useClippedPlaylist = !isComparingOriginal && plan.keptSegments.isNotEmpty()
+    val playlistKey = remember(sourceUri, useClippedPlaylist, plan.planId, plan.version, plan.keptSegments) {
+        Triple(sourceUri, useClippedPlaylist, plan.keptSegments.map { it.srcStartMs to it.srcEndMs })
+    }
+
+    // Load either a seamless clipped playlist (edited preview) or the raw uncut clip (compare mode).
+    LaunchedEffect(playlistKey) {
+        val wasPlaying = player.isPlaying
+        val anchorSrcMs = currentSourceMs.coerceAtLeast(0L)
+        if (useClippedPlaylist) {
+            val items = plan.keptSegments.map { seg ->
+                MediaItem.Builder()
+                    .setUri(sourceUri)
+                    .setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(seg.srcStartMs)
+                            .setEndPositionMs(seg.srcEndMs)
+                            .build()
+                    )
+                    .build()
+            }
+            val (segIdx, offsetMs) = resolvePlaylistPosition(plan.keptSegments, anchorSrcMs)
+            player.setMediaItems(items, segIdx, offsetMs)
+        } else {
+            player.setMediaItem(MediaItem.fromUri(sourceUri), anchorSrcMs)
+        }
         player.prepare()
-        val firstStart = latestPlan.keptSegments.firstOrNull()?.srcStartMs ?: 0L
-        if (firstStart > 0L) player.seekTo(firstStart)
+        if (wasPlaying) player.play()
     }
 
     LaunchedEffect(isVisible) {
@@ -123,32 +153,37 @@ internal fun VideoPreviewStage(
 
     LaunchedEffect(seekRequestMs) {
         if (seekRequestMs != null) {
-            player.seekTo(seekRequestMs.coerceAtLeast(0L))
-            latestOnTick(seekRequestMs.coerceAtLeast(0L), player.isPlaying)
+            val targetSrcMs = seekRequestMs.coerceAtLeast(0L)
+            if (useClippedPlaylist) {
+                val (segIdx, offsetMs) = resolvePlaylistPosition(latestPlan.keptSegments, targetSrcMs)
+                player.seekTo(segIdx, offsetMs)
+            } else {
+                player.seekTo(targetSrcMs)
+            }
+            latestOnTick(targetSrcMs, player.isPlaying)
             onSeekConsumed()
         }
     }
 
-    // 30 Hz playhead sync + real-time cut-skip loop.
+    // 30 Hz playhead sync: maps playlist item + offset cleanly back to source timeline ms.
     LaunchedEffect(player) {
         while (isActive) {
             val playing = player.isPlaying
-            val posMs = player.currentPosition.coerceAtLeast(0L)
-            if (playing && !latestComparing) {
-                val jumpTo = Media3VideoEngine.nextPreviewJumpTargetMs(latestPlan, posMs)
-                if (jumpTo != null) {
-                    if (jumpTo == Long.MAX_VALUE) {
-                        val restartMs = latestPlan.keptSegments.firstOrNull()?.srcStartMs ?: 0L
-                        player.pause()
-                        player.seekTo(restartMs)
-                        latestOnTick(restartMs, false)
-                    } else {
-                        player.seekTo(jumpTo)
-                        latestOnTick(jumpTo, true)
-                    }
-                } else {
-                    latestOnTick(posMs, true)
-                }
+            val segs = latestPlan.keptSegments
+            val inPlaylist = !latestComparing && segs.isNotEmpty()
+            val posMs = if (inPlaylist) {
+                val idx = player.currentMediaItemIndex.coerceIn(0, segs.lastIndex)
+                val seg = segs[idx]
+                (seg.srcStartMs + player.currentPosition.coerceAtLeast(0L)).coerceIn(seg.srcStartMs, seg.srcEndMs)
+            } else {
+                player.currentPosition.coerceAtLeast(0L)
+            }
+
+            if (player.playbackState == Player.STATE_ENDED && inPlaylist) {
+                val restartMs = segs.first().srcStartMs
+                player.pause()
+                player.seekTo(0, 0L)
+                latestOnTick(restartMs, false)
             } else {
                 latestOnTick(posMs, playing)
             }
@@ -170,17 +205,18 @@ internal fun VideoPreviewStage(
         }
     }
 
-    val targetRatio = remember(plan.aspectRatio, plan.probe) {
+    // `SafMediaProber` already stores display-oriented width/height; never swap rotation twice.
+    val sourceRatio = remember(plan.probe.width, plan.probe.height) {
+        val w = plan.probe.width.coerceAtLeast(1)
+        val h = plan.probe.height.coerceAtLeast(1)
+        w.toFloat() / h.toFloat()
+    }
+    val targetRatio = remember(plan.aspectRatio, sourceRatio) {
         when (plan.aspectRatio) {
             AspectRatio.PORTRAIT_9X16 -> 9f / 16f
             AspectRatio.LANDSCAPE_16X9 -> 16f / 9f
             AspectRatio.SQUARE_1X1 -> 1f
-            AspectRatio.ORIGINAL -> {
-                val w = plan.probe.width.coerceAtLeast(1)
-                val h = plan.probe.height.coerceAtLeast(1)
-                if (plan.probe.rotationDegrees % 180 != 0) h.toFloat() / w.toFloat()
-                else w.toFloat() / h.toFloat()
-            }
+            AspectRatio.ORIGINAL -> sourceRatio
         }
     }
 
@@ -207,9 +243,11 @@ internal fun VideoPreviewStage(
                     if (player.isPlaying) {
                         player.pause()
                     } else {
-                        if (!isComparingOriginal) {
+                        if (useClippedPlaylist && player.playbackState == Player.STATE_ENDED) {
+                            player.seekTo(0, 0L)
+                        } else if (!useClippedPlaylist && !isComparingOriginal) {
                             val jump = Media3VideoEngine.nextPreviewJumpTargetMs(plan, player.currentPosition)
-                            if (jump == Long.MAX_VALUE) {
+                            if (jump == Media3VideoEngine.PREVIEW_END_SENTINEL) {
                                 player.seekTo(plan.keptSegments.firstOrNull()?.srcStartMs ?: 0L)
                             } else if (jump != null) {
                                 player.seekTo(jump)
@@ -222,15 +260,24 @@ internal fun VideoPreviewStage(
             val scale = activeSegment?.scale?.coerceAtLeast(1f) ?: 1f
             val focusX = activeSegment?.focusX ?: 0.5f
             val focusY = activeSegment?.focusY ?: 0.38f
+            val stageHeight = maxHeight
+
+            // Keep TextureView aspect-ratio transform synchronized with `LAYOUT_SCALE_TO_FIT_WITH_CROP`.
+            LaunchedEffect(textureViewRef, sourceRatio, targetRatio, focusX) {
+                textureViewRef?.let { tv ->
+                    applyCenterCropTransform(tv, sourceRatio, targetRatio, focusX)
+                }
+            }
 
             AndroidView(
                 factory = { ctx ->
                     TextureView(ctx).also { tv ->
+                        textureViewRef = tv
                         player.setVideoTextureView(tv)
+                        tv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                            applyCenterCropTransform(tv, sourceRatio, targetRatio, focusX)
+                        }
                     }
-                },
-                update = { tv ->
-                    player.setVideoTextureView(tv)
                 },
                 modifier = Modifier
                     .fillMaxSize()
@@ -240,8 +287,8 @@ internal fun VideoPreviewStage(
                         if (scale > 1.001f) {
                             val maxTx = (size.width * (scale - 1f)) / 2f
                             val maxTy = (size.height * (scale - 1f)) / 2f
-                            val desiredTx = (0.5f - focusX) * size.width * scale
-                            val desiredTy = (0.5f - focusY) * size.height * scale
+                            val desiredTx = (0.5f - focusX) * size.width * (scale - 1f)
+                            val desiredTy = (0.5f - focusY) * size.height * (scale - 1f)
                             translationX = desiredTx.coerceIn(-maxTx, maxTx)
                             translationY = desiredTy.coerceIn(-maxTy, maxTy)
                         }
@@ -253,12 +300,13 @@ internal fun VideoPreviewStage(
                 SafeZoneGuideOverlay(plan = plan)
             }
 
-            // Live Compose caption overlay inside safe zone
+            // Live Compose caption overlay positioned proportionally inside safeZone.bottom
             if (activeCaption != null) {
                 LiveCaptionOverlay(
                     caption = activeCaption,
                     preset = plan.captionPreset,
-                    bottomFraction = plan.safeZone.bottom,
+                    bottomPad = (stageHeight * plan.safeZone.bottom.coerceIn(0.04f, 0.55f))
+                        .coerceAtLeast(12.dp),
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
@@ -353,6 +401,44 @@ internal fun VideoPreviewStage(
     }
 }
 
+private fun resolvePlaylistPosition(segments: List<KeptSegment>, srcMs: Long): Pair<Int, Long> {
+    if (segments.isEmpty()) return 0 to 0L
+    segments.forEachIndexed { idx, seg ->
+        if (srcMs < seg.srcStartMs) return idx to 0L
+        if (srcMs in seg.srcStartMs..seg.srcEndMs) return idx to (srcMs - seg.srcStartMs)
+    }
+    return 0 to 0L
+}
+
+private fun applyCenterCropTransform(
+    tv: TextureView,
+    sourceRatio: Float,
+    targetRatio: Float,
+    focusX: Float,
+) {
+    val viewW = tv.width.toFloat()
+    val viewH = tv.height.toFloat()
+    if (viewW <= 0f || viewH <= 0f || sourceRatio <= 0f || targetRatio <= 0f) return
+
+    var sx = 1f
+    var sy = 1f
+    if (sourceRatio > targetRatio) {
+        sx = sourceRatio / targetRatio
+    } else if (sourceRatio < targetRatio) {
+        sy = targetRatio / sourceRatio
+    }
+
+    val matrix = Matrix()
+    matrix.setScale(sx, sy, viewW / 2f, viewH / 2f)
+    if (sx > 1.01f) {
+        val maxShiftPx = viewW * (sx - 1f) / 2f
+        val desiredShiftPx = ((0.5f - focusX.coerceIn(0f, 1f)) * 2f * maxShiftPx)
+            .coerceIn(-maxShiftPx, maxShiftPx)
+        matrix.postTranslate(desiredShiftPx, 0f)
+    }
+    tv.setTransform(matrix)
+}
+
 @Composable
 private fun SafeZoneGuideOverlay(plan: EditPlan) {
     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -376,11 +462,10 @@ private fun SafeZoneGuideOverlay(plan: EditPlan) {
 private fun LiveCaptionOverlay(
     caption: CaptionEvent,
     preset: CaptionPreset,
-    bottomFraction: Float,
+    bottomPad: Dp,
     modifier: Modifier = Modifier,
 ) {
     val lines = if (caption.lines.isNotEmpty()) caption.lines else listOf(caption.text)
-    val bottomPad = (bottomFraction * 180f).coerceIn(14f, 64f).dp
     Column(
         modifier = modifier
             .fillMaxWidth()

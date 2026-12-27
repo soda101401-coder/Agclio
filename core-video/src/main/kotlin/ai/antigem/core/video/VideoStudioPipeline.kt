@@ -7,8 +7,9 @@ import java.io.File
 
 /**
  * End-to-end Android video studio orchestrator bridging:
- * SAF zero-copy probe -> 16 kHz mono audio extract (+ silence guard) -> Cloud ASR ->
- * Rust `local-bridge` versioned `EditPlan` -> Media3 hardware export.
+ * SAF zero-copy probe -> 16 kHz mono audio extract (+ silence guard) ->
+ * On-device SenseVoice / Cloud ASR -> Rust `local-bridge` versioned `EditPlan` ->
+ * Media3 hardware export.
  */
 class VideoStudioPipeline(
     context: Context,
@@ -48,7 +49,7 @@ class VideoStudioPipeline(
             skippedReason = "源视频无音轨，已跳过语音转写。"
             Transcript(language = language, tokens = emptyList())
         } else if (asrTranscriber == null) {
-            skippedReason = "未配置云端 ASR 引擎，已创建无字幕基础工程。"
+            skippedReason = "未安装离线语音模型且未配置云端转写，已创建无字幕基础工程。"
             Transcript(language = language, tokens = emptyList())
         } else {
             onStage(IngestStage.ExtractingAudio)

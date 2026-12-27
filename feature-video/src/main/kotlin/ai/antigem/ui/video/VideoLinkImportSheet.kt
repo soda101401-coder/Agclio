@@ -56,6 +56,7 @@ import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 private sealed interface LinkImportPhase {
     data object Idle : LinkImportPhase
@@ -68,7 +69,7 @@ private sealed interface LinkImportPhase {
  * Zero-config built-in link import sheet:
  * - Reads clipboard URL automatically when available
  * - Downloads direct video URLs immediately via [LinkMediaImporter]
- * - Falls back to an in-sheet WebView media sniffer (with guest cookies) for web share links
+ * - Falls back to an in-sheet WebView media sniffer (with guest + CDN cookies) for web share links
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -81,7 +82,7 @@ internal fun VideoLinkImportSheet(
     var rawInput by remember { mutableStateOf("") }
     var phase by remember { mutableStateOf<LinkImportPhase>(LinkImportPhase.Idle) }
     var expandWebView by remember { mutableStateOf(false) }
-    var sniffHandled by remember { mutableStateOf(false) }
+    val sniffHandled = remember { AtomicBoolean(false) }
 
     // Pre-fill from clipboard if it contains a valid HTTP(S) URL.
     LaunchedEffect(Unit) {
@@ -90,6 +91,17 @@ internal fun VideoLinkImportSheet(
         if (LinkMediaImporter.extractFirstUrl(clipText) != null) {
             rawInput = clipText
         }
+    }
+
+    fun mergeCookies(vararg urls: String?): String? {
+        val cm = CookieManager.getInstance()
+        val parts = linkedSetOf<String>()
+        for (url in urls) {
+            if (url.isNullOrBlank()) continue
+            val raw = runCatching { cm.getCookie(url) }.getOrNull().orEmpty()
+            raw.split(';').map { it.trim() }.filter { it.isNotEmpty() }.forEach { parts += it }
+        }
+        return parts.takeIf { it.isNotEmpty() }?.joinToString("; ")
     }
 
     fun startDownload(
@@ -114,7 +126,7 @@ internal fun VideoLinkImportSheet(
             }.onSuccess { file ->
                 onImported(Uri.fromFile(file))
             }.onFailure { err ->
-                sniffHandled = false
+                sniffHandled.set(false)
                 phase = LinkImportPhase.Failed(err.message ?: "视频下载失败，请检查链接或重试")
             }
         }
@@ -126,7 +138,11 @@ internal fun VideoLinkImportSheet(
             phase = LinkImportPhase.Failed("未识别到有效链接，请粘贴包含 http 或 https 的分享文案")
             return
         }
-        sniffHandled = false
+        if (LinkMediaImporter.isUnsupportedStreamingManifest(url)) {
+            phase = LinkImportPhase.Failed("当前链接是分段流媒体（HLS/DASH），暂不支持直链保存，请先下载 MP4 或从相册导入")
+            return
+        }
+        sniffHandled.set(false)
         if (LinkMediaImporter.looksLikeDirectVideoUrl(url)) {
             startDownload(mediaUrl = url, referer = null, userAgent = null, cookieHeader = null)
         } else {
@@ -254,8 +270,6 @@ internal fun VideoLinkImportSheet(
                         )
                     }
 
-                    // In-sheet WebView sniffer: auto-handles guest cookies and lets the user
-                    // complete a captcha interactively if a page requests verification.
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -278,16 +292,16 @@ internal fun VideoLinkImportSheet(
                                             request: WebResourceRequest?,
                                         ): WebResourceResponse? {
                                             val candidate = request?.url?.toString().orEmpty()
-                                            if (!sniffHandled &&
-                                                candidate.startsWith("http") &&
-                                                LinkMediaImporter.looksLikeDirectVideoUrl(candidate)
+                                            if (candidate.startsWith("http") &&
+                                                LinkMediaImporter.looksLikeDirectVideoUrl(candidate) &&
+                                                sniffHandled.compareAndSet(false, true)
                                             ) {
-                                                sniffHandled = true
                                                 val pageReferer = current.pageUrl
-                                                val cookie = runCatching {
-                                                    CookieManager.getInstance().getCookie(pageReferer)
-                                                }.getOrNull()
-                                                val ua = request?.requestHeaders?.get("User-Agent")
+                                                val cookie = mergeCookies(candidate, pageReferer)
+                                                val ua = request?.requestHeaders
+                                                    ?.entries
+                                                    ?.firstOrNull { it.key.equals("user-agent", ignoreCase = true) }
+                                                    ?.value
                                                 scope.launch(Dispatchers.Main) {
                                                     stopLoading()
                                                     startDownload(
@@ -303,7 +317,7 @@ internal fun VideoLinkImportSheet(
 
                                         override fun onPageFinished(view: WebView?, url: String?) {
                                             super.onPageFinished(view, url)
-                                            if (sniffHandled || view == null) return
+                                            if (sniffHandled.get() || view == null) return
                                             val js = """
                                                 (function() {
                                                   var v = document.querySelector('video');
@@ -323,12 +337,12 @@ internal fun VideoLinkImportSheet(
                                                     ?.replace("\\u0026", "&")
                                                     ?.replace("\\/", "/")
                                                     .orEmpty()
-                                                if (!sniffHandled && cleaned.startsWith("http")) {
-                                                    sniffHandled = true
+                                                if (cleaned.startsWith("http") &&
+                                                    !LinkMediaImporter.isUnsupportedStreamingManifest(cleaned) &&
+                                                    sniffHandled.compareAndSet(false, true)
+                                                ) {
                                                     val pageUrl = url ?: current.pageUrl
-                                                    val cookie = runCatching {
-                                                        CookieManager.getInstance().getCookie(pageUrl)
-                                                    }.getOrNull()
+                                                    val cookie = mergeCookies(cleaned, pageUrl)
                                                     val ua = view.settings.userAgentString
                                                     scope.launch(Dispatchers.Main) {
                                                         view.stopLoading()
