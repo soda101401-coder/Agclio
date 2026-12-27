@@ -252,7 +252,9 @@ internal fun ChatTimeline(
                         }
 
                         // web views of this chat's blocks stay alive while the chat is open; all destroyed when it is left
-                        val chatWebViewCache = remember(currentConv?.id) { ai.antigem.ui.components.ChatWebViewCache(context) }
+                        val chatWebViewCache = remember(viewModel.chatSessionKeyFor(currentConv), currentConv?.workingDirectory, currentConv?.workspaceUri) {
+                            ai.antigem.ui.components.ChatWebViewCache(context)
+                        }
                         DisposableEffect(chatWebViewCache) { onDispose { chatWebViewCache.close() } }
 
                         val readRustAttachment: suspend (ai.antigem.domain.model.ChatAttachment) -> ai.antigem.domain.model.ChatAttachment? = remember(viewModel) {

@@ -51,6 +51,8 @@ class ChatWebViewCache(context: Context) {
 
     /** Access order: the first entries are the least recently seen. */
     private val entries = LinkedHashMap<String, Entry>(16, 0.75f, true)
+    internal val previewFiles = PreviewFileSource()
+    private val previewReloads = HashMap<String, Int>()
 
     /** Last page height (dp) of each block, so a block comes back at its size (kept even after its view is let go). */
     private val heights = HashMap<String, Int>()
@@ -127,6 +129,9 @@ class ChatWebViewCache(context: Context) {
         entries[slot]?.takeIf { it.view === view }?.interacted = true
     }
 
+    fun previewReloadRevision(slot: String): Int = previewReloads[slot] ?: 0
+    fun setPreviewReloadRevision(slot: String, revision: Int) { previewReloads[slot] = revision }
+
     fun isPreviewExpanded(slot: String): Boolean = slot in expandedPreviews
     fun markPreviewExpanded(slot: String) { expandedPreviews.add(slot) }
 
@@ -143,6 +148,8 @@ class ChatWebViewCache(context: Context) {
     fun close() {
         if (closed) return
         closed = true
+        previewFiles.close()
+        previewReloads.clear()
         runCatching { appContext.unregisterComponentCallbacks(memoryCallbacks) }
         // Active Compose hosts release their child in onRelease; never tear down a mounted owner here.
         entries.values.filterNot { it.inUse }.forEach { destroyView(it.view) }

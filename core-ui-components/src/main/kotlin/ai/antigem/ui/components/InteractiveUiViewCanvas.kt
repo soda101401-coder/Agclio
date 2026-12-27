@@ -79,6 +79,9 @@ import kotlinx.coroutines.launch
 
 private const val INLINE_COLLAPSED_MAX_DP = 520
 private const val INLINE_EXPANDED_MAX_DP = 1400
+
+internal fun inlinePreviewHeight(raw: Int, expanded: Boolean): Int =
+    raw.coerceIn(48, if (expanded) INLINE_EXPANDED_MAX_DP else INLINE_COLLAPSED_MAX_DP)
 private const val FULLSCREEN_SLOW_LOAD_MS = 15_000L
 
 @Composable
@@ -440,11 +443,7 @@ internal fun InteractiveWebCanvas(
     }
 
     val isOverflowing = !fill && rawHeightDp > INLINE_COLLAPSED_MAX_DP
-    val displayHeightDp = if (expandedInline) {
-        rawHeightDp.coerceIn(48, INLINE_EXPANDED_MAX_DP)
-    } else {
-        rawHeightDp.coerceIn(48, INLINE_COLLAPSED_MAX_DP)
-    }
+    val displayHeightDp = inlinePreviewHeight(rawHeightDp, expandedInline)
 
     val window = LocalChatPreviewWindow.current?.value ?: ChatPreviewWindow.Unrestricted
     var hasMounted by remember(session) { mutableStateOf(false) }

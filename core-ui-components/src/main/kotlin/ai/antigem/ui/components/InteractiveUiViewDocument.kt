@@ -364,14 +364,3 @@ internal fun buildInteractiveDocument(
     """.trimIndent()
 }
 
-internal fun computeDirectorySignature(target: File): Long {
-    var sig = if (target.isFile) target.lastModified() xor (target.length() shl 16) else -1L
-    val parent = target.parentFile ?: return sig
-    val siblings = parent.listFiles() ?: return sig
-    for (f in siblings) {
-        if (f.isFile && f.extension.lowercase() in watchedAssetExts) {
-            sig = sig * 31L + (f.lastModified() xor f.length())
-        }
-    }
-    return sig
-}

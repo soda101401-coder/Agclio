@@ -8,7 +8,9 @@ import ai.antigem.domain.model.ToolType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -235,9 +237,13 @@ internal fun rememberFooterPreview(message: ChatMessage, workspaceUri: String?):
         else modifiedPreviewPaths(message)
     }
     if (paths.isEmpty()) return FooterPreview(null)
+    val prepare = ai.antigem.ui.components.LocalChatPreviewWindow.current?.value?.prepare ?: true
     return key(message.conversationId, message.id, workspaceUri, paths) {
-        val resolved by produceState<FooterPreview?>(null) {
-            value = FooterPreview(withContext(Dispatchers.IO) { resolveAutoLivePreview(message, workspaceUri) })
+        var resolved by remember { mutableStateOf<FooterPreview?>(null) }
+        LaunchedEffect(prepare) {
+            if (prepare && resolved == null) {
+                resolved = FooterPreview(withContext(Dispatchers.IO) { resolveAutoLivePreview(message, workspaceUri) })
+            }
         }
         resolved
     }

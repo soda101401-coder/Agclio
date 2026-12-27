@@ -8,14 +8,11 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
-import android.os.FileObserver
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -38,7 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -78,19 +75,33 @@ fun InteractiveUiView(
         return
     }
 
-    val spec = remember(htmlCode, title, filePath) {
-        if (!filePath.isNullOrBlank()) {
-            InteractiveUiSpec(htmlCode = htmlCode, title = title, filePath = filePath)
-        } else {
-            parseInteractiveUiSpec(htmlCode, title)
-        }
-    }
-
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isDark = isAppInDarkTheme()
-    var isFullscreen by remember { mutableStateOf(false) }
-    var reloadKey by remember { mutableIntStateOf(0) }
+    val previewCache = LocalChatWebViewCache.current
+    val previewSlot = keptWebViewSlot("interactive_ui")
+    val window = LocalChatPreviewWindow.current?.value ?: ChatPreviewWindow.Unrestricted
+    val source = remember(previewCache, context) { previewCache?.previewFiles ?: PreviewFileSource() }
+    DisposableEffect(source, previewCache) {
+        onDispose { if (previewCache == null) source.close() }
+    }
+    var parsedSpec by remember(htmlCode, title, filePath) {
+        mutableStateOf<InteractiveUiSpec?>(filePath?.takeIf { it.isNotBlank() }?.let { InteractiveUiSpec(htmlCode, title, it) })
+    }
+    LaunchedEffect(htmlCode, title, filePath, window.prepare) {
+        if (window.prepare && parsedSpec == null) {
+            parsedSpec = withContext(Dispatchers.Default) { parseInteractiveUiSpec(htmlCode, title) }
+        }
+    }
+    val spec = parsedSpec
+    if (spec == null) {
+        InteractivePreviewLoadingShell(modifier, previewCache, previewSlot, window.visible)
+        return
+    }
+    var isFullscreen by remember(previewCache, previewSlot, spec.filePath) { mutableStateOf(false) }
+    var reloadKey by remember(previewCache, previewSlot, spec.filePath) {
+        mutableIntStateOf(previewSlot?.let { previewCache?.previewReloadRevision(it) } ?: 0)
+    }
     val linkHandler = LocalFileLinkHandler.current
     val path = spec.filePath?.let { raw ->
         val ideWorkspace = if (!linkHandler.previewWorkspaceRequired && linkHandler.previewWorkspace.isNullOrBlank() &&
@@ -103,95 +114,66 @@ fun InteractiveUiView(
     var runtimeError by remember(watchedFile, htmlCode) { mutableStateOf<String?>(null) }
     var watchedHtml by remember(watchedFile) { mutableStateOf<String?>(null) }
     var fileMissing by remember(watchedFile) { mutableStateOf(false) }
-    var loadedRevision by remember(watchedFile) { mutableIntStateOf(0) }
-    var fileTick by remember(watchedFile) { mutableIntStateOf(0) }
+    var directoryRevision by remember(watchedFile) { mutableStateOf<String?>(null) }
+    var requestedReload by remember(watchedFile) { mutableIntStateOf(reloadKey) }
+    var loadedFileRevision by remember(watchedFile) { mutableStateOf<String?>(null) }
+    var loadedManualRevision by remember(watchedFile) { mutableIntStateOf(reloadKey) }
+    var ready by remember(previewCache, previewSlot, watchedFile, spec.filePath) {
+        mutableStateOf<Pair<PreparedPreviewDocument, String>?>(null)
+    }
+    val shouldPrepare = isFullscreen || window.prepare || (window.visible && ready != null)
 
-    if (watchedFile != null) {
-        DisposableEffect(watchedFile.absolutePath) {
-            val parent = watchedFile.parentFile
-            val observer: FileObserver? = if (parent != null && parent.isDirectory) {
-                val mask = FileObserver.CLOSE_WRITE or FileObserver.MODIFY or FileObserver.MOVED_TO or FileObserver.CREATE or
-                    FileObserver.DELETE or FileObserver.MOVED_FROM
-                val onFsEvent: (String?) -> Unit = { name ->
-                    val ext = name?.substringAfterLast('.', "")?.lowercase().orEmpty()
-                    if (name == null || name == watchedFile.name || ext in watchedAssetExts) {
-                        Handler(Looper.getMainLooper()).post { fileTick++ }
-                    }
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    object : FileObserver(parent, mask) {
-                        override fun onEvent(event: Int, path: String?) = onFsEvent(path)
-                    }
-                } else {
-                    @Suppress("DEPRECATION")
-                    object : FileObserver(parent.absolutePath, mask) {
-                        override fun onEvent(event: Int, path: String?) = onFsEvent(path)
-                    }
-                }.apply { runCatching { startWatching() } }
-            } else null
-
-            onDispose {
-                runCatching { observer?.stopWatching() }
-            }
+    LaunchedEffect(source, watchedFile, shouldPrepare) {
+        if (watchedFile != null && shouldPrepare) {
+            source.watch(watchedFile).collect { directoryRevision = it }
         }
-
-        // Periodic mtime fallback (1.2s) for bind-mounted Linux workspaces where inotify may not cross mounts
-        LaunchedEffect(watchedFile.absolutePath) {
-            var lastSig = withContext(Dispatchers.IO) { computeDirectorySignature(watchedFile) }
-            while (true) {
-                delay(1200)
-                val sig = withContext(Dispatchers.IO) { computeDirectorySignature(watchedFile) }
-                if (sig != lastSig) {
-                    lastSig = sig
-                    fileTick++
-                }
-            }
+    }
+    LaunchedEffect(source, watchedFile, directoryRevision, reloadKey, shouldPrepare) {
+        val revision = directoryRevision
+        if (watchedFile == null || revision == null || !shouldPrepare) return@LaunchedEffect
+        val force = requestedReload != reloadKey
+        requestedReload = reloadKey
+        val loaded = source.read(watchedFile, revision, force)
+        if (loaded == null) {
+            watchedHtml = null
+            fileMissing = true
+            ready = null
+        } else {
+            fileMissing = false
+            watchedHtml = loaded
         }
-
-        LaunchedEffect(watchedFile.absolutePath, fileTick, reloadKey) {
-            if (fileTick > 0) delay(180) // debounce rapid multi-file saves
-            val loaded = withContext(Dispatchers.IO) {
-                if (watchedFile.isFile && watchedFile.canRead()) {
-                    runCatching { watchedFile.readText(Charsets.UTF_8) }.getOrNull()
-                } else null
-            }
-            if (loaded != null) {
-                fileMissing = false
-                watchedHtml = loaded
-                loadedRevision++
-                runtimeError = null
-            } else {
-                watchedHtml = null
-                runtimeError = null
-                fileMissing = true
-            }
-        }
+        loadedFileRevision = revision
+        loadedManualRevision = reloadKey
+        runtimeError = null
     }
 
     val effectiveRawHtml = watchedHtml ?: spec.htmlCode
-    val resolvedTitle = remember(effectiveRawHtml, spec.title, spec.filePath) {
-        resolveInteractiveUiTitle(
-            rawHtml = effectiveRawHtml,
-            preferredTitle = spec.title,
-            filePath = spec.filePath,
-        )
-    }
     val baseUrl = remember(watchedFile) {
         val dir = watchedFile?.parentFile
         if (dir != null) android.net.Uri.fromFile(dir).toString().trimEnd('/') + "/" else "https://antigravity.local/"
     }
     val allowLocalFileAccess = watchedFile != null
-    val documentRevision = if (watchedFile == null) reloadKey else loadedRevision
-    // Stable across inline/fullscreen and scroll-away cache reuse, changed on real document reload.
-    val documentLease = remember(effectiveRawHtml, isDark, baseUrl, documentRevision) {
-        java.util.UUID.nameUUIDFromBytes("$isDark:$documentRevision:$baseUrl\u0000$effectiveRawHtml".toByteArray()).toString()
+    val documentRevision = if (watchedFile == null) reloadKey.toString()
+        else "${loadedFileRevision.orEmpty()}:$loadedManualRevision"
+    LaunchedEffect(source, effectiveRawHtml, isDark, baseUrl, documentRevision, spec.title, spec.filePath, shouldPrepare, fileMissing) {
+        if (!shouldPrepare) return@LaunchedEffect
+        if (watchedFile != null && loadedFileRevision == null) return@LaunchedEffect
+        if (fileMissing || effectiveRawHtml.isBlank()) {
+            ready = null
+            return@LaunchedEffect
+        }
+        val document = source.prepare(effectiveRawHtml, isDark, baseUrl, documentRevision)
+        val displayTitle = withContext(Dispatchers.Default) {
+            resolveInteractiveUiTitle(document.raw, spec.title, spec.filePath)
+        }
+        ready = document to displayTitle
     }
-    val inlineHtml = remember(effectiveRawHtml, isDark, documentLease) {
-        if (effectiveRawHtml.isBlank()) "" else buildInteractiveDocument(effectiveRawHtml, isDark, documentLease)
-    }
-    val previewCache = LocalChatWebViewCache.current
-    val previewSlot = keptWebViewSlot("interactive_ui")
-    val previewSession = remember(context, previewCache, previewSlot) {
+    // A same-owner refresh keeps the actual displayed document until its new projection is prepared.
+    val displayedRawHtml = ready?.first?.raw ?: effectiveRawHtml
+    val resolvedTitle = ready?.second ?: spec.title
+    val documentLease = ready?.first?.lease.orEmpty()
+    val inlineHtml = ready?.first?.html.orEmpty()
+    val previewSession = remember(context, previewCache, previewSlot, watchedFile, spec.filePath) {
         InteractiveWebPreviewSession(context, previewCache, previewSlot)
     }
     DisposableEffect(previewSession) {
@@ -199,7 +181,7 @@ fun InteractiveUiView(
     }
 
     val onDownloadHtml: () -> Unit = {
-        val payload = effectiveRawHtml
+        val payload = displayedRawHtml
         if (payload.isNotBlank()) {
             val fileName = buildHtmlDownloadFileName(resolvedTitle, spec.filePath)
             scope.launch {
@@ -251,14 +233,7 @@ fun InteractiveUiView(
                     }
                 }
                 InteractiveUiBodyState.LOADING -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(scheme.surfaceContainerLow)
-                            .padding(AgclioDesign.spacing.md)
-                    ) {
-                        DsLoadingRow(label = stringResource(R.string.a2ui_loading))
-                    }
+                    InteractivePreviewLoadingShell(Modifier, previewCache, previewSlot, window.visible)
                 }
                 InteractiveUiBodyState.CANVAS -> {
                     InteractiveWebCanvas(
@@ -267,7 +242,7 @@ fun InteractiveUiView(
                         documentLease = documentLease,
                         baseUrl = baseUrl,
                         allowFileAccess = allowLocalFileAccess,
-                        reloadKey = if (watchedFile == null) reloadKey else loadedRevision,
+                        reloadKey = documentLease.hashCode(),
                         isDark = isDark,
                         fill = false,
                         active = !isFullscreen,
@@ -277,7 +252,7 @@ fun InteractiveUiView(
                 }
             }
 
-            if (bodyState == InteractiveUiBodyState.CANVAS && effectiveRawHtml.isNotBlank()) {
+            if (bodyState == InteractiveUiBodyState.CANVAS && displayedRawHtml.isNotBlank()) {
                 InteractiveUiPreviewFooterOverlay(
                     title = resolvedTitle,
                     showLiveBadge = watchedFile != null && !fileMissing,
@@ -301,20 +276,21 @@ fun InteractiveUiView(
             title = resolvedTitle,
             html = inlineHtml,
             documentLease = documentLease,
-            rawHtml = effectiveRawHtml,
+            rawHtml = displayedRawHtml,
             baseUrl = baseUrl,
             allowLocalFileAccess = allowLocalFileAccess,
-            reloadKey = if (watchedFile == null) reloadKey else loadedRevision,
+            reloadKey = documentLease.hashCode(),
             isDark = isDark,
             onDownloadHtml = onDownloadHtml,
             onCopyCode = {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText(resolvedTitle, effectiveRawHtml))
+                clipboard.setPrimaryClip(ClipData.newPlainText(resolvedTitle, displayedRawHtml))
                 AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_copied_code))
             },
             onRestartApp = {
                 runtimeError = null
                 reloadKey++
+                if (previewSlot != null) previewCache?.setPreviewReloadRevision(previewSlot, reloadKey)
             },
             extraMenuActions = extraMenuActions,
             prepareScreenshotAttachment = linkHandler.preparePreviewScreenshotAttachment,
@@ -323,5 +299,16 @@ fun InteractiveUiView(
                 isFullscreen = false
             }
         )
+    }
+}
+
+@Composable
+private fun InteractivePreviewLoadingShell(modifier: Modifier, cache: ChatWebViewCache?, slot: String?, visible: Boolean) {
+    val raw = slot?.let { cache?.height(it) } ?: 120
+    val expanded = slot?.let { cache?.isPreviewExpanded(it) } == true
+    Box(modifier.fillMaxWidth().height(inlinePreviewHeight(raw, expanded).dp)
+        .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(AgclioDesign.spacing.md),
+        contentAlignment = Alignment.Center) {
+        if (visible) DsLoadingRow(label = stringResource(R.string.a2ui_loading))
     }
 }
