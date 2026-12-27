@@ -159,7 +159,6 @@ internal fun HtmlPreviewWebView(
         }
         AndroidView(
             factory = { ctx ->
-                ChatWebViewCache.ensureWholeDocumentDrawEnabled()
                 PreviewWebViewHost(ctx, WebView(ctx).apply {
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,

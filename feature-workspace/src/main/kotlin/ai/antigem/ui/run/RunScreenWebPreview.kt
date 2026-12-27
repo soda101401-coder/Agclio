@@ -610,7 +610,6 @@ internal fun WebPreviewPanel(
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
-                            ChatWebViewCache.ensureWholeDocumentDrawEnabled()
                             PreviewWebViewHost(ctx, createDevPreviewWebView(
                                 context = ctx,
                                 initialUrl = state.url,

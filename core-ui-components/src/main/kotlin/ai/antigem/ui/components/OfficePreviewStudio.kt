@@ -446,7 +446,6 @@ fun OfficeStudioDialog(
             ) {
                 AndroidView(
                     factory = { ctx ->
-                        ChatWebViewCache.ensureWholeDocumentDrawEnabled()
                         WebView(ctx).apply {
                             layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,

@@ -166,18 +166,6 @@ class ChatWebViewCache(context: Context) {
     }
 
     companion object {
-        private val wholeDocumentDrawEnabled = java.util.concurrent.atomic.AtomicBoolean(false)
-
-        /**
-         * Lazily enables whole-document WebView drawing right before the first WebView is created,
-         * avoiding synchronous Chromium provider initialization during Activity cold start.
-         */
-        fun ensureWholeDocumentDrawEnabled() {
-            if (wholeDocumentDrawEnabled.compareAndSet(false, true)) {
-                runCatching { WebView.enableSlowWholeDocumentDraw() }
-            }
-        }
-
         /** Parked (off screen) views kept per chat. */
         const val MAX_PARKED = 12
 
@@ -240,7 +228,6 @@ fun KeptWebView(
     if (!keep || cache == null || item == null) {
         AndroidView(
             factory = { ctx ->
-                ChatWebViewCache.ensureWholeDocumentDrawEnabled()
                 PreviewWebViewHost(ctx, factory(ctx))
             },
             update = { host -> host.mountedWebView()?.let(update) },
@@ -255,7 +242,6 @@ fun KeptWebView(
         val owner = remember { Any() }
         AndroidView(
             factory = { ctx ->
-                ChatWebViewCache.ensureWholeDocumentDrawEnabled()
                 PreviewWebViewHost(ctx, cache.obtain(slot, owner) { factory(ctx) })
             },
             update = { host -> host.mountedWebView()?.let(update) },

@@ -50,7 +50,6 @@ internal class InteractiveWebPreviewSession(
     }
 
     private fun obtain(): InteractiveWebPageView {
-        ChatWebViewCache.ensureWholeDocumentDrawEnabled()
         return if (cache != null && slot != null) {
             cache.obtain(slot, owner) { InteractiveWebPageView(context) } as InteractiveWebPageView
         } else {

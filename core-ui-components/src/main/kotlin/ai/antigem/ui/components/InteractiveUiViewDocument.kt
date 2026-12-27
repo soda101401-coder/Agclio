@@ -171,6 +171,7 @@ internal fun buildInteractiveDocument(
           try { document.documentElement.dataset.theme = '$themeName'; } catch(_) {}
           var agclioDocumentLease = '$documentLease';
           var lastH = 0;
+          var measurePending = false;
           function measure(){
             var b = document.body;
             if (!b) return 0;
@@ -195,6 +196,14 @@ internal fun buildInteractiveDocument(
             return Math.ceil(h);
           }
           function report(){
+            if (measurePending) return;
+            measurePending = true;
+            requestAnimationFrame(function(){
+              measurePending = false;
+              reportMeasuredHeight();
+            });
+          }
+          function reportMeasuredHeight(){
             try {
               var h = measure();
               if (h > 0 && Math.abs(h - lastH) >= 1 && window.antiGemini && window.antiGemini.onDocumentHeight) {

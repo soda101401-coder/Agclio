@@ -45,6 +45,7 @@ class InteractiveUiSpecTest {
             documentLease = "document-one"
         )
         assertTrue(full.contains("ResizeObserver"))
+        assertTrue(full.contains("requestAnimationFrame"))
         assertTrue(full.contains("var agclioDocumentLease = 'document-one'"))
         assertTrue(full.contains("onDocumentHeight(agclioDocumentLease, h)"))
         assertTrue(full.contains("antiGemini.onDocumentHeight"))
