@@ -38,6 +38,17 @@ internal const val POPUP_FLUID_OPEN_MS = 450
 internal const val POPUP_FLUID_CLOSE_MS = 500
 private const val DROP_SHARE = 0.25f
 private const val PANE_IN_CONTROL = 0.41f
+private const val BODY_EXIT_SECONDS = .10f
+private const val SOURCE_REVEAL_SECONDS = .40f
+
+/** Text, icons and carried hit positions use the same centered, isotropic transform. */
+internal fun popupFluidContentBounds(platter: Rect, body: Rect): Rect {
+    val scale = min(
+        platter.width / body.width.coerceAtLeast(1f),
+        platter.height / body.height.coerceAtLeast(1f),
+    ).coerceAtLeast(.01f)
+    return box(platter.center, body.width * scale, body.height * scale)
+}
 
 /** True when the settled card covers the real trigger (e.g. top-bar/overflow menus) rather than sitting beside it. */
 internal fun popupFluidOverlapsAnchor(anchor: Rect, card: Rect): Boolean {
@@ -168,10 +179,13 @@ internal fun popupFluidReturn(
     )
     val absorption = smooth(.52f, .76f, seconds / duration)
     val initial = smooth(0f, .05f, seconds)
-    val reveal = from.bodyAlpha * (1f - smooth(0f, .21f, seconds))
+    // The menu text leaves early; the unchanged glass shape keeps flowing for the full return.
+    val bodyExit = opticalEaseOut(seconds / BODY_EXIT_SECONDS)
+    val reveal = from.bodyAlpha * (1f - bodyExit)
+    val sourceReveal = opticalEaseOut(seconds / SOURCE_REVEAL_SECONDS)
     val round = (mix(from.platterRadius, from.platter.width / 2f, progress) * k).coerceAtLeast(0f)
     return PopupFluidPose(platter, round, drop, mix(from.blend, 28f * density, initial) * (1f - absorption),
-        reveal, mix(from.sourceAlpha, 1f, smooth(0f, .34f, seconds)), mix(from.bodyBlurDp, 6.5f, 1f - reveal))
+        reveal, mix(from.sourceAlpha, 1f, sourceReveal), mix(from.bodyBlurDp, 6.5f, bodyExit))
 }
 
 // Same distance field as the AGSL renderer, allowing geometry to be checked without a GPU.
@@ -206,6 +220,11 @@ private fun sign(x: Float) = if (x > 0f) 1f else if (x < 0f) -1f else 0f
 private fun smooth(start: Float, end: Float, v: Float): Float {
     val f = ((v - start) / (end - start)).coerceIn(0f, 1f)
     return f * f * (3f - 2f * f)
+}
+
+private fun opticalEaseOut(t: Float): Float {
+    val remaining = 1f - t.coerceIn(0f, 1f)
+    return 1f - remaining * remaining
 }
 
 private fun springProgress(seconds: Float, stiffness: Float, damping: Float): Float {

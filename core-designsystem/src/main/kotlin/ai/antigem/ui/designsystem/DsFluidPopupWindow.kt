@@ -315,7 +315,7 @@ internal fun DsFluidPopupWindowBody(
                     shadowStrength = frame.shadowStrength
                     lastDrawn[0] = PopupFluidSample(pose, p.origin, frame)
                     trigger.hitMap = popupScreen?.takeIf { pose.bodyAlpha > .015f }?.let {
-                        PopupFluidHitMap(pose.platter, p.body, it)
+                        PopupFluidHitMap(popupFluidContentBounds(pose.platter, p.body), p.body, it)
                     }
                     val currentSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
                     if (currentSize.width > 0 && currentSize.height > 0 && capturedBodySize[0] != currentSize) {
@@ -402,10 +402,10 @@ internal fun DsFluidPopupWindowBody(
                     maskPath.reset()
                     maskPath.addRoundRect(RoundRect(pose.platter, CornerRadius(pose.platterRadius)))
                     clipPath(maskPath) {
-                        val scaleX = (pose.platter.width / p.body.width).coerceAtLeast(.01f)
-                        val scaleY = (pose.platter.height / p.body.height).coerceAtLeast(.01f)
-                        val old = p.body.topLeft
-                        val target = pose.platter.topLeft
+                        val contentBounds = popupFluidContentBounds(pose.platter, p.body)
+                        val contentScale = contentBounds.width / p.body.width
+                        val old = p.body.center
+                        val target = contentBounds.center
                         bodyLayer.alpha = pose.bodyAlpha
                         val nextEffect = dsCachedBlurEffect(
                             cache = blurs,
@@ -414,8 +414,8 @@ internal fun DsFluidPopupWindowBody(
                         )
                         if (bodyLayer.renderEffect != nextEffect) bodyLayer.renderEffect = nextEffect
                         withTransform({
-                            translate(target.x - old.x * scaleX, target.y - old.y * scaleY)
-                            scale(scaleX, scaleY, Offset.Zero)
+                            translate(target.x - old.x * contentScale, target.y - old.y * contentScale)
+                            scale(contentScale, contentScale, Offset.Zero)
                         }) { drawLayer(bodyLayer) }
                     }
                 }

@@ -110,15 +110,63 @@ class PopupFluidMotionTest {
         assertEquals("Height overshoot should stay proportional to width overshoot", scaleX, scaleY, 0.002f)
     }
 
-    @Test fun closingDropletRetainsSmoothFadeBlurAndNaturalReturnDuration() {
+    @Test fun closingContentClearsBeforeShellReturningGlyphAndKeepsGeometryDuration() {
         assertEquals(450, POPUP_FLUID_OPEN_MS)
         assertEquals(500, POPUP_FLUID_CLOSE_MS)
         val open = popupFluidOpen(history, historyCard, 66f, 3f, POPUP_FLUID_OPEN_MS / 1000f)
-        val midFade = popupFluidReturn(history, open, 3f, 0.12f)
-        assertTrue("Content should still be softly fading at 120ms", midFade.bodyAlpha > 0.1f && midFade.bodyAlpha < 0.9f)
-        val closingBlur = popupFluidReturn(history, open, 3f, 0.22f)
-        assertEquals(0f, closingBlur.bodyAlpha, 0f)
-        assertEquals(6.5f, closingBlur.bodyBlurDp, 0.01f)
+        val midFade = popupFluidReturn(history, open, 3f, .05f)
+        assertTrue("Content exits gently within the first 100ms", midFade.bodyAlpha in .20f.. .35f)
+        val handoff = popupFluidReturn(history, open, 3f, .10f)
+        assertEquals(0f, handoff.bodyAlpha, 0f)
+        assertEquals(6.5f, handoff.bodyBlurDp, .01f)
+        assertTrue("Real source appears before the glass finishes shrinking", handoff.sourceAlpha in .40f.. .55f)
+        assertTrue(popupFluidReturn(history, open, 3f, .15f).sourceAlpha > .60f)
+        assertEquals(1f, popupFluidReturn(history, open, 3f, .40f).sourceAlpha, 0f)
+        assertEquals(1f, popupFluidShellAlpha(false, false, .10f, .50f), 0f)
+    }
+
+    @Test fun closingFromHalfRevealedBodyPreservesAlphaAndBlurAtInterruption() {
+        val interruptedOpen = popupFluidOpen(history, historyCard, 66f, 3f, .045f)
+        assertTrue(interruptedOpen.bodyAlpha in .01f.. .99f)
+        val instant = popupFluidReturn(history, interruptedOpen, 3f, .00001f)
+        assertEquals(interruptedOpen.bodyBlurDp, instant.bodyBlurDp, .01f)
+        assertEquals(interruptedOpen.bodyAlpha, instant.bodyAlpha, .001f)
+        assertEquals(interruptedOpen.sourceAlpha, instant.sourceAlpha, .001f)
+        val reversed = popupFluidReturn(history, interruptedOpen, 3f, .05f)
+        assertEquals(reversed, popupFluidOpen(history, historyCard, 66f, 3f, 0f, reversed))
+    }
+
+    @Test fun contentKeepsAspectAndCenterForAllSourceKindsDuringReturnAndReopen() {
+        val body = Rect(20f, 30f, 300f, 390f)
+        val real = Rect(20f, 30f, 64f, 74f)
+        val controls = listOf(real, popupFluidBareBounds(real, body, 1f), popupFluidOwnCapsule(body, 40f))
+        for (control in controls) {
+            val open = popupFluidOpen(control, body, 24f, 1f, .45f)
+            assertEquals(body, popupFluidContentBounds(open.platter, body))
+            for (i in 0..10) {
+                val closing = popupFluidReturn(control, open, 1f, i / 100f)
+                val drawn = popupFluidContentBounds(closing.platter, body)
+                assertEquals(closing.platter.center.x, drawn.center.x, .001f)
+                assertEquals(closing.platter.center.y, drawn.center.y, .001f)
+                assertEquals(drawn.width / body.width, drawn.height / body.height, .001f)
+                assertTrue(drawn.width <= closing.platter.width + .001f)
+                assertTrue(drawn.height <= closing.platter.height + .001f)
+                val reopening = popupFluidOpen(control, body, 24f, 1f, 0f, closing)
+                assertEquals(drawn, popupFluidContentBounds(reopening.platter, body))
+            }
+        }
+    }
+
+    @Test fun carriedTouchMapsToActualIsotropicContentNotExtraShellWidth() {
+        val body = Rect(0f, 0f, 100f, 200f)
+        val shell = Rect(20f, 30f, 180f, 150f)
+        val content = popupFluidContentBounds(shell, body)
+        val screen = Offset(11f, 22f)
+        val hitMap = PopupFluidHitMap(content, body, screen)
+        assertEquals(null, hitMap.map(screen + Offset(30f, 60f)))
+        val center = hitMap.map(screen + content.center)!!
+        assertEquals(screen.x + body.center.x, center.x, .001f)
+        assertEquals(screen.y + body.center.y, center.y, .001f)
     }
 
     @Test fun interruptedBeforeFirstFrameNeverJumpsToFullOpen() {
