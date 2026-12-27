@@ -2,6 +2,7 @@ package ai.antigem.ui.components
 
 import android.content.Context
 import android.view.ViewGroup
+import android.view.MotionEvent
 import android.widget.FrameLayout
 
 /** One document and one WebView shared by the inline and fullscreen hosts. */
@@ -21,6 +22,12 @@ internal class InteractiveWebPreviewSession(
             view.clearHostCallbacks()
             (view.parent as? ViewGroup)?.removeView(view)
             host.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            view.onResume()
+        }
+        if (fill) markUsed()
+        view.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_UP) markUsed()
+            false
         }
         return view
     }
@@ -29,7 +36,22 @@ internal class InteractiveWebPreviewSession(
         val view = page ?: return
         if (view.parent !== host) return
         view.clearHostCallbacks()
+        view.setOnTouchListener(null)
         host.removeView(view)
+        if (!view.rendererGone) view.onPause()
+    }
+
+    fun markUsed() {
+        val view = page ?: return
+        if (cache != null && slot != null) cache.markInteracted(slot, view)
+    }
+
+    /** The lazy item is outside the viewport, not being transferred to its fullscreen host. */
+    fun parkInlineIfDetached() {
+        val view = page ?: return
+        if (fullscreen || view.parent != null || cache == null || slot == null) return
+        page = null
+        cache.release(slot, view, owner)
     }
 
     fun forgetDead(view: InteractiveWebPageView) {
@@ -44,6 +66,7 @@ internal class InteractiveWebPreviewSession(
         val view = page ?: return
         page = null
         view.clearHostCallbacks()
+        view.setOnTouchListener(null)
         (view.parent as? ViewGroup)?.removeView(view)
         if (cache != null && slot != null) cache.release(slot, view, owner)
         else ChatWebViewCache.destroyView(view)

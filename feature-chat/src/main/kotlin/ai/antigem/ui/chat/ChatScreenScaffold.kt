@@ -369,6 +369,8 @@ internal fun ChatScreenScaffold(
                                     callbacks = timelineCallbacks,
                                     bottomOverlayPadding = overlayPadding,
                                     topOverlayPadding = paddingValues.calculateTopPadding(),
+                                    previewRouteVisible = isVisible && materialVisible && !drawerFullyOpen &&
+                                        dialogs.settingsRequest == null && !dialogs.showArtifactsDrawer,
                                     onPullUpNewChat = {
                                         conversationBackStack.clear()
                                         viewModel.startNewChat()

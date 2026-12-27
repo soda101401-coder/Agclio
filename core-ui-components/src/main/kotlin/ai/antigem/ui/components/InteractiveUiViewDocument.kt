@@ -240,6 +240,7 @@ internal fun buildInteractiveDocument(
           var agclioDocumentLease = '$documentLease';
           var lastH = 0;
           var measurePending = false;
+          var measurementActive = true;
           function measure(){
             var b = document.body;
             if (!b) return 0;
@@ -264,11 +265,11 @@ internal fun buildInteractiveDocument(
             return Math.ceil(h);
           }
           function report(){
-            if (measurePending) return;
+            if (!measurementActive || measurePending) return;
             measurePending = true;
             requestAnimationFrame(function(){
               measurePending = false;
-              reportMeasuredHeight();
+              if (measurementActive) reportMeasuredHeight();
             });
           }
           function reportMeasuredHeight(){
@@ -281,6 +282,10 @@ internal fun buildInteractiveDocument(
             } catch(_) {}
           }
           window.__agclioReportHeight = report;
+          window.__agclioSetInlineMeasurement = function(active){
+            measurementActive = active;
+            if (active) { lastH = 0; report(); }
+          };
           window.addEventListener('error', function(ev){
             try { if (window.antiGemini && window.antiGemini.onDocumentError) window.antiGemini.onDocumentError(agclioDocumentLease, ev.message || 'Script error'); } catch(_) {}
           });

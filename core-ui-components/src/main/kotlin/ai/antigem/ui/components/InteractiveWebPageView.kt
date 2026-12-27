@@ -69,6 +69,7 @@ internal class InteractiveWebPageView(
 ) : PreviewWebView(context) {
     val bridge = InteractiveUiJsBridge(context) { AppToastHelper.showToast(it) }
     private var fullscreen = false
+    private var measuringInline = true
     private var cornerRadiusPx = 0f
 
     private val previewOutline = object : ViewOutlineProvider() {
@@ -90,15 +91,26 @@ internal class InteractiveWebPageView(
             clipToOutline = radius > 0f
             invalidateOutline()
         }
-        if (fullscreen == fill) return
+        val measurementChanged = measuringInline != !fill
+        measuringInline = !fill
+        if (fullscreen == fill) {
+            if (measurementChanged && documentVisible) applyPresentation()
+            return
+        }
         fullscreen = fill
         isVerticalScrollBarEnabled = fill
         settings.builtInZoomControls = fill
         if (documentVisible) applyPresentation()
     }
 
-    fun clearHostCallbacks() {
+    fun clearHostCallbacks(pauseMeasurement: Boolean = true) {
         bridge.invalidateHost()
+        if (measuringInline) {
+            measuringInline = false
+            if (pauseMeasurement && documentVisible && !rendererGone) {
+                evaluateJavascript("window.__agclioSetInlineMeasurement?.(false);", null)
+            }
+        }
         bridge.onHeight = null
         bridge.onError = null
         onLoadFailure = null
@@ -106,7 +118,7 @@ internal class InteractiveWebPageView(
         onPageVisible = null
     }
 
-    override fun onPreviewReleased() { clearHostCallbacks() }
+    override fun onPreviewReleased() { clearHostCallbacks(pauseMeasurement = false) }
 
     override fun onDocumentVisible() {
         applyPresentation()
@@ -114,7 +126,7 @@ internal class InteractiveWebPageView(
 
     private fun applyPresentation() {
         evaluateJavascript(
-            """(function(fullscreen) {
+            """(function(fullscreen, measuringInline) {
                 const current = document.getElementById('agclio-inline-fit');
                 const viewport = document.getElementById('agclio-default-viewport');
                 if (viewport) {
@@ -126,8 +138,8 @@ internal class InteractiveWebPageView(
                 } else if (!fullscreen && !current && window.__agclioInlineFitStyle) {
                     document.head.appendChild(window.__agclioInlineFitStyle);
                 }
-                if (!fullscreen && window.__agclioReportHeight) window.__agclioReportHeight();
-            })($fullscreen)""".trimIndent(),
+                if (window.__agclioSetInlineMeasurement) window.__agclioSetInlineMeasurement(measuringInline);
+            })($fullscreen,$measuringInline)""".trimIndent(),
             null
         )
     }

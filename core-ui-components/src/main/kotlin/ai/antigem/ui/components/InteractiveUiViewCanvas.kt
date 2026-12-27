@@ -411,7 +411,7 @@ internal fun InteractiveWebCanvas(
     val slot = if (kept) keptWebViewSlot("interactive_ui") else null
     val cachedHeight = remember(slot) { slot?.let { cache?.height(it) } }
     var rawHeightDp by remember(slot) { mutableIntStateOf(cachedHeight ?: 120) }
-    var expandedInline by remember(slot, reloadKey) { mutableStateOf(false) }
+    var expandedInline by remember(slot, reloadKey) { mutableStateOf(slot?.let { cache?.isPreviewExpanded(it) } == true) }
     var measured by remember(slot) { mutableStateOf(cachedHeight != null) }
     var loadFailure by remember(html, baseUrl, reloadKey) { mutableStateOf<String?>(null) }
     var rendererRetry by remember(html, baseUrl, reloadKey) { mutableIntStateOf(0) }
@@ -446,7 +446,14 @@ internal fun InteractiveWebCanvas(
         rawHeightDp.coerceIn(48, INLINE_COLLAPSED_MAX_DP)
     }
 
-    if (!active) {
+    val window = LocalChatPreviewWindow.current?.value ?: ChatPreviewWindow.Unrestricted
+    var hasMounted by remember(session) { mutableStateOf(false) }
+    val mount = active && (fill || window.mount || (window.visible && hasMounted))
+    androidx.compose.runtime.SideEffect { if (hasMounted != mount) hasMounted = mount }
+    LaunchedEffect(mount, active, window.visible) {
+        if (!mount && active && !fill && !window.visible) session.parkInlineIfDetached()
+    }
+    if (!mount) {
         Box(modifier.fillMaxWidth().height(displayHeightDp.dp))
         return
     }
@@ -541,7 +548,11 @@ internal fun InteractiveWebCanvas(
                             color = scheme.outlineVariant.copy(alpha = 0.55f),
                             shape = pillShape
                         )
-                        .clickable(role = Role.Button) { expandedInline = true }
+                        .clickable(role = Role.Button) {
+                            expandedInline = true
+                            if (slot != null) cache?.markPreviewExpanded(slot)
+                            session.markUsed()
+                        }
                         .padding(horizontal = 12.dp, vertical = 5.dp)
                 ) {
                     Text(

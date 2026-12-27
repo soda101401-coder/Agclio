@@ -24,7 +24,7 @@ import ai.antigem.ui.designsystem.DsEmptyState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.filled.*
@@ -80,6 +80,7 @@ internal fun ChatTimeline(
     callbacks: ChatTimelineCallbacks,
     bottomOverlayPadding: androidx.compose.ui.unit.Dp = 0.dp,
     topOverlayPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    previewRouteVisible: Boolean = true,
     onPullUpNewChat: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -278,11 +279,23 @@ internal fun ChatTimeline(
                                     userScrollEnabled = chatBounce.userScrollEnabled,
                                     overscrollEffect = chatBounce.overscrollEffect
                                 ) {
-                                    items(
+                                    itemsIndexed(
                                         items = feedItems,
-                                        key = { it.key },
-                                        contentType = { it.contentType }
-                                    ) { feedItem ->
+                                        key = { _, item -> item.key },
+                                        contentType = { _, item -> item.contentType }
+                                    ) { index, feedItem ->
+                                        val previewWindow = remember(listState, index, feedItem.key, previewRouteVisible) {
+                                            derivedStateOf {
+                                                if (!previewRouteVisible) return@derivedStateOf ai.antigem.ui.components.ChatPreviewWindow(false, false)
+                                                val layout = listState.layoutInfo
+                                                val visible = layout.visibleItemsInfo.filter { item ->
+                                                    item.offset < layout.viewportEndOffset && item.offset + item.size > layout.viewportStartOffset
+                                                }.map { it.index }.toSet()
+                                                ai.antigem.ui.components.previewWindow(index, visible.minOrNull(), visible.maxOrNull(),
+                                                    visible, listState.isScrollInProgress)
+                                            }
+                                        }
+                                        CompositionLocalProvider(ai.antigem.ui.components.LocalChatPreviewWindow provides previewWindow) {
                                         when (feedItem) {
                                         is ChatFeedItem.Summary -> {
                                             Box(
@@ -626,6 +639,7 @@ internal fun ChatTimeline(
                                                 onShowArtifacts = callbacks.onOpenArtifactsDrawer,
                                                 artifactsCount = artifacts.size
                                             )
+                                        }
                                         }
                                         }
                                     }

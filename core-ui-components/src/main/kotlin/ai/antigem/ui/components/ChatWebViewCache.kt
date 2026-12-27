@@ -9,6 +9,11 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -36,7 +41,7 @@ val LocalWebViewSlot = staticCompositionLocalOf<String?> { null }
  * Main thread only.
  */
 class ChatWebViewCache(context: Context) {
-    private class Entry(val view: WebView, var owner: Any?) {
+    private class Entry(val view: WebView, var owner: Any?, var interacted: Boolean = false) {
         /** On screen (owned by a build of its block); null owner: parked. */
         val inUse get() = owner != null
     }
@@ -49,6 +54,7 @@ class ChatWebViewCache(context: Context) {
 
     /** Last page height (dp) of each block, so a block comes back at its size (kept even after its view is let go). */
     private val heights = HashMap<String, Int>()
+    private val expandedPreviews = HashSet<String>()
 
     /** Bumped when a slot's view died while on screen: the block builds a new one. */
     private val generations = mutableStateMapOf<String, Int>()
@@ -117,6 +123,13 @@ class ChatWebViewCache(context: Context) {
         dropParked(if (isMemoryLow()) 0 else MAX_PARKED)
     }
 
+    fun markInteracted(slot: String, view: WebView) {
+        entries[slot]?.takeIf { it.view === view }?.interacted = true
+    }
+
+    fun isPreviewExpanded(slot: String): Boolean = slot in expandedPreviews
+    fun markPreviewExpanded(slot: String) { expandedPreviews.add(slot) }
+
     fun height(slot: String): Int? = heights[slot]
 
     fun setHeight(slot: String, dp: Int) {
@@ -135,12 +148,24 @@ class ChatWebViewCache(context: Context) {
         entries.values.filterNot { it.inUse }.forEach { destroyView(it.view) }
         entries.clear()
         heights.clear()
+        expandedPreviews.clear()
     }
 
     /** Lets go of the least recently seen parked views until at most [keep] are parked. */
     private fun dropParked(keep: Int) {
+        // Passive preview pages can be rebuilt; a page actually used by the user gets priority.
         var parked = entries.values.count { !it.inUse }
-        if (parked <= keep) return
+        var passive = entries.values.count { !it.inUse && !it.interacted }
+        val passiveLimit = minOf(keep, MAX_PASSIVE_PARKED)
+        val passiveIter = entries.values.iterator()
+        while (passiveIter.hasNext() && (parked > keep || passive > passiveLimit)) {
+            val entry = passiveIter.next()
+            if (entry.inUse || entry.interacted) continue
+            passiveIter.remove()
+            destroyView(entry.view)
+            parked--
+            passive--
+        }
         val iter = entries.values.iterator()
         while (iter.hasNext() && parked > keep) {
             val entry = iter.next()
@@ -168,6 +193,7 @@ class ChatWebViewCache(context: Context) {
     companion object {
         /** Parked (off screen) views kept per chat. */
         const val MAX_PARKED = 12
+        const val MAX_PASSIVE_PARKED = 3
 
         private val owners = WeakHashMap<WebView, ChatWebViewCache>()
         private val destroyed: MutableSet<WebView> = Collections.newSetFromMap(WeakHashMap())
@@ -225,6 +251,14 @@ fun KeptWebView(
 ) {
     val cache = LocalChatWebViewCache.current
     val item = LocalWebViewSlot.current
+    val window = LocalChatPreviewWindow.current?.value ?: ChatPreviewWindow.Unrestricted
+    var hasMounted by remember(cache, item, part) { mutableStateOf(false) }
+    val mount = window.mount || (window.visible && hasMounted)
+    SideEffect { if (hasMounted != mount) hasMounted = mount }
+    if (!mount) {
+        Box(modifier)
+        return
+    }
     if (!keep || cache == null || item == null) {
         AndroidView(
             factory = { ctx ->
