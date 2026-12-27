@@ -174,7 +174,6 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         AgyHubTeamProvider(app) { ready.value },
     )
     val dotGroup = DotGroupRuntime(app, providers, jobScope, this)
-
     fun hasEnabledMemberKind(enabled: Set<AgentKind>): Boolean = providers.any { provider -> provider.kinds.any { it in enabled } }
 
     private val _unconfirmedWakeRoots = MutableStateFlow<Set<String>>(emptySet())
