@@ -7,6 +7,10 @@ mod actions;
 mod config;
 #[path = "agy_interactions.rs"]
 mod interactions;
+#[path = "agy_execution.rs"]
+mod execution;
+#[path = "agy_legacy.rs"]
+mod legacy;
 #[path = "agy_projection.rs"]
 mod projection;
 #[path = "agy_tool_projection.rs"]
