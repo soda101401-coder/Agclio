@@ -166,4 +166,19 @@ class UnifiedComposerControlsProjectionTest {
         )
     }
 
+    @Test
+    fun `dsh keeps agentPreset alongside execute-plan mode on quick card`() {
+        val raw = listOf(
+            control("agentPreset", AgentControlCategory.MODE),
+            control("mode", AgentControlCategory.MODE),
+            control("reasoningEffort", AgentControlCategory.REASONING),
+            control("permissionPreset", AgentControlCategory.PERMISSION),
+        )
+        val groups = projectComposerControlGroups(raw, { it }) { _, _ -> }
+        assertEquals(
+            listOf("agentPreset", "mode", "reasoningEffort", "permissionPreset"),
+            projectQuickComposerControlGroups(groups).map { it.id },
+        )
+    }
+
 }

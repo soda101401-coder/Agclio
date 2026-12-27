@@ -205,6 +205,11 @@ private val QUICK_RUNTIME_CONTROL_IDS = setOf(
     "paseo-turn-behavior",
 )
 
+private val QUICK_DISTINCT_MODE_IDS = setOf(
+    "agentpreset",
+    "agent_preset",
+)
+
 private val SECONDARY_PERMISSION_IDS = setOf(
     "sandbox",
     "sandboxmode",
@@ -237,7 +242,9 @@ internal fun projectQuickComposerControlGroups(groups: List<ComposerOptionGroup>
         .filter(::isEligibleForQuickCard)
         .sortedBy { cardCategoryOrder(it.category) }
         .filter { group ->
-            group.id in QUICK_RUNTIME_CONTROL_IDS || seenAxes.add(group.category)
+            group.id in QUICK_RUNTIME_CONTROL_IDS ||
+                group.id.trim().lowercase() in QUICK_DISTINCT_MODE_IDS ||
+                seenAxes.add(group.category)
         }
 }
 
