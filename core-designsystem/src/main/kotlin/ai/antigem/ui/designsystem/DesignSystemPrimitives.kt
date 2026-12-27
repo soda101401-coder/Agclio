@@ -40,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -277,6 +278,17 @@ fun DsSettingsGroup(
     containerColor: Color = dsGroupedCardColor(),
     dividerStartIndent: Dp = 16.dp,
     item: @Composable (Int) -> Unit
+) = DsSettingsGroup(count, modifier, containerColor, dividerStartIndent, itemKey = { it }, item = item)
+
+/** For dynamic groups, the row and its remembered controls follow the actual item identity. */
+@Composable
+fun DsSettingsGroup(
+    count: Int,
+    modifier: Modifier = Modifier,
+    containerColor: Color = dsGroupedCardColor(),
+    dividerStartIndent: Dp = 16.dp,
+    itemKey: (Int) -> Any,
+    item: @Composable (Int) -> Unit
 ) {
     if (count <= 0) return
     val isDark = isAppInDarkTheme()
@@ -297,7 +309,7 @@ fun DsSettingsGroup(
     ) {
         CompositionLocalProvider(LocalSurfaceLevel provides LocalSurfaceLevel.current.next()) {
             Column(modifier = Modifier.fillMaxWidth().clip(groupShape)) {
-                repeat(count) { index ->
+                DsSettingsGroupRows(count, itemKey) { index ->
                     Box(Modifier.fillMaxWidth()) { item(index) }
                     if (index < count - 1) {
                         DsInsetDivider(startIndent = dividerStartIndent)
@@ -306,6 +318,16 @@ fun DsSettingsGroup(
             }
         }
     }
+}
+
+/** Keep identity keys at the sibling level so moving a row retains only its own state. */
+@Composable
+internal fun DsSettingsGroupRows(
+    count: Int,
+    itemKey: (Int) -> Any,
+    item: @Composable (Int) -> Unit,
+) {
+    repeat(count) { index -> key(itemKey(index)) { item(index) } }
 }
 
 @Composable

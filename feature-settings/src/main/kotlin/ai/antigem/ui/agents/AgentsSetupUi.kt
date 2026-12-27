@@ -187,7 +187,8 @@ fun AgentsSettingsPage(
         }
         if (installedBuiltInRows.isNotEmpty()) {
             DsSectionHeader(stringResource(R.string.agclio_acp_catalog_installed))
-            DsSettingsGroup(count = installedBuiltInRows.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
+            DsSettingsGroup(count = installedBuiltInRows.size, containerColor = cardBg, dividerStartIndent = 54.dp,
+                itemKey = { installedBuiltInRows[it].first }) { index ->
                 val (kind, section, title) = installedBuiltInRows[index]
                 val actual = kind in visibleEnabled
                 val modeSubtitle = "ACP".takeIf { actual && AcpPreferences.builtIn(kind) != null && acpPreferences.selection(kind) == "acp" }
@@ -235,7 +236,8 @@ fun AgentsSettingsPage(
 
         if (notInstalledBuiltInRows.isNotEmpty()) {
             DsSectionHeader(stringResource(R.string.agent_management_not_installed_section))
-            DsSettingsGroup(count = notInstalledBuiltInRows.size, containerColor = cardBg, dividerStartIndent = 54.dp) { index ->
+            DsSettingsGroup(count = notInstalledBuiltInRows.size, containerColor = cardBg, dividerStartIndent = 54.dp,
+                itemKey = { notInstalledBuiltInRows[it].first }) { index ->
                 val (kind, _, title) = notInstalledBuiltInRows[index]
                 val cliToolId = cliToolIdFor(kind)
                 val cliInstalling = isCliInstalling(kind)
