@@ -68,7 +68,7 @@ internal fun promoteSessionDraft(
     val cloudProject = if (provider == ProviderId.AGY || provider == ProviderId.CODEX) created.nativeExt.agyCloudProjectId() else null
     return Conversation(
         id = created.key.conversationId,
-        title = text.ifEmpty { attachmentName ?: provider.wire }.take(40),
+        title = ai.antigem.data.remote.PromptExpansion.cleanTitle(text).ifEmpty { attachmentName ?: provider.wire }.take(40),
         modelId = modelId,
         sessionId = created.key.conversationId,
         agent = kind,

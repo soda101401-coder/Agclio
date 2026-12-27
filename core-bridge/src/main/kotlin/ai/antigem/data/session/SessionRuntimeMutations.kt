@@ -27,6 +27,7 @@ internal fun RustAgentChatBackend.deleteNativeConversation(id: String) {
         client.deleteSession(key, extraHeaders = headersForSession(key))
             .onSuccess {
                 if (!isCurrentRoute(route)) return@onSuccess
+                forgetLocalCatalogConversation(id)
                 _conversations.value = _conversations.value.filterNot { it.id == id }
                 if (focus === owner && activeKey == key) startNewChat()
             }

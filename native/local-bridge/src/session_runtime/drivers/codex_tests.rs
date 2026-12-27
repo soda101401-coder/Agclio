@@ -480,3 +480,134 @@ async fn goal_dispatch_only_accepts_native_receipts_and_never_repeats_mutations(
     assert_eq!(std::mem::take(&mut *calls.lock().unwrap()).len(),2);
     assert!(replies.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn list_sessions_cleans_expansion_tags_from_preview() {
+    let driver = CodexDriver::new(
+        CodexSource::Mock(
+            Arc::new(|method, _params| {
+                assert_eq!(method, "thread/list");
+                json!({
+                    "success": true,
+                    "result": {
+                        "data": [
+                            {
+                                "id": "thr-clean-1",
+                                "preview": "<antigem-expansion command=\"\">hidden context</antigem-expansion>\n\nFix session loss bug",
+                                "updatedAt": 1700000000000i64
+                            },
+                            {
+                                "id": "thr-clean-2",
+                                "preview": "<antigem-expansion command=\"\">only hidden context",
+                                "updatedAt": 1700000000001i64
+                            }
+                        ]
+                    }
+                })
+            }),
+            None,
+        ),
+        SessionStore::new(),
+    );
+    let ctx = DriverContext {
+        profile: "default".into(),
+        ..Default::default()
+    };
+    let rows = driver.list_sessions(&ctx).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].title, "Fix session loss bug");
+    assert_eq!(rows[1].title, "Codex");
+}
+
+#[tokio::test]
+async fn resume_session_preserves_running_live_snapshot() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "thr-running").unwrap();
+    let mut live = SessionSnapshot::empty(key.clone());
+    live.run_state.phase = RunPhase::Running;
+    live.run_state.active_turn_id = Some("turn-1".into());
+    store.replace_snapshot(live);
+
+    let called = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = called.clone();
+    let driver = CodexDriver::new(
+        CodexSource::Mock(
+            Arc::new(move |_method, _params| {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                json!({"success": true, "result": {}})
+            }),
+            None,
+        ),
+        store,
+    );
+    let ctx = DriverContext {
+        profile: "default".into(),
+        ..Default::default()
+    };
+    let resumed = driver.resume_session(&ctx, &key, json!({})).await.unwrap();
+    assert_eq!(resumed.run_state.phase, RunPhase::Running);
+    assert_eq!(resumed.run_state.active_turn_id.as_deref(), Some("turn-1"));
+    assert!(!called.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn list_sessions_merges_active_store_snapshot_missing_from_thread_list() {
+    let store = SessionStore::new();
+    let live_key = SessionKey::validated("default", ProviderId::Codex, "thr-live-unindexed").unwrap();
+    let mut live = SessionSnapshot::empty(live_key.clone());
+    live.run_state.phase = RunPhase::Running;
+    live.updated_at_ms = 1700000009000;
+    live.messages.push(crate::session_runtime::types::SessionMessage {
+        id: "u-1".into(),
+        role: "user".into(),
+        text: "<antigem-expansion command=\"\">hidden</antigem-expansion>\n\nLive background turn".into(),
+        thought: None,
+        tool_calls: Vec::new(),
+        blocks: Vec::new(),
+        content_rev: 1,
+        turn_id: Some("turn-live-1".into()),
+        streaming: false,
+        meta: json!({}),
+        updated_at_ms: 1700000009000,
+    });
+    store.replace_snapshot(live);
+
+    let indexed_key = SessionKey::validated("default", ProviderId::Codex, "thr-indexed").unwrap();
+    let mut indexed = SessionSnapshot::empty(indexed_key);
+    indexed.run_state.phase = RunPhase::Running;
+    indexed.updated_at_ms = 1700000005000;
+    store.replace_snapshot(indexed);
+
+    let driver = CodexDriver::new(
+        CodexSource::Mock(
+            Arc::new(|method, _params| {
+                assert_eq!(method, "thread/list");
+                json!({
+                    "success": true,
+                    "result": {
+                        "data": [
+                            {
+                                "id": "thr-indexed",
+                                "preview": "Already indexed thread",
+                                "updatedAt": 1700000005000i64
+                            }
+                        ]
+                    }
+                })
+            }),
+            None,
+        ),
+        store,
+    );
+    let ctx = DriverContext {
+        profile: "default".into(),
+        ..Default::default()
+    };
+    let rows = driver.list_sessions(&ctx).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].key.conversation_id, "thr-live-unindexed");
+    assert_eq!(rows[0].title, "Live background turn");
+    assert_eq!(rows[0].phase, RunPhase::Running);
+    assert_eq!(rows[1].key.conversation_id, "thr-indexed");
+    assert_eq!(rows[1].phase, RunPhase::Running);
+}

@@ -277,6 +277,7 @@ class RustAgentChatBackend(
     private var catalogRoute: Route? = null
     private var catalogAttempt: Any? = null
     private var sessionCatalogOwners = emptyMap<String, String>()
+    private var localCatalogRows = linkedMapOf<String, Conversation>()
     internal val activeKey: SessionKey? get() = focus?.takeIf(::isCurrentFocus)?.key
 
     internal fun currentRoute(): Route {
@@ -586,6 +587,27 @@ class RustAgentChatBackend(
         conversations.map { rows -> rows.map { it.id } }.distinctUntilChanged(),
     ) { _, _, _ -> Unit }
 
+    internal fun upsertCatalogConversation(conversation: Conversation, route: Route = currentRoute(), runtimeId: String? = null) {
+        if (!isCurrentRoute(route) || conversation.id.isBlank() || isDraft(conversation.id)) return
+        if (catalogRoute?.let(::isCurrentRoute) != true) {
+            catalogRoute = route
+            sessionCatalogOwners = emptyMap()
+            localCatalogRows.clear()
+            _conversations.value = emptyList()
+        }
+        if (!runtimeId.isNullOrBlank()) {
+            sessionCatalogOwners = sessionCatalogOwners + (conversation.id to runtimeId)
+        }
+        localCatalogRows.remove(conversation.id)
+        localCatalogRows[conversation.id] = conversation
+        _conversations.value = listOf(conversation) + _conversations.value.filterNot { it.id == conversation.id }
+    }
+
+    internal fun forgetLocalCatalogConversation(conversationId: String) {
+        localCatalogRows.remove(conversationId)
+        sessionCatalogOwners = sessionCatalogOwners - conversationId
+    }
+
     /** Catalog or focus evidence on this exact Rust connection/profile, not a provider guess. */
     fun ownsKnownSession(conversationId: String): Boolean =
         conversationId.isNotBlank() && (activeKey?.conversationId == conversationId ||
@@ -656,7 +678,10 @@ class RustAgentChatBackend(
             refreshCapabilities()
         }
         val attempt = Any().also { catalogAttempt = it }
-        if (catalogRoute?.let(::isCurrentRoute) != true) _conversations.value = emptyList()
+        if (catalogRoute?.let(::isCurrentRoute) != true) {
+            localCatalogRows.clear()
+            _conversations.value = emptyList()
+        }
         scope.launch {
             if (!isCurrentRoute(route)) return@launch
             val headers = try { sessionCommandHeaders(start = false) }
@@ -667,11 +692,28 @@ class RustAgentChatBackend(
                 .onSuccess { rows ->
                     if (isCurrentRoute(route) && catalogAttempt === attempt) {
                         catalogRoute = route
-                        sessionCatalogOwners = rows.asSequence()
+                        val mappedOwners = rows.asSequence()
                             .filter { it.key.profile == route.profile && it.key.provider == provider }
                             .mapNotNull { row -> row.canonicalMeta.runtimeId?.let { row.key.conversationId to it } }
                             .toMap()
-                        _conversations.value = rows.map { it.toConversation() }
+                        val mappedConversations = rows.map { it.toConversation() }
+                        val mappedIds = mappedConversations.mapTo(HashSet()) { it.id }
+                        localCatalogRows.keys.removeAll(mappedIds)
+                        val liveFocused = focus?.takeIf { isCurrentFocus(it) }?.let { owner ->
+                            currentConversation.value?.takeIf {
+                                it.id == owner.key.conversationId && !isDraft(it.id) &&
+                                    it.id !in mappedIds && it.id !in localCatalogRows
+                            }
+                        }
+                        val retainedLocals = buildList {
+                            if (liveFocused != null) add(liveFocused)
+                            addAll(localCatalogRows.values.toList().asReversed())
+                        }
+                        val retainedOwners = retainedLocals.mapNotNull { row ->
+                            sessionCatalogOwners[row.id]?.let { row.id to it }
+                        }.toMap()
+                        sessionCatalogOwners = mappedOwners + retainedOwners
+                        _conversations.value = retainedLocals + mappedConversations
                     }
                 }
         }
@@ -1205,8 +1247,10 @@ class RustAgentChatBackend(
                 }
                 val owner = selectFocus(created.key, route)
                 if(voiceTxnId!=null)onVoiceBound(created.key.conversationId)
-                store.currentConversation.value = promoteSessionDraft(created, provider, kind, focused,
+                val promotedConversation = promoteSessionDraft(created, provider, kind, focused,
                     firstTurnModel, text, attachments.firstOrNull()?.name).copy(firstPromptHandoff = handoff)
+                store.currentConversation.value = promotedConversation
+                upsertCatalogConversation(promotedConversation, route, created.canonicalMeta.runtimeId ?: creationRuntime)
                 attachStream(owner)
                 applySnapshot(created)
                 if (policy.refreshCapabilitiesAfterResumeOrCreate) refreshCapabilities()
@@ -1269,7 +1313,10 @@ class RustAgentChatBackend(
                 }
                 confirmNative()
                 releasePhysicalHolds()
-                if (isCurrentRoute(route)) onAccepted(key.conversationId)
+                if (isCurrentRoute(route)) {
+                    onAccepted(key.conversationId)
+                    if (existing == null) refreshSessions()
+                }
             }.onFailure { err ->
                 if (err is CancellationException) throw err
                 if (!isCurrentRoute(route)) return@onFailure

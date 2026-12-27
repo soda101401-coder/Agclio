@@ -412,20 +412,27 @@ impl ProviderDriver for CodexDriver {
                 .cloned()
                 .unwrap_or_default();
             let mut summaries = Vec::with_capacity(rows.len());
+            let mut seen_ids = std::collections::HashSet::with_capacity(rows.len());
             for row in rows {
                 let Some(id) = row["id"].as_str().filter(|s| !s.is_empty()) else {
                     continue;
                 };
+                seen_ids.insert(id.to_owned());
                 let Ok(key) = SessionKey::validated(&ctx.profile, ProviderId::Codex, id) else {
                     continue;
                 };
-                let title = row["name"]
+                let raw_title = row["name"]
                     .as_str()
                     .filter(|s| !s.is_empty())
                     .or_else(|| row["preview"].as_str())
                     .or_else(|| row["title"].as_str())
-                    .unwrap_or("Codex")
-                    .to_owned();
+                    .unwrap_or("Codex");
+                let cleaned_title = crate::session_runtime::sync::clean_history_title(raw_title);
+                let title = if cleaned_title.is_empty() {
+                    "Codex".to_owned()
+                } else {
+                    cleaned_title
+                };
                 let cwd = row["cwd"].as_str().map(str::to_owned);
                 let updated_at_ms = row["updatedAt"]
                     .as_i64()
@@ -448,6 +455,66 @@ impl ProviderDriver for CodexDriver {
                     pending_approval_count: 0,
                     canonical_meta: Default::default(),
                 });
+            }
+            let mut live_summaries = Vec::new();
+            for key in self.store.list_keys_for(&ctx.profile, Some(ProviderId::Codex)) {
+                if seen_ids.contains(&key.conversation_id) {
+                    continue;
+                }
+                let Some(snap) = self.store.snapshot(&key) else {
+                    continue;
+                };
+                if snap.native_ext.get("codexCloud").is_some() {
+                    continue;
+                }
+                let is_active = matches!(
+                    snap.run_state.phase,
+                    RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval | RunPhase::Cancelling
+                );
+                if !is_active && (snap.messages.is_empty() || snap.canonical_meta.archived) {
+                    continue;
+                }
+                if matches!(&self.source, CodexSource::Hosted(_))
+                    && ctx.codex_generation.is_some()
+                    && snap.native_ext["codexOwner"]["generation"].as_u64() != ctx.codex_generation
+                {
+                    continue;
+                }
+                let raw_title = snap
+                    .canonical_meta
+                    .title
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| {
+                        snap.messages.iter().find_map(|m| {
+                            if m.role == "user" && !m.text.trim().is_empty() {
+                                Some(m.text.as_str())
+                            } else {
+                                None
+                            }
+                        })
+                    })
+                    .unwrap_or("Codex");
+                let cleaned = crate::session_runtime::sync::clean_history_title(raw_title);
+                let title = if cleaned.is_empty() { "Codex".to_owned() } else { cleaned };
+                live_summaries.push(SessionSummary {
+                    key,
+                    title,
+                    cwd: snap.canonical_meta.cwd.clone(),
+                    updated_at_ms: snap.updated_at_ms,
+                    phase: snap.run_state.phase,
+                    native_ext: json!({
+                        "model": snap.native_ext["model"],
+                        "archived": snap.canonical_meta.archived,
+                    }),
+                    pending_approval_count: snap.pending_approvals.len() as u32,
+                    canonical_meta: snap.canonical_meta.clone(),
+                });
+            }
+            if !live_summaries.is_empty() {
+                live_summaries.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
+                live_summaries.append(&mut summaries);
+                summaries = live_summaries;
             }
             Ok(summaries)
         })
@@ -495,6 +562,20 @@ impl ProviderDriver for CodexDriver {
                 return Ok(self.store.snapshot(key).unwrap_or_else(|| SessionSnapshot::empty(key.clone())));
             }
             let scoped = self.ready_session_context(ctx,key).await?; let ctx = &scoped;
+            if let Some(live) = self.store.snapshot(key).filter(|s| {
+                matches!(
+                    s.run_state.phase,
+                    RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval | RunPhase::Cancelling
+                ) && match &self.source {
+                    CodexSource::Hosted(_) => {
+                        ctx.codex_generation.is_some()
+                            && s.native_ext["codexOwner"]["generation"].as_u64() == ctx.codex_generation
+                    }
+                    _ => true,
+                }
+            }) {
+                return Ok(live);
+            }
             if !params.is_object() {
                 params = json!({});
             }
@@ -520,6 +601,14 @@ impl ProviderDriver for CodexDriver {
             let newly_admitted = self.attach_team_projection(&codex, &mut snapshot, result, launch).await;
             let Some(published) = publish_codex_resume(&self.store, &codex.native_requests(), snapshot, expected).await else {
                 self.release_unpublished_team_root(&codex, key, newly_admitted).await;
+                if let Some(live) = self.store.snapshot(key).filter(|s| {
+                    matches!(
+                        s.run_state.phase,
+                        RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval | RunPhase::Cancelling
+                    ) && s.native_ext["codexOwner"]["generation"].as_u64() == Some(codex.generation())
+                }) {
+                    return Ok(live);
+                }
                 return Err(DriverError::internal("Codex native resume received but publication conflicted; reopen session"));
             };
             self.refresh_queue(&codex,key);

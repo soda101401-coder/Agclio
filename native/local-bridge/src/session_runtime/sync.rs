@@ -230,7 +230,7 @@ pub(crate) fn history_display_text(role: &str, text: &str, streaming: bool) -> O
     (!content.is_empty()).then(|| content.to_owned())
 }
 
-fn clean_history_title(title: &str) -> String {
+pub(crate) fn clean_history_title(title: &str) -> String {
     if !title.contains("<antigem-expansion") && !title.contains("<attached-files>") {
         return title.to_owned();
     }
