@@ -181,7 +181,7 @@ internal fun DataProtectionSubScreen(
                     )
                 }
             )
-            DsHairlineDivider()
+            ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
             Column(
                 Modifier.fillMaxWidth().padding(AgclioDesign.spacing.cardPadding),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
@@ -432,7 +432,7 @@ private fun CommandsSubScreen(
                         }
                     }
                 )
-                DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                 DsOptionRow(
                     title = stringResource(R.string.settings_dialog_artifact_review_policy),
                     subtitle = when (activeArtifactReview) {
@@ -449,7 +449,7 @@ private fun CommandsSubScreen(
                     onSelect = onSetGlobalArtifactReviewMode
                 )
 
-                DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
 
                 DsOptionRow(
                     title = stringResource(R.string.settings_dialog_default_approval_scope),
@@ -516,7 +516,7 @@ private fun CommandsSubScreen(
                     )
                     DsExpandableContent(expanded = showCustomPolicies) {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                            ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                             DsOptionRow(
                                 title = stringResource(R.string.settings_dialog_terminal_command_execution),
                                 options = listOf(
@@ -528,7 +528,7 @@ private fun CommandsSubScreen(
                                 selected = activeAutoExec,
                                 onSelect = onSetGlobalCustomTerminalPolicy
                             )
-                            DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                            ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                             val selectedFilePolicy = when {
                                 activeFileAccess.contains("ALLOW", ignoreCase = true) -> "AGENT_SETTING_POLICY_ALLOW"
                                 activeFileAccess.contains("DENY", ignoreCase = true) -> "AGENT_SETTING_POLICY_DENY"
@@ -573,7 +573,7 @@ private fun CommandsSubScreen(
                         }
                     )
 
-                    DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                    ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
 
                     DsSettingsRow(
                         title = "权限规则",
@@ -581,7 +581,7 @@ private fun CommandsSubScreen(
                         onClick = { showRulesPage = true }
                     )
 
-                    DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                    ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
 
                     val projectSummary = when {
                         isProjectsLoading && projectsList.isEmpty() -> "加载中"

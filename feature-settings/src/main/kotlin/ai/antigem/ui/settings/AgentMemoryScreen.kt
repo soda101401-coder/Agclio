@@ -123,8 +123,12 @@ private fun AgentMemoryScopedScreen(
                 DsSettingsGroup(1) { DsSettingsRow(title = stringResource(R.string.agclio_memory_ui_back_shared), onClick = { publishProject = null }) }
                 if (loading) DsLoadingRow(stringResource(R.string.agclio_memory_ui_reading_all))
                 else {
-                    DsHintBanner(text = loadError.orEmpty(), tone = DsStatusTone.DANGER)
-                    DsButton(text = stringResource(R.string.agclio_memory_ui_reload), onClick = { reload++ })
+                    DsHintBanner(
+                        text = loadError.orEmpty(),
+                        tone = DsStatusTone.DANGER,
+                        actionLabel = stringResource(R.string.agclio_memory_ui_reload),
+                        onAction = { reload++ }
+                    )
                 }
             }
         } else {
@@ -203,15 +207,17 @@ private fun AgentMemoryScopedScreen(
 
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         val createMemory = { editing = MemoryBridgeClient.Memory() }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            DsSectionHeader(stringResource(R.string.agent_memory_screen_memories), modifier = Modifier.weight(1f))
-            DsButton(
-                text = stringResource(R.string.browser_screen_add),
-                onClick = createMemory,
-                kind = DsButtonKind.TEXT,
-                leadingIcon = DsRoundedIcons.Add
-            )
-        }
+        DsSectionHeader(
+            title = stringResource(R.string.agent_memory_screen_memories),
+            trailingAction = {
+                DsButton(
+                    text = stringResource(R.string.browser_screen_add),
+                    onClick = createMemory,
+                    kind = DsButtonKind.TEXT,
+                    leadingIcon = DsRoundedIcons.Add
+                )
+            }
+        )
         if (if (query.isEmpty()) loading else search.pending) {
             DsLoadingRow(stringResource(R.string.bridge_ui_checking))
         }
@@ -247,12 +253,11 @@ private fun AgentMemoryScopedScreen(
             }
         } else {
             loadError?.let { err ->
-                ErrorText(err)
-                DsButton(
-                    text = stringResource(R.string.checkpoint_restore_sheet_try_again),
-                    onClick = { reload++ },
-                    kind = DsButtonKind.TEXT,
-                    minHeight = 36.dp
+                DsHintBanner(
+                    text = err,
+                    tone = DsStatusTone.DANGER,
+                    actionLabel = stringResource(R.string.checkpoint_restore_sheet_try_again),
+                    onAction = { reload++ }
                 )
             }
             if (memories.isEmpty() && !loading && loadError == null) {

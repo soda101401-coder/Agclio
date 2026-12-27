@@ -274,43 +274,58 @@ internal fun OnlineRegistryRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (fieldCount > 0) {
-                    DsSettingsGroup(fieldCount) { index ->
-                        Box(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
-                            if (showUrlField && index == 0) {
-                                DsTextField(
-                                    value = customUrl,
-                                    onValueChange = { customUrl = it },
-                                    label = "MCP Endpoint URL",
-                                    placeholder = "https://...",
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    enabled = !busy
-                                )
-                            } else {
-                                val spec = required[if (showUrlField) index - 1 else index]
-                                DsTextField(
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                    ) {
+                        if (showUrlField) {
+                            DsTextField(
+                                value = customUrl,
+                                onValueChange = { customUrl = it },
+                                label = "MCP Endpoint URL",
+                                placeholder = "https://...",
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !busy
+                            )
+                        }
+                        required.forEach { spec ->
+                            DsTextField(
+                                value = headerMap[spec.name].orEmpty(),
+                                onValueChange = { headerMap[spec.name] = it },
+                                label = spec.name,
+                                placeholder = spec.valueTemplate.ifBlank { spec.description.lineSequence().firstOrNull().orEmpty().take(80) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !busy
+                            )
+                        }
+                    }
+                }
+                if (optional.isNotEmpty()) {
+                    DsDisclosureHeader(
+                        title = stringResource(R.string.extension_form_optional_auth),
+                        expanded = optionalOpen,
+                        summary = if (optional.any { !headerMap[it.name].isNullOrBlank() }) stringResource(R.string.extension_form_configured) else null,
+                        onToggle = { if (!busy) optionalOpen = !optionalOpen },
+                        compact = true
+                    )
+                    DsExpandableContent(expanded = optionalOpen) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            optional.forEachIndexed { index, spec ->
+                                DsPasswordFormFieldRow(
+                                    label = spec.name,
                                     value = headerMap[spec.name].orEmpty(),
                                     onValueChange = { headerMap[spec.name] = it },
-                                    label = spec.name,
-                                    placeholder = spec.valueTemplate.ifBlank { spec.description.lineSequence().firstOrNull().orEmpty().take(80) },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    enabled = !busy
+                                    placeholder = spec.valueTemplate,
+                                    showDescription = stringResource(R.string.memory_manage_api_key_show),
+                                    hideDescription = stringResource(R.string.memory_manage_api_key_hide),
+                                    enabled = !busy,
+                                    showDivider = index != optional.lastIndex
                                 )
                             }
                         }
                     }
-                }
-                if(optional.isNotEmpty()){
-                    DsDisclosureHeader(title=stringResource(R.string.extension_form_optional_auth),expanded=optionalOpen,
-                        summary=if(optional.any{!headerMap[it.name].isNullOrBlank()})stringResource(R.string.extension_form_configured)else null,
-                        onToggle={if(!busy)optionalOpen=!optionalOpen},compact=true)
-                    DsExpandableContent(expanded=optionalOpen){DsFormGroup{
-                        optional.forEachIndexed{index,spec->DsPasswordFormFieldRow(label=spec.name,value=headerMap[spec.name].orEmpty(),
-                            onValueChange={headerMap[spec.name]=it},placeholder=spec.valueTemplate,
-                            showDescription=stringResource(R.string.memory_manage_api_key_show),hideDescription=stringResource(R.string.memory_manage_api_key_hide),
-                            enabled=!busy,showDivider=index!=optional.lastIndex)}
-                    }}
                 }
                 val urlOk = customUrl.trim().startsWith("https://") || customUrl.trim().startsWith("http://")
                 val headersOk = requiredHeaders.none { it.isRequired && headerMap[it.name].isNullOrBlank() }

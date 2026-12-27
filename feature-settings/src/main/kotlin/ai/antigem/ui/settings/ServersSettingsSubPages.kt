@@ -550,7 +550,7 @@ internal fun ServersSshPage(
                     Text(stringResource(R.string.servers_settings_screen_ssh_access), style = AgclioDesign.typography.rowTitle)
                 }
             }
-            DsFormGroup {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 DsFormFieldRow(
                     label = stringResource(R.string.servers_settings_screen_ssh_host),
                     value = sshHost,
@@ -600,7 +600,7 @@ internal fun ServersSshPage(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (selectedAuthTab == "password") {
-                        DsFormGroup {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             DsPasswordFormFieldRow(
                                 label = stringResource(R.string.servers_settings_screen_password_optional_when_a_key_is_set),
                                 value = sshPass,
@@ -665,7 +665,7 @@ internal fun ServersSshPage(
                             modifier = Modifier.fillMaxWidth()
                         )
                         if (sshKey.isNotBlank()) {
-                            DsFormGroup {
+                            Column(modifier = Modifier.fillMaxWidth()) {
                                 DsPasswordFormFieldRow(
                                     label = stringResource(R.string.servers_settings_screen_key_passphrase_if_it_has_one),
                                     value = sshPassphrase,
@@ -680,12 +680,8 @@ internal fun ServersSshPage(
                     }
                 }
             }
-            sshTestStatus?.let {
-                if (it.first == null) DsLoadingRow(label = it.second)
-                else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
-            }
         }
-        DsHairlineDivider()
+        DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
         DsSettingsRow(
             title = stringResource(R.string.servers_settings_screen_test_ssh),
             subtitle = if (isTestingSsh) stringResource(R.string.settings_dialog_testing) else null,
@@ -740,6 +736,10 @@ internal fun ServersSshPage(
             )
         }
     }
+    sshTestStatus?.let {
+        if (it.first == null) DsLoadingRow(label = it.second)
+        else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+    }
 }
 
 @Composable
@@ -762,7 +762,7 @@ internal fun ServersProxyPage(
                     Text(stringResource(R.string.servers_settings_screen_proxy_access_header_second_layer), style = AgclioDesign.typography.rowTitle)
                 }
             }
-            DsFormGroup {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 DsFormFieldRow(
                     label = stringResource(R.string.servers_settings_screen_header_name),
                     value = edgeName,
@@ -782,7 +782,7 @@ internal fun ServersProxyPage(
                 )
             }
         }
-        DsHairlineDivider()
+        DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
         DsSettingsRow(
             title = stringResource(R.string.servers_settings_screen_generate),
             icon = DsRoundedIcons.RouteSwitch,

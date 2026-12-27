@@ -113,6 +113,10 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
         else -> stringResource(R.string.voice_local_tts_not_installed)
     }
 
+    val sttHasPrimary = showServiceActions && (
+        (!state.hasModel || !state.hasEngine) ||
+            (state.phase == LocalVoiceServerPhase.RUNNING && !isActiveSttEndpoint)
+    )
     val rows = buildList<@Composable () -> Unit> {
         add {
             Column(Modifier.fillMaxWidth()) {
@@ -189,7 +193,7 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                                             }
                                         }
                                     },
-                                    kind = DsButtonKind.PRIMARY,
+                                    kind = if (sttHasPrimary) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY,
                                     size = DsButtonSize.COMPACT
                                 )
                             }
@@ -211,7 +215,7 @@ internal fun VoiceLocalServerCard(settings: VoiceSettings, cardBg: Color) {
                                 DsButton(
                                     text = stringResource(R.string.voice_local_tts_use),
                                     onClick = { applyCurrentTarget(LocalVoiceInstallTarget.TTS) },
-                                    kind = DsButtonKind.PRIMARY,
+                                    kind = if (sttHasPrimary) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY,
                                     size = DsButtonSize.COMPACT
                                 )
                             }

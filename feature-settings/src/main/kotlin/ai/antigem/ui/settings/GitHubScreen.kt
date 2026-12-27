@@ -441,17 +441,15 @@ private fun TokenLogin() {
             )
         }) {
             Hint(stringResource(R.string.git_hub_screen_classic_tokens_need_the_repo_and_read))
-            DsFormGroup {
-                DsPasswordFormFieldRow(
-                    label = stringResource(R.string.git_hub_screen_token),
-                    value = token,
-                    onValueChange = { token = it.trim() },
-                    showDescription = stringResource(R.string.settings_form_show_token),
-                    hideDescription = stringResource(R.string.settings_form_hide_token),
-                    showDivider = false,
-                    imeAction = ImeAction.Done
-                )
-            }
+            DsPasswordFormFieldRow(
+                label = stringResource(R.string.git_hub_screen_token),
+                value = token,
+                onValueChange = { token = it.trim() },
+                showDescription = stringResource(R.string.settings_form_show_token),
+                hideDescription = stringResource(R.string.settings_form_hide_token),
+                showDivider = false,
+                imeAction = ImeAction.Done
+            )
             DsButton(
                 text = stringResource(R.string.git_hub_screen_create_a_token_on_github),
                 onClick = { openUrl(context, GitHubManager.TOKEN_URL) },

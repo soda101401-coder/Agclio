@@ -186,18 +186,19 @@ internal fun RootAccessSettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                     ) {
+                        val showInstallLinux = report?.isGrantedFull == true && targetDistro == null
                         DsButton(
                             text = stringResource(
                                 if (targetIsRoot) R.string.linux_root_mode_recheck_action
                                 else R.string.linux_root_mode_one_tap_enable
                             ),
                             onClick = { runOneTapEnable() },
-                            kind = if (targetIsRoot) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY,
+                            kind = if (targetIsRoot || showInstallLinux) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY,
                             size = DsButtonSize.STANDARD,
                             loading = working,
                             enabled = !enablingA11y,
                         )
-                        if (report?.isGrantedFull == true && targetDistro == null) {
+                        if (showInstallLinux) {
                             DsButton(
                                 text = stringResource(R.string.linux_root_mode_open_linux_install),
                                 onClick = onOpenServers,

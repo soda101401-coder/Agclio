@@ -98,7 +98,8 @@ internal fun CodexRemoteControlPage(backend: CodexSessionFacade) {
                     if (it.serverName.isNotBlank()) Text(it.serverName, style = AgclioDesign.typography.rowSubtitle)
                     if (it.status in setOf("disabled", "connecting", "connected", "errored")) {
                         val enable = it.status == "disabled"
-                        DsButton(text = if (enable) stringResource(R.string.agclio_codex_settings_enable) else stringResource(R.string.codex_remote_control_disable), kind = DsButtonKind.SECONDARY,
+                        DsButton(text = if (enable) stringResource(R.string.agclio_codex_settings_enable) else stringResource(R.string.codex_remote_control_disable),
+                            kind = if (enable) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
                             enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { enableConfirmation = enable })
                     }
                 }
@@ -147,15 +148,21 @@ internal fun CodexRemoteControlPage(backend: CodexSessionFacade) {
                 if (busy && devices == null) DsLoadingRow(label = stringResource(R.string.codex_remote_control_loading))
                 if (!busy && devices?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Device, title = stringResource(R.string.codex_remote_control_empty), kind = DsEmptyStateKind.INLINE)
                 if (!busy && devices == null) DsHintBanner(text = stringResource(R.string.codex_remote_control_not_loaded))
-                devices.orEmpty().forEach { device ->
+                devices.orEmpty().forEachIndexed { index, device ->
+                    if (index > 0) ai.antigem.ui.designsystem.DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(device.name, style = AgclioDesign.typography.rowTitle)
                             Text(listOfNotNull(device.device, device.platform).joinToString(" · "),
                                 style = AgclioDesign.typography.rowSubtitle)
                         }
-                        DsButton(text = stringResource(R.string.codex_remote_control_revoke), kind = DsButtonKind.SECONDARY, enabled = !busy,
-                            onClick = { revokeConfirmation = device })
+                        DsButton(
+                            text = stringResource(R.string.codex_remote_control_revoke),
+                            kind = DsButtonKind.TEXT,
+                            size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
+                            enabled = !busy,
+                            onClick = { revokeConfirmation = device }
+                        )
                     }
                 }
             }
