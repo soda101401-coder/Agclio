@@ -407,7 +407,7 @@ fun ChatHistoryDrawer(
                                     val pageShowProjects = pageModeTab == 1
                                     val pageShowArchived = pageModeTab == 2
                                     DsRouteMotionToken(active = transition.isRunning)
-                                    val render = pageFor(route.copy(agentKey = activeAgent?.key, showArchived = pageShowArchived))
+                                    val render = pageFor(route.copy(agentKey = activeAgent?.key, projects = pageShowProjects, archived = pageShowArchived))
                                     val page = render?.page ?: EmptyHistoryDrawerPage
                                     val showSkeleton = render == null ||
                                         (isLoading && conversations.isEmpty() && errorMessage.isNullOrBlank())

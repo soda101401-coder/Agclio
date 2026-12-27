@@ -96,6 +96,7 @@ internal fun TeamDotConversation(
     var contextTarget by remember { mutableStateOf<TeamDotMessageMenuTarget?>(null) }
     var selectTextContent by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    val reducedMotion = AgclioDesign.reducedMotion
     val inGroup = state.mode == TeamDotMode.GROUP_CHAT
     val selfSenderLabel = if (inGroup) {
         state.ownerNickname.ifBlank { stringResource(R.string.team_dot_you) }
@@ -313,7 +314,7 @@ internal fun TeamDotConversation(
         transitionSpec = {
             AppMotion.Transitions.horizontalPush(
                 forward = targetState.ordinal > initialState.ordinal,
-                reducedMotion = AgclioDesign.reducedMotion,
+                reducedMotion = reducedMotion,
             )
         },
         label = "team_dot_screen_stack",

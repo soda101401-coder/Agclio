@@ -282,7 +282,7 @@ internal fun rememberChatVoiceBinding(
                 if (snap == null || id == null || !atOrigin() || !canSendVoice()) {
                     Result.failure(IllegalStateException("The original Codex conversation is not ready for voice."))
                 } else {
-                    var boundOrigin = snap
+                    var boundOrigin: SendOriginSnapshot = snap
                     viewModel.ensureCodexThreadReadyForVoice(id, mayBind = { threadId ->
                         origin === boundOrigin && boundOrigin.conversationId == threadId && isOriginConversation()
                     }) { threadId ->

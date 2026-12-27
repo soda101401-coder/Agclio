@@ -487,8 +487,6 @@ internal fun ChatTopBarWorkspaceButton(
             workspacePath = activeLocalWorkspacePath.orEmpty(),
             runtimeId = workspaceRuntimeId,
             expanded = expanded,
-            delayMs = AppMotion.Durations.resolve(240, reducedMotion).toLong(),
-            isGitTabSelected = { activeTab == WorkspacePopoverTab.GIT },
         )
     } else null
 
