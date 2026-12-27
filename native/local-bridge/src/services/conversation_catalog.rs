@@ -24,6 +24,69 @@ use axum::{
 use chrono::Utc;
 use crate::session_runtime::types::ProviderId;
 static CATALOG_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+// Transient ordering only: a native list started before a catalog mutation must not
+// resurrect the deleted entry or overwrite a newer explicit rename/archive.
+static CATALOG_MUTATION_EPOCHS: std::sync::LazyLock<std::sync::Mutex<HashMap<PathBuf, u64>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+
+fn mutation_epoch(path: &Path) -> u64 {
+    *CATALOG_MUTATION_EPOCHS.lock().unwrap_or_else(|e| e.into_inner())
+        .get(path).unwrap_or(&0)
+}
+
+pub(crate) fn begin_session_list(home: &Path, profile: &str) -> io::Result<u64> {
+    Ok(mutation_epoch(&resolve_catalog_path(home, profile)?))
+}
+
+pub(crate) fn seed_session_rows(
+    home: &Path, profile: &str, rows: Vec<ConversationCatalogRow>, expected_epoch: u64,
+) -> io::Result<()> {
+    if rows.is_empty() { return Ok(()); }
+    let path = resolve_catalog_path(home, profile)?;
+    let _disk_guard = CATALOG_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if mutation_epoch(&path) != expected_epoch { return Ok(()); }
+    let mut snapshot = read_snapshot(&path, profile)?;
+    let mut by_id: BTreeMap<_, _> = snapshot.rows.into_iter().map(|r| (catalog_key(&r), r)).collect();
+    let mut changed = false;
+    for raw in rows {
+        // One malformed provider row cannot lose valid summaries from another.
+        let Ok(mut row) = normalize_row(raw, false, true) else { continue; };
+        let key = catalog_key(&row);
+        if let Some(existing) = by_id.get_mut(&key) {
+            // A list supplies metadata only. Keep richer snapshot fields and do not
+            // infer deletion from an absent entry (native pagination may be partial).
+            let before = existing.clone();
+            if existing.local_optimistic || row.updated_at_ms > existing.updated_at_ms {
+                if !is_default_title(&row.title) { existing.title = row.title; }
+                if !row.workspace_uri.is_empty() { existing.workspace_uri = row.workspace_uri; }
+                if !row.preview.is_empty() { existing.preview = row.preview; }
+                existing.updated_at_ms = existing.updated_at_ms.max(row.updated_at_ms);
+                existing.archived = row.archived;
+                existing.local_optimistic = false;
+                existing.parent_conversation_id = row.parent_conversation_id.or(existing.parent_conversation_id.take());
+                existing.subagent_role = row.subagent_role.or(existing.subagent_role.take());
+                existing.hide_from_conversation_list |= row.hide_from_conversation_list;
+            }
+            if *existing != before {
+                existing.revision = existing.revision.saturating_add(1);
+                changed = true;
+            }
+        } else {
+            if row.title.is_empty() { row.title = DEFAULT_TITLE.to_owned(); }
+            row.revision = row.revision.max(1);
+            by_id.insert(key, row);
+            changed = true;
+        }
+    }
+    if changed {
+        snapshot.rows = by_id.into_values().collect();
+        sort_and_cap_rows(&mut snapshot.rows);
+        snapshot.updated_at_ms = Utc::now().timestamp_millis();
+        snapshot.revision = snapshot.revision.saturating_add(1);
+        write_json_atomic(&path, &snapshot)?;
+    }
+    Ok(())
+}
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
@@ -485,6 +548,11 @@ fn mutate_in_path(
 ) -> io::Result<(ConversationCatalogSnapshot, bool, bool)> {
     let id = sanitize_id(&req.id)?;
     let _disk_guard=CATALOG_WRITE_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    {
+        let mut epochs = CATALOG_MUTATION_EPOCHS.lock().unwrap_or_else(|e| e.into_inner());
+        let epoch = epochs.entry(path.to_path_buf()).or_default();
+        *epoch = epoch.saturating_add(1);
+    }
     let mut snapshot = read_snapshot(path, profile)?;
     let now = req
         .updated_at_ms
@@ -773,6 +841,31 @@ mod tests {
             subagent_role: None,
             hide_from_conversation_list: false,
         }
+    }
+
+    #[test]
+    fn native_list_seeds_metadata_without_pruning_other_rows_or_resurrecting_deleted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = resolve_catalog_path(tmp.path(), "default").unwrap();
+        let start = begin_session_list(tmp.path(), "default").unwrap();
+        seed_session_rows(tmp.path(), "default", vec![row("a", "codex", 100), row("b", "claude", 200)], start).unwrap();
+        assert_eq!(read_snapshot(&path, "default").unwrap().rows.len(), 2);
+        let start = begin_session_list(tmp.path(), "default").unwrap();
+        let mut renamed = row("a", "codex", 300);
+        renamed.title = "Native rename".into();
+        seed_session_rows(tmp.path(), "default", vec![renamed], start).unwrap();
+        let snapshot = read_snapshot(&path, "default").unwrap();
+        assert_eq!(snapshot.rows.len(), 2);
+        assert_eq!(snapshot.rows[0].title, "Native rename");
+        sync_mutate_row(tmp.path(), "default", ProviderId::Codex, "a".into(), ConversationMutation::Delete).unwrap();
+        seed_session_rows(tmp.path(), "default", vec![row("a", "codex", 400)], start).unwrap();
+        let snapshot = read_snapshot(&path, "default").unwrap();
+        assert_eq!(snapshot.rows.len(), 1);
+        assert_eq!(snapshot.rows[0].id, "b");
+        let separate = begin_session_list(tmp.path(), "other").unwrap();
+        seed_session_rows(tmp.path(), "other", vec![row("a", "codex", 400)], separate).unwrap();
+        let other = resolve_catalog_path(tmp.path(), "other").unwrap();
+        assert_eq!(read_snapshot(&other, "other").unwrap().rows[0].id, "a");
     }
 
     #[test]

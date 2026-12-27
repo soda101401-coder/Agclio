@@ -6,7 +6,7 @@
 //! - `services::usage_ledger` (cumulative token ledger)
 //! - `services::mcp_memory` (turn-time lexical memory recall)
 
-use super::types::{ProviderId, RunPhase, SessionKey, SessionSnapshot};
+use super::types::{ProviderId, RunPhase, SessionKey, SessionSnapshot, SessionSummary};
 use crate::services::{
     conversation_catalog::{self, ConversationCatalogRow, ConversationMutation},
     mcp_memory,
@@ -28,6 +28,37 @@ impl SessionSync {
 
     pub fn home_dir(&self) -> &PathBuf {
         &self.home_dir
+    }
+
+    pub(crate) fn begin_catalog_list(&self, profile: &str) -> Option<u64> {
+        conversation_catalog::begin_session_list(&self.home_dir, profile).ok()
+    }
+
+    pub(crate) fn seed_catalog_summaries(&self, profile: &str, summaries: &[SessionSummary], epoch: u64) {
+        let rows = summaries.iter().filter(|s| s.key.profile == profile).map(|s| {
+            let provider = s.key.provider;
+            let native_str = |name: &str| s.native_ext.get(name).and_then(|v| v.as_str()).map(str::to_owned);
+            ConversationCatalogRow {
+                id: s.key.conversation_id.clone(),
+                provider: Some(provider),
+                title: clean_history_title(&s.title),
+                primary_agent: provider.as_str().to_owned(),
+                acp_provider: native_str("acpProvider"),
+                workspace_uri: s.cwd.clone().or_else(|| native_str("cwd")).unwrap_or_default(),
+                created_at_ms: s.updated_at_ms,
+                updated_at_ms: s.updated_at_ms,
+                is_running: false, // durable metadata never proves a live process
+                archived: s.canonical_meta.archived || s.native_ext.get("archived").and_then(|v| v.as_bool()).unwrap_or(false),
+                preview: native_str("preview").unwrap_or_default(),
+                engines: vec![provider.as_str().to_owned()],
+                local_optimistic: false,
+                revision: 0,
+                parent_conversation_id: native_str("parentConversationId"),
+                subagent_role: native_str("subagentRole"),
+                hide_from_conversation_list: s.native_ext.get("hideFromConversationList").and_then(|v| v.as_bool()).unwrap_or(false),
+            }
+        }).collect();
+        let _ = conversation_catalog::seed_session_rows(&self.home_dir, profile, rows, epoch);
     }
 
     pub fn sync_snapshot(&self, snapshot: &SessionSnapshot, replace_empty_messages: bool) {

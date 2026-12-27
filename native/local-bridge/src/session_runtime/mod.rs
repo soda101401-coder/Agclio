@@ -1179,6 +1179,7 @@ async fn list_sessions(
         None => runtime.drivers.keys().copied().collect(),
     };
 
+    let catalog_epoch = runtime.store.sync().and_then(|sync| sync.begin_catalog_list(&ctx.profile));
     let mut sessions = Vec::new();
     let mut provider_errors = serde_json::Map::new();
     for provider in providers {
@@ -1199,6 +1200,9 @@ async fn list_sessions(
     }
     for summary in &mut sessions {
         enrich_session_summary(&runtime.store, summary);
+    }
+    if let (Some(sync), Some(epoch)) = (runtime.store.sync(), catalog_epoch) {
+        sync.seed_catalog_summaries(&ctx.profile, &sessions, epoch);
     }
     sessions.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
     let mut payload = json!({
