@@ -11,7 +11,6 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsClearMaterialBackdrop
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.DsRouteMotionToken
-import ai.antigem.ui.designsystem.rememberDeferredDuringRouteMotion
 import ai.antigem.ui.designsystem.animatedProgress
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -197,7 +196,7 @@ fun ChatHistoryDrawer(
 
     val acpProviders by remember(context) { AcpPreferences.get(context).providers }.collectAsStateWithLifecycle()
     val preparedCatalog = rememberHistoryDrawerCatalog(owner, conversations, localPinnedIds, enabledAgents, acpProviders, showArchived)
-    val catalog = key(owner, showArchived) { rememberDeferredDuringRouteMotion(preparedCatalog) }
+    val catalog = key(owner, showArchived) { rememberHistoryFirstProjection(preparedCatalog) { it.visible.isNotEmpty() } }
     var chosenAgent by remember(owner) { mutableStateOf<HistoryDrawerAgentFilter?>(null) }
     val agentFilterKey = chosenAgent?.key
     val filterAgents = catalog?.filters ?: (listOf(null) + listOfNotNull(chosenAgent))
@@ -215,7 +214,7 @@ fun ChatHistoryDrawer(
         currentRunConversation, runStates, connectedAcpIds, unavailableNativeAgents,
         systemConnectionState.isHubOnline, openCodeChildWaits,
     )
-    val committedPage = key(route) { rememberDeferredDuringRouteMotion(preparedPage) }
+    val committedPage = key(route) { rememberHistoryFirstProjection(preparedPage) { it.page.filtered.isNotEmpty() } }
     var lastPage by remember(owner) { mutableStateOf<HistoryDrawerRenderPage?>(null) }
     var previousPage by remember(owner) { mutableStateOf<HistoryDrawerRenderPage?>(null) }
     SideEffect {

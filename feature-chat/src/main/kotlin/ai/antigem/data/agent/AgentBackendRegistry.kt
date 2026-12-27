@@ -116,6 +116,11 @@ class AgentBackendRegistry(val rustHub: RustSessionHub) {
             .forEach { it.onAppForegrounded() }
     }
 
+    fun warmRustHistoryCatalogs(agents: Set<AgentKind>) {
+        (agents.map(::backendOf) + rustBackend(ProviderId.ACP)).distinctBy { it.provider }
+            .forEach { it.warmHistoryCatalog() }
+    }
+
     /** Detach UI display focus; the Rust owner keeps executing accepted turns. */
     fun detachAllExcept(keep: AgentKind? = null) = detachAllExceptProvider(keep?.toProviderId())
 

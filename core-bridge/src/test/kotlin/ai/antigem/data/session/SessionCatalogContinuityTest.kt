@@ -88,7 +88,7 @@ class SessionCatalogContinuityTest {
     @Test
     fun detachedLocalCatalogRowSurvivesEmptyRefreshUntilListedAndForgetsOnDelete() {
         val requestCount = AtomicInteger(0)
-        val responseBody = AtomicReference("{\"success\":true,\"sessions\":[]}")
+        val responseBody = AtomicReference("{\"success\":true,\"profile\":\"default\",\"sessions\":[]}")
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/api/v2/sessions") { exchange ->
             requestCount.incrementAndGet()
@@ -142,7 +142,7 @@ class SessionCatalogContinuityTest {
                 phase = RunPhase.RUNNING,
                 canonicalMeta = SessionCanonicalMeta(runtimeId = "app:linux:ubuntu"),
             )
-            responseBody.set("{\"success\":true,\"sessions\":" + SessionRuntimeJson.encodeToString(listOf(serverSummary)) + "}")
+            responseBody.set("{\"success\":true,\"profile\":\"default\",\"sessions\":" + SessionRuntimeJson.encodeToString(listOf(serverSummary)) + "}")
             val beforeSecond = requestCount.get()
             backend.refreshSessions()
             val deadline2 = System.currentTimeMillis() + 3_000L

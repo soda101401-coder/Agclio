@@ -17,6 +17,8 @@ import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import ai.antigem.ui.chat.ChatViewModel.*
 
 /** Capture the selected row's actual provider and route before its menu closes. */
@@ -356,8 +358,40 @@ internal fun ChatViewModel.confirmCrossEngineHandoff(preview: CrossEngineHandoff
 
 
 internal fun ChatViewModel.selectConversationImpl(id: String) {
+    pendingColdHistoryOpen?.cancel()
     if (dotIsolatedRegistry.contains(id)) return
-    val target = requireConversation(id) ?: return
+    val live = conversationFor(id)
+    if (live != null) {
+        selectResolvedHistory(live)
+        return
+    }
+    val candidate = coldHistoryCandidate(id)
+    val expectedOwner = localHistoryOwner.value
+    if (candidate == null || expectedOwner == null) {
+        requireConversation(id)
+        return
+    }
+    val app = getApplication<Application>()
+    val previousFocus = store.currentConversation.value?.id
+    pendingColdHistoryOpen = viewModelScope.launch {
+        try {
+            if (withContext(Dispatchers.IO) { ai.antigem.data.local.currentLocalHistoryCatalogOwner(app) } != expectedOwner) return@launch
+            // The cached row is only selection intent. The actual Rust session open remains authoritative.
+            ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(app)
+            if (localHistoryOwner.value != expectedOwner || store.currentConversation.value?.id != previousFocus ||
+                withContext(Dispatchers.IO) { ai.antigem.data.local.currentLocalHistoryCatalogOwner(app) } != expectedOwner) return@launch
+            val target = conversationFor(id) ?: coldHistoryCandidate(id) ?: run { requireConversation(id); return@launch }
+            if (target.toProviderId() == candidate.toProviderId()) selectResolvedHistory(target)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (localHistoryOwner.value == expectedOwner) agentUiHooks.onErrorMessage(failure.message ?: "会话尚未就绪。")
+        }
+    }
+}
+
+private fun ChatViewModel.selectResolvedHistory(target: Conversation) {
+    val id = target.id
     if (dotIsolatedRegistry.isIsolated(target)) return
     val owner = backendRegistry.rustBackendFor(target) ?: return
     val current = store.currentConversation.value

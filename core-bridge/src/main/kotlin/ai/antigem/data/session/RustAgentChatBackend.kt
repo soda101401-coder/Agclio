@@ -275,6 +275,11 @@ class RustAgentChatBackend(
     private var streamRoute: Route? = null
     private var streamAttempt: Any? = null
     private var catalogRoute: Route? = null
+    private var confirmedCatalogRoute: Route? = null
+    private var catalogReadRoute: Route? = null
+    private var catalogReadJob: Job? = null
+    private val _historyCatalogChanges = MutableStateFlow(0L)
+    val historyCatalogChanges: StateFlow<Long> = _historyCatalogChanges.asStateFlow()
     private var catalogAttempt: Any? = null
     private var sessionCatalogOwners = emptyMap<String, String>()
     private var localCatalogRows = linkedMapOf<String, Conversation>()
@@ -591,6 +596,8 @@ class RustAgentChatBackend(
         if (!isCurrentRoute(route) || conversation.id.isBlank() || isDraft(conversation.id)) return
         if (catalogRoute?.let(::isCurrentRoute) != true) {
             catalogRoute = route
+            confirmedCatalogRoute = null
+            _historyCatalogChanges.value++
             sessionCatalogOwners = emptyMap()
             localCatalogRows.clear()
             _conversations.value = emptyList()
@@ -672,17 +679,37 @@ class RustAgentChatBackend(
             }
         }
     }
-    fun refreshSessions() {
+    fun historyCatalogSlice(): HistoryCatalogSlice = HistoryCatalogSlice(
+        provider,
+        conversations.value.takeIf { catalogRoute?.let(::isCurrentRoute) == true }.orEmpty(),
+        confirmedCatalogRoute?.let(::isCurrentRoute) == true,
+        !policy.isDirectRoute(currentRoute().scope),
+    )
+
+    /** Host-ready edge: just the existing native directory read, not control discovery or focus. */
+    fun warmHistoryCatalog() {
+        if (confirmedCatalogRoute?.let(::isCurrentRoute) == true ||
+            (catalogReadJob?.isActive == true && catalogReadRoute?.let(::isCurrentRoute) == true)) return
+        refreshSessions(refreshCapabilityCatalog = false)
+    }
+
+    fun refreshSessions() = refreshSessions(refreshCapabilityCatalog = true)
+
+    private fun refreshSessions(refreshCapabilityCatalog: Boolean) {
         val route = currentRoute()
-        if (currentCapabilities() == null) {
+        if (refreshCapabilityCatalog && currentCapabilities() == null) {
             refreshCapabilities()
         }
         val attempt = Any().also { catalogAttempt = it }
         if (catalogRoute?.let(::isCurrentRoute) != true) {
+            confirmedCatalogRoute = null
             localCatalogRows.clear()
             _conversations.value = emptyList()
+            _historyCatalogChanges.value++
         }
-        scope.launch {
+        catalogReadJob?.cancel()
+        catalogReadRoute = route
+        catalogReadJob = scope.launch {
             if (!isCurrentRoute(route)) return@launch
             val headers = try { sessionCommandHeaders(start = false) }
             catch (cancelled: CancellationException) { throw cancelled }
@@ -714,6 +741,8 @@ class RustAgentChatBackend(
                         }.toMap()
                         sessionCatalogOwners = mappedOwners + retainedOwners
                         _conversations.value = retainedLocals + mappedConversations
+                        confirmedCatalogRoute = route
+                        _historyCatalogChanges.value++
                     }
                 }
         }
@@ -1597,6 +1626,8 @@ class RustAgentChatBackend(
     /** Invalidates cached host/catalog observations when the underlying local host restarts. */
     fun invalidateHostObservations() {
         catalogRoute = null
+        confirmedCatalogRoute = null
+        _historyCatalogChanges.value++
         controlCatalogObservation = null
         catalogRefreshSignature = null
     }

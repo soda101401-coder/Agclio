@@ -10,6 +10,9 @@ import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.LocalHistoryCatalogOwner
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.sharedBridgeScope
@@ -614,6 +617,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val _isForegroundReconnecting = MutableStateFlow(false)
     val isForegroundReconnecting: StateFlow<Boolean> = _isForegroundReconnecting.asStateFlow()
     internal var foregroundReconnectJob: Job? = null
+    internal var pendingColdHistoryOpen: Job? = null
     val isReconnecting = agyBackend.isReconnecting
     val agyAuthInfo = agyBackend.agyAuthInfo
     val isAuthBusy = agyBackend.isAuthBusy
@@ -669,9 +673,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun onProjectChanged(projectPath: String) = onProjectChangedImpl(projectPath)
     fun canChangeChatWorkspace(conversation: Conversation?): Boolean = canChangeChatWorkspaceImpl(conversation)
     fun selectChatWorkspace(project: ai.antigem.data.daemon.ProjectItem?): Boolean = selectChatWorkspaceImpl(project)
-    fun startNewChat() = startNewChatDefaultImpl()
+    fun startNewChat() {
+        pendingColdHistoryOpen?.cancel()
+        startNewChatDefaultImpl()
+    }
     /** New chat with [agent] (e.g. `/clear` in a Claude chat), without changing the new-chat default. */
-    fun startNewChat(agent: AgentKind) = startNewChatInternal(agent, nativeOnly = false)
+    fun startNewChat(agent: AgentKind) {
+        pendingColdHistoryOpen?.cancel()
+        startNewChatInternal(agent, nativeOnly = false)
+    }
     fun startNewAcpChat(provider: ai.antigem.data.agent.acp.AcpProvider) = startNewAcpChatImpl(provider)
     fun startCloudChat(projectId: String) = startCloudChatImpl(projectId)
     fun selectCodexCloudEnvironment(envId: String) = selectCodexCloudEnvironmentImpl(envId)
@@ -912,6 +922,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    internal val localHistoryOwner = combine(runtimeSelection, endpointChanges,
+        AgentPersistentStorage.observeActiveProfile(application)) { runtime, remote, profile ->
+        if (remote || profile == null) null else LocalHistoryCatalogOwner(profile,
+            AuthPreferences.currentBridgeHttpUrl.trimEnd('/'), runtime.id)
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val historyHostGeneration = LocalServerManager.rustHostStatus.map { status ->
+        if (status is LocalServerStatus.Running) LocalServerManager.rustHostConnection().generation else null
+    }.distinctUntilChanged()
+
+    internal val coldHistory = combine(localHistoryOwner, historyHostGeneration) { owner, _ -> owner }
+        .mapLatest { owner -> owner?.let { loadColdHistory(application, it) } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val historyBackendChanges = enabledAgents.flatMapLatest { enabled ->
+        val backends = (enabled.map { backendRegistry.backendOf(it) } + rustAcpBackend).distinctBy { it.provider }
+        combine(backends.map { backend -> combine(backend.conversations, backend.historyCatalogChanges) { _, _ -> Unit } }) {
+            backends
+        }
+    }
+
     private val dotHiddenConversationIds = combine(
         ai.antigem.ui.team.TeamDotConversationStore.get(application).hiddenBackendConversationIds,
         ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(application).ids,
@@ -921,13 +952,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         else storeHidden + runtimeHidden
     }
     internal val dotIsolatedRegistry = ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(application)
-    val conversations: StateFlow<List<Conversation>> = combine(allConversations, dotHiddenConversationIds) { all, hidden ->
-        all.filterNot {
+    val conversations: StateFlow<List<Conversation>> = combine(historyBackendChanges, localHistoryOwner, coldHistory, dotHiddenConversationIds) { backends, owner, cold, hidden ->
+        mergeColdHistory(owner, cold, backends.map { it.historyCatalogSlice() }).filterNot {
             dotIsolatedRegistry.isIsolated(it) ||
                 it.id in hidden ||
                 (it.sessionId.isNotBlank() && it.sessionId in hidden)
         }
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    internal fun coldHistoryCandidate(id: String): Conversation? {
+        val owner = localHistoryOwner.value ?: return null
+        val saved = coldHistory.value?.takeIf { it.owner == owner } ?: return null
+        val row = saved.rows.filter { it.id == id }.singleOrNull() ?: return null
+        if (row.acpProvider == null && row.agent !in enabledAgents.value) return null
+        val slice = backendRegistry.rustBackend(row.toProviderId()).historyCatalogSlice()
+        if (slice.confirmed || !slice.allowLocalProjection) return null
+        return row.takeIf { candidate -> conversations.value.any { it.id == candidate.id && it.toProviderId() == candidate.toProviderId() } }
+    }
 
     override val currentConversation: StateFlow<Conversation?> = store.currentConversation.asStateFlow()
 

@@ -161,9 +161,7 @@ class AgclioSessionClient(
                 .applyHeaders(profile, extraHeaders)
                 .build()
             val obj = executeJson(req)
-            SessionRuntimeJson.decodeFromJsonElement<List<SessionSummary>>(
-                obj["sessions"] ?: error("Missing sessions array")
-            )
+            decodeSessionCatalogResponse(obj, profile, provider)
         }
     }
 

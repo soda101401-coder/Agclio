@@ -194,6 +194,18 @@ internal fun buildHistoryDrawerCatalog(
     return HistoryDrawerCatalog(visible, combinePinnedIds(localPinnedIds, conversations), filters, counts, conversations)
 }
 
+/** A first real directory can fill the empty shell during opening, then holds until motion settles. */
+@Composable
+internal fun <T : Any> rememberHistoryFirstProjection(value: T?, hasRows: (T) -> Boolean): T? {
+    val active = ai.antigem.ui.designsystem.LocalRouteMotionActive.current
+    val reduced = ai.antigem.theme.LocalReducedMotion.current
+    var committed by remember { mutableStateOf(value) }
+    if (reduced || !active || (value != null && hasRows(value) && committed?.let(hasRows) != true)) {
+        committed = value
+    }
+    return committed
+}
+
 /** One dispatcher boundary for loaded-summary preparation; no I/O, retries or background service. */
 internal suspend fun <T> prepareHistoryDrawerProjection(build: () -> T): T =
     withContext(Dispatchers.Default) { build() }
@@ -298,9 +310,9 @@ internal fun rememberHistoryDrawerPage(
 ): HistoryDrawerRenderPage? {
     var page by remember(route) { mutableStateOf<HistoryDrawerRenderPage?>(null) }
     // Ordering is scoped to a presentation and resets at actual closure/search or route changes.
-    val order = remember(route, drawerVisible) { arrayOfNulls<HistoryDrawerPage>(1) }
+    val order = remember(route, drawerVisible) { arrayOf<HistoryDrawerPage?>(page?.page.takeIf { drawerVisible }) }
     LaunchedEffect(
-        route, catalog, agentFilter, drawerVisible, currentConversationId, currentRunConversation,
+        route, catalog, agentFilter, currentConversationId, currentRunConversation,
         runStates, connectedAcpIds, unavailableNativeAgents, isHubOnline, openCodeChildWaits,
     ) {
         if (catalog == null) return@LaunchedEffect

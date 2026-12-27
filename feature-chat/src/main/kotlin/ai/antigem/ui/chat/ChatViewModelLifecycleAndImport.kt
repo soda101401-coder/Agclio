@@ -424,6 +424,8 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
                 connection.status !is ai.antigem.data.local.LocalServerStatus.Running) return@collect
             val recovering = previousGeneration != null && previousGeneration != generation
             previousGeneration = generation
+            // A cold request can race the first authenticated shared-host scope. Re-read on
+            // its real readiness edge without waiting for focused CLI startup or a drawer tap.
             if (recovering) {
                 ai.antigem.data.session.RustBridgeControlStore.clear()
                 viewModelScope.launch {
@@ -443,6 +445,7 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
                 }
                 rust?.retryConnections()
             }
+            backendRegistry.warmRustHistoryCatalogs(enabledAgents.value)
             val focused = conversation?.takeIf { backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.NATIVE }
             if (rust == null && recovering && isOpenCodeEnabled && focused?.agent == AgentKind.OPENCODE &&
                 (openCodeBackend.nativeRuntimeId(focused.id) != null || ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(getApplication())))
