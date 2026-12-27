@@ -338,7 +338,11 @@ impl DshDriver {
     }
 }
 
+#[path = "dsh_subagents.rs"]
+mod subagents;
+
 fn handle_mux_frame(
+    children: &mut subagents::Children,
     frame: DshMuxFrame,
     events_stream_id: &str,
     control_stream_id: &str,
@@ -427,8 +431,9 @@ fn handle_mux_frame(
             }
         }
         DshMuxFrame::Item { stream_id, value } if stream_id == control_stream_id => {
-            let keys = streams.lock().unwrap_or_else(|e| e.into_inner()).values()
+            let keys: Vec<_> = streams.lock().unwrap_or_else(|e| e.into_inner()).values()
                 .map(|follow| &follow.key).filter(|key| owns(key)).cloned().collect();
+            children.control(store, &keys, &value);
             commands::project_control_frame(store, keys, &value);
         }
         DshMuxFrame::Item { stream_id, value } if stream_id.ends_with("-state") => {
@@ -461,6 +466,8 @@ fn handle_mux_frame(
                     follow.usage.observe(&value, &key, owner, host);
                 }
                 if value["type"].as_str() == Some("snapshot") {
+                    let baseline = &value["projections"];
+                    children.catalog(store, &key, baseline["asOfSeq"].as_u64().unwrap_or(0), &baseline["values"]["subagentCatalog"]);
                     ready.send_replace(true);
                 }
             }
@@ -727,24 +734,7 @@ pub(crate) fn project_dsh_event(store: &SessionStore, key: &SessionKey, ev: &Val
                 });
             }
         }
-        Some("tool_call") => {
-            if let Some(tool_id) = ev["toolId"].as_str().or_else(|| ev["id"].as_str()) {
-                store.apply_delta(key, SessionDelta::ToolRecordUpsert {
-                    message_id: ev["messageId"].as_str().unwrap_or("dsh-live").to_owned(),
-                    turn_id: ev["requestId"].as_str().map(str::to_owned),
-                    tool: ToolRecord {
-                        id: tool_id.to_owned(),
-                        kind: ev["kind"].as_str().unwrap_or("mcp").to_owned(),
-                        name: ev["name"].as_str().unwrap_or("tool").to_owned(),
-                        status: ev["status"].as_str().unwrap_or("RUNNING").to_owned(),
-                        command: ev["command"].as_str().map(str::to_owned),
-                        output: ev["output"].as_str().unwrap_or("").to_owned(),
-                        exit_code: ev["exitCode"].as_i64().map(|v| v as i32),
-                        meta: ev["meta"].clone(),
-                    },
-                });
-            }
-        }
+        Some("tool_call") => subagents::project_tool(store, key, ev),
         Some("compaction") => {
             let id = ev["id"].as_str().unwrap_or("dsh-compaction").to_owned();
             store.apply_delta(key, SessionDelta::MessageUpsert {

@@ -135,6 +135,7 @@ impl DshDriver {
         let owner = Arc::downgrade(&handle);
         tokio::spawn(async move {
             let _mux_lease = mux_lease;
+            let mut children = super::subagents::Children::default();
             loop {
                 tokio::select! {
                     _ = async { let _ = stopped.wait_for(|value| *value).await; } => break,
@@ -171,7 +172,7 @@ impl DshDriver {
                                     continue;
                                 }
                                 handle_mux_frame(
-                                    frame, &events_stream_id, &control_stream_id,
+                                    &mut children, frame, &events_stream_id, &control_stream_id,
                                     &owner_key, &store, &client_id_tx, &streams, hosted.as_ref(),
                                 );
                             }

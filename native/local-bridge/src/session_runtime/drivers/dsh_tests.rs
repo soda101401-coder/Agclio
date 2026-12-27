@@ -439,3 +439,42 @@ async fn dsh_native_session_owner_does_not_follow_foreground_runtime() {
     assert!(calls_b.lock().unwrap().is_empty());
     for server in [server_a, server_b, server_next] { server.abort(); }
 }
+
+#[test]
+fn dsh_child_timing_before_catalog_and_late_frames_preserve_parent_scope() {
+    let store = SessionStore::new();
+    let keys = ["parent", "other"].map(|id| SessionKey::validated("work", ProviderId::Dsh, id).unwrap());
+    for key in &keys { store.replace_snapshot(SessionSnapshot::empty(key.clone())); }
+    let mut children = subagents::Children::default();
+    let timing = |seq: u64, val: Value| json!({
+        "type":"projection","sessionId":"child","seq":seq,
+        "changes":[{"key":"subagentTiming","val":val}]
+    });
+    let start = timing(1, json!({"active":{"since":100}}));
+    children.control(&store, &keys, &start);
+    children.catalog(&store, &keys[0], 7, &json!([{"id":"child","name":"worker","label":"check"}]));
+    let rows = || store.snapshot(&keys[0]).unwrap().subagents;
+    assert_eq!(rows()[0].status, "running");
+    children.control(&store, &keys, &timing(3, json!({"lastTurnCompleted":true,"lastTurnEndedAt":200})));
+    children.control(&store, &keys, &start);
+    assert_eq!(rows().len(), 1);
+    assert_eq!(rows()[0].status, "completed");
+    assert!(store.snapshot(&keys[1]).unwrap().subagents.is_empty());
+    children.control(&store, &keys, &timing(4, json!({"active":{"since":300}})));
+    assert_eq!(rows()[0].status, "running");
+    children.control(&store, &keys, &timing(5, json!({"lastTurnCompleted":false,"lastTurnEndedAt":400})));
+    assert!(rows().is_empty());
+}
+
+#[test]
+fn dsh_subagent_tool_keeps_original_record() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("work", ProviderId::Dsh, "parent").unwrap();
+    project_dsh_event(&store, &key, &json!({
+        "type":"tool_call","toolId":"tool-1","kind":"subagent","status":"running",
+        "meta":{"childSessionId":"child","prompt":"review"}
+    }));
+    let snapshot = store.snapshot(&key).unwrap();
+    assert_eq!(snapshot.subagents[0].child_session_id.as_deref(), Some("child"));
+    assert_eq!(snapshot.messages[0].tool_calls[0].id, "tool-1");
+}
