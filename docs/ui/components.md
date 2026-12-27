@@ -9,7 +9,7 @@
 | 设置与导航 | `DsSettingsGroup`、`DsSettingsRow`、`DsGroupedListRow`、`DsSectionHeader`、`DsSectionFooter`、`DsSettingsSubPage`、`SettingsRowList` / `SettingsRowGroup` |
 | 连续配置、预览与展开 | `DsGroupedCard`、`DsKeyValueCard`、`DsInsetBlock`、`DsPreviewChoiceGroup`、`DsMiniScreenThumb`、`DsTopBarExpandButton` / `DsTopBarExpandCard`、`DsExpandableSettingsRow`、`DsSpacedColumn` |
 | 状态摘要与指标卡 | `DsStatusHeroCard`、`DsMetricTileRow`、`DsUsageMeter`、`DsMetricTile`、`DsMetricBar` |
-| 普通、多行、搜索、密码、分组表单行 | `DsTextField`、`DsStateTextField`、`DsPasswordField`、`DsSearchField`、`DsCollapsibleSearchBar`、`DsJellySearchBarHost`、`DsCompactSearchField`、`DsFormGroup`、`DsFormFieldRow`、`DsPasswordFormFieldRow` |
+| 普通、多行、搜索、内嵌操作输入、密码、分组表单行 | `DsTextField`、`DsStateTextField`、`DsPasswordField`、`DsSearchField`、`DsActionSearchField`、`DsCollapsibleSearchBar`、`DsJellySearchBarHost`、`DsCompactSearchField`、`DsFormGroup`、`DsFormFieldRow`、`DsPasswordFormFieldRow` |
 | 开关、复选、单选、数值 | `DsSwitch`、`DsCheckbox`、`DsRadioButton`、`DsSlider`、`DsSelectionCheck` / `DsAnimatedSelectionCheck`、`DsChoiceSurface` |
 | 单选控件（三场景收口） | **2–5 项设置枚举**：`DsOptionRow`（整行触发 `DsAnchoredPopup`，右侧显示当前值和下箭头）；**2–3 项平级视图/Tab 或 2 项面板模式头**：`DsAdaptiveSlidingSelector`；**≥6 项 / 分组 / 需搜索**：`DsSelectionSheet` |
 
@@ -26,7 +26,7 @@
 - **输入框统一标准（无框凹槽与分组表单行）**：彻底弃用四边描边方框与聚焦外发光 Halo。
   - **分组内的短字段**（端口、超时、数量等）：用 `DsFormGroup` + `DsFormFieldRow`，左标签、右输入、可选单位；末行和单行仍保留短输入线，聚焦和校验沿用原有缩进强调线。
   - **服务器地址、完整 URL、API Key、独立表单字段和多行文本**：使用 `DsTextField` / `DsPasswordField` / `DsStateTextField` 的实底圆角凹槽；普通聚焦保留光标，不加下划线，报错仍保留语义线、底色和提示。搜索、聊天输入和终端继续用各自的公共控件。
-  - **统一玻璃搜索栏（`DsSearchField` / `DsCollapsibleSearchBar` / `DsJellySearchBarHost`）**：所有常规搜索共用同一套 `46.dp` 起的圆角玻璃胶囊（`DsTactilePreset.CARD` 弹性外壳与局部柔光；文本、光标、选区和按钮热区不位移，键盘焦点保留焦点环）。
+  - **统一玻璃搜索栏（`DsSearchField` / `DsCollapsibleSearchBar` / `DsJellySearchBarHost`）与内嵌操作胶囊（`DsActionSearchField`）**：所有常规搜索共用同一套 `46.dp` 起的圆角玻璃胶囊（`DsTactilePreset.CARD` 弹性外壳与局部柔光；文本、光标、选区和按钮热区不位移，键盘焦点保留焦点环）。仓库查找、市场添加、快捷添加模型 ID 等「单行输入 + 主操作」场景统一使用 `DsActionSearchField`（`46.dp` 单胶囊内嵌 `34.dp` 同心主色圆形提交按钮，输入非空或加载中时弹出，加载态显示 3 柱块扫描 `DsActivityIndicator`），不再在输入框外侧并排摆笨重药丸按钮。
     - 仅当 `floating = true` 且位于独立采样层时采样实时背景（`dsMaterialBackdrop`）；内嵌或无采样层时走 `dsInsetMaterialSurface` / `dsSurfaceInnerRim`，绝不递归采样自身。
     - 顶栏横向空间紧张时使用 `DsCollapsibleSearchBar`；JELLY 动效开启时自动切换为 `DsJellySearchBarHost` 单胶囊 Container Transform（常规动效走 `AppMotion.Transitions.searchBarSwitch`）。
     - **IDE / 日志微工具栏搜索（`DsCompactSearchField`）**：严格限定于 `36.dp` 密集工具栏，不用于常规页面。

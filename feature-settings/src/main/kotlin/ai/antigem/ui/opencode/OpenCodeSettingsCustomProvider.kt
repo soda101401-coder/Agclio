@@ -9,6 +9,7 @@ import ai.antigem.ui.components.BrandLogo
 import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.components.BrandMarks
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsActionSearchField
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
@@ -24,7 +25,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsTopBarExpandCard
 import ai.antigem.ui.settings.SettingsContentCard
 import androidx.compose.foundation.clickable
@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -410,24 +411,26 @@ internal fun OpenCodeCustomProviderEditor(
                                     minHeight = 34.dp
                                 )
                             }
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                             ) {
-                                DsTextField(
+                                Text(
+                                    text = stringResource(R.string.open_code_custom_provider_model_id),
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                DsActionSearchField(
                                     value = newModel,
                                     onValueChange = { newModel = it },
-                                    label = stringResource(R.string.open_code_custom_provider_model_id),
                                     placeholder = stringResource(R.string.open_code_custom_provider_model_example),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                DsButton(
-                                    text = stringResource(R.string.browser_screen_add),
-                                    kind = DsButtonKind.PRIMARY,
-                                    enabled = newModel.trim().isNotBlank(),
-                                    minHeight = 40.dp,
-                                    onClick = {
+                                    submitDescription = stringResource(R.string.browser_screen_add),
+                                    leadingIcon = null,
+                                    submitIcon = DsRoundedIcons.Add,
+                                    keyboardType = KeyboardType.Text,
+                                    imeAction = ImeAction.Done,
+                                    submitEnabled = newModel.trim().isNotBlank(),
+                                    onSubmit = {
                                         addModels(openCodeCustomModelIds(newModel))
                                         newModel = ""
                                     }

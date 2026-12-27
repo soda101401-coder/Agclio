@@ -16,6 +16,11 @@ import androidx.compose.foundation.layout.Box
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsActionSearchField
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsSheetActionRow
+import ai.antigem.ui.designsystem.DsSheetDivider
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -28,11 +33,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,7 +85,6 @@ import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSearchField
@@ -88,11 +93,6 @@ import kotlinx.coroutines.launch
 
 private fun toast(msg: String, ok: Boolean = true) =
     AppToastHelper.showToast(msg, if (ok) ChatToastType.SUCCESS else ChatToastType.ERROR)
-
-@Composable
-private fun PanelTitle(text: String) {
-    DsSectionHeader(title = text)
-}
 
 /** What the plugin formats a repository holds mean for [agent], when it has no skills to add. */
 private fun pluginHintRes(agent: AgentKind?, kinds: List<String>): Int? {
@@ -236,61 +236,107 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     androidx.compose.runtime.SideEffect { onBusyChanged(mutationInFlight) }
     DisposableEffect(Unit) { onDispose { onBusyChanged(false) } }
     var expandedSkills by remember(agent) { mutableStateOf(setOf<String>()) }
-    if (showAdd && showInstalled) DsSettingsGroup(1) {
-        DsSettingsRow(
-            title = stringResource(R.string.extension_add_skill),
-            icon = DsRoundedIcons.Add,
-            showChevron = true,
-            onClick = { addSheetOpen = true }
-        )
-    }
-    val addSkillBody: @Composable () -> Unit = {
-    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            DsTextField(
-                value = source,
-                onValueChange = {
-                    if (source.trim() != it.trim()) {
-                        localStage=null
-                        found = null
-                        picked.clear()
+    var dirExpanded by remember(agent) { mutableStateOf(false) }
+    if (showAdd && showInstalled) {
+        DsGroupedCard {
+            DsSettingsRow(
+                title = stringResource(R.string.extension_add_skill),
+                icon = DsRoundedIcons.Add,
+                showChevron = true,
+                onClick = { addSheetOpen = true }
+            )
+            if (dir.isNotBlank()) {
+                DsInsetDivider()
+                DsSettingsRow(
+                    title = stringResource(R.string.agent_skills_panel_directory),
+                    icon = DsRoundedIcons.Terminal,
+                    expanded = dirExpanded,
+                    onClick = { dirExpanded = !dirExpanded }
+                )
+                DsExpandableContent(expanded = dirExpanded) {
+                    SelectionContainer(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = 54.dp,
+                                end = AgclioDesign.spacing.screenHorizontal,
+                                bottom = AgclioDesign.spacing.md
+                            )
+                    ) {
+                        Text(
+                            text = dir,
+                            style = AgclioDesign.typography.codeInline,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                    source = it
-                    findError = null
-                },
-                singleLine = true,
-                placeholder = stringResource(R.string.agent_skills_panel_owner_repo_or_github_com_link),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { lastAutoSource=source.trim();find() }),
-                modifier = Modifier.weight(1f),
-                enabled = !installing
-            )
-            Spacer(Modifier.width(AgclioDesign.spacing.sm))
-            DsButton(
-                text = stringResource(R.string.agent_skills_panel_find),
-                onClick = { lastAutoSource=source.trim();find() },
-                kind = DsButtonKind.PRIMARY,
-                enabled = source.isNotBlank() && !inspecting && !installing,
-                loading = inspecting
-            )
-        }
-        if (skillsTarget.remoteUrl == null && skillsTarget.runtimeId != null) {
-            DsSettingsRow(
-                title = stringResource(R.string.extension_import_skill_file),
-                showChevron = true,
-                enabled = !inspecting && !installing,
-                onClick = {
-                    if (captureLocalOwner()) documentPicker.launch(arrayOf("text/*", "application/octet-stream"))
                 }
-            )
-            DsInsetDivider()
-            DsSettingsRow(
-                title = stringResource(R.string.extension_import_skill_folder),
-                showChevron = true,
-                enabled = !inspecting && !installing,
-                onClick = { if (captureLocalOwner()) directoryPicker.launch(null) }
-            )
+            }
         }
+    } else if (showInstalled && dir.isNotBlank()) {
+        AgentCliPath(dir, title = stringResource(R.string.agent_skills_panel_directory))
+    }
+    val addSkillBody: @Composable (inSheet: Boolean) -> Unit = { inSheet ->
+    val insetMod = if (inSheet) Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal) else Modifier
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+        DsActionSearchField(
+            value = source,
+            onValueChange = {
+                if (source.trim() != it.trim()) {
+                    localStage=null
+                    found = null
+                    picked.clear()
+                }
+                source = it
+                findError = null
+            },
+            placeholder = stringResource(R.string.agent_skills_panel_owner_repo_or_github_com_link),
+            submitDescription = stringResource(R.string.agent_skills_panel_find),
+            onSubmit = { lastAutoSource = source.trim(); find() },
+            enabled = !installing,
+            loading = inspecting,
+            modifier = insetMod,
+        )
+        if (skillsTarget.remoteUrl == null && skillsTarget.runtimeId != null) {
+            if (inSheet) {
+                Column(Modifier.padding(top = AgclioDesign.spacing.xs)) {
+                    DsSheetActionRow(
+                        title = stringResource(R.string.extension_import_skill_file),
+                        icon = DsRoundedIcons.File,
+                        enabled = !inspecting && !installing,
+                        onClick = {
+                            if (captureLocalOwner()) documentPicker.launch(arrayOf("text/*", "application/octet-stream"))
+                        }
+                    )
+                    DsSheetDivider()
+                    DsSheetActionRow(
+                        title = stringResource(R.string.extension_import_skill_folder),
+                        icon = DsRoundedIcons.FolderOpen,
+                        enabled = !inspecting && !installing,
+                        onClick = { if (captureLocalOwner()) directoryPicker.launch(null) }
+                    )
+                }
+            } else {
+                DsSettingsRow(
+                    title = stringResource(R.string.extension_import_skill_file),
+                    icon = DsRoundedIcons.File,
+                    showChevron = true,
+                    enabled = !inspecting && !installing,
+                    onClick = {
+                        if (captureLocalOwner()) documentPicker.launch(arrayOf("text/*", "application/octet-stream"))
+                    }
+                )
+                DsInsetDivider()
+                DsSettingsRow(
+                    title = stringResource(R.string.extension_import_skill_folder),
+                    icon = DsRoundedIcons.FolderOpen,
+                    showChevron = true,
+                    enabled = !inspecting && !installing,
+                    onClick = { if (captureLocalOwner()) directoryPicker.launch(null) }
+                )
+            }
+        }
+        if (inspecting || findError != null || found != null) {
+        Column(insetMod, verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         if (inspecting) DsLoadingRow(label = stringResource(R.string.agclio_skills_inspecting))
         findError?.let {
             DsHintBanner(text = it, tone = DsStatusTone.DANGER)
@@ -385,31 +431,38 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 )
             }
         }
+        }
+        }
     }
     }
     if (showAdd && !showInstalled) {
-        SettingsContentCard { addSkillBody() }
+        SettingsContentCard { addSkillBody(false) }
     }
     if (showAdd && showInstalled && addSheetOpen) {
-        SettingsSheet(
+        DsBottomSheet(
             title = stringResource(R.string.extension_add_skill),
+            dismissible = !installing && !inspecting,
             onDismiss = { if (!installing&&!inspecting){addSheetOpen=false;if(localStage!=null){localStage=null;found=null}} }
         ) {
-            addSkillBody()
+            DsSheetScrollColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .padding(bottom = AgclioDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            ) {
+                addSkillBody(true)
+            }
         }
     }
 
     // ---- the skills folder
-    if (showInstalled) SettingsContentCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                PanelTitle(skills?.let { stringResource(R.string.agent_skills_panel_your_skills_count, it.size) } ?: stringResource(R.string.agent_skills_panel_your_skills))
-                // The storage path is secondary to the installed count.
-            }
-        }
-        if (dir.isNotBlank()) {
-            AgentCliPath(dir, title = stringResource(R.string.agent_skills_panel_directory))
-        }
+    if (showInstalled) SettingsSection(
+        title = skills?.let { stringResource(R.string.agent_skills_panel_your_skills_count, it.size) }
+            ?: stringResource(R.string.agent_skills_panel_your_skills),
+        footer = if (!skills.isNullOrEmpty()) stringResource(R.string.agent_skills_panel_new_chats_hint) else null,
+    ) {
+        SettingsContentCard {
         if (!loading) loadError?.let {
             DsHintBanner(
                 text = it,
@@ -619,7 +672,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 }
             }
         }
-        if (!list.isNullOrEmpty()) Hint(stringResource(R.string.agent_skills_panel_new_chats_hint))
+        }
     }
 
     if (agent != null) aiSetup?.let { (src, why) -> SetupWithAiDialog(src, agent, why) { aiSetup = null } }

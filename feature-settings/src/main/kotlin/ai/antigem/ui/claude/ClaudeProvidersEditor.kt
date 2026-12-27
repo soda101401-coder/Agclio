@@ -10,6 +10,7 @@ import ai.antigem.data.agent.claude.ClaudeProviderTestResult
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.QuotaAmber
 import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.designsystem.DsActionSearchField
 import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
 import ai.antigem.ui.designsystem.DsChoiceMenuOption
 import ai.antigem.ui.designsystem.DsFormFieldRow
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -377,24 +379,21 @@ internal fun ProviderEditor(
                     DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.claude_providers_page_remove_model), iconSize = 16.dp, onClick = { models = models - m })
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DsTextField(
-                    value = newModel,
-                    onValueChange = { newModel = it },
-                    placeholder = stringResource(R.string.agclio_claude_provider_example_id),
-                    modifier = Modifier.weight(1f)
-                )
-                DsIconButton(
-                    icon = DsRoundedIcons.Add,
-                    label = stringResource(R.string.claude_providers_page_add_model),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    enabled = newModel.isNotBlank() && newModel.none { it.isWhitespace() } && models.none { it.id == newModel.trim() },
-                    onClick = {
-                        models = models + ClaudeProviderModel(newModel.trim())
-                        newModel = ""
-                    }
-                )
-            }
+            DsActionSearchField(
+                value = newModel,
+                onValueChange = { newModel = it },
+                placeholder = stringResource(R.string.agclio_claude_provider_example_id),
+                submitDescription = stringResource(R.string.claude_providers_page_add_model),
+                leadingIcon = null,
+                submitIcon = DsRoundedIcons.Add,
+                keyboardType = KeyboardType.Text,
+                imeAction = ImeAction.Done,
+                submitEnabled = newModel.isNotBlank() && newModel.none { it.isWhitespace() } && models.none { it.id == newModel.trim() },
+                onSubmit = {
+                    models = models + ClaudeProviderModel(newModel.trim())
+                    newModel = ""
+                }
+            )
         }
 
         // ---- behaviour

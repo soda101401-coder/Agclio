@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
@@ -50,9 +49,9 @@ import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
+import ai.antigem.ui.designsystem.DsActionSearchField
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.key
@@ -70,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -555,54 +555,48 @@ private fun CodexPluginsContent(
                             lastFailed?.let { failed ->
                                 ai.antigem.ui.settings.SetupWithAiLink(AppColors.primary) { aiSetup = failed }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                DsTextField(
-                                    value = marketSource,
-                                    onValueChange = { marketSource = it.trim() },
-                                    placeholder = "owner/repo",
-                                    enabled = !addingMarket,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                DsButton(
-                                    text = stringResource(R.string.browser_screen_add),
-                                    kind = DsButtonKind.PRIMARY,
-                                    enabled = marketSource.isNotBlank() && !addingMarket,
-                                    loading = addingMarket,
-                                    onClick = {
-                                        addingMarket = true
-                                        val source = marketSource
-                                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                            longPluginRpc("marketplace/add", buildJsonObject { put("source", source) })
-                                                .onSuccess { res ->
-                                                    val o = res as? JsonObject
-                                                    val name = o.str("marketplaceName") ?: marketSource
-                                                    toast(context.getString(if (o.bool("alreadyAdded") == true) R.string.agclio_codex_plugins_market_exists else R.string.agclio_codex_plugins_market_added, name))
-                                                    marketSource = ""
-                                                    refreshAfterMutation()
-                                                    // open it with its plugins, so they can be installed right here
-                                                    expandedMarket = name
-                                                    marketQuery = ""
-                                                    scrollToMarket = name
+                            DsActionSearchField(
+                                value = marketSource,
+                                onValueChange = { marketSource = it.trim() },
+                                placeholder = "owner/repo",
+                                submitDescription = stringResource(R.string.browser_screen_add),
+                                submitIcon = DsRoundedIcons.Add,
+                                imeAction = ImeAction.Done,
+                                enabled = !addingMarket,
+                                loading = addingMarket,
+                                onSubmit = {
+                                    addingMarket = true
+                                    val source = marketSource
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        longPluginRpc("marketplace/add", buildJsonObject { put("source", source) })
+                                            .onSuccess { res ->
+                                                val o = res as? JsonObject
+                                                val name = o.str("marketplaceName") ?: marketSource
+                                                toast(context.getString(if (o.bool("alreadyAdded") == true) R.string.agclio_codex_plugins_market_exists else R.string.agclio_codex_plugins_market_added, name))
+                                                marketSource = ""
+                                                refreshAfterMutation()
+                                                // open it with its plugins, so they can be installed right here
+                                                expandedMarket = name
+                                                marketQuery = ""
+                                                scrollToMarket = name
+                                                lastFailed = null
+                                            }
+                                            .onFailure {
+                                                toast(friendly(it, oldCodexMessage, noResponse), ok = false)
+                                                // A timed-out mutation may already have succeeded. Do not suggest repeating it.
+                                                if (it is CodexRpcException && it.outcomeUnknown) {
+                                                    aiSetup = null
                                                     lastFailed = null
+                                                    refreshAfterMutation()
+                                                } else if (it is CodexRpcException) {
+                                                    aiSetup = marketSource to friendly(it, oldCodexMessage, noResponse)
+                                                    lastFailed = aiSetup
                                                 }
-                                                .onFailure {
-                                                    toast(friendly(it, oldCodexMessage, noResponse), ok = false)
-                                                    // A timed-out mutation may already have succeeded. Do not suggest repeating it.
-                                                    if (it is CodexRpcException && it.outcomeUnknown) {
-                                                        aiSetup = null
-                                                        lastFailed = null
-                                                        refreshAfterMutation()
-                                                    } else if (it is CodexRpcException) {
-                                                        aiSetup = marketSource to friendly(it, oldCodexMessage, noResponse)
-                                                        lastFailed = aiSetup
-                                                    }
-                                                }
-                                            addingMarket = false
-                                        }
+                                            }
+                                        addingMarket = false
                                     }
-                                )
-                            }
+                                }
+                            )
                         }
                         }
                     }

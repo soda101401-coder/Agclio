@@ -631,8 +631,8 @@ fun SkillDetailMarkdownDialog(
             if (!skill.logo.isNullOrBlank()) AsyncImage(model = skill.logo, contentDescription = null, modifier = Modifier.size(24.dp))
             else Icon(DsRoundedIcons.Skills, contentDescription = null, modifier = Modifier.size(24.dp))
         }) {
-        SettingsContentCard {
-            if (!skill.displayName.isNullOrBlank()) {
+        if (!skill.displayName.isNullOrBlank()) {
+            SettingsContentCard {
                 Text(
                     text = skill.displayName.orEmpty(),
                     style = AgclioDesign.typography.rowTitle,
@@ -641,8 +641,8 @@ fun SkillDetailMarkdownDialog(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            AgentCliPath(skill.path.ifBlank { skill.discoveredIn }, title = "技能路径")
         }
+        AgentCliPath(skill.path.ifBlank { skill.discoveredIn }, title = "技能路径")
         if (skill.content.isNotBlank()) SettingsContentCard {
             MarkdownContent(content = skill.content)
         } else DsEmptyState(icon = DsRoundedIcons.File,

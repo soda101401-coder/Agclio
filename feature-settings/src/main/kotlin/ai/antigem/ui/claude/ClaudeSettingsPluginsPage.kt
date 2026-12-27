@@ -8,6 +8,7 @@ import ai.antigem.data.agent.claude.ClaudePluginAction
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsActionSearchField
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
@@ -16,13 +17,13 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.settings.AgentCatalogText
 import ai.antigem.ui.settings.AgyPluginLogo
@@ -33,7 +34,6 @@ import ai.antigem.ui.settings.SettingsSection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,11 +52,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 
 // ======================================================================== Plugins
@@ -327,22 +326,22 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                                         ai.antigem.ui.settings.SetupWithAiLink(AppColors.primary) { aiSetup = failed }
                                         Spacer(Modifier.height(6.dp))
                                     }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        DsTextField(value = marketSource, onValueChange = { marketSource = it.trim() }, placeholder = "owner/repo", modifier = Modifier.weight(1f))
-                                        Spacer(Modifier.width(8.dp))
-                                        val adding = addingMarket != null
-                                        DsButton(
-                                            text = stringResource(R.string.browser_screen_add),
-                                            kind = DsButtonKind.PRIMARY,
-                                            enabled = marketSource.isNotBlank() && !adding,
-                                            loading = adding,
-                                            onClick = {
-                                                namesBeforeAdd = d.marketplaces.map { it.name }.toSet()
-                                                addingMarket = marketSource
-                                                deps.config.pluginAction("marketplace-add", ClaudePluginAction(source = marketSource))
-                                            }
-                                        )
-                                    }
+                                    val adding = addingMarket != null
+                                    DsActionSearchField(
+                                        value = marketSource,
+                                        onValueChange = { marketSource = it.trim() },
+                                        placeholder = "owner/repo",
+                                        submitDescription = stringResource(R.string.browser_screen_add),
+                                        submitIcon = DsRoundedIcons.Add,
+                                        imeAction = ImeAction.Done,
+                                        enabled = !adding,
+                                        loading = adding,
+                                        onSubmit = {
+                                            namesBeforeAdd = d.marketplaces.map { it.name }.toSet()
+                                            addingMarket = marketSource
+                                            deps.config.pluginAction("marketplace-add", ClaudePluginAction(source = marketSource))
+                                        }
+                                    )
                                 }
                             }
                         }
