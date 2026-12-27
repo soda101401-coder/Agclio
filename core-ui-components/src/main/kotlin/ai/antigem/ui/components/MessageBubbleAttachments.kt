@@ -37,9 +37,18 @@ private fun UserMessageImageItem(
     onImageClick: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val rawUri: String = remember(attachment.id, attachment.localUri, attachment.url, attachment.path) {
+    val rustPreview = LocalRustAttachmentPreview.current
+    var resolvedRustUri by remember(attachment.id, attachment.rustResourceId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(attachment.id, attachment.rustResourceId, attachment.localUri, attachment.url, attachment.path, attachment.base64) {
+        val hasDirect = !attachment.localUri.isNullOrBlank() || !attachment.url.isNullOrBlank() ||
+            attachment.path.isNotBlank() || !attachment.base64.isNullOrBlank()
+        if (!hasDirect && !attachment.rustResourceId.isNullOrBlank() && resolvedRustUri.isNullOrBlank()) {
+            resolvedRustUri = rustPreview?.invoke(attachment)?.localUri?.takeIf(String::isNotBlank)
+        }
+    }
+    val rawUri: String = remember(attachment.id, attachment.localUri, resolvedRustUri, attachment.url, attachment.path) {
         val path = attachment.path
-        val localUri = attachment.localUri
+        val localUri = attachment.localUri ?: resolvedRustUri
         val attUrl = attachment.url
         when {
             !localUri.isNullOrBlank() -> localUri

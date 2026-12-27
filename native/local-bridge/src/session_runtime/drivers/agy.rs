@@ -52,7 +52,7 @@ use interactions::{
     build_start_cascade_request, extract_annotations_patch, generate_uuid,
     resolve_native_compact_item, rfc3339_now,
 };
-use projection::{project_agy_event_inner, project_summaries, snapshot_from_steps};
+use projection::{project_agy_event_inner, project_summaries, snapshot_from_steps_with_store};
 use reqwest::header::HeaderName;
 use serde_json::{Map, Value, json};
 use std::{

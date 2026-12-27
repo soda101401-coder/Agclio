@@ -253,7 +253,7 @@ impl AgyDriver {
             }) {
                 return Err(DriverError::conflict("AGY history response is incomplete; retain observed session"));
             }
-            let mut snapshot = snapshot_from_steps(key, steps, existing.as_ref());
+            let mut snapshot = snapshot_from_steps_with_store(Some(&self.store), key, steps, existing.as_ref());
             let mut cfg = self.session_config(key);
             if cfg.cloud {
                 if cfg.model.is_none() {

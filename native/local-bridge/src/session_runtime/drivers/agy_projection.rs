@@ -47,7 +47,17 @@ pub(crate) fn parse_run_phase(status: Option<&str>, has_waiting: bool) -> RunPha
 pub(crate) use super::summary::project_summaries;
 
 /// Projects `GetCascadeTrajectoryStepsResponse` (`steps: [...]`) into a `SessionSnapshot`.
+#[allow(dead_code)]
 pub(crate) fn snapshot_from_steps(
+    key: &SessionKey,
+    steps: &[Value],
+    existing: Option<&SessionSnapshot>,
+) -> SessionSnapshot {
+    snapshot_from_steps_with_store(None, key, steps, existing)
+}
+
+pub(crate) fn snapshot_from_steps_with_store(
+    store: Option<&SessionStore>,
     key: &SessionKey,
     steps: &[Value],
     existing: Option<&SessionSnapshot>,
@@ -65,6 +75,8 @@ pub(crate) fn snapshot_from_steps(
 
     for (idx, step) in steps.iter().enumerate() {
         apply_step_to_snapshot(
+            store,
+            key,
             &mut snapshot,
             &mut active_assistant_idx,
             idx,
@@ -87,6 +99,8 @@ pub(crate) fn snapshot_from_steps(
 }
 
 fn apply_step_to_snapshot(
+    store: Option<&SessionStore>,
+    key: &SessionKey,
     snapshot: &mut SessionSnapshot,
     active_assistant_idx: &mut Option<usize>,
     step_idx: usize,
@@ -98,9 +112,19 @@ fn apply_step_to_snapshot(
     let step_status = step["status"].as_str().unwrap_or("");
 
     if step_type == "CORTEX_STEP_TYPE_USER_INPUT" || step.get("userInput").is_some() {
-        let text = extract_user_input_text(&step["userInput"]);
-        let tags = step["userInput"]["tags"].clone();
-        let client_msg_id = step["userInput"]["clientMessageId"].as_str();
+        let user_input = &step["userInput"];
+        let text = extract_user_input_text(user_input);
+        let tags = user_input["tags"].clone();
+        let client_msg_id = user_input["clientMessageId"].as_str();
+        let attachments = extract_user_input_attachments(store, key, user_input);
+        let mut meta = json!({
+            "stepIndex": step_idx,
+            "tags": tags,
+            "clientMessageId": client_msg_id,
+        });
+        if !attachments.is_empty() {
+            meta["attachments"] = Value::Array(attachments);
+        }
         snapshot.messages.push(SessionMessage {
             id: format!("step:{step_idx}"),
             role: "user".to_owned(),
@@ -109,11 +133,7 @@ fn apply_step_to_snapshot(
             tool_calls: Vec::new(),
             turn_id: Some(format!("turn:{step_idx}")),
             streaming: false,
-            meta: json!({
-                "stepIndex": step_idx,
-                "tags": tags,
-                "clientMessageId": client_msg_id,
-            }),
+            meta,
             updated_at_ms: now_ms(),
             blocks: Vec::new(),
             content_rev: 0,
@@ -231,6 +251,96 @@ fn apply_step_to_snapshot(
         let approval = approval_from_step(step_idx, step, cascade_id, trajectory_id);
         snapshot.pending_approvals.push(approval);
     }
+}
+
+fn extract_user_input_attachments(
+    store: Option<&SessionStore>,
+    key: &SessionKey,
+    user_input: &Value,
+) -> Vec<Value> {
+    let mut out = Vec::new();
+    if let Some(media) = user_input["media"].as_array() {
+        for (idx, item) in media.iter().enumerate() {
+            let mime = item["mimeType"].as_str().unwrap_or("").trim();
+            let uri = item["uri"].as_str().unwrap_or("").trim();
+            let clean_uri = uri.strip_prefix("file://").unwrap_or(uri);
+            let inline_data = item["inlineData"].as_str().unwrap_or("").trim();
+            if mime.is_empty() && clean_uri.is_empty() && inline_data.is_empty() {
+                continue;
+            }
+            let lower_uri = clean_uri.to_ascii_lowercase();
+            let is_audio = mime.starts_with("audio/")
+                || [".m4a", ".mp3", ".wav", ".ogg"].iter().any(|ext| lower_uri.ends_with(ext));
+            let is_image = mime.starts_with("image/")
+                || [".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"].iter().any(|ext| lower_uri.ends_with(ext));
+            let kind = if is_audio { "audio" } else if is_image { "image" } else { "document" };
+            let name = item["displayName"]
+                .as_str()
+                .filter(|s| !s.is_empty() && !s.starts_with("attachment_"))
+                .or_else(|| item["description"].as_str().filter(|s| !s.is_empty()))
+                .or_else(|| clean_uri.rsplit('/').next().filter(|s| !s.is_empty()))
+                .unwrap_or(if is_audio { "Voice Note" } else if is_image { "Image" } else { "attachment" });
+            let resolved_mime = if !mime.is_empty() {
+                mime
+            } else if is_audio {
+                "audio/mp4"
+            } else if is_image {
+                "image/jpeg"
+            } else {
+                ""
+            };
+            let mut desc = json!({
+                "id": format!("media:{idx}"),
+                "type": kind,
+                "name": name,
+                "mimeType": resolved_mime,
+            });
+            if !clean_uri.is_empty() {
+                desc["path"] = json!(clean_uri);
+            }
+            if !inline_data.is_empty() {
+                if let Some((rid, size)) = store.and_then(|s| crate::services::attachment_resources::capture_preview(s, key, inline_data)) {
+                    desc["resourceId"] = json!(rid);
+                    desc["size"] = json!(size);
+                }
+            }
+            out.push(desc);
+        }
+    }
+    if let Some(images) = user_input["images"].as_array() {
+        for (idx, img) in images.iter().enumerate() {
+            let uri = img["uri"].as_str().unwrap_or("").trim();
+            let clean_uri = uri.strip_prefix("file://").unwrap_or(uri);
+            let b64 = img["base64Data"].as_str().unwrap_or("").trim();
+            if clean_uri.is_empty() && b64.is_empty() {
+                continue;
+            }
+            let mime = img["mimeType"].as_str().filter(|s| !s.is_empty()).unwrap_or("image/jpeg");
+            let name = img["caption"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| clean_uri.rsplit('/').next().filter(|s| !s.is_empty()))
+                .unwrap_or("Image");
+            let mut desc = json!({
+                "id": format!("image:{idx}"),
+                "type": "image",
+                "name": name,
+                "mimeType": mime,
+            });
+            if !clean_uri.is_empty() {
+                desc["path"] = json!(clean_uri);
+            }
+            if !b64.is_empty() {
+                if let Some((rid, size)) = store.and_then(|s| crate::services::attachment_resources::capture_preview(s, key, b64)) {
+                    desc["resourceId"] = json!(rid);
+                    desc["size"] = json!(size);
+                }
+            }
+            out.push(desc);
+        }
+    }
+    out.truncate(32);
+    out
 }
 
 pub(super) fn extract_user_input_text(user_input: &Value) -> String {
@@ -563,22 +673,28 @@ fn project_live_step(
     let step_status = step["status"].as_str().unwrap_or("");
 
     if step_type == "CORTEX_STEP_TYPE_USER_INPUT" || step.get("userInput").is_some() {
+        let user_input = &step["userInput"];
+        let attachments = extract_user_input_attachments(Some(store), key, user_input);
+        let mut meta = json!({
+            "stepIndex": step_idx,
+            "tags": user_input["tags"],
+            "clientMessageId": user_input["clientMessageId"],
+        });
+        if !attachments.is_empty() {
+            meta["attachments"] = Value::Array(attachments);
+        }
         store.apply_delta(
             key,
             SessionDelta::MessageUpsert {
                 message: SessionMessage {
                     id: format!("step:{step_idx}"),
                     role: "user".to_owned(),
-                    text: extract_user_input_text(&step["userInput"]),
+                    text: extract_user_input_text(user_input),
                     thought: None,
                     tool_calls: Vec::new(),
                     turn_id: Some(format!("turn:{step_idx}")),
                     streaming: false,
-                    meta: json!({
-                        "stepIndex": step_idx,
-                        "tags": step["userInput"]["tags"],
-                        "clientMessageId": step["userInput"]["clientMessageId"],
-                    }),
+                    meta,
                     updated_at_ms: now_ms(),
                     blocks: Vec::new(),
                     content_rev: 0,

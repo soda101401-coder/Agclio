@@ -99,7 +99,7 @@ fun UserMessageBubble(
             val docs = mutableListOf<ai.antigem.domain.model.ChatAttachment>()
             for (att in message.attachments) {
                 val hasMediaSource = !att.localUri.isNullOrBlank() || !att.base64.isNullOrBlank() ||
-                    !att.url.isNullOrBlank() || att.path.isNotBlank()
+                    !att.url.isNullOrBlank() || att.path.isNotBlank() || !att.rustResourceId.isNullOrBlank()
                 when {
                     // The native transcript can report an attachment without a readable host source.
                     // Use the existing file card (which already reports unavailable on open), not a blank player/grid.

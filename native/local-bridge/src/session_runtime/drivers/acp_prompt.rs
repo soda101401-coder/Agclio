@@ -17,7 +17,7 @@ impl AcpDriver {
         params: Value,
         timeout_ms: Option<u64>,
     ) -> Result<Value, DriverError> {
-        if params["steer"] == true {
+        if params["steer"] == true || params["deliveryMode"].as_str() == Some("steer") {
             return self
                 .run_prompt(ctx, key, input, attachments, params, timeout_ms, None, None)
                 .await;
@@ -80,7 +80,7 @@ impl AcpDriver {
         let exec_hint = params["executionId"]
             .as_str()
             .or(ctx.instance_id.as_deref());
-        if params["steer"] == true {
+        if params["steer"] == true || params["deliveryMode"].as_str() == Some("steer") {
             let body = json!({
                 "sessionId": key.conversation_id,
                 "prompt": blocks,

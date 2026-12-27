@@ -574,7 +574,11 @@ impl ProviderDriver for ClaudeDriver {
                 .store
                 .snapshot(key)
                 .is_some_and(|s| s.run_state.phase == RunPhase::Running);
-            if was_running {
+            let is_steer = was_running
+                && (params["deliveryMode"].as_str() == Some("steer")
+                    || params["steer"].as_bool().unwrap_or(false));
+            let track_as_queued = was_running && !is_steer;
+            if track_as_queued {
                 self.store.apply_delta(
                     key,
                     SessionDelta::NativeExtPatched {
@@ -591,7 +595,7 @@ impl ProviderDriver for ClaudeDriver {
                         }),
                     },
                 );
-            } else {
+            } else if !was_running {
                 self.store.apply_delta(
                     key,
                     SessionDelta::RunStateChanged {
@@ -607,11 +611,11 @@ impl ProviderDriver for ClaudeDriver {
             self.ensure_event_bridge(key).await;
             self.flush_pending_config(key, generation).await;
             if let Err(error) = self.host().send_frame_at(&key.conversation_id, generation, frame).await {
-                if was_running {
+                if track_as_queued {
                     self.store.apply_delta(key, SessionDelta::NativeExtPatched {
                         patch: json!({ "queuedMessages": { &msg_uuid: Value::Null } }),
                     });
-                } else {
+                } else if !was_running {
                     self.store.apply_delta_if(key, SessionDelta::RunStateChanged {
                         run_state: RunState { phase: RunPhase::Error, error: Some(error.to_string()), ..RunState::default() },
                     }, |snapshot| snapshot.is_some_and(|snapshot| {
@@ -621,10 +625,12 @@ impl ProviderDriver for ClaudeDriver {
                 }
                 return Err(map_io_err(error));
             }
-            let interrupt=if ctx.team_dispatch && params["teamDeliveryMode"].as_str().is_some_and(|mode| matches!(mode,"steer"|"interrupt")) {
-                Some(self.host().send_frame_at(&key.conversation_id,generation,json!({"type":"control_request","request_id":format!("team-interrupt-{msg_uuid}"),"request":{"subtype":"interrupt"}})).await.is_ok())
-            }else{None};
-            Ok(json!({ "written": true, "uuid": msg_uuid, "queued": was_running,"interruptConfirmed":interrupt }))
+            let should_interrupt = is_steer
+                || (ctx.team_dispatch && params["teamDeliveryMode"].as_str().is_some_and(|mode| matches!(mode,"steer"|"interrupt")));
+            let interrupt = if should_interrupt {
+                Some(self.host().send_frame_at(&key.conversation_id,generation,json!({"type":"control_request","request_id":format!("steer-{msg_uuid}"),"request":{"subtype":"interrupt"}})).await.is_ok())
+            } else { None };
+            Ok(json!({ "written": true, "uuid": msg_uuid, "queued": track_as_queued, "steered": is_steer, "interruptConfirmed": interrupt }))
         })
     }
 

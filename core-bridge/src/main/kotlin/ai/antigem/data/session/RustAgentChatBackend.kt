@@ -1753,9 +1753,15 @@ class RustAgentChatBackend(
 
     private val localDelivery = NativeSendDelivery(::isCurrentRoute)
 
-    fun stageLocalDelivery(conversation: Conversation, transaction: String, text: String, files: List<ChatAttachment>) {
+    fun stageLocalDelivery(
+        conversation: Conversation,
+        transaction: String,
+        text: String,
+        files: List<ChatAttachment>,
+        isSupplement: Boolean = false,
+    ) {
         if (conversation === currentConversation.value && !conversation.readOnly && conversation.toProviderId() == provider) {
-            localDelivery.stage(currentRoute(), conversation, transaction, text, files)
+            localDelivery.stage(currentRoute(), conversation, transaction, text, files, isSupplement = isSupplement)
         }
     }
 

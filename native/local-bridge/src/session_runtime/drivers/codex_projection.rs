@@ -14,7 +14,16 @@ use crate::session_runtime::{
 };
 use serde_json::{json, Value};
 
+#[allow(dead_code)]
 pub(crate) fn build_codex_snapshot(
+    key: &SessionKey,
+    result: &Value,
+) -> SessionSnapshot {
+    build_codex_snapshot_with_store(None, key, result)
+}
+
+pub(crate) fn build_codex_snapshot_with_store(
+    store: Option<&SessionStore>,
     key: &SessionKey,
     result: &Value,
 ) -> SessionSnapshot {
@@ -35,8 +44,18 @@ pub(crate) fn build_codex_snapshot(
             }
             if let Some(items) = turn["items"].as_array() {
                 let mut turn_msg: Option<SessionMessage> = None;
+                let mut seen_user_in_turn = false;
                 for item in items {
-                    if let Some(msg) = parse_codex_text_item(item, turn_id.as_deref()) {
+                    if let Some(mut msg) = parse_codex_text_item_with_store(store, Some(key), item, turn_id.as_deref()) {
+                        if msg.role == "user" {
+                            if seen_user_in_turn {
+                                if !msg.meta.is_object() {
+                                    msg.meta = json!({});
+                                }
+                                msg.meta["isSupplement"] = json!(true);
+                            }
+                            seen_user_in_turn = true;
+                        }
                         if let Some(prev) = turn_msg.take() {
                             snapshot.messages.push(prev);
                         }
@@ -176,23 +195,86 @@ pub(crate) fn extract_subagent_child_id(item: &Value) -> Option<String> {
     (!candidate.is_empty() && Some(candidate) != sender).then(|| candidate.to_owned())
 }
 
+fn extract_codex_user_attachments(
+    store: Option<&SessionStore>,
+    key: Option<&SessionKey>,
+    parts: &[Value],
+) -> Vec<Value> {
+    let mut out = Vec::new();
+    for (idx, part) in parts.iter().enumerate() {
+        match part["type"].as_str() {
+            Some("image") => {
+                let Some(url) = part["url"].as_str().map(str::trim).filter(|u| !u.is_empty()) else { continue };
+                let mut desc = json!({ "id": format!("img:{idx}"), "type": "image", "name": "Image" });
+                if let Some(rest) = url.strip_prefix("data:") {
+                    if let Some((header, data)) = rest.split_once(',') {
+                        let mime = header.split(';').next().filter(|m| !m.is_empty()).unwrap_or("image/png");
+                        desc["mimeType"] = json!(mime);
+                        if header.contains(";base64") {
+                            if let (Some(s), Some(k)) = (store, key) {
+                                if let Some((rid, size)) = crate::services::attachment_resources::capture_preview(s, k, data) {
+                                    desc["resourceId"] = json!(rid);
+                                    desc["size"] = json!(size);
+                                }
+                            }
+                        }
+                    }
+                }
+                out.push(desc);
+            }
+            Some("localImage") => {
+                let Some(path) = part["path"].as_str().map(str::trim).filter(|p| !p.is_empty()) else { continue };
+                let name = path.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("Image");
+                out.push(json!({ "id": format!("local_img:{idx}"), "type": "image", "name": name, "path": path }));
+            }
+            Some("localAudio") => {
+                let Some(path) = part["path"].as_str().map(str::trim).filter(|p| !p.is_empty()) else { continue };
+                let name = path.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("Audio");
+                out.push(json!({ "id": format!("local_aud:{idx}"), "type": "audio", "name": name, "path": path }));
+            }
+            _ => {}
+        }
+    }
+    out.truncate(32);
+    out
+}
+
+#[allow(dead_code)]
 pub(crate) fn parse_codex_text_item(item: &Value, turn_id: Option<&str>) -> Option<SessionMessage> {
+    parse_codex_text_item_with_store(None, None, item, turn_id)
+}
+
+pub(crate) fn parse_codex_text_item_with_store(
+    store: Option<&SessionStore>,
+    key: Option<&SessionKey>,
+    item: &Value,
+    turn_id: Option<&str>,
+) -> Option<SessionMessage> {
     let item_type = item["type"].as_str()?;
     let id = item["id"].as_str().filter(|s| !s.is_empty())?.to_owned();
     let (role, text, meta) = match item_type {
         "userMessage" => {
-            let text = item["content"]
-                .as_array()
-                .map(|parts| {
-                    parts
-                        .iter()
-                        .filter_map(|p| p["text"].as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                })
-                .unwrap_or_default();
-            ("user", text, item["clientId"].as_str().filter(|id| !id.is_empty())
-                .map(|id| json!({"clientMessageId":id})).unwrap_or(Value::Null))
+            let parts = item["content"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            let text = parts
+                .iter()
+                .filter_map(|p| p["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let attachments = extract_codex_user_attachments(store, key, parts);
+            let client_id = item["clientId"].as_str().filter(|id| !id.is_empty());
+            let meta = if client_id.is_none() && attachments.is_empty() {
+                Value::Null
+            } else {
+                let mut obj = serde_json::Map::new();
+                if let Some(cid) = client_id {
+                    obj.insert("clientMessageId".to_owned(), json!(cid));
+                }
+                if !attachments.is_empty() {
+                    obj.insert("attachments".to_owned(), Value::Array(attachments));
+                }
+                Value::Object(obj)
+            };
+            ("user", text, meta)
         }
         "agentMessage" => (
             "assistant",

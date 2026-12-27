@@ -784,7 +784,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }
         } else null
         val feedback = stageComposerSendFeedback(origin, pendingId, originalEditorText, content,
-            requestOfflineQueue, contextMode)
+            requestOfflineQueue, contextMode, deliveryMode)
         onSubmissionStored?.invoke()
         return sendMessageImpl(
         content = content,

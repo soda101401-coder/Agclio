@@ -42,7 +42,7 @@ impl ProviderDriver for AgyDriver {
             supports_fork: true,
             supports_compact: true,
             supports_revert: true,
-            supports_steer: false,
+            supports_steer: true,
             supports_queue: true,
             supports_slash_commands: true,
             supports_mcp: true,
@@ -208,6 +208,7 @@ impl ProviderDriver for AgyDriver {
             let mut params = params;
             if params["queued"].is_null() && params["deliveryStrategy"].is_null()
                 && params["steer"] != true && params["isSupplement"] != true
+                && params["deliveryMode"].as_str() != Some("steer")
                 && self.store.inspect_snapshot(key, |snapshot| matches!(snapshot.run_state.phase,
                     RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval | RunPhase::Cancelling)) == Some(true) {
                 if !params.is_object() { params = json!({}); }

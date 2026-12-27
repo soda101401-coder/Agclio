@@ -583,7 +583,7 @@ impl ProviderDriver for CodexDriver {
             #[cfg(test)]
             if let CodexSource::Mock(handler, _) = &self.source {
                 let reply = handler("thread/resume", params);
-                return Ok(self.store.replace_snapshot(build_codex_snapshot(key, extract_rpc_result(&reply)?)));
+                return Ok(self.store.replace_snapshot(build_codex_snapshot_with_store(Some(&self.store), key, extract_rpc_result(&reply)?)));
             }
             let (reply, team) = self.team_launch_rpc(ctx, "thread/resume", params).await?;
             let (codex, launch) = team.ok_or_else(|| DriverError::internal("Missing Codex runtime"))?;
@@ -596,7 +596,7 @@ impl ProviderDriver for CodexDriver {
                 .snapshot(key)
                 .and_then(|s| s.native_ext.get("pendingConfig").cloned())
                 .filter(|v| v.as_object().is_some_and(|m| !m.is_empty()));
-            let mut snapshot = build_codex_snapshot(key, result);
+            let mut snapshot = build_codex_snapshot_with_store(Some(&self.store), key, result);
             let expected = self.stamp_owner(&codex, &mut snapshot).map_err(|error| DriverError { outcome: None, ..error })?;
             let newly_admitted = self.attach_team_projection(&codex, &mut snapshot, result, launch).await;
             let Some(published) = publish_codex_resume(&self.store, &codex.native_requests(), snapshot, expected).await else {
@@ -662,6 +662,38 @@ impl ProviderDriver for CodexDriver {
                 let wake=if idle { match self.rpc(ctx,"thread/queue/start",json!({"threadId":key.conversation_id}),Duration::from_secs(30)).await {Ok(reply)=>Some(extract_rpc_result(&reply).is_ok()),Err(_)=>Some(false)} }
                 else if params["teamDeliveryMode"]=="interrupt" {Some(self.cancel_turn(ctx,key).await.is_ok())}else{None};
                 return Ok(json!({"accepted":true,"wakeConfirmed":wake,"receiptId":receipt}));
+            }
+            let running_turn = self.store.inspect_snapshot(key, |s| {
+                (s.run_state.phase == RunPhase::Running, s.run_state.active_turn_id.clone())
+            });
+            let is_running = running_turn.as_ref().is_some_and(|(running, _)| *running);
+            let delivery_mode = params["deliveryMode"].as_str();
+            let wants_steer = delivery_mode == Some("steer") || params["steer"].as_bool().unwrap_or(false);
+            let wants_queue = delivery_mode == Some("followUp") || (is_running && !wants_steer);
+            if is_running && wants_steer {
+                if let Some(expected_turn_id) = running_turn.and_then(|(_, tid)| tid).filter(|s| !s.is_empty()) {
+                    let limit = Duration::from_millis(timeout_ms.unwrap_or(120_000).clamp(1, 600_000));
+                    let reply = self.rpc(ctx, "turn/steer", json!({
+                        "threadId": key.conversation_id,
+                        "expectedTurnId": expected_turn_id,
+                        "input": inputs,
+                    }), limit).await?;
+                    extract_rpc_result(&reply)?;
+                    return Ok(reply);
+                }
+            }
+            if is_running && wants_queue {
+                let limit = Duration::from_millis(timeout_ms.unwrap_or(30_000).clamp(1, 600_000));
+                let mut q_params = json!({
+                    "threadId": key.conversation_id,
+                    "input": inputs,
+                });
+                if let Some(cid) = params["clientUserMessageId"].as_str().filter(|s| !s.is_empty()) {
+                    q_params["clientUserMessageId"] = json!(cid);
+                }
+                let queued = self.rpc(ctx, "thread/queue/add", q_params, limit).await?;
+                extract_rpc_result(&queued)?;
+                return Ok(json!({ "accepted": true, "queued": true }));
             }
             // Flush any settings changed while Codex was sleeping before starting the turn.
             let pending_before = self

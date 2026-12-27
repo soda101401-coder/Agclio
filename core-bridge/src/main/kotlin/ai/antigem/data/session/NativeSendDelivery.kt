@@ -26,13 +26,23 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
 
     val rows = MutableStateFlow<Map<String, Row>>(emptyMap())
 
-    fun stage(route: RustAgentChatBackend.Route, conv: Conversation, txn: String, text: String, files: List<ChatAttachment>) {
+    fun stage(
+        route: RustAgentChatBackend.Route,
+        conv: Conversation,
+        txn: String,
+        text: String,
+        files: List<ChatAttachment>,
+        isSupplement: Boolean = false,
+    ) {
         val echoId = nativeDeliveryId(conv.toProviderId(), txn)
         val message = ChatMessage(
             id = txn, conversationId = conv.id, role = MessageRole.USER,
             content = text, createdAt = System.currentTimeMillis(),
             attachments = files.map { it.copy(base64 = null) },
-            renderClientId = echoId, deliveryFeedback = MessageDeliveryFeedback.Pending,
+            renderClientId = echoId,
+            isSupplement = isSupplement,
+            supplementDelivery = if (isSupplement) ai.antigem.domain.model.SupplementDelivery.SENDING else null,
+            deliveryFeedback = MessageDeliveryFeedback.Pending,
         )
         rows.update { all ->
             val prior = all[txn]
@@ -68,7 +78,18 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
                 (before == MessageDeliveryFeedback.Accepted && feedback != MessageDeliveryFeedback.Echoed) ||
                 (ifPending && before != MessageDeliveryFeedback.Pending) ||
                 (before == MessageDeliveryFeedback.Unconfirmed && feedback is MessageDeliveryFeedback.NotSent)
-            ) all else all + (txn to row.copy(message = row.message.copy(deliveryFeedback = feedback)))
+            ) all else all + (txn to row.copy(
+                message = row.message.copy(
+                    deliveryFeedback = feedback,
+                    supplementDelivery = if (!row.message.isSupplement) row.message.supplementDelivery else when (feedback) {
+                        MessageDeliveryFeedback.Pending -> ai.antigem.domain.model.SupplementDelivery.SENDING
+                        MessageDeliveryFeedback.Accepted -> ai.antigem.domain.model.SupplementDelivery.WAITING_FOR_AGENT
+                        MessageDeliveryFeedback.Echoed -> null
+                        MessageDeliveryFeedback.Unconfirmed -> ai.antigem.domain.model.SupplementDelivery.UNCONFIRMED
+                        is MessageDeliveryFeedback.NotSent -> ai.antigem.domain.model.SupplementDelivery.NOT_SENT
+                    },
+                )
+            ))
         }
     }
 

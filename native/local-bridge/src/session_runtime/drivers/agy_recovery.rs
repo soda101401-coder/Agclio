@@ -120,7 +120,7 @@ impl AgyDriver {
         }), DEFAULT_RPC_TIMEOUT).await?;
         stop_keyed_stream(&self.active_streams, key);
         let initial = self.store.snapshot(key);
-        let mut snapshot = snapshot_from_steps(key, &steps[..user_step], initial.as_ref());
+        let mut snapshot = snapshot_from_steps_with_store(Some(&self.store), key, &steps[..user_step], initial.as_ref());
         snapshot.run_state = RunState::default();
         self.store.replace_snapshot(snapshot);
         self.ensure_state_stream(ctx, key, target);

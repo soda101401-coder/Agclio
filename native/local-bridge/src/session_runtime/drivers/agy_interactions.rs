@@ -262,8 +262,11 @@ pub(crate) fn build_send_message_request(
         .unwrap_or_else(generate_uuid);
 
     let is_steer = params["steer"].as_bool().unwrap_or(false)
-        || params["isSupplement"].as_bool().unwrap_or(false);
-    let is_queued = params["queued"].as_bool().unwrap_or(false);
+        || params["isSupplement"].as_bool().unwrap_or(false)
+        || params["deliveryMode"].as_str() == Some("steer");
+    let is_queued = !is_steer
+        && (params["queued"].as_bool().unwrap_or(false)
+            || params["deliveryMode"].as_str() == Some("followUp"));
     let delivery_strategy = params["deliveryStrategy"]
         .as_str()
         .filter(|s| !s.is_empty())

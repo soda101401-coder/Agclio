@@ -43,8 +43,8 @@ internal fun SessionSnapshot.canSteerNow(
         return explicit ?: (current?.supportsSteer == true)
     }
     return current?.supportsSteer ?: when (key.provider) {
-        ProviderId.CODEX, ProviderId.CLAUDE -> true
-        ProviderId.OPENCODE, ProviderId.AGY, ProviderId.DSH, ProviderId.ACP -> false
+        ProviderId.CODEX, ProviderId.CLAUDE, ProviderId.AGY -> true
+        ProviderId.OPENCODE, ProviderId.DSH, ProviderId.ACP -> false
     }
 }
 

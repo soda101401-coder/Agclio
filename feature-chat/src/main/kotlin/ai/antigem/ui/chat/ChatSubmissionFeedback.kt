@@ -23,16 +23,23 @@ internal fun ChatViewModel.stageComposerSendFeedback(
     content: String,
     offline: Boolean,
     mode: ChatViewModel.ChatContextMode,
+    deliveryMode: String? = null,
 ): RustAgentChatBackend? {
     if (txn == null || original == null || offline || mode != ChatViewModel.ChatContextMode.STANDARD ||
-        content.trimStart().startsWith("/")) return null
+        content.trimStart().startsWith("/") || deliveryMode == "followUp") return null
     val current = currentSendOrigin()
     if (!origin.matchesSendOwner(current)) return null
     val conversation = store.currentConversation.value?.takeIf {
         it.id == origin.conversationId && !it.readOnly && !it.isCloud
     } ?: return null
     return composerSendFeedbackBackend(origin)?.also {
-        it.stageLocalDelivery(conversation, txn, original, _attachments.value.filter { file -> file.id in origin.attachmentIds })
+        it.stageLocalDelivery(
+            conversation,
+            txn,
+            original,
+            _attachments.value.filter { file -> file.id in origin.attachmentIds },
+            isSupplement = deliveryMode == "steer",
+        )
     }
 }
 

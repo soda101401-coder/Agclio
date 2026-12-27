@@ -395,7 +395,7 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
                     );
                 }
             }
-            if let Some(msg) = parse_codex_text_item(item, turn_id) {
+            if let Some(msg) = parse_codex_text_item_with_store(Some(store), Some(&key), item, turn_id) {
                 apply(&key, SessionDelta::MessageUpsert { message: msg });
             } else if let Some(tool) = parse_codex_tool_item(item) {
                 if let Some(subagent) = crate::session_runtime::drivers::subagent_projection::build_tool_subagent(&tool, turn_id) {
