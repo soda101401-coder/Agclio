@@ -15,6 +15,7 @@ sealed interface AppRoute : NavKey {
     @Serializable data object Terminal : AppRoute
     @Serializable data object Files : AppRoute
     @Serializable data object Run : AppRoute
+    @Serializable data object Video : AppRoute
 }
 
 fun AppViewMode.toAppRoute(): AppRoute = when (this) {
@@ -23,6 +24,7 @@ fun AppViewMode.toAppRoute(): AppRoute = when (this) {
     AppViewMode.TERMINAL -> AppRoute.Terminal
     AppViewMode.FILES -> AppRoute.Files
     AppViewMode.RUN -> AppRoute.Run
+    AppViewMode.VIDEO -> AppRoute.Video
 }
 
 fun AppRoute.toViewModeOrNull(): AppViewMode? = when (this) {
@@ -31,6 +33,7 @@ fun AppRoute.toViewModeOrNull(): AppViewMode? = when (this) {
     AppRoute.Terminal -> AppViewMode.TERMINAL
     AppRoute.Files -> AppViewMode.FILES
     AppRoute.Run -> AppViewMode.RUN
+    AppRoute.Video -> AppViewMode.VIDEO
 }
 
 /** 统一导航动作契约，由主宿主（MainActivity）通过 LocalAppNavigator 提供。 */

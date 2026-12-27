@@ -52,6 +52,7 @@ internal fun ChatHistoryDrawerHost(
     onOpenProjectInstructions: (String) -> Unit = {},
     onNavigateToTerminal: () -> Unit = {},
     onNavigateToFiles: (() -> Unit)? = null,
+    onNavigateToVideo: (() -> Unit)? = null,
     isAtBottom: Boolean,
     onClearConversationBackStack: () -> Unit,
     onRemoveConversationFromBackStack: (String) -> Unit,
@@ -321,6 +322,12 @@ internal fun ChatHistoryDrawerHost(
                     {
                         scope.launch { drawerState.close() }
                         openFiles()
+                    }
+                },
+                onVideo = onNavigateToVideo?.let { openVideo ->
+                    {
+                        scope.launch { drawerState.close() }
+                        openVideo()
                     }
                 },
                 onOpenSettings = {

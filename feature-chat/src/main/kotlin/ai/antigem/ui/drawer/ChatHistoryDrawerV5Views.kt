@@ -306,6 +306,7 @@ internal fun ChatHistoryV5WorkbenchCard(
     onProjects: () -> Unit,
     onTerminal: () -> Unit,
     onFiles: (() -> Unit)?,
+    onVideo: (() -> Unit)? = null,
     onOpenUnifiedHistory: (() -> Unit)?,
     onOpenAgentTeamSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -325,6 +326,9 @@ internal fun ChatHistoryV5WorkbenchCard(
             }
             onOpenAgentTeamSettings?.let {
                 add(WorkbenchTileItem(DsRoundedIcons.Hub, stringResource(R.string.drawer_workbench_roles), false, it))
+            }
+            onVideo?.let {
+                add(WorkbenchTileItem(DsRoundedIcons.Video, "视频剪辑", false, it))
             }
         }
         val rows = tiles.chunked(3)

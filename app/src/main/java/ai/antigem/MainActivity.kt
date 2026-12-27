@@ -231,6 +231,7 @@ class MainActivity : ComponentActivity() {
                     "TERMINAL" -> AppViewMode.TERMINAL
                     "FILES" -> AppViewMode.FILES
                     "RUN" -> AppViewMode.RUN
+                    "VIDEO" -> AppViewMode.VIDEO
                     else -> AppViewMode.CHAT
                 }
             }
@@ -468,6 +469,9 @@ class MainActivity : ComponentActivity() {
                                                         },
                                                         onNavigateToFiles = {
                                                             navigateToRoute(AppRoute.Files)
+                                                        },
+                                                        onNavigateToVideo = {
+                                                            navigateToRoute(AppRoute.Video)
                                                         }
                                                     )
                                                 }
@@ -619,6 +623,37 @@ class MainActivity : ComponentActivity() {
                                                         },
                                                         onSendToChat = {
                                                             navigateToRoute(AppRoute.Chat)
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Persistent Video Studio Screen (Mounted on first visit; retains active EditPlan & playback state)
+                                    var hasEverOpenedVideo by remember { mutableStateOf(false) }
+                                    val isVideoVisible = currentViewMode == AppViewMode.VIDEO
+                                    if (isVideoVisible && !hasEverOpenedVideo) hasEverOpenedVideo = true
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .placeRouteContent(
+                                                visible = isVideoVisible,
+                                                preview = previewMode == AppViewMode.VIDEO,
+                                                keepMeasured = isBackPreview && backDestination == AppViewMode.VIDEO,
+                                                backProgress = backProgress
+                                            )
+                                            .routeEnterFade(isVideoVisible)
+                                    ) {
+                                        if (hasEverOpenedVideo) {
+                                            ai.antigem.ui.designsystem.DsRouteMotionHold(
+                                                isMoving = isRouteMotionActive
+                                            ) {
+                                                CompositionLocalProvider(LocalMaterialPageActive provides (isVideoVisible || previewMode == AppViewMode.VIDEO)) {
+                                                    ai.antigem.ui.video.VideoStudioScreen(
+                                                        isVisible = isVideoVisible,
+                                                        onNavigateBack = {
+                                                            goBack()
                                                         }
                                                     )
                                                 }

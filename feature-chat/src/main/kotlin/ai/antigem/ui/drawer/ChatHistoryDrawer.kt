@@ -110,6 +110,7 @@ fun ChatHistoryDrawer(
     onOpenProjectInstructions: ((String) -> Unit)? = null,
     onTerminal: () -> Unit = {},
     onFiles: (() -> Unit)? = null,
+    onVideo: (() -> Unit)? = null,
     connectedAcpIds: Set<String> = emptySet(),
     unavailableNativeAgents: Set<AgentKind> = emptySet(),
     openCodeChildWaits: Map<String, AgentRunPhase> = emptyMap(),
@@ -521,6 +522,13 @@ fun ChatHistoryDrawer(
                                                         workbenchOpen = false
                                                         dismissKeyboard()
                                                         openFiles()
+                                                    }
+                                                },
+                                                onVideo = onVideo?.let { openVideo ->
+                                                    {
+                                                        workbenchOpen = false
+                                                        dismissKeyboard()
+                                                        openVideo()
                                                     }
                                                 },
                                                 onOpenUnifiedHistory = onOpenUnifiedHistory?.let { openUnified ->

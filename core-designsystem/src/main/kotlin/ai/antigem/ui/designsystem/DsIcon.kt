@@ -145,6 +145,7 @@ object DsRoundedIcons {
     val MicOff by lazy { outline("MicOff", "M3 3L21 21M9 9V12A3 3 0 0 0 14.12 14.12M15 9.34V6A3 3 0 0 0 9.88 3.88M5.5 11V12A6.5 6.5 0 0 0 16.59 16.59M18.5 12V11M12 18.5V21") }
     val Camera by lazy { outline("Camera", "M6 6.5H8L9.5 4.5Q10 4 11 4H13Q14 4 14.5 4.5L16 6.5H18Q21 6.5 21 9.5V17Q21 20 18 20H6Q3 20 3 17V9.5Q3 6.5 6 6.5ZM16 13A4 4 0 1 1 8 13A4 4 0 1 1 16 13Z") }
     val Image by lazy { outline("Image", "M6 4H18Q21 4 21 7V17Q21 20 18 20H6Q3 20 3 17V7Q3 4 6 4ZM3 16L8.5 10.5L14 16L17 13L21 17", dot = "M17.1 8A1.1 1.1 0 1 1 14.9 8A1.1 1.1 0 1 1 17.1 8Z") }
+    val Video by lazy { outline("Video", "M5.5 6H14.5Q17 6 17 8.5V15.5Q17 18 14.5 18H5.5Q3 18 3 15.5V8.5Q3 6 5.5 6ZM17 10.5L21 8V16L17 13.5") }
     val Send by lazy { outline("Send", "M12 20V4M5.5 10.5L12 4L18.5 10.5") }
     val SendEarly by lazy { outline("SendEarly", "M9.8 4.5 Q12 0.5 14.2 4.5 L20 18 Q21.5 22 17.5 20 L13.5 17.8 Q12 17 10.5 17.8 L6.5 20 Q2.5 22 4 18 Z", stroke = 0.8f, dot = "M9.8 4.5 Q12 0.5 14.2 4.5 L20 18 Q21.5 22 17.5 20 L13.5 17.8 Q12 17 10.5 17.8 L6.5 20 Q2.5 22 4 18 Z") }
     val Branch by lazy { outline("Branch", "M6 7A2.5 2.5 0 1 1 6 2A2.5 2.5 0 1 1 6 7ZM6 22A2.5 2.5 0 1 1 6 17A2.5 2.5 0 1 1 6 22ZM18 9A2.5 2.5 0 1 1 18 4A2.5 2.5 0 1 1 18 9ZM6 7V17M18 9Q18 14 6 14") }

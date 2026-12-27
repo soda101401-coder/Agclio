@@ -92,6 +92,9 @@ class VideoStudioPipeline(
     suspend fun applyPatch(planId: String, patch: EditPatch): EditPlan =
         bridgeClient.applyPatch(planId, patch)
 
+    suspend fun getSession(planId: String): VideoBridgeClient.SessionSnapshot =
+        bridgeClient.getSession(planId)
+
     suspend fun selectVersion(planId: String, version: Int): EditPlan =
         bridgeClient.selectVersion(planId, version)
 
