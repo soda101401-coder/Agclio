@@ -20,19 +20,21 @@ data class MessageSendActions(val conversationId: String, val retry: (String) ->
 
 val LocalMessageSendActions = compositionLocalOf<MessageSendActions?> { null }
 
+internal fun messageSendFeedbackLabel(feedback: MessageDeliveryFeedback): Int? = when (feedback) {
+    MessageDeliveryFeedback.Pending -> R.string.chat_message_sending
+    MessageDeliveryFeedback.Accepted, MessageDeliveryFeedback.Echoed -> null
+    is MessageDeliveryFeedback.NotSent -> R.string.chat_message_not_sent
+    MessageDeliveryFeedback.Unconfirmed -> R.string.chat_message_delivery_unconfirmed
+}
+
 @Composable
 internal fun MessageSendFeedbackRow(feedback: MessageDeliveryFeedback, onRetry: (() -> Unit)?) {
+    val label = messageSendFeedbackLabel(feedback) ?: return
     val palette = chatContentColors()
     val color = when (feedback) {
         is MessageDeliveryFeedback.NotSent -> palette.error
         MessageDeliveryFeedback.Unconfirmed -> palette.warning
         else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val label = when (feedback) {
-        MessageDeliveryFeedback.Pending -> R.string.chat_message_sending
-        MessageDeliveryFeedback.Accepted, MessageDeliveryFeedback.Echoed -> R.string.chat_message_submitted
-        is MessageDeliveryFeedback.NotSent -> R.string.chat_message_not_sent
-        MessageDeliveryFeedback.Unconfirmed -> R.string.chat_message_delivery_unconfirmed
     }
     Row(
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs),
