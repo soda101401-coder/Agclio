@@ -16,7 +16,7 @@ use std::{
     collections::{hash_map::DefaultHasher, HashMap},
     fs,
     hash::{Hash, Hasher},
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, RwLock},
 };
 
@@ -280,28 +280,6 @@ pub(crate) fn scope_filename(provider: ProviderId, runtime_id: Option<&str>) -> 
     let mut hasher = DefaultHasher::new();
     rid.hash(&mut hasher);
     format!("{base}__{sanitized}_{:08x}", hasher.finish() as u32)
-}
-
-/// Computes a lightweight filesystem fingerprint (`size:mtime_ms:ino`) for a CLI binary path
-/// without spawning any process.
-#[allow(dead_code)]
-pub(crate) fn binary_fingerprint(path: &Path) -> Option<String> {
-    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let meta = fs::metadata(&target).ok()?;
-    let mtime_ms = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    #[cfg(unix)]
-    let ino = {
-        use std::os::unix::fs::MetadataExt;
-        meta.ino()
-    };
-    #[cfg(not(unix))]
-    let ino = 0u64;
-    Some(format!("{}:{}:{mtime_ms}:{ino}", target.display(), meta.len()))
 }
 
 #[cfg(test)]

@@ -14,7 +14,7 @@ use axum::{
     extract::{Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::get,
     Json, Router,
 };
 
@@ -116,7 +116,7 @@ impl ProviderAuthStatus {
     }
 }
 
-/// Request payload for `POST /api/v2/auth/status` (update or read-only probe).
+/// Native authentication projection update or read-only probe.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthStatusUpdate {
@@ -145,34 +145,6 @@ pub struct AuthStatusUpdate {
     pub native_ext: Option<Value>,
     #[serde(default)]
     pub probe_only: bool,
-}
-
-/// Request payload for `POST /api/v2/auth/login`.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AuthLoginRequest {
-    #[serde(default)]
-    pub profile: Option<String>,
-    pub provider: ProviderId,
-    #[serde(default)]
-    pub auth_mode: Option<String>,
-    #[serde(default)]
-    pub login_url: Option<String>,
-    #[serde(default)]
-    pub account_label: Option<String>,
-    #[serde(default)]
-    pub native_ext: Option<Value>,
-}
-
-/// Request payload for `POST /api/v2/auth/logout`.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AuthLogoutRequest {
-    #[serde(default)]
-    pub profile: Option<String>,
-    pub provider: ProviderId,
-    #[serde(default)]
-    pub native_ext: Option<Value>,
 }
 
 type AuthKey = (String, ProviderId, Option<String>);
@@ -459,57 +431,12 @@ impl AuthCatalog {
         result
     }
 
-    pub fn begin_login(&self, profile: &str, req: AuthLoginRequest) -> ProviderAuthStatus {
-        let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
-        let entry = guard
-            .entry((profile.to_owned(), req.provider, None))
-            .or_insert_with(|| ProviderAuthStatus::unknown(profile, req.provider));
-        entry.phase = AuthPhase::SigningIn;
-        entry.error = None;
-        if let Some(mode) = req.auth_mode { entry.auth_mode = non_empty(mode); }
-        if let Some(url) = req.login_url { entry.login_url = non_empty(url); }
-        if let Some(label) = req.account_label { entry.account_label = non_empty(label); }
-        if let Some(ext) = req.native_ext { merge_native_ext(&mut entry.native_ext, ext); }
-        entry.updated_at_ms = now_ms();
-        let result = entry.clone();
-        drop(guard);
-        self.signing_in_started
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert((profile.to_owned(), req.provider, None), Instant::now());
-        result
-    }
-
-    pub fn logout(
-        &self,
-        profile: &str,
-        provider: ProviderId,
-        native_ext: Option<Value>,
-    ) -> ProviderAuthStatus {
-        let mut next = ProviderAuthStatus::unknown(profile, provider);
-        next.phase = AuthPhase::SignedOut;
-        next.native_ext = native_ext.map(scrub_native_ext).unwrap_or(Value::Null);
-        next.updated_at_ms = now_ms();
-        self.signing_in_started
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&(profile.to_owned(), provider, None));
-        {
-            let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
-            guard.insert((profile.to_owned(), provider, None), next.clone());
-        }
-        self.persist_status(&next);
-        next
-    }
-
     pub fn routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
         Router::new()
             .route(
                 "/api/v2/auth/status",
                 get(get_auth_status),
             )
-            .route("/api/v2/auth/login", post(post_auth_login))
-            .route("/api/v2/auth/logout", post(post_auth_logout))
             .with_state(self.clone())
     }
 }
@@ -664,42 +591,6 @@ async fn get_auth_status(
     no_store_response(body)
 }
 
-async fn post_auth_login(
-    State(catalog): State<AuthCatalog>,
-    headers: HeaderMap,
-    Json(req): Json<AuthLoginRequest>,
-) -> Response {
-    let Ok(profile) = resolve_request_profile(&headers, req.profile.as_deref()) else {
-        return bad_request("Invalid profile");
-    };
-    let status = catalog.begin_login(&profile, req);
-    no_store_response(json!({
-        "success": true,
-        "executionMode": "catalogOnly",
-        "backendManaged": false,
-        "profile": profile,
-        "status": status,
-    }))
-}
-
-async fn post_auth_logout(
-    State(catalog): State<AuthCatalog>,
-    headers: HeaderMap,
-    Json(req): Json<AuthLogoutRequest>,
-) -> Response {
-    let Ok(profile) = resolve_request_profile(&headers, req.profile.as_deref()) else {
-        return bad_request("Invalid profile");
-    };
-    let status = catalog.logout(&profile, req.provider, req.native_ext);
-    no_store_response(json!({
-        "success": true,
-        "executionMode": "catalogOnly",
-        "backendManaged": false,
-        "profile": profile,
-        "status": status,
-    }))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -735,11 +626,11 @@ mod tests {
     #[test]
     fn login_and_logout_state_transitions_clear_stale_fields() {
         let catalog = AuthCatalog::new();
-        let signing_in = catalog.begin_login("default", serde_json::from_value(json!({
-            "provider": "claude", "authMode": "claudeai",
+        let signing_in = catalog.apply_update("default", update_from(json!({
+            "provider": "claude", "phase": "signingIn", "authMode": "claudeai",
             "loginUrl": "https://claude.ai/oauth/authorize?state=abc",
             "nativeExt": { "loginId": "lg-1" }
-        })).unwrap());
+        })));
         assert_eq!(signing_in.phase, AuthPhase::SigningIn);
         assert_eq!(signing_in.login_url.as_deref(), Some("https://claude.ai/oauth/authorize?state=abc"));
 
@@ -761,7 +652,9 @@ mod tests {
         assert_eq!(expired.phase, AuthPhase::Expired);
         assert_eq!(expired.error.as_deref(), Some("OAuth token expired"));
 
-        let signed_out = catalog.logout("default", ProviderId::Claude, None);
+        let signed_out = catalog.apply_update("default", update_from(json!({
+            "provider": "claude", "phase": "signedOut"
+        })));
         assert_eq!(signed_out.phase, AuthPhase::SignedOut);
         assert!(signed_out.account_label.is_none() && signed_out.email.is_none() && signed_out.plan.is_none());
         assert!(signed_out.quotas.is_empty() && signed_out.login_url.is_none() && signed_out.error.is_none());
@@ -798,7 +691,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn http_routes_enforce_profile_isolation_and_lifecycle() {
+    async fn http_routes_enforce_profile_isolation_and_retire_fake_auth_writes() {
         let catalog = AuthCatalog::new();
         catalog.apply_update_for_runtime("team-a", Some("runtime-a"), update_from(json!({
             "provider": "opencode", "phase": "signedIn", "accountLabel": "Native scoped account"
@@ -809,23 +702,6 @@ mod tests {
         let server = tokio::spawn(async move { let _ = axum::serve(listener, app).await; });
         let client = reqwest::Client::new();
 
-        let login_res: Value = client
-            .post(format!("{base}/api/v2/auth/login"))
-            .header(ENV_HEADER, "shared:team-a")
-            .json(&json!({
-                "provider": "opencode",
-                "authMode": "oauth",
-                "loginUrl": "https://example.com/device",
-                "nativeExt": { "attemptId": "att-1", "userCode": "43D3-E418" }
-            }))
-            .send().await.unwrap().json().await.unwrap();
-        assert_eq!(login_res["success"], true);
-        assert_eq!(login_res["executionMode"], "catalogOnly");
-        assert_eq!(login_res["backendManaged"], false);
-        assert_eq!(login_res["profile"], "team-a");
-        assert_eq!(login_res["status"]["phase"], "signingIn");
-        assert_eq!(login_res["status"]["nativeExt"]["userCode"], "43D3-E418");
-
         let probe_other: Value = client
             .get(format!("{base}/api/v2/auth/status?provider=opencode"))
             .header(ENV_HEADER, "shared:team-b")
@@ -833,14 +709,14 @@ mod tests {
         assert_eq!(probe_other["profile"], "team-b");
         assert_eq!(probe_other["status"]["phase"], "unknown");
 
-        let logout_res: Value = client
-            .post(format!("{base}/api/v2/auth/logout"))
-            .header(ENV_HEADER, "shared:team-a")
-            .json(&json!({ "provider": "opencode" }))
-            .send().await.unwrap().json().await.unwrap();
-        assert_eq!(logout_res["status"]["phase"], "signedOut");
-        assert_eq!(logout_res["executionMode"], "catalogOnly");
-        assert_eq!(logout_res["backendManaged"], false);
+        for action in ["login", "logout"] {
+            let response = client
+                .post(format!("{base}/api/v2/auth/{action}"))
+                .header(ENV_HEADER, "shared:team-a")
+                .json(&json!({ "provider": "opencode" }))
+                .send().await.unwrap();
+            assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
+        }
         let scoped = catalog.get_for_runtime("team-a", ProviderId::Opencode, Some("runtime-a")).unwrap();
         assert_eq!(scoped.phase, AuthPhase::SignedIn);
         assert_eq!(scoped.account_label.as_deref(), Some("Native scoped account"));

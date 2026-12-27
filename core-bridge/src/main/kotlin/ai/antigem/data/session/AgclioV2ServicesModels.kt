@@ -79,13 +79,6 @@ data class AuthStatusUpdateRequest(
 )
 
 @Serializable
-data class AuthLogoutRequest(
-    val provider: ProviderId,
-    val profile: String? = null,
-    val nativeExt: JsonElement? = null,
-)
-
-@Serializable
 data class AuthStatusResponse(
     val success: Boolean = false,
     val profile: String = "default",

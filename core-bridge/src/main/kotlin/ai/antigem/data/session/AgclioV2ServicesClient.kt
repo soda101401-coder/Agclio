@@ -33,7 +33,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Thin HTTP client for the three Rust v2 cross-provider services:
- * - Auth Catalog (`/api/v2/auth/status`, `/api/v2/auth/login`, `/api/v2/auth/logout`)
+ * - Auth status and native actions (`/api/v2/auth/status`, `/api/v2/auth/action`)
  * - ACP Discovery & Registry (`/api/v2/acp/discover`, `/api/v2/acp/registry`)
  * - Prompt Pipeline (`/api/v2/prompts/slash`, `/api/v2/prompts/context`, `/api/v2/prompts/expand`)
  */
