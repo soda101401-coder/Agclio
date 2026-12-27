@@ -250,30 +250,48 @@ pub fn run_rust_validate_cmd(root: &Path, args: &[String]) -> Result<()> {
         .and_then(|v| v.as_array())
         .ok_or("Missing packages")?;
 
-    let mut member_names = BTreeSet::new();
+    let native_root = fs::canonicalize(root.join("native"))
+        .map_err(|e| format!("Failed to canonicalize native/: {e}"))?;
+    let metadata_root = meta.get("workspace_root").and_then(|v| v.as_str())
+        .ok_or("Missing workspace_root")?;
+    let workspace_root = fs::canonicalize(metadata_root)
+        .map_err(|e| format!("Failed to canonicalize workspace: {e}"))?;
+    if workspace_root != native_root || !native_root.join("Cargo.lock").is_file() {
+        return Err(format!("Unexpected Rust workspace: {}", workspace_root.display()));
+    }
+
+    // Cargo metadata owns the membership; validate each declared member's identity
+    // and location instead of maintaining a second hard-coded package list.
+    let member_ids: BTreeSet<&str> = members.iter()
+        .map(|member| member.as_str().ok_or("Invalid workspace member ID"))
+        .collect::<std::result::Result<_, _>>()?;
+    if member_ids.is_empty() || member_ids.len() != members.len() {
+        return Err("Missing or duplicate workspace members".to_string());
+    }
+    let mut verified = BTreeSet::new();
     for pkg in packages {
         let name = pkg.get("name").and_then(|v| v.as_str()).unwrap_or("");
         if name == "agclio-codex-cloud" {
             return Err("Forbidden workspace package agclio-codex-cloud found".to_string());
         }
         if let Some(id) = pkg.get("id").and_then(|v| v.as_str())
-            && members.iter().any(|m| m.as_str() == Some(id))
+            && member_ids.contains(id)
         {
-            member_names.insert(name.to_string());
+            let path = pkg.get("manifest_path").and_then(|v| v.as_str())
+                .ok_or("Missing workspace member manifest_path")?;
+            let canonical = fs::canonicalize(path)
+                .map_err(|e| format!("Failed to canonicalize member manifest {path}: {e}"))?;
+            if name.is_empty() || !canonical.starts_with(&native_root)
+                || !canonical.is_file()
+                || !pkg.get("source").is_some_and(serde_json::Value::is_null)
+                || !verified.insert(id)
+            {
+                return Err(format!("Invalid local Rust workspace member: {id}"));
+            }
         }
     }
-    let expected: BTreeSet<String> = [
-        "agclio-runtime-core".to_string(),
-        "agclio-local-bridge".to_string(),
-        "agclio-xtask".to_string(),
-    ]
-    .into_iter()
-    .collect();
-    if member_names != expected {
-        return Err(format!(
-            "Unexpected workspace members: {:?} (expected {:?})",
-            member_names, expected
-        ));
+    if verified != member_ids {
+        return Err("Cargo metadata is missing declared workspace members".to_string());
     }
 
     // 2. Host check & tests

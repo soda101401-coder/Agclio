@@ -53,7 +53,8 @@ class RuntimeHostService : Service() {
     private fun bridgeActive() = bridgePhase == RuntimeSharedBridgePhase.STARTING ||
         bridgePhase == RuntimeSharedBridgePhase.RUNNING || bridgePhase == RuntimeSharedBridgePhase.STOPPING
     private fun activeCount() = jobs.values.count { it.active } + if (bridgeActive()) 1 else 0
-    @Volatile private var destroyed = false
+    @Volatile internal var destroyed = false
+        private set
     internal val clientEnvironments = mutableMapOf<IBinder, MutableSet<LinuxTerminalRuntime>>()
     internal val inspections = mutableMapOf<IBinder, MutableSet<Job>>()
     internal val desiredDns = java.util.concurrent.atomic.AtomicReference<Set<LinuxTerminalRuntime>>(emptySet())

@@ -10,11 +10,11 @@ import ai.antigem.data.local.RuntimeHostService.Entry
 private fun RuntimeHostService.observeRunning(entry: Entry, execution: RuntimeExecutionHandle, stdio: Boolean): Job? {
     val id = execution.persistedId ?: return null
     return scope.launch {
-        RustTerminalRuntime.withReceiptChanges(this@execute, id, stdio) { awaitChange ->
+        RustTerminalRuntime.withReceiptChanges(this@observeRunning, id, stdio) { awaitChange ->
             while (execution.process.isAlive && !entry.stop && !destroyed) {
                 val receipt = runCatching {
-                    if (stdio) RustTerminalRuntime.inspectStdio(this@execute, id)
-                    else RustTerminalRuntime.inspect(this@execute, id)
+                    if (stdio) RustTerminalRuntime.inspectStdio(this@observeRunning, id)
+                    else RustTerminalRuntime.inspect(this@observeRunning, id)
                 }.getOrNull()
                 if (receipt?.phase == RuntimeExecutionPhase.RUNNING) {
                     main.post {
