@@ -4,8 +4,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
-import ai.antigem.domain.model.AgentRunSnapshot
-import ai.antigem.data.session.toProviderId
 import ai.antigem.domain.model.Conversation
 import ai.antigem.navigation.rememberAppPredictiveBackProgress
 import ai.antigem.theme.AgclioDesign
@@ -133,11 +131,15 @@ fun ChatHistoryDrawer(
 ) {
     var drawerSheetWidthPx by remember { mutableIntStateOf(0) }
     val drawerVisible by rememberHistoryDrawerVisible(drawerState, isOpen, drawerSheetWidthPx)
-    var searchQuery by remember { mutableStateOf("") }
-    var advancedQuery by remember { mutableStateOf<String?>(null) }
-    var searchActive by remember { mutableStateOf(false) }
-    var searchFocused by remember { mutableStateOf(false) }
-    var workbenchOpen by remember { mutableStateOf(false) }
+    val searchQueryState = remember { mutableStateOf("") }
+    var searchQuery by searchQueryState
+    val advancedQueryState = remember { mutableStateOf<String?>(null) }
+    var advancedQuery by advancedQueryState
+    val searchActiveState = remember { mutableStateOf(false) }
+    var searchActive by searchActiveState
+    val searchFocusedState = remember { mutableStateOf(false) }
+    val workbenchOpenState = remember { mutableStateOf(false) }
+    var workbenchOpen by workbenchOpenState
     var quickChatsExpanded by remember { mutableStateOf(false) }
     var showProjectsTab by remember(groupByWorkspace) { mutableStateOf(groupByWorkspace) }
     var expandedWorkspaceKeys by remember { mutableStateOf(setOf<String>()) }
@@ -197,8 +199,10 @@ fun ChatHistoryDrawer(
         }
     }
 
-    var teamsOnly by remember { mutableStateOf(false) }
-    var selectedTeamId by remember { mutableStateOf<String?>(null) }
+    val teamsOnlyState = remember { mutableStateOf(false) }
+    var teamsOnly by teamsOnlyState
+    val selectedTeamIdState = remember { mutableStateOf<String?>(null) }
+    var selectedTeamId by selectedTeamIdState
     val teams = remember(paseoAgents) { buildPaseoTeams(paseoAgents) }
     val selectedTeam = teams.firstOrNull { it.root.id == selectedTeamId }
     LaunchedEffect(teamsOnly) { if (!teamsOnly) selectedTeamId = null }
@@ -259,59 +263,15 @@ fun ChatHistoryDrawer(
     }
 
     val historyRow: @Composable (VisibleChatTreeItem, Boolean) -> Unit = { item, showAgentLogo ->
-        val conv = item.conv
-        val isSelected = conv.id == currentConversationId || conv.id in currentPage.selectedAncestors
-        val rawPhase = runStates[conv]
-            ?.phase
-        val phase = rawPhase?.takeUnless { it == AgentRunPhase.IDLE }
-        val childWait = if (!conv.paseo && conv.acpProvider == null &&
-            conv.agent == AgentKind.OPENCODE && conv.parentConversationId != null
-        ) openCodeChildWaits[conv.id] else null
-        val isNeedsYou = conv.isNeedsYou(rawPhase, childWait)
-        val isActivelyRunning = conv.isWorkingEffective(phase, systemConnectionState.isHubOnline)
-        val isScheduledOrBackground = phase == null && systemConnectionState.isHubOnline &&
-            !isActivelyRunning && (conv.notFullyIdle || conv.hasActivity)
-        val effectivePinned = conv.isPinnedEffective(pinnedIds)
-        val menuCaps = resolveConversationMenuCapabilities(
-            conv = conv,
-            capabilities = if (currentProviderCapabilities != null) {
-                currentProviderCapabilities(conv)
-            } else providerCapabilities[conv.toProviderId()],
-            canForkAcp = canForkAcp,
-        )
-
-        ChatHistoryItemRow(
-            conv = conv,
-            showAgentLogo = showAgentLogo,
-            isSelected = isSelected,
-            isActivelyRunning = isActivelyRunning,
-            isScheduledOrBackground = isScheduledOrBackground,
-            showHistoryTime = showArchived || searching || showProjectsTab,
-            subagentCount = item.subagents.size,
-            isSubagent = item.depth > 0,
-            onOpenSubagents = { dismissKeyboard(); subagentSheetParent = conv.id },
-            onSelectConversation = {
-                selectConversationCloseFirst(conv.id)
-            },
-            onForkConversation = onForkConversation,
-            onHandoffConversation = onHandoffConversation,
-            canFork = menuCaps.canFork,
-            canRename = menuCaps.canRename,
-            canArchive = menuCaps.canArchive,
-            canDelete = menuCaps.canDelete,
-            onRequestDelete = { conversationToDelete = it },
-            isPinned = item.depth == 0 && effectivePinned,
-            onTogglePin = if (item.depth == 0) {
-                {
-                    val nextPinned = !effectivePinned
-                    ai.antigem.data.preferences.PinnedChats.setPinned(conv.id, nextPinned)
-                    onTogglePinConversation?.invoke(conv.id, nextPinned)
-                }
-            } else null,
-            claudeActions = claudeActions,
-            isNeedsYou = isNeedsYou,
-            onInlineApprove = onInlineApprove,
-            onInlineDeny = onInlineDeny,
+        HistoryDrawerConversationRow(
+            item, showAgentLogo, currentConversationId, currentPage.selectedAncestors, runStates,
+            openCodeChildWaits, systemConnectionState.isHubOnline, pinnedIds, providerCapabilities,
+            currentProviderCapabilities, canForkAcp, showArchived || searching || showProjectsTab,
+            onOpenSubagents = { dismissKeyboard(); subagentSheetParent = it },
+            onSelectConversation = selectConversationCloseFirst,
+            onForkConversation = onForkConversation, onHandoffConversation = onHandoffConversation,
+            onRequestDelete = { conversationToDelete = it }, onTogglePinConversation = onTogglePinConversation,
+            claudeActions = claudeActions, onInlineApprove = onInlineApprove, onInlineDeny = onInlineDeny,
             prepareStopConversation = prepareStopConversation,
         )
     }
@@ -794,73 +754,14 @@ fun ChatHistoryDrawer(
                         }
                     }
 
-                    val topTitle = when {
-                        teamsOnly -> selectedTeam?.root?.title ?: stringResource(R.string.chat_history_drawer_team)
-                        showArchived -> stringResource(R.string.chat_history_drawer_archived_title)
-                        else -> agentFilter?.label ?: stringResource(R.string.chat_history_drawer_home_title)
-                    }
-                    ChatHistoryDrawerChromeOverlays(
-                        drawerVisible = drawerVisible,
-                        topBarVisible = topBarVisible,
-                        topEdgeHeight = topEdgeHeight,
-                        bottomEdgeHeight = bottomEdgeHeight,
-                        statusBarTop = statusBarTop,
-                        bottomControlInsets = bottomControlInsets,
-                        drawerDockCollapseProgress = { drawerDockCollapseProgressState.value },
-                        reducedMotion = reducedMotion,
-                        canvas = canvas,
-                        card = card,
-                        colors = colors,
-                        topTitle = topTitle,
-                        workbenchOpen = workbenchOpen,
-                        teamsOnly = teamsOnly,
-                        showArchived = showArchived,
-                        searchActive = searchActive,
-                        searchQuery = searchQuery,
-                        searchFocusRequester = searchFocusRequester,
-                        filterAgents = filterAgents,
-                        agentFilter = agentFilter,
-                        conversationCounts = conversationCounts,
-                        onLeadingClick = {
-                            dismissKeyboard()
-                            when {
-                                teamsOnly -> if (selectedTeamId != null) selectedTeamId = null else teamsOnly = false
-                                showArchived -> onToggleShowArchived(false)
-                                else -> onOpenSettings()
-                            }
-                        },
-                        onToggleWorkbench = {
-                            dismissKeyboard()
-                            workbenchOpen = !workbenchOpen
-                        },
-                        onSearchQueryChange = {
-                            searchQuery = it
-                            onSearchQueryChange(it)
-                        },
-                        onSearchFocusChange = { searchFocused = it },
-                        onSubmitSearch = {
-                            dismissKeyboard()
-                            searchActive = false
-                            if (!teamsOnly) advancedQuery = searchQuery
-                        },
-                        onClearSearch = {
-                            dismissKeyboard()
-                            searchQuery = ""
-                            onSearchQueryChange("")
-                            searchActive = false
-                        },
-                        onOpenSearch = {
-                            if (drawerVisible) {
-                                workbenchOpen = false
-                                searchActive = true
-                            }
-                        },
-                        onRequestKeyboardShow = { keyboard?.show() },
-                        onSelectAgent = { agent ->
-                            teamsOnly = false
-                            selectAgent(agent)
-                        },
-                        onNewChat = { dismissKeyboard(); onNewChat() },
+                    HistoryDrawerChrome(
+                        drawerVisible, topBarVisible, topEdgeHeight, bottomEdgeHeight, statusBarTop,
+                        bottomControlInsets, { drawerDockCollapseProgressState.value }, reducedMotion,
+                        canvas, card, colors, selectedTeam?.root?.title, showArchived, searchFocusRequester,
+                        filterAgents, agentFilter, conversationCounts, workbenchOpenState, teamsOnlyState,
+                        selectedTeamIdState, searchActiveState, searchQueryState, searchFocusedState,
+                        advancedQueryState, dismissKeyboard, onToggleShowArchived, onOpenSettings,
+                        onSearchQueryChange, { keyboard?.show() }, ::selectAgent, onNewChat,
                     )
 
                     advancedQuery?.let { query ->

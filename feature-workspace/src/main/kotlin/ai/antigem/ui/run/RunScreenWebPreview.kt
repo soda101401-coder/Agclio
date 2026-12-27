@@ -3,8 +3,6 @@ package ai.antigem.ui.run
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.WebPreviewPrefs
 import ai.antigem.data.run.RunEntry
-import ai.antigem.data.run.RunManager
-import ai.antigem.data.run.RunStatus
 import ai.antigem.data.webpreview.DesignTarget
 import ai.antigem.data.webpreview.WebPreviewSource
 import ai.antigem.data.webpreview.PickedElementInfo
@@ -32,7 +30,6 @@ import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -95,11 +92,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
-import java.net.URI
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -162,84 +155,18 @@ internal fun WebPreviewPanel(
         }
     }
 
-    // Watchdog: auto-clear live agent action highlight so it can never get stuck
-    LaunchedEffect(state.agentAction?.ts) {
-        val ts = state.agentAction?.ts ?: return@LaunchedEffect
-        delay(1400L)
-        if (WebPreviewBridge.state.value.agentAction?.ts == ts) {
-            WebPreviewBridge.clearAgentAction()
-        }
-    }
+    WebPreviewPanelEffects(
+        state.agentAction?.ts, { activeWebView }, settings, isVisible, runs,
+        onDetectedUrls = { detectedUrls = it },
+        onBeforeSnapshot = {
+            val prev = beforeBitmap
+            beforeBitmap = it
+            prev?.recycle()
+        },
+    )
 
-    // Push user preference flags into the active WebView probe
-    LaunchedEffect(activeWebView, settings.boxModelOverlay, settings.hmrPulseAndFlash) {
-        activeWebView?.evaluateJavascript(
-            "window.__agclioPreview?.setFlags({boxModel:${settings.boxModelOverlay},hmrFlash:${settings.hmrPulseAndFlash}});",
-            null
-        )
-    }
-
-    // Auto-capture Before bitmap right before agent mutating actions for Hold-to-Compare
-    LaunchedEffect(settings.beforeAfterCompare, activeWebView) {
-        if (!settings.beforeAfterCompare) return@LaunchedEffect
-        WebPreviewBridge.beforeActionEvents.collect {
-            val wv = activeWebView ?: return@collect
-            if (wv.isAttachedToWindow && wv.width > 0 && wv.height > 0) {
-                val bmp = capturePreviewBitmap(wv)
-                if (bmp != null) {
-                    val prev = beforeBitmap
-                    beforeBitmap = bmp
-                    prev?.recycle()
-                }
-            }
-        }
-    }
-
-    // Periodically scan running dev servers for localhost URLs while visible
-    LaunchedEffect(isVisible, runs, settings.autoDetectDevUrls) {
-        if (!settings.autoDetectDevUrls) {
-            detectedUrls = emptyList()
-            return@LaunchedEffect
-        }
-        while (isVisible) {
-            detectedUrls = runs.filter { it.status == RunStatus.RUNNING }.flatMap { run ->
-                WebPreviewBridge.extractDevUrls(RunManager.recentOutput(run.id, 60)).map { it to run }
-            }
-            delay(1500)
-        }
-    }
-
-    fun registerBridgeListener(wv: WebView, targetUrl: String) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
-        val rules = WebPreviewBridge.allowedOriginRulesFor(targetUrl)
-        if (rules.isEmpty() || rules == bridgeOrigins) return
-        runCatching { WebViewCompat.removeWebMessageListener(wv, WebPreviewScripts.BRIDGE_OBJECT_NAME) }
-        runCatching {
-            WebViewCompat.addWebMessageListener(
-                wv,
-                WebPreviewScripts.BRIDGE_OBJECT_NAME,
-                rules,
-            ) { view, message, sourceOrigin, isMainFrame, _ ->
-                if (view !== activeWebView || !isMainFrame) return@addWebMessageListener
-                val originStr = sourceOrigin.toString().trimEnd('/')
-                if (originStr !in rules) return@addWebMessageListener
-                val raw = message.data ?: return@addWebMessageListener
-                val epoch=WebPreviewBridge.currentDocumentEpoch()
-                scope.launch(Dispatchers.Default) {
-                    WebPreviewBridge.handleBridgeMessage(raw,epoch)
-                }
-            }
-            bridgeOrigins = rules
-        }
-    }
-
-    fun applyViewport(wv: PreviewWebView, viewport: WebPreviewViewport, reload: Boolean) {
-        val desktop = viewport == WebPreviewViewport.DESKTOP
-        wv.settings.userAgentString = if (desktop) DESKTOP_USER_AGENT else null
-        val mode = viewport.name.lowercase()
-        wv.evaluateJavascript("window.__agclioPreview?.setViewportMode('$mode');", null)
-        if (reload && !wv.url.isNullOrBlank()) wv.reloadPreview()
-    }
+    fun registerBridgeListener(wv: WebView, targetUrl: String) =
+        registerRunPreviewBridgeListener(wv, targetUrl, bridgeOrigins, { activeWebView }, scope) { bridgeOrigins = it }
 
     fun restorePreviewIfStopped(): Boolean {
         if (crashCount <= MAX_RENDERER_RECOVERIES) return false
@@ -289,34 +216,10 @@ internal fun WebPreviewPanel(
         WebPreviewBridge.holdOwnership(source, page) { currentOwnedPage(source, page) && readyPage == page }
     }
 
-    suspend fun sendRenderedPageToChat(text: String, path: String?): Boolean {
-        val source = WebPreviewBridge.state.value.source
-        val page = readyPage
-        val view = activeWebView
-        val epoch = WebPreviewBridge.currentDocumentEpoch()
-        fun stillRendered(): Boolean = canHandoffRenderedWebPreview(
-            owner = owner,
-            stillSelected = selectedCheck,
-            documentCurrent = page != null && view != null && view === activeWebView &&
-                view.documentVisible && view.url == page && readyPage == page &&
-                WebPreviewBridge.currentDocumentEpoch() == epoch &&
-                WebPreviewBridge.state.value.source === source &&
-                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
-            runOwner = source?.binding?.target,
-            runCurrent = source != null && page != null && source.permits(page),
-            requireRunSource = requireRunSource,
-        )
-        if (!stillRendered()) {
-            val message = if (owner == null || !selectedCheck(owner)) {
-                "Select or reopen the current CLI conversation first"
-            } else {
-                "Preview changed or no longer belongs to this conversation"
-            }
-            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
-            return false
-        }
-        return onSendToChat(text, path, ::stillRendered)
-    }
+    suspend fun sendRenderedPageToChat(text: String, path: String?): Boolean = sendOwnedWebPreviewPageToChat(
+        text, path, owner, { readyPage }, { activeWebView }, { selectedCheck(it) },
+        lifecycleOwner, requireRunSource, context, onSendToChat,
+    )
 
     fun clearSelectionPins() {
         WebPreviewBridge.clearPins()
@@ -367,7 +270,7 @@ internal fun WebPreviewPanel(
 
     val host = remember(context) {
         createDevPreviewHost(context, { activeWebView }, { loadTarget(it) }) { view, viewport ->
-            applyViewport(view, viewport, reload = false)
+            applyRunPreviewViewport(view, viewport, reload = false)
         }
     }
 
@@ -507,7 +410,7 @@ internal fun WebPreviewPanel(
                         WebPreviewViewport.DESKTOP -> WebPreviewViewport.MOBILE
                     }
                     WebPreviewBridge.updateState { it.copy(viewport = next) }
-                    activeWebView?.let { applyViewport(it, next, reload = true) }
+                    activeWebView?.let { applyRunPreviewViewport(it, next, reload = true) }
                 },
             )
             PreviewActionChip(
@@ -869,80 +772,12 @@ internal fun WebPreviewPanel(
         }
     }
 
-    // Bottom sheets
-    if (showAnnotateSheet && state.pinnedElements.isNotEmpty()) {
-        PinAnnotationSheet(
-            pin = state.pinnedElements.last(),
-            pinCount = state.pinnedElements.size,
-            onDismiss = { showAnnotateSheet = false },
-            onSave = { note, intent ->
-                WebPreviewBridge.updateLastPinAnnotation(note, intent)
-                showAnnotateSheet = false
-            },
-            onSendNow = { note, intent ->
-                WebPreviewBridge.updateLastPinAnnotation(note, intent)
-                showAnnotateSheet = false
-                scope.launch { sendPins() }
-            },
-        )
-    }
-
-    if (showDiagnosticSheet) {
-        DiagnosticPeekSheet(
-            url = state.url,
-            onDismiss = { showDiagnosticSheet = false },
-            onHighlightSelector = { sel ->
-                showDiagnosticSheet = false
-                activeWebView?.evaluateJavascript(
-                    "window.__agclioPreview?.highlightSelector(${JSONObject.quote(sel)});",
-                    null
-                )
-            },
-            onFixInChat = { prompt ->
-                showDiagnosticSheet = false
-                scope.launch { sendRenderedPageToChat(prompt,null) }
-            },
-        )
-    }
-
-    if (showEnvSheet) {
-        EnvironmentToolsSheet(
-            colorScheme = state.colorScheme,
-            motionPaused = state.motionPaused,
-            networkSim = state.networkSim,
-            recentRoutes = state.recentRoutes,
-            onColorScheme = { mode ->
-                WebPreviewBridge.updateState { it.copy(colorScheme = mode) }
-                activeWebView?.evaluateJavascript("window.__agclioPreview?.setColorScheme('$mode');", null)
-            },
-            onMotionPaused = { paused ->
-                WebPreviewBridge.updateState { it.copy(motionPaused = paused) }
-                activeWebView?.evaluateJavascript("window.__agclioPreview?.setMotionPaused($paused);", null)
-            },
-            onNetworkSim = { sim ->
-                WebPreviewBridge.updateState { it.copy(networkSim = sim) }
-                activeWebView?.evaluateJavascript("window.__agclioPreview?.setNetworkSim('$sim');", null)
-            },
-            onCleanSlate = {
-                showEnvSheet = false
-                runCatching { CookieManager.getInstance().removeAllCookies(null) }
-                activeWebView?.let { wv ->
-                    wv.clearCache(true)
-                    wv.evaluateJavascript("window.__agclioPreview?.clearClientState();", null)
-                    wv.reloadPreview()
-                }
-                AppToastHelper.showToast(context.getString(R.string.run_preview_clean_slate_done), ChatToastType.SUCCESS)
-            },
-            onJumpRoute = { route ->
-                showEnvSheet = false
-                val origin = runCatching {
-                    val u = URI(state.url)
-                    val p = if (u.port > 0) ":${u.port}" else ""
-                    "${u.scheme}://${u.host}$p"
-                }.getOrNull()
-                if (!origin.isNullOrBlank()) loadTarget("$origin$route", state.source)
-            },
-            onDismiss = { showEnvSheet = false },
-        )
-    }
+    WebPreviewPanelSheets(
+        showAnnotateSheet, showDiagnosticSheet, showEnvSheet, { state }, { activeWebView }, context, scope,
+        onDismissAnnotation = { showAnnotateSheet = false },
+        onDismissDiagnostics = { showDiagnosticSheet = false },
+        onDismissEnvironment = { showEnvSheet = false },
+        sendPins = ::sendPins, sendRenderedPageToChat = ::sendRenderedPageToChat,
+        loadTarget = ::loadTarget,
+    )
 }

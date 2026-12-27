@@ -29,7 +29,6 @@ import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTopBarIconButton
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -576,29 +575,10 @@ internal fun ServersSubScreen(
                     val hub = AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)
                     val bridge = if (remote) AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)
                         else AuthPreferences.DEFAULT_BRIDGE_HTTP_URL
-                    val problem = when {
-                        !remote && (phoneLinux ?: LinuxTerminalRuntime.DEBIAN) !in installedDistros ->
-                            resources.getString(R.string.agclio_server_form_missing_environment)
-                        bridge == null -> resources.getString(R.string.agclio_server_form_invalid_bridge)
-                        hub == null -> resources.getString(R.string.agclio_server_form_invalid_hub)
-                        remote && tunnel && (!AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(bridge)) || !AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(hub))) ->
-                            resources.getString(R.string.agclio_server_form_ssh_loopback, ai.antigem.data.preferences.AppBuildConfig.bridgePort)
-                        remote && tunnel && (bridge.startsWith("https://") || hub.startsWith("https://")) ->
-                            resources.getString(R.string.agclio_server_form_ssh_scheme)
-                        remote && tunnel && runCatching { java.net.URI(bridge).port == java.net.URI(hub).port }.getOrDefault(false) ->
-                            resources.getString(R.string.agclio_server_form_distinct_ports)
-                        remote && AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(bridge)) && sshHost.isBlank() ->
-                            resources.getString(R.string.agclio_server_form_remote_address)
-                        remote && sshHost.isBlank() -> resources.getString(R.string.agclio_server_form_ssh_host)
-                        remote && sshUser.isBlank() -> resources.getString(R.string.agclio_server_form_ssh_username)
-                        remote && sshPass.isBlank() && !SshSessionFactory.looksLikePrivateKey(sshKey) -> resources.getString(R.string.agclio_server_form_ssh_credentials)
-                        remote && sshKey.isNotBlank() && !SshSessionFactory.looksLikePrivateKey(sshKey) -> resources.getString(R.string.agclio_server_form_invalid_private_key)
-                        remote && !tunnel && edgeValue.isNotBlank() && !AuthPreferences.isValidEdgeName(edgeName.trim()) ->
-                            resources.getString(R.string.agclio_server_form_invalid_proxy_header_name)
-                        remote && !tunnel && edgeValue.isNotBlank() && !AuthPreferences.isValidEdgeValue(edgeValue.trim()) ->
-                            resources.getString(R.string.agclio_server_form_invalid_proxy_header_value)
-                        else -> null
-                    }
+                    val problem = validateServersEndpoint(
+                        resources, remote, tunnel, (phoneLinux ?: LinuxTerminalRuntime.DEBIAN) in installedDistros,
+                        hub, bridge, sshHost, sshUser, sshPass, sshKey, edgeName, edgeValue,
+                    )
                     if (problem != null || hub == null || bridge == null) {
                         saveFeedback = problem ?: resources.getString(R.string.agclio_server_form_check_address)
                         saveIsError = true
@@ -677,46 +657,7 @@ internal fun ServersSubScreen(
     }
 
     runtimePage?.let { page ->
-        if (page == RuntimePage.HOST_TASKS) {
-            SettingsSubPage(title = stringResource(R.string.linux_settings_host_tasks), onBack = { runtimePage = null }) {
-                RuntimeHostSettings(cardBg)
-            }
-        } else if (page == RuntimePage.CONNECTION && !remote) {
-            SettingsSubPage(title = stringResource(R.string.rust_host_title), onBack = { runtimePage = null }) {
-                RustHostControls()
-            }
-        } else if (page == RuntimePage.FORWARDS) {
-            var editingForwardIndex by remember { mutableStateOf<Int?>(null) }
-            val reservedPorts = buildSet {
-                if (tunnel) {
-                    AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)?.let { runCatching { java.net.URI(it).port }.getOrNull() }?.takeIf { it > 0 }?.let(::add)
-                    AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)?.let { runCatching { java.net.URI(it).port }.getOrNull() }?.takeIf { it > 0 }?.let(::add)
-                }
-                add(ai.antigem.data.remote.AndroidLocalBridgeServer.instance.boundPort)
-            }
-            SettingsSubPage(
-                title = stringResource(R.string.forward_title),
-                onBack = { runtimePage = null },
-                actions = {
-                    DsTopBarIconButton(
-                        icon = DsRoundedIcons.Add,
-                        onClick = { editingForwardIndex = -1 },
-                        contentDescription = stringResource(R.string.forward_add)
-                    )
-                }
-            ) {
-                PortForwardsCard(
-                    cardBg = cardBg,
-                    subtle = subtle,
-                    reservedPorts = reservedPorts,
-                    editingIndex = editingForwardIndex,
-                    onEditingIndexChange = { editingForwardIndex = it }
-                )
-            }
-        } else SettingsSubPage(
-            title = stringResource(page.titleRes),
-            onBack = { runtimePage = null }
-        ) {
+        ServersRuntimePageHost(page, remote, tunnel, bridgeText, hubText, cardBg, subtle, onBack = { runtimePage = null }) {
             when (page) {
                 RuntimePage.HOST_TASKS -> Unit // Separate pages handled above.
                 RuntimePage.STRATEGY -> AppRuntimeStrategySettings()
