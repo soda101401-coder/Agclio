@@ -22,7 +22,7 @@ import kotlin.coroutines.resume
 
 /**
  * Unified Android Automation AccessibilityService serving both `android_automation_mcp`
- * and real-time screen-control drivers (such as GPT Skydive).
+ * and native Android automation drivers.
  *
  * Capabilities:
  * - Android 13+ [InputMethod] native `InputConnection` editing (zero clipboard pollution)
