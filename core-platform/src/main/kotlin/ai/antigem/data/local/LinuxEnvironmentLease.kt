@@ -38,6 +38,7 @@ internal object LinuxEnvironmentLease {
     private class Holder(val use: HeldLock, val owner: HeldLock?, val exclusive: Boolean,
         val tickets: MutableSet<String> = mutableSetOf(), var refs: Int = 1) {
         val switchStops = mutableMapOf<String, () -> Unit>()
+        var onIdle: (() -> Unit)? = null
     }
 
     private class HeldLock(val channel: FileChannel, val lock: FileLock) : Closeable {
@@ -287,12 +288,15 @@ internal object LinuxEnvironmentLease {
         if (--holder.refs == 0) {
             holders.remove(directory)
             try { holder.use.close() } finally { holder.owner?.close() }
+            holder.onIdle?.invoke()
         }
     }
 
     fun use(context: Context, distro: LinuxTerminalRuntime): Use = synchronized(lock) {
         val dir = directory(context, distro)
         val lease = useDirectory(dir)
+        val app = context.applicationContext
+        checkNotNull(holders[dir]).onIdle = { ManagedCliStorage.schedulePending(app, distro) }
         if (LinuxMaintenanceTransaction.pending(context, distro)) {
             android.util.Log.w("LinuxEnvironmentLease", "Stale maintenance marker present for ${distro.container}; continuing under active fcntl lease")
         }
@@ -370,10 +374,14 @@ internal object LinuxEnvironmentLease {
         } }
     }
 
-    fun maintenance(context: Context, distro: LinuxTerminalRuntime): Closeable = synchronized(lock) {
-        val lease = maintenanceDirectory(directory(context, distro))
+    fun maintenance(context: Context, distro: LinuxTerminalRuntime): Closeable = maintenance(context, distro.container)
+
+    internal fun maintenance(context: Context, environment: String): Closeable = synchronized(lock) {
+        require(environment.matches(Regex("[a-z0-9][a-z0-9-]{0,79}")))
+        val dir = directory(context, environment)
+        val lease = maintenanceDirectory(dir)
         try {
-            val dns = dnsWrite(context, distro)
+            val dns = dnsWriteDirectory(dir)
             Closeable { try { dns.close() } finally { lease.close() } }
         } catch (failure: Exception) {
             lease.close()

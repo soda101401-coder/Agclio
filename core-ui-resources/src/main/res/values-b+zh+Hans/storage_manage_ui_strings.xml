@@ -27,6 +27,8 @@
     <string name="storage_manage_installer_cache_sub">中断的安装包、usr.rollback 和下载缓存</string>
     <string name="storage_manage_safe_footer">保留登录、API 配置、项目、聊天历史和在用的智能体工具。</string>
     <string name="storage_manage_unused_section">多余工具与闲置环境</string>
+    <string name="storage_manage_inactive_cli_subtitle">%1$s · 未选用的 CLI 版本 · %2$s</string>
+    <string name="storage_manage_tool_cleanup_incomplete">已释放 %1$s。部分工具仍在使用或选择已变更。请关闭相关环境或重新扫描后再试。</string>
     <string name="storage_manage_unused_not_scanned">尚未扫描多余工具</string>
     <string name="storage_manage_unused_scan_hint">扫描可查找旧版 CLI、停用智能体的工具和闲置 Linux。</string>
     <string name="storage_manage_unused_empty">未发现多余工具或闲置环境</string>

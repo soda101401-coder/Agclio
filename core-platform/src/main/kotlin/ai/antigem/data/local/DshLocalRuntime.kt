@@ -563,7 +563,14 @@ object DshLocalRuntime {
             }
             _installProgress.value = InstallProgress(runtime.id, InstallStage.IMPORT, publishedVersion)
             onProgressLine("已写入公共软件仓库 $publishedVersion，正在导入到 ${env.title}…")
-            val imported = SharedTools.importCliToEnvironment(app, "dsh", env, requestedVersion = publishedVersion, force = true)
+            val imported = if (forceUpdate) {
+                RuntimeEnvironments.withUse(runtime) {
+                    SharedTools.deployCli(app, "dsh", env, publishedVersion, action = "update",
+                        targetRuntime = runtime, verifyExecution = true)
+                }
+            } else {
+                SharedTools.importCliToEnvironment(app, "dsh", env, requestedVersion = publishedVersion, force = true)
+            }
             if (!imported.success || imported.executablePath.isNullOrBlank()) {
                 return Result.failure(IOException(imported.message.ifBlank { "导入 DSH 到 ${env.title} 失败" }))
             }

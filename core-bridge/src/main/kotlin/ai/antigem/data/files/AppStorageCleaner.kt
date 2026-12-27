@@ -3,6 +3,7 @@ package ai.antigem.data.files
 import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.data.history.UnifiedConversationStore
 import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.ManagedCliStorage
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.domain.model.AgentKind
@@ -36,6 +37,7 @@ object AppStorageCleaner {
 
     enum class RedundantToolKind {
         OLD_RELEASE,
+        INACTIVE_ENVIRONMENT_CLI,
         DISABLED_AGENT_TOOL,
         RETIRED_LOCAL_RUNTIME,
     }
@@ -47,6 +49,7 @@ object AppStorageCleaner {
         val subtitle: String,
         val bytes: Long,
         val targets: List<File>,
+        val cliGeneration: ManagedCliStorage.InactiveGeneration? = null,
     )
 
     enum class AgentHistoryTarget(val displayName: String) {
@@ -442,13 +445,24 @@ object AppStorageCleaner {
             )
         }
 
+        ManagedCliStorage.scan(context).forEach { generation ->
+            found += RedundantToolItem(
+                id = generation.id,
+                kind = RedundantToolKind.INACTIVE_ENVIRONMENT_CLI,
+                title = "${generation.tool} ${generation.version}",
+                subtitle = generation.environmentTitle,
+                bytes = generation.bytes,
+                targets = emptyList(),
+                cliGeneration = generation,
+            )
+        }
         return found.sortedByDescending { it.bytes }
     }
 
     @Synchronized
-    fun deleteRedundantTool(item: RedundantToolItem): Long {
-        return item.targets.sumOf { safeDeleteFileOrDir(it) }
-    }
+    fun deleteRedundantTool(context: Context, item: RedundantToolItem): Long =
+        item.cliGeneration?.let { ManagedCliStorage.remove(context, it) }
+            ?: item.targets.sumOf { safeDeleteFileOrDir(it) }
 
     // ------------------------------------------------------------------------
     // Layer 4: History & Attachment Governance (Strict Whitelist — Never Touches Auth/Config)

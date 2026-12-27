@@ -27,6 +27,8 @@
     <string name="storage_manage_installer_cache_sub">Partial installers, usr.rollback, and cached downloads</string>
     <string name="storage_manage_safe_footer">Keeps sign-ins, API settings, projects, chat history, and active Agent tools.</string>
     <string name="storage_manage_unused_section">Unused tools and environments</string>
+    <string name="storage_manage_inactive_cli_subtitle">%1$s · Unselected CLI version · %2$s</string>
+    <string name="storage_manage_tool_cleanup_incomplete">Freed %1$s. Some tools are in use or their selection changed. Close the environment or rescan before trying again.</string>
     <string name="storage_manage_unused_not_scanned">Unused tools not yet checked</string>
     <string name="storage_manage_unused_scan_hint">Scan to find old CLIs, disabled Agent tools, and unused Linux installations.</string>
     <string name="storage_manage_unused_empty">No unused tools or environments found</string>

@@ -52,6 +52,7 @@ object LocalCliJobs {
     fun initialize(context: Context) {
         val application=context.applicationContext;app=application
         if(!available(application))return
+        LinuxTerminalRuntime.entries.forEach { ManagedCliStorage.schedulePending(application, it) }
         ComponentTasks.start("restore-cli-deployment-receipts",onStart={},onComplete={}){
             val result=ComponentTasks.execute(application,listOf("--deployment-jobs"),15,trimOutput=true)
             check(result.exitCode==0){result.output}
@@ -201,6 +202,18 @@ object LocalCliJobs {
             val result=ComponentTasks.execute(context,listOf("--deployment-attest-json=$request"),15,trimOutput=true)
             check(result.exitCode==0){result.output}
             synchronized(lock){jobs[key]?.takeIf{it.id==state.id}?.let{_states.value=jobs+(key to it.copy(activationPending=false))}}
+            if (state.kind == "update" && state.executionVerified) {
+                val target = SharedTools.installedEnvironment(context, runtimeId)
+                val runtime = RuntimeEnvironments.byId(context, runtimeId)
+                if (target?.distro != null && runtime?.isInstalled == true) {
+                    RuntimeEnvironments.withUse(runtime) {
+                        val tool = SharedTools.inspectEnvironmentCli(context, target, "agy")
+                        if (tool.version == state.importedVersion && tool.path != null) {
+                            ManagedCliStorage.queueVerifiedUpdate(context, target.distro, "agy", tool.path)
+                        }
+                    }
+                }
+            }
         }
     }
 

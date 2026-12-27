@@ -193,6 +193,9 @@ internal suspend fun SharedTools.deployCliImpl(
     check(receipt.exitCode==0){receipt.output.takeLast(1024).ifBlank{"Native execution receipt unavailable"}}
     if (!JSONObject(receipt.output).optBoolean("executionVerified")) throw ComponentTasks.CommandFailed(execution.exitCode.takeIf{it!=0}?:1,
         execution.output.takeLast(2048).ifBlank { "CLI 执行未验证" })
+    if (action == "update" && toolId != "agy" && env.distro != null) {
+        ManagedCliStorage.queueVerifiedUpdate(app, env.distro, toolId, checkNotNull(outcome.executablePath))
+    }
     return outcome.copy(executionVerified = true)
 }
 

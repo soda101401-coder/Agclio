@@ -54,7 +54,7 @@ object LinuxSystemStorage {
         else -> Category.ROOTFS
     }
 
-    private fun mounts(): Set<String> = File("/proc/self/mountinfo").useLines { lines ->
+    internal fun mounts(): Set<String> = File("/proc/self/mountinfo").useLines { lines ->
         val mountEscape = Regex("\\\\([0-7]{3})")
         lines.map { line ->
             val fields = line.split(' ')

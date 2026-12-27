@@ -42,8 +42,10 @@ internal class LinuxMaintenanceTransaction private constructor(
         private fun journal(context: Context, distro: LinuxTerminalRuntime) =
             safeDir(File(context.noBackupFilesDir.canonicalFile, "linux-maintenance-v1")).resolve(distro.container + ".json")
 
-        fun pending(context: Context, distro: LinuxTerminalRuntime): Boolean =
-            !Files.notExists(File(context.noBackupFilesDir, "linux-maintenance-v1/${distro.container}.json").toPath(), NOFOLLOW_LINKS)
+        fun pending(context: Context, distro: LinuxTerminalRuntime): Boolean = pending(context, distro.container)
+
+        internal fun pending(context: Context, environment: String): Boolean =
+            !Files.notExists(File(context.noBackupFilesDir, "linux-maintenance-v1/$environment.json").toPath(), NOFOLLOW_LINKS)
 
         fun describe(context: Context, distro: LinuxTerminalRuntime): String? {
             if (!pending(context, distro)) return null

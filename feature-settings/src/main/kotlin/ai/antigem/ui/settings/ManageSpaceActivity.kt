@@ -502,7 +502,9 @@ internal fun ManageSpaceScreen(
                     val item = redundantTools[index]
                     DsSettingsRow(
                         title = item.title,
-                        subtitle = "${item.subtitle} · ${Formatter.formatFileSize(context, item.bytes)}",
+                        subtitle = if (item.cliGeneration != null) stringResource(
+                            R.string.storage_manage_inactive_cli_subtitle, item.subtitle, Formatter.formatFileSize(context, item.bytes)
+                        ) else "${item.subtitle} · ${Formatter.formatFileSize(context, item.bytes)}",
                         icon = DsRoundedIcons.Terminal,
                         trailingText = stringResource(R.string.manage_space_activity_clean_item),
                         showChevron = true,
@@ -652,6 +654,40 @@ internal fun ManageSpaceScreen(
         )
     }
 
+    fun cleanTools(items: List<AppStorageCleaner.RedundantToolItem>, successMessage: (Int, String) -> String) {
+        isCleaning = true
+        scope.launch {
+            try {
+                val removed = withContext(Dispatchers.IO) {
+                    items.mapNotNull { item ->
+                        try {
+                            item to AppStorageCleaner.deleteRedundantTool(context, item)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            android.util.Log.w("ManageSpaceActivity", "Tool cleanup not confirmed for ${item.id}", failure)
+                            null
+                        }
+                    }
+                }
+                val reclaimed = removed.sumOf { it.second }
+                val environmentBytes = removed.sumOf { (item, bytes) -> if (item.cliGeneration != null) bytes else 0L }
+                totalDataBytes = (totalDataBytes - reclaimed).coerceAtLeast(0L)
+                val ids = removed.mapTo(mutableSetOf()) { it.first.id }
+                report = report.copy(
+                    linuxRuntimesBytes = (report.linuxRuntimesBytes - environmentBytes).coerceAtLeast(0L),
+                    redundantTools = report.redundantTools.filterNot { it.id in ids },
+                )
+                val freed = Formatter.formatFileSize(context, reclaimed)
+                if (removed.size < items.size) {
+                    reportAction(context.getString(R.string.storage_manage_tool_cleanup_incomplete, freed), DsStatusTone.WARNING)
+                } else reportAction(successMessage(removed.size, freed))
+            } finally {
+                isCleaning = false
+            }
+        }
+    }
+
     pendingDeleteTool?.let { item ->
         DsConfirmDialog(
             title = stringResource(R.string.storage_manage_confirm_clean_title, item.title),
@@ -663,18 +699,8 @@ internal fun ManageSpaceScreen(
             destructive = true,
             onConfirm = {
                 pendingDeleteTool = null
-                isCleaning = true
-                scope.launch(Dispatchers.IO) {
-                    val reclaimed = runCatching { AppStorageCleaner.deleteRedundantTool(item) }.getOrDefault(0L)
-                    withContext(Dispatchers.Main) {
-                        val delta = if (reclaimed > 0L) reclaimed else item.bytes
-                        totalDataBytes = (totalDataBytes - delta).coerceAtLeast(0L)
-                        report = report.copy(
-                            redundantTools = report.redundantTools.filterNot { it == item }
-                        )
-                        reportAction(context.getString(R.string.storage_manage_item_cleaned, item.title, Formatter.formatFileSize(context, reclaimed)))
-                        isCleaning = false
-                    }
+                cleanTools(listOf(item)) { _, freed ->
+                    context.getString(R.string.storage_manage_item_cleaned, item.title, freed)
                 }
             },
             onDismiss = { pendingDeleteTool = null }
@@ -691,21 +717,8 @@ internal fun ManageSpaceScreen(
             destructive = true,
             onConfirm = {
                 confirmCleanAllTools = false
-                isCleaning = true
-                scope.launch(Dispatchers.IO) {
-                    val reclaimed = snapshot.sumOf {
-                        runCatching { AppStorageCleaner.deleteRedundantTool(it) }.getOrDefault(0L)
-                    }
-                    withContext(Dispatchers.Main) {
-                        val removed = snapshot.toSet()
-                        val delta = if (reclaimed > 0L) reclaimed else snapshot.sumOf { it.bytes }
-                        totalDataBytes = (totalDataBytes - delta).coerceAtLeast(0L)
-                        report = report.copy(
-                            redundantTools = report.redundantTools.filterNot { it in removed }
-                        )
-                        reportAction(context.getString(R.string.storage_manage_tools_cleaned, snapshot.size, Formatter.formatFileSize(context, reclaimed)))
-                        isCleaning = false
-                    }
+                cleanTools(snapshot) { count, freed ->
+                    context.getString(R.string.storage_manage_tools_cleaned, count, freed)
                 }
             },
             onDismiss = { confirmCleanAllTools = false }
