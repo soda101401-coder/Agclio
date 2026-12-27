@@ -264,43 +264,6 @@ class VoiceProtocolTest {
     }
 
     @Test
-    fun `agy dictation availability supports Business licenses and hides when dictation models unavailable`() {
-        // Consumer account before catalog loads
-        assertTrue(
-            AgyVoiceClient.isAgyDictationAvailable(
-                isLoggedIn = true,
-                isOffline = false,
-                modelsLoaded = false
-            )
-        )
-        // Business / Enterprise account with Gemini model enabled (v1.6.0)
-        assertTrue(
-            AgyVoiceClient.isAgyDictationAvailable(
-                isLoggedIn = true,
-                isOffline = false,
-                teamsTier = "BUSINESS",
-                planName = "Enterprise",
-                enabledModelIds = listOf("gemini-2.5-flash"),
-                modelsLoaded = true
-            )
-        )
-        // Catalog loaded but no dictation-capable models enabled -> auto-hide
-        assertFalse(
-            AgyVoiceClient.isAgyDictationAvailable(
-                isLoggedIn = true,
-                isOffline = false,
-                teamsTier = "BUSINESS",
-                enabledModelIds = listOf("claude-sonnet-4"),
-                modelsLoaded = true
-            )
-        )
-        // Offline / unauthenticated / API-key-only -> auto-hide
-        assertFalse(AgyVoiceClient.isAgyDictationAvailable(isLoggedIn = false, isOffline = false))
-        assertFalse(AgyVoiceClient.isAgyDictationAvailable(isLoggedIn = true, isOffline = true))
-        assertFalse(AgyVoiceClient.isAgyDictationAvailable(isLoggedIn = true, isOffline = false, isApiKeyOnly = true))
-    }
-
-    @Test
     fun `claude voice client builds request and parses transcript frames`() {
         val url = ClaudeVoiceClient.buildWebSocketUrl("zh")
         assertTrue(url.startsWith("wss://api.anthropic.com/api/ws/speech_to_text/voice_stream?"))

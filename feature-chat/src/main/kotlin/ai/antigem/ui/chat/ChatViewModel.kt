@@ -964,7 +964,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal val agyLoginDialogState: StateFlow<AgyLoginDialogState> = buildAgyLoginDialogStateFlow()
     internal val focusedDshTrajectory: StateFlow<ai.antigem.protocol.dsh.DshTrajectorySnapshot> = buildFocusedDshTrajectoryFlow()
     internal val focusedSideQuestion: StateFlow<SideQuestionState?> = buildFocusedSideQuestionFlow()
-    internal val agyDictationAvailable: StateFlow<Boolean> = buildAgyDictationAvailableFlow()
     internal val openCodeConnectedProviders: StateFlow<List<String>> get() = openCodeBackend.connectedProviders
     internal val acpBackgroundReadinessChanges: StateFlow<Long> get() = acpBackend.backgroundReadinessChanges
 

@@ -189,6 +189,7 @@ class AgyVoiceClient(
         }.getOrDefault(false)
     }
 
+    @Synchronized
     fun connect(
         target: AgyVoiceTarget,
         sampleRate: Int = DEFAULT_SAMPLE_RATE,
@@ -203,17 +204,17 @@ class AgyVoiceClient(
             request,
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
-                    if (webSocket !== this@AgyVoiceClient.webSocket) return
+                    if (!isCurrentSocket(webSocket)) return
                     onOpen()
                 }
 
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                    if (webSocket !== this@AgyVoiceClient.webSocket) return
+                    if (!isCurrentSocket(webSocket)) return
                     parseServerMessage(bytes.toByteArray()).forEach(onEvent)
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    if (webSocket !== this@AgyVoiceClient.webSocket) return
+                    if (!isCurrentSocket(webSocket)) return
                     val code = response?.code
                     val bodySnippet = runCatching { response?.body?.string()?.trim()?.take(512) }.getOrNull().orEmpty()
                     val rawDetail = bodySnippet.ifBlank { t.message.orEmpty() }
@@ -238,7 +239,7 @@ class AgyVoiceClient(
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    if (webSocket !== this@AgyVoiceClient.webSocket) return
+                    if (!isCurrentSocket(webSocket)) return
                     val msg = if (reason.isNotBlank()) {
                         val kind = classifyFailure(0, reason)
                         formatFailureMessage(kind, reason)
@@ -280,6 +281,9 @@ class AgyVoiceClient(
         return ws.send(encodeMicAudio(pcmBytes))
     }
 
+    private fun isCurrentSocket(socket: WebSocket): Boolean = synchronized(this) { webSocket === socket }
+
+    @Synchronized
     fun disconnect() {
         val ws = webSocket
         webSocket = null
@@ -596,31 +600,6 @@ class AgyVoiceClient(
                 throwable?.javaClass?.simpleName
             ).distinct().joinToString(" · ")
             return "$base ($diagnostic)"
-        }
-
-        /**
-         * Determines whether AGY Hub native dictation should be exposed for the active account.
-         * Supports both consumer and Business/Enterprise-licensed accounts (Antigravity CLI v1.6.0+),
-         * and hides AGY native dictation when unauthenticated, offline, API-key-only, or when no
-         * dictation-capable models are enabled on the account.
-         */
-        fun isAgyDictationAvailable(
-            isLoggedIn: Boolean,
-            isOffline: Boolean,
-            teamsTier: String = "",
-            userTier: String = "",
-            planName: String = "",
-            enabledModelIds: List<String> = emptyList(),
-            modelsLoaded: Boolean = false,
-            isApiKeyOnly: Boolean = false
-        ): Boolean {
-            if (isApiKeyOnly || !isLoggedIn || isOffline) return false
-            if (!modelsLoaded) return true
-            if (enabledModelIds.isEmpty()) return false
-            return enabledModelIds.any { id ->
-                val lower = id.lowercase(Locale.ROOT)
-                containsAny(lower, "gemini", "flash", "pro", "audio", "speech", "transcribe", "chirp", "usm", "voice")
-            }
         }
 
         private fun isProxyOrTlsThrowable(t: Throwable?): Boolean {

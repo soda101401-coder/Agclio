@@ -1,14 +1,12 @@
 package ai.antigem.ui.chat
 
 
-import ai.antigem.core.voice.AgyVoiceClient
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.protocol.dsh.DshAccountAlert
 import ai.antigem.protocol.dsh.DshActionCard
 import ai.antigem.protocol.dsh.DshAgentTeamState
 import ai.antigem.protocol.dsh.DshBackgroundJob
 import ai.antigem.data.agent.opencode.OpenCodeTranscript
-import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.data.session.SessionSnapshot
 import ai.antigem.data.session.toProviderId
@@ -361,22 +359,3 @@ internal fun ChatViewModel.buildFocusedDshTrajectoryFlow(): StateFlow<DshTraject
 
 internal fun ChatViewModel.buildFocusedSideQuestionFlow(): StateFlow<SideQuestionState?> =
     agyBackend.activeSideQuestion
-
-internal fun ChatViewModel.buildAgyDictationAvailableFlow(): StateFlow<Boolean> = combine(
-    agyAuthInfo,
-    agyBackend.enabledModels,
-    agyBackend.availableModels,
-) { authInfo, enabled, available ->
-    val modelsLoaded = available.isNotEmpty() || enabled.isNotEmpty()
-    val modelIds = (enabled.ifEmpty { available }).map { it.id }
-    AgyVoiceClient.isAgyDictationAvailable(
-        isLoggedIn = authInfo.isLoggedIn || authInfo.status == AgyHubClient.AgyAuthStatus.AUTHENTICATED,
-        isOffline = authInfo.status == AgyHubClient.AgyAuthStatus.OFFLINE,
-        teamsTier = authInfo.teamsTier,
-        userTier = authInfo.userTier,
-        planName = authInfo.planName,
-        enabledModelIds = modelIds,
-        modelsLoaded = modelsLoaded,
-    )
-}.distinctUntilChanged().flowOn(Dispatchers.Default)
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)

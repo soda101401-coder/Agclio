@@ -98,7 +98,8 @@ internal fun VoiceModeSessionController.scheduleReconnectIfAllowed(
 }
 
 internal fun VoiceModeSessionController.startDuplexAudio(
-    ticket: Long, captureRate: Int, hardwareAec: Boolean, onUnmutedFrame: (ByteArray, Float) -> Unit
+    ticket: Long, captureRate: Int, hardwareAec: Boolean, includeMutedFrames: Boolean = false,
+    onUnmutedFrame: (ByteArray, Float) -> Unit
 ): DuplexAudioEngine? {
     if (!sessionActive || generation != ticket) return null
     val engine = DuplexAudioEngine(appContext, captureRate, 24_000, hardwareAec, automaticGainControlEnabled = false)
@@ -108,7 +109,9 @@ internal fun VoiceModeSessionController.startDuplexAudio(
             onCaptureFrame = { pcm, rms ->
                 _inputAmplitude.value = rms
                 val isCurrent = synchronized(engineLock) { duplexEngine === engine }
-                if (sessionActive && liveReady && isCurrent && !engine.isMuted()) onUnmutedFrame(pcm, rms)
+                if (sessionActive && liveReady && isCurrent && (includeMutedFrames || !engine.isMuted())) {
+                    onUnmutedFrame(pcm, rms)
+                }
             },
             onError = { err ->
                 scope.launch {

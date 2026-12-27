@@ -701,6 +701,14 @@ class VoiceModeSessionController(
                 }
                 when (item) {
                     is CascadedPlaybackItem.EndOfTurn -> {
+                        try {
+                            ttsSession.awaitDrained(item.turnGen, ttsTurnGeneration::get)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (err: Exception) {
+                            failSession(if (zh()) "音频播放未完成。" else "Audio playback did not finish.")
+                            break
+                        }
                         kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
                             if (sessionActive && item.turnGen == ttsTurnGeneration.get()) {
                                 beginCascadedListening(activeSettings)
@@ -710,18 +718,21 @@ class VoiceModeSessionController(
 
                     is CascadedPlaybackItem.OpenAiStream -> {
                         _state.update { it.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = null) }
+                        var submittedAudio = false
                         try {
                             for (pcm in item.chunks) {
                                 if (!isActive || !sessionActive || item.turnGen != ttsTurnGeneration.get()) break
                                 ttsSession.writePcm(pcm, item.turnGen, ttsTurnGeneration::get) { amp ->
                                     _outputAmplitude.value = amp
                                 }
+                                submittedAudio = submittedAudio || pcm.isNotEmpty()
                             }
                             val synthErr = item.synthesisError.await()
                             if (synthErr != null && synthErr !is CancellationException &&
                                 sessionActive && item.turnGen == ttsTurnGeneration.get()
                             ) {
-                                if (item.config.allowSystemFallback) {
+                                if (item.config.allowSystemFallback && !submittedAudio) {
+                                    ttsSession.awaitDrained(item.turnGen, ttsTurnGeneration::get)
                                     readAloudController.speakSystemSentence(item.sentence, item.config.speed)
                                 } else {
                                     throw synthErr

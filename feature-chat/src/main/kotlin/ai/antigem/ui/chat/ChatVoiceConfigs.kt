@@ -1,7 +1,6 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.voice.AgyVoiceClient
-import ai.antigem.core.voice.AgyVoiceFailureReason
 import ai.antigem.core.voice.AgyVoiceTarget
 import ai.antigem.core.voice.DictationRequestConfig
 import ai.antigem.core.voice.OpenAiAudioClient
@@ -133,31 +132,10 @@ internal suspend fun transcribeChatAudioViaAgyHub(
 ): Result<String> = withContext(Dispatchers.IO) {
     val target = viewModel.ensureAgyHubReadyForDictation(conversationId)
         .getOrElse { return@withContext Result.failure(it) }
-    val auth = viewModel.agyAuthInfo.value
-    val enabled = viewModel.agyEnabledModels.value
-    val available = viewModel.agyAvailableModels.value
-    val modelsLoaded = available.isNotEmpty() || enabled.isNotEmpty()
-    val modelIds = (enabled.ifEmpty { available }).map { it.id }
-    val ready = AgyVoiceClient.isAgyDictationAvailable(
-        isLoggedIn = auth.isLoggedIn || auth.status == AgyHubClient.AgyAuthStatus.AUTHENTICATED,
-        isOffline = auth.status == AgyHubClient.AgyAuthStatus.OFFLINE,
-        teamsTier = auth.teamsTier,
-        userTier = auth.userTier,
-        planName = auth.planName,
-        enabledModelIds = modelIds,
-        modelsLoaded = modelsLoaded,
-    )
-    if (!ready) {
-        val reason = when {
-            auth.status == AgyHubClient.AgyAuthStatus.OFFLINE -> AgyVoiceFailureReason.NETWORK_OR_PROXY
-            !auth.isLoggedIn && auth.status != AgyHubClient.AgyAuthStatus.AUTHENTICATED -> AgyVoiceFailureReason.ACCESS_DENIED
-            else -> AgyVoiceFailureReason.MODEL_UNAVAILABLE
-        }
-        Result.failure(IllegalStateException(AgyVoiceClient.formatFailureMessage(reason)))
-    } else {
-        withContext(Dispatchers.IO + target.pinned) {
-            transcribeAgyHubAudio(target.hubUrl, wavBytes)
-        }
+    // The bound native RPC, not a cached login/catalog or model-name guess, decides
+    // whether this account can transcribe. The original account and Hub remain pinned.
+    withContext(Dispatchers.IO + target.pinned) {
+        transcribeAgyHubAudio(target.hubUrl, wavBytes)
     }
 }
 
@@ -190,7 +168,7 @@ internal fun resolveAutoTtsConfig(context: Context, s: VoiceSettings): TtsReques
             model = localVoice.ttsModelId,
             voice = s.ttsVoice.ifBlank { "zf_xiaobei" },
             speed = s.ttsSpeed,
-            allowSystemFallback = true,
+            allowSystemFallback = false,
         )
     }
     return TtsRequestConfig(
@@ -232,8 +210,23 @@ internal fun resolveFallbackSttConfig(autoStopOnSilence: Boolean): DictationRequ
     )
 }
 
-internal fun resolveAutoSttConfig(context: Context, autoStopOnSilence: Boolean): DictationRequestConfig {
+internal fun resolveAutoSttConfig(
+    context: Context, autoStopOnSilence: Boolean, useNativeAgy: Boolean = false
+): DictationRequestConfig {
     val s = VoicePreferences.settings.value
+    if (useNativeAgy) {
+        return DictationRequestConfig(
+            provider = SttProviderKind.AGY_NATIVE,
+            baseUrl = s.dictationBaseUrl,
+            model = s.dictationModel,
+            apiKeySlot = VoiceCredentialSlot.DICTATION_STT,
+            language = s.dictationLanguage,
+            promptHint = s.dictationPromptHint,
+            hardwareAecEnabled = s.hardwareAecEnabled,
+            autoStopOnSilence = autoStopOnSilence,
+            allowAutoFallback = false,
+        )
+    }
     if (hasExternalSttConfigured(context, s)) {
         return DictationRequestConfig(
             provider = SttProviderKind.OPENAI_COMPATIBLE,

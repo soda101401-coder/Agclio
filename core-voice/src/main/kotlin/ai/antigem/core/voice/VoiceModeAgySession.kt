@@ -86,9 +86,14 @@ private suspend fun VoiceModeSessionController.connectAgyVoiceTarget(target: Agy
         startDuplexAudio(
             ticket = ticket,
             captureRate = AgyVoiceClient.DEFAULT_SAMPLE_RATE,
-            hardwareAec = settings.hardwareAecEnabled
+            hardwareAec = settings.hardwareAecEnabled,
+            includeMutedFrames = true
         ) { pcm, _ ->
-            if (agyPreview.playing.value == null) agyVoiceClient.sendAudioPcm(pcm)
+            if (normalizedTarget.isCurrent()) {
+                // AGY keeps its authorized native audio stream alive during mute/preview,
+                // but those samples must contain silence, never microphone or preview audio.
+                agyVoiceClient.sendAudioPcm(if (agyPreview.playing.value == null) pcm else ByteArray(pcm.size))
+            }
         }
     }
     suspend fun abortAudioSetup() {
@@ -202,12 +207,19 @@ internal fun VoiceModeSessionController.switchAgyCallVoice(settings: VoiceSettin
 }
 
 private fun VoiceModeSessionController.openAgyCallSocket(target: AgyVoiceTarget, settings: VoiceSettings, ticket: Long) {
-    // HTTP 101 is only transport readiness. LISTENING is the native audio admission receipt.
+    // AGY's native voice transport takes PCM after HTTP 101; its LISTENING
+    // status separately controls the connection UI (not the microphone transport).
     liveReady = false
     pendingAgyVoiceStatus = null
     agyVoiceClient.connect(
         target = target,
         sampleRate = AgyVoiceClient.DEFAULT_SAMPLE_RATE,
+        onOpen = {
+            if (sessionActive && generation == ticket) {
+                if (!target.isCurrent()) failSession("The original AGY voice connection is no longer active.")
+                else liveReady = true
+            }
+        },
         onEvent = { event -> if (generation == ticket) handleAgyVoiceEvent(event, settings, ticket) },
         onClosed = { reason ->
             scope.launch {
@@ -263,7 +275,7 @@ private fun VoiceModeSessionController.handleAgyVoiceEvent(event: AgyVoiceEvent,
             }
             when (event.state) {
                 AgyVoiceState.STARTING -> {
-                    liveReady = false
+                    liveReady = true
                     _state.update {
                         it.copy(
                             phase = VoiceSessionPhase.CONNECTING,
@@ -272,7 +284,7 @@ private fun VoiceModeSessionController.handleAgyVoiceEvent(event: AgyVoiceEvent,
                     }
                 }
                 AgyVoiceState.RETRYING -> {
-                    liveReady = false
+                    liveReady = !event.failureKind.isPermanent
                     if (event.failureKind.isPermanent) {
                         failSession(event.userFacingError())
                     } else {

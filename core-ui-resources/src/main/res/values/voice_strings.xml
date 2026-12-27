@@ -110,7 +110,7 @@
     <string name="voice_settings_section_auto_routing">Smart Model Voice</string>
     <string name="voice_settings_auto_routing_title">Per-model voice routing</string>
     <string name="voice_settings_section_experience">Call &amp; Playback</string>
-    <string name="voice_settings_auto_routing_desc">Automatic uses native AGY for local AGY chats and cascaded calls elsewhere. Dictation and message read-aloud use their own settings.</string>
+    <string name="voice_settings_auto_routing_desc">Automatic uses native calls and dictation for local AGY chats, and cascaded calls elsewhere. Dictation and message read-aloud can still be configured separately.</string>
     <string name="voice_settings_grant_mic">Allow microphone access</string>
     <string name="voice_settings_agy_voice_label">Antigravity voice</string>
     <string name="voice_settings_agy_voice_desc">Selecting an Antigravity voice selects its native call engine.</string>

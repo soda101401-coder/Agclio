@@ -61,6 +61,7 @@ internal sealed class CascadedPlaybackItem {
 internal class CascadedTtsSession {
     private val trackLock = Any()
     private var track: AudioTrack? = null
+    private val progress = PcmPlaybackProgress()
     @Volatile
     private var closed = false
 
@@ -91,12 +92,14 @@ internal class CascadedTtsSession {
             return null
         }
         track = created
+        progress.reset(created.playbackHeadPosition)
         return created
     }
 
     private fun releaseTrackLocked() {
         val existing = track ?: return
         track = null
+        progress.reset(0)
         runCatching {
             if (existing.state == AudioTrack.STATE_INITIALIZED) {
                 existing.pause()
@@ -115,34 +118,59 @@ internal class CascadedTtsSession {
     ) {
         if (pcm.isEmpty() || closed || currentTurnGen() != turnGen) return
         onAmplitude(WavEncoder.computeRmsAmplitude(pcm))
-        var active = ensureTrack() ?: return
+        var active = ensureTrack() ?: error("Unable to initialize audio playback.")
         var offset = 0
         var deadObjectRetried = false
+        var lastWrite = System.nanoTime()
         while (offset < pcm.size && !closed && currentCoroutineContext().isActive && currentTurnGen() == turnGen) {
-            val written = active.write(
-                pcm,
-                offset,
-                pcm.size - offset,
-                AudioTrack.WRITE_NON_BLOCKING
-            )
-            when {
-                written > 0 -> offset += written
-                written == 0 -> delay(5L)
-                written == AudioTrack.ERROR_DEAD_OBJECT && !deadObjectRetried -> {
-                    deadObjectRetried = true
-                    active = recreateTrack() ?: break
+            val written = synchronized(trackLock) {
+                if (closed || currentTurnGen() != turnGen || track !== active) return
+                active.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_NON_BLOCKING).also {
+                    if (it > 0) progress.submitted(it)
                 }
-                else -> break
+            }
+            when {
+                written > 0 -> {
+                    offset += written
+                    lastWrite = System.nanoTime()
+                }
+                written == 0 -> {
+                    check(System.nanoTime() - lastWrite < 5_000_000_000L) { "Audio playback stalled." }
+                    delay(5L)
+                }
+                written == AudioTrack.ERROR_DEAD_OBJECT && !deadObjectRetried &&
+                    synchronized(trackLock) { progress.pendingFrames(active.playbackHeadPosition) == 0L } -> {
+                    deadObjectRetried = true
+                    active = recreateTrack() ?: error("Audio playback device was lost.")
+                }
+                else -> error("Audio playback failed ($written).")
             }
         }
     }
 
-    fun flushImmediate() = synchronized(trackLock) {
+    suspend fun awaitDrained(turnGen: Long, currentTurnGen: () -> Long) {
+        val start = System.nanoTime()
+        var budgetNs: Long? = null
+        while (!closed && currentCoroutineContext().isActive && currentTurnGen() == turnGen) {
+            val pending = synchronized(trackLock) {
+                if (closed || currentTurnGen() != turnGen) return
+                val current = track ?: return
+                progress.pendingFrames(current.playbackHeadPosition)
+            }
+            if (pending == 0L) return
+            if (budgetNs == null) budgetNs = pending * 1_000_000_000L / 24_000 + 2_000_000_000L
+            check(System.nanoTime() - start <= budgetNs) { "Audio playback did not finish." }
+            delay(10L)
+        }
+    }
+
+    fun flushImmediate(): Unit = synchronized(trackLock) {
         val current = track ?: return
         if (current.state == AudioTrack.STATE_INITIALIZED) {
             runCatching {
                 current.pause()
                 current.flush()
+                progress.reset(current.playbackHeadPosition)
                 current.play()
             }
         }
@@ -174,7 +202,7 @@ class VoiceReadAloudController(
     val state: StateFlow<ReadAloudState> = _state.asStateFlow()
 
     private var speakJob: Job? = null
-    private var activeTrack: AudioTrack? = null
+    private var activeTrack: CascadedTtsSession? = null
     private var ttsEngine: TextToSpeech? = null
     private var ttsReady: CompletableDeferred<Boolean>? = null
     private val pendingUtterances = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
@@ -285,7 +313,7 @@ class VoiceReadAloudController(
             model = settings.ttsModel,
             voice = settings.ttsVoice,
             speed = settings.ttsSpeed,
-            allowSystemFallback = settings.ttsProvider == TtsProviderKind.OPENAI_COMPATIBLE
+            allowSystemFallback = false
         )
     }
 
@@ -406,10 +434,9 @@ class VoiceReadAloudController(
         onAmplitude: (Float) -> Unit = {}
     ) {
         val apiKey = VoicePreferences.getApiKey(appContext, VoiceCredentialSlot.VOICE_MODE_TTS)
-        val track = DuplexAudioEngine.buildLowLatencyTrack(24_000)
+        val track = CascadedTtsSession()
         activeTrack = track
         try {
-            track.play()
             for (sentence in sentences) {
                 val res = audioClient.synthesizeToStream(
                     baseUrl = config.baseUrl,
@@ -419,21 +446,11 @@ class VoiceReadAloudController(
                     text = sentence,
                     speed = config.speed
                 ) { chunk ->
-                    onAmplitude(WavEncoder.computeRmsAmplitude(chunk))
-                    var offset = 0
-                    while (offset < chunk.size) {
-                        val written = track.write(
-                            chunk,
-                            offset,
-                            chunk.size - offset,
-                            AudioTrack.WRITE_BLOCKING
-                        )
-                        if (written <= 0) break
-                        offset += written
-                    }
+                    track.writePcm(chunk, 0L, { 0L }, onAmplitude)
                 }
                 res.getOrThrow()
             }
+            track.awaitDrained(0L) { 0L }
         } finally {
             onAmplitude(0f)
             releaseActiveTrack(track)
@@ -441,18 +458,11 @@ class VoiceReadAloudController(
     }
 
     @Synchronized
-    private fun releaseActiveTrack(expected: AudioTrack? = null) {
+    private fun releaseActiveTrack(expected: CascadedTtsSession? = null) {
         val track = activeTrack ?: return
         if (expected != null && track !== expected) return
         activeTrack = null
-        runCatching {
-            if (track.state == AudioTrack.STATE_INITIALIZED) {
-                track.pause()
-                track.flush()
-                track.stop()
-            }
-        }
-        runCatching { track.release() }
+        track.close()
     }
 
     private fun completeAllUtterances() {

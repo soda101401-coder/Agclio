@@ -56,7 +56,6 @@ internal fun rememberChatVoiceBinding(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     remember(context) { VoicePreferences.init(context) }
     val settings by VoicePreferences.settings.collectAsStateWithLifecycle()
-    val agyDictationAvailable by viewModel.agyDictationAvailable.collectAsStateWithLifecycle()
     val currentConv by viewModel.currentConversation.collectAsStateWithLifecycle()
     val newChatAgent by viewModel.newChatAgent.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -82,7 +81,13 @@ internal fun rememberChatVoiceBinding(
             scope = scope,
             resolveClaudeAccessToken = resolveClaudeToken,
             transcribeViaAgyHub = transcribeViaAgyHub,
-            resolveAutoConfig = { resolveAutoSttConfig(context, it) },
+            resolveAutoConfig = {
+                val conv = viewModel.currentConversation.value
+                resolveAutoSttConfig(context, it, useNativeAgy =
+                    conv?.agent == AgentKind.AGY && conv.acpProvider == null &&
+                        !conv.isCloud && conv.cloudProjectId.isNullOrBlank() &&
+                        ai.antigem.data.local.LocalServerManager.ownsAgyHub())
+            },
             resolveFallbackConfig = ::resolveFallbackSttConfig
         )
     }
@@ -724,8 +729,7 @@ internal fun rememberChatVoiceBinding(
     ) {
         resolveAvailableVoices(context, session.engine, localVoiceState, settings)
     }
-    val dictationSupported = settings.voiceEnabled && settings.dictationEnabled && !readOnly &&
-        (settings.dictationProvider != SttProviderKind.AGY_NATIVE || agyDictationAvailable)
+    val dictationSupported = settings.voiceEnabled && settings.dictationEnabled && !readOnly
     return ChatVoiceBinding(
         dictating = dictationState.isRecording,
         speakingId = readState.speakingMessageId.takeIf { readState.isSpeaking },
