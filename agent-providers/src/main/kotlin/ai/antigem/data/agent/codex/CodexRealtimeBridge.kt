@@ -95,12 +95,14 @@ class CodexRealtimeBridge internal constructor(
                 finish(CodexRealtimeEvent.Closed(null), "Codex voice event connection closed.")
             }
         }
-        withTimeout(5_000) { opened.await() }
+        // Prepare the local offer while the existing native event socket opens.
+        // The start RPC still requires both, so SDP events cannot be lost.
         val peer = if (usesPeerAudio) mediaFactory(
             { event -> if (active && mediaReady.get() && !terminal.get()) mediaEvent(event, onEvent) },
             { error -> finish(CodexRealtimeEvent.Error(error), error) },
         ).also { media = it } else null
         val sdp = peer?.let { withContext(Dispatchers.IO) { it.offer() } }
+        withTimeout(5_000) { opened.await() }
         check(!terminal.get()) { "Codex voice ended during connection." }
         startDispatched = true
         rpc("thread/realtime/start", codexVoiceStartParams(threadId, sdp), 20_000L)

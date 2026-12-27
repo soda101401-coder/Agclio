@@ -54,6 +54,18 @@ class CodexNativeVoiceTest {
     }
 
     @Test
+    fun offerPreparationDoesNotWaitForTheEventSocket() = runBlocking {
+        withTimeout(5_000) {
+            LocalRelay(this, peerAudio = true, openSocketOnOffer = true).use { relay ->
+                relay.bridge.start(relay.observed::add).getOrThrow()
+                assertTrue(relay.media.enabled)
+                assertEquals(1, relay.requests.size)
+                relay.bridge.stop()
+            }
+        }
+    }
+
+    @Test
     fun rejectedNegotiationNeverOpensTheMicrophone() = runBlocking {
         withTimeout(5_000) {
             LocalRelay(this, peerAudio = true, nativeError = true).use { relay ->
@@ -90,7 +102,8 @@ class CodexNativeVoiceTest {
         var muted = false
         var closed = false
         val sent = mutableListOf<String>()
-        override suspend fun offer() = "v=fixture-offer"
+        var onOffer: () -> Unit = {}
+        override suspend fun offer(): String { onOffer(); return "v=fixture-offer" }
         override suspend fun accept(answer: String) { this.answer = answer }
         override fun enable() { enabled = true }
         override fun mute(value: Boolean) { muted = value }
@@ -98,7 +111,10 @@ class CodexNativeVoiceTest {
         override fun close() { closed = true }
     }
 
-    private class LocalRelay(scope: CoroutineScope, peerAudio: Boolean, nativeError: Boolean = false) : AutoCloseable {
+    private class LocalRelay(
+        scope: CoroutineScope, peerAudio: Boolean, nativeError: Boolean = false,
+        openSocketOnOffer: Boolean = false,
+    ) : AutoCloseable {
         val observed = CopyOnWriteArrayList<CodexRealtimeEvent>()
         val requests = CopyOnWriteArrayList<JsonObject>()
         val media = TestMedia()
@@ -142,7 +158,10 @@ class CodexNativeVoiceTest {
             mediaFactory = { listener, _ -> media.apply { onEvent = listener } },
         )
 
-        init { events.trySend(CodexSocketEvent.Opened) }
+        init {
+            if (openSocketOnOffer) media.onOffer = { events.trySend(CodexSocketEvent.Opened) }
+            else events.trySend(CodexSocketEvent.Opened)
+        }
         private fun emit(method: String, owner: String, field: String, value: String) {
             events.trySend(CodexSocketEvent.Frame(buildJsonObject {
                 put("type", "bridge_line")

@@ -239,6 +239,23 @@ mod tests {
     }
 
     #[test]
+    fn realtime_native_handoff_owns_the_phone_turn_without_client_turn_start() {
+        let mut gate = TurnGate::default();
+        gate.event("thread/realtime/started", &json!({"threadId":"voice"}));
+        // The official realtime backend routes handoffs through its own turn admission.
+        // The host receives a turn notification, not a second client turn/start RPC.
+        gate.event("turn/started", &json!({"threadId":"voice","turn":{"id":"handoff"}}));
+        assert!(gate.owns_phone_turn("voice", "handoff"));
+        assert!(!gate.owns_phone_turn("other", "handoff"));
+        assert!(!gate.owns_phone_turn("voice", "old"));
+        gate.event("turn/completed", &json!({"threadId":"voice","turn":{"id":"handoff","status":"interrupted"}}));
+        assert!(!gate.owns_phone_turn("voice", "handoff"));
+        assert!(gate.is_busy()); // Voice is still connected after the work turn ends.
+        gate.event("thread/realtime/closed", &json!({"threadId":"voice"}));
+        assert!(!gate.is_busy());
+    }
+
+    #[test]
     fn phone_calls_require_matching_unrestricted_live_turn() {
         let mut gate = TurnGate::default();
         for (id, policy, allowed) in [(1, "readOnly", false), (2, "workspaceWrite", true)] {
