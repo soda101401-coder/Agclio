@@ -1,5 +1,7 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.ui.settings.Hint
+import ai.antigem.ui.settings.PluginActionProgress
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsSectionFooter
@@ -648,7 +650,7 @@ private fun CodexPluginsContent(
                                             modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
                                         )
                                     }
-                                    if (op != null) Progress(op)
+                                    if (op != null) PluginActionProgress(op)
                                     else {
                                         var mktMenuOpen by remember(m.name) { mutableStateOf(false) }
                                         Box {

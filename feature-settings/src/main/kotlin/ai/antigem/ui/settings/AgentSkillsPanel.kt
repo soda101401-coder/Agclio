@@ -92,11 +92,6 @@ private fun PanelTitle(text: String) {
     DsSectionHeader(title = text)
 }
 
-@Composable
-private fun PanelHint(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
-}
-
 /** What the plugin formats a repository holds mean for [agent], when it has no skills to add. */
 private fun pluginHintRes(agent: AgentKind?, kinds: List<String>): Int? {
     if (kinds.isEmpty()) return null
@@ -304,7 +299,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 val location = if(localStage!=null)stringResource(R.string.extension_import_skill_local)else res.repo + (if (res.subpath.isNotBlank()) "/${res.subpath}" else "")
                 Text(stringResource(R.string.agent_skills_panel_repository_empty, location),
                     style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurface)
-                pluginHintRes(agent, res.pluginKinds)?.let { PanelHint(stringResource(it), Modifier.padding(top = AgclioDesign.spacing.xs)) }
+                pluginHintRes(agent, res.pluginKinds)?.let { Hint(stringResource(it), Modifier.padding(top = AgclioDesign.spacing.xs)) }
                 if (agent != null) SetupWithAiLink(accent) { aiSetup = inspectedSource to context.getString(R.string.agent_skills_panel_no_skills_reason) }
             } else {
                 val count = picked.values.count { it }
@@ -434,7 +429,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 modifier = Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.sm)
             )
             if (visibleSkills.isEmpty()) {
-                PanelHint(stringResource(R.string.settings_search_no_skills), Modifier.padding(top = AgclioDesign.spacing.sm))
+                Hint(stringResource(R.string.settings_search_no_skills), Modifier.padding(top = AgclioDesign.spacing.sm))
             }
         }
         visibleSkills.forEachIndexed { index, s ->
@@ -618,7 +613,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 }
             }
         }
-        if (!list.isNullOrEmpty()) PanelHint(stringResource(R.string.agent_skills_panel_new_chats_hint))
+        if (!list.isNullOrEmpty()) Hint(stringResource(R.string.agent_skills_panel_new_chats_hint))
     }
 
     if (agent != null) aiSetup?.let { (src, why) -> SetupWithAiDialog(src, agent, why) { aiSetup = null } }
@@ -711,7 +706,7 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
         confirmEnabled = finished || (source.isNotBlank() && !installing)
     ) {
         Column {
-            PanelHint(stringResource(R.string.agclio_agy_plugins_github_repository_help))
+            Hint(stringResource(R.string.agclio_agy_plugins_github_repository_help))
             Spacer(Modifier.height(AgclioDesign.spacing.md))
             DsTextField(
                 value = source,

@@ -1,34 +1,29 @@
 package ai.antigem.ui.dsh
 
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.settings.ComponentTransferProgress
-import ai.antigem.ui.designsystem.DsLoadingRow
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalContext
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.protocol.dsh.DshAccountBalance
 import ai.antigem.protocol.dsh.DshAccountWallet
-import ai.antigem.ui.components.AgentBrandLogo
-import ai.antigem.ui.components.BrandLogoSizes
-import ai.antigem.ui.components.BrandLogoTone
+import ai.antigem.ui.agents.ProviderAccountHeroCard
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
-import ai.antigem.ui.designsystem.DsStatusHeroCard
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.settings.ComponentTransferProgress
+import ai.antigem.ui.settings.Hint
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.math.BigDecimal
 import java.math.RoundingMode
 
@@ -52,28 +47,18 @@ internal fun DshSettingsStatusCard(
     val heroTitle = if (signedIn) {
         listOfNotNull("DeepSeek DSH", avatarName.ifBlank { avatarEmail }.takeIf { it.isNotBlank() }).joinToString(" · ")
     } else "DeepSeek DSH"
-    DsStatusHeroCard(
+    ProviderAccountHeroCard(
+        agent = AgentKind.DSH,
         title = heroTitle,
         subtitle = balanceSummary?.let { stringResource(R.string.agclio_dsh_native_balance, it) },
-        statusLabel = if (onTopUp != null) null else statusLabel,
-        tone = dshTone,
+        statusBadge = if (onTopUp != null) null else statusLabel,
+        statusTone = dshTone,
+        cardBg = cardBg,
+        signedIn = signedIn,
+        showVerifiedBadge = phase == DshLocalRuntime.Phase.RUNNING || signedIn,
+        avatarEmail = avatarEmail,
+        avatarName = avatarName.ifBlank { avatarEmail },
         lifecycleDot = onTopUp == null && phase == DshLocalRuntime.Phase.RUNNING,
-        leading = {
-            if (signedIn && (avatarEmail.isNotBlank() || avatarName.isNotBlank())) {
-                ai.antigem.ui.agents.AccountAvatar(
-                    email = avatarEmail,
-                    displayName = avatarName.ifBlank { avatarEmail },
-                    size = BrandLogoSizes.Settings,
-                    showVerifiedBadge = phase == DshLocalRuntime.Phase.RUNNING || signedIn,
-                )
-            } else {
-                AgentBrandLogo(
-                    agent = AgentKind.DSH,
-                    size = BrandLogoSizes.Settings,
-                    tone = BrandLogoTone.BrandColor
-                )
-            }
-        },
         trailing = onTopUp?.let { click ->
             {
                 DsButton(
@@ -84,7 +69,6 @@ internal fun DshSettingsStatusCard(
                 )
             }
         },
-        containerColor = cardBg
     )
 }
 
@@ -161,7 +145,7 @@ internal fun DshInstallTransfer(status: DshLocalRuntime.Status, modifier: Modifi
             processingLabel = stage?.let { stringResource(it) },
         )
         val version = live?.packageVersion
-        DshVersionLabel(
+        Hint(
             if (version == null) stringResource(R.string.dsh_install_version_pending)
             else stringResource(R.string.dsh_install_package_version, version)
         )
@@ -181,13 +165,8 @@ private fun DshInstalledVersion(status: DshLocalRuntime.Status) {
         }
         result
     }
-    DshVersionLabel(
+    Hint(
         if (version == null) stringResource(R.string.dsh_installed_version_unverified)
         else stringResource(R.string.dsh_installed_version, version)
     )
-}
-
-@Composable
-private fun DshVersionLabel(label: String) {
-    Text(label, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

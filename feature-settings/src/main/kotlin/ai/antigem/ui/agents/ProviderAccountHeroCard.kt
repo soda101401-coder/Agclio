@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 internal fun ProviderAccountHeroCard(
     agent: AgentKind,
     title: String,
-    statusBadge: String,
+    statusBadge: String? = null,
     statusTone: DsStatusTone,
     cardBg: Color,
     subtitle: String? = null,
@@ -45,6 +45,7 @@ internal fun ProviderAccountHeroCard(
     errorSummary: String? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     DsGroupedCard(
@@ -93,11 +94,15 @@ internal fun ProviderAccountHeroCard(
                         )
                     }
                 }
-                DsStatusPill(
-                    label = statusBadge,
-                    tone = statusTone,
-                    lifecycleDot = lifecycleDot,
-                )
+                if (trailing != null) {
+                    trailing()
+                } else if (!statusBadge.isNullOrBlank()) {
+                    DsStatusPill(
+                        label = statusBadge,
+                        tone = statusTone,
+                        lifecycleDot = lifecycleDot,
+                    )
+                }
             }
             if (!errorSummary.isNullOrBlank()) {
                 Text(

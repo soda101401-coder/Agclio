@@ -1,5 +1,7 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.settings.Hint
+import ai.antigem.ui.settings.PluginActionProgress
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.agy.AgyNativePluginManager
 import ai.antigem.data.agent.claude.ClaudePluginAction
@@ -218,7 +220,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                                     subtitle = sub,
                                     leading = { AgyPluginLogo(displayName = displayName, logoUrl = logoUrl, fallbackSeed = p.key) },
                                     trailing = when {
-                                        op != null -> { { PluginProgress(op) } }
+                                        op != null -> { { PluginActionProgress(op) } }
                                         pEnabled != null -> {
                                             {
                                                 DsSwitch(
@@ -300,7 +302,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                                     leading = { AgyPluginLogo(displayName = displayName, logoUrl = logoUrl, fallbackSeed = p.key) },
                                     trailing = {
                                         when {
-                                            op != null -> PluginProgress(op)
+                                            op != null -> PluginActionProgress(op)
                                             p.key in installedIds -> DsStatusPill(label = stringResource(R.string.claude_settings_screen_installed), tone = DsStatusTone.SUCCESS)
                                             else -> DsButton(
                                                 text = stringResource(R.string.claude_settings_screen_install),
@@ -356,7 +358,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                                             pluralStringResource(R.plurals.agclio_claude_plugins_marketplace_count, plugins.size, plugins.size),
                                             listOfNotNull(m.repo, m.url, m.source).firstOrNull()
                                         ).joinToString(" · "),
-                                        trailing = if (op != null) { { PluginProgress(op) } } else null,
+                                        trailing = if (op != null) { { PluginActionProgress(op) } } else null,
                                         expanded = if (op == null) open else null,
                                         onClick = { expandedMarket = if (open) null else m.name; marketQuery = "" }
                                     )
@@ -413,7 +415,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                                             leading = { AgyPluginLogo(displayName = displayName, logoUrl = logoUrl, fallbackSeed = p.key) },
                                             trailing = {
                                                 when {
-                                                    pop != null -> PluginProgress(pop)
+                                                    pop != null -> PluginActionProgress(pop)
                                                     p.key in installedIds -> DsStatusPill(label = stringResource(R.string.claude_settings_screen_installed), tone = DsStatusTone.SUCCESS)
                                                     else -> DsButton(
                                                         text = stringResource(R.string.claude_settings_screen_install),
@@ -475,18 +477,3 @@ private fun sameMarketSource(m: ai.antigem.data.agent.claude.ClaudeMarketplace, 
     return listOfNotNull(m.repo, m.url, m.source).map(::norm).any { it == src || it.endsWith("/$src") || src.endsWith("/$it") }
 }
 
-/** The running (or queued) action of one plugin / marketplace. */
-@Composable
-private fun PluginProgress(action: String) {
-    DsLoadingRow(
-        when (action) {
-            "install" -> stringResource(R.string.claude_settings_screen_installing)
-            "uninstall" -> stringResource(R.string.claude_settings_screen_removing)
-            "enable" -> stringResource(R.string.claude_settings_screen_enabling)
-            "disable" -> stringResource(R.string.claude_settings_screen_disabling)
-            "update", "marketplace-update" -> stringResource(R.string.claude_settings_screen_updating)
-            "marketplace-remove" -> stringResource(R.string.claude_settings_screen_removing)
-            else -> stringResource(R.string.claude_settings_screen_working)
-        }
-    )
-}

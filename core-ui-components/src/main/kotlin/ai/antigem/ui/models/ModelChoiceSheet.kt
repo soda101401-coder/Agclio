@@ -205,6 +205,83 @@ fun AdvertisedModelSheet(
     }
 }
 
+/** Provider-grouped model picker backed by [ModelChoiceSheet]. */
+@Composable
+fun GroupedModelChoiceSheet(
+    groups: Map<String, List<AiModel>>,
+    modelCount: Int,
+    selectedModelId: String,
+    refreshing: Boolean,
+    onRefresh: (() -> Unit)?,
+    onDismiss: () -> Unit,
+    onSelect: (AiModel) -> Unit,
+    error: String? = null,
+    emptyMessage: (@Composable () -> String)? = null,
+    titleFor: (AiModel) -> String = { it.displayName },
+    descriptionFor: @Composable (provider: String, model: AiModel) -> String = { _, model -> model.description },
+    footerActionTitle: String? = null,
+    footerActionSubtitle: String? = null,
+    onFooterAction: (() -> Unit)? = null,
+    footerActionKey: String = "settings",
+) {
+    ModelChoiceSheet(onDismiss, refreshing, onRefresh, modelCount = modelCount) { query, noMatches, choose ->
+        if (!error.isNullOrBlank()) {
+            item("error") { ModelChoiceMessage(error, error = true) }
+        }
+        var first = true
+        groups.forEach { (provider, modelsInGroup) ->
+            val shown = modelsInGroup.filter {
+                modelMatches(query, provider, it.displayName, it.id, it.description)
+            }
+            if (shown.isNotEmpty()) {
+                val firstGroup = first
+                first = false
+                item("provider:$provider") { ModelChoiceGroupLabel(provider, shown.size, firstGroup) }
+                itemsIndexed(
+                    shown,
+                    key = { _, model -> "model:${model.id}" },
+                    contentType = { _, _ -> "model" }
+                ) { index, model ->
+                    ModelChoiceRow(
+                        title = titleFor(model),
+                        description = descriptionFor(provider, model),
+                        index = index,
+                        count = shown.size,
+                        selected = model.id == selectedModelId,
+                        onSelect = { choose { onSelect(model) } },
+                        leading = {
+                            ModelBrandLogo(
+                                modelId = model.id,
+                                displayName = model.displayName,
+                                size = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                                tone = BrandLogoTone.BrandColor
+                            )
+                        }
+                    )
+                }
+            }
+        }
+        if (first && error.isNullOrBlank()) {
+            item("empty") {
+                val message = if (query.isNotEmpty()) noMatches
+                else emptyMessage?.invoke() ?: stringResource(R.string.main_ui_no_models_loaded)
+                ModelChoiceMessage(message)
+            }
+        }
+        if (footerActionTitle != null && onFooterAction != null) {
+            item(footerActionKey) {
+                ModelChoiceAction(
+                    title = footerActionTitle,
+                    subtitle = footerActionSubtitle,
+                ) {
+                    onDismiss()
+                    onFooterAction()
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun ModelChoiceGroupLabel(
     title: String,

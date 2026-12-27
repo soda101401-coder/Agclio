@@ -14,8 +14,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.SettingsRowItem
 import ai.antigem.ui.designsystem.SettingsRowList
 import ai.antigem.ui.settings.SettingsPageBody
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -192,11 +190,6 @@ fun ClaudeSettingsScreen(
             }
         }
     }
-}
-
-@Composable
-internal fun Hint(text: String) {
-    Text(text, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

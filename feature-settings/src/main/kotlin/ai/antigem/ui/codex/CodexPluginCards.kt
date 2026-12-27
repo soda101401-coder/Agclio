@@ -26,7 +26,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.settings.PluginActionProgress
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.runtime.Composable
@@ -39,23 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-
-@Composable
-internal fun Hint(text: String) {
-    Text(text, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-@Composable
-internal fun Progress(action: String) {
-    DsLoadingRow(
-        when (action) {
-                "install" -> stringResource(R.string.claude_settings_screen_installing)
-                "uninstall", "remove" -> stringResource(R.string.claude_settings_screen_removing)
-                "update" -> stringResource(R.string.claude_settings_screen_updating)
-                else -> stringResource(R.string.claude_settings_screen_working)
-            }
-    )
-}
 
 private fun localizedPluginCategory(raw: String, catalogText: AgentCatalogText.Display): String = when {
     catalogText != AgentCatalogText.Display.CHINESE -> raw
@@ -183,7 +166,7 @@ internal fun PluginCard(
                     )
                 }
             }
-            if (op != null) Progress(op)
+            if (op != null) PluginActionProgress(op)
             else if (p.installed && showInstalledBadge) DsStatusPill(label = stringResource(R.string.claude_settings_screen_installed), tone = DsStatusTone.SUCCESS)
         }
         if (p.description.isNotBlank()) {

@@ -632,10 +632,6 @@ internal fun Pill(text: String, color: Color) {
 }
 
 @Composable
-internal fun Hint(text: String) =
-    Text(text, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-@Composable
 internal fun Mono(text: String) = DsInsetBlock(Modifier.fillMaxWidth()) {
     Text(text, style = AgclioDesign.typography.codeInline, modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.sm))
 }
