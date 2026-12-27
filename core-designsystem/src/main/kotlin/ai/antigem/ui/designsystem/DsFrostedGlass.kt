@@ -4,6 +4,7 @@ import ai.antigem.theme.GlassMaterialStyle
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.background
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -137,9 +138,26 @@ internal fun Modifier.dsDeepChromaSurfaceBackdrop(): Modifier = drawWithCache {
 }
 
 /**
+ * Resolves the screen canvas fill: in light [GlassMaterialStyle.FROSTED] mode, gently steps pure
+ * white page backgrounds to `surfaceContainerLow` so translucent white frosted cards float cleanly
+ * without relying on dark inner borders; SOLID, LIQUID_GLASS, and dark mode stay unchanged.
+ */
+@Composable
+internal fun dsResolvedScreenCanvasColor(fallbackColor: Color): Color {
+    if (isAppInDarkTheme() || ThemeManager.glassMaterialStyle != GlassMaterialStyle.FROSTED) {
+        return fallbackColor
+    }
+    return if (fallbackColor == MaterialTheme.colorScheme.background) {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    } else {
+        fallbackColor
+    }
+}
+
+/**
  * Unified root screen background modifier: renders the Deep Chroma ambient canvas when
  * dark mode + [ai.antigem.theme.DarkSurfaceStyle.DEEP_CHROMA] are active, otherwise paints
- * [fallbackColor].
+ * [fallbackColor] (or its light frosted canvas tone in [GlassMaterialStyle.FROSTED]).
  */
 @Composable
 fun Modifier.dsScreenCanvasBackground(
@@ -150,7 +168,7 @@ fun Modifier.dsScreenCanvasBackground(
     return if (active) {
         this.dsDeepChromaSurfaceBackdrop()
     } else {
-        this.background(fallbackColor)
+        this.background(dsResolvedScreenCanvasColor(fallbackColor))
     }
 }
 
@@ -185,49 +203,49 @@ internal data class DsFrostedOpticalSpec(
 
 internal fun dsFrostedOpticalSpec(isDark: Boolean): DsFrostedOpticalSpec = if (isDark) {
     DsFrostedOpticalSpec(
-        backdropBrightness = 0.03f,
-        backdropContrast = 0.88f,
-        backdropSaturation = 1.10f,
-        veilAlphaScale = 0.90f,
-        graphiteLiftAlpha = 0.16f,
-        innerSheenTopAlpha = 0.04f,
-        innerSheenBottomAlpha = 0.018f,
-        outerRingWidth = 1.15.dp,
-        outerRingStop0 = 0.42f,
-        outerRingStop1 = 0.18f,
-        outerRingStop2 = 0.06f,
-        outerRingStop3 = 0.13f,
-        outerRingStop4 = 0.21f,
-        innerGrooveOuterWidth = 4.2.dp,
-        innerGrooveMidWidth = 2.6.dp,
-        innerGrooveInnerWidth = 1.4.dp,
-        innerGrooveOuterAlpha = 0.020f,
-        innerGrooveMidAlpha = 0.034f,
-        innerGrooveInnerAlpha = 0.046f,
-        innerGrooveTint = Color.Black,
+        backdropBrightness = 0.04f,
+        backdropContrast = 0.92f,
+        backdropSaturation = 1.24f,
+        veilAlphaScale = 0.84f,
+        graphiteLiftAlpha = 0.14f,
+        innerSheenTopAlpha = 0.035f,
+        innerSheenBottomAlpha = 0.015f,
+        outerRingWidth = 1.1.dp,
+        outerRingStop0 = 0.46f,
+        outerRingStop1 = 0.16f,
+        outerRingStop2 = 0.05f,
+        outerRingStop3 = 0.14f,
+        outerRingStop4 = 0.34f,
+        innerGrooveOuterWidth = 0.dp,
+        innerGrooveMidWidth = 0.dp,
+        innerGrooveInnerWidth = 0.dp,
+        innerGrooveOuterAlpha = 0f,
+        innerGrooveMidAlpha = 0f,
+        innerGrooveInnerAlpha = 0f,
+        innerGrooveTint = Color.Transparent,
     )
 } else {
     DsFrostedOpticalSpec(
-        backdropBrightness = 0.08f,
-        backdropContrast = 0.90f,
-        backdropSaturation = 1.08f,
-        veilAlphaScale = 0.96f,
+        backdropBrightness = 0.06f,
+        backdropContrast = 0.94f,
+        backdropSaturation = 1.22f,
+        veilAlphaScale = 0.84f,
         graphiteLiftAlpha = 0f,
-        innerSheenTopAlpha = 0.06f,
-        innerSheenBottomAlpha = 0.025f,
-        outerRingWidth = 1.15.dp,
-        outerRingStop0 = 0.94f,
-        outerRingStop1 = 0.68f,
-        outerRingStop2 = 0.46f,
-        outerRingStop3 = 0.56f,
-        outerRingStop4 = 0.72f,
-        innerGrooveOuterWidth = 4.4.dp,
-        innerGrooveMidWidth = 2.8.dp,
-        innerGrooveInnerWidth = 1.5.dp,
-        innerGrooveOuterAlpha = 0.010f,
-        innerGrooveMidAlpha = 0.016f,
-        innerGrooveInnerAlpha = 0.020f,
-        innerGrooveTint = Color(0xFF10141C),
+        innerSheenTopAlpha = 0.045f,
+        innerSheenBottomAlpha = 0.020f,
+        outerRingWidth = 1.1.dp,
+        outerRingStop0 = 0.96f,
+        outerRingStop1 = 0.42f,
+        outerRingStop2 = 0.14f,
+        outerRingStop3 = 0.34f,
+        outerRingStop4 = 0.84f,
+        innerGrooveOuterWidth = 0.dp,
+        innerGrooveMidWidth = 0.dp,
+        innerGrooveInnerWidth = 0.dp,
+        innerGrooveOuterAlpha = 0f,
+        innerGrooveMidAlpha = 0f,
+        innerGrooveInnerAlpha = 0f,
+        innerGrooveTint = Color.Transparent,
     )
 }
 
@@ -581,9 +599,10 @@ internal fun Modifier.dsFrostedOpticalRim(
             val clipOutlinePath = Path().apply { addOutline(outline) }
             val diagEnd = Offset(size.width, size.height)
 
-            val grooveOuterStroke = Stroke(width = (spec.innerGrooveOuterWidth * 2f).toPx())
-            val grooveMidStroke = Stroke(width = (spec.innerGrooveMidWidth * 2f).toPx())
-            val grooveInnerStroke = Stroke(width = (spec.innerGrooveInnerWidth * 2f).toPx())
+            val hasGroove = !isAccentFill && spec.innerGrooveOuterAlpha > 0.001f
+            val grooveOuterStroke = if (hasGroove) Stroke(width = (spec.innerGrooveOuterWidth * 2f).toPx()) else null
+            val grooveMidStroke = if (hasGroove) Stroke(width = (spec.innerGrooveMidWidth * 2f).toPx()) else null
+            val grooveInnerStroke = if (hasGroove) Stroke(width = (spec.innerGrooveInnerWidth * 2f).toPx()) else null
             val grooveOuterColor = spec.innerGrooveTint.copy(alpha = spec.innerGrooveOuterAlpha)
             val grooveMidColor = spec.innerGrooveTint.copy(alpha = spec.innerGrooveMidAlpha)
             val grooveInnerColor = spec.innerGrooveTint.copy(alpha = spec.innerGrooveInnerAlpha)
@@ -592,7 +611,7 @@ internal fun Modifier.dsFrostedOpticalRim(
             val outerStroke = Stroke(width = (spec.outerRingWidth * 2f).toPx())
             val outerBrush = Brush.linearGradient(
                 0.00f to Color.White.copy(alpha = (spec.outerRingStop0 * ringScale).coerceIn(0f, 1f)),
-                0.24f to Color.White.copy(alpha = (spec.outerRingStop1 * ringScale).coerceIn(0f, 1f)),
+                0.26f to Color.White.copy(alpha = (spec.outerRingStop1 * ringScale).coerceIn(0f, 1f)),
                 0.50f to Color.White.copy(alpha = (spec.outerRingStop2 * ringScale).coerceIn(0f, 1f)),
                 0.76f to Color.White.copy(alpha = (spec.outerRingStop3 * ringScale).coerceIn(0f, 1f)),
                 1.00f to Color.White.copy(alpha = (spec.outerRingStop4 * ringScale).coerceIn(0f, 1f)),
@@ -604,7 +623,7 @@ internal fun Modifier.dsFrostedOpticalRim(
             onDrawWithContent {
                 drawContent()
                 clipPath(clipOutlinePath) {
-                    if (!isAccentFill) {
+                    if (hasGroove && grooveOuterStroke != null && grooveMidStroke != null && grooveInnerStroke != null) {
                         drawOutline(outline = outline, color = grooveOuterColor, style = grooveOuterStroke)
                         drawOutline(outline = outline, color = grooveMidColor, style = grooveMidStroke)
                         drawOutline(outline = outline, color = grooveInnerColor, style = grooveInnerStroke)

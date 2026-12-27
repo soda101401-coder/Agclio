@@ -6,6 +6,7 @@ import android.graphics.Shader
 import ai.antigem.theme.DsSurfaceLevel
 import ai.antigem.theme.LocalDarkWorkspaceUi
 import ai.antigem.theme.LocalSurfaceLevel
+import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -116,7 +117,7 @@ internal fun DsFluidPopupWindowBody(
     var initial by remember { mutableStateOf<PopupFluidSample?>(null) }
     val lastDrawn = remember { arrayOfNulls<PopupFluidSample>(1) }
     val capturedBodySize = remember { arrayOfNulls<IntSize>(1) }
-    val shadowSpec = dsSoftPopoverShadowSpec(isDark)
+    val shadowSpec = dsSoftPopoverShadowSpec(isDark, ThemeManager.glassMaterialStyle)
     val rimSpec = dsActivePanelOpticalRimSpec(isDark)
     val shadowElevationStrength = (DsMaterialPreset.popoverShadowElevation.resolve(isDark) / 16.dp).coerceIn(0.35f, 1f)
     var popupScreen by remember { mutableStateOf<Offset?>(null) }

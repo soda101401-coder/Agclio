@@ -47,7 +47,30 @@ internal data class DsExteriorShadowSpec(
     val ambientAlpha: Float,
 )
 
-internal fun dsFloatingControlShadowSpec(isDark: Boolean): DsExteriorShadowSpec = if (isDark) {
+internal fun dsFloatingControlShadowSpec(
+    isDark: Boolean,
+    materialStyle: GlassMaterialStyle = GlassMaterialStyle.SOLID,
+): DsExteriorShadowSpec = if (materialStyle == GlassMaterialStyle.FROSTED) {
+    if (isDark) {
+        DsExteriorShadowSpec(
+            contactBlur = 5.dp,
+            contactOffsetY = 2.dp,
+            contactAlpha = 0.22f,
+            ambientBlur = 22.dp,
+            ambientOffsetY = 8.dp,
+            ambientAlpha = 0.34f,
+        )
+    } else {
+        DsExteriorShadowSpec(
+            contactBlur = 4.dp,
+            contactOffsetY = 1.5.dp,
+            contactAlpha = 0.045f,
+            ambientBlur = 18.dp,
+            ambientOffsetY = 6.dp,
+            ambientAlpha = 0.085f,
+        )
+    }
+} else if (isDark) {
     DsExteriorShadowSpec(
         contactBlur = 6.dp,
         contactOffsetY = 1.dp,
@@ -67,7 +90,30 @@ internal fun dsFloatingControlShadowSpec(isDark: Boolean): DsExteriorShadowSpec 
     )
 }
 
-internal fun dsSoftPopoverShadowSpec(isDark: Boolean): DsExteriorShadowSpec = if (isDark) {
+internal fun dsSoftPopoverShadowSpec(
+    isDark: Boolean,
+    materialStyle: GlassMaterialStyle = GlassMaterialStyle.SOLID,
+): DsExteriorShadowSpec = if (materialStyle == GlassMaterialStyle.FROSTED) {
+    if (isDark) {
+        DsExteriorShadowSpec(
+            contactBlur = 8.dp,
+            contactOffsetY = 4.dp,
+            contactAlpha = 0.26f,
+            ambientBlur = 26.dp,
+            ambientOffsetY = 10.dp,
+            ambientAlpha = 0.42f,
+        )
+    } else {
+        DsExteriorShadowSpec(
+            contactBlur = 7.dp,
+            contactOffsetY = 3.5.dp,
+            contactAlpha = 0.06f,
+            ambientBlur = 24.dp,
+            ambientOffsetY = 9.dp,
+            ambientAlpha = 0.125f,
+        )
+    }
+} else if (isDark) {
     DsExteriorShadowSpec(
         contactBlur = 8.dp,
         contactOffsetY = 1.5.dp,
@@ -94,17 +140,20 @@ internal fun dsSoftPopoverShadowSpec(isDark: Boolean): DsExteriorShadowSpec = if
  */
 private object DsFloatingShadowPaintCache {
     private var cachedDensity = -1f
-    private var lightPaints: Pair<Paint, Paint>? = null
-    private var darkPaints: Pair<Paint, Paint>? = null
+    private val cache = HashMap<Int, Pair<Paint, Paint>>(4)
 
-    fun paints(isDark: Boolean, density: Float, spec: DsExteriorShadowSpec): Pair<Paint, Paint> {
+    fun paints(
+        isDark: Boolean,
+        isFrosted: Boolean,
+        density: Float,
+        spec: DsExteriorShadowSpec,
+    ): Pair<Paint, Paint> {
         if (cachedDensity != density) {
             cachedDensity = density
-            lightPaints = null
-            darkPaints = null
+            cache.clear()
         }
-        val existing = if (isDark) darkPaints else lightPaints
-        if (existing != null) return existing
+        val key = (if (isDark) 1 else 0) or (if (isFrosted) 2 else 0)
+        cache[key]?.let { return it }
         val contactBlurPx = (spec.contactBlur.value * density).coerceAtLeast(1f)
         val contactPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.Black.copy(alpha = spec.contactAlpha).toArgb()
@@ -115,9 +164,7 @@ private object DsFloatingShadowPaintCache {
             color = Color.Black.copy(alpha = spec.ambientAlpha).toArgb()
             maskFilter = BlurMaskFilter(ambientBlurPx, BlurMaskFilter.Blur.NORMAL)
         }
-        return (contactPaint to ambientPaint).also {
-            if (isDark) darkPaints = it else lightPaints = it
-        }
+        return (contactPaint to ambientPaint).also { cache[key] = it }
     }
 }
 
@@ -125,11 +172,12 @@ fun Modifier.dsFloatingControlElevation(
     shape: Shape = CircleShape,
     isDark: Boolean = false,
     enabled: Boolean = true,
+    materialStyle: GlassMaterialStyle = ThemeManager.glassMaterialStyle,
 ): Modifier = if (!enabled) this else drawWithCache {
     if (size.width <= 0f || size.height <= 0f) {
         onDrawBehind {}
     } else {
-        val spec = dsFloatingControlShadowSpec(isDark)
+        val spec = dsFloatingControlShadowSpec(isDark, materialStyle)
         val outline = shape.createOutline(size, layoutDirection, this)
         val clipOutlinePath = Path().apply { addOutline(outline) }
         val uniformCorner = (outline as? Outline.Rounded)?.roundRect?.let { rr ->
@@ -141,7 +189,12 @@ fun Modifier.dsFloatingControlElevation(
         val androidPath = if (uniformCorner == null) clipOutlinePath.asAndroidPath() else null
         val contactOffsetYPx = spec.contactOffsetY.toPx()
         val ambientOffsetYPx = spec.ambientOffsetY.toPx()
-        val (contactPaint, ambientPaint) = DsFloatingShadowPaintCache.paints(isDark, density, spec)
+        val (contactPaint, ambientPaint) = DsFloatingShadowPaintCache.paints(
+            isDark = isDark,
+            isFrosted = materialStyle == GlassMaterialStyle.FROSTED,
+            density = density,
+            spec = spec,
+        )
 
         onDrawBehind {
             clipPath(clipOutlinePath, clipOp = ClipOp.Difference) {
@@ -185,8 +238,9 @@ fun Modifier.dsSoftPopoverShadow(
     cornerRadius: Dp,
     isDark: Boolean,
     alphaScale: Float,
+    materialStyle: GlassMaterialStyle = ThemeManager.glassMaterialStyle,
 ): Modifier = drawWithCache {
-    val spec = dsSoftPopoverShadowSpec(isDark)
+    val spec = dsSoftPopoverShadowSpec(isDark, materialStyle)
     val strength = (elevation / 16.dp).coerceIn(0.35f, 1f)
     val radius = cornerRadius.toPx().coerceIn(0f, minOf(size.width, size.height) / 2f)
     val clipOutlinePath = Path().apply {
@@ -253,6 +307,7 @@ fun Modifier.dsFloatingSurfaceChrome(
     elevationEnabled: Boolean = true,
     continuousControlRim: Boolean = false,
 ): Modifier {
+    val activeMaterial = ThemeManager.glassMaterialStyle
     val shadowMod = when {
         !elevationEnabled || shadowAlphaScale <= 0.001f -> Modifier
         usePopoverShadow && popoverElevation > 0.dp -> Modifier.dsSoftPopoverShadow(
@@ -260,16 +315,18 @@ fun Modifier.dsFloatingSurfaceChrome(
             cornerRadius = popoverCornerRadius,
             isDark = isDark,
             alphaScale = shadowAlphaScale,
+            materialStyle = activeMaterial,
         )
         else -> Modifier.dsFloatingControlElevation(
             shape = shape,
             isDark = isDark,
             enabled = true,
+            materialStyle = activeMaterial,
         )
     }
     val hasGlass = backdropBase != null && backdropBase.alpha > 0f && dsMaterialHasBackdrop()
     val useControlRim = continuousControlRim && rimEnabled &&
-        ThemeManager.glassMaterialStyle != GlassMaterialStyle.SOLID
+        activeMaterial == GlassMaterialStyle.LIQUID_GLASS
     val materialMod = when {
         hasGlass && backdropBase != null -> Modifier.dsMaterialBackdrop(
             shape = shape,

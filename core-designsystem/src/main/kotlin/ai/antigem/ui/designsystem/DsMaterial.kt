@@ -109,7 +109,7 @@ fun DsMaterialHost(
     // toggling LIQUID_GLASS <-> FROSTED keeps useBackdrop == true with zero engine swap,
     // while turning blur off or leaving the route releases the full-screen GraphicsLayer.
     // The canvas can sit outside the captured content subtree. Record its actual fill behind it.
-    val currentBackdropFill by rememberUpdatedState(sourceFill)
+    val currentBackdropFill by rememberUpdatedState(dsResolvedScreenCanvasColor(sourceFill))
     val deepChromaActive = useDeepChromaBackground && isAppInDarkTheme() && ThemeManager.deepChromaEnabled
     val currentDeepChroma by rememberUpdatedState(deepChromaActive)
     val deepChromaBrushCache = remember { DsDeepChromaBrushCache() }
@@ -242,9 +242,17 @@ fun dsMaterialSurfaceColor(
     return when (style) {
         GlassMaterialStyle.FROSTED -> {
             val tinted = base.copy(alpha = base.alpha * (1f - ThemeManager.cardTransparency / 100f))
+            val frostedFloor = if (
+                minDarkAlpha == DsMaterialPreset.expandedFloor.dark &&
+                minLightAlpha == DsMaterialPreset.expandedFloor.light
+            ) {
+                DsMaterialPreset.frostedExpandedFloor.resolve(isDark)
+            } else {
+                floor
+            }
             when (tier) {
                 DsMaterialTier.FLOATING -> tinted
-                DsMaterialTier.EXPANDED -> tinted.copy(alpha = tinted.alpha.coerceAtLeast(floor))
+                DsMaterialTier.EXPANDED -> tinted.copy(alpha = tinted.alpha.coerceAtLeast(frostedFloor))
                 DsMaterialTier.STATIC -> base
             }
         }
@@ -626,14 +634,16 @@ enum class DsEdge { Top, Bottom }
 fun Modifier.dsEdgeMaterial(
     base: Color,
     edge: DsEdge = DsEdge.Top,
-    @Suppress("UNUSED_PARAMETER") backdrop: Boolean = true,
+    backdrop: Boolean = true,
     solidFraction: Float = 0f
 ): Modifier {
-    val deepChromaActive = isAppInDarkTheme() && ThemeManager.deepChromaEnabled
-    val effectiveBase = if (deepChromaActive) DS_DEEP_CHROMA_BASE_COLOR else base
-    val isSolid = ThemeManager.glassMaterialStyle == GlassMaterialStyle.SOLID && !deepChromaActive
+    val isDark = isAppInDarkTheme()
+    val deepChromaActive = isDark && ThemeManager.deepChromaEnabled
+    val effectiveBase = if (deepChromaActive) DS_DEEP_CHROMA_BASE_COLOR else dsResolvedScreenCanvasColor(base)
+    val material = ThemeManager.glassMaterialStyle
+    val isSolid = material == GlassMaterialStyle.SOLID && !deepChromaActive
     val clampedSolid = (if (isSolid) maxOf(solidFraction, 0.34f) else solidFraction).coerceIn(0f, 0.72f)
-    val transparencyRatio = if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.FROSTED) {
+    val transparencyRatio = if (material == GlassMaterialStyle.FROSTED) {
         ThemeManager.cardTransparency / 100f
     } else 0f
     val baseAlphaScale = (1f - transparencyRatio * 0.35f).coerceIn(0.76f, 1f)
@@ -669,6 +679,16 @@ fun Modifier.dsEdgeMaterial(
                 1.00f to effectiveBase.copy(alpha = a0),
             )
         }
+    }
+    val liveBackdrop = if (backdrop && material == GlassMaterialStyle.FROSTED) LocalLiquidBackdrop.current else null
+    if (liveBackdrop != null) {
+        return dsDrawFrostedProgressiveEdge(
+            backdrop = liveBackdrop,
+            base = effectiveBase,
+            edge = edge,
+            isDark = isDark,
+            fallbackFade = fade,
+        )
     }
     return background(fade)
 }

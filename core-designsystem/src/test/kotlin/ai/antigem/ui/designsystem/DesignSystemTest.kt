@@ -3,6 +3,7 @@ package ai.antigem.ui.designsystem
 import ai.antigem.AppViewMode
 import ai.antigem.ui.components.AppFocusCoordinator
 import ai.antigem.ui.models.quotaLeftColor
+import ai.antigem.theme.GlassMaterialStyle
 import ai.antigem.theme.QuotaAmber
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
@@ -303,30 +304,27 @@ class DesignSystemTest {
     }
 
     @Test
-    fun frostedAndLiquidOpticalSpecs_separateRestoredTwoLayerFrostedFromCrystallineLiquid() {
+    fun frostedAndLiquidOpticalSpecs_separateCleanFrostedSpecularFromCrystallineLiquid() {
         val frostedDark = dsFrostedOpticalSpec(isDark = true)
         val frostedLight = dsFrostedOpticalSpec(isDark = false)
         val liquidDark = dsLiquidOpticalRimSpec(isDark = true)
         val liquidLight = dsLiquidOpticalRimSpec(isDark = false)
 
-        // Preserved calibrated frosted backdrop tuning
-        assertTrue(frostedDark.backdropSaturation in 1.04f..1.16f)
-        assertTrue(frostedLight.backdropSaturation in 1.04f..1.14f)
-        assertTrue(frostedDark.veilAlphaScale >= 0.88f)
-        assertTrue(frostedLight.veilAlphaScale >= 0.92f)
+        // Airy frosted backdrop with crisp 1.1dp 45-degree dual-specular white rim and zero dark inner groove
+        assertTrue(frostedDark.backdropSaturation in 1.16f..1.30f)
+        assertTrue(frostedLight.backdropSaturation in 1.16f..1.30f)
+        assertTrue(frostedDark.veilAlphaScale in 0.80f..0.88f)
+        assertTrue(frostedLight.veilAlphaScale in 0.80f..0.88f)
         assertTrue(frostedDark.graphiteLiftAlpha > 0f)
         assertEquals(0f, frostedLight.graphiteLiftAlpha, 0.0001f)
-
-        // Restored early 2-layer frosted optical rim: whisper-soft 3-band groove + 1.15dp outer ring
-        assertEquals(1.15f, frostedDark.outerRingWidth.value, 0.001f)
-        assertEquals(1.15f, frostedLight.outerRingWidth.value, 0.001f)
-        assertTrue(frostedDark.innerGrooveOuterAlpha < frostedDark.innerGrooveMidAlpha)
-        assertTrue(frostedDark.innerGrooveMidAlpha < frostedDark.innerGrooveInnerAlpha)
-        assertTrue(frostedLight.innerGrooveInnerAlpha <= 0.025f)
+        assertEquals(1.1f, frostedDark.outerRingWidth.value, 0.001f)
+        assertEquals(1.1f, frostedLight.outerRingWidth.value, 0.001f)
+        assertEquals(0f, frostedDark.innerGrooveOuterAlpha, 0.0001f)
+        assertEquals(0f, frostedLight.innerGrooveOuterAlpha, 0.0001f)
         assertTrue(frostedDark.outerRingStop0 > frostedDark.outerRingStop4 && frostedDark.outerRingStop4 > frostedDark.outerRingStop2)
-        assertTrue(frostedLight.outerRingStop0 >= 0.90f)
+        assertTrue(frostedLight.outerRingStop0 >= 0.94f && frostedLight.outerRingStop4 >= 0.80f)
 
-        // Liquid glass: 0.67dp side-weighted outer dark hairline + exponential luminous tail + crisp specular rim
+        // Liquid glass remains unchanged: 0.67dp side-weighted outer dark hairline + exponential luminous tail + crisp specular rim
         assertEquals(DS_PRISM_HAIRLINE_WIDTH.value, liquidDark.outerHairlineWidth.value, 0.001f)
         assertTrue(liquidDark.outerHairlineSideAlpha > liquidDark.outerHairlineFlatAlpha)
         assertTrue(liquidLight.outerHairlineSideAlpha > liquidLight.outerHairlineFlatAlpha)
@@ -336,12 +334,12 @@ class DesignSystemTest {
     }
 
     @Test
-    fun exteriorShadowSpec_usesAiryOmnidirectionalHaloWithMinimalDroop() {
-        val lightFloating = dsFloatingControlShadowSpec(isDark = false)
-        val darkFloating = dsFloatingControlShadowSpec(isDark = true)
-        val lightPopover = dsSoftPopoverShadowSpec(isDark = false)
+    fun exteriorShadowSpec_isolatesFrostedDirectionalDepthFromSolidAndLiquid() {
+        val lightFloating = dsFloatingControlShadowSpec(isDark = false, materialStyle = GlassMaterialStyle.LIQUID_GLASS)
+        val darkFloating = dsFloatingControlShadowSpec(isDark = true, materialStyle = GlassMaterialStyle.LIQUID_GLASS)
+        val lightPopover = dsSoftPopoverShadowSpec(isDark = false, materialStyle = GlassMaterialStyle.LIQUID_GLASS)
 
-        // Near-centered omnidirectional contact aura + wide low-droop ambient lift
+        // SOLID / LIQUID_GLASS preserve near-centered airy halo with minimal droop
         assertTrue(lightFloating.ambientOffsetY.value <= 3.0f)
         assertTrue(lightFloating.contactOffsetY.value <= 1.5f)
         assertTrue(lightFloating.ambientBlur.value >= 22f)
@@ -349,5 +347,12 @@ class DesignSystemTest {
         assertTrue(darkFloating.ambientAlpha > lightFloating.ambientAlpha)
         assertTrue(lightPopover.ambientOffsetY.value <= 4.5f)
         assertTrue(lightPopover.ambientBlur.value >= lightFloating.ambientBlur.value)
+
+        // FROSTED uses directional downward ambient lift for crisp separation on light frosted canvases
+        val frostedLightFloating = dsFloatingControlShadowSpec(isDark = false, materialStyle = GlassMaterialStyle.FROSTED)
+        val frostedLightPopover = dsSoftPopoverShadowSpec(isDark = false, materialStyle = GlassMaterialStyle.FROSTED)
+        assertTrue(frostedLightFloating.ambientOffsetY > lightFloating.ambientOffsetY)
+        assertTrue(frostedLightPopover.ambientOffsetY > lightPopover.ambientOffsetY)
+        assertTrue(frostedLightPopover.ambientAlpha > lightPopover.ambientAlpha)
     }
 }
