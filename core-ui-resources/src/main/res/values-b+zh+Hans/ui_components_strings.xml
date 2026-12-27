@@ -98,6 +98,10 @@
     <string name="office_studio_export_md_subtitle">保存纯净 .md 文件到本地下载目录</string>
     <string name="office_studio_saved_toast">已保存到下载目录：%1$s</string>
     <string name="office_studio_export_failed">导出失败，请重试</string>
+    <string name="office_studio_card_excel">Excel 表格</string>
+    <string name="office_studio_card_excel_size">Excel 表格 · %1$d 行 × %2$d 列</string>
+    <string name="office_studio_card_word">Word 文档</string>
+    <string name="office_studio_card_word_sections">Word 文档 · %1$d 个章节</string>
     <string name="context_summary_card_context_memory">"上下文记忆"</string>
     <string name="context_summary_card_active_summary">"主动总结"</string>
     <string name="context_summary_card_edit_summary">"编辑摘要"</string>

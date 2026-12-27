@@ -169,7 +169,17 @@ fun MarkdownBlockView(
             MemoryChipView(body = block.body, complete = block.complete, modifier = modifier)
         }
         is MarkdownBlock.Code -> {
-            CodeBlock(code = block.code, language = block.language, modifier = modifier)
+            val officeKind = detectOfficeArtifactKind(block.language)
+            if (officeKind != null) {
+                OfficeArtifactCard(
+                    content = block.code,
+                    language = block.language,
+                    kind = officeKind,
+                    modifier = modifier
+                )
+            } else {
+                CodeBlock(code = block.code, language = block.language, modifier = modifier)
+            }
         }
         is MarkdownBlock.CopyCard -> {
             CopyableProseCard(title = block.title, text = block.text, modifier = modifier)

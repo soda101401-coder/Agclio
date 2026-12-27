@@ -14,7 +14,6 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.DsTopBarSelector
-import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
@@ -33,6 +32,26 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -138,20 +157,237 @@ internal class OfficeStudioController {
     }
 }
 
+internal enum class OfficeArtifactKind { EXCEL, WORD }
+
+private val OFFICE_EXCEL_LANGUAGES = setOf("office-sheet", "excel", "xlsx", "xls", "csv", "tsv")
+private val OFFICE_WORD_LANGUAGES = setOf("office-doc", "word", "docx", "doc")
+
+internal fun detectOfficeArtifactKind(language: String): OfficeArtifactKind? {
+    val normalized = language.trim().lowercase()
+    return when {
+        normalized in OFFICE_EXCEL_LANGUAGES -> OfficeArtifactKind.EXCEL
+        normalized in OFFICE_WORD_LANGUAGES -> OfficeArtifactKind.WORD
+        else -> null
+    }
+}
+
+@Composable
+internal fun OfficeArtifactCard(
+    content: String,
+    language: String,
+    kind: OfficeArtifactKind,
+    modifier: Modifier = Modifier
+) {
+    var showStudio by remember(content, language) { mutableStateOf(false) }
+    val defaultTitle = stringResource(R.string.office_studio_default_title)
+    val title = remember(content, defaultTitle) {
+        extractOfficeDocumentTitle(content, defaultTitle)
+    }
+    val sheets = remember(content, language) {
+        if (kind == OfficeArtifactKind.EXCEL) extractOfficeSheets(content, language) else emptyList()
+    }
+    val sectionCount = remember(content, kind) {
+        if (kind == OfficeArtifactKind.WORD) {
+            content.lineSequence().count { line ->
+                val t = line.trim()
+                t.startsWith("## ") || t.startsWith("### ")
+            }
+        } else 0
+    }
+    val subtitle = when (kind) {
+        OfficeArtifactKind.EXCEL -> {
+            val first = sheets.firstOrNull()
+            val rowCount = first?.rows?.size ?: 0
+            val colCount = first?.rows?.firstOrNull()?.size ?: 0
+            if (rowCount > 0 && colCount > 0) {
+                stringResource(R.string.office_studio_card_excel_size, rowCount, colCount)
+            } else {
+                stringResource(R.string.office_studio_card_excel)
+            }
+        }
+        OfficeArtifactKind.WORD -> {
+            if (sectionCount > 0) {
+                stringResource(R.string.office_studio_card_word_sections, sectionCount)
+            } else {
+                stringResource(R.string.office_studio_card_word)
+            }
+        }
+    }
+
+    val isDark = isAppInDarkTheme()
+    val accentColor = if (kind == OfficeArtifactKind.EXCEL) {
+        if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+    } else {
+        if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
+    }
+    val frontSheetColor = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
+    val arrowBg = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.055f)
+
+    DsGroupedCard(
+        tactile = true,
+        modifier = modifier.padding(vertical = AgclioDesign.spacing.xs)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(accentColor.copy(alpha = if (isDark) 0.14f else 0.10f), Color.Transparent),
+                        center = Offset(72f, 84f),
+                        radius = 280f
+                    )
+                )
+                .clickable { showStudio = true }
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(13.dp)
+            ) {
+                Box(
+                    modifier = Modifier.size(width = 44.dp, height = 48.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 34.dp, height = 42.dp)
+                            .rotate(-7f)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(accentColor.copy(alpha = if (isDark) 0.24f else 0.18f))
+                    )
+                    Column(
+                        modifier = Modifier
+                            .size(width = 36.dp, height = 44.dp)
+                            .rotate(2f)
+                            .shadow(2.dp, RoundedCornerShape(9.dp), clip = false)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(frontSheetColor)
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (kind == OfficeArtifactKind.EXCEL) "XLS" else "DOC",
+                            fontSize = 8.sp,
+                            lineHeight = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = accentColor,
+                            maxLines = 1
+                        )
+                        if (kind == OfficeArtifactKind.EXCEL) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                repeat(3) { rowIdx ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        repeat(3) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(3.5.dp)
+                                                    .clip(RoundedCornerShape(1.5.dp))
+                                                    .background(accentColor.copy(alpha = if (rowIdx == 0) 0.45f else 0.18f))
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.75f)
+                                        .height(2.5.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(accentColor.copy(alpha = 0.52f))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(2.5.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(accentColor.copy(alpha = 0.22f))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.58f)
+                                        .height(2.5.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(accentColor.copy(alpha = 0.22f))
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(arrowBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = DsRoundedIcons.Right,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    if (showStudio) {
+        OfficeStudioDialog(
+            markdown = content,
+            title = title,
+            initialModeOverride = if (kind == OfficeArtifactKind.EXCEL) 0 else 1,
+            sourceLanguage = language,
+            onDismiss = { showStudio = false }
+        )
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun OfficeStudioDialog(
     markdown: String,
     title: String,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    initialModeOverride: Int? = null,
+    sourceLanguage: String = ""
 ) {
     val context = LocalContext.current
     val isDark = isAppInDarkTheme()
     val scope = rememberCoroutineScope()
     val controller = remember { OfficeStudioController() }
 
-    val extractedSheets = remember(markdown) { extractMarkdownTables(markdown) }
-    val initialMode = remember(extractedSheets) { if (extractedSheets.isNotEmpty()) 0 else 1 }
+    val extractedSheets = remember(markdown, sourceLanguage) { extractOfficeSheets(markdown, sourceLanguage) }
+    val initialMode = remember(extractedSheets, initialModeOverride) {
+        initialModeOverride ?: if (extractedSheets.isNotEmpty()) 0 else 1
+    }
     var selectedMode by remember(initialMode) { mutableIntStateOf(initialMode) }
     var showExportSheet by remember { mutableStateOf(false) }
 
@@ -175,9 +411,10 @@ fun OfficeStudioDialog(
     )
 
     DsFullScreenDialog(onDismissRequest = onDismiss) {
+        // ui-native: WebView cannot be wrapped in DsPageFrame's offscreen dsMaterialSource layer
         DsPageFrame(
             containerColor = MaterialTheme.colorScheme.background,
-            overlayHeader = true,
+            overlayHeader = false,
             header = {
                 DsTopBar(
                     title = title,
@@ -202,11 +439,9 @@ fun OfficeStudioDialog(
                 )
             }
         ) {
-            val headerHeight = LocalPageHeaderHeight.current
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = headerHeight)
                     .background(MaterialTheme.colorScheme.surface)
             ) {
                 AndroidView(
@@ -474,7 +709,66 @@ internal fun extractOfficeDocumentTitle(markdown: String, fallback: String): Str
     return firstLine?.take(32)?.ifBlank { fallback } ?: fallback
 }
 
-private val TABLE_SEPARATOR_REGEX = Regex("^\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)+\\|?$")
+internal fun extractOfficeSheets(raw: String, language: String = ""): List<OfficeSheetData> {
+    val markdownSheets = extractMarkdownTables(raw)
+    if (markdownSheets.isNotEmpty()) return markdownSheets
+    val normalizedLang = language.trim().lowercase()
+    val delimiter = when (normalizedLang) {
+        "tsv" -> '\t'
+        "csv" -> ','
+        else -> {
+            val sample = raw.lineSequence().firstOrNull { it.isNotBlank() && !it.trim().startsWith("#") }.orEmpty()
+            when {
+                sample.contains('\t') -> '\t'
+                sample.contains(',') -> ','
+                else -> return emptyList()
+            }
+        }
+    }
+    val rows = raw.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("```") }
+        .map { parseDelimitedRow(it, delimiter) }
+        .filter { it.size >= 2 }
+        .toList()
+    if (rows.size < 2) return emptyList()
+    val maxCols = rows.maxOf { it.size }
+    val normalized = rows.map { row ->
+        if (row.size < maxCols) row + List(maxCols - row.size) { "" } else row.take(maxCols)
+    }
+    val sheetTitle = extractOfficeDocumentTitle(raw, "Sheet1").take(20)
+    return listOf(OfficeSheetData(name = sheetTitle, rows = normalized))
+}
+
+private fun parseDelimitedRow(line: String, delimiter: Char): List<String> {
+    val cells = mutableListOf<String>()
+    val current = StringBuilder()
+    var inQuotes = false
+    var i = 0
+    while (i < line.length) {
+        val ch = line[i]
+        when {
+            ch == '"' -> {
+                if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
+                    current.append('"')
+                    i++
+                } else {
+                    inQuotes = !inQuotes
+                }
+            }
+            ch == delimiter && !inQuotes -> {
+                cells.add(current.toString().trim())
+                current.setLength(0)
+            }
+            else -> current.append(ch)
+        }
+        i++
+    }
+    cells.add(current.toString().trim())
+    return cells
+}
+
+private val TABLE_SEPARATOR_REGEX = Regex("^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$")
 
 internal fun extractMarkdownTables(markdown: String): List<OfficeSheetData> {
     val lines = markdown.lines()
@@ -861,7 +1155,7 @@ private fun buildOfficeStudioHtml(
 </style>
 </head>
 <body>
-  <section class="pane" id="excelPane">
+  <section class="pane${if (initialMode == "excel") " active" else ""}" id="excelPane">
     <div class="formula-bar">
       <div class="ref-badge" id="refBadge">A1</div>
       <span class="fx">fx</span>
@@ -877,7 +1171,7 @@ private fun buildOfficeStudioHtml(
     <div class="tabs" id="sheetTabs"></div>
   </section>
 
-  <section class="pane" id="wordPane">
+  <section class="pane${if (initialMode != "excel") " active" else ""}" id="wordPane">
     <div class="toolbar" id="docToolbar">
       <button class="chip active" type="button" data-preset="business">商务报告</button>
       <button class="chip" type="button" data-preset="minimal">极简公文</button>

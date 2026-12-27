@@ -56,4 +56,21 @@ class OfficePreviewStudioTest {
         assertTrue(csv.startsWith("\uFEFF"))
         assertTrue(csv.contains("项目,金额\n云服务器,5120"))
     }
+
+    @Test
+    fun detectOfficeArtifactKind_matchesDedicatedAndCsvFences() {
+        assertEquals(OfficeArtifactKind.EXCEL, detectOfficeArtifactKind("office-sheet"))
+        assertEquals(OfficeArtifactKind.EXCEL, detectOfficeArtifactKind("CSV"))
+        assertEquals(OfficeArtifactKind.WORD, detectOfficeArtifactKind("office-doc"))
+        assertEquals(OfficeArtifactKind.WORD, detectOfficeArtifactKind("docx"))
+        assertEquals(null, detectOfficeArtifactKind("kotlin"))
+    }
+
+    @Test
+    fun extractOfficeSheets_parsesCsvFallbackWhenNoMarkdownTable() {
+        val sheets = extractOfficeSheets("模块,预算,负责人\nAndroid,18.5,林晨\nRust,14.0,周航", "csv")
+        assertEquals(1, sheets.size)
+        assertEquals(3, sheets.first().rows.size)
+        assertEquals(listOf("Android", "18.5", "林晨"), sheets.first().rows[1])
+    }
 }

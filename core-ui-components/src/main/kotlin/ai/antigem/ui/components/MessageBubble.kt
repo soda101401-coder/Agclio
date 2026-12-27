@@ -364,7 +364,6 @@ fun AssistantMessageFooter(
     val openTelemetry: (() -> Unit)? = onOpenReplyTelemetry?.let { open -> { open(message) } }
 
     var confirmRetry by remember(message.id) { mutableStateOf(false) }
-    var showOfficeStudio by remember(message.id) { mutableStateOf(false) }
 
     val showDurationLink = diagnosticText == null && openTelemetry != null && responseDurationMs != null && responseDurationMs > 0L
 
@@ -394,13 +393,6 @@ fun AssistantMessageFooter(
                     MaterialTheme.colorScheme.onSurface
                 },
                 onClick = { onToggleSpeak(message, speakText) }
-            )
-        }
-        if (diagnosticText == null && responseText.isNotBlank()) {
-            MessageActionIcon(
-                icon = DsRoundedIcons.File,
-                label = stringResource(R.string.office_studio_open_action),
-                onClick = { showOfficeStudio = true }
             )
         }
         if (onShowArtifacts != null && artifactsCount > 0) {
@@ -446,17 +438,6 @@ fun AssistantMessageFooter(
         )
     }
 
-    if (showOfficeStudio) {
-        val defaultTitle = stringResource(R.string.office_studio_default_title)
-        val docTitle = remember(responseText, defaultTitle) {
-            extractOfficeDocumentTitle(responseText, defaultTitle)
-        }
-        OfficeStudioDialog(
-            markdown = responseText,
-            title = docTitle,
-            onDismiss = { showOfficeStudio = false }
-        )
-    }
 }
 
 @Composable
