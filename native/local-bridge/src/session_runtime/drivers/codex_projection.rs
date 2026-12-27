@@ -288,7 +288,13 @@ pub(crate) fn parse_codex_tool_item(item: &Value) -> Option<ToolRecord> {
                             "shutdown" => "TERMINATED".to_owned(),
                             other => normalize_status(Some(other)),
                         })
-                        .unwrap_or(status)
+                        .unwrap_or_else(|| {
+                            if item["tool"].as_str() == Some("spawn_agent") && status == "SUCCESS" {
+                                "RUNNING".to_owned()
+                            } else {
+                                status
+                            }
+                        })
                 };
                 let role = item["agentNickname"]
                     .as_str()

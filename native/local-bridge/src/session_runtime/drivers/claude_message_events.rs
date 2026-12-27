@@ -432,6 +432,9 @@ pub(super) fn project_task_event(store: &ClaudeEventStore<'_>, key: &SessionKey,
             patch: json!({ "tasks": { task_id: task_meta } }),
         },
     );
+    if let Some(subagent) = crate::session_runtime::drivers::subagent_projection::build_claude_task_subagent(ev) {
+        store.apply_delta(key, SessionDelta::SubagentUpdated { subagent });
+    }
     if let (Some(tool_id), Some(snap)) = (
         ev["tool_use_id"].as_str().filter(|s| !s.is_empty()),
         store.snapshot(key),

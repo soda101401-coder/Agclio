@@ -26,7 +26,7 @@ class ClaudeSubagentFoldingTest {
                     id = "agent-tu-1",
                     kind = "subagent",
                     name = "Agent",
-                    status = ToolStatus.RUNNING,
+                    status = "running",
                     meta = buildJsonObject {
                         put("subagent_type", "Explore")
                         put("description", "Inspect bridge")
@@ -45,7 +45,7 @@ class ClaudeSubagentFoldingTest {
                     id = "child-grep-1",
                     kind = "search",
                     name = "Grep",
-                    status = ToolStatus.COMPLETED,
+                    status = "completed",
                     meta = buildJsonObject { put("parent_tool_use_id", "agent-tu-1") },
                 )
             ),

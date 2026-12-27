@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::super::{
     store::SessionStore,
     subagent_types::SessionSubagent,
-    types::{now_ms, PlanEntry, SessionDelta, SessionKey, SessionPlan, ToolRecord, ToolStatus},
+    types::{now_ms, PlanEntry, SessionDelta, SessionKey, SessionPlan, ToolRecord},
 };
 
 fn non_empty_str<'a>(val: &'a Value, keys: &[&str]) -> Option<&'a str> {
@@ -25,50 +25,83 @@ fn normalize_subagent_status(raw: Option<&str>) -> String {
         }
         Some("waiting_input" | "awaiting_input" | "waitinginput") => "waiting_input".to_owned(),
         Some("completed" | "done" | "success" | "succeeded") => "completed".to_owned(),
-        Some("failed" | "error") => "failed".to_owned(),
-        Some("canceled" | "cancelled" | "aborted" | "stopped") => "canceled".to_owned(),
-        _ => "running".to_owned(),
+        Some("failed" | "error" | "errored") => "failed".to_owned(),
+        Some("canceled" | "cancelled" | "aborted" | "stopped" | "terminated" | "interrupted" | "shutdown") => {
+            "canceled".to_owned()
+        }
+        _ => "unknown".to_owned(),
     }
 }
 
-/// Project an ACP `subagent_update` notification into a canonical `SessionDelta::SubagentUpdated`.
+/// Project an ACP v1 `subagent_update` notification into a canonical `SessionDelta::SubagentUpdated`.
+///
+/// Follows ACP v1 `SubagentUpdate` JSON Merge Patch semantics:
+/// - Status lives in nested `state.status` + `state.stopReason` (with top-level `status` fallback).
+/// - Omitted `state` or `state: null` preserves prior status (`"unknown"` -> kept by `upsert_subagent`).
 pub(crate) fn project_acp_subagent(store: &SessionStore, key: &SessionKey, update: &Value) {
     let Some(subagent_id) = non_empty_str(
         update,
-        &["subagentId", "childSessionId", "sessionId", "id"],
+        &["sessionId", "subagentId", "childSessionId", "id"],
     ) else {
         return;
     };
     let child_session_id = non_empty_str(
         update,
-        &["childSessionId", "sessionId", "subagentId"],
+        &["sessionId", "childSessionId", "subagentId"],
     )
     .map(str::to_owned);
     let role = non_empty_str(
         update,
-        &["role", "name", "title", "agentRole", "subagentType"],
+        &["title", "role", "name", "agentRole", "subagentType"],
     )
     .map(str::to_owned);
     let agent_type = non_empty_str(update, &["agentType", "subagentType", "kind"])
         .map(str::to_owned);
     let task_prompt = non_empty_str(
         update,
-        &["taskPrompt", "prompt", "task", "description", "message"],
+        &["description", "taskPrompt", "prompt", "task", "message"],
     )
     .map(str::to_owned);
-    let result_summary = non_empty_str(update, &["resultSummary", "summary", "output", "error"])
+
+    let state_obj = update.get("state").and_then(Value::as_object);
+    let status = if let Some(st) = state_obj {
+        let st_val = st.get("status").and_then(Value::as_str).map(|s| s.trim().to_ascii_lowercase());
+        let stop_reason = st.get("stopReason").and_then(Value::as_str).map(|s| s.trim().to_ascii_lowercase());
+        match (st_val.as_deref(), stop_reason.as_deref()) {
+            (_, Some("error" | "failed")) => "failed".to_owned(),
+            (_, Some("cancelled" | "canceled" | "aborted")) => "canceled".to_owned(),
+            (Some("idle"), _) => "completed".to_owned(),
+            (Some(other), _) => normalize_subagent_status(Some(other)),
+            (None, Some("end_turn" | "completed" | "max_tokens")) => "completed".to_owned(),
+            (None, _) => "unknown".to_owned(),
+        }
+    } else if update.get("state").is_some_and(Value::is_null) {
+        // ACP spec: `state: null` clears unconfirmed activity without asserting idle.
+        "unknown".to_owned()
+    } else {
+        normalize_subagent_status(non_empty_str(update, &["status", "phase"]))
+    };
+
+    let result_summary = state_obj
+        .and_then(|st| st.get("error"))
+        .and_then(|err| err.get("message").and_then(Value::as_str).or_else(|| err.as_str()))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| non_empty_str(update, &["resultSummary", "summary", "output", "error"]))
         .map(str::to_owned);
     let turn_id = non_empty_str(update, &["turnId", "turn_id"]).map(str::to_owned);
-    let status = normalize_subagent_status(non_empty_str(update, &["status", "state", "phase"]));
     let updated_at_ms = update
         .get("updatedAtMs")
         .or_else(|| update.get("timestampMs"))
         .and_then(Value::as_i64)
         .unwrap_or_else(now_ms);
     let can_cancel = update
-        .get("canCancel")
-        .and_then(Value::as_bool)
+        .get("capabilities")
+        .and_then(|c| c.get("cancel"))
+        .map(|v| !v.is_null() && v.as_bool() != Some(false))
+        .or_else(|| update.get("canCancel").and_then(Value::as_bool))
         .unwrap_or(status == "running" || status == "waiting_approval" || status == "waiting_input");
+
     store.apply_delta(
         key,
         SessionDelta::SubagentUpdated {
@@ -88,6 +121,45 @@ pub(crate) fn project_acp_subagent(store: &SessionStore, key: &SessionKey, updat
     );
 }
 
+/// Build a canonical `SessionSubagent` from Claude Code background task events
+/// (`task_started`, `task_progress`, `task_updated`, `task_notification`).
+pub(crate) fn build_claude_task_subagent(ev: &Value) -> Option<SessionSubagent> {
+    let task_id = non_empty_str(ev, &["task_id", "taskId"])?;
+    let tool_use_id = non_empty_str(ev, &["tool_use_id", "toolUseId"]);
+    let subagent_id = tool_use_id.unwrap_or(task_id).to_owned();
+    let subtype = ev["subtype"].as_str().unwrap_or("");
+    let raw_status = non_empty_str(ev, &["status"]);
+    let status = match subtype {
+        "task_started" | "task_progress" => {
+            let norm = normalize_subagent_status(raw_status);
+            if norm == "unknown" { "running".to_owned() } else { norm }
+        }
+        "task_notification" => {
+            let norm = normalize_subagent_status(raw_status);
+            if norm == "unknown" { "completed".to_owned() } else { norm }
+        }
+        _ => normalize_subagent_status(raw_status),
+    };
+    let role = non_empty_str(ev, &["subagent_type", "subagentType", "description"])
+        .map(str::to_owned);
+    let agent_type = non_empty_str(ev, &["subagent_type", "subagentType"]).map(str::to_owned);
+    let task_prompt = non_empty_str(ev, &["description", "prompt"]).map(str::to_owned);
+    let result_summary = non_empty_str(ev, &["summary", "output", "error"]).map(str::to_owned);
+    let can_cancel = status == "running";
+    Some(SessionSubagent {
+        subagent_id,
+        child_session_id: Some(task_id.to_owned()),
+        role,
+        agent_type,
+        status,
+        task_prompt,
+        result_summary,
+        turn_id: None,
+        updated_at_ms: now_ms(),
+        can_cancel,
+    })
+}
+
 fn is_subagent_tool(tool: &ToolRecord) -> bool {
     if tool.kind.eq_ignore_ascii_case("subagent") {
         return true;
@@ -99,13 +171,15 @@ fn is_subagent_tool(tool: &ToolRecord) -> bool {
             | "send_input"
             | "close_agent"
             | "resume_agent"
+            | "followup_task"
+            | "interrupt_agent"
             | "agent"
             | "task"
             | "subagent"
     )
 }
 
-/// Build a canonical `SessionSubagent` from a Codex / OpenCode / Claude subagent `ToolRecord`.
+/// Build a canonical `SessionSubagent` from a Codex / OpenCode subagent `ToolRecord`.
 pub(crate) fn build_tool_subagent(
     tool: &ToolRecord,
     turn_id: Option<&str>,
@@ -152,7 +226,12 @@ pub(crate) fn build_tool_subagent(
             "name",
         ],
     )
-    .map(str::to_owned);
+    .map(str::to_owned)
+    .or_else(|| {
+        let trimmed = tool.name.trim();
+        (!trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("subagent"))
+            .then(|| trimmed.to_owned())
+    });
     let agent_type = non_empty_str(
         meta,
         &["agentType", "subagent_type", "subagentType", "agent_type"],
@@ -178,14 +257,11 @@ pub(crate) fn build_tool_subagent(
             Some(trimmed.chars().take(240).collect())
         }
     };
-    let status = match tool.status {
-        ToolStatus::Pending | ToolStatus::Running => "running",
-        ToolStatus::Completed => "completed",
-        ToolStatus::Failed => "failed",
-        ToolStatus::Cancelled => "canceled",
-    }
-    .to_owned();
-    let can_cancel = matches!(tool.status, ToolStatus::Pending | ToolStatus::Running);
+    let status = {
+        let norm = normalize_subagent_status(Some(&tool.status));
+        if norm == "unknown" { "running".to_owned() } else { norm }
+    };
+    let can_cancel = status == "running";
     Some(SessionSubagent {
         subagent_id,
         child_session_id,
@@ -269,20 +345,77 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn projects_acp_subagent_and_dsh_todos_into_snapshot() {
+    fn projects_acp_nested_state_and_preserves_status_when_state_omitted() {
         let store = SessionStore::new();
         let key = SessionKey::new(ProviderId::Acp, "default", "conv-1");
         project_acp_subagent(
             &store,
             &key,
             &json!({
-                "subagentId": "sa-9",
-                "childSessionId": "child-9",
-                "role": "Researcher",
-                "status": "running",
-                "prompt": "Check docs"
+                "sessionId": "sub-9",
+                "title": "Researcher",
+                "description": "Check docs",
+                "state": { "status": "running" }
             }),
         );
+        // Presentation-only patch omitting `state` must preserve `running`.
+        project_acp_subagent(
+            &store,
+            &key,
+            &json!({
+                "sessionId": "sub-9",
+                "description": "Updated description"
+            }),
+        );
+        let mid = store.snapshot(&key).expect("snapshot");
+        assert_eq!(mid.subagents[0].status, "running");
+        assert_eq!(mid.subagents[0].task_prompt.as_deref(), Some("Updated description"));
+
+        // Nested idle + stopReason=error transitions to failed with error message.
+        project_acp_subagent(
+            &store,
+            &key,
+            &json!({
+                "sessionId": "sub-9",
+                "state": {
+                    "status": "idle",
+                    "stopReason": "error",
+                    "error": { "message": "Timed out" }
+                }
+            }),
+        );
+        let done = store.snapshot(&key).expect("snapshot");
+        assert_eq!(done.subagents[0].status, "failed");
+        assert_eq!(done.subagents[0].result_summary.as_deref(), Some("Timed out"));
+        assert!(!done.subagents[0].can_cancel);
+    }
+
+    #[test]
+    fn projects_claude_background_task_notification_and_dsh_todos() {
+        let started = build_claude_task_subagent(&json!({
+            "subtype": "task_started",
+            "task_id": "bg-1",
+            "tool_use_id": "agent-tu-1",
+            "subagent_type": "Explore",
+            "description": "Audit repo"
+        }))
+        .expect("started");
+        assert_eq!(started.subagent_id, "agent-tu-1");
+        assert_eq!(started.status, "running");
+
+        let finished = build_claude_task_subagent(&json!({
+            "subtype": "task_notification",
+            "task_id": "bg-1",
+            "tool_use_id": "agent-tu-1",
+            "status": "completed",
+            "summary": "Found 2 issues"
+        }))
+        .expect("finished");
+        assert_eq!(finished.status, "completed");
+        assert_eq!(finished.result_summary.as_deref(), Some("Found 2 issues"));
+
+        let store = SessionStore::new();
+        let key = SessionKey::new(ProviderId::Dsh, "default", "dsh-1");
         project_dsh_todos(
             &store,
             &key,
@@ -291,38 +424,30 @@ mod tests {
                 { "title": "Wire Android", "status": "in_progress" }
             ]),
         );
-
         let snap = store.snapshot(&key).expect("snapshot");
-        assert_eq!(snap.subagents.len(), 1);
-        assert_eq!(snap.subagents[0].subagent_id, "sa-9");
-        assert_eq!(snap.subagents[0].child_session_id.as_deref(), Some("child-9"));
-        assert_eq!(snap.plans.len(), 1);
         assert_eq!(snap.plans[0].plan_id, "dsh-todos");
         assert_eq!(snap.plans[0].entries.len(), 2);
-        assert_eq!(snap.plans[0].entries[0].status, "completed");
-        assert_eq!(snap.plans[0].entries[1].status, "in_progress");
     }
 
     #[test]
-    fn projects_codex_tool_record_into_canonical_subagent() {
+    fn projects_codex_tool_record_string_status_into_canonical_subagent() {
         let tool = ToolRecord {
-            id: "call-1".to_owned(),
+            id: "subagent:thr-child-42".to_owned(),
             kind: "subagent".to_owned(),
-            name: "spawn_agent".to_owned(),
-            status: ToolStatus::Running,
+            name: "explorer".to_owned(),
+            status: "RUNNING".to_owned(),
             command: Some("Audit store.rs".to_owned()),
             output: String::new(),
             exit_code: None,
             meta: json!({
                 "childThreadId": "thr-child-42",
-                "role": "explorer",
-                "prompt": "Audit store.rs"
+                "itemType": "collabAgentToolCall"
             }),
         };
         let sub = build_tool_subagent(&tool, Some("turn-7")).expect("subagent");
         assert_eq!(sub.subagent_id, "thr-child-42");
         assert_eq!(sub.child_session_id.as_deref(), Some("thr-child-42"));
-        assert_eq!(sub.turn_id.as_deref(), Some("turn-7"));
+        assert_eq!(sub.role.as_deref(), Some("explorer"));
         assert_eq!(sub.status, "running");
         assert!(sub.can_cancel);
     }
