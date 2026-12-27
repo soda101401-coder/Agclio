@@ -15,6 +15,7 @@ import ai.antigem.data.agent.codex.CodexState
 import ai.antigem.data.agent.opencode.OpenCodeState
 import ai.antigem.ui.components.AgentControlText
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.agyReasoningVariants
 import ai.antigem.data.session.AuthPhase
 import ai.antigem.data.session.ProviderId
 import android.content.Context
@@ -215,8 +216,6 @@ private val SECONDARY_PERMISSION_IDS = setOf(
     "file_access_policy",
     "artifactreviewmode",
     "artifact_review_mode",
-    "permissionprofile",
-    "permission_profile",
 )
 
 private fun isSecondaryPermissionControl(group: ComposerOptionGroup): Boolean =
@@ -229,7 +228,7 @@ private fun isEligibleForQuickCard(group: ComposerOptionGroup): Boolean {
     if (group.id in QUICK_RUNTIME_CONTROL_IDS) return true
     if (group.category !in QUICK_PRIMARY_CATEGORIES) return false
     if (isSecondaryPermissionControl(group)) return false
-    if (group.options.size > MAX_QUICK_SLIDER_CHOICES) return false
+    if (group.category != AgentControlCategory.REASONING && group.options.size > MAX_QUICK_SLIDER_CHOICES) return false
     return true
 }
 
@@ -239,7 +238,8 @@ internal fun projectQuickComposerControlGroups(groups: List<ComposerOptionGroup>
         .filter(::isEligibleForQuickCard)
         .sortedBy { cardCategoryOrder(it.category) }
         .filter { group ->
-            group.id in QUICK_RUNTIME_CONTROL_IDS ||
+            group.category == AgentControlCategory.REASONING ||
+                group.id in QUICK_RUNTIME_CONTROL_IDS ||
                 group.id.trim().lowercase() in QUICK_DISTINCT_MODE_IDS ||
                 seenAxes.add(group.category)
         }
@@ -300,6 +300,19 @@ private fun composerControlOrder(category: AgentControlCategory): Int = when (ca
     AgentControlCategory.OTHER -> 7
 }
 
+private fun AgentControl.withModelTiers(): AgentControl {
+    if (semantic != AgentControlCategory.MODEL) return this
+    val modelId = selectedId ?: return this
+    val tiers = agyReasoningVariants(choices.mapNotNull { it.modelVariant }, modelId)
+    if (tiers.isEmpty()) return this
+    return copy(
+        category = "thought_level", label = "Reasoning", placement = AgentControlPlacement.QUICK,
+        choices = tiers.map { tier ->
+            choices.first { it.id == tier.model.id }.copy(label = tier.tierLabel, groupLabel = null)
+        },
+    )
+}
+
 internal fun projectComposerControlGroups(
     controls: List<AgentControl>,
     localize: (AgentControl) -> AgentControl,
@@ -309,11 +322,12 @@ internal fun projectComposerControlGroups(
 ): List<ComposerOptionGroup> = controls.filter { it.isChatControl }
     .sortedBy { composerControlOrder(it.semantic) }
     .map { raw ->
-    val display = localize(raw)
+    // A tier can be a native model selection. Keep the original control for binding and writes.
+    val display = localize(raw.withModelTiers())
     val pending = pendingOf(raw)
     val transition = pending?.transition?.takeUnless { it.state == AgentControlWriteState.Accepted } ?: raw.transition
     ComposerOptionGroup(
-        category = raw.semantic,
+        category = display.semantic,
         sessionKey = acpSessionKey,
         title = display.label,
         options = display.composerChoices(transition?.targetId, pending?.inFlight?.choiceId).map { choice ->
@@ -330,7 +344,7 @@ internal fun projectComposerControlGroups(
                 onSelect = { onSelect(raw, choice.id) },
             )
         },
-        advanced = raw.placement == AgentControlPlacement.MORE,
+        advanced = display.placement == AgentControlPlacement.MORE,
         id = raw.id,
         type = raw.type,
         transition = transition,

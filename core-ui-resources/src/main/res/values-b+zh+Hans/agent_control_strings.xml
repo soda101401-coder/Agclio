@@ -2,6 +2,7 @@
 <resources>
     <string name="agent_control_permissions">权限</string>
     <string name="agent_control_mode">模式</string>
+    <string name="agent_control_thinking_toggle">思考开关</string>
     <string name="agent_control_reasoning">推理</string>
     <string name="agent_control_variant">模型变体</string>
     <string name="agent_control_speed">速度</string>

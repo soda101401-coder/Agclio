@@ -4,6 +4,7 @@ import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.session.ProviderId
+import ai.antigem.domain.model.AiModel
 import org.junit.Assert.assertNull
 import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentControlChoice
@@ -15,6 +16,46 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UnifiedComposerControlsProjectionTest {
+
+    @Test fun wideReasoningAndIndependentThinkingRemainSelectable() {
+        val ids = listOf("low", "medium", "high", "xhigh", "max", "ultra", "persistent")
+        val effort = control("effort", AgentControlCategory.REASONING).copy(
+            choices = ids.map { AgentControlChoice(it, it) }, selectedId = "high")
+        val raw = listOf(effort, control("thinking", AgentControlCategory.REASONING))
+        val writes = mutableListOf<Pair<String, String>>()
+        val quick = projectQuickComposerControlGroups(projectComposerControlGroups(raw, { it }) { item, id ->
+            writes.add(item.id to id)
+        })
+        assertEquals(listOf("effort", "thinking"), quick.map { it.id })
+        assertEquals(ids, quick.first().options.map { it.id })
+        assertTrue(writes.isEmpty())
+        quick.first().options.last().onSelect()
+        assertEquals(listOf("effort" to "persistent"), writes)
+    }
+
+    @Test fun permissionProfilesRemainVisibleAlongsideReviewerMetadata() {
+        val controls = listOf(control("approvalsReviewer", AgentControlCategory.REVIEW),
+            control("permissionProfile", AgentControlCategory.PERMISSION))
+        val groups = projectComposerControlGroups(controls, { it }) { _, _ -> }
+        assertEquals("permissionProfile", projectQuickComposerControlGroups(groups).single().id)
+    }
+
+    @Test fun modelTiersSelectTheOriginalModelControl() {
+        val choices = listOf("High", "Low").map { tier ->
+            val model = AiModel("id-$tier", "Neon ($tier)", baseName = "Neon", tier = tier)
+            AgentControlChoice(model.id, model.displayName, modelVariant = model)
+        }
+        val model = AgentControl("model", "Model", "id-High", choices, category = "model")
+        val writes = mutableListOf<Pair<AgentControl, String>>()
+        val group = projectQuickComposerControlGroups(projectComposerControlGroups(listOf(model), { it }) { item, id ->
+            writes.add(item to id)
+        }).single()
+        assertEquals(AgentControlCategory.REASONING, group.category)
+        assertEquals(listOf("Low", "High"), group.options.map { it.label })
+        assertTrue(group.options.last().selected)
+        group.options.first().onSelect()
+        assertEquals(listOf(model to "id-Low"), writes)
+    }
 
     private fun control(
         id: String,

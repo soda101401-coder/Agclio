@@ -163,9 +163,9 @@ class RustAgentChatBackend(
             for(attempt in 0..2){
                 if(!isCurrentFocus(owner)||catalogRefreshSignature!=signature)return@launch
                 val reply=readProviderControls(snap.key.conversationId,cwd=snap.canonicalMeta.cwd,allowWake=false,
-                    refresh=force || controlCatalogObservation == null)
+                    refresh=force || attempt > 0 || controlCatalogObservation == null)
                 if(!isCurrentFocus(owner)||catalogRefreshSignature!=signature)return@launch
-                if(reply.getOrNull()?.source in setOf("native","atRestCached","sessionCached"))return@launch
+                if (reply.getOrNull()?.let { it.source == "native" || (it.source == "atRestCached" && it.catalogError == null) } == true) return@launch
                 if(attempt<2)delay(1_000L*(attempt+1))
             }
         }

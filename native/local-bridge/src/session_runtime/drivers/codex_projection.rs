@@ -535,7 +535,7 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
     if let Some(reviewer) = obj.get("approvalsReviewer").filter(|v| !v.is_null()) {
         out.push(ConfigOption {
             id: "approvalsReviewer".to_owned(),
-            category: "permission".to_owned(),
+            category: "review".to_owned(),
             label: "Approvals Reviewer".to_owned(),
             description: None,
             control_type: Some("select".to_owned()),

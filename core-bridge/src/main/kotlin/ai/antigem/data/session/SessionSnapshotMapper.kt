@@ -5,6 +5,7 @@ import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.AgentControlType
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatAttachment
@@ -436,6 +437,11 @@ fun ConfigOption.toAgentControl(): AgentControl {
                     permissionKind = elem.str("permissionKind"),
                     groupLabel = elem.str("groupLabel") ?: inheritedGroup,
                     approvalKind = elem.str("approvalKind"),
+                    modelVariant = if (category == "model") elem.str("catalogKey")?.let { key ->
+                        val native = elem["native"] as? JsonObject
+                        AiModel(id = cid, displayName = clabel, key = key,
+                            baseName = native?.str("baseName").orEmpty(), tier = native?.str("tier"))
+                    } else null,
                 )
             }
             else -> null
@@ -456,7 +462,8 @@ fun ConfigOption.toAgentControl(): AgentControl {
         selectedId = if(value==JsonNull){flattenedChoices.firstNotNullOfOrNull{(entry,_)->
             val choice=entry as? JsonObject
             choice?.takeIf{(it["nativeSelected"] as? JsonPrimitive)?.booleanOrNull==true&&it["value"]==JsonNull}?.str("id")
-        }}else mappedChoices.firstOrNull{nativeComposerChoiceValue(it.id)==value}?.id ?: selected,
+        }}else mappedChoices.firstOrNull{nativeComposerChoiceValue(it.id)==value}?.id
+            ?: selected?.let { key -> mappedChoices.singleOrNull { it.modelVariant?.key == key }?.id ?: key },
         choices = mappedChoices,
         category = category.takeIf { it.isNotBlank() },
         type = if (isBooleanControl && !id.equals("planningMode", ignoreCase = true)) {

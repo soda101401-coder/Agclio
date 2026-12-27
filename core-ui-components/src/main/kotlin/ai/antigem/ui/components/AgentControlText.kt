@@ -15,7 +15,10 @@ object AgentControlText {
         permissionRes(kind)?.let { context.getString(it) }
 
     fun localize(context: Context, control: AgentControl): AgentControl = control.copy(
-        label = titleRes(control.label)?.let { context.getString(it) } ?: control.label,
+        label = if (control.type == ai.antigem.data.agent.AgentControlType.TOGGLE &&
+            control.semantic == AgentControlCategory.REASONING && control.label.equals("Thinking", ignoreCase = true)
+        ) context.getString(R.string.agent_control_thinking_toggle)
+        else titleRes(control.label)?.let { context.getString(it) } ?: control.label,
         description = description(context, control.description),
         choices = control.choices.map { choice ->
             choice.copy(
@@ -77,6 +80,7 @@ object AgentControlText {
             "xhigh", "x-high", "extra high", "very high" -> R.string.claude_ui_kit_effort_xhigh
             "max", "maximum" -> R.string.claude_ui_kit_effort_max
             "ultra" -> R.string.composer_effort_ultra
+            "persistent" -> R.string.agclio_attachment_menu_codex_persistent
             "standard" -> R.string.agent_control_standard
             "extended" -> R.string.quick_permission_extended
             else -> null

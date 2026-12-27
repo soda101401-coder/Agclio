@@ -27,8 +27,12 @@ internal fun projectModelBoundDraftControls(catalog: ProviderControlCatalog, sel
     }.id()
     val modelId = selectedModel.ifBlank { observedModel.orEmpty() }
     val model = entries.singleOrNull { it.id() == modelId }
+        ?: entries.singleOrNull { it["catalogKey"].text() == modelId }
     val native = model?.get("native").obj()
     val result = options.associateByTo(linkedMapOf()) { it.id }
+    if (catalog.provider == ProviderId.AGY) {
+        model?.id()?.let { result["model"] = baseModel.copy(value = JsonPrimitive(it)) }
+    }
     fun project(id: String, category: String, label: String, choices: List<JsonElement>,
         defaults: JsonElement = JsonNull, type: String = "select") {
         if (choices.isEmpty()) {

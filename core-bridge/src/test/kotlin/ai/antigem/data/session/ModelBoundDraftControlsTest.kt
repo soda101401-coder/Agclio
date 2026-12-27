@@ -15,6 +15,21 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ModelBoundDraftControlsTest {
+    @Test fun agyCatalogKeyResolvesToNativeModelIdForDraftAndSession() {
+        val entries = Json.parseToJsonElement("""[
+            {"id":"M1","catalogKey":"neon-high","native":{"baseName":"Neon","tier":"High","supportsThinking":true}},
+            {"id":"M2","catalogKey":"neon-low","native":{"baseName":"Neon","tier":"Low","supportsThinking":true}}]""").jsonArray
+        val model = ConfigOption("model", "model", "Model", JsonPrimitive("neon-high"), entries)
+        val catalog = ProviderControlCatalog(ProviderId.AGY, listOf(model))
+        assertEquals("M1", model.toAgentControl().selectedId)
+        assertEquals("Low", model.toAgentControl().choices.last().modelVariant?.tier)
+        val draft = projectModelBoundDraftControls(catalog, "").associateBy { it.id }
+        assertEquals(JsonPrimitive("M1"), draft.getValue("model").value)
+        assertEquals(2, draft.getValue("thinking").choices.size)
+        assertEquals(JsonPrimitive("M2"), model.nativeComposerChoiceValue("M2"))
+        assertFalse(projectModelBoundDraftControls(catalog, "missing").any { it.id == "thinking" })
+    }
+
     @Test fun modelSwitchReprojectsOnlyItsAdvertisedEffortAndSpeed() {
         val models = Json.parseToJsonElement("""[
           {"id":"one","native":{"isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"low"}]}},

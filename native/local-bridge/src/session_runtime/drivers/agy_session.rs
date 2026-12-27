@@ -155,9 +155,15 @@ impl ProviderDriver for AgyDriver {
                 "autoExecutionPolicy" => json!(config::DEFAULT_AUTO_EXECUTION_POLICY),
                 _ => Value::Null,
             });
-            let option=|id:&str,category:&str,label:&str,choices:Vec<Value>| ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some((if id=="planningMode"||id=="thinking" {"boolean"}else{"select"}).into()),value:value(id),choices};
-            let selected=value("model");
-            let thinking=choices.iter().any(|m|m["id"]==selected && m["native"]["supportsThinking"]==true);
+            let selected = value("model");
+            let active = choices.iter().find(|m| m["id"] == selected).or_else(|| {
+                let mut matches = choices.iter().filter(|m| selected.is_string() && m["catalogKey"] == selected);
+                let first = matches.next()?;
+                matches.next().is_none().then_some(first)
+            });
+            let thinking = active.is_some_and(|m| m["native"]["supportsThinking"] == true);
+            let selected = active.map(|m| m["id"].clone()).unwrap_or(selected);
+            let option=|id:&str,category:&str,label:&str,choices:Vec<Value>| ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some((if id=="planningMode"||id=="thinking" {"boolean"}else{"select"}).into()),value:if id=="model"{selected.clone()}else{value(id)},choices};
             let mut options=vec![option("model","model","Model",choices),option("planningMode","mode","Planning Mode",vec![json!(true),json!(false)]),option("autoExecutionPolicy","permission","Auto Execution Policy",["CASCADE_COMMANDS_AUTO_EXECUTION_OFF","CASCADE_COMMANDS_AUTO_EXECUTION_AUTO","CASCADE_COMMANDS_AUTO_EXECUTION_EAGER","CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX"].into_iter().map(|s|json!(s)).collect())];
             if thinking || !value("thinking").is_null(){let mut control=option("thinking","reasoning","Thinking",if thinking{vec![json!(true),json!(false)]}else{Vec::new()});if !thinking{control.control_type=Some("select".into());}options.push(control);}
             let current=self.resolve_catalog_target(ctx,key.unwrap_or(&catalog_key),&json!({})).await?;

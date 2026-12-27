@@ -14,6 +14,7 @@ data class AgentControlChoice(
     val groupLabel: String? = null,
     /** Native permission-request option kind; distinct from configuration presets. */
     val approvalKind: String? = null,
+    val modelVariant: AiModel? = null,
 ) {
     val displayLabel: String get() = groupLabel?.takeIf { it.isNotBlank() }?.let { "$it · $label" } ?: label
 }
