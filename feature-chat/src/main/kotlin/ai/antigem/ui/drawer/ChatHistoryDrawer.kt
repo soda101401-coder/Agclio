@@ -419,7 +419,7 @@ fun ChatHistoryDrawer(
                                             page.scopedConversations, currentConversationId, runStates,
                                             connectedAcpIds,
                                             if (systemConnectionState.isHubOnline) unavailableNativeAgents else unavailableNativeAgents + AgentKind.AGY,
-                                            false, openCodeChildWaits
+                                            openCodeChildWaits = openCodeChildWaits
                                         )
                                     }
                                     val globalRunTargets = remember(
@@ -430,7 +430,7 @@ fun ChatHistoryDrawer(
                                         historyDrawerRunTargets(
                                             listOfNotNull(currentRunConversation) + conversations, null, runStates, connectedAcpIds,
                                             if (systemConnectionState.isHubOnline) unavailableNativeAgents else unavailableNativeAgents + AgentKind.AGY,
-                                            false, openCodeChildWaits,
+                                            openCodeChildWaits = openCodeChildWaits,
                                         )
                                     }
                                     val runningIds = remember(runTargets) {

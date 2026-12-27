@@ -948,7 +948,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     /** Antigravity's chat state (shared store); Claude Code keeps its own, see [messages]. */
     /** Messages of the chat on screen, from the agent that owns it. */
-    internal val rawMessages: StateFlow<List<ChatMessage>> = routed(AgentChatBackend::messages, store.messages, acpFallback = emptyList(), acpRust = { _, rust -> rust.messages })
+    internal val rawMessages: StateFlow<List<ChatMessage>> = routed(AgentChatBackend::messages, acpFallback = emptyList(), acpRust = { _, rust -> rust.messages })
     override val messages: StateFlow<List<ChatMessage>> = buildMessagesFlow()
     val focusedSelectedModelId: StateFlow<String> = buildFocusedSelectedModelIdFlow()
     internal val canonicalChatProjection = buildCanonicalChatProjection()

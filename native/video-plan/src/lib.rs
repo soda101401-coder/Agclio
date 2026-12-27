@@ -169,16 +169,26 @@ mod tests {
             tokens: vec![
                 tok(0, "第一段", 0, 600),
                 tok(1, "嗯", 620, 900),       // small 280ms cut, elapsed 600ms < 4000ms -> no punch-in
-                tok(2, "第二段", 920, 1500),
+                tok(2, "第二段。", 920, 1500), // completed sentence: retake must stop here
                 tok(3, "重来", 1600, 2900),   // large cut >= 1000ms -> triggers punch-in!
                 tok(4, "第三段", 3000, 4200),
             ],
         };
         let plan = build_plan("p_punch", 1, &sample_probe(), &transcript, &EditRequest::default());
-        assert!(plan.kept_segments.len() >= 2);
+        assert_eq!(plan.kept_segments.len(), 3);
+        assert!(!plan.tokens[0].deleted && !plan.tokens[2].deleted && !plan.tokens[4].deleted);
+        assert!(plan.tokens[1].deleted && plan.tokens[3].deleted);
         assert_eq!(plan.kept_segments[0].scale, 1.0);
         assert_eq!(plan.kept_segments[1].scale, 1.0, "short cut inside cooldown must not twitch zoom");
-        assert!((plan.kept_segments.last().unwrap().focus_y - 0.38).abs() < 1e-4);
+        let last = plan.kept_segments.last().unwrap();
+        let rules = StyleRules::for_style(EditStyle::Natural);
+        assert!(last.out_start_ms < rules.punch_in_hold_ms);
+        assert!(last.src_start_ms - plan.kept_segments[1].src_end_ms >= 1_000);
+        assert!(
+            (last.scale - rules.punch_in_scale).abs() < 1e-4,
+            "large cut must toggle zoom despite cooldown"
+        );
+        assert!((last.focus_y - 0.38).abs() < 1e-4);
     }
 
     #[test]
