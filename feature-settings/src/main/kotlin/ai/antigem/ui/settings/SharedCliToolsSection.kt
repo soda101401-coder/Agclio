@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.data.preferences.AppBuildConfig
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.ui.dsh.DshInstallTransfer
@@ -341,13 +342,14 @@ internal fun CliRepositoryImportSection(
             importFeedback.size -> stringResource(R.string.agclio_shared_tool_ui_failure)
             else -> stringResource(R.string.cli_import_partial_result, failedCount, importFeedback.size)
         }
+        val allowDetails = failedCount > 0 || AppBuildConfig.isDebug
         DsHintBanner(
             text = "$title · $summary",
             tone = if (failedCount == 0) DsStatusTone.SUCCESS else DsStatusTone.WARNING,
-            actionLabel = stringResource(R.string.cli_panel_details),
-            onAction = { showImportDetails = true }
+            actionLabel = if (allowDetails) stringResource(R.string.cli_panel_details) else null,
+            onAction = if (allowDetails) ({ showImportDetails = true }) else null
         )
-        if (showImportDetails) {
+        if (allowDetails && showImportDetails) {
             val details = importFeedback.joinToString("\n") {
                 val status = if (it.success) resources.getString(R.string.agclio_shared_tool_ui_success)
                     else resources.getString(R.string.agclio_shared_tool_ui_failure)

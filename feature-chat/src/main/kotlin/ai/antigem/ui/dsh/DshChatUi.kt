@@ -1,5 +1,6 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.data.preferences.AppBuildConfig
 import ai.antigem.core.resources.R
 import android.content.res.Resources
 
@@ -500,15 +501,18 @@ private fun DshJobsDialog(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Text(
-                                        text = buildString {
-                                            append(job.kind)
-                                            job.progress?.let { append(" · ").append(it) }
-                                            job.exitCode?.let { append(" · exit ").append(it) }
-                                        },
-                                        style = AgclioDesign.typography.rowSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    val jobMeta = buildList {
+                                        if (AppBuildConfig.isDebug) add(job.kind)
+                                        job.progress?.takeIf { it.isNotBlank() }?.let(::add)
+                                        if (AppBuildConfig.isDebug) job.exitCode?.let { add("exit $it") }
+                                    }.joinToString(" · ")
+                                    if (jobMeta.isNotBlank()) {
+                                        Text(
+                                            text = jobMeta,
+                                            style = AgclioDesign.typography.rowSubtitle,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                                 DsStatusPill(
                                     label = when (job.status) {
@@ -539,8 +543,12 @@ private fun DshJobsDialog(
                                 .padding(bottom = AgclioDesign.spacing.md),
                             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                         ) {
-                            job.summary?.takeIf(String::isNotBlank)?.let { DsTextLogPanel(text = it) }
-                            DsHintBanner(text = stringResource(R.string.agclio_dsh_chat_runtime_job_logs_unavailable))
+                            val summaryText = job.summary?.takeIf(String::isNotBlank)
+                            if (summaryText != null) {
+                                DsTextLogPanel(text = summaryText)
+                            } else {
+                                DsHintBanner(text = stringResource(R.string.agclio_dsh_chat_runtime_job_logs_unavailable))
+                            }
                             if (job.id == viewingJobId && job.isLive) {
                                 DsButton(
                                     text = stringResource(

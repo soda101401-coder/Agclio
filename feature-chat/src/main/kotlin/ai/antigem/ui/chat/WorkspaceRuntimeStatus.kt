@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.data.preferences.AppBuildConfig
 import androidx.compose.foundation.shape.RoundedCornerShape
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalPtySession
@@ -16,7 +18,6 @@ import ai.antigem.ui.components.toVisualStatus
 import ai.antigem.ui.components.workspaceRuntimeTone
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsStatusContentColor
@@ -176,7 +177,7 @@ internal fun WorkspaceRuntimePanel(runtimeId: String?, onOpenTerminal: () -> Uni
             } else null, actionLabel = reconnect)
         (rust as? LocalServerStatus.Error)?.message?.let { Text(it,
             style = MaterialTheme.typography.bodySmall, color = dsStatusContentColor(DsStatusTone.DANGER)) }
-        DsHairlineDivider()
+        DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
         val terminalVisual = terminalServiceVisualStatus(connected, connecting, connectError != null)
         WorkspaceRuntimeRow(
             stringResource(R.string.workspace_runtime_terminal_service),
@@ -185,7 +186,7 @@ internal fun WorkspaceRuntimePanel(runtimeId: String?, onOpenTerminal: () -> Uni
             action = if (!connected && !connecting) reconnectTerminal else null, actionLabel = reconnect
         )
         connectError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = dsStatusContentColor(DsStatusTone.DANGER)) }
-        DsHairlineDivider()
+        DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
         Text(stringResource(R.string.workspace_runtime_sessions), style = MaterialTheme.typography.titleSmall)
         if (runtimeId == null || targetTabs.isEmpty() && otherRecords.isEmpty()) {
             Text(stringResource(when {
@@ -206,7 +207,7 @@ internal fun WorkspaceRuntimePanel(runtimeId: String?, onOpenTerminal: () -> Uni
             val phase = if (!connected && record.phase.active) RuntimeHostPhase.UNKNOWN else record.phase
             val visual = phase.toVisualStatus()
             WorkspaceRuntimeRow(
-                record.executor + " · " + record.requestId.take(8),
+                if (AppBuildConfig.isDebug) record.executor + " · " + record.requestId.take(8) else record.executor,
                 stringResource(visual.labelRes),
                 visual.tone
             )
@@ -236,7 +237,7 @@ private fun WorkspaceTerminalTab(
     val exitCode by session.exitCode.collectAsStateWithLifecycle()
     val detail by session.hostStatus.collectAsStateWithLifecycle()
     val label = when {
-        exited && exitCode != null -> stringResource(R.string.workspace_runtime_exit_code, exitCode!!)
+        exited && exitCode != null && exitCode != 0 -> stringResource(R.string.workspace_runtime_exit_code, exitCode!!)
         exited -> stringResource(R.string.runtime_local_execution_exited)
         session.serviceOwned && (!connected || detail != null) -> stringResource(R.string.workspace_runtime_connection_unconfirmed)
         session.serviceOwned -> stringResource(R.string.workspace_runtime_connected)

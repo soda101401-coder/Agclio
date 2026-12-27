@@ -298,7 +298,7 @@ fun StructuredBlock.RawEventFallback.diagnosticText(): String {
 }
 
 fun StructuredBlock.RawEventFallback.isVisibleInChat(): Boolean =
-    AppBuildConfig.isDebug || status == ExecutionState.FAILED
+    AppBuildConfig.isDebug
 
 /** Technical events use the same compact disclosure as diagnostics. */
 @Composable

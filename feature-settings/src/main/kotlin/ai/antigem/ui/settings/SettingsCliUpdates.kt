@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.data.preferences.AppBuildConfig
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.theme.AgclioDesign
@@ -327,7 +328,7 @@ internal fun AgentCliJobFeedback(
     val failed = !active && result != null && result != 0 && !(local != null && result == 130)
     if (!active && !failed) return
     val showStatusBlock = !active || !inlineProgressHandled
-    val showDetails = output.isNotBlank() || failed
+    val showDetails = (output.isNotBlank() && (failed || AppBuildConfig.isDebug)) || (failed && AppBuildConfig.isDebug)
     if (!showStatusBlock && !showDetails) return
 
     val contentModifier = if (applyHorizontalPadding) {
@@ -367,7 +368,7 @@ internal fun AgentCliJobFeedback(
         }
         if (showDetails) {
             AgentSettingsDetails(stringResource(R.string.cli_panel_job_details), DsRoundedIcons.Terminal, standalone = false) {
-                if (failed) Text(stringResource(R.string.main_ui_finished_exit, result.toString()))
+                if (failed && AppBuildConfig.isDebug) Text(stringResource(R.string.main_ui_finished_exit, result.toString()))
                 if (output.isNotBlank()) DsTextLogPanel(text = output)
             }
         }

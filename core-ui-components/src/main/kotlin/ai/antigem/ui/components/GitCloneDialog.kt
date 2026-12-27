@@ -255,6 +255,8 @@ fun GitCloneDialog(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(DsRoundedIcons.popoverSize))
                         exitCode == 0 -> Icon(DsRoundedIcons.Success, contentDescription = null,
                             tint = AppColors.success, modifier = Modifier.size(DsRoundedIcons.popoverSize))
+                        exitCode == 130 -> Icon(DsRoundedIcons.About, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(DsRoundedIcons.popoverSize))
                         else -> Icon(DsRoundedIcons.Error, contentDescription = null,
                             tint = AppColors.danger, modifier = Modifier.size(DsRoundedIcons.popoverSize))
                     }
@@ -270,6 +272,7 @@ fun GitCloneDialog(
                                     else stringResource(R.string.git_clone_dialog_public_repositories_only_cloned_into_your_home)
                                 isRunning -> stringResource(R.string.git_clone_dialog_cloning)
                                 exitCode == 0 -> stringResource(R.string.git_clone_dialog_cloned_in_s_opening_project, ((durationMs / 1000.0)).toString())
+                                exitCode == 130 -> stringResource(R.string.agclio_settings_cli_cancelled)
                                 else -> stringResource(R.string.git_clone_dialog_clone_failed_exit, exitCode.toString())
                             },
                             style = AgclioDesign.typography.rowSubtitle,
@@ -277,6 +280,7 @@ fun GitCloneDialog(
                                 !started -> MaterialTheme.colorScheme.onSurfaceVariant
                                 isRunning -> MaterialTheme.colorScheme.onSurfaceVariant
                                 exitCode == 0 -> AppColors.success
+                                exitCode == 130 -> MaterialTheme.colorScheme.onSurfaceVariant
                                 else -> AppColors.danger
                             }
                         )

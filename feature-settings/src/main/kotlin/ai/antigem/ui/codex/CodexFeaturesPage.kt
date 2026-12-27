@@ -1,5 +1,6 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.data.preferences.AppBuildConfig
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.codex.CodexSessionFacade
 import ai.antigem.data.agent.codex.CodexContextSettings
@@ -217,7 +218,7 @@ internal fun CodexFeaturesPage(backend: CodexSessionFacade, settingsTarget: Stri
             betaFeatures.forEach { feature ->
                 Text(res.featureTitle(feature), style = AgclioDesign.typography.rowTitle)
                 Text(res.featureHelp(feature), style = AgclioDesign.typography.rowSubtitle)
-                Text("features.${feature.name}", style = AgclioDesign.typography.codeInline)
+                if (AppBuildConfig.isDebug) Text("features.${feature.name}", style = AgclioDesign.typography.codeInline)
             }
             Text(res.getString(R.string.codex_fx_policy), style = AgclioDesign.typography.rowTitle)
             policy?.let { snapshot ->
@@ -235,7 +236,7 @@ internal fun CodexFeaturesPage(backend: CodexSessionFacade, settingsTarget: Stri
                 }
             }
             val diagnostics = listOfNotNull(contextDetail, failureDetail) + policy?.diagnostics.orEmpty()
-            if (diagnostics.any { it.isNotBlank() }) {
+            if (AppBuildConfig.isDebug && diagnostics.any { it.isNotBlank() }) {
                 Text(res.getString(R.string.cli_panel_details), style = AgclioDesign.typography.rowTitle)
                 DsTextLogPanel(text = diagnostics.joinToString("\n"))
             }

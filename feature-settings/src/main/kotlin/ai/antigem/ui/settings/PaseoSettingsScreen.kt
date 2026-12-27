@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.data.preferences.AppBuildConfig
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.paseo.PaseoV2Controller
@@ -239,13 +240,15 @@ fun PaseoSettingsScreen(backend: PaseoV2Controller, onOpenAgents: () -> Unit) {
                 showChevron = true,
                 onClick = { page = PaseoSettingsPage.CONNECTION }
             )
-            DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
-            DsSettingsRow(
-                title = stringResource(R.string.agclio_paseo_diagnostics),
-                icon = DsRoundedIcons.About,
-                showChevron = true,
-                onClick = { showDiagnostics = true }
-            )
+            if (AppBuildConfig.isDebug) {
+                DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                DsSettingsRow(
+                    title = stringResource(R.string.agclio_paseo_diagnostics),
+                    icon = DsRoundedIcons.About,
+                    showChevron = true,
+                    onClick = { showDiagnostics = true }
+                )
+            }
         }
         }
         FeatureGuideRow(title = stringResource(R.string.agclio_paseo_guide), subtitle = stringResource(R.string.agclio_paseo_guide_subtitle), onClick = { showGuide = true })

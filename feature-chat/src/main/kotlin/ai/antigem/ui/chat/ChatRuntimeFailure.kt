@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.preferences.AppBuildConfig
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentRuntimeFailureBackend
 import ai.antigem.data.agent.RuntimeFailureStage
@@ -80,9 +81,9 @@ internal fun ChatRuntimeFailure(viewModel: ChatViewModel, conversation: Conversa
                         summary = hint,
                         onDismiss = { expanded = false },
                         dismissLabel = stringResource(R.string.ds_bottom_notice_not_now),
-                        logPreview = listOf("${failure.stage} / ${failure.source} / ${failure.code}"),
-                        detailsLabel = stringResource(R.string.chat_runtime_technical_details),
-                        onDetails = { showTechDetails = true },
+                        logPreview = if (AppBuildConfig.isDebug) listOf("${failure.stage} / ${failure.source} / ${failure.code}") else emptyList(),
+                        detailsLabel = if (AppBuildConfig.isDebug) stringResource(R.string.chat_runtime_technical_details) else null,
+                        onDetails = if (AppBuildConfig.isDebug) ({ showTechDetails = true }) else null,
                         actions = listOf(
                             DsBottomNoticeAction(
                                 label = stringResource(R.string.chat_runtime_clear),

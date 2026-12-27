@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.data.preferences.AppBuildConfig
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.*
 import ai.antigem.theme.AgclioDesign
@@ -275,14 +276,14 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 if (row.agent == RuntimeExecutionAgent.AGY && row.generation == hubStatus.generation) hubStatus.runtimeLabel else null,
                 label,
                 row.pendingTurns?.let { stringResource(R.string.runtime_native_pending_turns, it) },
-                row.exitCode?.let { "exit=$it" }
+                row.exitCode?.takeIf { AppBuildConfig.isDebug }?.let { "exit=$it" }
             ).joinToString(" · "),
             icon = DsRoundedIcons.Terminal, showChevron = false)
     }
     val nativeDiagnosticIds = nativeRows.orEmpty().mapNotNull { row ->
         row.sessionId?.take(8)?.let { "${row.agent.name} · $it" }
     }
-    val hasHostDiagnostics = (status != null && connected) || visibleLocal.isNotEmpty() || nativeDiagnosticIds.isNotEmpty()
+    val hasHostDiagnostics = AppBuildConfig.isDebug && ((status != null && connected) || visibleLocal.isNotEmpty() || nativeDiagnosticIds.isNotEmpty())
     if (hasHostDiagnostics) {
         DsSettingsGroup(1) {
             DsSettingsRow(

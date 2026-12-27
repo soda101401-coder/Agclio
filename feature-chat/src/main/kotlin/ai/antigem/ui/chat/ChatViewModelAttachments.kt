@@ -297,7 +297,7 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
         if (t is kotlinx.coroutines.CancellationException) throw t
         Log.e("ChatViewModel", "Failed to add attachment from uri $uri: ${t.message}")
         ai.antigem.ui.components.AppToastHelper.showToast(
-            getApplication<Application>().getString(R.string.main_ui_could_not_attach, fileName, t.message ?: t.javaClass.simpleName),
+            getApplication<Application>().getString(R.string.main_ui_could_not_attach, fileName, t.message?.takeIf { it.isNotBlank() } ?: getApplication<Application>().getString(R.string.main_ui_unknown_error)),
             ai.antigem.ui.components.ChatToastType.ERROR
         )
     }

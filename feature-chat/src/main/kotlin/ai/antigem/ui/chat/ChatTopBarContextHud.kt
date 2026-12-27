@@ -1,9 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.ui.designsystem.DsInsetDivider
-import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.data.preferences.AppBuildConfig
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.codex.CodexSessionMcpServer
 import ai.antigem.data.agent.codex.CodexSessionMcpStatus
@@ -718,11 +716,7 @@ private fun HudActions(state: TopBarContextHudState, dismiss: () -> Unit) {
     val review = state.onOpenNativeReview
     val terminals = state.onOpenNativeTerminals
     val hasPrimaryActions = review != null || terminals != null
-    val isLocalServerError by state.isLocalServerErrorFlow.collectAsStateWithLifecycle(initialValue = false)
-    val phase = state.liveRunSnapshot?.phase
-    val showServerLogs = AppBuildConfig.isDebug || state.agentStatus?.color == AppColors.danger ||
-        phase == AgentRunPhase.FAILED || phase == AgentRunPhase.INTERRUPTED ||
-        isLocalServerError
+    val showServerLogs = AppBuildConfig.isDebug
     if (!hasPrimaryActions && !showServerLogs) return
     DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
     if (hasPrimaryActions) {
