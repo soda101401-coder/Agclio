@@ -54,8 +54,10 @@ class RustProviderSessionPolicyTest {
         assertEquals(ModelMutationStrategy.CLAUDE_CONFIGURE, claude.modelMutationStrategy)
 
         val codex = RustProviderSessionPolicy.forProvider(ProviderId.CODEX)
+        assertTrue(codex.attachComposerWorkspaceFields)
+        assertTrue(codex.syncCloudSnapshotFromNativeExt)
         assertTrue(codex.clearCloudProjectOnLocalWorkspaceSelect)
-        assertNotNull(codex.rejectCloudSendMessage)
+        assertNull(codex.rejectCloudSendMessage)
         assertTrue(codex.requireFocusedSessionOnImplicitSend)
         assertEquals(ModelMutationStrategy.DIRECT_CONFIG, codex.modelMutationStrategy)
 

@@ -3,6 +3,7 @@ pub mod agy;
 pub mod claude;
 pub mod claude_projection;
 pub mod codex;
+pub(crate) mod codex_cloud;
 pub mod codex_projection;
 pub mod dsh;
 pub mod opencode;

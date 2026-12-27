@@ -2027,7 +2027,7 @@ class RustAgentChatBackend(
         refreshBoundControlCatalog(snap)
         if (nativeExtChanged) {
             _nativeExt.value = snap.nativeExt
-            if (provider == ProviderId.AGY) store.currentConversation.updateFocusedConversation(snap.key.conversationId) {
+            if (policy.syncCloudSnapshotFromNativeExt) store.currentConversation.updateFocusedConversation(snap.key.conversationId) {
                 it.withAgyCloudSnapshot(snap.nativeExt)
             }
         }

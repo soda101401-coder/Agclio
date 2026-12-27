@@ -152,8 +152,8 @@ struct Binding {
     shared_server_url: Option<String>,
     component_version: Option<String>,
     rollout: Option<RolloutPaths>,
-    execution_id: Option<String>,
-    local_sandbox_enabled: bool,
+    execution_id: Option<String>, local_sandbox_enabled: bool,
+    cloud_launch: Option<crate::session_runtime::drivers::codex_cloud::CodexCloudLaunch>,
 }
 
 #[derive(Deserialize)]
@@ -267,6 +267,7 @@ impl Codex {
     pub(crate) fn profile(&self) -> &str { &self.binding.profile }
     pub(crate) fn execution_id(&self) -> Option<&str> { self.binding.execution_id.as_deref() }
     pub(crate) fn rollout_paths(&self) -> Option<RolloutPaths> { self.binding.rollout.clone() }
+    pub(crate) fn cloud_launch(&self) -> Option<crate::session_runtime::drivers::codex_cloud::CodexCloudLaunch> { self.binding.cloud_launch.clone() }
     pub(crate) fn binding(&self) -> Value {
         json!({"success": true, "bound": true, "generation": self.generation(),
             "execution_id": self.execution_id(), "executable": self.binding.label,
@@ -342,13 +343,12 @@ impl Codex {
             writer: Arc::new(Mutex::new(Some(writer))),
             events,
             binding: Arc::new(Binding {
-                profile,
-                shared_server_url: plan.shared_server_url(),
-                label: plan.label,
-                component_version: plan.component_version,
-                rollout: plan.rollout,
-                execution_id: plan.execution_id,
+                profile, shared_server_url: plan.shared_server_url(), label: plan.label,
+                component_version: plan.component_version, rollout: plan.rollout, execution_id: plan.execution_id,
                 local_sandbox_enabled: plan.env.get("AGCLIO_LOCAL_CLI_SANDBOX").is_some_and(|v| v == "1"),
+                cloud_launch: plan.argv.first().map(|bin| crate::session_runtime::drivers::codex_cloud::CodexCloudLaunch {
+                    core: core.to_owned(), binary: bin.clone(), cwd: plan.cwd.clone(), env: plan.env.clone(),
+                }),
             }),
             model_instructions_gate: Arc::new(Mutex::new(())),
             generation: next_generation(),

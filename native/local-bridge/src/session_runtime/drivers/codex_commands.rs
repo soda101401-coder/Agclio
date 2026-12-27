@@ -453,12 +453,9 @@ impl ProviderDriver for CodexDriver {
         })
     }
 
-    fn create_session<'a>(
-        &'a self,
-        ctx: &'a DriverContext,
-        params: Value,
-    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
+    fn create_session<'a>(&'a self, ctx: &'a DriverContext, params: Value) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
+            if super::codex_cloud::is_cloud_params(&params) { return super::codex_cloud::create_cloud_session(&self.store, ctx, params); }
             let scoped=self.ready_provider_context(ctx,true).await?;let ctx=&scoped;
             let mut params = if params.is_object() { params } else { json!({}) };
             // Create uses the same consent fence as send. It is not a routing
@@ -492,15 +489,12 @@ impl ProviderDriver for CodexDriver {
         })
     }
 
-    fn resume_session<'a>(
-        &'a self,
-        ctx: &'a DriverContext,
-        key: &'a SessionKey,
-        mut params: Value,
-    ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
+    fn resume_session<'a>(&'a self, ctx: &'a DriverContext, key: &'a SessionKey, mut params: Value) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
-            let scoped = self.ready_session_context(ctx,key).await?;
-            let ctx = &scoped;
+            if super::codex_cloud::is_cloud_session(&self.store, key, &params) {
+                return Ok(self.store.snapshot(key).unwrap_or_else(|| SessionSnapshot::empty(key.clone())));
+            }
+            let scoped = self.ready_session_context(ctx,key).await?; let ctx = &scoped;
             if !params.is_object() {
                 params = json!({});
             }
@@ -547,8 +541,11 @@ impl ProviderDriver for CodexDriver {
         timeout_ms: Option<u64>,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            // The optional UI control owner is a consent fence, never a routing
-            // instruction. In particular it must not be forwarded to app-server.
+            if super::codex_cloud::is_cloud_session(&self.store, key, &params) {
+                let scoped = self.ready_provider_context(ctx, true).await?;
+                let launch = self.resolve_codex(&scoped)?.cloud_launch().ok_or_else(|| DriverError::unavailable("Codex CLI launch unavailable for Codex Cloud"))?;
+                return super::codex_cloud::send_cloud_turn(self.store.clone(), &scoped, launch, key.clone(), input, params).await;
+            }
             let consent = params.as_object_mut().and_then(|map|map.remove("agclioControlOwner"))
                 .map(|raw|raw.as_u64().ok_or_else(||DriverError::bad_request("Invalid Codex control owner"))).transpose()?;
             // Team dispatch is generation-pinned; ordinary UI may prove replacement by native resume.
@@ -624,14 +621,10 @@ impl ProviderDriver for CodexDriver {
         })
     }
 
-    fn cancel_turn<'a>(
-        &'a self,
-        ctx: &'a DriverContext,
-        key: &'a SessionKey,
-    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+    fn cancel_turn<'a>(&'a self, ctx: &'a DriverContext, key: &'a SessionKey) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let scoped = self.session_context(ctx, key, false)?;
-            let ctx = &scoped;
+            if super::codex_cloud::cancel_cloud_turn(key) { return Ok(json!({ "cancelled": true })); }
+            let scoped = self.session_context(ctx, key, false)?; let ctx = &scoped;
             let codex = self.resolve_codex(ctx)?;
             let turn = self.store.inspect_snapshot(key, |snap| {
                 (snap.revision, snap.run_state.active_turn_id.clone())

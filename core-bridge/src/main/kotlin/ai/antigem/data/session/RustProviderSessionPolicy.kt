@@ -49,6 +49,7 @@ internal data class RustProviderSessionPolicy(
     val rejectCloudSendMessage: String? = null,
     val ignoreDraftIdAsExplicitKey: Boolean = false,
     val attachComposerWorkspaceFields: Boolean = false,
+    val syncCloudSnapshotFromNativeExt: Boolean = false,
     val createSessionDispatchesInitialTurn: Boolean = false,
     val useDraftOptionsForTurnParams: Boolean = false,
     val requireFocusedSessionOnImplicitSend: Boolean = false,
@@ -65,6 +66,7 @@ internal data class RustProviderSessionPolicy(
         private val BY_PROVIDER: Map<ProviderId, RustProviderSessionPolicy> = mapOf(
             ProviderId.AGY to RustProviderSessionPolicy(
                 attachComposerWorkspaceFields = true,
+                syncCloudSnapshotFromNativeExt = true,
                 reprojectTranscriptOnApprovalChange = true,
             ),
             ProviderId.CLAUDE to RustProviderSessionPolicy(
@@ -74,8 +76,9 @@ internal data class RustProviderSessionPolicy(
                 useDraftOptionsForTurnParams = true,
             ),
             ProviderId.CODEX to RustProviderSessionPolicy(
+                attachComposerWorkspaceFields = true,
+                syncCloudSnapshotFromNativeExt = true,
                 clearCloudProjectOnLocalWorkspaceSelect = true,
-                rejectCloudSendMessage = "Codex Cloud sending is unavailable. No local request was started.",
                 requireFocusedSessionOnImplicitSend = true,
             ),
             ProviderId.OPENCODE to DEFAULT,

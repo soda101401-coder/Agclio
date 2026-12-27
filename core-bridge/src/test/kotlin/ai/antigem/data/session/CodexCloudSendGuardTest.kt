@@ -1,75 +1,54 @@
 package ai.antigem.data.session
 
-import ai.antigem.data.agent.ChatSessionStore
-import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.Conversation
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CodexCloudSendGuardTest {
     @Test
-    fun staleCloudDraftRejectsDefaultAndNamedEnvironmentBeforeStartingLocalHost() {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val hostStarts = AtomicInteger(0)
-        val store = ChatSessionStore()
-        val backend = RustAgentChatBackend(
-            provider = ProviderId.CODEX,
-            client = AgclioSessionClient(baseUrlProvider = { error("Unexpected local network request") }),
-            store = store,
-            parentScope = scope,
-            prepareChatHost = { hostStarts.incrementAndGet(); error("Unexpected local host start") },
-        )
-        try {
-            for (cloudId in listOf("", "saved-environment")) {
-                backend.startNewDraft()
-                val draft = requireNotNull(store.currentConversation.value).copy(cloudProjectId = cloudId)
-                store.currentConversation.value = draft
-                for (explicit in listOf(null, draft.id)) {
-                    var rejection: String? = null
-                    assertFalse(backend.sendMessageWithAttachments("retain this text", emptyList(),
-                        conversationId = explicit, onNotSent = { rejection = it },
-                        onAccepted = { error("A cloud turn must not be accepted by the local backend") }))
-                    assertNotNull(rejection)
-                    assertTrue(rejection.orEmpty().contains("Codex Cloud"))
-                    assertEquals(draft, store.currentConversation.value)
-                    assertTrue(backend.isDraft(draft.id))
-                }
-                assertEquals(0, hostStarts.get())
-                assertTrue(store.messages.value.isEmpty())
-            }
-        } finally {
-            scope.cancel()
-        }
-    }
+    fun codexCloudDraftAlignsWithAgyCloudWireContractAndPromotion() {
+        val policy = RustProviderSessionPolicy.forProvider(ProviderId.CODEX)
+        assertNull(policy.rejectCloudSendMessage)
+        assertTrue(policy.attachComposerWorkspaceFields)
+        assertTrue(policy.syncCloudSnapshotFromNativeExt)
 
-    @Test
-    fun selectingLocalWorkspaceExplicitlyLeavesStaleCloudDraftWithoutReplacingDraft() {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val store = ChatSessionStore()
-        val backend = RustAgentChatBackend(
-            provider = ProviderId.CODEX,
-            client = AgclioSessionClient(baseUrlProvider = { error("Unexpected network request") }),
-            store = store, parentScope = scope,
+        val draft = Conversation(
+            id = "draft-cloud-1",
+            title = "Cloud",
+            agent = AgentKind.CODEX,
+            workspaceUri = "/should/not/be/sent",
+            cloudProjectId = "env-prod",
         )
-        try {
-            backend.startNewDraft()
-            val draft = requireNotNull(store.currentConversation.value).copy(cloudProjectId = "old-cloud-id")
-            store.currentConversation.value = draft
-            assertFalse(backend.selectDraftWorkspace("replaced-draft", "/projects/local"))
-            assertEquals("old-cloud-id", store.currentConversation.value?.cloudProjectId)
-            assertTrue(backend.selectDraftWorkspace(draft.id, "/projects/local"))
-            assertEquals(draft.id, store.currentConversation.value?.id)
-            assertEquals("/projects/local", store.currentConversation.value?.workspaceUri)
-            assertNull(store.currentConversation.value?.cloudProjectId)
-        } finally {
-            scope.cancel()
-        }
+        val params = draftCreateParams(
+            provider = ProviderId.CODEX,
+            selectedModel = "gpt-5.4",
+            resolvedCwd = "/should/not/be/sent",
+            providerId = null,
+            focused = draft,
+            text = "fix tests",
+            attachments = emptyList(),
+        )
+        assertEquals(true, params["cloud"]?.jsonPrimitive?.booleanOrNull)
+        assertEquals("env-prod", params["cloudProjectId"]?.jsonPrimitive?.content)
+        assertNull(params["cwd"])
+
+        val created = SessionSnapshot(
+            key = SessionKey(ProviderId.CODEX, "default", "codex-cloud-1"),
+            nativeExt = buildJsonObject {
+                put("cloud", true)
+                put("cloudProjectId", "env-prod")
+            },
+        )
+        val promoted = promoteSessionDraft(created, ProviderId.CODEX, AgentKind.CODEX, draft, "gpt-5.4", "fix tests", null)
+        assertEquals("env-prod", promoted.cloudProjectId)
+        assertEquals("", promoted.workspaceUri)
+        assertNull(promoted.workingDirectory)
     }
 }

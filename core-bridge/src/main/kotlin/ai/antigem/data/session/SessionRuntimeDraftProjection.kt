@@ -42,11 +42,11 @@ internal fun draftCreateParams(
     cloudOwner: AgyCloudOwnerV2? = null,
 ): JsonObject = buildJsonObject {
     if (selectedModel.isNotBlank()) put("model", selectedModel)
-    val cloudProject = focused?.cloudProjectId?.takeIf { provider == ProviderId.AGY }
+    val cloudProject = focused?.cloudProjectId?.takeIf { provider == ProviderId.AGY || provider == ProviderId.CODEX }
     if (cloudProject != null) {
         put("cloud", true)
         put("cloudProjectId", cloudProject)
-        cloudOwner?.let { put("cloudOwner", SessionRuntimeJson.encodeToJsonElement(it)) }
+        if (provider == ProviderId.AGY) cloudOwner?.let { put("cloudOwner", SessionRuntimeJson.encodeToJsonElement(it)) }
     } else resolvedCwd?.let { put("cwd", it) }
     if (provider == ProviderId.ACP) {
         providerId?.let { put("providerId", it) }
@@ -71,7 +71,7 @@ internal fun promoteSessionDraft(
     val paseoMetadata = (created.nativeExt as? JsonObject)?.takeIf { provider == ProviderId.PASEO }
     val createdCwd = (paseoMetadata?.get("cwd") as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
     val createdWorkspace = (paseoMetadata?.get("workspaceId") as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
-    val cloudProject = if (provider == ProviderId.AGY) created.nativeExt.agyCloudProjectId() else null
+    val cloudProject = if (provider == ProviderId.AGY || provider == ProviderId.CODEX) created.nativeExt.agyCloudProjectId() else null
     return Conversation(
         id = created.key.conversationId,
         title = text.ifEmpty { attachmentName ?: provider.wire }.take(40),

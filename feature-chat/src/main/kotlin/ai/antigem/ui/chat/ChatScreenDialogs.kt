@@ -590,7 +590,7 @@ internal fun resolveOpenMcpAction(
 ): (() -> Unit)? = when {
     isReadOnlyChat || mode.isPaseo -> null
     mode.isClaude -> { { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp) } }
-    mode.isCodex -> { { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.MCP) } }
+    mode.isCodex -> if (currentConv?.isCloud == true) null else { { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.MCP) } }
     mode.isOpenCode || mode.isDsh -> { {
         dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.SHARED_MCP)
     } }
