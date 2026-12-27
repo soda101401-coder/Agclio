@@ -128,10 +128,10 @@ fun DsSheetActionRow(
 
         if (showChevron) {
             Icon(
-                imageVector = DsRoundedIcons.Forward,
+                imageVector = DsRoundedIcons.Right,
                 contentDescription = null,
-                tint = scheme.onSurfaceVariant.copy(alpha = 0.55f),
-                modifier = Modifier.size(14.dp),
+                tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.size(16.dp),
             )
         }
     }
