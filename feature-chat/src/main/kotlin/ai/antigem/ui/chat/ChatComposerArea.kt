@@ -96,6 +96,7 @@ internal data class ChatComposerUiState(
     val isAttachmentMenuOpen: Boolean = false,
     val attachmentMenuTrigger: DsPopupTriggerState? = null,
     val isModelPopoverOpen: Boolean = false,
+    val isModelAnchorOwnerActive: Boolean = true,
     val showModelQuota: Boolean = true,
     val showContextUsage: Boolean = true,
     val contextAtComposerTop: Boolean = false,
@@ -166,8 +167,8 @@ internal fun ChatComposerArea(
     var workspaceAnchor by remember { mutableStateOf<IntRect?>(null) }
     var composerSpan by remember { mutableStateOf(IntRange.EMPTY) }
     var modelAnchor by remember { mutableStateOf<IntRect?>(null) }
-    var quickModelOpen by remember { mutableStateOf(false) }
-    val quickDrag = remember { QuickModelDragState() }
+    var quickModelOpen by remember(state.activeConversationKey, state.isModelAnchorOwnerActive) { mutableStateOf(false) }
+    val quickDrag = remember(state.activeConversationKey, state.isModelAnchorOwnerActive) { QuickModelDragState() }
     val modelMenuTrigger = rememberDsPopupTriggerState()
     val animateQuickDragClose = isJellyPopupMotionEnabled()
     val workspaceTransition = remember { MutableTransitionState(false) }
@@ -175,9 +176,10 @@ internal fun ChatComposerArea(
     LaunchedEffect(state.activeConversationKey, state.isModelPopoverOpen, state.isAttachmentMenuOpen, state.isReadOnlyChat, state.isActivelyRunning) {
         workspaceExpanded = false
     }
-    LaunchedEffect(state.activeConversationKey, state.isReadOnlyChat ) {
+    LaunchedEffect(state.activeConversationKey, state.isReadOnlyChat, state.isModelAnchorOwnerActive) {
         quickModelOpen = false
         quickDrag.clear()
+        modelMenuTrigger.dragSelection.clearPreview()
     }
     LaunchedEffect(state.activeConversationKey, state.currentConv?.agent, state.isReadOnlyChat ) {
         if (state.isReadOnlyChat) return@LaunchedEffect
@@ -473,8 +475,21 @@ internal fun ChatComposerArea(
         onComposerWidthChanged = onComposerWidthChanged,
         onComposerBoundsChanged = { composerSpan = it.left until it.right },
         onAttachmentAnchorChanged = onAttachmentAnchorChanged,
-        onModelAnchorChanged = { modelAnchor = it },
-        onQuickModelDragStart = if (!state.isReadOnlyChat) {
+        onModelAnchorChanged = { bounds ->
+            modelAnchor = bounds.takeIf { it.width > 0 && it.height > 0 }
+            if (modelAnchor == null) {
+                callbacks.onSetModelPopoverOpen(false)
+                quickModelOpen = false
+                quickDrag.clear()
+            }
+        },
+        onModelAnchorDetached = {
+            modelAnchor = null
+            callbacks.onSetModelPopoverOpen(false)
+            quickModelOpen = false
+            quickDrag.clear()
+        },
+        onQuickModelDragStart = if (!state.isReadOnlyChat && state.isModelAnchorOwnerActive) {
             {
                 callbacks.onSetModelPopoverOpen(false)
                 workspaceExpanded = false
@@ -721,7 +736,7 @@ internal fun ChatComposerArea(
         currentConv = currentConv,
         activeControls = activeControls,
         composerWidthPx = composerWidthPx,
-        quickModelOpen = quickModelOpen,
+        quickModelOpen = state.isModelAnchorOwnerActive && quickModelOpen,
         quickModels = quickModels,
         activeQuickModelId = activeQuickModelId,
         quickAnchor = modelAnchor,

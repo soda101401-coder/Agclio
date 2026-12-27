@@ -127,7 +127,6 @@ fun ChatScreen(
         }
     }
     var dockedQuestionId by remember(currentConv?.id) { mutableStateOf<String?>(null) }
-    var showModelPopover by remember(currentConv?.id) { mutableStateOf(false) }
     var acpSessionSettingsTarget by remember(currentConv?.id, currentConv?.acpProvider) {
         mutableStateOf<AcpSessionSettingsTarget?>(null)
     }
@@ -293,6 +292,17 @@ fun ChatScreen(
     } else openAgyBackgroundTerminals
 
     val teamDotPagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val lifecycleState by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val materialPageActive = ai.antigem.ui.designsystem.LocalMaterialPageActive.current ?: isVisible
+    val modelAnchorOwnerActive = isVisible && materialPageActive && !isReadOnlyChat &&
+        lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+        dialogs.settingsRequest == null && !dialogs.showArtifactsDrawer &&
+        drawerState.currentValue == DrawerValue.Closed && drawerState.targetValue == DrawerValue.Closed &&
+        !drawerState.isAnimationRunning && teamDotPagerState.currentPage == 0 && teamDotPagerState.targetPage == 0
+    // New owner means a new popup lifetime; no stale close callback can affect the next owner.
+    val modelPopoverState = remember(draftState.activeConversationKey, currentConv?.agent ?: newChatAgent,
+        currentConv?.acpProvider, visibleRuntime, modelAnchorOwnerActive) { mutableStateOf(false) }
+    var showModelPopover by modelPopoverState
     val teamDotController = ai.antigem.ui.team.rememberTeamDotController(
         viewModel = viewModel,
     )
@@ -450,7 +460,8 @@ fun ChatScreen(
         activeContextState = activeContextState,
         isAttachmentMenuOpen = dialogs.showAttachmentSelector,
         attachmentMenuTrigger = dialogs.attachmentMenuTrigger,
-        isModelPopoverOpen = showModelPopover,
+        isModelPopoverOpen = modelAnchorOwnerActive && showModelPopover,
+        isModelAnchorOwnerActive = modelAnchorOwnerActive,
         showModelQuota = showModelQuota,
         showContextUsage = showContextUsage && !showTopContext,
         contextAtComposerTop = contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_TOP,
@@ -480,6 +491,8 @@ fun ChatScreen(
         voice.toggleDictation,
         voice.startSession,
         composerQuote.update,
+        modelPopoverState,
+        modelAnchorOwnerActive,
     ) {
         ChatComposerCallbacks(
             openClaudeSetup = statuses.openClaudeSetup,
@@ -491,7 +504,7 @@ fun ChatScreen(
             onOpenCloudPreview = { dialogs.showCloudPreview = true },
             onOpenCloudRunCommand = { viewModel.openChatCloudCommand(latestCurrentConv) },
             onOpenModelSelector = { dialogs.showModelSelector = true },
-            onSetModelPopoverOpen = { showModelPopover = it },
+            onSetModelPopoverOpen = { showModelPopover = it && modelAnchorOwnerActive },
             onOpenAcpSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
             onOpenAttachmentSelector = {
                 showModelPopover = false

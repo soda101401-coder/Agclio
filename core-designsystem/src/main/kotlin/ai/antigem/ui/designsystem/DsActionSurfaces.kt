@@ -79,6 +79,7 @@ fun DsButtonAnchoredPopup(
     fluidRadius: Dp = AgclioDesign.radii.popover,
     carryState: DsPopupCarryState? = null,
     slideScrollState: ScrollState? = null,
+    dismissOnOutsideTap: Boolean = focusable,
     content: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
@@ -169,6 +170,7 @@ fun DsButtonAnchoredPopup(
             focusable = focusable,
             onDismissRequest = onDismissRequest,
             onOutsideTap = onFluidTriggerTap,
+            dismissOnOutsideTap = dismissOnOutsideTap,
         ) { sameWindow ->
             DsFluidPopupWindowBody(
                 trigger = fluid,

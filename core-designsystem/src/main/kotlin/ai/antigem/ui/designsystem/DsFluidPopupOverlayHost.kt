@@ -41,11 +41,16 @@ internal class DsFluidPopupOverlayEntry(val id: Any) {
     var positionProvider by mutableStateOf<PopupPositionProvider>(DefaultOverlayPositionProvider)
     var anchorBounds by mutableStateOf(IntRect.Zero)
     var focusable by mutableStateOf(true)
+    var dismissOnOutsideTap by mutableStateOf(true)
     var onDismissRequest by mutableStateOf<() -> Unit>({})
     var onOutsideTap by mutableStateOf<((IntOffset) -> Boolean)?>(null)
     var backdrop by mutableStateOf<Backdrop?>(null)
     var darkWorkspaceUi by mutableStateOf(false)
     var content by mutableStateOf<@Composable () -> Unit>({})
+
+    fun dispatchOutsideTap(point: IntOffset) {
+        if (dismissOnOutsideTap && onOutsideTap?.invoke(point) != true) onDismissRequest()
+    }
 }
 
 private object DefaultOverlayPositionProvider : PopupPositionProvider {
@@ -106,7 +111,7 @@ fun DsFluidPopupOverlayHost(
                         entry.onDismissRequest()
                     }
                     Box(Modifier.fillMaxSize()) {
-                        if (entry.focusable) {
+                        if (entry.dismissOnOutsideTap) {
                             Box(
                                 Modifier
                                     .fillMaxSize()
@@ -118,9 +123,7 @@ fun DsFluidPopupOverlayHost(
                                                 hostOrigin.x + down.position.x.roundToInt(),
                                                 hostOrigin.y + down.position.y.roundToInt(),
                                             )
-                                            if (entry.onOutsideTap?.invoke(screenPoint) != true) {
-                                                entry.onDismissRequest()
-                                            }
+                                            entry.dispatchOutsideTap(screenPoint)
                                         }
                                     },
                             )
@@ -166,6 +169,7 @@ internal fun DsFluidPopupHost(
     focusable: Boolean,
     onDismissRequest: () -> Unit,
     onOutsideTap: ((IntOffset) -> Boolean)? = null,
+    dismissOnOutsideTap: Boolean = focusable,
     content: @Composable (sameWindow: Boolean) -> Unit,
 ) {
     val currentRootView = LocalView.current.rootView
@@ -178,6 +182,7 @@ internal fun DsFluidPopupHost(
             entry.positionProvider = positionProvider
             entry.anchorBounds = anchorBounds
             entry.focusable = focusable
+            entry.dismissOnOutsideTap = dismissOnOutsideTap
             entry.onDismissRequest = onDismissRequest
             entry.onOutsideTap = onOutsideTap
             entry.backdrop = overlayBackdrop

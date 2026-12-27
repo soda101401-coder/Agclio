@@ -158,6 +158,7 @@ fun ChatInputBar(
     allowQueueWhileStreaming: Boolean = true,
     onAttachmentAnchorChanged: ((IntRect) -> Unit)? = null,
     onModelAnchorChanged: ((IntRect) -> Unit)? = null,
+    onModelAnchorDetached: (() -> Unit)? = null,
     onQuickModelDragStart: (() -> Unit)? = null,
     onQuickModelDragMove: ((Offset) -> Unit)? = null,
     onQuickModelDragEnd: ((Boolean) -> Unit)? = null,
@@ -464,6 +465,10 @@ fun ChatInputBar(
                         var isPressingModel by remember { mutableStateOf(false) }
                         val modelInteraction = remember { MutableInteractionSource() }
                         val modelSurfacePressed by modelInteraction.collectIsPressedAsState()
+                        val currentAnchorDetached by rememberUpdatedState(onModelAnchorDetached)
+                        androidx.compose.runtime.DisposableEffect(Unit) {
+                            onDispose { currentAnchorDetached?.invoke() }
+                        }
                         val currentOpenModel by rememberUpdatedState(onOpenModelSelector)
                         val currentDragStart by rememberUpdatedState(onQuickModelDragStart)
                         val currentDragMove by rememberUpdatedState(onQuickModelDragMove)

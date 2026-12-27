@@ -105,6 +105,7 @@
 
 - **设置页统一容器收口（`SettingsDesign.kt` & `DsSettingsLayout.kt`）**：所有设置二级页走 `SettingsSubPage` 或 `DsSettingsSubPage`（悬浮顶栏穿透滚动 + `LocalPageHeaderHeight` 统一间距），一次性支线任务与多字段表单统一走 `SettingsSheet` / `DsSnapBottomSheet`（不再新增命名混淆的 `SettingsFormDialog` 包装）；禁止新增已废弃的 `DsContentDialog`。
 - **保留就地锚定浮层**：明确按钮触发且一张小卡片即可完成的交互紧贴锚点弹出（行尾/顶部用 `DsAnchoredPopup`，底部输入区贴触发器上沿用 `DsButtonAnchoredPopup`），二级子菜单原地复用 `DsNestedPopupContent` + `DsPopupBackHeader` 或 `DsAnchoredChoiceMenu`（`DsChoiceMenuOption.children`）。
+- **锚点归属**：普通锚定浮层点击空白即按现有动效收回，外侧关闭与键盘焦点独立；原页面离开、锚点卸载或所属会话失效时立即卸载对应浮层，不得跨页面或后台置顶。长按滑选仍由原手势持有期间控制。
 - **收紧居中弹窗**：禁止用居中弹窗承接多字段表单、信息/状态/详情/列表展示；无就地锚点的按需信息卡改用底部自适应短 Sheet，靠下拉或遮罩关闭，**不设多余的「关闭」按钮**。
 - **单选弹窗边界**：2–5 项设置枚举走 `DsOptionRow`；2–3 项平级视图/Tab 或 2 项面板模式头走 `DsAdaptiveSlidingSelector`；≥6 项、分组、带副标题或需搜索的单选走 `DsSelectionSheet`（`≥10` 项自动带搜索栏）。
 - 工作区菜单复用 `ProjectPickerContent`，先显示已有项目；多个添加入口走同一浮层内的子菜单。复杂编辑和多步任务用独立页面；过渡、预测返回及 Tooltip 见[交互与动效](motion.md)。

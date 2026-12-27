@@ -148,7 +148,8 @@ internal fun ComposerModelCardPopover(
         anchor = IntRect(left, anchor.top, right, anchor.bottom),
         motionAnchor = anchor,
         maxShadowInset = with(density) { minOf(left, windowWidth - right).toDp() }.coerceAtMost(ai.antigem.ui.designsystem.DS_POPOVER_SHADOW_INSET),
-        focusable = false,
+        focusable = false, // Preserve the composer IME; outside taps are independent of focus.
+        dismissOnOutsideTap = true,
         waitForFirstPlacement = true,
         popupTrigger = trigger,
         slideScrollState = scroll,
