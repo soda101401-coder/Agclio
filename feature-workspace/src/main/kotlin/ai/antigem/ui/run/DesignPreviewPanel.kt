@@ -1,5 +1,7 @@
 package ai.antigem.ui.run
 
+import androidx.compose.ui.res.stringResource
+import ai.antigem.core.resources.R
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -88,17 +90,17 @@ internal fun DesignPreviewPanel(runs:List<RunEntry>,visible:Boolean,target:()->D
         when(mode){
             "Web"->Box(Modifier.weight(1f)){WebPreviewPanel(runs,visible,owner,stillSelected){text,path,stillRendered->enqueue(text,path,stillRendered)}}
             "Flutter"->{
-                Text("Flutter 预览器 · 基于项目 Dart 源码（Web 渲染）")
-                DsButton(text=if(flutterRun==null)"启动预览" else "停止预览",onClick={
+                Text(stringResource(R.string.design_preview_flutter_subtitle))
+                DsButton(text=stringResource(if(flutterRun==null) R.string.design_preview_start else R.string.design_preview_stop),onClick={
                     if(flutterRun!=null){flutterRun?.let(RunManager::stop);flutterRun=null;flutterUrl=null}
                     else perform{val o=requireOwner();flutterRun=RunManager.start(app,"Flutter Widget Preview","flutter widget-preview start --web-server --machine",o.cwd,"design-preview",designTarget=o).id}
                 })
                 if(flutterUrl!=null) Box(Modifier.weight(1f)){WebPreviewPanel(runs,visible,owner,stillSelected,requireRunSource=true){text,path,stillRendered->enqueue("Flutter rendered Web surface (DOM only; not a native widget source location)\n"+text,path,stillRendered)}}
             }
             else -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                Text("Compose · 通过 Android CLI 渲染项目 @Preview")
-                DsTextField(module,{module=it},label="Gradle 模块")
-                DsButton("查找预览",kind=DsButtonKind.SECONDARY,onClick={perform{
+                Text(stringResource(R.string.design_preview_compose_subtitle))
+                DsTextField(module,{module=it},label=stringResource(R.string.design_preview_gradle_module))
+                DsButton(stringResource(R.string.design_preview_find),kind=DsButtonKind.SECONDARY,onClick={perform{
                     val o=requireOwner()
                     val receipt=AndroidDesignPreviewHost.discover(app,o.runtimeId,o.cwd,module)
                     requireOwner()
@@ -106,8 +108,8 @@ internal fun DesignPreviewPanel(runs:List<RunEntry>,visible:Boolean,target:()->D
                     check(previews.isNotEmpty()){"No actual @Preview functions were reported"}
                 }},enabled=!busy)
                 previews.forEach{item->DsButton(item,{fqn=item},kind=DsButtonKind.TEXT)}
-                DsTextField(fqn,{fqn=it},label="预览类全名")
-                DsButton("渲染预览",kind=DsButtonKind.SECONDARY,onClick={perform{
+                DsTextField(fqn,{fqn=it},label=stringResource(R.string.design_preview_fqn_label))
+                DsButton(stringResource(R.string.design_preview_render),kind=DsButtonKind.SECONDARY,onClick={perform{
                     val o=requireOwner()
                     require(fqn in previews){"Discover an actual preview first"}
                     image=null;tree=null;selected=null
@@ -119,7 +121,7 @@ internal fun DesignPreviewPanel(runs:List<RunEntry>,visible:Boolean,target:()->D
                     val bitmap=checkNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size))
                     requireOwner();image=bitmap;tree=JSONObject().put("nodes",frame.componentTree)
                 }},enabled=!busy&&fqn in previews)
-                if(busy)DsButton("取消",{job?.cancel()},kind=DsButtonKind.SECONDARY)
+                if(busy)DsButton(stringResource(R.string.accounts_ui_cancel),{job?.cancel()},kind=DsButtonKind.SECONDARY)
                 image?.let{bitmap->
                     Image(bitmap.asImageBitmap(),contentDescription=fqn,modifier=Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat()/bitmap.height).pointerInput(bitmap,tree){
                         detectTapGestures{p->selected=hitComponent(tree,p.x/size.width*bitmap.width,p.y/size.height*bitmap.height,fqn)}
@@ -128,11 +130,11 @@ internal fun DesignPreviewPanel(runs:List<RunEntry>,visible:Boolean,target:()->D
                 selected?.let{node->
                     Text(node.optString("name","Selected component"))
                     Text(node.opt("sourceLocation")?.toString().orEmpty())
-                    if(previewSourceKind(node,fqn)!="preview_package_hash_match")Text("源码不在当前预览包内或暂不可用")
+                    if(previewSourceKind(node,fqn)!="preview_package_hash_match")Text(stringResource(R.string.design_preview_source_unavailable))
                 }
-                DsTextField(note,{note=it},label="修改说明",singleLine=false)
-                DsSettingsRow(title="附带选区截图",trailing={DsSwitch(checked=includeImage,onCheckedChange={includeImage=it})})
-                DsButton("发送到对话",onClick={
+                DsTextField(note,{note=it},label=stringResource(R.string.design_preview_change_note),singleLine=false)
+                DsSettingsRow(title=stringResource(R.string.design_preview_include_screenshot),trailing={DsSwitch(checked=includeImage,onCheckedChange={includeImage=it})})
+                DsButton(stringResource(R.string.design_preview_send_to_chat),onClick={
                     val node=selected?:return@DsButton
                     val details=JSONObject()
                     for(k in listOf("name","bounds","sourceLocation","semantics","modifiers")) if(node.has(k))details.put(k,node.opt(k))

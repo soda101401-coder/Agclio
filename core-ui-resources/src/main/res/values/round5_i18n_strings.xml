@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="design_preview_flutter_subtitle">Flutter Preview · Project Dart source (Web renderer)</string>
+    <string name="design_preview_start">Start preview</string>
+    <string name="design_preview_stop">Stop preview</string>
+    <string name="design_preview_compose_subtitle">Compose · Render project @Preview via Android CLI</string>
+    <string name="design_preview_gradle_module">Gradle module</string>
+    <string name="design_preview_find">Find previews</string>
+    <string name="design_preview_fqn_label">Preview fully qualified name</string>
+    <string name="design_preview_render">Render preview</string>
+    <string name="design_preview_source_unavailable">Source file is not in this preview package or is currently unavailable</string>
+    <string name="design_preview_change_note">Change notes</string>
+    <string name="design_preview_include_screenshot">Attach selection screenshot</string>
+    <string name="design_preview_send_to_chat">Send to chat</string>
+    <string name="full_prompt_dialog_description">Full content sent to the agent, including parts hidden in chat.</string>
+    <string name="full_prompt_dialog_description_with_attachments">Full content sent to the agent, including parts hidden in chat. Also sent %1$d attachment(s) (not shown).</string>
+    <string name="full_prompt_dialog_copied">Full prompt copied</string>
+    <string name="raw_payload_dialog_copied">Formatted JSON copied to clipboard</string>
+    <string name="codex_cloud_add_env">Add cloud environment</string>
+    <string name="codex_cloud_add_env_title">Add Codex cloud environment</string>
+    <string name="codex_cloud_env_id">Environment ID</string>
+    <string name="codex_cloud_display_name">Display name</string>
+    <string name="claude_cloud_header">Claude Cloud</string>
+    <string name="claude_cloud_web_title">Claude Cloud Web</string>
+    <string name="claude_cloud_web_description">Open claude.ai/code for official cloud sessions</string>
+    <string name="agy_cloud_empty_projects">No cloud projects yet</string>
+    <string name="agy_cloud_create">Create</string>
+    <string name="agy_cloud_save">Save</string>
+    <string name="agy_cloud_project_resources">Project resources</string>
+    <string name="agy_cloud_project_resources_named">Project resources · %1$s</string>
+</resources>

@@ -98,8 +98,8 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
                 }
             }
             Text(
-                "发送给智能体的完整内容，包括聊天中隐藏的部分。" +
-                    if (attachmentCount > 0) " 同时发送了 $attachmentCount 个附件（未显示）。" else "",
+                if (attachmentCount > 0) stringResource(R.string.full_prompt_dialog_description_with_attachments, attachmentCount)
+                else stringResource(R.string.full_prompt_dialog_description),
                 style = AgclioDesign.typography.rowSubtitle, color = muted,
                 modifier = Modifier.padding(top = AgclioDesign.spacing.xs)
             )
@@ -121,7 +121,7 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
                 onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("Full prompt", prompt))
-                    AppToastHelper.showToast("完整提示已复制", ChatToastType.SUCCESS)
+                    AppToastHelper.showToast(context.getString(R.string.full_prompt_dialog_copied), ChatToastType.SUCCESS)
                 },
                 kind = DsButtonKind.PRIMARY,
                 modifier = Modifier

@@ -35,7 +35,7 @@
     <string name="linux_system_upgrade_all">升级系统软件包</string>
     <string name="linux_system_clean_cache">清理 APT 下载缓存</string>
     <string name="linux_system_rootfs">Rootfs（其他文件）</string>
-    <string name="linux_system_home">Guest HOME</string>
+    <string name="linux_system_home">容器 HOME</string>
     <string name="linux_system_package_db">软件包数据库</string>
     <string name="linux_system_package_cache">软件包缓存及索引</string>
     <string name="linux_system_projections">环境专属组件投影</string>

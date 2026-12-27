@@ -12,7 +12,7 @@
     <string name="chat_history_drawer_exit_app">"退出应用程序"</string>
     <string name="chat_history_drawer_delete_conversation">"删除对话？"</string>
     <string name="chat_history_drawer_are_you_sure_you_want_to_delete">"你确定要删除“%1$s”吗？这将永久删除所有消息和轨迹数据。"</string>
-    <string name="chat_history_drawer_no_chats_found_matching">未找到与“%2$s”匹配的聊天记录</string>
+    <string name="chat_history_drawer_no_chats_found_matching">未找到与“%2$s”匹配的%1$s聊天记录</string>
     <string name="chat_history_drawer_no_archived_chats_archive_a_chat_from">"暂无归档会话。可在会话 ⋮ 菜单中归档。"</string>
     <string name="chat_history_drawer_no_recent_chats">"没有最近的聊天记录"</string>
     <string name="chat_history_drawer_settings">"设置"</string>
@@ -57,7 +57,7 @@
     <string name="chat_history_drawer_other_dirs">其他目录</string>
     <string name="chat_history_drawer_all_models">全部模型</string>
     <string name="chat_history_drawer_home_title">历史对话</string>
-    <string name="chat_history_drawer_subagents_count">%1$d 个子代理</string>
+    <string name="chat_history_drawer_subagents_count">%1$d 个子智能体</string>
     <string name="chat_history_drawer_switch_model">切换模型</string>
     <string name="chat_history_open_code_move_title">移动 OpenCode 会话</string>
     <string name="chat_history_open_code_move_message">会话：%1$s\n源目录：%2$s\n目标目录：%3$s\n由 OpenCode 在原生执行边界移动会话，源目录的项目文件和快照不会搬运。关联子会话由 OpenCode 尝试移动，需分别确认结果。</string>

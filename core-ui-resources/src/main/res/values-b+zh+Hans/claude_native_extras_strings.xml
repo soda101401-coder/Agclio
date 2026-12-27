@@ -50,7 +50,7 @@
     <string name="claude_hooks_event_post_tool_use">工具执行后（PostToolUse）</string>
     <string name="claude_hooks_event_notification">通知</string>
     <string name="claude_hooks_event_stop">任务结束（Stop）</string>
-    <string name="claude_hooks_event_subagent_stop">子代理结束（SubagentStop）</string>
+    <string name="claude_hooks_event_subagent_stop">子智能体结束（SubagentStop）</string>
     <string name="claude_hooks_event_user_prompt_submit">提交提示词（UserPromptSubmit）</string>
     <string name="claude_hooks_event_session_start">会话开始（SessionStart）</string>
     <string name="claude_hooks_event_pre_compact">压缩上下文前（PreCompact）</string>

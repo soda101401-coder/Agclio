@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="design_preview_flutter_subtitle">Flutter 预览器 · 基于项目 Dart 源码（Web 渲染）</string>
+    <string name="design_preview_start">启动预览</string>
+    <string name="design_preview_stop">停止预览</string>
+    <string name="design_preview_compose_subtitle">Compose · 通过 Android CLI 渲染项目 @Preview</string>
+    <string name="design_preview_gradle_module">Gradle 模块</string>
+    <string name="design_preview_find">查找预览</string>
+    <string name="design_preview_fqn_label">预览类全名</string>
+    <string name="design_preview_render">渲染预览</string>
+    <string name="design_preview_source_unavailable">源码不在当前预览包内或暂不可用</string>
+    <string name="design_preview_change_note">修改说明</string>
+    <string name="design_preview_include_screenshot">附带选区截图</string>
+    <string name="design_preview_send_to_chat">发送到对话</string>
+    <string name="full_prompt_dialog_description">发送给智能体的完整内容，包括聊天中隐藏的部分。</string>
+    <string name="full_prompt_dialog_description_with_attachments">发送给智能体的完整内容，包括聊天中隐藏的部分。同时发送了 %1$d 个附件（未显示）。</string>
+    <string name="full_prompt_dialog_copied">完整提示已复制</string>
+    <string name="raw_payload_dialog_copied">格式化 JSON 已复制到剪贴板</string>
+    <string name="codex_cloud_add_env">添加云端环境</string>
+    <string name="codex_cloud_add_env_title">添加 Codex 云端环境</string>
+    <string name="codex_cloud_env_id">环境 ID</string>
+    <string name="codex_cloud_display_name">显示名称</string>
+    <string name="claude_cloud_header">Claude 云端</string>
+    <string name="claude_cloud_web_title">Claude 云端网页</string>
+    <string name="claude_cloud_web_description">前往 claude.ai/code 使用官方云端会话</string>
+    <string name="agy_cloud_empty_projects">暂无云项目</string>
+    <string name="agy_cloud_create">创建</string>
+    <string name="agy_cloud_save">保存</string>
+    <string name="agy_cloud_project_resources">项目资源</string>
+    <string name="agy_cloud_project_resources_named">项目资源 · %1$s</string>
+</resources>

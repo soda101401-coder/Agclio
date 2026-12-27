@@ -41,7 +41,7 @@
     <string name="ext_plaza_add_marketplace_repo">插件市场仓库</string>
     <string name="ext_plaza_installed_configure">管理</string>
     <string name="ext_plaza_type_mcp">MCP</string>
-    <string name="ext_plaza_type_skill">Skills</string>
+    <string name="ext_plaza_type_skill">技能</string>
     <string name="ext_plaza_type_plugin">插件</string>
     <string name="ext_plaza_native_plugin_pages">各模型的插件管理</string>
     <string name="ext_plaza_native_plugin_catalog">%1$s 插件</string>

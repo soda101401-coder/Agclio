@@ -278,7 +278,7 @@ fun CloudProjectsDialog(
                 )
                 actionError?.let {
                     DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(top = 8.dp),
-                        actionLabel = "关闭", onAction = { actionError = null })
+                        actionLabel = stringResource(R.string.accounts_ui_close), onAction = { actionError = null })
                 }
                 Spacer(Modifier.height(10.dp))
                 DsSegmentedContent(
@@ -301,7 +301,7 @@ fun CloudProjectsDialog(
                                     DsLoadingRow(label = stringResource(R.string.open_code_custom_provider_fetching))
                                 }
                                 if (projects.isEmpty() && !loading && error == null) item {
-                                    DsEmptyState(icon = DsRoundedIcons.Cloud, title = "暂无云项目")
+                                    DsEmptyState(icon = DsRoundedIcons.Cloud, title = stringResource(R.string.agy_cloud_empty_projects))
                                 }
                                 items(projects, key = { it.id }) { p ->
                                     ProjectCard(
@@ -328,7 +328,7 @@ fun CloudProjectsDialog(
             initialName = "",
             initialRepos = emptyList(),
             askName = true,
-            confirm = "创建",
+            confirm = stringResource(R.string.agy_cloud_create),
             origin = origin,
             onSave = { name, repos ->
                 AgyCloud.createProject(name, repos, origin, createId).map { id -> editor = null; onStartChatIn?.invoke(id) }
@@ -336,11 +336,11 @@ fun CloudProjectsDialog(
             onDismiss = { editor = null }
         )
         is EditorTarget.Repos -> CloudProjectEditor(
-            title = "项目资源 · "+e.project.name,
+            title = stringResource(R.string.agy_cloud_project_resources_named, e.project.name),
             initialName = e.project.name,
             initialRepos = e.project.repos,
             askName = false,
-            confirm = "保存",
+            confirm = stringResource(R.string.agy_cloud_save),
             origin = origin,
             onSave = { _, repos -> AgyCloud.setRemoteResources(e.project.id, e.project.repos, repos, origin).map { editor = null } },
             onDismiss = { editor = null }
@@ -427,7 +427,7 @@ private fun ProjectCard(
             AgentSettingAction(stringResource(R.string.agy_cloud_ui_new_chat_here), DsRoundedIcons.Add, onClick = onNewChat)
             DsInsetDivider()
         }
-        AgentSettingAction("项目资源", DsRoundedIcons.Cloud, onClick = onRepos)
+        AgentSettingAction(stringResource(R.string.agy_cloud_project_resources), DsRoundedIcons.Cloud, onClick = onRepos)
     }
 }
 

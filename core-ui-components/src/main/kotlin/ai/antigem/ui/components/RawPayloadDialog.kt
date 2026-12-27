@@ -157,7 +157,7 @@ fun RawPayloadDialog(
                 onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("Raw Payload JSON", prettyJson))
-                    AppToastHelper.showToast("格式化 JSON 已复制到剪贴板", ChatToastType.SUCCESS)
+                    AppToastHelper.showToast(context.getString(R.string.raw_payload_dialog_copied), ChatToastType.SUCCESS)
                 },
                 kind = DsButtonKind.PRIMARY,
                 modifier = Modifier.fillMaxWidth()

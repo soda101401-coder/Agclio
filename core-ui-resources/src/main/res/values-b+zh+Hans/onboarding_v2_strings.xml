@@ -60,18 +60,18 @@
     <string name="onboarding_perm_open_settings">前往设置</string>
 
     <string name="onboarding_step3_title">下载并启用模型</string>
-    <string name="onboarding_step3_subtitle">按需下载并启用代理，也可稍后在设置中管理。</string>
+    <string name="onboarding_step3_subtitle">按需下载并启用智能体，也可稍后在设置中管理。</string>
     <string name="onboarding_cli_download">下载</string>
     <string name="onboarding_cli_queued">等待环境</string>
     <string name="onboarding_cli_installing">安装中…</string>
     <string name="onboarding_cli_ready_badge">已就绪</string>
     <string name="onboarding_cli_sign_in">登录</string>
-    <string name="onboarding_cli_agy_desc">Gemini 多模态与全能本地代理</string>
-    <string name="onboarding_cli_claude_desc">Anthropic 代码推理与工程代理</string>
-    <string name="onboarding_cli_codex_desc">OpenAI 终端编码代理</string>
-    <string name="onboarding_cli_opencode_desc">多模型开源本地编码代理</string>
+    <string name="onboarding_cli_agy_desc">Gemini 多模态与全能本地智能体</string>
+    <string name="onboarding_cli_claude_desc">Anthropic 代码推理与工程智能体</string>
+    <string name="onboarding_cli_codex_desc">OpenAI 终端编码智能体</string>
+    <string name="onboarding_cli_opencode_desc">多模型开源本地编码智能体</string>
     <string name="onboarding_cli_dsh_desc">基于 Node 的本地 Shell 与工作流</string>
-    <string name="onboarding_cli_paseo_desc">基于 Node 的移动端跨设备代理</string>
+    <string name="onboarding_cli_paseo_desc">基于 Node 的移动端跨设备智能体</string>
 
     <string name="onboarding_progress_linux">正在准备 Linux 运行环境…</string>
     <string name="onboarding_progress_tools">正在安装基础工具…</string>

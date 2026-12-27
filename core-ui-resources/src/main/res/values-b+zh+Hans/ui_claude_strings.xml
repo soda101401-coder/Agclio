@@ -9,7 +9,7 @@
     <string name="claude_chat_controls_plan_limits_do_not_apply_to_this">"计划限制不适用于此账号（API 计费没有 5 小时或每周限制）。"</string>
     <string name="claude_chat_controls_plan_usage_is_not_available_right_now">"暂无法获取套餐用量。"</string>
     <string name="claude_chat_controls_this_chat">"这次聊天"</string>
-    <string name="claude_chat_controls_cost_is_what_this_chat_would_cost">"成本是指以 API 价格进行此聊天的成本；对于订阅，它计入上述限制。"</string>
+    <string name="claude_chat_controls_cost_is_what_this_chat_would_cost">此对话按 API 价格估算的费用；订阅用户会计入上述额度。</string>
     <string name="claude_chat_controls_read_only_subagent">"子智能体 · 只读。它服务于所属的会话，请到那里继续。"</string>
     <string name="claude_chat_controls_read_only_subagent_named">"%1$s 子智能体 · 只读。它服务于所属的会话，请到那里继续。"</string>
     <string name="claude_chat_controls_running_2">"运行中"</string>

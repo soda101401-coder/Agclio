@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import androidx.compose.ui.res.stringResource
+import ai.antigem.core.resources.R
 import ai.antigem.ui.components.WorkspacePickerRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -19,15 +21,15 @@ internal fun LazyListScope.claudeCloudWebSection(
 ) {
     item(key = "claude_cloud_web_header") {
         DsSectionHeader(
-            title = "Claude 云端",
+            title = stringResource(R.string.claude_cloud_header),
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
         )
     }
     item(key = "claude_cloud_web_entry") {
         val uriHandler = LocalUriHandler.current
         WorkspacePickerRow(
-            title = "Claude 云端网页",
-            description = "前往 claude.ai/code 使用官方云端会话",
+            title = stringResource(R.string.claude_cloud_web_title),
+            description = stringResource(R.string.claude_cloud_web_description),
             icon = DsRoundedIcons.Cloud,
             selected = false,
             index = 0,

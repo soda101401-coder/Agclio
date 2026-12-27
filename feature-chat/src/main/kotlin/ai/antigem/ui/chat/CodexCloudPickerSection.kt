@@ -92,7 +92,7 @@ private fun CodexCloudAddEnvRow() {
 
     if (!adding) {
         DsActionItem(
-            text = { Text("添加云端环境") },
+            text = { Text(stringResource(R.string.codex_cloud_add_env)) },
             leadingIcon = { Icon(DsRoundedIcons.Add, null) },
             onClick = {
                 adding = true
@@ -106,12 +106,12 @@ private fun CodexCloudAddEnvRow() {
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
-            Text("添加 Codex 云端环境", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.codex_cloud_add_env_title), style = MaterialTheme.typography.titleSmall)
             DsTextField(
                 value = envId,
                 onValueChange = { envId = it; error = null },
                 modifier = Modifier.fillMaxWidth(),
-                label = "环境 ID",
+                label = stringResource(R.string.codex_cloud_env_id),
                 singleLine = true,
                 isError = error != null,
                 supportingText = error,
@@ -120,7 +120,7 @@ private fun CodexCloudAddEnvRow() {
                 value = label,
                 onValueChange = { label = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = "显示名称",
+                label = stringResource(R.string.codex_cloud_display_name),
                 singleLine = true,
             )
             DsActionPair(
