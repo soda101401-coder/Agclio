@@ -11,12 +11,14 @@ pub(super) struct TurnGate {
     uncertain: bool,
     goal_mutations: BTreeMap<u64, (String, bool, bool)>,
     protected_goals: BTreeSet<String>,
+    realtime_threads: BTreeSet<String>,
 }
 
 impl TurnGate {
     pub(super) fn is_busy(&self) -> bool {
         self.uncertain || !self.starting.is_empty() || !self.active.is_empty() ||
-            !self.goal_mutations.is_empty() || !self.protected_goals.is_empty()
+            !self.goal_mutations.is_empty() || !self.protected_goals.is_empty() ||
+            !self.realtime_threads.is_empty()
     }
 
     pub(super) fn interrupt_candidate(&self, thread_id: &str) -> Result<Option<String>, &'static str> {
@@ -64,6 +66,7 @@ impl TurnGate {
         self.completed_while_starting.clear();
         self.goal_mutations.clear();
         self.protected_goals.clear();
+        self.realtime_threads.clear();
         self.uncertain = false;
     }
 
@@ -126,6 +129,16 @@ impl TurnGate {
     }
 
     pub(super) fn event(&mut self, method: &str, params: &Value) {
+        if matches!(method, "thread/realtime/started" | "thread/realtime/closed") {
+            if let Some(thread) = identifier(&params["threadId"]) {
+                if method == "thread/realtime/started" {
+                    self.realtime_threads.insert(thread.to_owned());
+                } else {
+                    self.realtime_threads.remove(thread);
+                }
+            }
+            return;
+        }
         if matches!(method, "thread/goal/updated" | "thread/goal/cleared") {
             let Some(thread) = identifier(&params["threadId"]) else {
                 self.uncertain = true;
@@ -210,6 +223,20 @@ impl Codex {
 mod tests {
     use super::TurnGate;
     use serde_json::json;
+
+    #[test]
+    fn quiet_realtime_call_keeps_its_owner_until_native_close() {
+        let mut gate = TurnGate::default();
+        gate.event("thread/realtime/started", &json!({"threadId": "voice"}));
+        assert!(gate.is_busy());
+        gate.event("thread/realtime/closed", &json!({"threadId": "different"}));
+        assert!(gate.is_busy());
+        gate.event("thread/realtime/closed", &json!({"threadId": "voice"}));
+        assert!(!gate.is_busy());
+        gate.event("thread/realtime/started", &json!({"threadId": "voice"}));
+        gate.clear_on_exit();
+        assert!(!gate.is_busy());
+    }
 
     #[test]
     fn phone_calls_require_matching_unrestricted_live_turn() {

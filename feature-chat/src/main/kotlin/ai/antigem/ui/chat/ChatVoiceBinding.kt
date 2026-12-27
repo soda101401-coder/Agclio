@@ -283,9 +283,12 @@ internal fun rememberChatVoiceBinding(
                             viewModel.setDraft(threadId, TextFieldValue(input.text.toString(), input.selection))
                             nativeVoiceConversationId = threadId
                         }
-                    }.map { target ->
-                        CodexRealtimeBridge(target.client, target.threadId, scope, target.binding)
-                    }
+                    }.mapCatching { target ->
+                        CodexRealtimeBridge.bind(
+                            context.applicationContext, target, scope,
+                            VoicePreferences.settings.value.hardwareAecEnabled,
+                        )
+                    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
                 }
             },
             onExecuteAgentTask = { instruction ->

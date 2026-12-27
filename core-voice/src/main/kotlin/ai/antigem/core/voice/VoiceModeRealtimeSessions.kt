@@ -258,6 +258,8 @@ internal fun VoiceModeSessionController.startCodexNativeSession(settings: VoiceS
         previous?.join()
         try {
             val transport = prepareCodexTransport().getOrThrow()
+            codexTransport = transport
+            transport.setMuted(_state.value.isMuted)
             runCodexVoiceSession(
                 transport = transport,
                 startAudio = { capture ->
@@ -278,6 +280,8 @@ internal fun VoiceModeSessionController.startCodexNativeSession(settings: VoiceS
                 }
                 failSession(failure.message ?: "Failed to start Codex realtime.")
             }
+        } finally {
+            if (generation == ticket) codexTransport = null
         }
     }
 }
@@ -333,6 +337,15 @@ private fun VoiceModeSessionController.handleCodexRealtimeEvent(event: CodexReal
             _state.update { cur ->
                 if (isUser) cur.copy(userTranscript = event.text) else cur.copy(assistantTranscript = event.text)
             }
+        }
+        CodexRealtimeEvent.PeerListening -> _state.update {
+            it.copy(phase = VoiceSessionPhase.LISTENING, statusDetail = if (zh()) "已连接 · 聆听中" else "Connected · Listening")
+        }
+        CodexRealtimeEvent.PeerThinking -> _state.update {
+            it.copy(phase = VoiceSessionPhase.THINKING, statusDetail = if (zh()) "正在处理…" else "Thinking…")
+        }
+        CodexRealtimeEvent.PeerSpeaking -> _state.update {
+            it.copy(phase = VoiceSessionPhase.SPEAKING, statusDetail = if (zh()) "正在说话" else "Speaking")
         }
         is CodexRealtimeEvent.Error, is CodexRealtimeEvent.Closed -> Unit
     }

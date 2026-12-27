@@ -6,6 +6,9 @@ package ai.antigem.core.voice
  */
 sealed interface CodexRealtimeEvent {
     data object Started : CodexRealtimeEvent
+    data object PeerListening : CodexRealtimeEvent
+    data object PeerThinking : CodexRealtimeEvent
+    data object PeerSpeaking : CodexRealtimeEvent
     data class OutputAudioDelta(val pcm24k: ByteArray) : CodexRealtimeEvent
     data class TranscriptDelta(val role: String, val delta: String) : CodexRealtimeEvent
     data class TranscriptDone(val role: String, val text: String) : CodexRealtimeEvent
@@ -14,6 +17,9 @@ sealed interface CodexRealtimeEvent {
 }
 
 interface CodexRealtimeTransport {
+    val usesPeerAudio: Boolean
+    fun setMuted(value: Boolean)
+    fun interruptOutput()
     suspend fun start(onEvent: (CodexRealtimeEvent) -> Unit): Result<Unit>
     suspend fun appendAudio(pcm24k: ByteArray)
     suspend fun stop()

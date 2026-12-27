@@ -20,7 +20,7 @@ internal suspend fun runCodexVoiceSession(
     val ready = CompletableDeferred<Unit>()
     val ended = CompletableDeferred<String>()
     try {
-        if (!startAudio { audio.trySend(it) }) return@coroutineScope
+        if (!transport.usesPeerAudio && !startAudio { audio.trySend(it) }) return@coroutineScope
         transport.start { event ->
             when (event) {
                 CodexRealtimeEvent.Started, is CodexRealtimeEvent.OutputAudioDelta -> ready.complete(Unit)
@@ -38,7 +38,7 @@ internal suspend fun runCodexVoiceSession(
         }.getOrThrow()
         check(withTimeoutOrNull(8_000L) { ready.await() } != null) { "Codex realtime voice handshake timed out." }
 
-        val sender = launch(Dispatchers.IO) {
+        val sender = if (transport.usesPeerAudio) null else launch(Dispatchers.IO) {
             val batch = ByteArrayOutputStream(4_800)
             for (frame in audio) {
                 batch.write(frame)
@@ -51,7 +51,7 @@ internal suspend fun runCodexVoiceSession(
         try {
             error(ended.await())
         } finally {
-            sender.cancel()
+            sender?.cancel()
         }
     } finally {
         audio.cancel()

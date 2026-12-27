@@ -2,12 +2,19 @@ package ai.antigem.data.agent.codex
 
 import ai.antigem.core.voice.CodexRealtimeEvent
 import ai.antigem.core.voice.CodexRealtimeTransport
+import ai.antigem.data.audio.RealtimeWebRtcAudio
 import ai.antigem.data.local.RustCodexRuntime
+import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -15,137 +22,249 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * Bridges Codex app-server experimental `thread/realtime` RPCs and notifications
- * onto [CodexRealtimeTransport] using an existing [CodexBridgeClient].
- */
-class CodexRealtimeBridge(
-    private val client: CodexBridgeClient,
+/** Same Rust app-server binding for account/read, signaling, events and stop. No credentials leave it. */
+class CodexRealtimeBridge internal constructor(
     private val threadId: String,
     private val scope: CoroutineScope,
-    private val binding: RustCodexRuntime.Binding
+    override val usesPeerAudio: Boolean,
+    private val rpc: suspend (String, JsonObject, Long) -> Unit,
+    private val events: () -> Flow<CodexSocketEvent>,
+    private val mediaFactory: ((String) -> Unit, (String) -> Unit) -> Media,
 ) : CodexRealtimeTransport {
+    internal interface Media : AutoCloseable {
+        suspend fun offer(): String
+        suspend fun accept(answer: String)
+        fun enable()
+        fun mute(value: Boolean)
+        fun send(message: String): Boolean
+    }
 
     private var eventJob: Job? = null
     private var startDispatched = false
-    @Volatile
-    private var active = false
+    @Volatile private var active = false
+    @Volatile private var muted = false
+    @Volatile private var media: Media? = null
+    private val mediaReady = AtomicBoolean(false)
+    private val responding = AtomicBoolean(false)
 
-    override suspend fun start(onEvent: (CodexRealtimeEvent) -> Unit): Result<Unit> {
+    override suspend fun start(onEvent: (CodexRealtimeEvent) -> Unit): Result<Unit> = runCatching {
         stop()
         active = true
-        val opened = CompletableDeferred<Boolean>()
+        val opened = CompletableDeferred<Unit>()
+        val nativeStarted = CompletableDeferred<Unit>()
+        val answer = CompletableDeferred<String>()
+        val terminal = AtomicBoolean(false)
+        fun finish(result: CodexRealtimeEvent, message: String) {
+            if (!active || !terminal.compareAndSet(false, true)) return
+            val failure = IllegalStateException(message)
+            opened.completeExceptionally(failure)
+            nativeStarted.completeExceptionally(failure)
+            answer.completeExceptionally(failure)
+            onEvent(result)
+        }
         eventJob = scope.launch {
             try {
-                client.eventsOnBinding(since = -1L, binding = binding).collect { ev ->
-                    if (!active) return@collect
-                    when (ev) {
-                        is CodexSocketEvent.Frame -> handleFrame(ev.frame, onEvent)
-                        is CodexSocketEvent.Closed -> if (active) {
-                            onEvent(CodexRealtimeEvent.Closed(ev.error))
-                        }
-                        CodexSocketEvent.Opened -> opened.complete(true)
+                events().collect { event ->
+                    if (!active || terminal.get()) return@collect
+                    when (event) {
+                        is CodexSocketEvent.Frame -> handleFrame(
+                            event.frame,
+                            onReady = {
+                                nativeStarted.complete(Unit)
+                                if (!usesPeerAudio) onEvent(CodexRealtimeEvent.Started)
+                            },
+                            onAnswer = { answer.complete(it) },
+                            onEvent = {
+                                when (it) {
+                                    is CodexRealtimeEvent.Error -> finish(it, it.message)
+                                    is CodexRealtimeEvent.Closed -> finish(it, it.reason ?: "Codex voice ended.")
+                                    else -> onEvent(it)
+                                }
+                            },
+                        )
+                        is CodexSocketEvent.Closed -> finish(
+                            CodexRealtimeEvent.Closed("Codex voice event connection closed."),
+                            "Codex voice event connection closed.",
+                        )
+                        CodexSocketEvent.Opened -> opened.complete(Unit)
                     }
                 }
             } finally {
-                opened.complete(false)
-                if (active && opened.await()) onEvent(CodexRealtimeEvent.Closed(null))
+                finish(CodexRealtimeEvent.Closed(null), "Codex voice event connection closed.")
             }
         }
-        if (withTimeoutOrNull(5_000L) { opened.await() } != true) {
-            return Result.failure(IllegalStateException("Codex realtime event connection timed out."))
-        }
-        val params = buildJsonObject {
-            put("threadId", threadId)
-            put("outputModality", "audio")
-            putJsonObject("transport") {
-                put("type", "websocket")
-            }
-        }
+        withTimeout(5_000) { opened.await() }
+        val peer = if (usesPeerAudio) mediaFactory(
+            { event -> if (active && mediaReady.get() && !terminal.get()) mediaEvent(event, onEvent) },
+            { error -> finish(CodexRealtimeEvent.Error(error), error) },
+        ).also { media = it } else null
+        val sdp = peer?.let { withContext(Dispatchers.IO) { it.offer() } }
+        check(!terminal.get()) { "Codex voice ended during connection." }
         startDispatched = true
-        val res = client.rpc("thread/realtime/start", params, timeoutMs = 15_000L, binding = binding)
-        if (res.isFailure) {
-            return Result.failure(res.exceptionOrNull() ?: IllegalStateException("Failed to start Codex realtime."))
+        rpc("thread/realtime/start", codexVoiceStartParams(threadId, sdp), 20_000L)
+        if (peer != null) {
+            val remote = withTimeout(15_000) { answer.await() }
+            peer.accept(remote)
+            withTimeout(8_000) { nativeStarted.await() }
+            check(!terminal.get()) { "Codex voice ended during connection." }
+            peer.mute(muted)
+            peer.enable()
+            mediaReady.set(true)
+            onEvent(CodexRealtimeEvent.Started)
         }
-        return Result.success(Unit)
+    }.onFailure {
+        // A handshake timeout is a failed call, not cancellation of the user's enclosing call job.
+        if (it is CancellationException && it !is kotlinx.coroutines.TimeoutCancellationException) throw it
+    }.recoverCatching {
+        if (it is kotlinx.coroutines.TimeoutCancellationException) error("Codex voice handshake timed out.")
+        throw it
     }
 
     override suspend fun appendAudio(pcm24k: ByteArray) {
-        if (!active || pcm24k.isEmpty()) return
-        val encoded = Base64.getEncoder().encodeToString(pcm24k)
+        if (!active || usesPeerAudio || pcm24k.isEmpty()) return
         val params = buildJsonObject {
             put("threadId", threadId)
             putJsonObject("audio") {
-                put("data", encoded)
-                put("sampleRate", SAMPLE_RATE)
+                put("data", Base64.getEncoder().encodeToString(pcm24k))
+                put("sampleRate", 24_000)
                 put("numChannels", 1)
                 put("samplesPerChannel", pcm24k.size / 2)
             }
         }
-        client.rpc("thread/realtime/appendAudio", params, timeoutMs = 5_000L, binding = binding)
+        rpc("thread/realtime/appendAudio", params, 5_000L)
+    }
+
+    override fun setMuted(value: Boolean) {
+        muted = value
+        media?.mute(value)
+    }
+
+    override fun interruptOutput() {
+        val peer = media ?: return
+        if (responding.getAndSet(false)) peer.send("{\"type\":\"response.cancel\"}")
+        peer.send("{\"type\":\"output_audio_buffer.clear\"}")
     }
 
     override suspend fun stop() {
         val shouldStop = startDispatched
         startDispatched = false
         active = false
+        mediaReady.set(false)
+        responding.set(false)
         eventJob?.cancel()
         eventJob = null
+        media.also { media = null }?.close()
         if (shouldStop) {
-            runCatching {
-                client.rpc("thread/realtime/stop", buildJsonObject { put("threadId", threadId) },
-                    timeoutMs = 4_000L, binding = binding)
-            }
+            runCatching { rpc("thread/realtime/stop", buildJsonObject { put("threadId", threadId) }, 4_000L) }
         }
     }
 
-    private fun handleFrame(frame: JsonObject, onEvent: (CodexRealtimeEvent) -> Unit) {
-        if (frame.str("type") != "bridge_line") return
-        val data = frame.o("data") ?: return
-        val method = data.str("method") ?: return
-        if (!method.startsWith("thread/realtime/")) return
-        val params = data.o("params") ?: return
-        if (params.str("threadId") != threadId) return
+    private fun mediaEvent(raw: String, onEvent: (CodexRealtimeEvent) -> Unit) {
+        val event = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return
+        when (event.voiceString("type")) {
+            "response.created" -> responding.set(true)
+            "response.done" -> responding.set(false)
+            "input_audio_buffer.speech_started" -> onEvent(CodexRealtimeEvent.PeerListening)
+            "input_audio_buffer.speech_stopped" -> onEvent(CodexRealtimeEvent.PeerThinking)
+            "output_audio_buffer.started" -> onEvent(CodexRealtimeEvent.PeerSpeaking)
+            "output_audio_buffer.stopped", "output_audio_buffer.cleared" ->
+                onEvent(CodexRealtimeEvent.PeerListening)
+        }
+    }
 
-        when (method) {
-            "thread/realtime/started" -> onEvent(CodexRealtimeEvent.Started)
-            "thread/realtime/outputAudio/delta" -> {
-                val b64 = params.o("audio")?.str("data").orEmpty()
-                if (b64.isNotEmpty()) {
-                    val bytes = runCatching { Base64.getDecoder().decode(b64) }.getOrNull()
-                    if (bytes != null && bytes.isNotEmpty()) {
-                        onEvent(CodexRealtimeEvent.OutputAudioDelta(bytes))
-                    }
-                }
+    private fun handleFrame(
+        frame: JsonObject,
+        onReady: () -> Unit,
+        onAnswer: (String) -> Unit,
+        onEvent: (CodexRealtimeEvent) -> Unit,
+    ) {
+        if (frame.voiceString("type") != "bridge_line") return
+        val data = frame["data"] as? JsonObject ?: return
+        val params = data["params"] as? JsonObject ?: return
+        if (params.voiceString("threadId") != threadId) return
+        when (data.voiceString("method")) {
+            "thread/realtime/sdp" -> if (usesPeerAudio) {
+                params.voiceString("sdp")?.takeIf { it.isNotBlank() }?.let(onAnswer)
+            }
+            "thread/realtime/started" -> onReady()
+            "thread/realtime/outputAudio/delta" -> if (!usesPeerAudio) {
+                val b64 = (params["audio"] as? JsonObject)?.voiceString("data").orEmpty()
+                val bytes = runCatching { Base64.getDecoder().decode(b64) }.getOrNull()
+                if (bytes != null && bytes.isNotEmpty()) onEvent(CodexRealtimeEvent.OutputAudioDelta(bytes))
             }
             "thread/realtime/transcript/delta" -> {
-                val role = params.str("role").orEmpty()
-                val delta = params.str("delta").orEmpty()
-                if (delta.isNotEmpty()) onEvent(CodexRealtimeEvent.TranscriptDelta(role, delta))
+                val role = params.voiceString("role").orEmpty()
+                params.voiceString("delta")?.takeIf { it.isNotEmpty() }?.let {
+                    onEvent(CodexRealtimeEvent.TranscriptDelta(role, it))
+                }
             }
             "thread/realtime/transcript/done" -> {
-                val role = params.str("role").orEmpty()
-                val text = params.str("text").orEmpty()
-                if (text.isNotEmpty()) onEvent(CodexRealtimeEvent.TranscriptDone(role, text))
+                val role = params.voiceString("role").orEmpty()
+                params.voiceString("text")?.takeIf { it.isNotEmpty() }?.let {
+                    onEvent(CodexRealtimeEvent.TranscriptDone(role, it))
+                }
             }
-            "thread/realtime/error" -> {
-                val msg = params.str("message") ?: "Codex realtime error."
-                onEvent(CodexRealtimeEvent.Error(msg))
-            }
-            "thread/realtime/closed" -> {
-                onEvent(CodexRealtimeEvent.Closed(params.str("reason")))
-            }
+            "thread/realtime/error" -> onEvent(CodexRealtimeEvent.Error(
+                params.voiceString("message")?.take(400) ?: "Codex voice error.",
+            ))
+            "thread/realtime/closed" -> onEvent(CodexRealtimeEvent.Closed(params.voiceString("reason")?.take(200)))
         }
     }
 
-    private fun JsonObject.str(key: String): String? =
-        (this[key] as? JsonPrimitive)?.contentOrNull
-
-    private fun JsonObject.o(key: String): JsonObject? =
-        this[key] as? JsonObject
-
     companion object {
-        const val SAMPLE_RATE = 24_000
+        suspend fun bind(
+            context: Context,
+            target: CodexVoiceTarget,
+            scope: CoroutineScope,
+            hardwareAec: Boolean,
+        ): CodexRealtimeTransport {
+            val client = target.client
+            val binding = target.binding
+            val account = client.readOnBinding(binding, "account/read", buildJsonObject {
+                put("refreshToken", false)
+            }, 8_000L) as? JsonObject
+            return CodexRealtimeBridge(
+                target.threadId, scope, codexUsesPeerAudio(account),
+                rpc = { method, params, timeout ->
+                    client.rpc(method, params, timeout, binding).getOrThrow()
+                },
+                events = { client.eventsOnBinding(-1L, binding) },
+                mediaFactory = { onMessage, onFailure ->
+                    val audio = RealtimeWebRtcAudio(context, hardwareAec, onMessage, onFailure)
+                    object : Media {
+                        override suspend fun offer() = audio.offer()
+                        override suspend fun accept(answer: String) = audio.accept(answer)
+                        override fun enable() = audio.startMedia()
+                        override fun mute(value: Boolean) = audio.setMuted(value)
+                        override fun send(message: String) = audio.sendEvent(message)
+                        override fun close() = audio.close()
+                    }
+                },
+            )
+        }
     }
 }
+
+internal fun codexUsesPeerAudio(accountRead: JsonObject?): Boolean {
+    val accountType = (accountRead?.get("account") as? JsonObject)?.voiceString("type")
+    return when (accountType) {
+        "chatgpt" -> true
+        "apiKey" -> false
+        null -> error("Sign in to Codex before starting native voice.")
+        else -> error("Codex native voice is unavailable for this account type.")
+    }
+}
+
+internal fun codexVoiceStartParams(threadId: String, offer: String?): JsonObject = buildJsonObject {
+    put("threadId", threadId)
+    put("outputModality", "audio")
+    if (offer != null) put("version", "v3")
+    putJsonObject("transport") {
+        put("type", if (offer == null) "websocket" else "webrtc")
+        if (offer != null) put("sdp", offer)
+    }
+}
+
+private fun JsonObject.voiceString(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
