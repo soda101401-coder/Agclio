@@ -2,6 +2,17 @@
 
 [UI 标准索引](../ui-design-system-v1.md)
 
+## 材质准入第一原则（静态禁玻璃）
+
+**静态、固定不动的元素一律不能使用玻璃材质或玻璃光学高光边。** 玻璃材质（磨砂 / 液态折射）只服务于**悬浮在滚动内容之上、会与底层内容发生相对位移的浮层**，或**按压/拖动时从轨道浮起的交互控件**；静止附着在页面或卡片里的实底容器、正文和实底按钮严禁叠加模糊或玻璃光环。
+
+| 准入类别 | 典型控件与区域 | 唯一公共入口 | 材质规则 |
+| --- | --- | --- | --- |
+| **完整悬浮玻璃** | 顶栏圆钮与引擎胶囊、底部工作区胶囊、回到底部 `↓` 按钮、悬浮搜索胶囊、锚定弹出菜单 | `dsFloatingSurfaceChrome` / `dsMaterialBackdrop` | 随三档走完整 `SOLID` / `FROSTED` / `LIQUID_GLASS`（含液态透镜折射与无黑框 Kyant SDF 法线高光边），浮层基色统一 `dsElevatedFloatingSurfaceColor()` |
+| **高可读磨砂浮层** | 主聊天输入框、下拉上下文遥测 HUD、高文字密度悬浮层 | `dsReadableFloatingBackground` | `SOLID` 走纯实色；`FROSTED` 与 `LIQUID_GLASS` 统一锁定**无透镜畸变的高可读磨砂背板**，外圈保留各自档位光学边，确保打字、光标与密集数据清晰可读 |
+| **按压浮起交互件** | 分段滑动选择器、开关、数值滑杆 | `DsSlidingSelector` / `DsSwitch` / `DsSlider` | 静止态保持清晰实底易读，仅在按压或拖动浮起时按当前档位切换磨砂柔雾或液态玻璃折射 |
+| **严禁玻璃（静态固定）** | 页面画布、设置分组卡、内嵌卡、聊天正文/代码/终端、固定卡片内的实底按钮（安装/下载/确认/保存等）、无背景及 `TEXT` 按钮 | `DsGroupedCard` / `DsSurface` / `DsButton`（`dsButtonInnerBevel`） | 严禁加模糊或玻璃光环；仅靠 4 级表面色阶（浅色画布三档统一 `surfaceContainerLow` `#F5F6F8`）与实底细边微棱表达层次，透明与 `TEXT` 按钮不加边框 |
+
 ## 表面角色与色度
 
 全局采用 **4 级表面色阶递进**（`DsSurfaceLevel`：`Page` 画布 → `Card` 实色卡片 → `Block` 嵌套块 → `Inset` 内嵌槽），容器组件（`DsSurface`、`DsGroupedCard`、`DsInsetBlock`、`DsBottomSheet`、`DsModalDialog`、`DsFluidPopupWindow`）通过 `LocalSurfaceLevel` 自动向下透传下一阶（`LocalSurfaceLevel.current.next()`），确保卡片、输入凹槽与色调控件在浅色与深色下自然分层。只有 `Floating` 悬浮层与边缘渐变消费磨砂或液态玻璃；静态卡片、选中块、正文、终端和编辑器不直接加模糊。
