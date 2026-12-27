@@ -34,6 +34,17 @@ class DotVisibleReplyTest {
     }
 
     @Test
+    fun removesTerminalMarkupButPreservesCodeExamples() {
+        val command = "<execute_command>pwd</execute_command>"
+        val input = "<thought>internal</thought>\n<!-- tool_call:step_1 -->\n$command\n" +
+            "<tool_call name=\"shell\">\noutput\n</tool_call>\n正文"
+        assertEquals("正文", dotVisibleReply(input))
+        assertEquals("正文\n", dotVisibleReply("正文\n<execute_command>unfinished"))
+        val example = "${"`".repeat(3)}xml\n$command\n${"`".repeat(3)}"
+        assertEquals(example, dotVisibleReply(example))
+    }
+
+    @Test
     fun keepsAnUnfinishedThoughtOutOfSavedReplies() {
         assertEquals("好的\n", dotVisibleReply("好的\n<!-- thought:1 -->\r\nNOT_VISIBLE"))
     }

@@ -1,15 +1,23 @@
 package ai.antigem.data.agent.team
 
-private val dotThoughtOpen = Regex("""^[ \t]*<!--[ \t]*thought(?::streaming)?(?::[0-9]+)?[ \t]*-->""", RegexOption.IGNORE_CASE)
-private val dotThoughtClose = Regex("""<!--[ \t]*/thought[ \t]*-->""", RegexOption.IGNORE_CASE)
+private val dotInternalOpen = Regex(
+    """^[ \t]*(?:<!--[ \t]*(thought)(?::streaming)?(?::[0-9]+)?[ \t]*-->|<(thought|execute_command|tool_call)(?:[ \t]+name=["']?[\w-]+["']?)?>)""",
+    RegexOption.IGNORE_CASE,
+)
+private val dotInternalClose = mapOf(
+    "thought" to Regex("""</thought>|<!--[ \t]*/thought[ \t]*-->""", RegexOption.IGNORE_CASE),
+    "execute_command" to Regex("</execute_command>", RegexOption.IGNORE_CASE),
+    "tool_call" to Regex("</tool_call>", RegexOption.IGNORE_CASE),
+)
+private val dotToolMarker = Regex("""^[ \t]*<!--[ \t]*tool_call:[\w-]+[ \t]*-->""")
 private val dotThoughtPartialSuffix = Regex("""(?::(?:(?:streaming:)?[0-9]*|streaming)?)?[ \t]*-{0,2}""")
 private val dotReplyFence = Regex("^ {0,3}(`{3,}|~{3,})")
 
-/** Removes only the native transcript's internal thought comments from a Dot reply. */
+/** Removes internal thought and tool markup outside fenced examples. */
 fun dotVisibleReply(raw: String, streaming: Boolean = false): String {
     // Only a streaming reply can hide an unfinished comment opener.
-    if (if (streaming) '<' !in raw else "<!--" !in raw) return raw
-    var thought = false
+    if ('<' !in raw) return raw
+    var internalClose: Regex? = null
     var fence: String? = null
     var offset = 0
     return buildString(raw.length) {
@@ -17,7 +25,7 @@ fun dotVisibleReply(raw: String, streaming: Boolean = false): String {
             val newline = raw.indexOf('\n', offset)
             val end = if (newline < 0) raw.length else newline
             var line = raw.substring(offset, end)
-            var removedThought = false
+            var removedMarkup = false
             offset = if (newline < 0) raw.length else newline + 1
             val openFence = fence
             if (openFence != null) {
@@ -27,11 +35,12 @@ fun dotVisibleReply(raw: String, streaming: Boolean = false): String {
                 ) fence = null
             } else {
                 while (true) {
-                    if (thought) {
-                        val close = dotThoughtClose.find(line) ?: break
-                        removedThought = true
+                    val closing = internalClose
+                    if (closing != null) {
+                        val close = closing.find(line) ?: break
+                        removedMarkup = true
                         line = line.substring(close.range.last + 1)
-                        thought = false
+                        internalClose = null
                         if (line.isBlank()) break
                     }
                     val marker = dotReplyFence.find(line)
@@ -40,11 +49,18 @@ fun dotVisibleReply(raw: String, streaming: Boolean = false): String {
                         if (run.first() == '~' || '`' !in line.substring(marker.range.last + 1)) fence = run
                         break
                     }
-                    val open = dotThoughtOpen.find(line) ?: break
-                    thought = true
+                    val toolMarker = dotToolMarker.find(line)
+                    if (toolMarker != null) {
+                        removedMarkup = true
+                        line = line.substring(toolMarker.range.last + 1)
+                        continue
+                    }
+                    val open = dotInternalOpen.find(line) ?: break
+                    val kind = open.groupValues[1].ifEmpty { open.groupValues[2] }.lowercase()
+                    internalClose = dotInternalClose.getValue(kind)
                     line = line.substring(open.range.last + 1)
                 }
-                if (thought || (removedThought && line.isBlank())) continue
+                if (internalClose != null || (removedMarkup && line.isBlank())) continue
                 if (newline < 0 && fence == null && isDotThoughtPrefix(line, streaming)) continue
             }
             append(line)

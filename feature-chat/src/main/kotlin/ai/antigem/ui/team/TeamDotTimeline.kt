@@ -222,14 +222,12 @@ internal fun TeamDotTimelineHost(
         shouldFollow = { shouldAutoScroll && !isUserDragging },
     )
 
-    // Follow growing streaming replies while anchored and user is not scrolling.
-    val lastStreamingLength = (timeline.lastOrNull() as? TeamDotThreadItem.DotBubble)
-        ?.takeIf { it.groupStatus == GroupBubbleStatus.STREAMING }
-        ?.text
-        ?.length
-        ?: 0
-    LaunchedEffect(activeThreadId, visibleItemCount, lastStreamingLength) {
-        if (lastStreamingLength > 0 && timeline.isNotEmpty() && shouldAutoScroll && !isUserDragging && !listState.isScrollInProgress) {
+    // Keep the completed reply in view when it replaces the typing bubble.
+    val lastCompletedReplyId = (timeline.lastOrNull() as? TeamDotThreadItem.DotBubble)
+        ?.takeIf { it.groupStatus == GroupBubbleStatus.COMPLETED && it.text.isNotBlank() }
+        ?.stableKey
+    LaunchedEffect(activeThreadId, visibleItemCount, lastCompletedReplyId) {
+        if (lastCompletedReplyId != null && timeline.isNotEmpty() && shouldAutoScroll && !isUserDragging && !listState.isScrollInProgress) {
             listState.scrollToItem(timeline.lastIndex, scrollOffset = Int.MAX_VALUE / 2)
         }
     }

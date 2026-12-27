@@ -151,39 +151,6 @@ internal class TeamDotConversationStore private constructor(private val appConte
         }
     }
 
-    /**
-     * Applies a coalesced batch of streaming group replies in a single StateFlow emission.
-     */
-    fun updateGroupReplies(threadId: String, items: List<TeamDotThreadItem.DotBubble>, persist: Boolean) = synchronized(lock) {
-        if (items.isEmpty()) return@synchronized
-        val id = threadId.takeIf { tid -> _threads.value.any { it.id == tid } } ?: return@synchronized
-        val isActive = id == _activeThreadId.value
-        val current = if (isActive) readActiveMessagesLocked() else messagesOfThreadLocked(id)
-        var mutable: MutableList<TeamDotThreadItem>? = null
-        var lastPersisted: TeamDotThreadItem.DotBubble? = null
-        for (item in items) {
-            val list = mutable ?: current
-            val idx = list.indexOfFirst { it.id == item.id }
-            if (idx >= 0) {
-                val existing = list[idx] as? TeamDotThreadItem.DotBubble ?: continue
-                val inactiveReply = existing.groupStatus == GroupBubbleStatus.ABORTED && item.groupStatus == GroupBubbleStatus.ABORTED
-                if (existing.groupStatus == GroupBubbleStatus.STREAMING || inactiveReply) {
-                    val target = mutable ?: current.toMutableList().also { mutable = it }
-                    target[idx] = item
-                    lastPersisted = item
-                }
-            }
-        }
-        val updated = mutable ?: return@synchronized
-        messagesCache[id] = updated
-        if (isActive) _activeMessages.value = updated
-        if (persist && lastPersisted != null) {
-            updateThreadSummaryLocked(id, lastPersisted)
-            saveMessagesLocked(id, updated)
-            saveIndexLocked()
-        }
-    }
-
     private fun appendMessageToThreadLocked(threadId: String, item: TeamDotThreadItem) {
         val isActive = threadId == _activeThreadId.value
         val updated = if (isActive) {

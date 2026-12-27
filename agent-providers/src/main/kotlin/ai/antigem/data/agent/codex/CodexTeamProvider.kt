@@ -206,7 +206,10 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                 ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(app).register(threadId)
             }
             // An unavailable Team MCP binding must not prevent a group's direct native work.
-            val child = Child(threadId, codexBinding, cwd, model, normalizedEffort, binding, team.takeIf { enrollment != null }, enrollment)
+            val child = Child(
+                threadId, codexBinding, cwd, model, normalizedEffort, binding,
+                team.takeIf { enrollment != null }, enrollment, request.isolatedDotBranch,
+            )
             if (team != null && enrollment != null) {
                 client.rpc("thread/queue/list", buildJsonObject { put("threadId", threadId) }, binding = codexBinding).getOrThrow()
                 child.recordRootSettings(response, fromSettings = false)
@@ -240,6 +243,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         private val binding: TeamRuntimeBinding,
         private val rootTeam: NativeTeamRuntime?,
         private val rootEnrollment: NativeTeamRuntime.Enrollment?,
+        private val isolatedDotBranch: Boolean,
     ) : NativeTeamChild {
         private val key = SessionKey(binding.profile, ProviderId.CODEX, id)
         override val nativeOwner:TeamNativeOwner? get() = if(binding.isLive() && RustCodexRuntime.isActiveBinding(app,codexBinding)) TeamNativeOwner(key.profile,key.provider.wire,key.conversationId,binding.runtime.id,codexBinding.generation.toString()) else null
@@ -391,6 +395,19 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         ): NativeTeamOutcome {
             var lastSummary = ""
             val streamBuf = StringBuilder()
+            var dotAnswer = ""
+            var hasExplicitFinal = false
+
+            fun recordDotAnswer(item: JsonObject?) {
+                if (item.str("type") != "agentMessage") return
+                val text = item.str("text")?.takeIf { it.isNotBlank() } ?: return
+                when (item.str("phase")) {
+                    "commentary" -> return
+                    "final_answer" -> hasExplicitFinal = true
+                    else -> if (hasExplicitFinal) return
+                }
+                dotAnswer = text
+            }
             var triggered = onOpened == null
             var backoffMs = 1_000L
             var consecutiveCloseFailures = 0
@@ -422,6 +439,11 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                                 val tid = p.str("threadId") ?: p.o("thread").str("id")
                                 if (tid != id) return@collect
 
+                                val eventTurnId = p.str("turnId") ?: p.o("turn").str("id")
+                                if (isolatedDotBranch && eventTurnId != null && activeTurnId != null &&
+                                    activeTurnId != eventTurnId
+                                ) return@collect
+
                                 when (method) {
                                     "thread/settings/updated" -> recordRootSettings(p.o("threadSettings"), fromSettings = true)
                                     "turn/started" -> {
@@ -430,6 +452,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                                         update(TeamSessionStatus.RUNNING)
                                     }
                                     "item/agentMessage/delta" -> {
+                                        if (isolatedDotBranch) return@collect
                                         val delta = p.str("delta").orEmpty()
                                         if (delta.isNotEmpty()) {
                                             streamBuf.append(delta)
@@ -442,7 +465,9 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                                     }
                                     "item/completed" -> {
                                         val item = p.o("item")
-                                        if (item.str("type") == "agentMessage") {
+                                        if (isolatedDotBranch) {
+                                            recordDotAnswer(item)
+                                        } else if (item.str("type") == "agentMessage") {
                                             item.str("text")?.takeIf { it.isNotBlank() }?.let {
                                                 lastSummary = it
                                                 onText(it)
@@ -464,18 +489,29 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                                     }
                                     "turn/completed" -> {
                                         val turn = p.o("turn")
-                                        val turnStatus = turn.str("status") ?: "completed"
+                                        if (isolatedDotBranch) {
+                                            turn.a("items").orEmpty().forEach { recordDotAnswer(it as? JsonObject) }
+                                        }
+                                        val turnStatus = turn.str("status") ?: if (isolatedDotBranch) "" else "completed"
                                         activeTurnId = null
                                         running = false
                                         val outcome = when (turnStatus) {
-                                            "interrupted" -> NativeTeamOutcome(TeamSessionStatus.CANCELLED, lastSummary)
+                                            "interrupted", "cancelled" -> NativeTeamOutcome(TeamSessionStatus.CANCELLED, lastSummary)
                                             "failed" -> NativeTeamOutcome(
                                                 TeamSessionStatus.FAILED,
                                                 turn.o("error").str("message")?.takeIf { it.isNotBlank() } ?: lastSummary,
                                             )
                                             else -> NativeTeamOutcome(
-                                                if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.COMPLETED,
-                                                lastSummary,
+                                                when {
+                                                    canceled -> TeamSessionStatus.CANCELLED
+                                                    isolatedDotBranch && turnStatus != "completed" -> TeamSessionStatus.UNCONFIRMED
+                                                    else -> TeamSessionStatus.COMPLETED
+                                                },
+                                                when {
+                                                    !isolatedDotBranch -> lastSummary
+                                                    turnStatus == "completed" -> dotAnswer
+                                                    else -> ""
+                                                },
                                             )
                                         }
                                         throw TurnCompletedSignal(outcome)

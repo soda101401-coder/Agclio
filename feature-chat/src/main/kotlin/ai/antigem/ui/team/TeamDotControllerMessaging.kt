@@ -3,7 +3,6 @@ package ai.antigem.ui.team
 import ai.antigem.core.voice.CascadedCallSummarySnapshot
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.team.DotGroupTurnResult
-import ai.antigem.data.agent.team.dotVisibleReply
 import ai.antigem.data.agent.team.TeamSessionNode
 import ai.antigem.data.agent.team.DotPersonalMemoryInput
 import ai.antigem.data.agent.team.TeamSessionStatus
@@ -41,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -435,28 +435,6 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
 
     soloJob?.cancel()
     val job = scope.launch(start = CoroutineStart.LAZY) {
-        var latestStreamed = ""
-        val soloCoalescer = StreamBatchCoalescer<String, String>(
-            scope = scope,
-            intervalMs = STREAM_COALESCE_INTERVAL_MS,
-            onFlush = { batch ->
-                val (_, text) = batch.lastOrNull() ?: return@StreamBatchCoalescer
-                coordinatorTyping.value = false
-                onVoiceStreamingText?.invoke(text, true)
-                convStore.upsertMessage(
-                    threadId,
-                    TeamDotThreadItem.DotBubble(
-                        id = pendingId,
-                        text = text,
-                        timestampMs = System.currentTimeMillis(),
-                        isAck = false,
-                        groupStatus = GroupBubbleStatus.STREAMING,
-                        stableKey = pendingId,
-                    ),
-                    persist = false,
-                )
-            },
-        )
         try {
             val projected = RustTeamDotContext.solo(
                 context = appContext,
@@ -504,18 +482,9 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                         convStore.bindBackendConversation(threadId, sessionId)
                     },
                     onTeamRoot = { rootId -> convStore.bindTeamRoot(threadId,rootId) },
-                    onText = { raw ->
-                        val cleaned = if (scheduling != null && isDotScheduleReply(raw, streaming = true)) {
-                            ""
-                        } else cleanDotReplyText(raw)
-                        if (cleaned.isNotEmpty()) {
-                            latestStreamed = cleaned
-                            soloCoalescer.enqueue(pendingId, cleaned)
-                        }
-                    },
                 )
             }
-            soloCoalescer.flushNow()
+            coroutineContext.ensureActive()
             when (result) {
                 is DotGroupTurnResult.Completed -> {
                     var awaitingScheduleConfirmation = false
@@ -528,7 +497,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                             awaitingScheduleConfirmation = true
                             appContext.getString(ai.antigem.core.resources.R.string.team_dot_schedule_pending, draft.task.name)
                         }
-                    } else cleanDotReplyText(result.text).ifEmpty { latestStreamed }
+                    } else cleanDotReplyText(result.text)
                     if (finalText.isNotEmpty()) {
                         convStore.upsertMessage(
                             threadId,
@@ -550,84 +519,32 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                 }
 
                 is DotGroupTurnResult.Aborted -> {
-                    val partial = if (scheduling != null && isDotScheduleReply(result.partialText, streaming = true)) {
-                        latestStreamed
-                    } else cleanDotReplyText(result.partialText).ifEmpty { latestStreamed }
-                    if (partial.isNotEmpty()) {
-                        convStore.upsertMessage(
-                            threadId,
-                            TeamDotThreadItem.DotBubble(
-                                id = pendingId,
-                                text = partial,
-                                timestampMs = System.currentTimeMillis(),
-                                isAck = false,
-                                groupStatus = GroupBubbleStatus.ABORTED,
-                                stableKey = pendingId,
-                            ),
-                            persist = true,
-                        )
-                        onVoiceStreamingText?.invoke(partial, false)
-                    } else {
-                        convStore.removeMessage(threadId, pendingId, persist = false)
-                        onVoiceEndedWithoutReply?.invoke()
-                    }
+                    convStore.removeMessage(threadId, pendingId, persist = false)
+                    onVoiceEndedWithoutReply?.invoke()
                 }
 
                 is DotGroupTurnResult.Failed -> {
-                    if (latestStreamed.isNotEmpty()) {
-                        convStore.upsertMessage(
-                            threadId,
-                            TeamDotThreadItem.DotBubble(
-                                id = pendingId,
-                                text = latestStreamed,
-                                timestampMs = System.currentTimeMillis(),
-                                isAck = false,
-                                groupStatus = GroupBubbleStatus.COMPLETED,
-                                stableKey = pendingId,
-                            ),
-                            persist = true,
-                        )
-                        onVoiceStreamingText?.invoke(latestStreamed, false)
-                    } else {
-                        convStore.upsertMessage(
-                            threadId,
-                            TeamDotThreadItem.DotBubble(
-                                id = pendingId,
-                                text = result.reason.ifBlank { "Request failed." },
-                                timestampMs = System.currentTimeMillis(),
-                                isAck = false,
-                                groupStatus = GroupBubbleStatus.FAILED,
-                                errorReason = result.reason.ifBlank { null },
-                                failed = true,
-                                stableKey = pendingId,
-                            ),
-                            persist = true,
-                        )
-                        onVoiceEndedWithoutReply?.invoke()
-                    }
+                    convStore.upsertMessage(
+                        threadId,
+                        TeamDotThreadItem.DotBubble(
+                            id = pendingId,
+                            text = "",
+                            timestampMs = System.currentTimeMillis(),
+                            isAck = false,
+                            groupStatus = GroupBubbleStatus.FAILED,
+                            errorReason = result.reason.ifBlank { null },
+                            failed = true,
+                            stableKey = pendingId,
+                        ),
+                        persist = true,
+                    )
+                    onVoiceEndedWithoutReply?.invoke()
                 }
             }
         } catch (cancelled: CancellationException) {
-            soloCoalescer.cancel()
-            if (latestStreamed.isNotEmpty()) {
-                convStore.upsertMessage(
-                    threadId,
-                    TeamDotThreadItem.DotBubble(
-                        id = pendingId,
-                        text = latestStreamed,
-                        timestampMs = System.currentTimeMillis(),
-                        isAck = false,
-                        groupStatus = GroupBubbleStatus.ABORTED,
-                        stableKey = pendingId,
-                    ),
-                    persist = true,
-                )
-            } else {
-                convStore.removeMessage(threadId, pendingId, persist = false)
-            }
+            convStore.removeMessage(threadId, pendingId, persist = false)
             throw cancelled
         } finally {
-            soloCoalescer.cancel()
             // An interrupted native turn can finish cleanup after its replacement has started.
             if (soloJob === coroutineContext[Job]) {
                 if (pendingCoordinatorBubbleId == pendingId) {

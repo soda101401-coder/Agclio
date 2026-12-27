@@ -16,7 +16,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,20 +70,6 @@ internal class GroupChatRouter(
     private val stateLock = Any()
     private var turn: Job? = null
     private var runningRoom: String? = null
-    private val streamCoalescer = StreamBatchCoalescer<Pair<String, String>, TeamDotThreadItem.DotBubble>(
-        scope = scope,
-        intervalMs = STREAM_COALESCE_INTERVAL_MS,
-        onFlush = { batch ->
-            val byRoom = HashMap<String, MutableList<TeamDotThreadItem.DotBubble>>(2)
-            batch.forEach { (key, bubble) ->
-                byRoom.getOrPut(key.first) { ArrayList() }.add(bubble)
-            }
-            byRoom.forEach { (roomId, bubbles) ->
-                store.updateGroupReplies(roomId, bubbles, persist = false)
-            }
-        },
-    )
-
     private data class UserWave(
         val user: TeamDotThreadItem.UserBubble,
         val config: TeamDotConfig,
@@ -440,15 +425,12 @@ internal class GroupChatRouter(
         }
         val publicationLock = Any()
         var latestTools = emptyList<ToolRecord>()
-        var latestStreamText = ""
-        var lastStreamEmitMs = 0L
         fun finish(
             status: GroupBubbleStatus,
             text: String = "",
             reason: String? = null,
             replyTo: TeamDotReplyRef? = null,
         ) {
-            streamCoalescer.remove(roomId to streamingBubble.id)
             val finalBubble = streamingBubble.copy(
                 text = text,
                 groupStatus = status,
@@ -490,48 +472,17 @@ internal class GroupChatRouter(
                                 if (!bubbleInserted && (state.tools.isNotEmpty() || state.requests.isNotEmpty())) {
                                     setMemberReading(member.memberId, false)
                                     markMemberReceipt(user.id, member.memberId, GroupReadStatus.SPEAKING)
-                                    store.upsertMessage(roomId, streamingBubble.copy(text = latestStreamText), persist = false)
+                                    store.upsertMessage(roomId, streamingBubble, persist = false)
                                     bubbleInserted = true
                                 }
                                 _executions.update { it + (streamingBubble.id to GroupExecutionPublication(roomId, member, state)) }
                             }
                         } else null,
-                        onText = { rawPartial ->
-                            synchronized(publicationLock) {
-                                val stripped = stripSelfPrefix(rawPartial, member.displayName)
-                                val cleaned = if (policy == GroupRoutingPolicy.AUTONOMOUS) {
-                                    TeamDotGroupProtocol.sanitizeStreamingText(stripped)
-                                } else {
-                                    stripped
-                                        .replace(stopMarker, "")
-                                        .replace(partialStopTail, "")
-                                        .trimEnd()
-                                }
-                                if (cleaned.isNotBlank() && cleaned != latestStreamText) {
-                                    latestStreamText = cleaned
-                                    val now = System.currentTimeMillis()
-                                    if (!bubbleInserted) {
-                                        setMemberReading(member.memberId, false)
-                                        markMemberReceipt(user.id, member.memberId, GroupReadStatus.SPEAKING)
-                                        store.upsertMessage(roomId, streamingBubble.copy(text = cleaned), persist = false)
-                                        bubbleInserted = true
-                                        lastStreamEmitMs = now
-                                    } else {
-                                        lastStreamEmitMs = now
-                                        streamCoalescer.enqueue(roomId to streamingBubble.id, streamingBubble.copy(text = cleaned))
-                                    }
-                                }
-                            }
-                        },
                     )
                 }
                 (if (config.dotWorkProfile == DotWorkProfile.PURE_CHAT) {
                     withTimeoutOrNull(MEMBER_TURN_TIMEOUT_MS) { runNative() }
-                } else runNative()) ?: if (latestStreamText.isNotBlank()) {
-                    DotGroupTurnResult.Aborted(null, latestStreamText)
-                } else {
-                    DotGroupTurnResult.Failed(null, "Reply timed out after 120s")
-                }
+                } else runNative()) ?: DotGroupTurnResult.Failed(null, "Reply timed out after 120s")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -583,11 +534,10 @@ internal class GroupChatRouter(
                     }
                 }
                 is DotGroupTurnResult.Aborted -> {
-                    val text = stripSelfPrefix(result.partialText, member.displayName).replace(stopMarker, "").trim()
-                    if (text.isBlank() && allowSilentPass && latestTools.isEmpty()) {
+                    if (allowSilentPass && latestTools.isEmpty()) {
                         if (bubbleInserted) store.removeMessage(roomId, streamingBubble.id, persist = true)
                     } else {
-                        finish(GroupBubbleStatus.ABORTED, text)
+                        finish(GroupBubbleStatus.ABORTED)
                     }
                 }
                 is DotGroupTurnResult.Failed -> {
@@ -600,10 +550,10 @@ internal class GroupChatRouter(
             return null
         } catch (e: CancellationException) {
             if (bubbleInserted) {
-                if (latestStreamText.isBlank() && allowSilentPass && latestTools.isEmpty()) {
+                if (allowSilentPass && latestTools.isEmpty()) {
                     store.removeMessage(roomId, streamingBubble.id, persist = true)
                 } else {
-                    finish(GroupBubbleStatus.ABORTED, latestStreamText)
+                    finish(GroupBubbleStatus.ABORTED)
                 }
             }
             throw e
@@ -617,7 +567,6 @@ internal class GroupChatRouter(
         private const val MEMBER_TURN_TIMEOUT_MS = 120_000L
 
         private val stopMarker = Regex("\\s*\\[(PASS|DONE)\\][.。!！]*\\s*$", RegexOption.IGNORE_CASE)
-        private val partialStopTail = Regex("\\s*\\[(?:P(?:A(?:S(?:S)?)?)?|D(?:O(?:N(?:E)?)?)?)?$", RegexOption.IGNORE_CASE)
 
         private val selfPrefixRegexLock = Any()
         private val selfPrefixRegexCache = object : LinkedHashMap<String, Regex>(32, 0.75f, true) {
@@ -636,86 +585,5 @@ internal class GroupChatRouter(
             if (displayName.isBlank() || trimmed.isBlank()) return trimmed
             return trimmed.replaceFirst(selfPrefixRegex(displayName), "").trim()
         }
-    }
-}
-
-internal const val STREAM_COALESCE_INTERVAL_MS = 36L
-
-/**
- * Frame-paced coalescer that batches high-frequency streaming updates so at most
- * one flush runs per [intervalMs] window (~27-28 updates/sec).
- */
-internal class StreamBatchCoalescer<K, V>(
-    private val scope: CoroutineScope,
-    private val intervalMs: Long = STREAM_COALESCE_INTERVAL_MS,
-    private val onFlush: (List<Pair<K, V>>) -> Unit,
-) {
-    private val lock = Any()
-    private val pending = LinkedHashMap<K, V>()
-    private var lastFlushMs = 0L
-    private var flushJob: Job? = null
-
-    fun enqueue(key: K, value: V) {
-        val immediate: List<Pair<K, V>>? = synchronized(lock) {
-            pending[key] = value
-            val now = System.currentTimeMillis()
-            val elapsed = now - lastFlushMs
-            if (elapsed >= intervalMs) {
-                flushJob?.cancel()
-                flushJob = null
-                lastFlushMs = now
-                drainLocked()
-            } else {
-                if (flushJob?.isActive != true) {
-                    val waitMs = (intervalMs - elapsed).coerceAtLeast(1L)
-                    flushJob = scope.launch {
-                        delay(waitMs)
-                        val batch = synchronized(lock) {
-                            flushJob = null
-                            if (pending.isEmpty()) return@launch
-                            lastFlushMs = System.currentTimeMillis()
-                            drainLocked()
-                        }
-                        onFlush(batch)
-                    }
-                }
-                null
-            }
-        }
-        if (immediate != null) {
-            onFlush(immediate)
-        }
-    }
-
-    fun remove(key: K) {
-        synchronized(lock) {
-            pending.remove(key)
-        }
-    }
-
-    fun flushNow() {
-        val batch = synchronized(lock) {
-            flushJob?.cancel()
-            flushJob = null
-            if (pending.isEmpty()) return
-            lastFlushMs = System.currentTimeMillis()
-            drainLocked()
-        }
-        onFlush(batch)
-    }
-
-    fun cancel() {
-        synchronized(lock) {
-            flushJob?.cancel()
-            flushJob = null
-            pending.clear()
-        }
-    }
-
-    private fun drainLocked(): List<Pair<K, V>> {
-        val out = ArrayList<Pair<K, V>>(pending.size)
-        pending.entries.forEach { (k, v) -> out.add(k to v) }
-        pending.clear()
-        return out
     }
 }

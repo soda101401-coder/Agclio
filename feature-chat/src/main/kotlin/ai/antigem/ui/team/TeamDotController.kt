@@ -425,19 +425,12 @@ internal data class TeamDotGroupPresenceState(
 
 private val DOT_INTERNAL_HEADER_LINE = Regex("(?m)^\\[(?:Dot IM Chat \\||Team Child Update\\])[^\\n]*\\n?")
 private val DOT_TRAILING_CONTROL_MARKER = Regex("\\s*\\[(?:PASS|DONE)\\][.。!！]*\\s*$", RegexOption.IGNORE_CASE)
-private val DOT_LEADING_CODE_FENCE = Regex("^```[a-zA-Z0-9_-]*\\n?")
-private val DOT_TRAILING_CODE_FENCE = Regex("\\n?```$")
 
 internal fun cleanDotReplyText(raw: String): String {
     val trimmed = dotVisibleReply(raw).trim()
     if (trimmed.isEmpty()) return ""
     return trimmed
         .replace(DOT_INTERNAL_HEADER_LINE, "")
-        .let { text ->
-            if ("<!--" in text) text else text
-                .replace(DOT_LEADING_CODE_FENCE, "")
-                .replace(DOT_TRAILING_CODE_FENCE, "")
-        }
         .replace(DOT_TRAILING_CONTROL_MARKER, "")
         .trim()
 }

@@ -27,7 +27,7 @@ sealed interface DotGroupTurnResult {
     val sessionId: String?
 
     data class Completed(override val sessionId: String, val text: String) : DotGroupTurnResult
-    data class Aborted(override val sessionId: String?, val partialText: String = "") : DotGroupTurnResult
+    data class Aborted(override val sessionId: String?) : DotGroupTurnResult
     data class Failed(override val sessionId: String?, val reason: String) : DotGroupTurnResult
 }
 
@@ -169,7 +169,6 @@ class DotGroupRuntime internal constructor(
         personalMemory: DotPersonalMemoryInput? = null,
         personalConversation: Boolean = personalMemory != null,
         onSession: suspend (String) -> Unit,
-        onText: suspend (String) -> Unit,
         onTeamRoot:suspend(String)->Unit={},
         onExecution: (suspend (DotGroupExecutionUpdate) -> Unit)? = null,
     ): DotGroupTurnResult = withContext(Dispatchers.IO) {
@@ -209,14 +208,6 @@ class DotGroupRuntime internal constructor(
             fun ownsSlot() = members[key] === slot && binding.isLive()
             if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(null)
             var sessionId: String? = null
-            var streamedText = ""
-            val stream: suspend (String) -> Unit = { partial ->
-                val visible = dotVisibleReply(partial, streaming = true)
-                if (ownsSlot() && visible.isNotBlank() && visible != streamedText) {
-                    streamedText = visible
-                    onText(visible)
-                }
-            }
             LocalAgentLifecycleSignal.commitModelSelection()
             _activeTurnCount.update { it + 1 }
             try {
@@ -255,8 +246,8 @@ class DotGroupRuntime internal constructor(
                     // attempted, a missing receipt or result cannot authorize another launch.
                     outcome = session.child.observeDotExecution(::ownsSlot, onExecution) {
                         sendPersonal(session.child) {
-                            if (attachments.isEmpty()) session.child.queueAndObserveTurn(prompt, stream)
-                            else session.child.queueAndObserveTurnWithAttachments(prompt, attachments, stream)
+                            if (attachments.isEmpty()) session.child.queueAndObserveTurn(prompt) {}
+                            else session.child.queueAndObserveTurnWithAttachments(prompt, attachments) {}
                         }
                     }
                 } else {
@@ -290,21 +281,21 @@ class DotGroupRuntime internal constructor(
                     if(nativeRoot)child.nativeOwner?.let{team.scopedRootFor(it)}?.let{onTeamRoot(it)}
                     outcome = child.observeDotExecution(::ownsSlot, onExecution) {
                         sendPersonal(child) {
-                            if (attachments.isEmpty()) child.run(prompt, update = {}, onText = stream)
-                            else child.runWithAttachments(prompt, attachments, update = {}, onText = stream)
+                            if (attachments.isEmpty()) child.run(prompt, update = {})
+                            else child.runWithAttachments(prompt, attachments, update = {})
                         }
                     }
                 }
                 val result = if (outcome == null) {
                     DotGroupTurnResult.Failed(sessionId, "The member turn could not be confirmed")
                 } else {
-                    mapDotOutcome(session.child.id, outcome, ownsSlot(), streamedText)
+                    mapDotOutcome(session.child.id, outcome, ownsSlot())
                 }
                 if (result is DotGroupTurnResult.Completed) {
                     session.lastActiveMs = System.currentTimeMillis()
                     if (recalled != null) session.lastPersonalRecall = recalled
                     session.turnCount += 1
-                    session.estimatedChars += promptSize + maxOf(result.text.length, streamedText.length)
+                    session.estimatedChars += promptSize + result.text.length
                 } else closeSession(slot)
                 result
             } catch (e: CancellationException) {
@@ -345,14 +336,13 @@ class DotGroupRuntime internal constructor(
         sessionId: String,
         outcome: NativeTeamOutcome,
         stillLive: Boolean,
-        fallbackPartialText: String = "",
     ): DotGroupTurnResult = when {
-        !stillLive -> DotGroupTurnResult.Aborted(sessionId, dotVisibleReply(outcome.summary).ifBlank { fallbackPartialText })
+        !stillLive -> DotGroupTurnResult.Aborted(sessionId)
         outcome.status == TeamSessionStatus.COMPLETED ->
-            DotGroupTurnResult.Completed(sessionId, dotVisibleReply(outcome.summary).ifBlank { fallbackPartialText })
+            DotGroupTurnResult.Completed(sessionId, dotVisibleReply(outcome.summary))
         outcome.status == TeamSessionStatus.CANCELLED ||
             outcome.status == TeamSessionStatus.CANCEL_REQUESTED ->
-            DotGroupTurnResult.Aborted(sessionId, dotVisibleReply(outcome.summary).ifBlank { fallbackPartialText })
+            DotGroupTurnResult.Aborted(sessionId)
         else -> DotGroupTurnResult.Failed(
             sessionId,
             dotVisibleReply(outcome.summary).ifBlank { "Turn finished with status ${outcome.status.name}" },

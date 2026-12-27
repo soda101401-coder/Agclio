@@ -317,7 +317,6 @@ internal class TeamDotGroupActions(
                         onSession = { sessionId ->
                             DotIsolatedSessionRegistry.get(appContext).register(sessionId)
                         },
-                        onText = {},
                     )
                 }
                 val summaryText = (result as? DotGroupTurnResult.Completed)?.text?.trim().orEmpty()
