@@ -599,6 +599,13 @@ object MemoryBridgeClient {
     )
 
     @Serializable
+    data class MemoryIndexBlockObservation(
+        val before: String? = null,
+        val references: List<String> = emptyList(),
+        val unresolved: List<String> = emptyList()
+    )
+
+    @Serializable
     data class LearningExcerptValidation(
         val text: String = "",
         val fileName: String? = null
@@ -636,6 +643,20 @@ object MemoryBridgeClient {
             .put("knownReferences", JSONArray(knownReferences.toList()))
         return post("/managed-blocks/index/render", body, scope = storageScope)
             .mapCatching { json.decodeFromJsonElement<MemoryIndexBlockRender>(it) }
+    }
+
+    suspend fun observeMemoryIndexBlock(
+        original: String,
+        global: Boolean,
+        knownReferences: Set<String> = emptySet(),
+        storageScope: String = storageScope(),
+    ): Result<MemoryIndexBlockObservation> {
+        val body = JSONObject()
+            .put("original", original)
+            .put("global", global)
+            .put("knownReferences", JSONArray(knownReferences.toList()))
+        return post("/managed-blocks/index/observe", body, scope = storageScope)
+            .mapCatching { json.decodeFromJsonElement<MemoryIndexBlockObservation>(it) }
     }
 
     suspend fun validateLearningExcerpt(

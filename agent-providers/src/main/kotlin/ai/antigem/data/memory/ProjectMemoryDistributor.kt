@@ -202,8 +202,25 @@ class ProjectMemoryDistributor(context: Context) {
                     val snapshot = inspect(project, storageScope, destination)
                     verify(storageScope, runtimeId)
                     check(snapshot.runtimeId == runtimeId) { "运行环境已切换。" }
-                    ProjectMemoryIndexObservation(destination, ProjectMemoryIndex.references(snapshot.text, project.isEmpty()),
-                        ProjectMemoryIndex.unresolved(snapshot.text, known, project.isEmpty()))
+                    val rustObserved = MemoryBridgeClient.observeMemoryIndexBlock(
+                        original = snapshot.text,
+                        global = project.isEmpty(),
+                        knownReferences = known,
+                        storageScope = storageScope,
+                    ).getOrNull()
+                    if (rustObserved != null) {
+                        ProjectMemoryIndexObservation(
+                            destination,
+                            rustObserved.references.toSet(),
+                            rustObserved.unresolved.toSet(),
+                        )
+                    } else {
+                        ProjectMemoryIndexObservation(
+                            destination,
+                            ProjectMemoryIndex.references(snapshot.text, project.isEmpty()),
+                            ProjectMemoryIndex.unresolved(snapshot.text, known, project.isEmpty()),
+                        )
+                    }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {

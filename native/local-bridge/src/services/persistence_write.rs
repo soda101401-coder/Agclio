@@ -718,6 +718,7 @@ pub(in crate::services::mcp_memory) fn memory_write(state:&SharedStoreState,rout
         "context"=>memory_context::memory_context(state,body),
         "managed-blocks/global-context/render"=>memory_managed_blocks::handle_global_context_render(body),
         "managed-blocks/index/render"=>memory_managed_blocks::handle_memory_index_render(body),
+        "managed-blocks/index/observe"=>memory_managed_blocks::handle_memory_index_observe(body),
         "managed-blocks/excerpt/validate"=>memory_managed_blocks::handle_excerpt_validate(body),
         "sync"=>memory_sync(state,body),
         "save"|"delete"=>memory_edit(state,route,body),

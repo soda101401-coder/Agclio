@@ -182,8 +182,21 @@ class NativeGlobalContextPublisher(context: Context) {
             verify(runtimeId)
             check(snapshot.runtimeId == runtimeId) { "运行环境已切换。" }
             path = snapshot.path
-            val state = NativeGlobalContextBlock.state(snapshot.text, entries)
-            val updated = NativeGlobalContextBlock.render(snapshot.text, entries)
+            val rustRender = MemoryBridgeClient.renderGlobalContextBlock(
+                original = snapshot.text,
+                entries = entries.map {
+                    MemoryBridgeClient.GlobalContextBlockEntry(it.title, it.text, it.enabled, it.nativeOnly)
+                }
+            ).getOrNull()
+            val state = when (rustRender?.state) {
+                "no_instructions" -> NativeGlobalContextState.NO_INSTRUCTIONS
+                "not_published" -> NativeGlobalContextState.NOT_PUBLISHED
+                "in_sync" -> NativeGlobalContextState.IN_SYNC
+                "update_required" -> NativeGlobalContextState.UPDATE_REQUIRED
+                "remove_required" -> NativeGlobalContextState.REMOVE_REQUIRED
+                else -> NativeGlobalContextBlock.state(snapshot.text, entries)
+            }
+            val updated = rustRender?.updated ?: NativeGlobalContextBlock.render(snapshot.text, entries)
             val diagnostic = try {
                 preflight(destination, snapshot, updated)
                 null

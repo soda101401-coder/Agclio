@@ -411,6 +411,36 @@ pub(super) fn handle_memory_index_render(body: &Value) -> io::Result<Value> {
     }))
 }
 
+pub(super) fn handle_memory_index_observe(body: &Value) -> io::Result<Value> {
+    let original = body
+        .get("original")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let global = body
+        .get("global")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let known: BTreeSet<String> = body
+        .get("knownReferences")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let before = memory_index_block(original, global)?.map(str::to_owned);
+    let current_refs = memory_index_references(original, global)?;
+    let unresolved: Vec<String> = current_refs.difference(&known).cloned().collect();
+    Ok(json!({
+        "success": true,
+        "before": before,
+        "references": current_refs.into_iter().collect::<Vec<_>>(),
+        "unresolved": unresolved,
+    }))
+}
+
 pub(super) fn handle_excerpt_validate(body: &Value) -> io::Result<Value> {
     let source = body
         .get("source")
@@ -550,6 +580,38 @@ mod tests {
         assert_ne!(
             learning_excerpt_file_name("/a", "x"),
             learning_excerpt_file_name("/b", "x")
+        );
+    }
+
+    #[test]
+    fn memory_index_observe_reports_references_and_unresolved() {
+        let original = memory_index_render(
+            "# Notes\n",
+            &[
+                "~/.agclio/memory/projects/demo/a.md".to_owned(),
+                "~/.agclio/memory/projects/demo/stale.md".to_owned(),
+            ],
+            false,
+        )
+        .unwrap();
+        let observed = handle_memory_index_observe(&json!({
+            "original": original,
+            "global": false,
+            "knownReferences": ["~/.agclio/memory/projects/demo/a.md"]
+        }))
+        .unwrap();
+        assert_eq!(observed["success"], true);
+        assert!(observed["before"].as_str().unwrap().contains(PROJECT_MEMORY_START));
+        assert_eq!(
+            observed["references"],
+            json!([
+                "~/.agclio/memory/projects/demo/a.md",
+                "~/.agclio/memory/projects/demo/stale.md"
+            ])
+        );
+        assert_eq!(
+            observed["unresolved"],
+            json!(["~/.agclio/memory/projects/demo/stale.md"])
         );
     }
 }
