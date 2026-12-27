@@ -5,9 +5,11 @@
     <string name="screenshot_annotation_preview_failed">Preview unavailable. You can still add the original.</string>
     <string name="screenshot_annotation_save_failed">Could not prepare the draft image. Try again.</string>
     <string name="screenshot_annotation_hint">Drag to draw up to 3 numbered boxes. The original is unchanged.</string>
+    <string name="screenshot_annotation_hint_marked">%1$d/%2$d marked · Send original or marked image</string>
     <string name="screenshot_annotation_undo">Undo box</string>
     <string name="screenshot_annotation_original">Add original</string>
-    <string name="screenshot_annotation_add">Add marked image to draft</string>
+    <string name="screenshot_annotation_original_short">Original</string>
+    <string name="screenshot_annotation_add">Add markup</string>
     <string name="screenshot_annotation_preview">Selected image preview</string>
     <string name="screenshot_annotation_unsupported">This session does not accept marked images directly. You can add the original.</string>
     <string name="screenshot_annotation_access_lost">Photo access is unavailable. Select the image again.</string>

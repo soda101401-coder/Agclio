@@ -9,7 +9,12 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.chatContentColors
+import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.designsystem.DsBlockScanIndicator
 import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -20,22 +25,27 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -259,6 +269,17 @@ private fun ScreenshotAnnotationDialog(
         }
         loading = false
     }
+    val colors = MaterialTheme.colorScheme
+    val interactionAccent = chatContentColors().interaction
+    val isDark = isAppInDarkTheme()
+    val statusText = when {
+        loading -> stringResource(R.string.screenshot_annotation_loading)
+        source == null -> stringResource(R.string.screenshot_annotation_preview_failed)
+        saveFailed -> stringResource(R.string.screenshot_annotation_save_failed)
+        !allowsMarkup -> stringResource(R.string.screenshot_annotation_unsupported)
+        boxes.isNotEmpty() -> stringResource(R.string.screenshot_annotation_hint_marked, boxes.size, MAX_SCREENSHOT_BOXES)
+        else -> stringResource(R.string.screenshot_annotation_hint)
+    }
     DsFullScreenDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         dismissOnBackPress = !saving,
@@ -272,6 +293,29 @@ private fun ScreenshotAnnotationDialog(
                     navigationIcon = DsRoundedIcons.Close,
                     navigationDescription = stringResource(R.string.accounts_ui_cancel),
                     onNavigateBack = { if (!saving) onDismiss() },
+                    scrolled = false,
+                    titleTrailing = if (boxes.isNotEmpty()) {
+                        {
+                            Text(
+                                text = "${boxes.size}/$MAX_SCREENSHOT_BOXES",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = interactionAccent,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(interactionAccent.copy(alpha = if (isDark) 0.18f else 0.10f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    } else null,
+                    actions = {
+                        DsTopBarIconButton(
+                            icon = DsRoundedIcons.Undo,
+                            contentDescription = stringResource(R.string.screenshot_annotation_undo),
+                            enabled = boxes.isNotEmpty() && !saving,
+                            onClick = { boxes = boxes.dropLast(1) },
+                        )
+                    },
                 )
             },
             footer = {
@@ -280,57 +324,97 @@ private fun ScreenshotAnnotationDialog(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DsButton(stringResource(R.string.screenshot_annotation_undo),
-                            onClick = { boxes = boxes.dropLast(1) }, enabled = boxes.isNotEmpty() && !saving,
-                            modifier = Modifier.weight(1f), kind = DsButtonKind.SECONDARY)
-                        DsButton(stringResource(R.string.accounts_ui_cancel), onDismiss,
-                            enabled = !saving, modifier = Modifier.weight(1f), kind = DsButtonKind.SECONDARY)
-                    }
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (saveFailed) colors.error else colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     if (boxes.isEmpty()) {
-                        DsButton(stringResource(R.string.screenshot_annotation_original), onAddOriginal,
-                            enabled = !loading && !saving, modifier = Modifier.fillMaxWidth())
+                        DsButton(
+                            text = stringResource(R.string.screenshot_annotation_original),
+                            onClick = onAddOriginal,
+                            enabled = !loading && !saving,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     } else {
-                        DsButton(stringResource(R.string.screenshot_annotation_add), modifier = Modifier.fillMaxWidth(),
-                            loading = saving, enabled = allowsMarkup, onClick = {
-                                val bitmap = source ?: return@DsButton
-                                val marks = boxes
-                                saving = true
-                                saveFailed = false
-                                scope.launch {
-                                    try {
-                                        onSave(bitmap, marks)
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (_: Exception) {
-                                        saveFailed = true
-                                    } finally {
-                                        saving = false
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            DsButton(
+                                text = stringResource(R.string.screenshot_annotation_original_short),
+                                onClick = onAddOriginal,
+                                enabled = !loading && !saving,
+                                modifier = Modifier.weight(1f),
+                                kind = DsButtonKind.SECONDARY,
+                            )
+                            DsButton(
+                                text = stringResource(R.string.screenshot_annotation_add),
+                                modifier = Modifier.weight(1.35f),
+                                loading = saving,
+                                enabled = allowsMarkup,
+                                onClick = {
+                                    val bitmap = source ?: return@DsButton
+                                    val marks = boxes
+                                    saving = true
+                                    saveFailed = false
+                                    scope.launch {
+                                        try {
+                                            onSave(bitmap, marks)
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (_: Exception) {
+                                            saveFailed = true
+                                        } finally {
+                                            saving = false
+                                        }
                                     }
-                                }
-                            })
+                                },
+                            )
+                        }
                     }
                 }
             },
         ) {
-            Column(
+            val stageShape = RoundedCornerShape(20.dp)
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(stageShape)
+                    .background(colors.surfaceContainerLow)
+                    .border(AgclioDesign.borders.hairline, colors.outlineVariant.copy(alpha = 0.45f), stageShape)
+                    .padding(12.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(stringResource(when {
-                    loading -> R.string.screenshot_annotation_loading
-                    source == null -> R.string.screenshot_annotation_preview_failed
-                    saveFailed -> R.string.screenshot_annotation_save_failed
-                    !allowsMarkup -> R.string.screenshot_annotation_unsupported
-                    else -> R.string.screenshot_annotation_hint
-                }), style = MaterialTheme.typography.bodyMedium)
-                source?.let { bitmap ->
-                    ScreenshotCanvas(bitmap, boxes, allowsMarkup && !saving) { box ->
-                        if (boxes.size < MAX_SCREENSHOT_BOXES) boxes = boxes + box
+                when {
+                    loading -> {
+                        DsBlockScanIndicator(
+                            color = colors.onSurfaceVariant,
+                            blockCount = 3,
+                            blockWidth = 4.dp,
+                            blockHeight = 7.dp,
+                            blockSpacing = 2.dp,
+                            lift = 2.dp,
+                            cornerRadius = 1.5.dp,
+                        )
+                    }
+                    source != null -> {
+                        ScreenshotCanvas(source!!, boxes, allowsMarkup && !saving) { box ->
+                            if (boxes.size < MAX_SCREENSHOT_BOXES) boxes = boxes + box
+                        }
+                    }
+                    else -> {
+                        Text(
+                            text = stringResource(R.string.screenshot_annotation_preview_failed),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
                     }
                 }
             }
@@ -350,30 +434,37 @@ private fun ScreenshotCanvas(
     val currentOnBox by rememberUpdatedState(onBox)
     val markPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     val image = remember(bitmap) { bitmap.asImageBitmap() }
+    val frameShape = RoundedCornerShape(12.dp)
+    val frameBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     BoxWithConstraints(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
         val ratio = bitmap.width.toFloat() / bitmap.height
-        val heightLimit = if (ratio < .5f) 330.dp else 250.dp
-        val imageWidth = minOf(maxWidth, heightLimit * ratio)
-        val imageHeight = imageWidth / ratio
-        Box(Modifier.size(imageWidth, imageHeight).pointerInput(enabled, boxes.size) {
-            if (!enabled || boxes.size >= MAX_SCREENSHOT_BOXES) return@pointerInput
-            fun Offset.normalized() = Offset(x / size.width, y / size.height)
-            detectDragGestures(
-                onDragStart = { start = it.normalized(); end = start },
-                onDragEnd = {
-                    start?.let { a -> end?.let { b -> screenshotBox(a, b)?.let(currentOnBox) } }
-                    start = null
-                    end = null
-                },
-                onDragCancel = { start = null; end = null },
-            ) { change, _ ->
-                end = change.position.normalized()
-                change.consume()
-            }
-        }) {
+        val imageWidth = minOf(maxWidth, maxHeight * ratio).coerceAtLeast(1.dp)
+        val imageHeight = (imageWidth / ratio).coerceAtLeast(1.dp)
+        Box(
+            Modifier
+                .size(imageWidth, imageHeight)
+                .clip(frameShape)
+                .border(AgclioDesign.borders.hairline, frameBorder, frameShape)
+                .pointerInput(enabled, boxes.size) {
+                    if (!enabled || boxes.size >= MAX_SCREENSHOT_BOXES) return@pointerInput
+                    fun Offset.normalized() = Offset(x / size.width, y / size.height)
+                    detectDragGestures(
+                        onDragStart = { start = it.normalized(); end = start },
+                        onDragEnd = {
+                            start?.let { a -> end?.let { b -> screenshotBox(a, b)?.let(currentOnBox) } }
+                            start = null
+                            end = null
+                        },
+                        onDragCancel = { start = null; end = null },
+                    ) { change, _ ->
+                        end = change.position.normalized()
+                        change.consume()
+                    }
+                }
+        ) {
             Image(image, contentDescription = stringResource(R.string.screenshot_annotation_preview),
                 modifier = Modifier.fillMaxSize())
             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
