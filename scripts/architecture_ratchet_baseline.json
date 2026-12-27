@@ -13,7 +13,7 @@
     "core-bridge/src/main/kotlin/ai/antigem/data/session/SessionRuntimeModels.kt": 833,
     "core-platform/src/main/kotlin/ai/antigem/data/local/RustPublicServices.kt": 964,
     "core-platform/src/main/kotlin/ai/antigem/data/local/TeamControlClient.kt": 1103,
-    "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatViewModel.kt": 1515,
+    "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatViewModel.kt": 1210,
     "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatViewModelSending.kt": 845,
     "native/local-bridge/src/acp_host.rs": 883,
     "native/local-bridge/src/agy_hub.rs": 838,
@@ -64,6 +64,6 @@
   },
   "provider_branch_leak": {
     "core-bridge/src/main/kotlin/ai/antigem/data/session/RustAgentChatBackend.kt": 0,
-    "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatViewModel.kt": 221
+    "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatViewModel.kt": 33
   }
 }

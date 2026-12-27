@@ -69,18 +69,7 @@ private fun ChatViewModel.applyAgentSelectionToView(agents: Set<AgentKind>, befo
         }
     }
     if (newChatAgent.value !in agents) claudePrefs.setNewChatAgent(if (AgentKind.AGY in agents) AgentKind.AGY else agents.first())
-    if (AgentKind.AGY in agents && AgentKind.AGY !in before) agyBackend.start()
-    if (AgentKind.CLAUDE in agents) {
-        claudeBackend.start()
-        claudeAccount.refreshStatus()
-    }
-    if (AgentKind.OPENCODE in agents) openCodeBackend.start() else openCodeBackend.stop()
-    if (AgentKind.CODEX in agents) codexBackend.start() else codexBackend.stop()
-    if (AgentKind.DSH in agents) {
-        if (ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(app)) {
-            dshBackend.start(userInitiated = false)
-        }
-    } else dshBackend.detachDisabledProvider()
+    nativeProviders.applySelection(enabled = agents, previous = before)
     val cur = store.currentConversation.value
     if (cur == null || (cur.acpProvider == null && cur.agent !in agents)) startNewChat()
     if (authoritative) return
@@ -104,15 +93,11 @@ internal fun ChatViewModel.retryConnectionsImpl() {
     when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.PASEO -> paseoBackend.reconnect()
         AgentBackendRegistry.Owner.ACP -> conversation?.id?.let(acpBackend::reconnectByUser)
-        AgentBackendRegistry.Owner.NATIVE -> {
-            if (isAgyEnabled) agyBackend.retryConnections()
-            val remote = AuthPreferences.isRemoteEndpoint()
-            val agent = conversation?.agent
-            if (isClaudeEnabled && agent == AgentKind.CLAUDE) claudeBackend.retryConnections()
-            if (isOpenCodeEnabled && (remote || agent == AgentKind.OPENCODE)) openCodeBackend.retryConnections()
-            if (isCodexEnabled && (remote || agent == AgentKind.CODEX)) codexBackend.retryConnections()
-            if (isDshEnabled && agent == AgentKind.DSH) dshBackend.retryConnections()
-        }
+        AgentBackendRegistry.Owner.NATIVE -> nativeProviders.retryConnections(
+            enabled = enabledAgents.value,
+            isRemote = AuthPreferences.isRemoteEndpoint(),
+            focusedAgent = conversation?.agent,
+        )
     }
 }
 
@@ -129,7 +114,7 @@ internal fun ChatViewModel.onAppReturnedFromBackgroundImpl(awayMs: Long) {
     isAppInBackground = false
     val networkInterrupted = networkInterruptedWhileBackgrounded || !isNetworkConnectedState.value
     networkInterruptedWhileBackgrounded = false
-    if (isCodexEnabled) codexBackend.resumeEventFeedAfterBackground()
+    nativeProviders.onReturnedFromBackground(enabledAgents.value)
     val hostStatus = ai.antigem.data.local.LocalServerManager.rustHostStatus.value
     val localHostUnhealthy = !AuthPreferences.currentRemoteMode &&
         (hostStatus is ai.antigem.data.local.LocalServerStatus.Error ||
@@ -172,19 +157,8 @@ internal fun ChatViewModel.onAppForegroundedImpl(forceReconnect: Boolean = false
         ai.antigem.data.local.LocalAgentLifecycleSignal.focus.value?.let {
             ai.antigem.data.local.LocalAgentLifecycleSignal.isFocused(agent, it.runtimeId)
         } == true
-    if (isAgyEnabled && shouldRestore(AgentKind.AGY)) agyBackend.onAppForegrounded()
+    nativeProviders.restoreForeground(enabledAgents.value, ::shouldRestore)
     paseoBackend.refreshIfInUse()
-    if (isClaudeEnabled && shouldRestore(AgentKind.CLAUDE)) {
-        claudeBackend.onAppForegrounded()
-        // the CLI may have been installed or signed in from a terminal meanwhile
-        if (claudeAccount.state.value != ai.antigem.data.agent.claude.ClaudeStatus.READY) claudeAccount.refreshStatus()
-        // back after a while: the login may have expired meanwhile, which `auth status` alone does not notice
-        else if (System.currentTimeMillis() - claudeAccount.usageUpdatedAt.value > 30 * 60_000L)
-            claudeAccount.refreshUsage(force = true, recheckSignIn = true)
-    }
-    if (isOpenCodeEnabled && shouldRestore(AgentKind.OPENCODE)) openCodeBackend.onAppForegrounded()
-    if (isCodexEnabled && shouldRestore(AgentKind.CODEX)) codexBackend.onAppForegrounded()
-    if (isDshEnabled && shouldRestore(AgentKind.DSH)) dshBackend.onAppForegrounded()
     backendRegistry.refreshRustSessions(enabledAgents.value)
     val forceAuthSync = forceReconnect || ai.antigem.data.session.RustBridgeControlStore.consumePendingAuthRefresh()
     viewModelScope.launch {
@@ -352,11 +326,7 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
         android.util.Log.w("ChatViewModel", "Could not register network callback: ${e.message}")
     }
 
-    if (isAgyEnabled) agyBackend.start()
-    if (isClaudeEnabled) claudeBackend.start()
-    if (isOpenCodeEnabled) openCodeBackend.start()
-    if (isCodexEnabled) codexBackend.start()
-    if (isDshEnabled && ai.antigem.data.local.DshLocalRuntime.usesRemoteEndpoint(getApplication())) dshBackend.start(userInitiated = false)
+    nativeProviders.startEnabled(enabledAgents.value)
     installPhoneAutomationSync()
     // Create the initial chat through the selected backend, not AGY's constructor.
     if (store.currentConversation.value == null) startNewChat()
@@ -375,13 +345,7 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
     claudeConfig.onPluginsChanged = { claudeBackend.refreshInfo(force = true) }
     viewModelScope.launch {
         ai.antigem.data.skills.AgentSkillsClient.changes.collect { agent ->
-            when (agent) {
-                AgentKind.CLAUDE -> if (isClaudeEnabled) claudeBackend.refreshInfo(force = true)
-                AgentKind.CODEX -> if (isCodexEnabled) codexBackend.refreshSkills()
-                AgentKind.AGY -> if (isAgyEnabled) ai.antigem.data.remote.SlashCommandsCache.refresh()
-                AgentKind.OPENCODE -> if (isOpenCodeEnabled) openCodeBackend.refreshSlashCommands()
-                AgentKind.DSH -> if (isDshEnabled) dshBackend.refreshSlashCommands()
-            }
+            nativeProviders.onSkillsChanged(agent, enabledAgents.value)
         }
     }
     claudeConfig.onCliChanged = {
@@ -401,15 +365,7 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
                 wasOnline = null
                 return@collect
             }
-            if (isOpenCodeEnabled && online && wasOnline == false) openCodeBackend.retryConnections()
-            if (isCodexEnabled && online && wasOnline == false) codexBackend.retryConnections()
-            if (isClaudeEnabled) {
-                if (online && wasOnline == false) {
-                    claudeAccount.refreshStatus()
-                    claudeBackend.retryConnections()
-                }
-                if (!online && wasOnline == true) claudeAccount.onBridgeOffline()
-            }
+            nativeProviders.onRemoteBridgeStateChanged(enabledAgents.value, online, wasOnline)
             wasOnline = online
         }
     }
@@ -480,12 +436,7 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
             if (AuthPreferences.isRemoteEndpoint()) "remote:" + AuthPreferences.currentBridgeHttpUrl
             else runtime.id
         }.distinctUntilChanged().drop(1).collect {
-            if (isCodexEnabled) codexBackend.onDefaultRuntimeChanged()
-            if (isOpenCodeEnabled) openCodeBackend.onDefaultRuntimeChanged()
-            if (isClaudeEnabled) {
-                claudeAccount.refreshStatus()
-                launch(Dispatchers.IO) { claudeBackend.refreshSessions() }
-            }
+            nativeProviders.onDefaultRuntimeChanged(enabledAgents.value)
         }
     }
     viewModelScope.launch {

@@ -175,33 +175,22 @@ internal fun ChatViewModel.focusedSlashCommandsFor(conv: Conversation?, draftAge
         )
         return UnifiedSlashCommands.mergeBackendCommands(rust, cached)
     }
-    val transportCatalog = when (mode.nativeAgent) {
-        AgentKind.CLAUDE -> claudeBackend.slashCommands.value
-        AgentKind.CODEX -> codexBackend.slashCommands.value
-        AgentKind.OPENCODE -> openCodeBackend.slashCommands.value
-        AgentKind.DSH -> dshBackend.slashCommands.value
-        AgentKind.AGY, null -> emptyList()
-    }
+    val transportCatalog = nativeProviders[mode.nativeAgent]?.slashCommands?.value.orEmpty()
     return UnifiedSlashCommands.mergeBackendCommands(rust, transportCatalog)
 }
 
 internal fun ChatViewModel.buildFocusedBackendSlashCommandsFlow(): StateFlow<List<SlashCommandItem>> {
-    val catalogChanges = combine(claudeBackend.slashCommands, codexBackend.slashCommands,
-        openCodeBackend.slashCommands, dshBackend.slashCommands,
-        ai.antigem.data.remote.SlashCommandsCache.snapshot) { _, _, _, _, _ -> Unit }
+    val catalogFlows: List<Flow<Any?>> = nativeProviders.slashCommandFlows() +
+        ai.antigem.data.remote.SlashCommandsCache.snapshot
+    val catalogChanges = combine(catalogFlows) { Unit }
     return combine(store.currentConversation, newChatAgent, focusedRustSnapshots, catalogChanges) { conv, draft, _, _ ->
         focusedSlashCommandsFor(conv, draft)
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 }
 
 internal suspend fun ChatViewModel.refreshFocusedSlashCommands(mode: ChatAgentMode) {
-    when {
-        mode.isPaseo -> rustPaseoBackend.refreshSessions()
-        mode.isClaude -> claudeBackend.refreshInfoForChat()
-        mode.isCodex -> codexBackend.refreshSkills(force = false)
-        mode.isOpenCode -> openCodeBackend.refreshSlashCommands()
-        mode.isDsh -> dshBackend.refreshSlashCommands()
-    }
+    if (mode.isPaseo) rustPaseoBackend.refreshSessions()
+    else nativeProviders[mode.nativeAgent]?.refreshSlashCommands?.invoke()
 }
 
 internal fun ChatViewModel.messageSendActionsFor(
@@ -255,31 +244,6 @@ internal fun ChatViewModel.buildBackendConnectivityStateFlow(): StateFlow<ChatBa
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatBackendConnectivityState())
 }
 
-private class PlanModeBinding(
-    val active: Flow<Boolean>,
-    val exit: (conversationId: String?) -> Unit,
-)
-
-private fun ChatViewModel.planModeBindingFor(kind: AgentKind?): PlanModeBinding? = when (kind) {
-    AgentKind.DSH -> PlanModeBinding(
-        active = dshBackend.planModeActive,
-        exit = { dshBackend.exitPlanMode() },
-    )
-    AgentKind.CODEX -> PlanModeBinding(
-        active = codexBackend.planMode.map { it == true },
-        exit = { conversationId -> codexBackend.setPlanMode(false, conversationId) },
-    )
-    AgentKind.CLAUDE -> PlanModeBinding(
-        active = claudeBackend.permissionMode.map { it.equals("plan", ignoreCase = true) },
-        exit = { claudeBackend.setComposerPlanMode(false) },
-    )
-    AgentKind.AGY -> PlanModeBinding(
-        active = securityManager.isPlanModeActive,
-        exit = { securityManager.setPlanningMode(false) },
-    )
-    AgentKind.OPENCODE, null -> null
-}
-
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun ChatViewModel.buildFocusedPlanModeActiveFlow(): StateFlow<Boolean> = combine(
     store.currentConversation,
@@ -287,7 +251,7 @@ internal fun ChatViewModel.buildFocusedPlanModeActiveFlow(): StateFlow<Boolean> 
 ) { conv, draftAgent ->
     if (conv?.readOnly == true) null else ChatAgentMode(conv, draftAgent).nativeAgent
 }.distinctUntilChanged().flatMapLatest { kind ->
-    planModeBindingFor(kind)?.active ?: flowOf(false)
+    nativeProviders[kind]?.planMode?.active ?: flowOf(false)
 }.distinctUntilChanged()
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
@@ -295,7 +259,7 @@ internal fun ChatViewModel.exitFocusedPlanModeImpl() {
     val conv = store.currentConversation.value
     if (conv?.readOnly == true) return
     val kind = ChatAgentMode(conv, newChatAgent.value).nativeAgent
-    planModeBindingFor(kind)?.exit?.invoke(conv?.id)
+    nativeProviders[kind]?.planMode?.exit?.invoke(conv?.id)
 }
 
 @androidx.compose.runtime.Immutable
