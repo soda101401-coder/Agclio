@@ -21,7 +21,7 @@ import kotlinx.coroutines.sync.withLock
  * Orchestrates full-duplex Voice Mode across five interchangeable engines:
  * - AGENT_CASCADED: local/API/Hub STT -> Agclio coding agent -> streaming sentence-by-sentence TTS
  * - AGY_NATIVE: Antigravity Hub native `jetski-voice-proto` WebSocket (16kHz-in / 24kHz-out)
- * - CODEX_NATIVE: Codex CLI experimental `thread/realtime` WebSocket bridge
+ * - CODEX_NATIVE: Codex CLI experimental `thread/realtime` with WebRTC or API-key PCM
  * - OPENAI_REALTIME: GA OpenAI Realtime 24kHz PCM WebSocket with server_vad barge-in
  * - GEMINI_LIVE: Gemini Live BidiGenerateContent 16kHz-in / 24kHz-out WebSocket
  */
@@ -48,7 +48,7 @@ class VoiceModeSessionController(
     resolveClaudeAccessToken: suspend () -> Result<ClaudeVoiceAccess> = {
         Result.failure(IllegalStateException("Claude Code OAuth is not configured."))
     },
-    transcribeViaAgyHub: (suspend (wavBytes: ByteArray, language: String) -> Result<String>)? = null,
+    streamViaAgyHub: (() -> AgyDictationStream)? = null,
     private val resolveAutoSttConfig: ((autoStopOnSilence: Boolean) -> DictationRequestConfig)? = null,
     private val resolveFallbackSttConfig: ((autoStopOnSilence: Boolean) -> DictationRequestConfig)? = null,
     private val resolveAutoTtsConfig: ((VoiceSettings) -> TtsRequestConfig)? = null,
@@ -60,7 +60,7 @@ class VoiceModeSessionController(
         context = appContext,
         scope = scope,
         resolveClaudeAccessToken = resolveClaudeAccessToken,
-        transcribeViaAgyHub = transcribeViaAgyHub,
+        streamViaAgyHub = streamViaAgyHub,
         resolveAutoConfig = resolveAutoSttConfig,
         resolveFallbackConfig = resolveFallbackSttConfig
     )
@@ -82,6 +82,7 @@ class VoiceModeSessionController(
     fun stopVoicePreview() = agyPreview.stop()
     internal var agyPrepareJob: Job? = null
     internal var codexJob: Job? = null
+    internal var codexTransport: CodexRealtimeTransport? = null
     internal var codexPlaybackJob: Job? = null
 
     internal val _state = MutableStateFlow(VoiceSessionState())
@@ -273,6 +274,7 @@ class VoiceModeSessionController(
         agyPrepareJob = null
         agyVoiceClient.disconnect()
         codexJob?.cancel()
+        codexTransport = null
         codexPlaybackJob?.cancel()
         codexPlaybackJob = null
         engineToStop?.stop()
@@ -339,6 +341,7 @@ class VoiceModeSessionController(
         }
         if (nextMuted) _inputAmplitude.value = 0f
         synchronized(engineLock) { duplexEngine }?.setMuted(nextMuted)
+        codexTransport?.setMuted(nextMuted)
 
         if (activeEngine == VoiceModeEngine.AGENT_CASCADED) {
             if (nextMuted) {
@@ -393,6 +396,11 @@ class VoiceModeSessionController(
             VoiceModeEngine.AGY_NATIVE,
             VoiceModeEngine.CODEX_NATIVE,
             VoiceModeEngine.GEMINI_LIVE -> {
+                val peer = codexTransport?.takeIf { activeEngine == VoiceModeEngine.CODEX_NATIVE && it.usesPeerAudio }
+                if (peer != null) {
+                    peer.interruptOutput()
+                    return // The provider's output-buffer event confirms that remote playback stopped.
+                }
                 synchronized(engineLock) { duplexEngine }?.flushPlayback()
                 _outputAmplitude.value = 0f
                 _state.update {
