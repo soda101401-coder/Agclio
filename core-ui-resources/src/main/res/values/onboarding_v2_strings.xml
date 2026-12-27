@@ -32,7 +32,7 @@
 
     <string name="onboarding_tools_section">Base Tools</string>
     <string name="onboarding_tools_required_badge">Required</string>
-    <string name="onboarding_tool_node_desc">Required for DSH, Paseo, and MCP runtime</string>
+    <string name="onboarding_tool_node_desc">Required for DSH and MCP runtime</string>
     <string name="onboarding_tool_git_desc">Required for repositories and plugin installation</string>
     <string name="onboarding_tool_python_desc">Scripting and automation</string>
 
@@ -71,7 +71,6 @@
     <string name="onboarding_cli_codex_desc">OpenAI terminal coding agent</string>
     <string name="onboarding_cli_opencode_desc">Multi-model open-source local coding agent</string>
     <string name="onboarding_cli_dsh_desc">Node-based local shell and workflow harness</string>
-    <string name="onboarding_cli_paseo_desc">Node-based cross-device mobile agent</string>
 
     <string name="onboarding_progress_linux">Preparing Linux runtime…</string>
     <string name="onboarding_progress_tools">Installing base tools…</string>

@@ -16,7 +16,7 @@ internal fun chatHistoryPlaceholder(
     if (hasBlockingFeedback) return ChatHistoryPlaceholder.DEFAULT
     if (hasLocalAcpHistoryMessages) return ChatHistoryPlaceholder.QUIET
     val pendingHistory = isExisting && (isLoading || hasUserMessages)
-    if (conversation?.agent == AgentKind.CODEX && conversation.acpProvider == null && !conversation.paseo) {
+    if (conversation?.agent == AgentKind.CODEX && conversation.acpProvider == null) {
         // Only a genuinely new draft gets the new-chat welcome. A native thread waits for its
         // real transcript without switching to a loading or greeting surface.
         return if (pendingHistory || !conversation.id.startsWith("codex-new-")) ChatHistoryPlaceholder.QUIET

@@ -6,7 +6,6 @@
 
 package ai.antigem.ui.chat
 
-import ai.antigem.data.agent.isPaseoDraftId
 
 import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.core.resources.R
@@ -70,7 +69,7 @@ internal fun ChatComposerQuickModelPopoverHost(
     onFinishQuickModel: (QuickModelEntry?) -> Unit,
     modelMenuTrigger: DsPopupTriggerState,
 ) {
-    if (!quickModelOpen || quickAnchor == null || composerWidthPx <= 0 || state.isPaseoChat || state.isReadOnlyChat) return
+    if (!quickModelOpen || quickAnchor == null || composerWidthPx <= 0 || state.isReadOnlyChat) return
     val allModelsLabel = stringResource(R.string.chat_quick_model_all_models)
     val quickEntries = remember(
         allModelsLabel,
@@ -164,7 +163,6 @@ internal fun ChatComposerModelControls(
     val draftAgent = state.draftAgent
     val selectedModelId = state.selectedModelId
     val currentModel = state.currentModel
-    val isPaseoChat = state.isPaseoChat
     fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
     val primaryAgent = currentConv?.agent ?: draftAgent
     val chatControlQuotaFlow = remember(viewModel, currentConv?.id, primaryAgent) {
@@ -295,7 +293,7 @@ private fun routedComposerSections(
         }
     }
     val context = LocalContext.current
-    val provider = state.currentConv?.acpProvider?.takeUnless { state.isPaseoChat }
+    val provider = state.currentConv?.acpProvider
     val surface = viewModel.routedControlSurface(controls)
     val controlGroups = when {
         surface == null -> emptyList()
@@ -394,7 +392,7 @@ private fun rememberDraftQuickPanelControls(
         failure = null
         try {
             val localNative = owner.runtimeId != null && panelProvider != ProviderId.ACP &&
-                panelProvider != ProviderId.PASEO && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+                !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
             // Android publishes native readiness/auth after its enabled CLI
             // launch. A passive model panel must never wake or restart it.
             if (localNative) {

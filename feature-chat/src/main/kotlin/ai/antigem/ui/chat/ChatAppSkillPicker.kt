@@ -66,7 +66,7 @@ private data class AppSkillTarget(
 private fun ChatViewModel.appSkillTarget(context: Context): AppSkillTarget? {
     val origin = currentSendOrigin()
     val runtime = RuntimeEnvironments.current(context)
-    if (origin.paseo || origin.cloud || origin.localRuntimeId != runtime.id || !runtime.isInstalled) return null
+    if (origin.cloud || origin.localRuntimeId != runtime.id || !runtime.isInstalled) return null
     val agent = origin.agent ?: newChatAgent.value
     val attachable = if (isAcpActive) {
         origin.conversationId != null

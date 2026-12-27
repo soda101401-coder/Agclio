@@ -574,7 +574,7 @@ internal object AgentLiveUpdateNotification {
     ): String {
         val snap = active.singleOrNull()
         if (snap != null) {
-            val agent = if (conversation?.paseo == true) "Paseo" else agentShortLabel(snap.agent)
+            val agent = agentShortLabel(snap.agent)
             val ops = buildCompactOperationsText(app, snap, maxItems = 2)
             val steps = snap.totalSteps?.takeIf { it > 0 }?.let { "${snap.completedSteps.coerceIn(0, it)}/$it" }
             if (ops.isNotBlank() || steps != null) {
@@ -589,9 +589,7 @@ internal object AgentLiveUpdateNotification {
             if (model != null) return if (model.startsWith("$agent · ", ignoreCase = true)) model else "$agent · $model"
             return agent
         }
-        val convById = conversations.associateBy { it.id }
-        fun shortName(item: AgentRunSnapshot): String =
-            if (convById[item.conversationId]?.paseo == true) "Paseo" else agentShortLabel(item.agent)
+        fun shortName(item: AgentRunSnapshot): String = agentShortLabel(item.agent)
         val attention = active.firstOrNull { it.phase.needsAttention }
         if (attention != null) {
             val others = active.size - 1

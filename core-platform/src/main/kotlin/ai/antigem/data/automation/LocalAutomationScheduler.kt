@@ -395,8 +395,7 @@ object LocalAutomationScheduler {
         runImmediately: Boolean = false
     ): AutomationLedger {
         val old = state.tasks.singleOrNull { it.id == task.id }
-        require(task.engine != AutomationEngine.INSPECTION && old?.engine != AutomationEngine.INSPECTION &&
-            !task.engine.retired && old?.engine?.retired != true)
+        require(task.engine != AutomationEngine.INSPECTION && old?.engine != AutomationEngine.INSPECTION)
         require((old?.revision ?: 0L) == task.revision && old?.activeRun.orEmpty().isEmpty())
         val base = task.copy(
             revision = task.revision + 1,
@@ -417,7 +416,7 @@ object LocalAutomationScheduler {
     fun toggleTask(context: Context, taskId: String, enabled: Boolean) {
         update(context) { state ->
             val task = state.tasks.single { it.id == taskId }
-            require(task.activeRun.isEmpty() && !task.engine.retired)
+            require(task.activeRun.isEmpty())
             val base = task.copy(enabled = enabled, revision = task.revision + 1,
                 manualPending = false, deferredUntilMs=0L, pausedByCircuitBreaker = false, consecutiveFailures = 0)
             val next = computeNextRunAtMs(base, System.currentTimeMillis())
@@ -439,7 +438,7 @@ object LocalAutomationScheduler {
         val app = context.applicationContext
         update(app, done = { wake(app) {} }) { state ->
             val task = state.tasks.single { it.id == taskId }
-            require(task.activeRun.isEmpty() && !task.engine.retired)
+            require(task.activeRun.isEmpty())
             state.replace(task.copy(manualPending = true,deferredUntilMs=0L))
         }
     }
@@ -553,7 +552,6 @@ object LocalAutomationScheduler {
 
     private suspend fun execute(app: Context, task: LocalAutomationTask, id: String, now: Long,
         manual: Boolean): LocalAutomationRun {
-        if (task.engine.retired) return result(task, id, now, manual, AutomationRunStatus.BLOCKED)
         if (!manual && ((task.requireWifi && !isOnWifi(app)) || (task.requireCharging && !isCharging(app)))) {
             return result(task, id, now, false, AutomationRunStatus.DEFERRED)
         }
@@ -632,7 +630,6 @@ object LocalAutomationScheduler {
             AutomationEngine.DSH -> "dsh/.credentials.yaml"
             AutomationEngine.OPENCODE -> "xdg/data/opencode/auth.json"
             AutomationEngine.AGY, AutomationEngine.ACP -> null
-            AutomationEngine.RETIRED_PASEO -> error("Retired automation")
         }
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update(listOf(runtime.id, profile, task.engine.id, task.workingDir, dir.path,

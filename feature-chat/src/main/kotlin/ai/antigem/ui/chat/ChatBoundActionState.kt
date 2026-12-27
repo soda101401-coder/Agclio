@@ -11,7 +11,6 @@ internal data class ChatActionConversation(
     val sessionId: String,
     val agent: AgentKind,
     val acpProvider: String?,
-    val paseo: Boolean,
     val cloudProjectId: String?,
     val workspaceUri: String,
     val workingDirectory: String?,
@@ -19,7 +18,7 @@ internal data class ChatActionConversation(
 ) {
     companion object {
         fun from(conversation: Conversation) = with(conversation) {
-            ChatActionConversation(id, sessionId, agent, acpProvider, paseo, cloudProjectId,
+            ChatActionConversation(id, sessionId, agent, acpProvider, cloudProjectId,
                 workspaceUri, workingDirectory, readOnly)
         }
     }

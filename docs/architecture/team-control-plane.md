@@ -27,7 +27,7 @@
     - Any node left in `Pending`, `Running`, `WaitingApproval`, `WaitingInput`, or `CancelRequested` from a dead process transitions to `Interrupted` (with `last_summary = "Interrupted by bridge restart"`).
     - Any mailbox message left in `Dispatching` transitions back to `Queued` for safe redelivery.
     - Any Task DAG node left in `InProgress` whose `assigned_session_id` is absent or interrupted transitions back to `Pending` with `assigned_session_id = None`.
-- **`mailbox.rs`** — Durable per-recipient mailbox & Paseo-grade wakeup coalescer:
+- **`mailbox.rs`** — Durable per-recipient mailbox & wakeup coalescer:
   - Bounded queue (`MAX_MAILBOX_PER_RECIPIENT = 100`).
   - Capability-aware delivery fallback: requesting `Interrupt` or `Steer` against a provider lacking that capability automatically downgrades `effective_mode` to `Queue` (recording `degraded_to_queue = true`).
   - **Stop-Hold Semantics**: `hold_queued_for_recipient` transitions `Queued -> Held` so an explicit Stop does not immediately re-trigger queued work; `resume_held_for_recipient` transitions `Held -> Queued`.
@@ -35,7 +35,7 @@
   - **2s Quiet / 10s Max Wakeup Coalescer**: child completion/failure notices accumulate in `PendingWakeupBatch` per parent and flush into a single merged `MailboxMessage` once `2000ms` of quiet time elapses or `10000ms` since the first notice passes (or immediately on graceful shutdown drain; retained for retry if recipient mailbox is at cap).
 - **`graph.rs`** — Dependency graph & Task DAG invariants:
   - Cycle-checked subscription edges (`add_subscription` rejects blank IDs, self-loops, and transitive cycles).
-  - Paseo-style completion loop suppression (`should_suppress_completion_notice`): suppresses completion notices when `target.last_triggered_by == Some(subscriber_session_id)` and `target.status` is not `Failed`, `Cancelled`, or `Interrupted`.
+  - Completion loop suppression (`should_suppress_completion_notice`): suppresses completion notices when `target.last_triggered_by == Some(subscriber_session_id)` and `target.status` is not `Failed`, `Cancelled`, or `Interrupted`.
   - `compute_waiting_on`: summarizes active non-terminal children, active subscriptions, and pending mailbox messages.
   - Cycle-checked Task DAG (`upsert_task` rejects dependency cycles) + deterministic priority-ordered `ready_tasks`.
 - **`events.rs`** — Monotonic `{epoch, seq}` ring buffer (`MAX_EVENT_RING_SIZE = 1024`) + `WsHub` broadcast (`type: "team_control_event"`):

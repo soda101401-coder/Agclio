@@ -113,7 +113,7 @@ class CodexLocalTeam internal constructor(private val codex: CodexSessionFacade)
         val config = (params["config"] as? JsonObject).orEmpty()
         val teamKey = "mcp_servers.agclio_team"
         if (!allowTeam || binding == null || binding.sharedServerUrl != null || conversation.readOnly ||
-            conversation.isCloud || conversation.paseo || conversation.acpProvider != null ||
+            conversation.isCloud || conversation.acpProvider != null ||
             workspace == null || cwd == null || teamKey in config || !RustCodexRuntime.managesLocal(app) ||
             (AgentPreferences.hasChosenSync(app) && !runtime.hasEnabledMemberKind(AgentPreferences.enabledSync(app)))
         ) {
@@ -161,7 +161,7 @@ class CodexLocalTeam internal constructor(private val codex: CodexSessionFacade)
         val teamKey = "mcp_servers.agclio_team"
         val alreadyRegistered = sessions.value.any { it.sessionId == conversation.id && !it.status.isTerminal }
         if (alreadyRegistered || binding == null || binding.sharedServerUrl != null || conversation.readOnly ||
-            conversation.isCloud || conversation.paseo || conversation.acpProvider != null ||
+            conversation.isCloud || conversation.acpProvider != null ||
             workspace == null || effectiveCwd == null || teamKey in config || !RustCodexRuntime.managesLocal(app) ||
             (AgentPreferences.hasChosenSync(app) && !runtime.hasEnabledMemberKind(AgentPreferences.enabledSync(app))) ||
             !resumingThreads.add(conversation.id)

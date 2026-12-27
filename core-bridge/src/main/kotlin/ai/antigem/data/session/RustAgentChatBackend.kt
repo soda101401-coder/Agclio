@@ -1445,7 +1445,7 @@ class RustAgentChatBackend(
         val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) } ?: return false
         fun sameOwner(): Boolean = isCurrentFocus(owner) && currentConversation.value?.let { row ->
             row.id == conversationId && row.sessionId == nativeSessionId && row.acpProvider == acpProviderId &&
-                !row.readOnly && !row.paseo
+                !row.readOnly
         } == true
         fun canDispatch(): Boolean = sameOwner() && controls(conversationId).offersAcpContextCompact(conversationId)
         if (!canDispatch()) return false

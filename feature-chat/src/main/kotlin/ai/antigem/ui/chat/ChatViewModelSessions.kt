@@ -3,7 +3,6 @@ package ai.antigem.ui.chat
 import ai.antigem.data.session.toProviderId
 import ai.antigem.data.session.ProviderId
 
-import ai.antigem.data.agent.isPaseoDraftId
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentBackendRegistry
@@ -32,7 +31,6 @@ internal fun ChatViewModel.canChangeWorkingDirectoryImpl(conversation: Conversat
     conversation != null && !conversation.readOnly && when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.ACP -> backendRegistry.rustBackend(ProviderId.ACP).isDraft(conversation.id)
         AgentBackendRegistry.Owner.NATIVE -> conversation.agent == AgentKind.CODEX && codexBackend.canChangeWorkingDirectory()
-        AgentBackendRegistry.Owner.PASEO -> false
     }
 
 
@@ -58,7 +56,6 @@ internal fun ChatViewModel.changeWorkingDirectoryImpl(conversationId: String, pa
                 }
             }
         else unavailable
-        AgentBackendRegistry.Owner.PASEO -> unavailable
     }
 }
 
@@ -100,7 +97,7 @@ internal fun ChatViewModel.selectChatWorkspaceImpl(project: ai.antigem.data.daem
         agentUiHooks.onErrorMessage(failure ?: "当前会话的工作区无法切换，请新建会话或使用原生工作目录设置。")
         return false
     }
-    if (conversation?.paseo != true && conversation?.acpProvider == null && conversation?.agent == AgentKind.AGY) {
+    if (conversation?.acpProvider == null && conversation?.agent == AgentKind.AGY) {
         ai.antigem.data.session.RustBridgeControlStore.selectAgyCloudProject(null)
     }
     ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(project)
@@ -372,11 +369,6 @@ internal fun ChatViewModel.startPersistentStreamImpl(conversationId: String) {
 
 internal fun ChatViewModel.deleteConversationImpl(id: String) {
     val target = requireConversation(id) ?: return
-    if (backendRegistry.ownerOf(target) == AgentBackendRegistry.Owner.PASEO &&
-        backendRegistry.capabilitiesFor(target)?.supportsDelete != true) {
-        ai.antigem.ui.components.AppToastHelper.showToast("Paseo 会话由 Daemon 保管；这里不删除其历史记录。", ai.antigem.ui.components.ChatToastType.INFO)
-        return
-    }
     backendRegistry.deleteConversation(target)
     if (discardConversationDraft(id)) startNewChat()
     // The owning backend releases saved copies after confirming native deletion.
@@ -397,13 +389,9 @@ internal fun ChatViewModel.discardConversationDraft(id: String): Boolean {
 internal fun ChatViewModel.forkConversationImpl(id: String) {
     val target = requireConversation(id) ?: return
     val owner = backendRegistry.ownerOf(target)
-    if ((owner == AgentBackendRegistry.Owner.ACP || owner == AgentBackendRegistry.Owner.PASEO) &&
+    if (owner == AgentBackendRegistry.Owner.ACP &&
         backendRegistry.capabilitiesFor(target)?.supportsFork != true) {
-        if (owner == AgentBackendRegistry.Owner.ACP) {
-            agentUiHooks.onErrorMessage("当前 ACP 尚未开放可安全使用的原生分叉。")
-        } else {
-            ai.antigem.ui.components.AppToastHelper.showToast("Paseo 会话暂不支持在本地分叉。", ai.antigem.ui.components.ChatToastType.INFO)
-        }
+        agentUiHooks.onErrorMessage("当前 ACP 尚未开放可安全使用的原生分叉。")
         return
     }
     saveCurrentAttachments()

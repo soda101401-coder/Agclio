@@ -78,7 +78,6 @@ internal fun resolveComposerAvailability(
     val agyMissing = state.agyNotInstalled
     val isOnline = when {
         hasBackendControls -> activeControls?.connection == AgentConnection.READY
-        state.isPaseoChat -> false
         rustSignedIn && !agyMissing -> true
         state.isCodexChat -> codexState.isComposerOnline
         state.isOpenCodeChat -> !openCodeState.isBlocking
@@ -90,7 +89,6 @@ internal fun resolveComposerAvailability(
         !state.serverRestarting && authBlock == null &&
         (!hasBackendControls || activeControls?.approval == null)
     val isAuth = when {
-        state.isPaseoChat -> false
         state.currentConv?.acpProvider != null || state.isOpenCodeChat -> true
         authBlock != null || (state.isDshChat && state.dshAccountState.signingIn) -> false
         rustSignedIn -> true
@@ -104,7 +102,6 @@ internal fun resolveComposerAvailability(
     }
     val controlsReady = !state.serverRestarting && isAuth && when {
         hasBackendControls -> activeControls?.connection == AgentConnection.READY || canWake
-        state.isPaseoChat -> false
         rustSignedIn && !agyMissing -> true
         state.isClaudeChat -> (claudeChatState == ClaudeStatus.READY && isAuth) || (canWake && isAuth)
         state.isCodexChat -> (codexState.isComposerOnline || canWake) && isAuth
@@ -203,7 +200,6 @@ private val QUICK_PRIMARY_CATEGORIES = setOf(
 private val QUICK_RUNTIME_CONTROL_IDS = setOf(
     "execution-mode",
     "busy-delivery-mode",
-    "paseo-turn-behavior",
 )
 
 private val QUICK_DISTINCT_MODE_IDS = setOf(
@@ -291,7 +287,7 @@ internal data class ComposerOptionGroup(
 
 /**
  * Projects raw backend [AgentControl]s into [ComposerOptionGroup]s using one shared rule
- * across both routed (ACP/Paseo) and native-options (AGY Hub/Codex/Claude/OpenCode) paths.
+ * across both routed (ACP) and native-options (AGY Hub/Codex/Claude/OpenCode) paths.
  */
 private fun composerControlOrder(category: AgentControlCategory): Int = when (category) {
     AgentControlCategory.MODE -> 0
@@ -368,7 +364,7 @@ internal fun resolveAcpSessionSettingsTarget(
     controls: AgentChatControls?,
     advancedOnly: Boolean = false,
 ): AcpSessionSettingsTarget? {
-    val chat = conversation?.takeUnless { it.readOnly || it.paseo } ?: return null
+    val chat = conversation?.takeUnless { it.readOnly } ?: return null
     val provider = chat.acpProvider ?: return null
     val session = chat.sessionId.takeIf(String::isNotBlank) ?: return null
     val live = controls?.takeIf { it.conversationId == chat.id && it.connection == AgentConnection.READY }

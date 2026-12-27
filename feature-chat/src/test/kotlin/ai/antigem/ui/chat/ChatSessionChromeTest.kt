@@ -35,7 +35,6 @@ class ChatSessionChromeTest {
         assertEquals(ChatSessionChrome(), chrome.forSession(SessionKey("profile", ProviderId.ACP, "chat-b")))
         assertEquals(ChatSessionChrome(), chrome.forSession(SessionKey("other-profile", ProviderId.ACP, "chat-a")))
         assertEquals(ChatSessionChrome(), chrome.forSession(SessionKey("profile", ProviderId.CODEX, "chat-a")))
-        assertEquals(ChatSessionChrome(), snapshot(ProviderId.PASEO, """{"waitingOn":"retired"}""").toChatSessionChrome())
     }
 
     @Test

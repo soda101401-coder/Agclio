@@ -74,7 +74,7 @@ internal fun ChatComposerAgentBanners(
     val openClaudeSetup = callbacks.openClaudeSetup
     fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
 
-    if (!isReadOnlyChat && currentConv != null && !currentConv.paseo && !currentConv.isCloud) {
+    if (!isReadOnlyChat && currentConv != null && !currentConv.isCloud) {
         ChatLocalTeamStatus(viewModel, currentConv, callbacks.showToast)
     }
 
@@ -286,7 +286,7 @@ internal fun ChatComposerLiveStrips(
     val chrome = observedChrome.forSession(viewModel.chatSessionKeyFor(state.currentConv))
 
     // Single priority-ranked status slot above the composer (at most 1 visible strip at a time).
-    // Low-value internal telemetry (MCP progress, Claude hooks, OpenCode shell, Paseo bg/disposition)
+    // Low-value internal telemetry (MCP progress, Claude hooks, OpenCode shell)
     // stays out of the composer stack so only actionable blockers or user-facing modes surface.
     val priorityStrip: ComposerPriorityStrip? = if (isReadOnlyChat || collapseLightStrips) {
         null
@@ -312,10 +312,6 @@ internal fun ChatComposerLiveStrips(
             )
         livePhase == AgentRunPhase.RETRYING -> ComposerPriorityStrip.Banner(
             text = stringResource(R.string.composer_live_phase_retrying),
-            tone = DsStatusTone.WARNING,
-        )
-        chrome.waitingOn != null -> ComposerPriorityStrip.Banner(
-            text = stringResource(R.string.composer_paseo_waiting_on_prefix, chrome.waitingOn.orEmpty()),
             tone = DsStatusTone.WARNING,
         )
         chrome.revertStaged -> ComposerPriorityStrip.Banner(

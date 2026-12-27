@@ -55,7 +55,6 @@ internal fun ChatViewModel.buildCurrentModelDisplayNameFlow(): StateFlow<String>
         ?: conv?.modelId?.takeIf { it.isNotBlank() }?.substringAfterLast(':')
         ?: ""
     val providerLabel = conv?.acpProviderName?.takeIf { it.isNotBlank() }
-        ?: conv?.paseoProvider?.takeIf { it.isNotBlank() }
     when {
         modelLabel.isNotBlank() && providerLabel != null && !modelLabel.contains(providerLabel, ignoreCase = true) ->
             "$providerLabel · $modelLabel"
@@ -452,7 +451,6 @@ internal fun ChatViewModel.refreshQuotasImpl(force: Boolean = true, showToastFee
     viewModelScope.launch { RustBridgeControlStore.refreshAuthStatuses(rustSessionHub.chatStorageProfile()) }
     val conversation = store.currentConversation.value
     when (backendRegistry.ownerOf(conversation)) {
-        AgentBackendRegistry.Owner.PASEO -> Unit
         AgentBackendRegistry.Owner.ACP -> refreshChatControlQuota()
         AgentBackendRegistry.Owner.NATIVE -> when (conversation?.agent) {
             AgentKind.CODEX -> {

@@ -54,14 +54,14 @@ HOST_FORBIDDEN_IMPORTS = re.compile(
     r"exa\.|"
     r"com\.squareup\.wire\.|"
     r"ai\.antigem\.ui\.|"
-    r"ai\.antigem\.data\.agent\.(?:agy|claude|codex|dsh|opencode|team|paseo|acp)\."
+    r"ai\.antigem\.data\.agent\.(?:agy|claude|codex|dsh|opencode|team|acp)\."
     r")",
     re.MULTILINE,
 )
 
 HOST_CLI_SINGLETONS = re.compile(
     r"\b(?:RustCodexRuntime|RustOpenCodeRuntime|RustClaudeRuntime|"
-    r"DshLocalRuntime|RustPaseoRuntime|RustAgyHubRuntime|RustAcpRuntime)\b"
+    r"DshLocalRuntime|RustAgyHubRuntime|RustAcpRuntime)\b"
 )
 
 UI_PROTO_REF = re.compile(
@@ -72,9 +72,9 @@ GRADLE_PROTO_DEP = re.compile(r'project\(\s*":protocol-agy-proto"\s*\)')
 
 RUST_BACKEND_PATH = "core-bridge/src/main/kotlin/ai/antigem/data/session/RustAgentChatBackend.kt"
 CHAT_VM_PATH = "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatViewModel.kt"
-PROVIDER_ID_REF = re.compile(r"\bProviderId\.(?:AGY|CLAUDE|CODEX|OPENCODE|DSH|ACP|PASEO)\b")
+PROVIDER_ID_REF = re.compile(r"\bProviderId\.(?:AGY|CLAUDE|CODEX|OPENCODE|DSH|ACP)\b")
 CHAT_VM_BACKEND_REF = re.compile(
-    r"\b(?:codexBackend|claudeBackend|openCodeBackend|dshBackend|acpBackend|paseoBackend|agyBackend)\b"
+    r"\b(?:codexBackend|claudeBackend|openCodeBackend|dshBackend|acpBackend|agyBackend)\b"
 )
 
 

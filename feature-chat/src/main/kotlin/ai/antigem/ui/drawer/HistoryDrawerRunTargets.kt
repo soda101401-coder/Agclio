@@ -19,7 +19,6 @@ private data class DrawerRunIdentity(
 
 private fun Conversation.drawerRunIdentity(): DrawerRunIdentity = DrawerRunIdentity(
     owner = when {
-        paseo -> "paseo"
         acpProvider != null -> "acp:$acpProvider"
         else -> "native:${agent.name}"
     },
@@ -34,7 +33,6 @@ internal fun historyDrawerRunTargets(
     runStates: ai.antigem.data.session.SessionRunDirectory,
     connectedAcpIds: Set<String> = emptySet(),
     unavailableNativeAgents: Set<AgentKind> = emptySet(),
-    paseoConnected: Boolean = false,
     openCodeChildWaits: Map<String, AgentRunPhase> = emptyMap(),
 ): List<DrawerRunTarget> {
     val currentIdentity = conversations.firstOrNull { it.id == currentConversationId }?.drawerRunIdentity()
@@ -46,7 +44,6 @@ internal fun historyDrawerRunTargets(
             conversation.drawerRunIdentity() == currentIdentity
         ) continue
         val live = when {
-            conversation.paseo -> paseoConnected
             conversation.acpProvider != null -> conversation.id in connectedAcpIds
             else -> conversation.agent !in unavailableNativeAgents
         }
@@ -54,7 +51,7 @@ internal fun historyDrawerRunTargets(
 
         val phase = runStates[conversation]
             ?.phase
-        val native = !conversation.paseo && conversation.acpProvider == null
+        val native = conversation.acpProvider == null
         val childWait = if (native && conversation.agent == AgentKind.OPENCODE &&
             conversation.parentConversationId != null
         ) openCodeChildWaits[conversation.id] else null

@@ -117,17 +117,17 @@ class ChatUserEnterTrackerTest {
     }
 
     @Test
-    fun paseoPendingToCanonicalIdSwapDoesNotReplayAnimation() {
+    fun pendingToCanonicalIdSwapDoesNotReplayAnimation() {
         val tracker = ChatUserEnterTracker()
-        val pending = userItem("paseo-pending-1", "check status", createdAt = 20_000L)
+        val pending = userItem("pending-1", "check status", createdAt = 20_000L)
         val canonical = userItem("canonical-99", "check status", createdAt = 20_000L)
 
-        tracker.onFeedUpdated("paseo-draft:1", emptyList(), isExistingConversation = false, isLoadingConversation = false, nowMs = 20_000L)
-        tracker.onFeedUpdated("paseo-conv-1", listOf(pending), isExistingConversation = false, isLoadingConversation = false, nowMs = 20_000L)
+        tracker.onFeedUpdated("new", emptyList(), isExistingConversation = false, isLoadingConversation = false, nowMs = 20_000L)
+        tracker.onFeedUpdated("thread-1", listOf(pending), isExistingConversation = false, isLoadingConversation = false, nowMs = 20_000L)
         assertTrue(tracker.shouldAnimate(pending.key))
         tracker.markFinished(pending.key)
 
-        tracker.onFeedUpdated("paseo-conv-1", listOf(canonical), isExistingConversation = true, isLoadingConversation = false, nowMs = 20_200L)
+        tracker.onFeedUpdated("thread-1", listOf(canonical), isExistingConversation = true, isLoadingConversation = false, nowMs = 20_200L)
         assertFalse(tracker.shouldAnimate(canonical.key))
     }
 
@@ -177,7 +177,7 @@ class ChatUserEnterTrackerTest {
         assertEquals(listOf(ChatFeedItem.User(promoted)),
             retainDraftSendAcrossPromotion("empty", "thread", previous, listOf(promoted)))
         assertTrue(retainDraftSendAcrossPromotion("old-thread", "thread", previous, listOf(promoted)).isEmpty())
-        assertTrue(retainDraftSendAcrossPromotion("paseo-draft:previous", "thread", previous,
+        assertTrue(retainDraftSendAcrossPromotion("empty", "thread", previous,
             listOf(promoted.copy(id = "other"))).isEmpty())
         assertTrue(retainDraftSendAcrossPromotion("empty", "thread", previous,
             listOf(promoted.copy(conversationId = "old-thread"))).isEmpty())

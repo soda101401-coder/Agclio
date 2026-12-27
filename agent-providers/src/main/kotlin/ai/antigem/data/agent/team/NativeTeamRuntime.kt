@@ -227,7 +227,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         controlPlane = controlBridge,
     )
     fun receiptScope(conversation: Conversation, runtimeId: String = RuntimeEnvironments.current(app).id): String? {
-        if (AuthPreferences.isRemoteEndpoint() || conversation.readOnly || conversation.isCloud || conversation.paseo) return null
+        if (AuthPreferences.isRemoteEndpoint() || conversation.readOnly || conversation.isCloud) return null
         val workspace = teamWorkspace(conversation)?.takeIf { it.startsWith('/') } ?: return null
         return teamReceiptScope(AgentPersistentStorage.activeProfile(app), runtimeId,
             workspace, conversation.toProviderId().wire+":"+conversation.id)

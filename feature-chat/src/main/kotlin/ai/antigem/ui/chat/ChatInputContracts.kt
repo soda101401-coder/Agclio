@@ -35,7 +35,6 @@ enum class SendMessageResult {
 internal data class SendOriginSnapshot(
     val conversationId: String?,
     val agentName: String?,
-    val paseo: Boolean,
     val hostKey: String,
     val workspaceUri: String? = null,
     val acpProvider: String? = null,
@@ -280,7 +279,7 @@ internal class ChatDraftStore(
     }
 
     /**
-     * Moves a draft from a temporary [fromId] to a promoted [toId] (e.g. Paseo draft promotion).
+     * Moves a draft from a temporary [fromId] to a promoted [toId].
      */
     fun promote(fromId: String, toId: String) {
         if (fromId == toId) return

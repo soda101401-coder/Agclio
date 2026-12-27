@@ -173,33 +173,27 @@ class LocalAutomationSchedulerTest {
     @Test
     fun allNativeEnginesHaveStableWireIdsAndNestedTargetsAreExplicit() {
         assertEquals(setOf("codex","claude","opencode","agy","dsh","acp"),
-            AutomationEngine.entries.filter {it!=AutomationEngine.INSPECTION && !it.retired}.map{it.id}.toSet())
+            AutomationEngine.entries.filter {it!=AutomationEngine.INSPECTION}.map{it.id}.toSet())
         assertTrue(AutomationEngine.ACP.requiresTarget)
-        assertTrue(AutomationEngine.fromId("paseo").retired)
-        assertFalse(LocalAutomationTask(name = "retired", prompt = "legacy",
-            engine = AutomationEngine.RETIRED_PASEO, manualPending = true).dueAt(100L))
         assertFalse(AutomationEngine.AGY.requiresTarget)
     }
 
     @Test
-    fun legacyAutomationLoadsDisabledWithoutLosingTaskOrRunHistory() {
-        val dir = kotlin.io.path.createTempDirectory("retired-automation").toFile()
+    fun unknownAutomationEngineDoesNotBecomeAnActiveDefaultOrDiscardKnownTasks() {
+        val dir = kotlin.io.path.createTempDirectory("unknown-automation").toFile()
         try {
             val store = LocalAutomationStore(dir)
-            val legacy = LocalAutomationTask(name = "Legacy task", prompt = "keep original",
-                engine = AutomationEngine.RETIRED_PASEO, enabled = true, manualPending = true, nextRunAtMs = 10L)
-            val run = LocalAutomationRun("old-run", legacy.id, legacy.name, legacy.engine, 1L, 2L, 1L,
+            val known = LocalAutomationTask(name = "Known task", prompt = "keep")
+            val unknown = LocalAutomationTask(name = "Unknown task", prompt = "do not execute",
+                engine = AutomationEngine.DSH, enabled = true, manualPending = true, nextRunAtMs = 10L)
+            val run = LocalAutomationRun("old-run", unknown.id, unknown.name, unknown.engine, 1L, 2L, 1L,
                 AutomationRunStatus.SUCCESS, 0, "old output", manual = true)
-            store.save(AutomationLedger(listOf(legacy), listOf(run)))
+            store.save(AutomationLedger(listOf(known, unknown), listOf(run)))
+            val file = java.io.File(dir, "automations.json")
+            file.writeText(file.readText().replace("\"engine\":\"dsh\"", "\"engine\":\"unknown-engine\""))
             val loaded = store.load()
-            val task = loaded.tasks.single()
-            assertEquals(legacy.id, task.id)
-            assertEquals(legacy.prompt, task.prompt)
-            assertFalse(task.enabled)
-            assertFalse(task.manualPending)
-            assertEquals(0L, task.nextRunAtMs)
-            assertFalse(task.dueAt(100L))
-            assertEquals(listOf(run), loaded.runs)
+            assertEquals(listOf(known.id), loaded.tasks.map { it.id })
+            assertTrue(loaded.runs.isEmpty())
         } finally {
             dir.deleteRecursively()
         }

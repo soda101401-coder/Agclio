@@ -96,7 +96,7 @@
     <string name="codex_rules_no_match">No matching rule</string>
     <string name="codex_remote_control_load_failed">Unable to load devices</string>
     <string name="codex_remote_control_unsupported">This version or service does not support official remote control</string>
-    <string name="codex_remote_control_footer">Access this Codex host through the official OpenAI service. This is separate from Paseo and cloud tasks.</string>
+    <string name="codex_remote_control_footer">Access this Codex host through the official OpenAI service. This is separate from cloud tasks.</string>
     <string name="codex_remote_control_disabled">Off</string>
     <string name="codex_remote_control_connecting">Connecting</string>
     <string name="codex_remote_control_connected">Connected</string>

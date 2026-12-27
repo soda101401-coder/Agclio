@@ -55,12 +55,9 @@
     <string name="chat_send_acp_wait_draft">消息仍在草稿中，请确认连接后重新发送。</string>
     <string name="chat_send_draft">消息未发送，原内容已恢复到草稿。</string>
     <string name="chat_send_acp_owner">ACP 会话归属已变化或记录不可用，请重新打开该会话。</string>
-    <string name="chat_send_paseo_model">请先选择当前 Paseo 服务支持的模型。</string>
     <string name="chat_send_runtime">无法确认会话所属运行环境，请重新打开会话。</string>
     <string name="chat_send_acp_retry">ACP 会话暂不支持重新生成。</string>
-    <string name="chat_send_paseo_continue">请在 Paseo 智能体会话中继续发送消息。</string>
     <string name="chat_send_acp_revert">ACP 会话暂不支持回退已发送消息。</string>
-    <string name="chat_send_paseo_revert">Paseo 时间线消息不能由 Agclio 本地回退。</string>
     <string name="chat_send_unavailable">部分历史附件已不可读取，请重新选择。</string>
     <string name="chat_send_expand">无法展开提示词。</string>
     <string name="chat_search_no_archived_result">未找到与“%1$s”匹配的已归档对话</string>

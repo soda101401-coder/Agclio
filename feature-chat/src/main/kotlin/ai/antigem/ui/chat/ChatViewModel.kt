@@ -152,7 +152,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         return Triple(
             owner,
             if (owner == AgentBackendRegistry.Owner.NATIVE) backendRegistry.backendOf(conversation?.agent).kind else null,
-            conversation?.id?.takeIf { owner == AgentBackendRegistry.Owner.ACP || owner == AgentBackendRegistry.Owner.PASEO }
+            conversation?.id?.takeIf { owner == AgentBackendRegistry.Owner.ACP }
         )
     }
 
@@ -192,8 +192,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     } }
     val unifiedComposerControls: StateFlow<AgentChatControls?> = combine(
         composerControlRoute,
-        combine(ProviderId.entries.filterNot { it == ProviderId.PASEO }.map { provider -> backendRegistry.rustBackend(provider)?.acpControls ?: flowOf(null) }) { values ->
-            ProviderId.entries.filterNot { it == ProviderId.PASEO }.zip(values.toList()).toMap()
+        combine(ProviderId.entries.map { provider -> backendRegistry.rustBackend(provider)?.acpControls ?: flowOf(null) }) { values ->
+            ProviderId.entries.zip(values.toList()).toMap()
         },
     ) { route, catalogs ->
         val selected = selectUnifiedComposerControls(route, catalogs)
@@ -206,8 +206,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /** Scoped Rust requests only; native cards are formatters over these exact objects. */
     internal val unifiedPendingRequests: StateFlow<ComposerPendingRequests?> = combine(
         composerRouteEvents,
-        combine(ProviderId.entries.filterNot { it == ProviderId.PASEO }.map { provider -> backendRegistry.rustBackend(provider)?.pendingRequests ?: flowOf(emptyList()) }) { values ->
-            ProviderId.entries.filterNot { it == ProviderId.PASEO }.zip(values.toList()).toMap()
+        combine(ProviderId.entries.map { provider -> backendRegistry.rustBackend(provider)?.pendingRequests ?: flowOf(emptyList()) }) { values ->
+            ProviderId.entries.zip(values.toList()).toMap()
         },
     ) { conversation, pending ->
         val key = chatSessionKeyFor(conversation) ?: return@combine null
@@ -255,7 +255,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         )
     }
 
-    internal val isPaseoActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.PASEO
 
     /** Agent used for new chats, picked on the empty chat screen (remembered). */
     val newChatAgent: StateFlow<AgentKind> = claudePrefs.newChatAgent
@@ -295,7 +294,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 } else if (acpRust != null) {
                     acpRust(id, rustAcpBackend)
                 } else flowOf(acpFallback)
-                owner == AgentBackendRegistry.Owner.PASEO -> flowOf(acpFallback)
                 else -> native(backendRegistry.backendOf(agent))
             }
         }.distinctUntilChanged().stateIn(viewModelScope, started, (native(agyBackend.rustBackend) as? StateFlow<T>)?.value ?: acpFallback)
@@ -530,7 +528,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             val chat = store.currentConversation.value
             if (chat == null && acpPrefs.provider(agent) != null) return false
             if (chatSessionKeyFor(chat) != expectedSession || chat?.readOnly == true || chat?.isCloud == true ||
-                chat?.paseo == true || chat?.acpProvider != null || (chat?.agent ?: newChatAgent.value) != agent ||
+                chat?.acpProvider != null || (chat?.agent ?: newChatAgent.value) != agent ||
                 (agent == AgentKind.DSH && dshRemoteBaseUrl.value.isNotBlank())) return false
             val selected = RuntimeEnvironments.current(app)
             val owner = chat?.let(::workspaceRuntimeId) ?: selected.id.takeIf { chat == null }
@@ -580,7 +578,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     ai.antigem.data.local.LocalServerManager.prepareLocalChatHost(app)
                 }
                 if (scope != RustPublicServices.sharedBridgeScope() || key != chatSessionKeyFor(store.currentConversation.value)) return@launch
-                if (active?.paseo == true) return@launch
                 prepareVisibleNativeAgent(active?.agent ?: newChatAgent.value, key, runtimeId)
                 if (scope == RustPublicServices.sharedBridgeScope() && key == chatSessionKeyFor(store.currentConversation.value)) {
                     retryConnectionsImpl()
@@ -631,13 +628,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         map { conversations -> conversations.any { it.isRunning } }.distinctUntilChanged()
 
     private val anyRustPendingApproval: Flow<Boolean> = combine(
-        ProviderId.entries.filterNot { it == ProviderId.PASEO }.map { provider ->
+        ProviderId.entries.map { provider ->
             backendRegistry.rustBackend(provider)?.pendingApprovals?.map { it.isNotEmpty() }?.distinctUntilChanged() ?: flowOf(false)
         }
     ) { values -> values.any { it } }.distinctUntilChanged()
 
     private val anyRustBackendActive: Flow<Boolean> = combine(
-        ProviderId.entries.filterNot { it == ProviderId.PASEO }.flatMap { provider ->
+        ProviderId.entries.flatMap { provider ->
             val rust = backendRegistry.rustBackend(provider)
             if (rust == null) emptyList() else listOf(rust.isStreaming, rust.conversations.hasRunningChat())
         }
@@ -724,7 +721,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val conversationId: String?,
         val agent: AgentKind?,
         val acpProvider: String?,
-        val paseo: Boolean,
         val hostKey: String,
         val localRuntimeId: String?,
         val workspaceUri: String?,
@@ -738,7 +734,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val pendingAuthFence: String = "",
         val workingDirectory: String? = null,
     ) {
-        fun snapshot() = SendOriginSnapshot(conversationId, agent?.name, paseo, hostKey,
+        fun snapshot() = SendOriginSnapshot(conversationId, agent?.name, hostKey,
             workspaceUri, acpProvider, cloud, terminalBoundary, attachmentIds, cloudProjectId, draftSessionId)
 
         fun matchesSendOwner(other: SendOrigin) =
@@ -764,7 +760,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         requestOfflineQueue: Boolean = false,
     ): SendMessageResult {
         val origin = currentSendOrigin()
-        if (origin.paseo) return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
         if (!hasChosenAgents.value && origin.acpProvider == null) {
             agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.agent_management_choose_first))
             return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
@@ -815,7 +810,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal fun offlineQueueBackend(conversation: Conversation?): ai.antigem.data.session.RustAgentChatBackend? {
         if(conversation==null || conversation.id.isBlank() || conversation.isCloud || conversation.readOnly ||
             AuthPreferences.isRemoteEndpoint()) return null
-        if (conversation.paseo) return null
         return backendRegistry.rustBackendFor(conversation)?.takeIf{it.canQueueOffline(conversation.id)}
     }
     internal fun recoveredOfflineDraft(id:String,scope:String):String? = draftStore.restoredPendingText(id,scope)
@@ -853,7 +847,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val rustOwned = backendRegistry.rustBackendFor(conversation)?.ownsKnownSession(conversation.id) == true
         if (rustOwned) return false
         val legacy = when {
-            conversation.paseo || conversation.acpProvider != null -> null
+            conversation.acpProvider != null -> null
             conversation.isCloud -> (listOfNotNull(store.currentConversation.value) + allConversations.value)
                 .firstOrNull { ai.antigem.data.agent.legacyHistorySourceMatches(conversation, it, false) }
             conversation.agent == AgentKind.DSH && !dshBackend.usesNativeChat() ->
@@ -866,7 +860,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     override suspend fun loadMemoryMessages(conversation: Conversation): List<ChatMessage> =
         when {
             conversation.acpProvider != null -> loadAcpMessages(conversation.id)
-            conversation.paseo -> emptyList()
             conversation.agent == AgentKind.DSH -> loadDshMessages(conversation.id)
             else -> super.loadMemoryMessages(conversation)
         }
@@ -992,7 +985,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal suspend fun loadConversationMessages(id: String): List<ChatMessage> {
         backendRegistry.findConversation(id, store.currentConversation.value)?.let { conversation ->
             val rustMessages = backendRegistry.rustBackendFor(conversation)?.readSessionMessages(id).orEmpty()
-            if (rustMessages.isNotEmpty() || conversation.acpProvider != null || conversation.paseo) {
+            if (rustMessages.isNotEmpty() || conversation.acpProvider != null) {
                 return rustMessages
             }
         }

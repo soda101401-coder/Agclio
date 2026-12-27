@@ -463,8 +463,8 @@ internal fun ChatTopBar(
                         val configuration = androidx.compose.ui.platform.LocalConfiguration.current
                         val panelHeight = (configuration.screenHeightDp.dp * 0.55f).coerceAtMost(420.dp)
                         val panelWidth = (configuration.screenWidthDp.dp - 24.dp).coerceIn(1.dp, 400.dp)
-                        val activeLocalWsPath = if(currentConv?.let{it.isCloud||it.paseo}==true) null else currentConv
-                            ?.takeIf { !it.isCloud && !it.paseo }
+                        val activeLocalWsPath = if(currentConv?.let{it.isCloud}==true) null else currentConv
+                            ?.takeIf { !it.isCloud }
                             ?.workspaceUri
                             ?.removePrefix("file://")
                             ?.takeIf { it.startsWith("/") }
@@ -533,7 +533,6 @@ private fun NeedsYouDrawerBadge(
             excludeConversationId = currentConversationId,
             connectedAcpIds = connectivity.connectedAcpIds,
             unavailableNativeAgents = connectivity.unavailableNativeAgents,
-            paseoConnected = false,
             openCodeChildWaits = connectivity.openCodeChildWaits,
         )
     }

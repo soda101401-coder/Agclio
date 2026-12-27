@@ -136,7 +136,7 @@ internal fun CodexSessionFacade.observeChatOptionsImpl(modelId: String) : Flow<L
 
 internal fun CodexSessionFacade.selectChatOptionImpl(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
     val conv = currentConversation.value
-    if (conv?.id != conversationId || (conv != null && (conv.agent != kind || conv.acpProvider != null || conv.paseo)) ||
+    if (conv?.id != conversationId || (conv != null && (conv.agent != kind || conv.acpProvider != null)) ||
         selectedModelId.value != modelId) return
     when (optionId) {
         "mode" -> selectCodexMode(conversationId, choiceId)
@@ -159,8 +159,7 @@ internal fun CodexSessionFacade.selectChatOptionImpl(conversationId: String?, mo
 internal fun CodexSessionFacade.selectConfirmedChatOptionImpl(conversationId: String?, modelId: String, optionId: String, choiceId: String, onComplete: (Boolean) -> Unit,) {
     val conv = currentConversation.value
     if (optionId != "permission-profile" || conv == null || conv.id != conversationId ||
-        conv.agent != kind || conv.acpProvider != null || conv.paseo ||
-        selectedModelId.value != modelId) {
+        conv.agent != kind || conv.acpProvider != null || selectedModelId.value != modelId) {
         onComplete(false)
         return
     }

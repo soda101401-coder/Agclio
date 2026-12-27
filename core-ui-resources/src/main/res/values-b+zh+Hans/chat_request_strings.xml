@@ -29,8 +29,6 @@
     <string name="agclio_chat_codex_approval_network_allow">始终允许访问 %1$s</string>
     <string name="agclio_chat_codex_approval_network_deny">始终禁止访问 %1$s</string>
     <string name="agclio_chat_native_form_unsupported">暂不支持此表单格式。</string>
-    <string name="agclio_chat_paseo_permission_title">Paseo 权限请求</string>
-    <string name="agclio_chat_paseo_question_title">Paseo 问答</string>
     <string name="agclio_chat_native_question_unsupported">暂不支持此问答格式。</string>
     <string name="agclio_chat_codex_mcp_request_title">Codex MCP 请求</string>
     <string name="agclio_chat_codex_mcp_request_unsupported">此请求需要尚未接入的表单或外部交互。</string>

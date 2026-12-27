@@ -1,6 +1,5 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.data.agent.isPaseoDraftId
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentConnection
@@ -114,7 +113,6 @@ internal fun ChatModelSheetsHost(
     isCodexChat: Boolean,
     isOpenCodeChat: Boolean,
     isDshChat: Boolean = false,
-    isPaseoChat: Boolean,
     claudeBackend: ClaudeSessionFacade,
     claudeAccount: ClaudeAccountManager,
     codexBackend: CodexSessionFacade,
@@ -141,7 +139,7 @@ internal fun ChatModelSheetsHost(
         val connected = controls?.connection == AgentConnection.READY && currentConv.sessionId.isNotBlank()
         val canReconnect = canReconnectAcpModelPicker(currentConv.sessionId, controls?.connection)
         val awaitingSessionModels = currentConv.sessionId.isNotBlank() && currentConv.parentConversationId == null &&
-            !currentConv.readOnly && !currentConv.paseo && !currentConv.isCloud &&
+            !currentConv.readOnly && !currentConv.isCloud &&
             (controls?.connection == AgentConnection.DISCONNECTED || controls?.connection == AgentConnection.CONNECTING)
         val acpSettings = resolveAcpSessionSettingsTarget(currentConv, controls)
         androidx.compose.runtime.key(id, currentConv.acpProvider) {
@@ -183,7 +181,7 @@ internal fun ChatModelSheetsHost(
             onOpenSettings = onOpenDshSettings,
             onDismiss = onDismissModelSelector
         )
-    } else if (showModelSelector && !isPaseoChat) {
+    } else if (showModelSelector) {
         ModelSelectorBottomSheet(
             selectedModelId = selectedModelId,
             availableModels = enabledModels,

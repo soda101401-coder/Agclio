@@ -31,7 +31,6 @@
     "native/local-bridge/src/services/extensions_gateway.rs": 877,
     "native/local-bridge/src/services/mcp_memory.rs": 827,
     "native/local-bridge/src/services/mcp_team.rs": 1021,
-    "native/local-bridge/src/services/paseo_connection.rs": 1008,
     "native/local-bridge/src/services/team_control/mod.rs": 975,
     "native/local-bridge/src/session_runtime/auth_catalog.rs": 829,
     "native/local-bridge/src/session_runtime/drivers/acp.rs": 1494,
@@ -47,7 +46,6 @@
     "native/local-bridge/src/session_runtime/drivers/dsh_commands.rs": 1141,
     "native/local-bridge/src/session_runtime/drivers/opencode.rs": 978,
     "native/local-bridge/src/session_runtime/drivers/opencode_commands.rs": 1423,
-    "native/local-bridge/src/session_runtime/drivers/paseo.rs": 920,
     "native/local-bridge/src/session_runtime/github_ci.rs": 852,
     "native/local-bridge/src/session_runtime/mod.rs": 2103,
     "native/local-bridge/src/session_runtime/store.rs": 1215

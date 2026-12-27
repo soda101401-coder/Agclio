@@ -320,7 +320,7 @@ internal suspend fun CodexSessionFacade.evaluateNativeRuleImpl(file: NativeRuleF
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
 internal suspend fun CodexSessionFacade.nativeExtensionScope(settingsTarget: String? = null) : Pair<RustCodexRuntime.Binding?, String?> {
-    val conversation = if (settingsTarget == null) store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo && it.acpProvider == null && !it.isCloud } else null
+    val conversation = if (settingsTarget == null) store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && it.acpProvider == null && !it.isCloud } else null
     val binding = if (settingsTarget != null) mcpBinding(null, settingsTarget) else client.captureLocalBinding(conversation?.id)
     val project = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }
     val cwd = conversation?.let { executionDirectory(it, binding?.runtime) }

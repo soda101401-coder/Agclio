@@ -189,7 +189,7 @@ object ChatCompletionMonitor {
                 }
                 val uiSnapshot = if (owner == frontendOwner) frontendSnapshot else null
                 val merged = mergeSnapshots(native, uiSnapshot?.takeIf { native?.isActive == true }, displayName)
-                val agyHub = c.agent == AgentKind.AGY && c.acpProvider == null && !c.paseo
+                val agyHub = c.agent == AgentKind.AGY && c.acpProvider == null
                 val convBusy = if (agyHub) hubOnline && (c.isRunning || c.notFullyIdle) else c.isRunning
 
                 if (merged != null && (merged.isActive || merged.phase != AgentRunPhase.IDLE)) {
@@ -266,7 +266,6 @@ object ChatCompletionMonitor {
     private fun resolveDisplayName(conversation: Conversation, foregroundModelName: String): String {
         if (foregroundModelName.isNotBlank()) return foregroundModelName
         val provider = conversation.acpProviderName?.takeIf { it.isNotBlank() }
-            ?: conversation.paseoProvider?.takeIf { it.isNotBlank() }
         val model = conversation.modelId.takeIf { it.isNotBlank() }?.substringAfterLast(':')
         return when {
             provider != null && model != null && !model.contains(provider, ignoreCase = true) -> "$provider · $model"

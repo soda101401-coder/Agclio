@@ -87,7 +87,7 @@ fn subscription_reaches(
     false
 }
 
-/// Paseo-style loop suppression: if a turn on `target` was triggered solely by a notification
+/// loop suppression: if a turn on `target` was triggered solely by a notification
 /// from `subscriber`, do NOT bounce a `finished` notification back to `subscriber`.
 /// Errors and cancellations are never suppressed.
 pub fn should_suppress_completion_notice(
@@ -103,7 +103,7 @@ pub fn should_suppress_completion_notice(
     target.last_triggered_by.as_deref() == Some(subscriber_session_id)
 }
 
-/// Compute Paseo-style `waitingOn` summary for a session.
+/// Compute `waitingOn` summary for a session.
 /// A session is settled iff its status is `Idle` (or terminal) and `total_waiting_on == 0`.
 pub fn compute_waiting_on(
     session_id: &str,

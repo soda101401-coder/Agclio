@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScreenshotPickerRequestTest {
-    private val origin = SendOriginSnapshot("same-id", "CODEX", false, "host", "/repo")
+    private val origin = SendOriginSnapshot("same-id", "CODEX", "host", "/repo")
     private val target = ScreenshotDraftTarget(
         "same-id" to 2L, origin, "session", 1L, "/repo", null, null, null, null, true,
     )

@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 private fun Conversation.canUseBackgroundTurn(visible: Boolean): Boolean =
-    visible && !isCloud && !readOnly && !paseo && !AuthPreferences.currentRemoteMode &&
+    visible && !isCloud && !readOnly && !AuthPreferences.currentRemoteMode &&
         !AuthPreferences.isRemoteEndpoint() && (agent == AgentKind.CODEX || acpProvider != null)
 
 internal fun backgroundReceiptVisible(receipt: BackgroundTurnReceipt?, dismissed: Boolean): Boolean =

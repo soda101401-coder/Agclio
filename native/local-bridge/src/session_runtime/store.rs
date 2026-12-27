@@ -1152,9 +1152,8 @@ pub(super) fn canonical_runtime_id(provider: ProviderId, ext: &Value) -> Option<
         ProviderId::Dsh => ext.pointer("/dshOwner/runtimeId"),
         ProviderId::Opencode => ext.get("openCodeRuntimeId"),
         ProviderId::Acp => ext.get("runtimeId"),
-        ProviderId::Paseo => ext.pointer("/paseoOwner/runtimeId"),
     };
-    non_empty_trimmed(value).filter(|id| provider != ProviderId::Paseo || id != "manual")
+    non_empty_trimmed(value)
 }
 
 pub(crate) fn sync_canonical_meta(snapshot: &mut SessionSnapshot) {

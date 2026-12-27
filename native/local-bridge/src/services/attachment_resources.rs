@@ -111,9 +111,6 @@ fn native_owner(key:&SessionKey,snapshot:Option<&SessionSnapshot>)->Owner{
     let ext=snapshot.map(|s|&s.native_ext).unwrap_or(&Value::Null);
     let host=match key.provider {
         ProviderId::Dsh if ext["dshOwner"]["kind"].as_str()==Some("direct")=>format!("dsh:{}",fingerprint(&[ext["dshOwner"]["baseUrl"].as_str().unwrap_or(""),ext["dshOwner"]["authority"].as_str().unwrap_or("")])),
-        ProviderId::Paseo=>{let o=&ext["paseoOwner"];if let Some(id)=o["serverId"].as_str(){format!("paseo:{}",fingerprint(&[id]))}else if let Some(execution)=o["executionId"].as_str(){// No durable native identity: isolate conservatively, never merge with another daemon.
-            format!("unresolved-paseo:{}",fingerprint(&[execution,o["endpointHash"].as_str().unwrap_or("")]))
-        }else{"local".into()}},
         _=>"local".into(),
     };
     Owner{host,profile:key.profile.clone(),provider:key.provider.as_str().into(),conversation_id:key.conversation_id.clone()}

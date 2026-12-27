@@ -121,7 +121,7 @@ class WorkspaceComparisonsClient private constructor(
 
     suspend fun providers(): List<ProviderId> =
         sessionClient.providerCapabilities(profile, extraHeaders = headers).getOrThrow().map { it.provider }
-            .filter { it != ProviderId.PASEO }.distinct().also { requireCurrent() }
+            .distinct().also { requireCurrent() }
 
     suspend fun models(provider: ProviderId, path: String): List<Pair<String, String>> {
         val options = sessionClient.providerControls(profile, provider, runtimeId = runtimeId, cwd = path, allowWake = false)
@@ -183,7 +183,6 @@ class WorkspaceComparisonsClient private constructor(
     /** Native provider create, not a Kotlin draft. Bind only after canonical owner evidence. */
     suspend fun create(provider: ProviderId, path: String, model: String?, acpProvider: String?): SessionSnapshot {
         requireCurrent()
-        check(provider != ProviderId.PASEO)
         if (provider == ProviderId.ACP) check(!acpProvider.isNullOrBlank()) { "Select an ACP provider" }
         val created = sessionClient.createSession(profile, provider, buildJsonObject {
             put("cwd", path)

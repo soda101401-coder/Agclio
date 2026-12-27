@@ -86,20 +86,17 @@ class AgentMessageActionsRouterTest {
     }
 
     @Test
-    fun retiredPaseoCannotRouteToNativeAndAcpRetainsItsOwner() {
+    fun acpCannotRouteToNative() {
         val codex = FakeActionsBackend()
         val router = AgentMessageActionsRouter(
             nativeBackends = mapOf(AgentKind.CODEX to codex),
         )
 
-        val paseoConv = Conversation(id = "c-paseo", agent = AgentKind.CODEX, paseo = true)
-        router.sendQueuedNow(paseoConv, "pq1")
-        router.deleteQueued(paseoConv, "pq2")
-        assertFalse(router.retryMessage(paseoConv, message("c-paseo")))
+        val acpConv = Conversation(id = "c-acp", agent = AgentKind.CODEX, acpProvider = "custom-acp")
+        router.sendQueuedNow(acpConv, "q1")
+        router.deleteQueued(acpConv, "q2")
         assertTrue(codex.deleted.isEmpty())
         assertTrue(codex.promoted.isEmpty())
-
-        val acpConv = Conversation(id = "c-acp", agent = AgentKind.CODEX, acpProvider = "custom-acp")
         assertFalse(router.retryMessage(acpConv, message("c-acp")))
         var acpOutcome: MessageEditOutcome? = null
         router.editUserMessage(acpConv, message("c-acp")) { acpOutcome = it }

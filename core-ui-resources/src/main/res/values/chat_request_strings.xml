@@ -29,8 +29,6 @@
     <string name="agclio_chat_codex_approval_network_allow">Always allow access to %1$s</string>
     <string name="agclio_chat_codex_approval_network_deny">Always block access to %1$s</string>
     <string name="agclio_chat_native_form_unsupported">This native form is not supported yet.</string>
-    <string name="agclio_chat_paseo_permission_title">Paseo permission request</string>
-    <string name="agclio_chat_paseo_question_title">Paseo question</string>
     <string name="agclio_chat_native_question_unsupported">This native question format is not supported yet.</string>
     <string name="agclio_chat_codex_mcp_request_title">Codex MCP request</string>
     <string name="agclio_chat_codex_mcp_request_unsupported">This request requires a native form or external interaction not supported yet.</string>

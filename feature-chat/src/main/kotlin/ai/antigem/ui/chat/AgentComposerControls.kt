@@ -344,7 +344,7 @@ internal fun AgentComposerRequests(
     } == true
     val activeApproval = activeControls?.approval?.takeIf { activeControls.conversationId == currentConv?.id &&
         it.id in authority }
-    val codex = if (state.isCodexChat && activeControls == null && !state.isPaseoChat)
+    val codex = if (state.isCodexChat && activeControls == null)
         viewModel.codexRequestBackend(currentConv) else null
     val codexThread = currentConv?.id?.takeIf { codex != null }
     val codexPending = remember(codexThread, publication) {
@@ -376,7 +376,7 @@ internal fun AgentComposerRequests(
             },
         ).also { if (!it) codexAnswering -= request.key }
     }
-    val pendingApprovals = if (state.isAgyChat && activeControls == null && !state.isPaseoChat)
+    val pendingApprovals = if (state.isAgyChat && activeControls == null)
         authority.onlyPublished(viewModel.pendingApprovals.collectAsStateWithLifecycle().value) { it.toolCall.id }
     else emptyList()
     fun answerAgy(id: String, allow: Boolean, scope: String? = null, reason: String? = null) {
@@ -438,7 +438,7 @@ internal fun AgentComposerRequests(
         }
     }
     val pendingQuestion = if (codex != null) remember(publication, codexQuestion) { codexQuestion?.dockedQuestion() }
-    else if (state.isAgyChat && activeControls == null && !state.isPaseoChat)
+    else if (state.isAgyChat && activeControls == null)
         remember(publication, state.messages, currentConv?.agent) {
             ai.antigem.ui.agents.findPendingQuestion(AgentKind.AGY, state.messages)
                 ?.takeIf { it.toolCall.id in authority }
@@ -446,10 +446,10 @@ internal fun AgentComposerRequests(
     else null
     val openCodeFormsState by viewModel.focusedOpenCodeFormsState.collectAsStateWithLifecycle()
     val openCodeSubmittingForms = if (state.isOpenCodeChat) openCodeFormsState.submittingForms else emptySet()
-    val openCodeForm = if (state.isOpenCodeChat && activeControls == null && !state.isPaseoChat) {
+    val openCodeForm = if (state.isOpenCodeChat && activeControls == null) {
         openCodeFormsState.activeForm?.takeIf { it.sessionId == currentConv?.id && it.id in authority }
     } else null
-    val dshQuestion = if (state.isDshChat && activeControls == null && !state.isPaseoChat) dshQuestions.firstOrNull() else null
+    val dshQuestion = if (state.isDshChat && activeControls == null) dshQuestions.firstOrNull() else null
     val nativeClaudeQuestion = remember(publication, state.isClaudeChat, claudePending, approvalItems.isEmpty()) {
         if (!state.isClaudeChat || approvalItems.isNotEmpty()) null
         else claudePending.firstNotNullOfOrNull { pending -> pending.questionnaire()?.let { pending to it } }
@@ -526,7 +526,7 @@ internal fun AgentComposerRequests(
         expanded = allApprovalItems.isNotEmpty()
     ) {
         val canBatch = allApprovalItems.isNotEmpty() && allApprovalItems.none { it.nativeActions != null } &&
-            activeControls == null && !state.isPaseoChat && genericRows.isEmpty()
+            activeControls == null && genericRows.isEmpty()
         ai.antigem.ui.agents.AgentApprovalPanel(
             items = allApprovalItems.ifEmpty { lastApprovalItems[0] },
             submissionPending = { key ->

@@ -104,22 +104,13 @@ class HistoryDrawerRunTargetsTest {
     }
 
     @Test
-    fun disconnectedPaseoDoesNotCountButUnrelatedNativeChatStillWorks() {
-        val paseo = chat("remote", running = true).copy(paseo = true)
-        val native = chat("local", running = true)
-        val entries = historyDrawerRunTargets(listOf(paseo, native), null, fixtureRunDirectory())
-        assertEquals(native.id, entries.single().conversation.id)
-        assertEquals(DrawerRunKind.WORKING, entries.single().kind)
-    }
-    @Test
     fun globalRunListIncludesFocusedSessionAndAllProviderCatalogueApprovals() {
         val focused = chat("focused", running = true)
         val claude = chat("claude-approval").copy(agent = AgentKind.CLAUDE, awaitingApproval = true, waitingStepCount = 1)
         val acp = chat("acp-approval").copy(acpProvider = "agent", awaitingApproval = true, waitingStepCount = 1)
-        val paseo = chat("paseo-approval").copy(paseo = true, waitingStepCount = 1)
-        val result = historyDrawerRunTargets(listOf(focused, claude, acp, paseo), null, fixtureRunDirectory(),
-            connectedAcpIds = setOf(acp.id), paseoConnected = true)
-        assertEquals(listOf(claude.id, acp.id, paseo.id, focused.id), result.map { it.conversation.id })
-        assertTrue(result.take(3).all { it.kind.needsUser })
+        val result = historyDrawerRunTargets(listOf(focused, claude, acp), null, fixtureRunDirectory(),
+            connectedAcpIds = setOf(acp.id))
+        assertEquals(listOf(claude.id, acp.id, focused.id), result.map { it.conversation.id })
+        assertTrue(result.take(2).all { it.kind.needsUser })
     }
 }

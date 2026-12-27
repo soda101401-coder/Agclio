@@ -53,7 +53,7 @@ interface AgentChatBackend {
     fun stopStreaming(conversation: Conversation) {
         if (currentConversation.value?.let {
                 it.id == conversation.id && it.agent == kind && it.acpProvider == null &&
-                    !it.paseo && it.cloudProjectId == conversation.cloudProjectId
+                    it.cloudProjectId == conversation.cloudProjectId
             } == true) stopStreaming()
     }
     fun detach()

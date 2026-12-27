@@ -191,7 +191,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     messages: List<ChatMessage>,
     artifacts: List<ArtifactSnapshot>,
     isAgyChat: Boolean,
-    isPaseoChat: Boolean,
     cloudEnabled: Boolean,
     cloudProjects: List<ai.antigem.data.session.AgyCloudProjectV2>,
     usedProjects: List<ProjectItem>,
@@ -359,7 +358,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
 
     if (showProjectPickerDialog) {
         ChatWorkspacePicker(
-            viewModel, currentConv, conversations, isAgyChat, isPaseoChat, cloudEnabled, cloudProjects, usedProjects,
+            viewModel, currentConv, conversations, isAgyChat, cloudEnabled, cloudProjects, usedProjects,
             onDismissProjectPicker, onOpenWorkspaceFolderBrowser, onOpenGitClone, onOpenCloudCreate, onOpenCloudProjects,
             onOpenProjectInstructions = onOpenProjectInstructions
         )

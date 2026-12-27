@@ -43,7 +43,7 @@ internal fun SessionSnapshot.canSteerNow(
         return explicit ?: (current?.supportsSteer == true)
     }
     return current?.supportsSteer ?: when (key.provider) {
-        ProviderId.CODEX, ProviderId.CLAUDE, ProviderId.PASEO -> true
+        ProviderId.CODEX, ProviderId.CLAUDE -> true
         ProviderId.OPENCODE, ProviderId.AGY, ProviderId.DSH, ProviderId.ACP -> false
     }
 }
@@ -54,7 +54,7 @@ internal fun SessionSnapshot.canQueueNow(
     if (runState.phase != RunPhase.RUNNING) return false
     val current = capabilities?.takeIf { it.provider == key.provider }
     return current?.supportsQueue ?: when (key.provider) {
-        ProviderId.CODEX, ProviderId.CLAUDE, ProviderId.PASEO,
+        ProviderId.CODEX, ProviderId.CLAUDE,
         ProviderId.OPENCODE, ProviderId.AGY, ProviderId.DSH -> true
         ProviderId.ACP -> false
     }

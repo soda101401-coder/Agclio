@@ -644,11 +644,6 @@ async fn execute(s: Service, headers: HeaderMap, req: Request) -> Result<Value, 
                     conversation_id,
                 } => {
                     checked_slot(slot)?;
-                    if provider == ProviderId::Paseo {
-                        return Err(DriverError::not_implemented(
-                            "Retired provider is unavailable",
-                        ));
-                    }
                     if r.alternatives.iter().any(|a| a.worktree_id.is_none()) {
                         return Err(DriverError::conflict("Prepare both worktrees first"));
                     }

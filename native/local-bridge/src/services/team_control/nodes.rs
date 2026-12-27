@@ -259,7 +259,7 @@ fn apply_node_action(plane:&TeamControlPlane,req:NodeAction)->Response {
             };
 
             // Determine wake targets: parent (if settled/terminal) + any explicit subscribers,
-            // applying Paseo-style loop suppression.
+            // applying loop suppression.
             let mut wake_targets: Vec<String> = Vec::new();
             if effective_status.is_terminal() && !suppress_wakeup && existing.status!=TeamNodeStatus::Interrupted {
                 if let Some(parent_id) = updated.parent_session_id.as_ref() {

@@ -84,44 +84,8 @@
     <string name="reply_usage_requests">Model requests</string>
     <string name="reply_usage_updated_at">Updated at</string>
     <string name="reply_usage_model_copied">Model name copied</string>
-    <string name="paseo_composer_steps">Tool steps</string>
     <string name="dsh_plan_pending">Pending until the next accepted step</string>
-    <string name="paseo_composer_show_steps">Show all tool steps</string>
-    <string name="paseo_composer_fold_steps">Collapse completed tool steps</string>
-    <string name="paseo_composer_delegate">Delegate task</string>
-    <string name="paseo_composer_steer">Add to current task</string>
-    <string name="paseo_composer_interrupt">Interrupt and send</string>
     <string name="agclio_team_sync_failed">Unable to sync teams</string>
-    <string name="agclio_team_connect">Connect to Paseo</string>
-    <string name="agclio_team_connect_hint">Connect to your Paseo daemon to read saved agents and teams.</string>
-    <string name="agclio_team_open_settings">Paseo settings</string>
-    <string name="paseo_picker_provider_loading">Paseo is checking this provider.</string>
-    <string name="paseo_picker_provider_disabled">This provider is disabled.</string>
-    <string name="paseo_picker_provider_unavailable">The current daemon cannot start this provider.</string>
-    <string name="paseo_picker_provider_error">Paseo could not load models.</string>
-    <string name="paseo_picker_provider_no_models">No selectable models yet. Try again shortly.</string>
-    <string name="paseo_picker_profile_provider_unavailable">Provider unavailable</string>
-    <string name="paseo_delegation_profile_missing">The selected profile is no longer available. Choose a profile or explicitly select no profile.</string>
-    <string name="paseo_delegation_create_timeout">Paseo did not confirm the task in time. You can retry the same task.</string>
-    <string name="paseo_delegation_create_failed">Paseo could not create the child task.</string>
-    <string name="paseo_delegation_create_send">Create and send</string>
-    <string name="paseo_delegation_title_optional">Title</string>
-    <string name="paseo_delegation_task_prompt">Task instructions</string>
-    <string name="paseo_delegation_no_profile">No profile</string>
-    <string name="paseo_delegation_required_prompt">Enter instructions for the child task.</string>
-    <string name="paseo_delegation_required_workspace">Choose a workspace.</string>
-    <string name="paseo_delegation_required_provider">Choose an available provider.</string>
-    <string name="paseo_delegation_choice_summary">%1$s: %2$s</string>
-    <string name="paseo_delegation_no_options">No options available</string>
-    <string name="paseo_delegation_no_selection">Not selected</string>
-    <string name="paseo_delegation_search_options">Search options</string>
-    <string name="paseo_delegation_clear_search">Clear search</string>
-    <string name="paseo_delegation_no_matches">No matching options</string>
-    <string name="paseo_delegation_workspace_missing">This workspace is no longer available. Choose another one.</string>
-    <string name="paseo_picker_profile_model_missing">Model not returned in the current list</string>
-    <string name="paseo_picker_profile_model_unselectable">Model cannot be selected</string>
-    <string name="paseo_picker_profile_current_model">Use current model</string>
-    <string name="paseo_picker_empty">No models available. Check your Paseo connection.</string>
     <string name="agclio_team_member_count">%1$d members</string>
     <string name="agclio_team_running">Running</string>
     <string name="agclio_team_idle">Not running</string>
@@ -209,20 +173,6 @@
     <string name="composer_panel_reasoning">Reasoning</string>
     <string name="composer_panel_permission">Permissions</string>
     <string name="composer_panel_speed">Speed</string>
-    <string-array name="chat_welcome_paseo">
-        <item>One lead, many hands</item>
-        <item>Split your task across different models.</item>
-        <item>Play to each model\'s strengths</item>
-        <item>Assemble your agent team and get started.</item>
-        <item>One planner, multiple runners</item>
-        <item>What task would you like to delegate today?</item>
-        <item>Different models, one shared goal</item>
-        <item>Let multiple agents collaborate on the job.</item>
-        <item>Bring your models together</item>
-        <item>Let specialized agents handle what they do best.</item>
-        <item>One task, parallel paths</item>
-        <item>Hand it off to multiple agents in parallel.</item>
-    </string-array>
     <string name="chat_screen_pull_new_chat">Pull up to start a new chat</string>
     <string name="chat_screen_pull_new_chat_release">Release to start a new chat</string>
     <string name="composer_delivery_mode_queue">Queue for next turn</string>
@@ -234,11 +184,6 @@
     <string name="composer_live_phase_rate_limited">Rate limited, waiting to continue…</string>
     <string name="composer_mcp_progress_prefix">MCP: %1$s</string>
     <string name="composer_live_quota_exhausted">Quota exhausted (-32003). Check your provider plan or switch models.</string>
-    <string name="composer_paseo_waiting_on_prefix">Waiting on: %1$s</string>
-    <string name="composer_paseo_background_work_count">%1$d background tasks running</string>
-    <string name="composer_paseo_disposition_queued">Message queued for next turn</string>
-    <string name="composer_paseo_disposition_steered">Message steered active turn</string>
-    <string name="composer_paseo_disposition_interrupted">Message interrupted previous turn</string>
     <string name="composer_claude_hook_running_prefix">Hook: %1$s</string>
     <string name="composer_opencode_shell_running">Shell command running…</string>
     <string name="composer_opencode_revert_staged">Revert staged — review changes before continuing</string>

@@ -164,7 +164,6 @@ object TokenUsageStatsStore {
         "opencode" -> "OpenCode"
         "agy" -> "Antigravity"
         "dsh" -> "DeepSeek DSH"
-        "paseo" -> "Paseo"
         else -> if (engineId.startsWith("acp:", ignoreCase = true)) {
             val provider = engineId.substringAfter(':').trim()
             if (provider.isBlank()) "ACP" else "ACP · $provider"

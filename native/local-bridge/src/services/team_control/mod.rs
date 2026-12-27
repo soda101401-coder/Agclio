@@ -1,6 +1,6 @@
 //! Headless Rust Team Control Plane & Lifecycle Manager.
 //!
-//! Owns durable team tree state, crash-safe atomic persistence, Paseo-grade
+//! Owns durable team tree state, crash-safe atomic persistence,
 //! durable mailbox with Stop-hold & 2s/10s wakeup coalescing, WaitingOn
 //! dependency graph with loop suppression, cycle-checked Task DAG, per-node
 //! shadow-git checkpoint refs, and monotonic `{epoch, seq}` cursor replay.

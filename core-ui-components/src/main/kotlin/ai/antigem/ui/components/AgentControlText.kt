@@ -95,7 +95,6 @@ object AgentControlText {
                 "cascade_commands_auto_execution_eager" -> return R.string.quick_permission_complete
                 "cascade_commands_auto_execution_proceed_in_sandbox" -> return R.string.agent_control_sandbox
             }
-            // Paseo Codex's "auto" is Default Permissions; Claude's "auto" is a classifier.
             // The advertised label (not the ambiguous ID) distinguishes these policies.
             return when (label) {
                 "默认", "default", "default permissions", "default mode" -> R.string.quick_permission_default

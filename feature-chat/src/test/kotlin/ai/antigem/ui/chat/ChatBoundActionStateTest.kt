@@ -13,7 +13,7 @@ class ChatBoundActionStateTest {
 
     private fun target(chat: Conversation = chatA, route: String = "host-A") = ChatActionTarget(
         ChatActionConversation.from(chat),
-        SendOriginSnapshot(chat.id, chat.agent.name, chat.paseo, route, chat.workspaceUri, chat.acpProvider,
+        SendOriginSnapshot(chat.id, chat.agent.name, route, chat.workspaceUri, chat.acpProvider,
             chat.isCloud, cloudProjectId = chat.cloudProjectId),
     )
 
@@ -52,7 +52,7 @@ class ChatBoundActionStateTest {
         val slot = ChatBoundActionSlot()
         val workspace = ChatActionTarget(
             chat = null,
-            destination = SendOriginSnapshot(null, null, false, "local"),
+            destination = SendOriginSnapshot(null, null, "local"),
             gitRuntime = ChatActionTarget.GitRuntime("debian", 1, "/workspace"),
         )
         val opened = ChatBoundAction.GitWorkbench(workspace, openWorktrees = false)

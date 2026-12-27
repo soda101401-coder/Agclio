@@ -5,7 +5,7 @@ import org.junit.Test
 
 class HandoffDestinationFenceTest {
     @Test fun scopeAndIdentityMustRemainExact() {
-        val original = SendOriginSnapshot("s", "CODEX", false, "host/profile")
+        val original = SendOriginSnapshot("s", "CODEX", "host/profile")
         val fence = HandoffDestinationFence("profile", original, "credentialHash")
         assertTrue(fence.matches("profile", original, "credentialHash"))
         assertFalse(fence.matches("other", original, "credentialHash"))

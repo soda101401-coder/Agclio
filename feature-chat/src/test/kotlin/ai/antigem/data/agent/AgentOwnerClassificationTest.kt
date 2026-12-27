@@ -13,7 +13,6 @@ class AgentOwnerClassificationTest {
             assertEquals(agent != AgentKind.DSH, AgentBackendRegistry.requiresNewChatForAgent(dsh, agent))
         }
         assertEquals(true, AgentBackendRegistry.requiresNewChatForAgent(null, AgentKind.DSH))
-        assertEquals(true, AgentBackendRegistry.requiresNewChatForAgent(dsh.copy(paseo = true), AgentKind.DSH))
         assertEquals(true, AgentBackendRegistry.requiresNewChatForAgent(dsh.copy(acpProvider = "acp"), AgentKind.DSH))
     }
 
@@ -23,7 +22,6 @@ class AgentOwnerClassificationTest {
             val native = Conversation(id = "session", title = "Test", agent = agent)
             assertEquals(AgentBackendRegistry.Owner.NATIVE, AgentBackendRegistry.classifyOwner(native))
             assertEquals(AgentBackendRegistry.Owner.ACP, AgentBackendRegistry.classifyOwner(native.copy(acpProvider = "acp")))
-            assertEquals(AgentBackendRegistry.Owner.PASEO, AgentBackendRegistry.classifyOwner(native.copy(paseo = true, acpProvider = "acp")))
         }
         assertEquals(AgentBackendRegistry.Owner.NATIVE, AgentBackendRegistry.classifyOwner(null))
     }

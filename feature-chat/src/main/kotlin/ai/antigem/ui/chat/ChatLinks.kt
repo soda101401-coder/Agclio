@@ -49,10 +49,9 @@ internal fun rememberChatLinkHandlers(
     val activeIdeProject by IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     val cloudProjectsForLinks by ai.antigem.data.session.RustBridgeControlStore.agyCloudProjects.collectAsStateWithLifecycle()
     val linkRuntimeId = currentConv?.let { conversation ->
-        if (conversation.paseo) null
-        else viewModel.workspaceRuntimeId(conversation)
+        viewModel.workspaceRuntimeId(conversation)
     }
-    val localFileLinks = currentConv?.let { !it.isCloud && (!it.paseo || linkRuntimeId != null) } == true &&
+    val localFileLinks = currentConv?.let { !it.isCloud } == true &&
         !AuthPreferences.isRemoteEndpoint()
     val fileConnection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
     val remoteFiles = AuthPreferences.isRemoteEndpoint()
@@ -99,7 +98,7 @@ internal fun rememberChatLinkHandlers(
         if (!currentFileOwner()) throw java.io.IOException(context.getString(R.string.chat_reference_owner_changed))
     }
     val isNativeDshLink = currentConv?.agent == ai.antigem.domain.model.AgentKind.DSH &&
-        currentConv.acpProvider == null && !currentConv.isCloud && !currentConv.paseo
+        currentConv.acpProvider == null && !currentConv.isCloud
 
     suspend fun resolveFileReference(
         reference: ChatSourceReference,
@@ -109,7 +108,7 @@ internal fun rememberChatLinkHandlers(
     ): String =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             validateOwner()
-            if (!localFileLinks && (!remoteFiles || currentConv?.isCloud == true || currentConv?.paseo == true))
+            if (!localFileLinks && (!remoteFiles || currentConv?.isCloud == true))
                 throw java.io.IOException(context.getString(R.string.chat_reference_different_host))
             if (clicked && isNativeDshLink && viewModel.dshRemoteBaseUrl.value.isNotBlank())
                 throw java.io.IOException(context.getString(R.string.chat_reference_different_host))
@@ -236,7 +235,7 @@ internal fun rememberChatLinkHandlers(
     // Keep the resolver stable on scroll/stream updates, but invalidate on ownership changes.
     val fileLinkHandler = remember(
         scope, viewModel, fileLinkOpener, fileConnection, owner, currentConv?.acpProvider,
-        currentConv?.isCloud, currentConv?.paseo, localFileLinks, remoteFiles, commitWorkspace,
+        currentConv?.isCloud, localFileLinks, remoteFiles, commitWorkspace,
         cloudCommitBaseUrl, gitLinkScope, drawerState, isNativeDshLink,
     ) {
         fun openPhoneCopy(file: File) {

@@ -1,6 +1,5 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.data.agent.isPaseoDraftId
 
 import ai.antigem.data.agent.isAcpDraftId
 
@@ -42,7 +41,7 @@ private fun pendingScopeDigest(fields: List<String>): String {
 
 internal fun pendingInputScope(origin: SendOrigin, id: String, fallbackAgent: String): String {
     val draft = id.isBlank() || id == "new" || (origin.pendingIsDraft && (origin.conversationId ?: "new") == id)
-    return pendingScopeDigest(listOf(origin.hostKey, if (origin.paseo) "paseo" else origin.agent?.name ?: fallbackAgent,
+    return pendingScopeDigest(listOf(origin.hostKey, origin.agent?.name ?: fallbackAgent,
         origin.acpProvider.orEmpty(), if (draft) "draft" else "native", if (draft) origin.pendingDraftWorkspace else id, origin.pendingAuthFence))
 }
 
@@ -54,9 +53,8 @@ private fun ChatViewModel.nativeCommandsForOrigin(origin: SendOrigin): List<ai.a
 
 internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
     val conv = store.currentConversation.value
-    val paseo = conv?.paseo == true
     val app = getApplication<Application>()
-    val localRuntimeId = if (!paseo && !AuthPreferences.isRemoteEndpoint() && conv?.isCloud != true) {
+    val localRuntimeId = if (!AuthPreferences.isRemoteEndpoint() && conv?.isCloud != true) {
         val bound = conv?.let {
             when {
                 it.acpProvider != null -> null
@@ -68,7 +66,7 @@ internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
         }
         bound ?: RuntimeEnvironments.current(app).id
     } else null
-    val agyCloud = conv?.takeIf { it.isCloud && it.agent == AgentKind.AGY && !it.paseo && it.acpProvider == null }
+    val agyCloud = conv?.takeIf { it.isCloud && it.agent == AgentKind.AGY && it.acpProvider == null }
     val hostKey = if (agyCloud != null) {
         "agy-cloud:${ai.antigem.data.local.RustPublicServices.sharedBridgeScope()}"
     } else {
@@ -80,7 +78,6 @@ internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
         conversationId = conv?.id,
         agent = conv?.agent,
         acpProvider = conv?.acpProvider,
-        paseo = paseo,
         // An upload/connection started in one profile must never dispatch into the next.
         hostKey = hostKey + ":" + ai.antigem.data.local.AgentPersistentStorage.activeProfile(app) + ":" + cloudRoute,
         localRuntimeId = localRuntimeId,
@@ -91,8 +88,9 @@ internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
         workingDirectory = conv?.workingDirectory,
         cloudProjectId = conv?.cloudProjectId,
         draftSessionId = conv?.takeIf { it.id.isBlank() }?.sessionId,
-        pendingIsDraft = conv == null || conv.id.isBlank() || backendRegistry.rustBackendFor(conv)?.isDraft(conv.id) == true || isPaseoDraftId(conv.id) || isAcpDraftId(conv.id),
-        pendingDraftWorkspace = pendingScopeDigest(listOf(conv?.workspaceUri.orEmpty(), conv?.paseoWorkspaceId.orEmpty(), conv?.paseoProvider.orEmpty(), conv?.cloudProjectId.orEmpty())),
+        pendingIsDraft = conv == null || conv.id.isBlank() || backendRegistry.rustBackendFor(conv)?.isDraft(conv.id) == true || isAcpDraftId(conv.id),
+        // Keep the persisted draft digest layout stable for supported providers.
+        pendingDraftWorkspace = pendingScopeDigest(listOf(conv?.workspaceUri.orEmpty(), "", "", conv?.cloudProjectId.orEmpty())),
         pendingAuthFence = when {
             AuthPreferences.isRemoteEndpoint() -> pendingScopeDigest(listOf(AuthPreferences.currentSecurityToken, AuthPreferences.edgeHeader()?.first.orEmpty(), AuthPreferences.edgeHeader()?.second.orEmpty()))
             else -> ""
@@ -121,7 +119,6 @@ internal fun ChatViewModel.sendMessageImpl(
     requestOfflineQueue: Boolean = false,
     origin: SendOrigin = currentSendOrigin(),
 ): SendMessageResult {
-    if (origin.paseo) return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
     if (voiceTurn != null) {
         // A phone call owns an immediate turn. Reject instead of submitting after the call ends.
         if (_isUploadingAttachment.value || origin.attachmentIds.isNotEmpty()) {
@@ -201,7 +198,7 @@ private fun ChatViewModel.submitPreparedMessage(
     val acpId = origin.conversationId?.takeIf { origin.acpProvider != null }
     // Pace only the first custom shortcut lookup. Existing app/native task
     // routes do not use the Kotlin catalogue and must not depend on its readiness.
-    val needsShortcutCatalog = !origin.paseo && PromptExpansion.needsCatalog(content) && run {
+    val needsShortcutCatalog = PromptExpansion.needsCatalog(content) && run {
         val leading = content.trimStart().takeWhile { !it.isWhitespace() }
         val nativeShortcut = leading.startsWith("/") && (
             UnifiedSlashCommands.nativeName(content, nativeCommandsForOrigin(origin)) != null ||
@@ -244,7 +241,7 @@ internal fun ChatViewModel.checkSendOrigin(origin: SendOrigin): SendMessageResul
     if (!origin.matchesSendOwner(currentSendOrigin())) {
         return SendMessageResult.CANCELLED_ORIGIN_CHANGED
     }
-    if (!ai.antigem.data.agent.ProviderUiPolicy.forAgent(origin.agent).allowsCloudSend && origin.cloud && !origin.paseo && origin.acpProvider == null) {
+    if (!ai.antigem.data.agent.ProviderUiPolicy.forAgent(origin.agent).allowsCloudSend && origin.cloud && origin.acpProvider == null) {
         agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_codex_cloud_unavailable))
         return SendMessageResult.REJECTED
     }
@@ -356,7 +353,7 @@ internal fun ChatViewModel.sendNow(
             val now=currentSendOrigin()
             if(now.hostKey==origin.hostKey && now.pendingAuthFence==origin.pendingAuthFence &&
                 now.conversationId==origin.conversationId && now.agent==origin.agent &&
-                now.paseo==origin.paseo && now.acpProvider==origin.acpProvider) {
+                now.acpProvider==origin.acpProvider) {
                 consumeStagedThreadContexts()
             }
             finishDirectSubmission(origin, origin.conversationId, sourceAgent)
@@ -382,7 +379,7 @@ internal fun ChatViewModel.sendNow(
         if (recovered.compareAndSet(false, true)) viewModelScope.launch(Dispatchers.Main) {
             if (notify) releaseAttachments(origin.attachmentIds)
             val now = currentSendOrigin()
-            if (now.hostKey != origin.hostKey || now.pendingAuthFence != origin.pendingAuthFence || now.paseo != origin.paseo || now.acpProvider != origin.acpProvider || (now.agent ?: newChatAgent.value).name != sourceAgent) return@launch
+            if (now.hostKey != origin.hostKey || now.pendingAuthFence != origin.pendingAuthFence || now.acpProvider != origin.acpProvider || (now.agent ?: newChatAgent.value).name != sourceAgent) return@launch
             draftStore.markPendingPresented(pendingSubmissionId)
             ai.antigem.data.agent.MemorySync.disarm(recoveryId, memoryStartedAt)
             val focused = store.currentConversation.value?.id == recoveryId
@@ -406,11 +403,11 @@ internal fun ChatViewModel.sendNow(
         pendingSubmissionId?.let { composerSendFeedbackBackend(origin)?.rejectLocalDelivery(it) }
         recoverDraft(id, true)
     }
-    if (origin.agent == AgentKind.CODEX && !origin.paseo && origin.acpProvider == null &&
+    if (origin.agent == AgentKind.CODEX && origin.acpProvider == null &&
         batchAttachments.isEmpty() && content.trim().equals("/compact", ignoreCase = true)) {
         return if (requestContextCompact(currentCompact())) SendMessageResult.SUBMITTED else SendMessageResult.REJECTED
     }
-    if (origin.agent == AgentKind.AGY && !origin.paseo && origin.acpProvider == null &&
+    if (origin.agent == AgentKind.AGY && origin.acpProvider == null &&
         batchAttachments.isEmpty()) {
         val trimmed = content.trim()
         val btwQuestion = when {
@@ -484,7 +481,6 @@ internal fun ChatViewModel.sendNow(
         if (!dispatched) return SendMessageResult.REJECTED
         return if (onDeferredOutcome != null) SendMessageResult.QUEUED_FOR_CONNECTION else SendMessageResult.SUBMITTED
     }
-    if (origin.paseo) return SendMessageResult.REJECTED
     val refs = ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments)
     val targetRuntime = origin.localRuntimeId?.let { RuntimeEnvironments.byId(getApplication<Application>(), it) }
     if (refs.isNotEmpty() && origin.localRuntimeId != null && targetRuntime == null) {
@@ -700,7 +696,7 @@ internal fun ChatViewModel.sendNow(
 }
 
 private fun ChatViewModel.markExplicitNativeUse(origin: SendOrigin, agent: AgentKind) {
-    if (origin.acpProvider != null || origin.paseo || origin.cloud) return
+    if (origin.acpProvider != null || origin.cloud) return
     val runtime = origin.localRuntimeId?.takeIf(String::isNotBlank) ?: return
     LocalAgentLifecycleSignal.userStart(getApplication<Application>(), agent, runtime)
 }
@@ -709,7 +705,6 @@ internal fun ChatViewModel.retryMessageImpl(target: ChatMessage) {
     val conversation = store.currentConversation.value?.takeIf { it.id == target.conversationId } ?: return
     when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.ACP -> agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_retry))
-        AgentBackendRegistry.Owner.PASEO -> return
         AgentBackendRegistry.Owner.NATIVE -> {
             val agent = nativeAgentForMessage(target.id) ?: return
             val origin = currentSendOrigin()
@@ -732,9 +727,6 @@ internal fun ChatViewModel.revertAndEditLastUserMessageImpl(targetMsg: ChatMessa
     when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.ACP -> {
             agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_acp_revert))
-            return
-        }
-        AgentBackendRegistry.Owner.PASEO -> {
             return
         }
         AgentBackendRegistry.Owner.NATIVE -> Unit

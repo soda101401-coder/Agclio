@@ -7,7 +7,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Handles quick actions dispatched from the live-update / island notification bar
- * (Stop, Allow Once, Reject) uniformly across Native, ACP, and Paseo conversations.
+ * (Stop, Allow Once, Reject) uniformly across Native and ACP conversations.
  */
 internal fun ChatViewModel.stopConversationFromNotificationImpl(conversationId: String) {
     viewModelScope.launch(Dispatchers.Main) {

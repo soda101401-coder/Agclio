@@ -291,23 +291,6 @@ class SessionStreamDataFlowTest {
         assertEquals(ai.antigem.domain.model.AgentRunPhase.GENERATING, backend.runState.value.phase)
     }
 
-    @Test
-    fun backendRunUpdatesNativeSettledTurnWithoutAnotherRunStateFrame() {
-        val store = ChatSessionStore()
-        val backend = RustAgentChatBackend(
-            provider = ProviderId.PASEO,
-            client = AgclioSessionClient(baseUrlProvider = { "http://127.0.0.1:1" }),
-            store = store,
-            parentScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-        )
-        val base = snapshot(rev = 1, phase = RunPhase.IDLE).copy(key = key.copy(provider = ProviderId.PASEO))
-        backend.applySnapshot(base)
-        backend.applySnapshot(base.copy(revision = 2, nativeExt = kotlinx.serialization.json.buildJsonObject {
-            put("lastSettledTurnId", kotlinx.serialization.json.JsonPrimitive("turn-1"))
-        }))
-        assertEquals("turn-1", backend.runState.value.turnId)
-    }
-
     private class FakeWebSocket : WebSocket {
         val closedCodes = mutableListOf<Int>()
         override fun request(): Request = Request.Builder().url("http://127.0.0.1/ws").build()

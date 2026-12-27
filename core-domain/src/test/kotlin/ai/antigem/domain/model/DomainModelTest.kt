@@ -43,7 +43,7 @@ class DomainModelTest {
     }
 
     @Test
-    fun queuedMessage_defaultsAndPaseoFlags() {
+    fun queuedMessage_defaults() {
         val queued = QueuedMessage(
             id = "msg-1",
             text = "hello",

@@ -43,7 +43,7 @@ pub(super) fn project(snapshot:&SessionSnapshot)->(Vec<SessionQueueEntry>,bool){
                 }
             }
         },
-        ProviderId::Acp|ProviderId::Paseo=>{}
+        ProviderId::Acp=>{}
     }
     let mut seen=HashSet::new();rows.retain(|r|seen.insert(r.id.clone()));
     (rows,complete)

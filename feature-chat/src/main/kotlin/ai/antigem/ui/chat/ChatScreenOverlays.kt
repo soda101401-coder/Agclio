@@ -104,7 +104,6 @@ internal fun ChatSettingsOverlay(
             openCode = settingsDeps.openCode,
             codex = settingsDeps.codex,
             dsh = settingsDeps.dsh,
-            paseo = settingsDeps.paseo,
             agyStatus = statuses.agySettingsEntry?.takeIf { it.agent in statuses.enabledAgents },
             enabledAgents = statuses.enabledAgents,
             hasChosenAgents = statuses.hasChosenAgents,
@@ -276,7 +275,7 @@ internal fun ChatCheckpointAndActionDialogsHost(
                 projectPath = path,
                 checkpoint = cp,
                 onDismiss = { onSetRestoreSheetFor(null) },
-                onRestoreChat = if (isReadOnlyChat || mode.isAcp || mode.isPaseo) null else {
+                onRestoreChat = if (isReadOnlyChat || mode.isAcp) null else {
                     {
                         val active = viewModel.currentConversation.value
                         if (active == null || active.id != conversationId ||

@@ -21,7 +21,6 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
         fun hasOwner(conv: Conversation) = !conv.readOnly && conv.toProviderId() == origin.toProviderId() &&
             (conv.id == nativeId || (conv.id == origin.id && conv.workspaceUri == origin.workspaceUri &&
                 conv.workingDirectory == origin.workingDirectory && conv.cloudProjectId == origin.cloudProjectId &&
-                conv.paseoWorkspaceId == origin.paseoWorkspaceId && conv.paseoProvider == origin.paseoProvider &&
                 conv.acpProvider == origin.acpProvider))
     }
 
@@ -102,7 +101,6 @@ internal fun JsonObject.withNativeDeliveryId(provider: ProviderId, echoId: Strin
         ProviderId.CODEX -> "clientUserMessageId"
         ProviderId.DSH -> "requestId"
         ProviderId.OPENCODE -> "id"
-        ProviderId.PASEO -> "messageId"
         ProviderId.ACP -> return this // the existing bridge turn owner binds clientTxnId
     }
     return JsonObject(this + (key to JsonPrimitive(echoId)))

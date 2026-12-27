@@ -20,7 +20,6 @@ class ContextCompactTest {
         assertNull(contextCompact(chat, emptyList(), listOf(compact), false))
         assertNull(contextCompact(chat.copy(id = "other"), history, listOf(compact), false))
         assertNull(contextCompact(chat.copy(readOnly = true), history, listOf(compact), false))
-        assertNull(contextCompact(chat.copy(paseo = true), history, listOf(compact), false))
         for (agent in listOf(AgentKind.AGY, AgentKind.CLAUDE)) {
             val owner = chat.copy(agent = agent)
             val scope = if (agent == AgentKind.AGY) agyCommandScope("hub", owner, owner.id) else null

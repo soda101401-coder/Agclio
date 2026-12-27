@@ -20,7 +20,6 @@ internal fun rememberAgyReplyFork(
         else currentConv?.takeIf {
             it.agent == AgentKind.AGY &&
                 it.acpProvider == null &&
-                !it.paseo &&
                 !it.readOnly &&
                 it.id.isNotBlank()
         }?.id

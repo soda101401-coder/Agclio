@@ -102,7 +102,6 @@ internal fun ChatViewModel.retryConnectionsImpl() {
         return
     }
     when (backendRegistry.ownerOf(conversation)) {
-        AgentBackendRegistry.Owner.PASEO -> Unit
         AgentBackendRegistry.Owner.ACP -> conversation?.id?.let(acpBackend::reconnectByUser)
         AgentBackendRegistry.Owner.NATIVE -> {
             if (isAgyEnabled) agyBackend.retryConnections()
@@ -207,7 +206,7 @@ internal fun ChatViewModel.checkpointKey(conversation: Conversation, message: Ch
 
 /** Existing local owner only: a missing binding must not be displayed as the default runtime. */
 internal fun ChatViewModel.workspaceRuntimeIdImpl(conversation: Conversation): String? {
-    if (conversation.isCloud || conversation.paseo ||
+    if (conversation.isCloud ||
         AuthPreferences.isRemoteEndpoint()) return null
     val app = getApplication<Application>()
     val rust = backendRegistry.rustBackend(conversation.toProviderId())
@@ -217,7 +216,7 @@ internal fun ChatViewModel.workspaceRuntimeIdImpl(conversation: Conversation): S
 
 
 internal fun ChatViewModel.checkpointStorage(conversation: Conversation): String? {
-    if (conversation.isCloud || conversation.paseo) return null
+    if (conversation.isCloud) return null
     val checkpoints = ai.antigem.data.checkpoint.ProjectCheckpoints
     if (AuthPreferences.isRemoteEndpoint()) return checkpoints.storageScope()
     val runtimeId = workspaceRuntimeId(conversation) ?: return null

@@ -203,7 +203,7 @@ class OpenCodeSessionFacade(
     val submittingForms: StateFlow<Set<Pair<String, String>>> = _submittingForms.asStateFlow()
 
     private val openCodeSessionId = currentConversation.map { conversation ->
-        conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.OPENCODE && !it.paseo }?.id
+        conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.OPENCODE }?.id
     }.distinctUntilChanged()
 
     private val pendingCards = combine(openCodeSessionId, rustBackend.pendingApprovals) { sessionId, items ->
@@ -404,7 +404,7 @@ class OpenCodeSessionFacade(
         return mapOf("x-agclio-opencode-generation" to connection.generation, AgclioSessionClient.INSTANCE_ID_HEADER to runtimeId)
     }
     private fun focusedOpenCode(): Conversation? = currentConversation.value?.takeIf {
-        it.agent == ai.antigem.domain.model.AgentKind.OPENCODE && !it.paseo && it.acpProvider == null
+        it.agent == ai.antigem.domain.model.AgentKind.OPENCODE && it.acpProvider == null
     }
 
     suspend fun refreshStatus(showProgress: Boolean = false) {

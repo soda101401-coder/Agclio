@@ -94,7 +94,7 @@ class DshNativeChat(
         }
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val current = backend.currentConversation.map { it?.takeIf { chat -> chat.agent == ai.antigem.domain.model.AgentKind.DSH && chat.acpProvider == null && !chat.paseo } }
+    val current = backend.currentConversation.map { it?.takeIf { chat -> chat.agent == ai.antigem.domain.model.AgentKind.DSH && chat.acpProvider == null } }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
     val pending = combine(current, backend.nativeExt, backend.pendingApprovals) { chat, wire, items ->
@@ -359,8 +359,7 @@ class DshNativeChat(
 
     fun binding(conversationId: String?, modelId: String): AgentControlBinding? {
         val chat = backend.currentConversation.value?.takeIf {
-            it.agent == ai.antigem.domain.model.AgentKind.DSH && it.acpProvider == null && !it.paseo &&
-                !it.readOnly && !backend.isDraft(it.id)
+            it.agent == ai.antigem.domain.model.AgentKind.DSH && it.acpProvider == null && !it.readOnly && !backend.isDraft(it.id)
         } ?: return null
         if (conversationId != null && chat.id != conversationId) return null
         val owner = backend.dshFocusToken(chat.id) ?: return null

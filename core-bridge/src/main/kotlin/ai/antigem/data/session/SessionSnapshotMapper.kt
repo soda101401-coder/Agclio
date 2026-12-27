@@ -45,11 +45,10 @@ fun ProviderId.toAgentKind(): AgentKind = when (this) {
     ProviderId.CLAUDE -> AgentKind.CLAUDE
     ProviderId.OPENCODE -> AgentKind.OPENCODE
     ProviderId.DSH -> AgentKind.DSH
-    ProviderId.AGY, ProviderId.ACP, ProviderId.PASEO -> AgentKind.AGY
+    ProviderId.AGY, ProviderId.ACP -> AgentKind.AGY
 }
 
 fun Conversation.toProviderId(): ProviderId = when {
-    paseo -> ProviderId.PASEO
     acpProvider != null -> ProviderId.ACP
     else -> when (agent) {
         AgentKind.CODEX -> ProviderId.CODEX
@@ -373,7 +372,6 @@ fun SessionSummary.toConversation(): Conversation {
         else -> 0
     }
     val isAcp = key.provider == ProviderId.ACP
-    val isPaseo = key.provider == ProviderId.PASEO
     return Conversation(
         id = key.conversationId,
         title = title.ifBlank { key.provider.wire },
@@ -381,7 +379,7 @@ fun SessionSummary.toConversation(): Conversation {
         workingDirectory = if (cloudProject != null) null else cwd,
         cloudProjectId = cloudProject,
         updatedAt = updatedAtMs,
-        isRunning = !isPaseo && runPhase.isActive,
+        isRunning = runPhase.isActive,
         notFullyIdle = isAgy && ext?.bool("notFullyIdle") == true,
         runStatus = if (isAgy) ext?.str("runStatus") ?: "CASCADE_RUN_STATUS_IDLE" else "CASCADE_RUN_STATUS_IDLE",
         stepCount = if (isAgy) (ext?.int("stepCount") ?: 0).coerceAtLeast(0) else 0,
@@ -396,12 +394,7 @@ fun SessionSummary.toConversation(): Conversation {
             ProviderId.AGY -> ext?.str("parentConversationId")
             else -> null
         }?.takeUnless { it == key.conversationId },
-        paseo = isPaseo,
-        readOnly = isPaseo,
-        paseoParentAgentId = if (isPaseo) ext?.str("paseoParentAgentId") else null,
-        paseoWorkspaceId = if (isPaseo) ext?.str("paseoWorkspaceId") ?: ext?.str("workspaceId") else null,
-        paseoProvider = if (isPaseo) ext?.str("paseoProvider") ?: ext?.str("provider") else null,
-        runPhase = if (isPaseo) AgentRunPhase.IDLE else runPhase,
+        runPhase = runPhase,
         runSummary = ext?.str("runSummary"),
         acpProvider = if (isAcp) ext?.str("acpProvider") ?: ext?.str("providerId") ?: "acp" else null,
         acpProviderName = if (isAcp) ext?.str("acpProviderName") ?: ext?.str("providerName") else null,

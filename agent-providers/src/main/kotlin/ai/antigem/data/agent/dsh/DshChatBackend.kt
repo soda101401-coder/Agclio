@@ -704,7 +704,7 @@ class DshChatBackend(
     override fun stopStreaming(conversation: Conversation) {
         val current = currentConversation.value ?: return
         if (current.id != conversation.id || current.agent != kind || current.acpProvider != null ||
-            current.paseo || current.cloudProjectId != conversation.cloudProjectId
+            current.cloudProjectId != conversation.cloudProjectId
         ) return
         localChat()?.backend?.stopStreaming(conversation)
     }

@@ -12,21 +12,21 @@ class ConversationMenuCapabilitiesTest {
 
     @Test
     fun observedCapabilitiesHideUnsupportedLifecycleActions() {
-        val paseoConv = Conversation(id = "p1", title = "Team", agent = AgentKind.AGY, paseo = true)
-        val paseoCaps = ProviderCapabilities(
-            provider = ProviderId.PASEO,
-            protocol = "paseo",
-            permissionModel = "paseo",
+        val codexConv = Conversation(id = "c1", title = "Codex", agent = AgentKind.CODEX)
+        val codexCaps = ProviderCapabilities(
+            provider = ProviderId.CODEX,
+            protocol = "codex",
+            permissionModel = "codex",
             supportsDelete = true,
             supportsRename = true,
             supportsArchive = true,
             supportsFork = false,
         )
-        val paseoMenu = resolveConversationMenuCapabilities(paseoConv, paseoCaps) { true }
-        assertFalse(paseoMenu.canFork)
-        assertTrue(paseoMenu.canRename)
-        assertTrue(paseoMenu.canArchive)
-        assertTrue(paseoMenu.canDelete)
+        val codexMenu = resolveConversationMenuCapabilities(codexConv, codexCaps) { true }
+        assertFalse(codexMenu.canFork)
+        assertTrue(codexMenu.canRename)
+        assertTrue(codexMenu.canArchive)
+        assertTrue(codexMenu.canDelete)
 
         val acpConv = Conversation(id = "a1", title = "ACP", agent = AgentKind.AGY, acpProvider = "kiro")
         val restrictedAcpCaps = ProviderCapabilities(
@@ -57,10 +57,6 @@ class ConversationMenuCapabilitiesTest {
         assertTrue(codexMenu.canArchive)
         assertTrue(codexMenu.canDelete)
 
-        val paseoConv = Conversation(id = "p2", title = "Team", agent = AgentKind.AGY, paseo = true)
-        val paseoMenu = resolveConversationMenuCapabilities(paseoConv, null) { true }
-        assertFalse(paseoMenu.canFork)
-        assertTrue(paseoMenu.canDelete)
     }
 
     @Test

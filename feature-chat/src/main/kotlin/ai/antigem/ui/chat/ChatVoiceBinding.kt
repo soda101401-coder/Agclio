@@ -107,8 +107,7 @@ internal fun rememberChatVoiceBinding(
     }
     fun voiceBackend():RustAgentChatBackend? {
         val send=viewModel.currentSendOrigin()
-        return if(send.paseo)null
-        else if(send.acpProvider!=null)viewModel.backendRegistry.rustBackend(ProviderId.ACP)
+        return if(send.acpProvider!=null)viewModel.backendRegistry.rustBackend(ProviderId.ACP)
         else viewModel.backendRegistry.backendOf(send.agent) as? RustAgentChatBackend
     }
     var dispatchedPrompt by remember { mutableStateOf<String?>(null) }
@@ -188,7 +187,7 @@ internal fun rememberChatVoiceBinding(
                 val snap = origin ?: viewModel.currentSendOrigin().snapshot()
                 val conv = viewModel.currentConversation.value
                 val agent = conv?.agent ?: viewModel.newChatAgent.value
-                if (snap.paseo || snap.acpProvider != null || agent != AgentKind.AGY) {
+                if (snap.acpProvider != null || agent != AgentKind.AGY) {
                     Result.failure(IllegalStateException("AGY native voice requires an active AGY Hub chat."))
                 } else {
                     val cid = snap.conversationId?.takeIf { it.isNotBlank() } ?: conv?.id.orEmpty()
@@ -383,8 +382,7 @@ internal fun rememberChatVoiceBinding(
         val agent = conv?.agent ?: newChatAgent
         val isNativeAgy = agent == AgentKind.AGY &&
             conv?.isCloud != true &&
-            conv?.acpProvider == null &&
-            conv?.paseo != true
+            conv?.acpProvider == null
         if (!isNativeAgy) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             runCatching {

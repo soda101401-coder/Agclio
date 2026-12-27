@@ -30,7 +30,6 @@ internal fun ChatRuntimeFailure(viewModel: ChatViewModel, conversation: Conversa
     val owner = registry.ownerOf(conversation)
     val label = native?.let(ai.antigem.domain.model.AgentNames::full)
         ?: when (owner) {
-            ai.antigem.data.agent.AgentBackendRegistry.Owner.PASEO -> "Paseo"
             ai.antigem.data.agent.AgentBackendRegistry.Owner.ACP -> "ACP"
             ai.antigem.data.agent.AgentBackendRegistry.Owner.NATIVE ->
                 conversation.agent.let(ai.antigem.domain.model.AgentNames::full)

@@ -80,7 +80,7 @@ internal fun CodexSessionFacade.createChatRateLimits(): StateFlow<CodexRateLimit
 
 internal fun CodexSessionFacade.isFocusedNativeChatImpl(conversation: Conversation?): Boolean =
     conversation?.agent == AgentKind.CODEX && conversation.acpProvider == null &&
-        !conversation.paseo && !conversation.isCloud
+        !conversation.isCloud
 
 internal fun CodexSessionFacade.isFocusedDefaultChatImpl(conversation: Conversation?): Boolean {
     if (conversation == null || !isFocusedNativeChat(conversation)) return false

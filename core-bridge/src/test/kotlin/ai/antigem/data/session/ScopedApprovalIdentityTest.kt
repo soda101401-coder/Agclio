@@ -23,7 +23,7 @@ class ScopedApprovalIdentityTest {
         assertNotSame(old, projected.pendingApprovals.single())
         assertFalse(first.sameInteractionScope(first.copy(bridgeEpoch = 2)))
         assertFalse(first.sameInteractionScope(first.copy(key = first.key.copy(profile = "b"))))
-        assertFalse(first.sameInteractionScope(first.copy(key = first.key.copy(provider = ProviderId.PASEO))))
+        assertFalse(first.sameInteractionScope(first.copy(key = first.key.copy(provider = ProviderId.CODEX))))
     }
 
     @Test fun unrelatedRequestDoesNotDiscardPublishedReceiptIdentity() {

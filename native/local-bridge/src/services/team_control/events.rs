@@ -88,7 +88,7 @@ impl EventLog {
         event
     }
 
-    /// Paseo-style cursor freshness check:
+    /// cursor freshness check:
     /// - Matching epoch & exact head seq => Current (zero fetch)
     /// - Matching epoch & cursor within retained ring => Replay ordered delta
     /// - Epoch mismatch or evicted cursor => ResyncRequired

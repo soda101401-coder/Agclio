@@ -55,12 +55,9 @@
     <string name="chat_send_acp_wait_draft">The message stayed in your draft. Check the connection before sending again.</string>
     <string name="chat_send_draft">Not sent. Your draft was restored.</string>
     <string name="chat_send_acp_owner">ACP session changed or unavailable. Reopen the chat.</string>
-    <string name="chat_send_paseo_model">Choose a model this Paseo service supports.</string>
     <string name="chat_send_runtime">Cannot identify the runtime. Reopen the chat.</string>
     <string name="chat_send_acp_retry">ACP does not support regeneration yet.</string>
-    <string name="chat_send_paseo_continue">Continue in the Paseo agent chat.</string>
     <string name="chat_send_acp_revert">ACP cannot revert sent messages yet.</string>
-    <string name="chat_send_paseo_revert">Agclio cannot revert Paseo messages locally.</string>
     <string name="chat_send_unavailable">Some attachments are unavailable. Select them again.</string>
     <string name="chat_send_expand">Cannot expand the prompt.</string>
     <string name="chat_search_no_archived_result">No archived chats matching “%1$s”</string>

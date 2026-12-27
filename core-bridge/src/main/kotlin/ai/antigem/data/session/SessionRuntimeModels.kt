@@ -37,7 +37,6 @@ enum class ProviderId(val wire: String) {
     @SerialName("agy") AGY("agy"),
     @SerialName("dsh") DSH("dsh"),
     /** Decode-only legacy history owner. Never instantiate a backend. */
-    @SerialName("paseo") PASEO("paseo"),
 }
 
 @Serializable

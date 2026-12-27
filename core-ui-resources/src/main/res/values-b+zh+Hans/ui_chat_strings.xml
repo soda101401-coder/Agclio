@@ -84,44 +84,8 @@
     <string name="reply_usage_requests">模型请求</string>
     <string name="reply_usage_updated_at">更新时间</string>
     <string name="reply_usage_model_copied">模型名称已复制</string>
-    <string name="paseo_composer_steps">工具步骤</string>
     <string name="dsh_plan_pending">将在下一个生效步骤切换</string>
-    <string name="paseo_composer_show_steps">显示所有工具步骤</string>
-    <string name="paseo_composer_fold_steps">收起已完成步骤</string>
-    <string name="paseo_composer_delegate">委派任务</string>
-    <string name="paseo_composer_steer">补充当前任务</string>
-    <string name="paseo_composer_interrupt">中断后发送</string>
     <string name="agclio_team_sync_failed">无法同步团队</string>
-    <string name="agclio_team_connect">连接 Paseo</string>
-    <string name="agclio_team_connect_hint">连接 Paseo 服务后读取已保存的智能体和团队。</string>
-    <string name="agclio_team_open_settings">前往 Paseo 设置</string>
-    <string name="paseo_picker_provider_loading">Paseo 正在探测此提供方。</string>
-    <string name="paseo_picker_provider_disabled">此提供方已停用。</string>
-    <string name="paseo_picker_provider_unavailable">当前 Paseo 服务无法启动此提供方。</string>
-    <string name="paseo_picker_provider_error">Paseo 获取模型失败。</string>
-    <string name="paseo_picker_provider_no_models">暂未返回可选模型，请稍后再试。</string>
-    <string name="paseo_picker_profile_provider_unavailable">服务商暂不可用</string>
-    <string name="paseo_delegation_profile_missing">所选配置已不可用。请重新选择，或明确选择「不使用配置」。</string>
-    <string name="paseo_delegation_create_timeout">Paseo 创建确认超时，可重试同一任务。</string>
-    <string name="paseo_delegation_create_failed">Paseo 创建子任务失败。</string>
-    <string name="paseo_delegation_create_send">创建并发送</string>
-    <string name="paseo_delegation_title_optional">标题</string>
-    <string name="paseo_delegation_task_prompt">任务提示</string>
-    <string name="paseo_delegation_no_profile">不使用配置</string>
-    <string name="paseo_delegation_required_prompt">请输入明确的子任务提示。</string>
-    <string name="paseo_delegation_required_workspace">请选择工作区。</string>
-    <string name="paseo_delegation_required_provider">请选择可用服务商。</string>
-    <string name="paseo_delegation_choice_summary">%1$s：%2$s</string>
-    <string name="paseo_delegation_no_options">无可用项</string>
-    <string name="paseo_delegation_no_selection">未选择</string>
-    <string name="paseo_delegation_search_options">搜索选项</string>
-    <string name="paseo_delegation_clear_search">清除搜索</string>
-    <string name="paseo_delegation_no_matches">没有匹配的选项</string>
-    <string name="paseo_delegation_workspace_missing">工作区已不可用，请重新选择。</string>
-    <string name="paseo_picker_profile_model_missing">当前列表无此模型</string>
-    <string name="paseo_picker_profile_model_unselectable">模型不可选择</string>
-    <string name="paseo_picker_profile_current_model">沿用当前模型</string>
-    <string name="paseo_picker_empty">暂无可用模型，请检查 Paseo 连接状态。</string>
     <string name="agclio_team_member_count">%1$d 个成员</string>
     <string name="agclio_team_running">运行中</string>
     <string name="agclio_team_idle">未运行</string>
@@ -209,20 +173,6 @@
     <string name="composer_panel_reasoning">推理</string>
     <string name="composer_panel_permission">权限</string>
     <string name="composer_panel_speed">速度</string>
-    <string-array name="chat_welcome_paseo">
- <item>一个指挥，多个帮手</item>
- <item>让不同模型分工完成你的任务。</item>
- <item>让模型各展所长</item>
- <item>组织你的智能体团队，一起开工。</item>
- <item>一个统筹，多个执行</item>
- <item>今天有什么任务需要分工？</item>
- <item>不同模型，同一个目标</item>
- <item>让多个智能体协作完成任务。</item>
- <item>把模型组织起来</item>
- <item>让擅长不同工作的智能体各司其职。</item>
- <item>一个任务，多路并进</item>
- <item>交给多个智能体分头处理吧。</item>
- </string-array>
  <string name="chat_screen_pull_new_chat">上滑新建对话</string>
     <string name="chat_screen_pull_new_chat_release">松开新建对话</string>
     <string name="composer_delivery_mode_queue">排队等待下轮</string>
@@ -234,11 +184,6 @@
     <string name="composer_live_phase_rate_limited">已触发限流，等待继续…</string>
     <string name="composer_mcp_progress_prefix">MCP：%1$s</string>
     <string name="composer_live_quota_exhausted">配额已耗尽（-32003），请检查服务商套餐或切换模型。</string>
-    <string name="composer_paseo_waiting_on_prefix">等待中：%1$s</string>
-    <string name="composer_paseo_background_work_count">%1$d 个后台任务运行中</string>
-    <string name="composer_paseo_disposition_queued">消息已排队等待下轮</string>
-    <string name="composer_paseo_disposition_steered">消息已实时引导当前轮</string>
-    <string name="composer_paseo_disposition_interrupted">消息已中断上一轮并发送</string>
     <string name="composer_claude_hook_running_prefix">Hook 运行中：%1$s</string>
     <string name="composer_opencode_shell_running">Shell 命令运行中…</string>
     <string name="composer_opencode_revert_staged">已暂存回滚，继续前请先确认变更</string>

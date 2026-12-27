@@ -41,18 +41,17 @@ import kotlinx.coroutines.flow.conflate
 private val AGY_MODEL_SUFFIX_REGEX =
     Regex("\\s*\\((Extra Low|Extra High|XHigh|Extra|Max|High|Medium|Low|Med|Thinking)\\)", RegexOption.IGNORE_CASE)
 
-/** ACP is a distinct owner; retired history is never treated as native. */
-internal fun nativeChatAgent(agent: AgentKind?, acp: Boolean, paseo: Boolean): AgentKind? =
-    if (acp || paseo) null else agent ?: AgentKind.AGY
+/** ACP is a distinct owner. */
+internal fun nativeChatAgent(agent: AgentKind?, acp: Boolean): AgentKind? =
+    if (acp) null else agent ?: AgentKind.AGY
 
 
 
 /** Classify the focused conversation once, outside the large composable's flow analysis. */
 internal class ChatAgentMode(conversation: ai.antigem.domain.model.Conversation?, draftAgent: AgentKind = AgentKind.AGY) {
     private val owner = AgentBackendRegistry.classifyOwner(conversation)
-    val isPaseo = owner == Owner.PASEO
     val isAcp = owner == Owner.ACP
-    val nativeAgent = nativeChatAgent(conversation?.agent ?: draftAgent, isAcp, isPaseo)
+    val nativeAgent = nativeChatAgent(conversation?.agent ?: draftAgent, isAcp)
     val isClaude = nativeAgent == AgentKind.CLAUDE
     val isOpenCode = nativeAgent == AgentKind.OPENCODE
     val isCodex = nativeAgent == AgentKind.CODEX
@@ -79,11 +78,6 @@ internal fun chatDisplayModel(
     val model = when {
         mode.isAcp -> enabledModels.find { it.id == selectedModelId }
             ?: AiModel(selectedModelId, "选择模型", family = ai.antigem.domain.model.ModelFamily.OTHER, supportsThinking = false)
-        mode.isPaseo -> {
-            val name = conversation?.modelId?.takeIf(String::isNotBlank)
-                ?: conversation?.paseoProvider?.takeIf(String::isNotBlank) ?: "Paseo"
-            AiModel(name, name, family = ai.antigem.domain.model.ModelFamily.OTHER, supportsThinking = false)
-        }
         mode.isClaude || mode.isOpenCode || mode.isCodex || mode.isDsh -> {
             val models = if (mode.isClaude) availableModels else enabledModels
             val matchedModel = models.find { it.id == selectedModelId }
@@ -149,7 +143,7 @@ internal fun rememberChatSlashCommands(
     viewModel: ChatViewModel,
 ): List<ai.antigem.data.remote.SlashCommandItem> {
     val commands by viewModel.focusedBackendSlashCommands.collectAsStateWithLifecycle()
-    if (mode.isAgy && !mode.isAcp && !mode.isPaseo) {
+    if (mode.isAgy && !mode.isAcp) {
         val scope = agyCommandScope(agyHubUrl, conversation, listedConversationId)
         val identity by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
         LaunchedEffect(scope, hubOnline, identity.accountRevision, identity.generation) {
@@ -158,11 +152,11 @@ internal fun rememberChatSlashCommands(
     }
 
     // the "/" menu follows the open chat's project
-    LaunchedEffect(conversation?.id, conversation?.workspaceUri, conversation?.agent, conversation?.paseo, conversation?.modelId) {
-        if (!mode.isPaseo) viewModel.refreshFocusedSlashCommands(mode)
+    LaunchedEffect(conversation?.id, conversation?.workspaceUri, conversation?.agent, conversation?.modelId) {
+        viewModel.refreshFocusedSlashCommands(mode)
     }
 
-    return if (mode.isPaseo) emptyList() else commands
+    return commands
 }
 
 internal data class FeedInput(

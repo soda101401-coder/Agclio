@@ -78,7 +78,7 @@ pub fn enqueue_message(
     })
 }
 
-/// Paseo-style Stop semantics: hold queued messages instead of dropping them.
+/// Stop semantics: hold queued messages instead of dropping them.
 pub fn hold_queued_for_recipient(
     mailbox: &mut [MailboxMessage],
     recipient_session_id: &str,

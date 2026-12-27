@@ -93,7 +93,7 @@ class ChatExactRenderIdentityTest {
     }
 
     @Test fun everyFirstPromptHandoffUsesTheNormalDisplayProjection() {
-        for (draftId in listOf("codex-new-local", "", "paseo-draft:local")) {
+        for (draftId in listOf("codex-new-local", "", "empty")) {
             val optimistic = row("local", draftId, "request").message
             val wireText = PromptExpansion.hidden("internal context") + optimistic.content
             val echoed = optimistic.copy(id = "wire", conversationId = "native", content = wireText)

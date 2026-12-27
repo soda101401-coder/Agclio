@@ -165,7 +165,6 @@ pub(super) fn create(provider: ProviderId, params: &mut Value) -> Result<(), Dri
             // Claude receives the remaining controls at native prepare/first prompt.
             Ok(())
         }
-        ProviderId::Paseo => Err(unsupported(provider, "retired provider")),
         ProviderId::Acp => {
             let mut encoded = Vec::with_capacity(options.len());
             for (id, value) in &options {
@@ -214,7 +213,6 @@ pub(super) fn turn(provider: ProviderId, params: &mut Value) -> Result<(), Drive
             Ok(())
         }
         ProviderId::Acp | ProviderId::Dsh => Ok(()), // negotiated and verified at native create
-        ProviderId::Paseo => Err(unsupported(provider, "post-create first-turn controls")),
     }
 }
 

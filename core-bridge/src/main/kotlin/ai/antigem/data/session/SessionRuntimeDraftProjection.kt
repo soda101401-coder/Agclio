@@ -106,8 +106,6 @@ internal fun unresolvedSessionConversation(id: String, provider: ProviderId, kin
         title = provider.wire,
         sessionId = id,
         agent = kind,
-        paseo = provider == ProviderId.PASEO,
-        readOnly = provider == ProviderId.PASEO,
         acpProvider = if (provider == ProviderId.ACP) "acp" else null,
     )
 

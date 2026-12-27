@@ -18,7 +18,7 @@ suspend fun CodexSessionFacade.ensureThreadReadyForVoice(
     runCatching {
         val conversation = requireNotNull(store.currentConversation.value)
         check(conversation.id == conversationId && conversation.agent == AgentKind.CODEX &&
-            !conversation.isCloud && !conversation.readOnly && !conversation.paseo && conversation.acpProvider == null
+            !conversation.isCloud && !conversation.readOnly && conversation.acpProvider == null
         ) { "Codex native realtime requires a writable local Codex chat." }
         fun originError(): String? = if (wantedId == conversationId && store.currentConversation.value == conversation) {
             null

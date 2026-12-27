@@ -174,7 +174,7 @@ internal fun UnifiedThreadReferenceDialog(
     var dshCandidates by remember { mutableStateOf<List<DshSessionRefCandidate>>(emptyList()) }
     var unifiedThreads by remember { mutableStateOf<List<UnifiedConversationStore.UnifiedThreadSummary>>(emptyList()) }
 
-    LaunchedEffect(query, onSearchDshCandidates != null, currentConversation?.id, currentConversation?.agent, currentConversation?.acpProvider, currentConversation?.paseo) {
+    LaunchedEffect(query, onSearchDshCandidates != null, currentConversation?.id, currentConversation?.agent, currentConversation?.acpProvider ) {
         if (query.isNotEmpty()) delay(200)
         loading = true
         val trimmed = query.trim()

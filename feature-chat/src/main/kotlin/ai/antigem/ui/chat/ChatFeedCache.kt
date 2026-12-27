@@ -459,7 +459,7 @@ object ChatFeedCache {
         return this
     }
 
-    /** Fallback path for legacy messages (e.g., Claude/Paseo or older saved transcripts) without [ChatMessage.structuredBlocks]. */
+    /** Fallback path for legacy messages (e.g., Claude or older saved transcripts) without [ChatMessage.structuredBlocks]. */
     private fun emitLegacyMarkdownBlocks(
         msg: ChatMessage,
         isStreaming: Boolean,

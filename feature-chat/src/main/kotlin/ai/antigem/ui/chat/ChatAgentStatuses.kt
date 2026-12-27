@@ -359,7 +359,7 @@ internal fun rememberChatAgentStatuses(
     val agyRustAuth = authFor(ProviderId.AGY)
     val agyHubStatuses by LocalServerManager.agyHubStatuses.collectAsStateWithLifecycle()
     val agyRuntimeId = currentConv?.takeIf {
-        mode.isAgy && !it.isCloud && it.acpProvider == null && !it.paseo
+        mode.isAgy && !it.isCloud && it.acpProvider == null
     }?.id?.let(viewModel.agyBackend::nativeRuntimeId) ?: runtimeSelection.id
     val agyConnection = if (localEndpoint) {
         localAgyHubConnection(
@@ -675,7 +675,7 @@ internal fun rememberChatAgentStatuses(
     } else codexEntry
     val linuxStates by ai.antigem.data.local.LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
     val currentLinuxInstall = ai.antigem.data.local.LinuxTerminalRuntime.entries.firstOrNull { "app:linux:${it.container}" == runtimeSelection.id }?.let { linuxStates[it] }
-    val isLocalRuntimeMissing = localEndpoint && currentConv?.isCloud != true && !(mode.isDsh && dshRemote) && !mode.isPaseo && (!runtimeSelection.isInstalled || !runtimeSelection.supportsStdio)
+    val isLocalRuntimeMissing = localEndpoint && currentConv?.isCloud != true && !(mode.isDsh && dshRemote) && (!runtimeSelection.isInstalled || !runtimeSelection.supportsStdio)
     val openRuntimeSetup = { onOpenSettings(ChatSettingsRequest(section = SettingsSection.SERVERS)) }
     val openDshAccountSettings = { onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.DSH_PAGE, dshPage = ai.antigem.ui.dsh.DshSettingsPage.ACCOUNT)) }
     val openDshServerSettings = { onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.DSH_PAGE, dshPage = ai.antigem.ui.dsh.DshSettingsPage.SERVER)) }
@@ -727,7 +727,7 @@ internal fun rememberChatAgentStatuses(
         },
         secondaryAction = null,
     )
-    val agentChoiceEntry = if (localRuntimeEntry == null && !hasChosenAgents && currentConv?.acpProvider == null && !mode.isPaseo) AgentStatusEntry(
+    val agentChoiceEntry = if (localRuntimeEntry == null && !hasChosenAgents && currentConv?.acpProvider == null) AgentStatusEntry(
         agent = AgentKind.AGY, label = stringResource(R.string.main_ui_choose_your_agents), color = AppColors.warning,
         detail = stringResource(R.string.agent_management_choose_first),
         action = AgentStatusAction(stringResource(R.string.agent_management_open)) { onOpenSettings(ChatSettingsRequest(section = SettingsSection.AGENTS)) },

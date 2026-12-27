@@ -14,7 +14,6 @@ class UnifiedHistoryAuthorityTest {
         assertFalse(legacyHistorySourceMatches(legacy, legacy, rustOwned = true))
         assertFalse(legacyHistorySourceMatches(legacy, null, rustOwned = false))
         assertFalse(legacyHistorySourceMatches(legacy, legacy.copy(acpProvider = "different"), rustOwned = false))
-        assertFalse(legacyHistorySourceMatches(legacy, legacy.copy(paseo = true), rustOwned = false))
         assertFalse(legacyHistorySourceMatches(legacy, legacy.copy(cloudProjectId = "other"), rustOwned = false))
         assertFalse(legacyHistorySourceMatches(legacy, legacy.copy(id = "other"), rustOwned = false))
     }

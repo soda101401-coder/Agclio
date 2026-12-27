@@ -32,7 +32,7 @@
 
     <string name="onboarding_tools_section">基础工具</string>
     <string name="onboarding_tools_required_badge">必需</string>
-    <string name="onboarding_tool_node_desc">DSH / Paseo / MCP 运行必需</string>
+    <string name="onboarding_tool_node_desc">DSH / MCP 运行必需</string>
     <string name="onboarding_tool_git_desc">代码仓库与插件安装必需</string>
     <string name="onboarding_tool_python_desc">数据分析与自动化脚本</string>
 
@@ -71,7 +71,6 @@
     <string name="onboarding_cli_codex_desc">OpenAI 终端编码智能体</string>
     <string name="onboarding_cli_opencode_desc">多模型开源本地编码智能体</string>
     <string name="onboarding_cli_dsh_desc">基于 Node 的本地 Shell 与工作流</string>
-    <string name="onboarding_cli_paseo_desc">基于 Node 的移动端跨设备智能体</string>
 
     <string name="onboarding_progress_linux">正在准备 Linux 运行环境…</string>
     <string name="onboarding_progress_tools">正在安装基础工具…</string>

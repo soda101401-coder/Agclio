@@ -55,7 +55,7 @@ internal fun contextCompact(
     busy: Boolean, controls: AgentChatControls? = null,
     hubScope: SlashCommandsCache.Scope? = null,
 ): ContextCompact? {
-    if (conv == null || conv.readOnly || conv.paseo || conv.id.isBlank() ||
+    if (conv == null || conv.readOnly || conv.id.isBlank() ||
         messages.none { it.conversationId == conv.id && it.role == MessageRole.USER }) return null
     val provider = conv.acpProvider
     val nativeId = conv.sessionId
@@ -96,7 +96,7 @@ internal fun ChatViewModel.requestContextCompact(target: ContextCompact?, onSubm
     if (target == null || !target.enabled || target != currentCompact()) return declined()
     val origin = currentSendOrigin()
     if (origin.conversationId != target.id || origin.agent != target.agent || origin.acpProvider != target.provider ||
-        origin.paseo || origin.attachmentIds.isNotEmpty() ||
+        origin.attachmentIds.isNotEmpty() ||
         origin.localRuntimeId?.let { RuntimeEnvironments.byId(getApplication<Application>(), it) == null } == true) {
         return declined()
     }

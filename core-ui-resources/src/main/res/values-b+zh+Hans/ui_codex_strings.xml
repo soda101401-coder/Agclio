@@ -96,7 +96,7 @@
     <string name="codex_rules_no_match">没有匹配规则</string>
     <string name="codex_remote_control_load_failed">无法读取设备列表</string>
     <string name="codex_remote_control_unsupported">当前版本或服务不支持官方远程控制</string>
-    <string name="codex_remote_control_footer">允许通过 OpenAI 官方服务访问当前连接的 Codex 主机。与 Paseo 和云端任务相互独立。</string>
+    <string name="codex_remote_control_footer">允许通过 OpenAI 官方服务访问当前连接的 Codex 主机。与云端任务相互独立。</string>
     <string name="codex_remote_control_disabled">已关闭</string>
     <string name="codex_remote_control_connecting">连接中</string>
     <string name="codex_remote_control_connected">已连接</string>

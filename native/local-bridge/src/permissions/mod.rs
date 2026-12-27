@@ -1,7 +1,7 @@
 //! Unified Rust CLI permission management entry point.
 //!
 //! Each CLI retains its native protocol adapter (`codex`, `opencode`, `claude`, `agy_hub`,
-//! `acp`, `paseo`), while all permission presets, native protocol parameter mappings,
+//! `acp`), while all permission presets, native protocol parameter mappings,
 //! approval-vs-file-access separation, rule normalization, and quick-panel/settings
 //! catalogs are served through this single Rust entry point.
 
@@ -487,15 +487,15 @@ mod tests {
         });
         assert!(acp_unknown.shortcuts.is_empty());
 
-        let paseo_custom = resolve_catalog(&CatalogRequest {
-            source: "paseo:custom".to_owned(),
+        let unknown_custom = resolve_catalog(&CatalogRequest {
+            source: "unknown:custom".to_owned(),
             ids: ids(&["full-access"]),
             current_mode: None,
             codex: None,
             claude: None,
             agy_hub: None,
         });
-        assert!(paseo_custom.shortcuts.is_empty());
+        assert!(unknown_custom.shortcuts.is_empty());
     }
 
     #[test]

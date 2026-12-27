@@ -12,7 +12,6 @@ import ai.antigem.ui.chat.ChatViewModel.SendOrigin
 
 internal fun ChatViewModel.composerSendFeedbackBackend(origin: SendOrigin): RustAgentChatBackend? =
     when {
-        origin.paseo -> null
         origin.acpProvider != null -> backendRegistry.rustBackend(ProviderId.ACP)
         else -> backendRegistry.backendOf(origin.agent)
     }

@@ -67,7 +67,7 @@ internal fun CodexSessionFacade.goalActionImpl(argument: String, objective: Bool
             else AgentPersistentStorage.activeProfile(application) == profile &&
                 (binding?.let { RustCodexRuntime.isActiveBinding(application, it) } != false)
         fun current(): Boolean = currentRoute() && store.currentConversation.value?.let {
-            it.id == id && it.agent == AgentKind.CODEX && !it.isCloud && !it.paseo && it.acpProvider == null && !it.readOnly
+            it.id == id && it.agent == AgentKind.CODEX && !it.isCloud && it.acpProvider == null && !it.readOnly
         } == true
         try {
             check(current()) { "Codex conversation or runtime changed" }
@@ -541,7 +541,7 @@ internal suspend fun CodexSessionFacade.nativeMemoryStatusImpl() : Result<Native
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
 internal suspend fun CodexSessionFacade.nativeMemorySummaryImpl() : Result<NativeMemorySummary> = runCatching {
-    val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo }?.id
+    val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id
         ?: error("请先打开一个本地 Codex 会话。")
     requireCurrentCodexThread(id)
     check(attachedId == id) { "请先连接当前原生会话。" }

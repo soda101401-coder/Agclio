@@ -16,7 +16,6 @@ pub(super) struct Execution{
 }
 impl Execution{
     fn valid(&self)->bool{
-        if self.provider==ProviderId::Paseo{return false;}
         let target=self.target.as_deref().is_some_and(|v|!v.is_empty()&&v.len()<=256&&!v.chars().any(char::is_control));
         self.cwd.starts_with('/')&&self.cwd.len()<=4096&&!self.cwd.chars().any(char::is_control)
         &&!self.prompt.trim().is_empty()&&self.prompt.len()<=32000&&!self.prompt.contains('\0')
@@ -102,7 +101,6 @@ pub(super) async fn cancel(State(rt):State<SessionRuntime>,headers:HeaderMap,Jso
   fn sample(p:ProviderId)->Execution{Execution{run_id:"01234567-1234-1234-1234-012345678901".into(),profile:"work".into(),runtime_id:"app:linux:debian".into(),provider:p,cwd:"/home".into(),prompt:"review".into(),timeout_ms:480000,target:None}}
   #[test] fn does_not_invent_nested_provider(){
     let mut acp=sample(ProviderId::Acp);assert!(!acp.valid());acp.target=Some("registered-acp".into());assert!(acp.valid());assert_eq!(acp.creation()["params"]["providerId"],"registered-acp");assert!(acp.creation()["params"]["initialPrompt"].is_null());
-    assert!(!sample(ProviderId::Paseo).valid());
     for provider in [ProviderId::Codex,ProviderId::Claude,ProviderId::Opencode,ProviderId::Dsh,ProviderId::Agy]{let r=sample(provider);assert!(r.valid());assert!(r.creation()["params"]["initialPrompt"].is_null());}
   }
 }

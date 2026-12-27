@@ -62,13 +62,7 @@ internal fun PhoneCallReasoningEffect(
     origin: SendOriginSnapshot?,
 ) {
     val modelId by viewModel.selectedModelId.collectAsStateWithLifecycle()
-    val currentConv by viewModel.currentConversation.collectAsStateWithLifecycle()
-    val focusedModelId by viewModel.focusedSelectedModelId.collectAsStateWithLifecycle()
-    val effectiveModelId = if (origin?.paseo == true) {
-        currentConv?.takeIf { it.paseo && it.id == origin.conversationId }?.let {
-            focusedModelId.ifBlank { it.modelId.orEmpty() }
-        }.orEmpty()
-    } else modelId
+    val effectiveModelId = modelId
     val desired = settings.voiceCallThinkingTier.takeIf { active && settings.voiceCallAutoLowThinking }
     DisposableEffect(reasoning) { onDispose { reasoning.restore() } }
     LaunchedEffect(origin, effectiveModelId, desired) {

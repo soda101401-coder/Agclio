@@ -1,6 +1,5 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.data.agent.isPaseoDraftId
 
 import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.theme.DsPopupTriggerState
@@ -121,7 +120,7 @@ internal fun rememberChatScreenDialogState(
     val showClaudeLoginState = remember { mutableStateOf(false) }
     val showClaudeUsageState = remember { mutableStateOf(false) }
     val showModelSelectorState = remember(currentConv?.id, currentConv?.acpProvider,
-        currentConv?.paseoProvider, currentConv?.agent ?: newChatAgent) {
+        currentConv?.agent ?: newChatAgent) {
         mutableStateOf(false)
     }
     val showAccountsDialogState = remember { mutableStateOf(false) }
@@ -330,7 +329,6 @@ internal fun BoxScope.ChatScreenDialogsHost(
             isCodexChat = mode.isCodex,
             isOpenCodeChat = mode.isOpenCode,
             isDshChat = mode.isDsh,
-            isPaseoChat = mode.isPaseo,
             claudeBackend = externalSheetDeps.claudeBackend,
             claudeAccount = externalSheetDeps.claudeAccount,
             codexBackend = externalSheetDeps.codexBackend,
@@ -410,7 +408,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
             runCatching { scrollState.chatInputFocusRequester.requestFocus() }
         },
     )
-    val acpSettings = if (dialogs.showAttachmentSelector && !isReadOnlyChat && !mode.isPaseo) {
+    val acpSettings = if (dialogs.showAttachmentSelector && !isReadOnlyChat) {
         resolveAcpSessionSettingsTarget(currentConv, backendControls, advancedOnly = true)
     } else null
     ChatUtilityDialogsHost(
@@ -420,7 +418,6 @@ internal fun BoxScope.ChatScreenDialogsHost(
         messages = messages,
         artifacts = artifacts,
         isAgyChat = mode.isAgy,
-        isPaseoChat = mode.isPaseo,
         cloudEnabled = cloudEnabled,
         cloudProjects = cloudProjects,
         usedProjects = usedProjects,
@@ -454,23 +451,23 @@ internal fun BoxScope.ChatScreenDialogsHost(
         } else null,
         onOpenBackgroundTerminals = onOpenBackgroundTerminals,
         onOpenSessionChanges = onOpenNativeReview,
-        onOpenAgyHooksRules = if (!isReadOnlyChat && !mode.isPaseo && !AuthPreferences.currentRemoteMode &&
+        onOpenAgyHooksRules = if (!isReadOnlyChat && !AuthPreferences.currentRemoteMode &&
             (mode.isAgy || statuses.isAgyAcpChat)) {
             { commands.openAgyConfig(statuses.isAgyAcpChat, if (statuses.isAgyAcpChat)
                 ai.antigem.ui.settings.SettingsSection.SKILLS_PLUGINS else ai.antigem.ui.settings.SettingsSection.AGY_HOOKS_RULES) }
         } else null,
-        onOpenAgyCliSettings = if (!isReadOnlyChat && !mode.isPaseo && !AuthPreferences.currentRemoteMode &&
+        onOpenAgyCliSettings = if (!isReadOnlyChat && !AuthPreferences.currentRemoteMode &&
             (mode.isAgy || statuses.isAgyAcpChat)) {
             { commands.openAgyConfig(statuses.isAgyAcpChat, if (statuses.isAgyAcpChat)
                 ai.antigem.ui.settings.SettingsSection.COMMANDS else ai.antigem.ui.settings.SettingsSection.AGY_CLI_SETTINGS) }
         } else null,
-        onOpenClaudeMemory = if (!isReadOnlyChat && !mode.isPaseo && mode.isClaude) {
+        onOpenClaudeMemory = if (!isReadOnlyChat && mode.isClaude) {
             { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Memory) }
         } else null,
-        onOpenClaudeHooks = if (!isReadOnlyChat && !mode.isPaseo && mode.isClaude) {
+        onOpenClaudeHooks = if (!isReadOnlyChat && mode.isClaude) {
             { statuses.openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.HOOKS) }
         } else null,
-        onOpenClaudePlugins = if (!isReadOnlyChat && !mode.isPaseo && mode.isClaude) {
+        onOpenClaudePlugins = if (!isReadOnlyChat && mode.isClaude) {
             { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Plugins) }
         } else null,
         onOpenDshSessionRef = if (!isReadOnlyChat && (!AuthPreferences.isRemoteEndpoint() || mode.isDsh)) {
@@ -569,7 +566,7 @@ internal fun resolveOpenMcpAction(
     currentConv: Conversation?,
     isAgyAcpChat: Boolean,
 ): (() -> Unit)? = when {
-    isReadOnlyChat || mode.isPaseo -> null
+    isReadOnlyChat -> null
     mode.isClaude -> { { commands.handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp) } }
     mode.isCodex -> if (currentConv?.isCloud == true) null else { { commands.handleCodexCommand(ai.antigem.data.agent.codex.CodexSessionFacade.AppCommand.MCP) } }
     mode.isOpenCode || mode.isDsh -> { {

@@ -69,7 +69,7 @@ impl ProviderDriver for MockDriver {
             let key = SessionKey::validated(&ctx.profile, self.provider, id)
                 .map_err(DriverError::bad_request)?;
             let mut snapshot=SessionSnapshot::empty(key);
-            if let Some(id)=ctx.runtime_id.as_ref() {snapshot.native_ext=match self.provider {ProviderId::Codex=>json!({"codexOwner":{"runtimeId":id}}),ProviderId::Claude=>json!({"claudeOwner":{"runtimeId":id}}),ProviderId::Agy=>json!({"agyHub":{"runtimeId":id}}),ProviderId::Dsh=>json!({"dshOwner":{"runtimeId":id}}),ProviderId::Opencode=>json!({"openCodeRuntimeId":id}),ProviderId::Acp=>json!({"runtimeId":id}),ProviderId::Paseo=>json!({"paseoOwner":{"runtimeId":id}})}; snapshot.config_options=vec![fixture_effort(json!("low"))];}
+            if let Some(id)=ctx.runtime_id.as_ref() {snapshot.native_ext=match self.provider {ProviderId::Codex=>json!({"codexOwner":{"runtimeId":id}}),ProviderId::Claude=>json!({"claudeOwner":{"runtimeId":id}}),ProviderId::Agy=>json!({"agyHub":{"runtimeId":id}}),ProviderId::Dsh=>json!({"dshOwner":{"runtimeId":id}}),ProviderId::Opencode=>json!({"openCodeRuntimeId":id}),ProviderId::Acp=>json!({"runtimeId":id})}; snapshot.config_options=vec![fixture_effort(json!("low"))];}
             Ok(self.store.replace_snapshot(snapshot))
         })
     }
@@ -1167,7 +1167,6 @@ fn server_owner_projection_is_carried_in_same_revision_and_not_guessed() {
     let event = store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({"codexOwner":null}) });
     assert_eq!(event.canonical_meta.as_ref().unwrap().runtime_id, None);
     assert_eq!(store.snapshot(&key).unwrap().canonical_meta.runtime_id, None);
-    assert!(super::store::canonical_runtime_id(ProviderId::Paseo, &json!({"paseoOwner":{"runtimeId":"manual"}})).is_none());
     assert!(super::store::canonical_runtime_id(ProviderId::Dsh, &json!({"runtimeId":"not-owner"})).is_none());
 }
 
@@ -1190,7 +1189,8 @@ async fn shell_independent_wire_contract_all_six_providers() {
     let get=|path:&str|http.get(format!("{url}{path}")).header(token,"1");
     let post=|scope:&str,body:Value|http.post(format!("{url}/api/v2/sessions/command?{scope}")).header(token,"1").json(&body);
     let capabilities:Value=get("/api/v2/providers").send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
-    assert!(!capabilities.to_string().contains("paseo"));
+    assert_eq!(capabilities["providers"].as_array().unwrap().len(), providers.len());
+    assert!(ProviderId::parse("unknown-provider").is_none());
     for provider in providers {let wire=provider.as_str(); for profile in ["work","personal"] {
         let scope=format!("profile={profile}&runtimeId=rt-{profile}");
         let body=json!({"command":"create","provider":wire,"params":{"id":"same-id"}});

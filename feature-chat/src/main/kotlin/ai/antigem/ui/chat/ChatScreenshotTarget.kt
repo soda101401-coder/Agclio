@@ -10,7 +10,6 @@ internal data class ScreenshotDraftTarget(
     val createdAt: Long?,
     val workingDirectory: String?,
     val cloudProject: String?,
-    val paseoWorkspace: String?,
     val draftAgent: String?,
     val draftWorkspace: String?,
     val writable: Boolean,
@@ -28,7 +27,7 @@ internal fun ChatViewModel.screenshotDraftTarget(): ScreenshotDraftTarget {
     val chat = store.currentConversation.value
     return ScreenshotDraftTarget(
         attachmentFocus(), currentSendOrigin().snapshot().copy(attachmentIds = emptySet()),
-        chat?.sessionId, chat?.createdAt, chat?.workingDirectory, chat?.cloudProjectId, chat?.paseoWorkspaceId,
+        chat?.sessionId, chat?.createdAt, chat?.workingDirectory, chat?.cloudProjectId,
         newChatAgent.value.name.takeIf { chat == null },
         IdeDaemonManager.activeProject.value?.path.takeIf { chat == null },
         chat?.readOnly != true,

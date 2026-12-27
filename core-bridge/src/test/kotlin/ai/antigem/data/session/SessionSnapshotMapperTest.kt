@@ -131,7 +131,7 @@ class SessionSnapshotMapperTest {
     }
 
     @Test
-    fun preservesAcpAndPaseoIdentityAndToolMetaInsteadOfCollapsingIntoAgy() {
+    fun preservesAcpIdentityAndToolMetaInsteadOfCollapsingIntoAgy() {
         val acpSummary = SessionSummary(
             key = SessionKey("default", ProviderId.ACP, "acp-1"),
             title = "ACP Task",
@@ -144,20 +144,6 @@ class SessionSnapshotMapperTest {
         assertEquals("gemini-cli", acpConv.acpProvider)
         assertEquals("Gemini CLI", acpConv.acpProviderName)
         assertEquals(ProviderId.ACP, acpConv.toProviderId())
-
-        val paseoSummary = SessionSummary(
-            key = SessionKey("default", ProviderId.PASEO, "paseo-1"),
-            title = "Paseo Agent",
-            nativeExt = buildJsonObject {
-                put("workspaceId", JsonPrimitive("ws-9"))
-                put("provider", JsonPrimitive("codex"))
-            },
-        )
-        val paseoConv = paseoSummary.toConversation()
-        assertTrue(paseoConv.paseo)
-        assertTrue(paseoConv.readOnly)
-        assertEquals("ws-9", paseoConv.paseoWorkspaceId)
-        assertEquals(ProviderId.PASEO, paseoConv.toProviderId())
 
         val tool = ToolRecord(
             id = "t1",

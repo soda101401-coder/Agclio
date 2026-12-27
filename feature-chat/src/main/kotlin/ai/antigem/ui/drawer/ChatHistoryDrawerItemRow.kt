@@ -331,7 +331,7 @@ internal fun ChatHistoryItemRow(
                     }
                 }
                 val nativeOpenCode = conv.agent == ai.antigem.domain.model.AgentKind.OPENCODE &&
-                    conv.acpProvider == null && !conv.paseo
+                    conv.acpProvider == null
                 if (onTogglePin != null) {
                     DsActionItem(
                         text = { Text(if (isPinned) stringResource(R.string.upgrade_201_chat_unpin) else stringResource(R.string.upgrade_201_chat_pin_to_top)) },
@@ -407,7 +407,7 @@ internal fun ChatHistoryItemRow(
                     )
                 }
                 val supportsMarkUnread = conv.agent == ai.antigem.domain.model.AgentKind.DSH ||
-                    (conv.agent == ai.antigem.domain.model.AgentKind.AGY && conv.acpProvider == null && !conv.paseo)
+                    (conv.agent == ai.antigem.domain.model.AgentKind.AGY && conv.acpProvider == null)
                 if (supportsMarkUnread && !conv.hasUnread && !isSelected && claudeActions?.markUnread != null) {
                     DsActionItem(
                         text = { Text(stringResource(R.string.agclio_chat_shell_mark_unread)) },

@@ -156,7 +156,7 @@ internal fun ChatScreenScaffold(
     }
     val latestPlan = chromeDerived.first
     val activeSubagents = chromeDerived.second
-    val topBarShowLocalRuntime = isTopWorkspaceCard && !mode.isPaseo && currentConv?.isCloud != true &&
+    val topBarShowLocalRuntime = isTopWorkspaceCard && currentConv?.isCloud != true &&
         !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     var topBarWorkspaceRuntimeId by remember(currentConv?.id, topBarShowLocalRuntime) { mutableStateOf<String?>(null) }
     LaunchedEffect(
@@ -176,7 +176,7 @@ internal fun ChatScreenScaffold(
     var bottomDockHeight by remember { mutableIntStateOf(0) }
     var expandedBottomDockHeight by remember { mutableIntStateOf(0) }
     var composerContentHeight by remember { mutableIntStateOf(0) }
-    val overlayHeader = hasFeedItems && (!mode.isPaseo || conversationError.isNullOrBlank())
+    val overlayHeader = hasFeedItems
     val isGestureSwipeNav = contextNavStyle == ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE
     val reduced = AgclioDesign.reducedMotion
     var topCapsuleDragPx by remember { mutableFloatStateOf(0f) }
@@ -282,7 +282,7 @@ internal fun ChatScreenScaffold(
                                 workspacePicker = if (isTopWorkspaceCard) {
                                     { close ->
                                         ChatWorkspacePicker(
-                                            viewModel, currentConv, conversations, mode.isAgy, mode.isPaseo, cloudEnabled,
+                                            viewModel, currentConv, conversations, mode.isAgy, cloudEnabled,
                                             cloudProjects, usedProjects, close,
                                             onOpenWorkspaceFolderBrowser = { dialogs.showWorkspaceFolderBrowserDialog = true },
                                             onOpenGitClone = { dialogs.showGitCloneDialog = true },
@@ -301,26 +301,16 @@ internal fun ChatScreenScaffold(
                 contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
             ) { paddingValues ->
                 val layoutDirection = LocalLayoutDirection.current
-                val hasPaseoError = mode.isPaseo && !conversationError.isNullOrBlank() && messages.isNotEmpty()
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(
                             start = paddingValues.calculateStartPadding(layoutDirection),
                             end = paddingValues.calculateEndPadding(layoutDirection),
-                            top = if (hasPaseoError) paddingValues.calculateTopPadding() else 0.dp,
+                            top = 0.dp,
                             bottom = paddingValues.calculateBottomPadding()
                         )
                 ) {
-                    if (hasPaseoError) {
-                        DsHintBanner(
-                            text = conversationError.orEmpty(),
-                            tone = DsStatusTone.DANGER,
-                            actionLabel = stringResource(R.string.chat_screen_reconnect),
-                            onAction = { viewModel.retryConnections() },
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-                        )
-                    }
                     // Keep the timeline's bottom contentPadding anchored to the expanded dock height
                     // while the composer is scroll-collapsed so folding the input bar on upward scroll
                     // never shrinks LazyColumn's afterContentPadding and yanks the viewport to the tail.
@@ -377,7 +367,7 @@ internal fun ChatScreenScaffold(
                                     state = timelineUiState,
                                     callbacks = timelineCallbacks,
                                     bottomOverlayPadding = overlayPadding,
-                                    topOverlayPadding = if (hasPaseoError) 0.dp else paddingValues.calculateTopPadding(),
+                                    topOverlayPadding = paddingValues.calculateTopPadding(),
                                     onPullUpNewChat = {
                                         conversationBackStack.clear()
                                         viewModel.startNewChat()
@@ -512,7 +502,7 @@ internal fun ChatScreenScaffold(
                                     petVisible = isVisible && dialogs.settingsRequest == null && !drawerFullyOpen,
                                     workspacePicker = { close ->
                                         ChatWorkspacePicker(
-                                            viewModel, currentConv, conversations, mode.isAgy, mode.isPaseo, cloudEnabled,
+                                            viewModel, currentConv, conversations, mode.isAgy, cloudEnabled,
                                             cloudProjects, usedProjects, close,
                                             onOpenWorkspaceFolderBrowser = { dialogs.showWorkspaceFolderBrowserDialog = true },
                                             onOpenGitClone = { dialogs.showGitCloneDialog = true },

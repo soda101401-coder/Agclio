@@ -72,7 +72,7 @@ internal fun buildAgentViewSections(
         if (conv.hideFromConversationList) continue
         val phase = runStates[conv]
             ?.phase
-        val native = !conv.paseo && conv.acpProvider == null
+        val native = conv.acpProvider == null
         val childWait = if (native && conv.agent == AgentKind.OPENCODE &&
             conv.parentConversationId != null
         ) openCodeChildWaits[conv.id] else null
@@ -107,7 +107,6 @@ fun countNeedsYouSessions(
     excludeConversationId: String? = null,
     connectedAcpIds: Set<String> = emptySet(),
     unavailableNativeAgents: Set<AgentKind> = emptySet(),
-    paseoConnected: Boolean = false,
     openCodeChildWaits: Map<String, AgentRunPhase> = emptyMap(),
 ): Int {
     val seenIds = HashSet<String>()
@@ -118,7 +117,6 @@ fun countNeedsYouSessions(
         if (!seenIds.add(conv.id)) continue
 
         val live = when {
-            conv.paseo -> paseoConnected
             conv.acpProvider != null -> conv.id in connectedAcpIds
             else -> conv.agent !in unavailableNativeAgents
         }
@@ -126,7 +124,7 @@ fun countNeedsYouSessions(
 
         val phase = runStates[conv]
             ?.phase
-        val native = !conv.paseo && conv.acpProvider == null
+        val native = conv.acpProvider == null
         val childWait = if (native && conv.agent == AgentKind.OPENCODE &&
             conv.parentConversationId != null
         ) openCodeChildWaits[conv.id] else null

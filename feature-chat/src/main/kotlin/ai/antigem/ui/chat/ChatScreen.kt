@@ -1,7 +1,6 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.data.session.blocksComposer
-import ai.antigem.data.agent.isPaseoDraftId
 
 import ai.antigem.core.voice.VoiceSessionPhase
 import ai.antigem.data.daemon.IdeDaemonManager
@@ -122,7 +121,7 @@ fun ChatScreen(
     val busyDeliveryMode by viewModel.busyDeliveryMode.collectAsStateWithLifecycle()
     LaunchedEffect(dialogs.showSessionStats, currentConv?.id) {
         if (dialogs.showSessionStats && currentConv?.agent == AgentKind.CLAUDE &&
-            currentConv?.paseo != true && currentConv?.acpProvider == null) {
+            currentConv?.acpProvider == null) {
             viewModel.refreshClaudeContextUsage()
         }
     }
@@ -176,7 +175,7 @@ fun ChatScreen(
             android.util.Log.d("ChatRuntime", "Selected ACP draft preparation did not complete", failure)
         }
     }
-    val sendActions = remember(viewModel, currentConv?.id, currentConv?.agent, currentConv?.paseo, currentConv?.acpProvider, isReadOnlyChat) {
+    val sendActions = remember(viewModel, currentConv?.id, currentConv?.agent, currentConv?.acpProvider, isReadOnlyChat) {
         viewModel.messageSendActionsFor(currentConv, isReadOnlyChat)
     }
     val messages by viewModel.displayMessages.collectAsStateWithLifecycle()
@@ -229,7 +228,7 @@ fun ChatScreen(
         } else null,
     )
     val currentQuota = when {
-        mode.isAcp || mode.isPaseo -> null
+        mode.isAcp -> null
         else -> quotas.find { it.modelId == selectedModelId }
     }
 
@@ -408,7 +407,7 @@ fun ChatScreen(
         swipeQuote = composerQuote.preview,
         currentConv = currentConv,
         canWakeLocalCli = !AuthPreferences.isRemoteEndpoint() && currentConv?.isCloud != true &&
-            (statuses.hasChosenAgents || currentConv?.acpProvider != null) && statuses.localRuntimeEntry == null && !(mode.isDsh && statuses.dshRemote) && !mode.isPaseo,
+            (statuses.hasChosenAgents || currentConv?.acpProvider != null) && statuses.localRuntimeEntry == null && !(mode.isDsh && statuses.dshRemote),
         draftAgent = newChatAgent,
         routedControls = backendControls,
         conversationError = conversationError,
@@ -441,7 +440,6 @@ fun ChatScreen(
         dshAccountState = statuses.dshAccountState,
         dshPendingApprovals = statuses.dshPendingApprovals,
         dshPendingQuestions = statuses.dshPendingQuestions,
-        isPaseoChat = mode.isPaseo,
         isReadOnlyChat = isReadOnlyChat,
         isActivelyRunning = isActivelyRunning,
         isBackgroundActive = isBackgroundActive,

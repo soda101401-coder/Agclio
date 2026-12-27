@@ -1,12 +1,11 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.data.agent.isPaseoDraftId
 
 /**
  * Tracks which [ChatFeedItem.User] rows and live [ChatFeedItem.AssistantThinking] blocks in the
  * active conversation belong to a live send so enter animations play once purely visually—never
  * blocking scrolling or status rows, and never replaying on history load, conversation switch,
- * Paseo pending->canonical ID swaps, or LazyColumn item recycling.
+ * pending->canonical ID swaps, or LazyColumn item recycling.
  */
 internal class ChatUserEnterTracker {
     private var lastConversationKey: String? = null
@@ -104,7 +103,7 @@ internal class ChatUserEnterTracker {
                 seenThinkingKeys.clear()
                 animatingThinkingKeys.clear()
             }
-            // When sending the first message in a brand-new chat, the draft key ("new" / "paseo-draft:*")
+            // When sending the first message in a brand-new chat, the draft key ("new")
             // can flip to the newly created conversation ID in the same frame the first user message arrives.
             // Distinguish that from tapping an existing history chat from an empty draft by requiring
             // a single freshly created user message (or an unpersisted new conversation).
@@ -173,7 +172,7 @@ internal class ChatUserEnterTracker {
             if (added.size > MAX_LIVE_SEND_BATCH) {
                 recordAllAsSeen(currentUsers)
             } else {
-                // Fingerprints of user items removed in this exact diff (e.g. Paseo pending.id -> canonical.id).
+                // Fingerprints of user items removed in this exact diff (e.g. pending.id -> canonical.id).
                 val removedFingerprints = HashSet<Fingerprint>()
                 for ((oldKey, oldItem) in lastUserByKey) {
                     if (oldKey !in currentByKey) {
@@ -235,7 +234,7 @@ internal class ChatUserEnterTracker {
         )
 
     private fun isDraftConversationKey(key: String): Boolean =
-        key == "new" || isPaseoDraftId(key)
+        key == "new"
 
     private companion object {
         const val MAX_LIVE_SEND_BATCH = 2

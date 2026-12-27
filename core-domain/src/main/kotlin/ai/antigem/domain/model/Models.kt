@@ -207,11 +207,6 @@ data class Conversation(
     val cloudProjectId: String? = null,
     /** Can only be read: no sending, sidebar actions, fork or rewind (a Claude Code subagent's transcript). */
     val readOnly: Boolean = false,
-    /** This conversation is owned by the Paseo daemon; [id] is its stable agent id. */
-    val paseo: Boolean = false,
-    val paseoParentAgentId: String? = null,
-    val paseoWorkspaceId: String? = null,
-    val paseoProvider: String? = null,
     /** Unified real-time run phase for sidebar/live-updates consistency. */
     val runPhase: AgentRunPhase = AgentRunPhase.IDLE,
     /** Short human-readable summary of current live operation, if active. */

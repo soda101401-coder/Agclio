@@ -25,8 +25,7 @@ import kotlinx.serialization.json.put
 suspend fun CodexSessionFacade.captureBackgroundTurn(conversation: Conversation, modelId: String): LiveBackgroundTurn? =
     withContext(worker) {
         val id = conversation.id
-        if (conversation.agent != AgentKind.CODEX || conversation.acpProvider != null || conversation.paseo ||
-            conversation.readOnly || conversation.isCloud || id.startsWith("codex-new-") ||
+        if (conversation.agent != AgentKind.CODEX || conversation.acpProvider != null || conversation.readOnly || conversation.isCloud || id.startsWith("codex-new-") ||
             attachedId != id || wantedId != id || store.currentConversation.value?.id != id ||
             AuthPreferences.isRemoteEndpoint() || AuthPreferences.currentRemoteMode
         ) return@withContext null
@@ -145,7 +144,7 @@ suspend fun CodexSessionFacade.readBackgroundTurn(conversation: Conversation, ex
         val id = conversation.id
         fun focused() = !AuthPreferences.currentRemoteMode && !AuthPreferences.isRemoteEndpoint() &&
             conversation.agent == AgentKind.CODEX && !conversation.isCloud && !conversation.readOnly &&
-            !conversation.paseo && conversation.acpProvider == null &&
+            conversation.acpProvider == null &&
             wantedId == id && store.currentConversation.value?.id == id
         if (!focused()) return@withContext null
         val runtime = client.runtimeIdForThread(id) ?: return@withContext null

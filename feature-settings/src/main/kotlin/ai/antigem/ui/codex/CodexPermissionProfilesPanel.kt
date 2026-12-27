@@ -19,7 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 fun CodexPermissionProfilesPanel(backend: CodexSessionFacade) {
     val res = LocalResources.current
     val conversation by backend.currentConversation.collectAsStateWithLifecycle()
-    val active = conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.CODEX && it.acpProvider == null && !it.paseo }
+    val active = conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.CODEX && it.acpProvider == null }
     if (active == null) {
         DsEmptyState(
             icon = DsRoundedIcons.Security,

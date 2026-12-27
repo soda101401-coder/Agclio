@@ -57,7 +57,6 @@ internal fun ChatViewModel.observeAgentResidency() {
                     conv?.isCloud == true ||
                     (agent == AgentKind.DSH && dshRemote.isNotBlank())
                 val leaseProvider = when {
-                    conv?.paseo == true -> "paseo"
                     conv?.acpProvider != null -> "acp"
                     else -> ProviderFocusLeaseStore.providerWireId(agent)
                 }
@@ -108,7 +107,7 @@ internal suspend fun ChatViewModel.wakeActiveProviderForIntent(
     if (AuthPreferences.isRemoteEndpoint()) return
     if (LocalServerManager.rustHostStatus.value !is LocalServerStatus.Running) return
     val conv = store.currentConversation.value
-    if (conv?.readOnly == true || conv?.isCloud == true || conv?.paseo == true || conv?.acpProvider != null) return
+    if (conv?.readOnly == true || conv?.isCloud == true || conv?.acpProvider != null) return
     val agent = conv?.agent ?: newChatAgent.value
     if (agent == AgentKind.CLAUDE) return
     if (agent == AgentKind.DSH && dshRemoteBaseUrl.value.isNotBlank()) return

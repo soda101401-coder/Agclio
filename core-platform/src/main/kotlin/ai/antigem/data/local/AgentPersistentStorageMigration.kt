@@ -16,7 +16,7 @@ internal fun AgentPersistentStorage.prepareForLinuxLaunchImpl(
     val cacheRoot = hostCacheRoot(context)
     val norm = normalizeProfile(profile)
     // Ensure all profile subdirectories exist before mounting.
-    AgentScope.entries.filterNot { it == AgentScope.PASEO }.forEach { hostAgentDir(context, it, norm) }
+    AgentScope.entries.forEach { hostAgentDir(context, it, norm) }
     hostAgyGeminiDir(context, norm)
     hostXdgConfigDir(context, norm)
     hostXdgDataDir(context, norm)
@@ -40,16 +40,6 @@ internal fun AgentPersistentStorage.prepareForLinuxLaunchImpl(
     var allOk = true
     if (legacyHome.isDirectory) {
         allOk = migrateLegacyHome(context, legacyHome, runtimeKey, norm) && allOk
-    }
-    val legacyPaseo = File(rootfs, "opt/agclio/services/paseo-${distro.container}/state")
-    if (legacyPaseo.isDirectory) {
-        val receipt = migrateDirectoryNonDestructive(
-            context = context,
-            sourceDir = legacyPaseo,
-            targetDir = hostAgentDir(context, AgentScope.PASEO, norm),
-            sourceKey = "$runtimeKey:paseo-service:$norm",
-        )
-        if (receipt?.verified == false) allOk = false
     }
     if (allOk) {
         markRuntimeMigrationDone(migrationsDir, runtimeKey, norm)
@@ -177,14 +167,6 @@ private fun AgentPersistentStorage.migrateScopeFromHome(
         context, File(legacyHome, ".gemini"), hostAgyGeminiDir(context, profile),
         "$runtimeKey:agy:$profile",
     )?.verified != false
-    AgentScope.PASEO -> {
-        val legacyPaseo = File(legacyHome, ".paseo")
-        if (!legacyPaseo.isDirectory) true
-        else migrateDirectoryNonDestructive(
-            context, legacyPaseo, hostAgentDir(context, AgentScope.PASEO, profile),
-            "$runtimeKey:paseo-home:$profile",
-        )?.verified != false
-    }
     AgentScope.OPENCODE -> {
         val r1 = migrateDirectoryNonDestructive(
             context, File(legacyHome, ".config/opencode"),

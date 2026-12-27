@@ -17,7 +17,7 @@ internal fun List<Conversation>.openCodeChildInteractions(): List<OpenCodeSessio
     mapNotNull { child ->
         val parentId = child.parentConversationId?.takeIf { it.isNotBlank() && it != child.id }
             ?: return@mapNotNull null
-        if (child.agent != AgentKind.OPENCODE || child.paseo || child.acpProvider != null || child.isCloud ||
+        if (child.agent != AgentKind.OPENCODE || child.acpProvider != null || child.isCloud ||
             child.readOnly || child.archived || child.hideFromConversationList) return@mapNotNull null
         val waitingInput = child.runPhase == AgentRunPhase.WAITING_INPUT
         // Rust's generic session summary may only report waitingApproval; the exact

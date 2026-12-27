@@ -320,7 +320,7 @@ class AgySessionFacade(
     // native chat owns its runtime; a draft or account page uses the selected Hub.
     private fun accountRuntimeId(): String? = if (LocalServerManager.ownsAgyHub()) {
         val active = rustBackend.currentConversation.value?.takeIf {
-            it.agent == AgentKind.AGY && it.acpProvider == null && !it.paseo && !rustBackend.isDraft(it.id)
+            it.agent == AgentKind.AGY && it.acpProvider == null && !rustBackend.isDraft(it.id)
         }
         if (active == null) {
             val draft = rustBackend.currentConversation.value
@@ -541,7 +541,7 @@ class AgySessionFacade(
         val cid = conversationId.trim()
         val conv = (rustBackend.currentConversation.value?.takeIf { it.id == cid }
             ?: rustBackend.conversations.value.firstOrNull { it.id == cid })
-            ?.takeIf { cid.isNotBlank() && it.agent == AgentKind.AGY && it.acpProvider == null && !it.paseo }
+            ?.takeIf { cid.isNotBlank() && it.agent == AgentKind.AGY && it.acpProvider == null }
             ?: throw IllegalStateException("Open an AGY Hub chat before starting native voice.")
         if (conv.isCloud || !conv.cloudProjectId.isNullOrBlank()) {
             throw IllegalStateException("cloud_chat_no_voice")
@@ -630,7 +630,7 @@ class AgySessionFacade(
 
     private fun currentNativeTool(toolCall: ToolCall, messageId: String): Pair<Conversation, ToolCall>? {
         val conversation = rustBackend.currentConversation.value?.takeIf {
-            it.agent == AgentKind.AGY && it.acpProvider == null && !it.paseo && !it.readOnly
+            it.agent == AgentKind.AGY && it.acpProvider == null && !it.readOnly
         } ?: return null
         val current = messages.value.firstOrNull { it.conversationId == conversation.id && it.id == messageId }
             ?.toolCalls?.firstOrNull { it.id == toolCall.id } ?: return null
@@ -789,7 +789,7 @@ class AgySessionFacade(
     fun startPersistentStream(conversationId: String) {
         val focused = rustBackend.currentConversation.value ?: return
         if (focused.id != conversationId || focused.agent != AgentKind.AGY || focused.acpProvider != null ||
-            focused.paseo || rustBackend.isDraft(conversationId) || rustBackend.isLoadingConversation.value) return
+            rustBackend.isDraft(conversationId) || rustBackend.isLoadingConversation.value) return
         if (rustBackend.controls(conversationId)?.connection != AgentConnection.READY) {
             rustBackend.selectConversation(conversationId)
         }

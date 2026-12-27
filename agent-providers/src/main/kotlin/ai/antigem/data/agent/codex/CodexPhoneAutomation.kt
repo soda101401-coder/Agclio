@@ -51,7 +51,7 @@ private suspend fun CodexSessionFacade.phoneReadPlan(
     val scope = AndroidPhoneReadScope.reserve(generation, { AutomationControl.automaticUiReadGeneration(application) }) { threadId ->
         RustCodexRuntime.isActiveBinding(application, binding) &&
             !AuthPreferences.isRemoteEndpoint() &&
-            store.currentConversation.value?.let { it.id == threadId && !it.isCloud && !it.paseo && it.acpProvider == null } == true &&
+            store.currentConversation.value?.let { it.id == threadId && !it.isCloud && it.acpProvider == null } == true &&
             wantedId == threadId && threadOnBinding(threadId, binding)
     }
     val id = preset.headers.getValue(AndroidAutomationMcpPreset.DEVICE_HEADER)
@@ -73,7 +73,7 @@ internal suspend fun CodexSessionFacade.startThreadWithPhoneRead(
         validatePermission()?.let { return Result.failure(IllegalStateException(it)) }
         return localTeam.start(conversation,binding,params,validatePermission,allowTeam=false)
     }
-    val plan = if (conversation.isCloud || conversation.paseo || conversation.acpProvider != null) null
+    val plan = if (conversation.isCloud || conversation.acpProvider != null) null
         else phoneReadPlan(binding, params, params.str("cwd"))
     if (plan == null) return localTeam.start(conversation, binding, withManagedPhoneMcp(conversation, binding, params), validatePermission)
     try {
@@ -91,7 +91,7 @@ internal suspend fun CodexSessionFacade.startThreadWithPhoneRead(
 private suspend fun CodexSessionFacade.withManagedPhoneMcp(
     conversation: Conversation, binding: RustCodexRuntime.Binding?, params: JsonObject,
 ): JsonObject {
-    if (binding == null || conversation.isCloud || conversation.paseo || conversation.readOnly ||
+    if (binding == null || conversation.isCloud || conversation.readOnly ||
         conversation.acpProvider != null || binding.sharedServerUrl != null ||
         !phoneMcpDirectLoopback(binding.environment) || !PhoneAgentMcp.canOffer(application, AgentKind.CODEX)) return params
     val version = binding.componentVersion ?: return params

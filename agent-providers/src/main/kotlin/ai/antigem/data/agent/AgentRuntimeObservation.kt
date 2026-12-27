@@ -50,5 +50,5 @@ interface AgentRuntimeObservation {
 fun legacyHistorySourceMatches(conversation: Conversation, legacy: Conversation?, rustOwned: Boolean): Boolean =
     !rustOwned && conversation.id.isNotBlank() && legacy != null &&
         legacy.id == conversation.id && legacy.agent == conversation.agent &&
-        legacy.acpProvider == conversation.acpProvider && legacy.paseo == conversation.paseo &&
+        legacy.acpProvider == conversation.acpProvider &&
         legacy.cloudProjectId == conversation.cloudProjectId

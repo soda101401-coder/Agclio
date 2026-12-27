@@ -54,7 +54,7 @@ data class ConversationCatalogRowDto(
             val rawPreview = previewOverride ?: (conversation.latestDigest ?: conversation.summary).orEmpty()
             return ConversationCatalogRowDto(
                 id = conversation.id,
-                provider = when { conversation.paseo -> "paseo"; acp != null -> "acp"; else -> primary },
+                provider = when { acp != null -> "acp"; else -> primary },
                 title = conversation.title.trim().ifBlank { "New Chat" },
                 primaryAgent = primary,
                 acpProvider = acp,

@@ -42,10 +42,10 @@ private fun ChatViewModel.chatActionTarget(
     val app = getApplication<Application>()
     val destination = currentSendOrigin().snapshot().copy(attachmentIds = emptySet())
     return if (gitPath == null) {
-        if (chat == null || chat.readOnly || chat.agent != AgentKind.AGY || chat.acpProvider != null || chat.paseo || chat.cloudProjectId == null) return null
+        if (chat == null || chat.readOnly || chat.agent != AgentKind.AGY || chat.acpProvider != null || chat.cloudProjectId == null) return null
         ChatActionTarget(chat, destination)
     } else {
-        if (conversation?.isCloud == true || chat?.cloudProjectId != null || chat?.paseo == true || currentConversation.value?.readOnly == true) return null
+        if (conversation?.isCloud == true || chat?.cloudProjectId != null || currentConversation.value?.readOnly == true) return null
         val remote=AuthPreferences.isRemoteEndpoint()
         if(remote&&!ai.antigem.data.local.RustPublicServices.hasSharedBridgeCapability("workspace-worktrees-v1"))return null
         fun appPath(raw:String?):String=if(remote)raw.orEmpty().removePrefix("file://").trimEnd('/') else RuntimeEnvironments.appWorkspacePath(app,raw)

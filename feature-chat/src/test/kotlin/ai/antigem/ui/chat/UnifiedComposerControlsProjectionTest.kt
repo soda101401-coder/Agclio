@@ -119,7 +119,7 @@ class UnifiedComposerControlsProjectionTest {
         )
         val empty = AgentChatControls(conversationId = "c3")
         assertEquals(commandOnly, selectUnifiedComposerControls(ComposerControlRoute(ProviderId.CLAUDE, "c1"), mapOf(ProviderId.CLAUDE to commandOnly)))
-        assertEquals(queueOnly, selectUnifiedComposerControls(ComposerControlRoute(ProviderId.PASEO, "c2"), mapOf(ProviderId.PASEO to queueOnly)))
+        assertEquals(queueOnly, selectUnifiedComposerControls(ComposerControlRoute(ProviderId.CODEX, "c2"), mapOf(ProviderId.CODEX to queueOnly)))
         assertNull(selectUnifiedComposerControls(ComposerControlRoute(ProviderId.CODEX, "c3"), mapOf(ProviderId.CODEX to empty)))
     }
 

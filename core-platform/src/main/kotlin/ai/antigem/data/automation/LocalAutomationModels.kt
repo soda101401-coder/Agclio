@@ -15,16 +15,14 @@ enum class AutomationEngine(val id: String, val displayName: String) {
     DSH("dsh", "DeepSeek DSH"),
     AGY("agy", "AGY"),
     ACP("acp", "ACP"),
-    RETIRED_PASEO("paseo", "Paseo"), // decode-only legacy automation ledger entry
     INSPECTION("local-source-inspection", "Agclio");
 
-    val retired: Boolean get() = this == RETIRED_PASEO
     val requiresTarget: Boolean get() = this == ACP
     val requiresNativeIdentity: Boolean get() = requiresTarget || this == AGY
 
     companion object {
-        fun fromId(id: String?): AutomationEngine =
-            entries.single { it.id == id }
+        fun fromId(id: String?): AutomationEngine? =
+            entries.firstOrNull { it.id == id }
     }
 }
 
@@ -86,10 +84,10 @@ data class LocalAutomationTask(
     val nativeIdentity: String = "",
     val deferredUntilMs: Long = 0L
 ) {
-    fun dueAt(now:Long):Boolean = !engine.retired && activeRun.isEmpty() && deferredUntilMs <= now &&
+    fun dueAt(now:Long):Boolean = activeRun.isEmpty() && deferredUntilMs <= now &&
         (manualPending || (enabled && nextRunAtMs in 1L..now))
     fun requiresReschedule(nowMs: Long): Boolean =
-        !engine.retired && engine != AutomationEngine.INSPECTION && !enabled &&
+        engine != AutomationEngine.INSPECTION && !enabled &&
             scheduleType == AutomationScheduleType.ONCE && onceAtMs <= nowMs
 
     fun rescheduleOnce(nowMs: Long, delayMinutes: Int): LocalAutomationTask {
@@ -257,8 +255,14 @@ internal class LocalAutomationStore(private val baseDir: File) {
         val tasks = root.getJSONArray("tasks")
         val runs = root.getJSONArray("runs")
         return AutomationLedger(
-            List(tasks.length()) { taskFromJson(tasks.getJSONObject(it)) },
-            List(runs.length()) { runFromJson(runs.getJSONObject(it)) }
+            (0 until tasks.length()).mapNotNull { index ->
+                val row = tasks.getJSONObject(index)
+                AutomationEngine.fromId(row.optString("engine"))?.let { taskFromJson(row, it) }
+            },
+            (0 until runs.length()).mapNotNull { index ->
+                val row = runs.getJSONObject(index)
+                AutomationEngine.fromId(row.optString("engine"))?.let { runFromJson(row, it) }
+            }
         ).also { require(it.tasks.distinctBy { t -> t.id }.size == it.tasks.size) }
     }
 
@@ -304,7 +308,7 @@ internal class LocalAutomationStore(private val baseDir: File) {
         put("deferredUntilMs", t.deferredUntilMs)
     }
 
-    private fun taskFromJson(o: JSONObject): LocalAutomationTask = LocalAutomationTask(
+    private fun taskFromJson(o: JSONObject, engine: AutomationEngine): LocalAutomationTask = LocalAutomationTask(
         id = o.getString("id").also { require(it.isNotBlank()) },
         revision = o.getLong("revision"),
         binding = o.getString("binding"),
@@ -313,7 +317,7 @@ internal class LocalAutomationStore(private val baseDir: File) {
         activeAt = o.getLong("activeAt"),
         name = o.optString("name"),
         prompt = o.optString("prompt"),
-        engine = AutomationEngine.entries.single { it.id == o.getString("engine") },
+        engine = engine,
         workingDir = o.optString("workingDir"),
         scheduleType = AutomationScheduleType.entries.single { it.id == o.getString("scheduleType") },
         intervalMinutes = o.optInt("intervalMinutes", 60).coerceAtLeast(LocalAutomationTask.MIN_INTERVAL_MINUTES),
@@ -335,9 +339,7 @@ internal class LocalAutomationStore(private val baseDir: File) {
         nativeTarget = o.optString("nativeTarget"),
         nativeIdentity = o.optString("nativeIdentity"),
         deferredUntilMs = o.optLong("deferredUntilMs",0L)
-    ).let { task ->
-        if (task.engine.retired) task.copy(enabled = false, manualPending = false, nextRunAtMs = 0L) else task
-    }
+    )
 
     private fun runToJson(r: LocalAutomationRun): JSONObject = JSONObject().apply {
         put("id", r.id)
@@ -353,11 +355,11 @@ internal class LocalAutomationStore(private val baseDir: File) {
         put("manual", r.manual)
     }
 
-    private fun runFromJson(o: JSONObject): LocalAutomationRun = LocalAutomationRun(
+    private fun runFromJson(o: JSONObject, engine: AutomationEngine): LocalAutomationRun = LocalAutomationRun(
         id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
         taskId = o.optString("taskId"),
         taskName = o.optString("taskName"),
-        engine = AutomationEngine.fromId(o.optString("engine")),
+        engine = engine,
         startedAtMs = o.optLong("startedAtMs", 0L),
         finishedAtMs = o.optLong("finishedAtMs", 0L),
         durationMs = o.optLong("durationMs", 0L),

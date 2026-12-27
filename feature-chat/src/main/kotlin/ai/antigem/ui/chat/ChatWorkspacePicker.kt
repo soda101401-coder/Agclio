@@ -40,7 +40,6 @@ internal fun ChatWorkspacePicker(
     currentConv: Conversation?,
     conversations: List<Conversation>,
     isAgyChat: Boolean,
-    isPaseoChat: Boolean,
     cloudEnabled: Boolean,
     cloudProjects: List<ai.antigem.data.session.AgyCloudProjectV2>,
     usedProjects: List<ProjectItem>,
@@ -58,7 +57,7 @@ internal fun ChatWorkspacePicker(
     val pickerContext = LocalContext.current
     val currentConvPath = if (currentConv?.isCloud == true) "" else
         ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(pickerContext, currentConv?.workspaceUri)
-    val nativeLocal = !isPaseoChat && currentConv?.acpProvider == null && !AuthPreferences.currentRemoteMode &&
+    val nativeLocal = currentConv?.acpProvider == null && !AuthPreferences.currentRemoteMode &&
         currentConv?.agent in setOf(ai.antigem.domain.model.AgentKind.CODEX, ai.antigem.domain.model.AgentKind.OPENCODE)
     val activeProj = if (currentConvPath.isNotBlank()) {
         usedProjects.find {
@@ -66,7 +65,7 @@ internal fun ChatWorkspacePicker(
         } ?: if (nativeLocal) null else ProjectItem(File(currentConvPath).name, currentConvPath)
     } else null
 
-    val agyWorkspace = !isPaseoChat && isAgyChat
+    val agyWorkspace = isAgyChat
     val chatCloudId = if (agyWorkspace) {
         currentConv?.cloudProjectId
     } else null
@@ -75,9 +74,9 @@ internal fun ChatWorkspacePicker(
         if (cloudAvailable) ai.antigem.data.session.RustBridgeControlStore.refreshAgyCloudProjects(prepare = true)
     }
     val activeAgent = currentConv?.agent ?: viewModel.newChatAgent.collectAsStateWithLifecycle().value
-    val nativeCodex = !isPaseoChat && currentConv?.acpProvider == null &&
+    val nativeCodex = currentConv?.acpProvider == null &&
         activeAgent == ai.antigem.domain.model.AgentKind.CODEX
-    val nativeClaude = !isPaseoChat && currentConv?.acpProvider == null &&
+    val nativeClaude = currentConv?.acpProvider == null &&
         activeAgent == ai.antigem.domain.model.AgentKind.CLAUDE
     val codexCloudCatalog = rememberCodexCloudCatalog(nativeCodex && !AuthPreferences.currentRemoteMode)
     val codexCloudEnvs = codexCloudCatalog.entries

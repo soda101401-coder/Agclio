@@ -12,7 +12,7 @@ import ai.antigem.domain.model.Conversation
  * actions the provider marks unsupported are hidden (`supportsFork`, `supportsRename`,
  * `supportsArchive`, `supportsDelete`). When capabilities have not yet been observed
  * (`null`), native sessions fail open while preserving explicit ACP fork readiness
- * ([canForkAcp]) and Paseo's non-forkable constraint.
+ * ([canForkAcp]).
  */
 data class ConversationMenuCapabilities(
     val canFork: Boolean = true,
@@ -30,7 +30,7 @@ internal fun resolveConversationMenuCapabilities(
     val scopedCapabilities = capabilities?.takeIf { it.provider == conv.toProviderId() }
     if (scopedCapabilities == null) {
         return ConversationMenuCapabilities(
-            canFork = !conv.paseo && acpForkAllowed,
+            canFork = acpForkAllowed,
             canRename = true,
             canArchive = true,
             canDelete = true,

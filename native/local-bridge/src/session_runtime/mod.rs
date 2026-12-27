@@ -278,7 +278,6 @@ impl SessionRuntime {
             ProviderId::Acp => drivers::acp::project_acp_update(&self.store, key, event),
             ProviderId::Agy => drivers::agy::project_agy_event(&self.store, key, event),
             ProviderId::Dsh => drivers::dsh::project_dsh_event(&self.store, key, event),
-            ProviderId::Paseo => {},
         }
     }
 
@@ -673,7 +672,7 @@ async fn get_provider_controls(
             return err_response(DriverError::conflict("Session runtime changed during catalog read"));
         }
         if source=="native" && before.as_ref().is_some_and(|prior| prior.bridge_epoch!=snapshot.bridge_epoch || prior.config_options!=snapshot.config_options ||
-            ["modelSelection","permissions","agentPreset","agentPresetSelectable","provider","paseoProvider","codexOwner","claudeOwner","agyHub","openCodeOwner","opencodeOwner","dshOwner","executionId"].iter().any(|field| prior.native_ext[*field]!=snapshot.native_ext[*field]) ||
+            ["modelSelection","permissions","agentPreset","agentPresetSelectable","provider","codexOwner","claudeOwner","agyHub","openCodeOwner","opencodeOwner","dshOwner","executionId"].iter().any(|field| prior.native_ext[*field]!=snapshot.native_ext[*field]) ||
             prior.native_ext["plan"]["active"]!=snapshot.native_ext["plan"]["active"]) {return err_response(DriverError::conflict("Session controls changed during native catalog read"));}
         for option in &snapshot.config_options {
             if !catalog.config_options.iter().any(|candidate|candidate.id==option.id){catalog.config_options.push(option.clone());}
@@ -1309,7 +1308,6 @@ async fn get_preflight(
             ProviderId::Codex => Some("codex"),
             ProviderId::Claude => Some("claude"),
             ProviderId::Opencode => Some("opencode"),
-            ProviderId::Paseo => None,
             ProviderId::Dsh => Some("dsh"),
             ProviderId::Acp | ProviderId::Agy => None,
         };

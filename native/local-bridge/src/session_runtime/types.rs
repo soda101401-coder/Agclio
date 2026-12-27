@@ -16,7 +16,6 @@ pub enum ProviderId {
     Acp,
     Agy,
     Dsh,
-    Paseo,
 }
 
 impl ProviderId {
@@ -28,7 +27,6 @@ impl ProviderId {
             "acp" => Some(Self::Acp),
             "agy" => Some(Self::Agy),
             "dsh" => Some(Self::Dsh),
-            "paseo" => Some(Self::Paseo),
             _ => None,
         }
     }
@@ -41,7 +39,6 @@ impl ProviderId {
             Self::Acp => "acp",
             Self::Agy => "agy",
             Self::Dsh => "dsh",
-            Self::Paseo => "paseo",
         }
     }
 }

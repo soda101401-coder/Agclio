@@ -19,19 +19,15 @@ import kotlinx.coroutines.withContext
 internal data class HistoryDrawerAgentFilter(
     val native: AgentKind? = null,
     val acpProviderId: String? = null,
-    val isPaseo: Boolean = false,
     val label: String,
     val acpBrand: ChatAcpBrand? = null,
 ) {
     val key: String = when {
-        isPaseo -> "PASEO"
         acpProviderId != null -> acpProviderId
         else -> requireNotNull(native).name
     }
 
     fun matches(conversation: Conversation): Boolean = when {
-        isPaseo -> conversation.paseo
-        conversation.paseo -> false
         acpProviderId != null -> conversation.acpProvider == acpProviderId
         else -> conversation.agent == native && (
             conversation.acpProvider.isNullOrBlank() ||
@@ -47,11 +43,11 @@ internal fun historyDrawerAgentFilters(
 ): List<HistoryDrawerAgentFilter?> {
     val nativeAgents = AgentKind.entries.filter { agent ->
         agent in enabledAgents || conversations.any {
-            !it.paseo && it.agent == agent && it.acpBrand(acpProviders) == null
+            it.agent == agent && it.acpBrand(acpProviders) == null
         }
     }
     val customAgents = conversations.asSequence()
-        .filterNot { it.paseo || it.acpProvider.isNullOrBlank() }
+        .filterNot { it.acpProvider.isNullOrBlank() }
         .distinctBy { it.acpProvider }
         .mapNotNull { conversation ->
             conversation.acpBrand(acpProviders)?.let {
@@ -60,12 +56,9 @@ internal fun historyDrawerAgentFilters(
         }
         .sortedWith(compareBy({ it.label.lowercase() }, { it.key }))
         .toList()
-    val paseoFilters = if (conversations.any { it.paseo }) {
-        listOf(HistoryDrawerAgentFilter(isPaseo = true, label = "Paseo"))
-    } else emptyList()
     return listOf(null) + nativeAgents.map {
         HistoryDrawerAgentFilter(native = it, label = it.label())
-    } + customAgents + paseoFilters
+    } + customAgents
 }
 
 internal data class HistoryDrawerPage(

@@ -53,15 +53,15 @@ class ChatInputContractTest {
         assertEquals("draft B", store.get("conv-b").text)
 
         // Promoting a temporary draft moves it atomically and clears the source key
-        store.promote("paseo-draft:1", "paseo-formal:99") // non-existent source is a no-op
-        assertEquals("", store.get("paseo-formal:99").text)
+        store.promote("draft-1", "thread-99") // non-existent source is a no-op
+        assertEquals("", store.get("thread-99").text)
 
-        store.save("paseo-draft:1", TextFieldValue("paseo text"))
-        val staleDraftVersion = store.versionOf("paseo-draft:1")
-        store.promote("paseo-draft:1", "paseo-formal:99")
-        assertEquals("", store.get("paseo-draft:1").text)
-        assertEquals("paseo text", store.get("paseo-formal:99").text)
-        assertFalse(store.saveIfVersionMatches("paseo-draft:1", TextFieldValue("stale"), staleDraftVersion))
+        store.save("draft-1", TextFieldValue("draft text"))
+        val staleDraftVersion = store.versionOf("draft-1")
+        store.promote("draft-1", "thread-99")
+        assertEquals("", store.get("draft-1").text)
+        assertEquals("draft text", store.get("thread-99").text)
+        assertFalse(store.saveIfVersionMatches("draft-1", TextFieldValue("stale"), staleDraftVersion))
 
         // Saving empty text removes the draft entry cleanly
         store.save("conv-a", TextFieldValue(""))
@@ -73,13 +73,11 @@ class ChatInputContractTest {
         val origin = SendOriginSnapshot(
             conversationId = "conv-1",
             agentName = "AGY",
-            paseo = false,
             hostKey = "false:http://127.0.0.1:8080"
         )
         assertTrue(origin.matchesDestination(origin.copy()))
         assertFalse(origin.matchesDestination(origin.copy(conversationId = "conv-2")))
         assertFalse(origin.matchesDestination(origin.copy(agentName = "CODEX")))
-        assertFalse(origin.matchesDestination(origin.copy(paseo = true)))
         assertFalse(origin.matchesDestination(origin.copy(hostKey = "true:https://remote.example")))
         assertFalse(origin.matchesDestination(origin.copy(hostKey = origin.hostKey + ":linux:ubuntu")))
         assertFalse(origin.matchesDestination(origin.copy(workspaceUri = "file:///workspace")))

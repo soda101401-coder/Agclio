@@ -177,8 +177,7 @@ internal fun ChatTimeline(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                val showGreeting = engineStatus == null && loadError == null && !state.connectingAcp &&
-                                    state.currentConv?.paseo != true
+                                val showGreeting = engineStatus == null && loadError == null && !state.connectingAcp
                                 if (showGreeting) {
                                     ChatWelcome()
                                 } else {
@@ -315,7 +314,7 @@ internal fun ChatTimeline(
                                                 message = feedItem.message,
                                                 isLastUserMessage = true,
                                                 isDevModeEnabled = ai.antigem.data.preferences.AppBuildConfig.isDebug,
-                                                canEdit = !feedItem.message.isSupplement && !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null && !it.paseo } != false),
+                                                canEdit = !feedItem.message.isSupplement && !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null } != false),
                                                 onEdit = { targetMsg ->
                                                     if (willDeleteOutput) {
                                                         callbacks.onPendingMessageAction(PendingMessageAction(MessageActionType.EDIT, targetMsg))
@@ -502,7 +501,7 @@ internal fun ChatTimeline(
                                             }
                                             val autoPreviewWorkspace = state.currentConv?.workingDirectory ?: state.currentConv?.workspaceUri
                                             val previewState = rememberFooterPreview(feedItem.message, autoPreviewWorkspace)
-                                            val canRetry = !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null && !it.paseo } != false)
+                                            val canRetry = !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null } != false)
                                             val diagnosticText = feedItem.diagnosticText.takeIf { feedItem.message.id in diagnosticFooterIds }
                                             val previewMatch = previewState?.match
                                             if (previewMatch != null) {

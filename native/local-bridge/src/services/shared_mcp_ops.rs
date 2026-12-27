@@ -215,15 +215,12 @@ async fn run_manage(state:&Catalog,headers:&HeaderMap,request:Manage)->Result<Va
     }
     let i=index(&next,&request.id).ok_or((StatusCode::NOT_FOUND,"Shared MCP not found"))?;
     for target in &request.targets{
-        // Paseo currently has no shared-MCP injection adapter. Never persist fake desired grant for it.
-        if target.provider!=ProviderId::Paseo{remember_target(&mut next[i],&request.profile,&request.runtime_id,target,enabling);}
+        remember_target(&mut next[i],&request.profile,&request.runtime_id,target,enabling);
     }
     if next!=catalog{commit_catalog(state,&mut catalog,&mut revision,next)?;}
     let mut results=Vec::new();
     for target in request.targets{
-        let result=if target.provider==ProviderId::Paseo{
-            Err((StatusCode::SERVICE_UNAVAILABLE,"No shared MCP adapter for this provider"))
-        }else if target.provider==ProviderId::Acp{
+        let result=if target.provider==ProviderId::Acp{
             let mut next=catalog.clone();
             let change=Change{revision:revision.clone(),operation:"assignAcp".into(),id:request.id.clone(),definition:Value::Null,profile:request.profile.clone(),runtime_id:request.runtime_id.clone(),enabled:enabling};
             apply_change(&mut next,&change).and_then(|()|commit_catalog(state,&mut catalog,&mut revision,next)).map(|()|json!({"state":if enabling{"NEXT_SESSION"}else{"OFF"},"enabled":enabling}))
@@ -253,11 +250,11 @@ pub(super) async fn manage(State(state):State<Catalog>,headers:HeaderMap,Json(re
     let mut headers=HeaderMap::new();headers.insert("x-agclio-persistence-environment","work".parse().unwrap());
     let id="1234567890abcdef1234567890abcdef";
     let definition=json!({"id":id,"name":"fixture","url":"https://example.invalid/mcp","assignments":[]});
-    let targets=vec![Target{provider:ProviderId::Acp,workspace:None},Target{provider:ProviderId::Codex,workspace:None},Target{provider:ProviderId::Paseo,workspace:None}];
+    let targets=vec![Target{provider:ProviderId::Acp,workspace:None},Target{provider:ProviderId::Codex,workspace:None}];
     let add=Manage{revision,profile:"work".into(),runtime_id:"app:linux:debian".into(),id:id.into(),operation:"add".into(),definition,targets:targets.clone()};
     let value=run_manage(&state,&headers,add).await.unwrap();
     assert_eq!(value["results"][0]["state"],"NEXT_SESSION");
-    assert_eq!(value["results"][1]["state"],"UNAVAILABLE");assert_eq!(value["results"][2]["state"],"UNAVAILABLE");
+    assert_eq!(value["results"][1]["state"],"UNAVAILABLE");
     let record=&load(&path).unwrap().0[0];assert_eq!(record["targetScopes"].as_array().unwrap().len(),2);
     assert_eq!(select_acp(&json!([record]),"work","app:linux:debian").len(),1);
     assert!(select_acp(&json!([record]),"default","app:linux:debian").is_empty());

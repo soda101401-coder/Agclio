@@ -87,7 +87,6 @@ class ChatRunNotification(private val app: Application) {
     private fun content(conversation: Conversation, detail: RunNotificationDetails?, phase: RunNotificationPhase): NotificationContent {
         val agent = when {
             !conversation.acpProviderName.isNullOrBlank() -> conversation.acpProviderName!!
-            conversation.paseo -> conversation.paseoProvider?.takeIf { it.isNotBlank() } ?: "Paseo"
             else -> when (conversation.agent) {
                 AgentKind.AGY -> "Antigravity"
                 AgentKind.CLAUDE -> "Claude Code"
@@ -98,7 +97,7 @@ class ChatRunNotification(private val app: Application) {
         }
         return NotificationContent(
             agent = agent,
-            model = detail?.model ?: conversation.modelId.takeIf(String::isNotBlank) ?: conversation.paseoProvider,
+            model = detail?.model ?: conversation.modelId.takeIf(String::isNotBlank),
             phase = phase,
             tools = detail?.toolCalls,
             task = conversation.title.takeIf { it.isNotBlank() && it != "New Chat" }?.take(160),

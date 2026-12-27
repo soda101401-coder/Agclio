@@ -6,7 +6,7 @@ import java.time.LocalDate
 data class TokenUsageBucket(
     val dayKey: String, // ISO-8601 local date: yyyy-MM-dd
     val hour: Int, // 0..23
-    val engineId: String, // e.g. "claude", "codex", "opencode", "agy", "dsh", "paseo", "acp:<provider>"
+    val engineId: String, // e.g. "claude", "codex", "opencode", "agy", "dsh", "acp:<provider>"
     val modelId: String,
     val inputTokens: Long = 0L,
     val outputTokens: Long = 0L,

@@ -67,4 +67,4 @@ data class WorkspaceComparison(
 }
 
 @Serializable
-data class ComparisonCapabilities(val parallelDispatchSupported: Boolean = false, val paseoFreshCreateSupported: Boolean = false)
+data class ComparisonCapabilities(val parallelDispatchSupported: Boolean = false)

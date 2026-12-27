@@ -39,7 +39,7 @@ internal fun HistoryDrawerConversationRow(
     val rawPhase = runStates[conv]
         ?.phase
     val phase = rawPhase?.takeUnless { it == AgentRunPhase.IDLE }
-    val childWait = if (!conv.paseo && conv.acpProvider == null &&
+    val childWait = if (conv.acpProvider == null &&
         conv.agent == AgentKind.OPENCODE && conv.parentConversationId != null
     ) openCodeChildWaits[conv.id] else null
     val isNeedsYou = conv.isNeedsYou(rawPhase, childWait)

@@ -66,7 +66,6 @@ class RustProviderSessionPolicyTest {
         assertTrue(agy.reprojectTranscriptOnApprovalChange)
         assertNull(agy.directRoutePrefix)
 
-        assertEquals(RustProviderSessionPolicy.DEFAULT, RustProviderSessionPolicy.forProvider(ProviderId.PASEO))
     }
 
     @Test

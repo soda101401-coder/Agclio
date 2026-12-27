@@ -31,13 +31,4 @@ class HistoryDrawerAgentFilterTest {
         assertEquals("Old ACP", filters[3]?.label)
     }
 
-    @Test
-    fun paseosAreNotGroupedUnderTheirDispatchAgent() {
-        val paseo = Conversation(agent = AgentKind.CODEX, paseo = true)
-        val filters = historyDrawerAgentFilters(setOf(AgentKind.CODEX), listOf(paseo), emptyList())
-
-        assertFalse(requireNotNull(filters[1]).matches(paseo))
-        assertTrue(requireNotNull(filters[2]).matches(paseo))
-        assertEquals(listOf(null, "CODEX", "PASEO"), filters.map { it?.key })
-    }
 }

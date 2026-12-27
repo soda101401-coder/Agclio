@@ -6,7 +6,7 @@ import ai.antigem.domain.model.Conversation
 
 /**
  * Single provider-agnostic dispatch point for message-level actions (queue promotion/deletion,
- * turn retry/regenerate, and rewind-to-edit) across all native CLIs, Paseo, and ACP.
+ * turn retry/regenerate, and rewind-to-edit) across all native CLIs and ACP.
  */
 class AgentMessageActionsRouter(
     private val nativeBackends: Map<AgentKind, AgentMessageActionsBackend>,
@@ -15,7 +15,6 @@ class AgentMessageActionsRouter(
     fun resolve(conversation: Conversation): AgentMessageActionsBackend? =
         when (AgentBackendRegistry.classifyOwner(conversation)) {
             AgentBackendRegistry.Owner.NATIVE -> nativeBackends[conversation.agent]
-            AgentBackendRegistry.Owner.PASEO -> null
             AgentBackendRegistry.Owner.ACP -> acpBackend
         }
 

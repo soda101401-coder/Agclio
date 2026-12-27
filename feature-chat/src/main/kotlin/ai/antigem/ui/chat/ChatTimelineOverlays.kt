@@ -88,7 +88,7 @@ internal fun BoxScope.TimelineSlashSuggestions(
     // opening the "/" menu reads the agent's skills again (at most every 10 s), so ones added meanwhile show
     var lastSlashRefresh by remember(currentConv?.id, currentConv?.workspaceUri, currentConv?.cloudProjectId) { mutableStateOf(0L) }
     LaunchedEffect(isSlashActive, currentConv?.id, currentConv?.workspaceUri, currentConv?.cloudProjectId) {
-        if (!isSlashActive || currentConv?.paseo == true || currentConv?.readOnly == true) return@LaunchedEffect
+        if (!isSlashActive || currentConv?.readOnly == true) return@LaunchedEffect
         val now = System.currentTimeMillis()
         if (now - lastSlashRefresh < 10_000) return@LaunchedEffect
         lastSlashRefresh = now
@@ -113,7 +113,6 @@ internal fun BoxScope.TimelineSlashSuggestions(
     val customCommands = ai.antigem.data.remote.CustomSlashCommands.commands.toList()
     val isAcpChat = currentConv?.acpProvider != null
     val slashAgent = when {
-        currentConv?.paseo == true -> null
         isAcpChat -> when (currentConv?.acpProvider?.lowercase()) {
             "agy" -> ai.antigem.domain.model.AgentKind.AGY
             "codex" -> ai.antigem.domain.model.AgentKind.CODEX
@@ -127,7 +126,7 @@ internal fun BoxScope.TimelineSlashSuggestions(
     val canOpenSlashPage = slash?.nothingBefore == true && !hasAttachments
     val agySlashAtStart = slash?.nothingBefore == true
     val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, slashAgent, slashLocale, canOpenSlashPage, isCodexChat, isDshChat, isAcpChat, agySlashAtStart) {
-        if (!isSlashActive || currentConv?.paseo == true || currentConv?.readOnly == true) emptyList()
+        if (!isSlashActive || currentConv?.readOnly == true) emptyList()
         else {
             val merged = UnifiedSlashCommands.mergeWithCustomCommands(
                 customCommands = ai.antigem.data.remote.PromptExpansion.baseSlashItems(),
@@ -249,7 +248,7 @@ internal fun BoxScope.TimelineMentionSuggestions(
     val atQuery = mention?.query ?: ""
 
     var mentionResults by remember { mutableStateOf(UnifiedMentionResults()) }
-    LaunchedEffect(isAtMentioning, atQuery, mentionProjectPath, isDshChat, currentConv?.id, currentConv?.agent, currentConv?.acpProvider, currentConv?.paseo) {
+    LaunchedEffect(isAtMentioning, atQuery, mentionProjectPath, isDshChat, currentConv?.id, currentConv?.agent, currentConv?.acpProvider ) {
         if (!isAtMentioning) {
             mentionResults = UnifiedMentionResults()
             return@LaunchedEffect

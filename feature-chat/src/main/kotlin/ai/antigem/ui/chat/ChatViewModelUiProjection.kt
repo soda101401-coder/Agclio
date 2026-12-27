@@ -1,6 +1,5 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.data.agent.isPaseoDraftId
 
 import ai.antigem.core.voice.AgyVoiceClient
 import ai.antigem.data.agent.AgentBackendRegistry
@@ -62,12 +61,7 @@ internal fun ChatViewModel.observeFocusedRustSnapshots(): SharedFlow<SessionSnap
         }.buffer(0).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), replay = 1)
 }
 
-internal fun ChatViewModel.buildFocusedSelectedModelIdFlow(): StateFlow<String> = combine(
-    store.currentConversation,
-    selectedModelId,
-) { conv, providerSelectedModelId ->
-    if (conv?.paseo == true) conv.modelId.orEmpty() else providerSelectedModelId
-}.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), "")
+internal fun ChatViewModel.buildFocusedSelectedModelIdFlow(): StateFlow<String> = selectedModelId
 
 internal data class CanonicalChatProjection(
     val messages: List<ChatMessage> = emptyList(),
@@ -94,7 +88,7 @@ internal fun ChatViewModel.buildCanonicalMessagesFlow(): StateFlow<List<ChatMess
 internal fun ChatViewModel.buildDisplayMessagesFlow(): StateFlow<List<ChatMessage>> {
     val focus = store.currentConversation
         .map { conv -> conv?.takeUnless { it.readOnly } }
-        .distinctUntilChanged { old, new -> old?.id == new?.id && old?.agent == new?.agent && old?.paseo == new?.paseo && old?.acpProvider == new?.acpProvider }
+        .distinctUntilChanged { old, new -> old?.id == new?.id && old?.agent == new?.agent && old?.acpProvider == new?.acpProvider }
     val profiles = ai.antigem.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>())
     val scopedFocus = combine(focus, endpointChanges, profiles, authPreferences.observeRemoteRequestHeaders()) { conv, _, _, _ ->
         conv?.let { it to backendRegistry.rustBackendFor(it) }
@@ -148,7 +142,7 @@ internal fun ChatViewModel.focusedSlashCommandsFor(conv: Conversation?, draftAge
         ?.let { backendRegistry.rustBackend(it.provider)?.controls(it.conversationId) }
     val rust = if (mode.isAcp) controls.liveAcpCommands(key?.conversationId)
         else key?.let { UnifiedSlashCommands.fromFocusedControls(it.conversationId, controls) }.orEmpty()
-    if (mode.isAgy && !mode.isAcp && !mode.isPaseo) {
+    if (mode.isAgy && !mode.isAcp) {
         val listed = conv?.id?.takeIf { id -> conversations.value.any { it.id == id } }
         val cached = ai.antigem.data.remote.SlashCommandsCache.getCachedSync(
             agyCommandScope(ai.antigem.data.preferences.AuthPreferences.currentHubUrl, conv, listed),
@@ -198,7 +192,6 @@ internal fun ChatViewModel.messageSendActionsFor(
 internal data class ChatBackendConnectivityState(
     val connectedAcpIds: Set<String> = emptySet(),
     val unavailableNativeAgents: Set<AgentKind> = emptySet(),
-    val paseoConnected: Boolean = false,
     val openCodeChildWaits: Map<String, AgentRunPhase> = emptyMap(),
 )
 

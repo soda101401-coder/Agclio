@@ -49,7 +49,6 @@ class AcpSessionSettingsPageTest {
         assertEquals(target, resolveAcpSessionSettingsTarget(native, ready.copy(
             options = listOf(option.copy(placement = AgentControlPlacement.MORE))), advancedOnly = true))
         assertNull(resolveAcpSessionSettingsTarget(native.copy(readOnly = true), ready))
-        assertNull(resolveAcpSessionSettingsTarget(native.copy(paseo = true), ready))
         assertNull(resolveAcpSessionSettingsTarget(native.copy(sessionId = ""), ready))
         assertNull(resolveAcpSessionSettingsTarget(native.copy(acpProvider = null), ready))
         assertNull(resolveAcpSessionSettingsTarget(native, ready.copy(conversationId = "other")))

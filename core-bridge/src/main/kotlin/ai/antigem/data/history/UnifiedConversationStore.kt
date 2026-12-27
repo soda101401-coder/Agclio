@@ -109,7 +109,6 @@ object UnifiedConversationStore {
     fun storageScope(): String = RustPublicServices.sharedMemoryScope()
 
     fun providerFor(conversation: Conversation): String = when {
-        conversation.paseo -> "paseo"
         !conversation.acpProvider.isNullOrBlank() -> "acp"
         else -> conversation.agent.name.lowercase()
     }

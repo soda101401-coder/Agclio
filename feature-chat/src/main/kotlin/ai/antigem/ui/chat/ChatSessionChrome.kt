@@ -39,7 +39,7 @@ internal data class ChatSessionChrome(
 }
 
 internal fun SessionSnapshot?.toChatSessionChrome(): ChatSessionChrome {
-    if (this == null || key.provider == ProviderId.PASEO) return ChatSessionChrome()
+    if (this == null) return ChatSessionChrome()
     val queuedMessages = canonicalMeta.queuedItems.map { it.asQueuedMessage() }
     return ChatSessionChrome(
         key = key,

@@ -45,7 +45,7 @@ object AgentPersistentStorage {
         CODEX("codex"),
         CLAUDE("claude"),
         DSH("dsh"),
-        PASEO("paseo"), // legacy migration only; no runtime environment binding
+
         AGY("agy-home"),
         OPENCODE("xdg"),
         CODEBUDDY("codebuddy"),

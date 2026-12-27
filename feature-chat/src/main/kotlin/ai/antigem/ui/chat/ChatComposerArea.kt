@@ -86,7 +86,6 @@ internal data class ChatComposerUiState(
     val dshAccountState: ai.antigem.data.agent.dsh.DshAccountManager.State = ai.antigem.data.agent.dsh.DshAccountManager.State(),
     val dshPendingApprovals: List<ai.antigem.protocol.dsh.DshApprovalRequest> = emptyList(),
     val dshPendingQuestions: List<ai.antigem.protocol.dsh.DshUserQuestionRequest> = emptyList(),
-    val isPaseoChat: Boolean,
     val isReadOnlyChat: Boolean,
     val isActivelyRunning: Boolean,
     val isBackgroundActive: Boolean,
@@ -179,12 +178,12 @@ internal fun ChatComposerArea(
     LaunchedEffect(state.activeConversationKey, state.isModelPopoverOpen, state.isAttachmentMenuOpen, state.isReadOnlyChat, state.isActivelyRunning) {
         workspaceExpanded = false
     }
-    LaunchedEffect(state.activeConversationKey, state.isReadOnlyChat, state.isPaseoChat) {
+    LaunchedEffect(state.activeConversationKey, state.isReadOnlyChat ) {
         quickModelOpen = false
         quickDrag.clear()
     }
-    LaunchedEffect(state.activeConversationKey, state.currentConv?.agent, state.isReadOnlyChat, state.isPaseoChat) {
-        if (state.isReadOnlyChat || state.isPaseoChat) return@LaunchedEffect
+    LaunchedEffect(state.activeConversationKey, state.currentConv?.agent, state.isReadOnlyChat ) {
+        if (state.isReadOnlyChat) return@LaunchedEffect
         snapshotFlow { inputState.text.isNotBlank() }
             .distinctUntilChanged()
             .collect { hasText ->
@@ -212,7 +211,7 @@ internal fun ChatComposerArea(
     val liveComposerControls = activeControls ?: unifiedControls?.takeIf { it.conversationId == currentConv?.id }
     val rawQuickModelId = activeControls?.modelId?.takeIf { currentConv?.acpProvider != null } ?: state.selectedModelId
     val (quickModels, activeQuickModelId) = if (quickModelOpen && state.isOpenCodeChat &&
-        currentConv?.acpProvider == null && !state.isPaseoChat && !state.isReadOnlyChat
+        currentConv?.acpProvider == null && !state.isReadOnlyChat
     ) {
         val speedBases by remember(viewModel) { viewModel.observeOpenCodeSpeedBaseIds() }
             .collectAsStateWithLifecycle(initialValue = emptyMap())
@@ -282,7 +281,6 @@ internal fun ChatComposerArea(
     val systemConnectionState = state.systemConnectionState
     val isClaudeChat = state.isClaudeChat
     val isCodexChat = state.isCodexChat
-    val isPaseoChat = state.isPaseoChat
     val isReadOnlyChat = state.isReadOnlyChat
     val isActivelyRunning = state.isActivelyRunning
     val isBackgroundActive = state.isBackgroundActive
@@ -315,7 +313,7 @@ internal fun ChatComposerArea(
     val workspaceLayoutMode by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayoutMode.collectAsStateWithLifecycle()
     val isTopWorkspaceCard = workspaceLayoutMode == ai.antigem.data.preferences.ChatWorkspaceLayoutMode.TOP_WORKSPACE_WITH_COMPOSER_CARD
     val showBottomWorkspace = state.navStyle.usesBottomWorkspace && !isReadOnlyChat && !isTopWorkspaceCard
-    val showLocalRuntime = showBottomWorkspace && !isPaseoChat && currentConv?.isCloud != true &&
+    val showLocalRuntime = showBottomWorkspace && currentConv?.isCloud != true &&
         !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     var workspaceRuntimeId by remember(currentConv?.id, showLocalRuntime) { mutableStateOf<String?>(null) }
     LaunchedEffect(
@@ -422,7 +420,7 @@ internal fun ChatComposerArea(
         it.canSend && (it.canSteer || it.canQueue)
     } == true
     val effectiveDeliveryMode = when {
-        !isActivelyRunning || isPaseoChat -> null
+        !isActivelyRunning -> null
         liveComposerControls?.canSteer == true && liveComposerControls.canQueue -> state.busyDeliveryMode
         liveComposerControls?.canSteer == true -> "steer"
         liveComposerControls?.canQueue == true -> "followUp"
@@ -479,7 +477,7 @@ internal fun ChatComposerArea(
         onComposerBoundsChanged = { composerSpan = it.left until it.right },
         onAttachmentAnchorChanged = onAttachmentAnchorChanged,
         onModelAnchorChanged = { modelAnchor = it },
-        onQuickModelDragStart = if (!state.isPaseoChat && !state.isReadOnlyChat) {
+        onQuickModelDragStart = if (!state.isReadOnlyChat) {
             {
                 callbacks.onSetModelPopoverOpen(false)
                 workspaceExpanded = false
@@ -543,8 +541,8 @@ internal fun ChatComposerArea(
         } else executionStatus,
         workspaceAction = if (showBottomWorkspace) {
             {
-                val activeLocalWsPath = if(state.currentConv?.let{it.isCloud||it.paseo}==true) null else state.currentConv
-                    ?.takeIf { !it.isCloud && !it.paseo }
+                val activeLocalWsPath = if(state.currentConv?.let{it.isCloud}==true) null else state.currentConv
+                    ?.takeIf { !it.isCloud }
                     ?.workspaceUri
                     ?.removePrefix("file://")
                     ?.takeIf { it.startsWith("/") }
@@ -573,7 +571,7 @@ internal fun ChatComposerArea(
                 )
             }
         } else null,
-        showStopWhileSending = isPaseoChat || canSendWhileRunning,
+        showStopWhileSending = canSendWhileRunning,
         allowQueueWhileStreaming = canSendWhileRunning,
         composerActions = null,
         textFieldState = inputState,

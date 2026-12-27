@@ -9,7 +9,6 @@ internal const val NO_WORKSPACE_GROUP = "\u0000no_workspace"
 internal fun historyWorkspaceKey(conv: Conversation, pinnedIds: Set<String>): String = when {
     conv.id in pinnedIds -> PINNED_GROUP
     conv.cloudProjectId != null -> "cloud:${conv.cloudProjectId}"
-    conv.paseoWorkspaceId != null -> "paseo:${conv.paseoWorkspaceId}"
     conv.workspaceUri.isNotBlank() -> "path:" + conv.workspaceUri.removePrefix("file://")
         .trimEnd('/').ifBlank { "/" }
     else -> NO_WORKSPACE_GROUP

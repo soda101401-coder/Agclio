@@ -244,7 +244,7 @@ internal fun ChatHistoryDrawerHost(
                     scope.launch { drawerState.close() }
                 },
                 onHandoffConversation = { conv ->
-                    val sourceKey = if (conv.paseo) "paseo" else conv.acpProvider?.takeIf { it.isNotBlank() }?.let { "acp:$it" }
+                    val sourceKey = conv.acpProvider?.takeIf { it.isNotBlank() }?.let { "acp:$it" }
                         ?: conv.agent.name.lowercase()
                     handoffTarget = Triple(conv.id, conv.title, sourceKey) to ai.antigem.data.history.UnifiedConversationStore.providerFor(conv)
                 },
@@ -301,7 +301,7 @@ internal fun ChatHistoryDrawerHost(
                 onTogglePinConversation = { id, pinned ->
                     ai.antigem.data.preferences.PinnedChats.setPinned(id, pinned)
                     val target = conversations.firstOrNull { it.id == id }
-                    if (target != null && target.agent == AgentKind.AGY && !target.paseo && target.acpProvider == null) {
+                    if (target != null && target.agent == AgentKind.AGY && target.acpProvider == null) {
                         viewModel.setAgyConversationPinned(id, pinned)
                     }
                 },

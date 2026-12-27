@@ -107,7 +107,6 @@ internal fun ChatCompletionNoticeEffects(
                 chatViewModel.currentConversation.value?.let(chatViewModel.activeRunStates.value::owner) == owner
             if (!viewingSameChat) {
                 val agentLabel = conv.acpProviderName?.takeIf { it.isNotBlank() }
-                    ?: conv.paseoProvider?.takeIf { it.isNotBlank() }
                     ?: when (conv.agent) {
                         ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude Code"
                         ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
