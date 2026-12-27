@@ -58,7 +58,6 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
     onCommitClick: () -> Unit,
     onOpenFileDiff: (filePath: String, isStaged: Boolean) -> Unit,
     onRefreshGitData: () -> Unit,
-    onCommitLogsLoaded: (List<GitCommitLog>) -> Unit,
     onRequestUnstageAll: () -> Unit,
     onRequestDiscardAll: () -> Unit,
     onRequestDiscardAllUntracked: () -> Unit,
@@ -304,10 +303,6 @@ internal fun ColumnScope.GitSourceControlChangesPanel(
                 isExpanded = historyExpanded,
                 onToggle = {
                     historyExpanded = !historyExpanded
-                    if (historyExpanded && commitLogs.isEmpty()) {
-                        val projPath = activeProject?.path ?: return@SectionHeader
-                        scope.launch { onCommitLogsLoaded(GitApiClient.getLog(projPath, 20)) }
-                    }
                 }
             )
         }

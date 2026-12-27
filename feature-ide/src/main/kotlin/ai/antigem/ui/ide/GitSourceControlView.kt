@@ -2,9 +2,9 @@ package ai.antigem.ui.ide
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.GitApiClient
-import ai.antigem.data.daemon.GitBranchInfo
-import ai.antigem.data.daemon.GitCommitLog
-import ai.antigem.data.daemon.GitStatusResponse
+import ai.antigem.data.git.GitProjectionOwner
+import ai.antigem.data.git.WorkspaceGitRepository
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
@@ -34,14 +34,19 @@ fun GitSourceControlView(
 ) {
     // Reset pending confirmations, commit details and async work on a project
     // change instead of applying an old repository's paths to the new one.
-    key(activeProject?.path, ai.antigem.data.local.RustPublicServices.gitConnectionScope()) {
-        GitSourceControlContent(activeProject, onOpenFileDiff, modifier, isVisible)
+    val context = LocalContext.current
+    val owner = activeProject?.path?.let {
+        WorkspaceGitRepository.projectionOwner(context, it, RuntimeEnvironments.current(context))
+    }
+    key(owner) {
+        GitSourceControlContent(activeProject, owner, onOpenFileDiff, modifier, isVisible)
     }
 }
 
 @Composable
 private fun GitSourceControlContent(
     activeProject: ProjectItem?,
+    owner: GitProjectionOwner?,
     onOpenFileDiff: (filePath: String, isStaged: Boolean) -> Unit,
     modifier: Modifier,
     isVisible: Boolean
@@ -49,12 +54,14 @@ private fun GitSourceControlContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var status by remember { mutableStateOf<GitStatusResponse?>(null) }
-    var statusReadCompleted by remember { mutableStateOf(false) }
-    var branches by remember { mutableStateOf<List<GitBranchInfo>>(emptyList()) }
-    var commitLogs by remember { mutableStateOf<List<GitCommitLog>>(emptyList()) }
-
-    var isLoading by remember { mutableStateOf(false) }
+    val projections by IdeGitProjection.states.collectAsState()
+    val projection = owner?.let { projections[it] }
+    val snapshot = projection?.snapshot
+    val status = snapshot?.status
+    val statusReadCompleted = snapshot != null || projection?.error != null
+    val branches = snapshot?.branches.orEmpty()
+    val commitLogs = snapshot?.logs.orEmpty()
+    val isLoading = projection?.refreshing == true
     var isOperating by remember { mutableStateOf(false) }
 
     var commitMessage by remember { mutableStateOf("") }
@@ -88,26 +95,11 @@ private fun GitSourceControlContent(
     var remoteLog by remember { mutableStateOf("") }
     var remoteTitle by remember { mutableStateOf("") }
 
-    var refreshJob by remember { mutableStateOf<Job?>(null) }
-    fun refreshGitData() {
+    fun refreshGitData(force: Boolean = true) {
         val projPath = activeProject?.path ?: return
-        refreshJob?.cancel()
-        refreshJob = scope.launch {
-            isLoading = true
-            try {
-                val result = GitApiClient.getStatus(projPath)
-                status = result
-                statusReadCompleted = true
-                if (result?.isGitRepo == true && result.error.isNullOrBlank()) {
-                    branches = GitApiClient.getBranches(projPath)
-                    commitLogs = GitApiClient.getLog(projPath, 20)
-                } else {
-                    branches = emptyList()
-                    commitLogs = emptyList()
-                }
-            } finally {
-                if (refreshJob === currentCoroutineContext()[Job]) isLoading = false
-            }
+        val captured = owner ?: return
+        scope.launch {
+            IdeGitProjection.refresh(context, projPath, captured, force)
         }
     }
 
@@ -179,43 +171,20 @@ private fun GitSourceControlContent(
     // Initial load & Project switch
     val routeSettled by ai.antigem.ui.designsystem.rememberRouteMotionSettled()
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(activeProject?.path, isVisible, routeSettled, lifecycleOwner) {
-        if (!isVisible || !routeSettled || activeProject == null) return@LaunchedEffect
+    LaunchedEffect(owner, isVisible, routeSettled, lifecycleOwner) {
+        if (!isVisible || !routeSettled || owner == null) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-            delay(60L)
-            refreshGitData()
-            try {
-                while (true) {
-                    delay(3000)
-                    if (refreshJob?.isActive == true || isOperating) continue
-                    val projPath = activeProject.path
-                    val refreshBeforePoll = refreshJob
-                    val freshStatus = GitApiClient.getStatus(projPath)
-                    if (refreshJob !== refreshBeforePoll || refreshJob?.isActive == true || isOperating) continue
-                    if (!statusReadCompleted || freshStatus != status) {
-                        status = freshStatus
-                        statusReadCompleted = true
-                        if (freshStatus?.isGitRepo == true && freshStatus.error.isNullOrBlank()) {
-                            val freshBranches = GitApiClient.getBranches(projPath)
-                            val freshLogs = GitApiClient.getLog(projPath, 20)
-                            if (refreshJob === refreshBeforePoll && !isOperating) {
-                                branches = freshBranches
-                                commitLogs = freshLogs
-                            }
-                        } else {
-                            branches = emptyList()
-                            commitLogs = emptyList()
-                        }
-                    }
-                }
-            } finally {
-                refreshJob?.cancel()
-                isLoading = false
-            }
+            val projPath = activeProject?.path ?: return@repeatOnLifecycle
+            IdeGitProjection.refresh(context, projPath, owner, force = false)
         }
     }
 
-    val statusDisplay = gitStatusDisplay(status, statusReadCompleted)
+    // A failed refresh leaves the confirmed rows visible, but the existing retry banner remains real.
+    val statusDisplay = if (projection?.error != null && status?.isGitRepo != false) {
+        GitStatusDisplay.FAILED
+    } else {
+        gitStatusDisplay(status, statusReadCompleted)
+    }
 
     Column(
         modifier = modifier
@@ -346,8 +315,7 @@ private fun GitSourceControlContent(
                     }
                 },
                 onOpenFileDiff = onOpenFileDiff,
-                onRefreshGitData = ::refreshGitData,
-                onCommitLogsLoaded = { commitLogs = it },
+                onRefreshGitData = { refreshGitData() },
                 onRequestUnstageAll = { showUnstageAllDialog = true },
                 onRequestDiscardAll = { showDiscardAllDialog = true },
                 onRequestDiscardAllUntracked = { showDiscardAllUntrackedDialog = true },

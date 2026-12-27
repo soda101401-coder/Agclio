@@ -37,7 +37,8 @@ data class GitStatusResponse(
     val unstagedFiles: List<GitFileStatus> = emptyList(),
     val untrackedFiles: List<GitFileStatus> = emptyList(),
     val hasStash: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val hasCommits: Boolean? = null,
 ) {
     val totalChangesCount: Int
         get() = stagedFiles.size + unstagedFiles.size + untrackedFiles.size
@@ -196,7 +197,8 @@ object GitApiClient {
                     unstagedFiles = unstaged,
                     untrackedFiles = untracked,
                     hasStash = json.optBoolean("hasStash", false),
-                    error = json.optString("error").takeIf { it.isNotBlank() }
+                    error = json.optString("error").takeIf { it.isNotBlank() },
+                    hasCommits = json.opt("hasCommits") as? Boolean,
                 )
             }
         } catch (e: Exception) {
@@ -313,23 +315,24 @@ object GitApiClient {
         return list
     }
 
-    suspend fun getBranches(projectPath: String): List<GitBranchInfo> = withContext(Dispatchers.IO) {
+    suspend fun getBranches(projectPath: String): List<GitBranchInfo> =
+        getBranchesResult(projectPath).getOrDefault(emptyList())
+
+    /** Preserve the distinction between an empty repository and a failed read. */
+    suspend fun getBranchesResult(projectPath: String, connection: GitConnection? = null): Result<List<GitBranchInfo>> = withContext(Dispatchers.IO) {
         try {
             val enc = URLEncoder.encode(projectPath, "UTF-8")
-            val request = gitRequest()
+            val request = gitRequest(connection)
                 .url("$baseUrl/api/git/branches?project=$enc")
                 .get()
                 .build()
 
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext emptyList()
-                val bodyStr = response.body?.string() ?: return@withContext emptyList()
+                check(response.isSuccessful) { "Git branches read failed (${response.code})" }
+                val bodyStr = checkNotNull(response.body?.string()) { "Missing Git response" }
                 val json = JSONObject(bodyStr)
-                if (!response.isSuccessful || !json.optBoolean("success", true)) {
-                    Log.d(TAG, "getBranches failed: ${json.optString("error").ifBlank { response.code.toString() }}")
-                    return@withContext emptyList()
-                }
-                val arr = json.optJSONArray("branches") ?: return@withContext emptyList()
+                check(json.optBoolean("success", true)) { json.optString("error").ifBlank { "Git branches read failed" } }
+                val arr = checkNotNull(json.optJSONArray("branches")) { "Missing Git branches" }
                 val list = mutableListOf<GitBranchInfo>()
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
@@ -341,11 +344,13 @@ object GitApiClient {
                         )
                     )
                 }
-                list
+                Result.success(list)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.d(TAG, "getBranches failed: ${e.message}")
-            emptyList()
+            Result.failure(e)
         }
     }
 
@@ -629,23 +634,24 @@ object GitApiClient {
         }
     }
 
-    suspend fun getLog(projectPath: String, limit: Int = 20, skip: Int = 0): List<GitCommitLog> = withContext(Dispatchers.IO) {
+    suspend fun getLog(projectPath: String, limit: Int = 20, skip: Int = 0): List<GitCommitLog> =
+        getLogResult(projectPath, limit, skip).getOrDefault(emptyList())
+
+    /** Preserve the distinction between an empty repository and a failed read. */
+    suspend fun getLogResult(projectPath: String, limit: Int = 20, skip: Int = 0, connection: GitConnection? = null): Result<List<GitCommitLog>> = withContext(Dispatchers.IO) {
         try {
             val enc = URLEncoder.encode(projectPath, "UTF-8")
-            val request = gitRequest()
+            val request = gitRequest(connection)
                 .url("$baseUrl/api/git/log?project=$enc&limit=$limit&skip=$skip")
                 .get()
                 .build()
 
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext emptyList()
-                val bodyStr = response.body?.string() ?: return@withContext emptyList()
+                check(response.isSuccessful) { "Git log read failed (${response.code})" }
+                val bodyStr = checkNotNull(response.body?.string()) { "Missing Git response" }
                 val json = JSONObject(bodyStr)
-                if (!response.isSuccessful || !json.optBoolean("success", true)) {
-                    Log.d(TAG, "getLog failed: ${json.optString("error").ifBlank { response.code.toString() }}")
-                    return@withContext emptyList()
-                }
-                val arr = json.optJSONArray("commits") ?: return@withContext emptyList()
+                check(json.optBoolean("success", true)) { json.optString("error").ifBlank { "Git log read failed" } }
+                val arr = checkNotNull(json.optJSONArray("commits")) { "Missing Git commits" }
                 val list = mutableListOf<GitCommitLog>()
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
@@ -660,11 +666,13 @@ object GitApiClient {
                         )
                     )
                 }
-                list
+                Result.success(list)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.d(TAG, "getLog failed: ${e.message}")
-            emptyList()
+            Result.failure(e)
         }
     }
 

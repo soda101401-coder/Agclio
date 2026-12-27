@@ -339,7 +339,8 @@ pub async fn git_status(Query(q): Query<GitStatusQuery>) -> Response {
             }
         }
     }
-    let unpushed_count = if tracking.is_empty() && !branch_out.starts_with("## No commits yet on ") {
+    let has_commits = !branch_out.starts_with("## No commits yet on ");
+    let unpushed_count = if tracking.is_empty() && has_commits {
         match run_git(&q.project, &["rev-list", "--count", "HEAD", "--not", "--remotes"]).await {
             Ok((true, out, _)) => out.trim().parse::<i64>().unwrap_or(0),
             other => return action_response(other),
@@ -361,6 +362,7 @@ pub async fn git_status(Query(q): Query<GitStatusQuery>) -> Response {
         "unstagedFiles": unstaged_files,
         "untrackedFiles": untracked_files,
         "hasStash": !stash_out.trim().is_empty(),
+        "hasCommits": has_commits,
     }))
     .into_response()
 }
