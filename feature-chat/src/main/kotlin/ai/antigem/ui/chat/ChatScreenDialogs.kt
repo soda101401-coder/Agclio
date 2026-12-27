@@ -532,7 +532,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
         val context = LocalContext.current
         UnifiedThreadReferenceDialog(
             onSearchDshCandidates = if (mode.isDsh) { q -> viewModel.dshSessionRefCandidates(q).getOrElse { emptyList() } } else null,
-            currentConversationId = currentConv?.id,
+            currentConversation = currentConv,
             onSelectDshNativeMention = { mention ->
                 dialogs.showDshSessionRefDialog = false
                 draftState.inputState.edit {
@@ -543,11 +543,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
             onAttachUnifiedThread = { thread ->
                 dialogs.showDshSessionRefDialog = false
                 scope.launch {
-                    viewModel.attachThreadReference(
-                        threadId = thread.id,
-                        title = thread.title,
-                        sourceAgent = thread.primaryAgent,
-                    ).onSuccess {
+                    viewModel.attachThreadReference(thread).onSuccess {
                         val title = thread.title.ifBlank { context.getString(R.string.thread_history_fallback) }
                         AppToastHelper.showToast(
                             context.getString(R.string.thread_history_reference_attached, title),

@@ -4,6 +4,7 @@ import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.PromptExpansion
+import ai.antigem.data.session.SessionKey
 import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -48,7 +49,7 @@ object UnifiedConversationStore {
                 if (routed != null) {
                     chain.proceed(routed)
                 } else {
-                    if (req.url.encodedPath == "/api/conversations/cleanup") {
+                    if (req.url.encodedPath in setOf("/api/conversations/cleanup", "/api/conversations/references")) {
                         throw java.io.IOException("Local history service unavailable")
                     }
                     val b = req.newBuilder()
@@ -85,6 +86,7 @@ object UnifiedConversationStore {
     @Serializable
     data class UnifiedThreadSummary(
         val id: String = "",
+        @SerialName("native_key") val nativeKey: SessionKey? = null,
         val title: String = "",
         @SerialName("primary_agent") val primaryAgent: String = "",
         @SerialName("workspace_uri") val workspaceUri: String = "",
@@ -161,6 +163,30 @@ object UnifiedConversationStore {
         }.joinToString("&")
         return call(requestBuilder("/list?$qs", scope).get().build()).mapCatching { obj ->
             obj["threads"]?.let { json.decodeFromJsonElement<List<UnifiedThreadSummary>>(it) }.orEmpty()
+        }
+    }
+
+    /** Both reference pickers query the same Rust-owned view of local sessions. */
+    suspend fun references(
+        query: String,
+        limit: Int,
+        current: Conversation?,
+    ): Result<List<UnifiedThreadSummary>> {
+        if (AuthPreferences.isRemoteEndpoint()) {
+            return list(query = query, limit = limit).map { rows -> rows.filterNot { it.id == current?.id } }
+        }
+        val scope = storageScope()
+        val queryString = buildList {
+            if (query.isNotBlank()) add("query=${enc(query.trim())}")
+            add("limit=${limit.coerceIn(1, 500)}")
+            if (current != null && current.id.isNotBlank()) {
+                add("exclude_id=${enc(current.id)}")
+                add("exclude_provider=${enc(providerFor(current))}")
+            }
+        }.joinToString("&")
+        return call(requestBuilder("/references?$queryString", scope).get().build()).mapCatching { response ->
+            check(scope == storageScope()) { "历史连接已切换，请重试。" }
+            json.decodeFromJsonElement<List<UnifiedThreadSummary>>(response.getValue("threads"))
         }
     }
 

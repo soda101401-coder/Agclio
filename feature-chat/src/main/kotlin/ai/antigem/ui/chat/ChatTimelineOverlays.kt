@@ -250,7 +250,7 @@ internal fun BoxScope.TimelineMentionSuggestions(
     val atQuery = mention?.query ?: ""
 
     var mentionResults by remember { mutableStateOf(UnifiedMentionResults()) }
-    LaunchedEffect(isAtMentioning, atQuery, mentionProjectPath, isDshChat, currentConv?.id) {
+    LaunchedEffect(isAtMentioning, atQuery, mentionProjectPath, isDshChat, currentConv?.id, currentConv?.agent, currentConv?.acpProvider, currentConv?.paseo) {
         if (!isAtMentioning) {
             mentionResults = UnifiedMentionResults()
             return@LaunchedEffect
@@ -263,9 +263,8 @@ internal fun BoxScope.TimelineMentionSuggestions(
                 else emptyList()
             }
             val threadJob = async {
-                ai.antigem.data.history.UnifiedConversationStore.list(query = trimmed, limit = 12)
+                ai.antigem.data.history.UnifiedConversationStore.references(trimmed, limit = 12, current = currentConv)
                     .getOrElse { emptyList() }
-                    .filterNot { it.id == currentConv?.id }
             }
             val fileJob = async {
                 if (trimmed.isNotBlank() && !mentionProjectPath.isNullOrBlank()) {
@@ -366,11 +365,7 @@ internal fun BoxScope.TimelineMentionSuggestions(
                                     UnifiedMentionSource.stripMentionTrigger(inputState.text.toString(), atIndex)
                                 )
                                 scope.launch {
-                                    viewModel.attachThreadReference(
-                                        threadId = thread.id,
-                                        title = thread.title,
-                                        sourceAgent = thread.primaryAgent,
-                                    ).onFailure { err ->
+                                    viewModel.attachThreadReference(thread).onFailure { err ->
                                         ai.antigem.ui.components.AppToastHelper.showToast(
                                             err.message ?: context.getString(R.string.thread_history_reference_failed),
                                             ai.antigem.ui.components.ChatToastType.ERROR

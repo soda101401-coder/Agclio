@@ -10,10 +10,11 @@
 //! model/CLI"), and cross-thread context references (`@thread`).
 
 mod cleanup;
+mod reference;
 
 use super::mcp_memory::{SharedStoreState, persistence_scope::shared_profile};
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{DefaultBodyLimit, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
@@ -21,7 +22,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use crate::session_runtime::types::{ProviderId,SessionKey};
+use crate::session_runtime::{store::SessionStore, types::{ProviderId,SessionKey}};
 use sha2::{Digest,Sha256};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -192,10 +193,13 @@ pub(crate) fn delete_thread_by_id(home_dir: &Path, profile: &str, provider:Provi
     delete_selected_thread(&root,id,Some(provider))
 }
 
-pub(super) fn routes<S: Clone + Send + Sync + 'static>(state: SharedStoreState) -> Router<S> {
+pub(super) fn routes<S: Clone + Send + Sync + 'static>(
+    state: SharedStoreState, session_store: SessionStore,
+) -> Router<S> {
     Router::new()
         .route("/api/conversations/list", get(list_threads))
         .route("/api/conversations/get", get(get_thread))
+        .route("/api/conversations/references", get(reference::list_candidates))
         .route(
             "/api/conversations/upsert",
             post(upsert_thread).layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
@@ -203,6 +207,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(state: SharedStoreState) 
         .route("/api/conversations/handoff", post(handoff_thread))
         .route("/api/conversations/delete", post(delete_thread))
         .route("/api/conversations/cleanup", post(cleanup::cleanup_history))
+        .layer(Extension(session_store))
         .with_state(state)
 }
 
@@ -692,13 +697,17 @@ async fn upsert_thread(
 
 async fn handoff_thread(
     State(state): State<SharedStoreState>,
+    Extension(session_store): Extension<SessionStore>,
     headers: HeaderMap,
     Json(req): Json<HandoffRequest>,
 ) -> Response {
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<Value> {
         let root = resolve_conversations_root(&state.home_dir, &headers)?;
-        let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let thread=select_thread(&root,&req.id,req.provider)?;
+        let stored = {
+            let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            select_thread(&root, &req.id, req.provider)
+        };
+        let thread = reference::resolve_source(&root, &session_store, &req, stored)?;
         let context = build_handoff_context(&thread, &req);
         Ok(json!({
             "success": true,

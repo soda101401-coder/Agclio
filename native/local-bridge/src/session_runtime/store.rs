@@ -1,6 +1,8 @@
 //! Per-(profile, provider, conversationId) state store with bounded replay,
 //! monotonic bridge_epoch, disk persistence, and live fanout.
 
+mod reference_history;
+
 use super::{
     sync::SessionSync,
     types::{

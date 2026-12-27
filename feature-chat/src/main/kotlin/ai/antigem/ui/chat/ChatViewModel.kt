@@ -751,11 +751,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         _pendingThreadContexts.value = emptyList()
     }
 
-    suspend fun attachThreadReference(
-        threadId: String,
-        title: String,
-        sourceAgent: String,
-    ): Result<Unit> = attachThreadReferenceImpl(threadId, title, sourceAgent)
     fun selectConversation(id: String) = selectConversationImpl(id)
     fun startPersistentStream(conversationId: String) = startPersistentStreamImpl(conversationId)
     fun deleteConversation(id: String) = deleteConversationImpl(id)

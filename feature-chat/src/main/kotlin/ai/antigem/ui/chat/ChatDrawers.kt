@@ -186,11 +186,7 @@ internal fun ChatHistoryDrawerHost(
         UnifiedHistoryBrowserDialog(
             onAttachReference = { summary ->
                 scope.launch {
-                    viewModel.attachThreadReference(
-                        threadId = summary.id,
-                        title = summary.title,
-                        sourceAgent = summary.primaryAgent,
-                    ).onSuccess {
+                    viewModel.attachThreadReference(summary).onSuccess {
                         showUnifiedHistory = false
                         drawerState.close()
                         AppToastHelper.showToast(historyContext.getString(R.string.thread_history_reference_attached,
@@ -201,7 +197,9 @@ internal fun ChatHistoryDrawerHost(
                 }
             },
             onRequestHandoff = { summary ->
-                handoffTarget = Triple(summary.id, summary.title, summary.primaryAgent) to null
+                val native = summary.nativeKey
+                handoffTarget = Triple(native?.conversationId ?: summary.id, summary.title, summary.primaryAgent) to
+                    native?.provider?.wire
             },
             onDismiss = { showUnifiedHistory = false },
         )

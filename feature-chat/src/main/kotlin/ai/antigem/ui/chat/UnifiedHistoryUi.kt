@@ -5,6 +5,7 @@ import ai.antigem.data.agent.acp.AcpProvider
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.history.UnifiedConversationStore
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.Conversation
 import ai.antigem.protocol.dsh.DshSessionRefCandidate
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
@@ -156,15 +157,14 @@ internal fun PendingThreadContextStrip(
 /**
  * Universal conversation reference picker (`@引用历史对话`) available in every engine.
  *
- * - Always queries Agclio's cross-environment unified mirror (`UnifiedConversationStore.list`),
- *   working offline and across AGY / Claude / Codex / OpenCode / DSH / ACP.
+ * - Uses the same Rust history and session candidates as the composer.
  * - When currently in a DSH session, also queries DSH's native `sessionReferenceResolver/candidates`
  *   in parallel so native DSH `@session` mentions remain available alongside cross-engine threads.
  */
 @Composable
 internal fun UnifiedThreadReferenceDialog(
     onSearchDshCandidates: (suspend (String) -> List<DshSessionRefCandidate>)?,
-    currentConversationId: String?,
+    currentConversation: Conversation?,
     onSelectDshNativeMention: (String) -> Unit,
     onAttachUnifiedThread: (UnifiedConversationStore.UnifiedThreadSummary) -> Unit,
     onDismiss: () -> Unit,
@@ -174,7 +174,7 @@ internal fun UnifiedThreadReferenceDialog(
     var dshCandidates by remember { mutableStateOf<List<DshSessionRefCandidate>>(emptyList()) }
     var unifiedThreads by remember { mutableStateOf<List<UnifiedConversationStore.UnifiedThreadSummary>>(emptyList()) }
 
-    LaunchedEffect(query, onSearchDshCandidates != null) {
+    LaunchedEffect(query, onSearchDshCandidates != null, currentConversation?.id, currentConversation?.agent, currentConversation?.acpProvider, currentConversation?.paseo) {
         if (query.isNotEmpty()) delay(200)
         loading = true
         val trimmed = query.trim()
@@ -183,9 +183,8 @@ internal fun UnifiedThreadReferenceDialog(
                 onSearchDshCandidates?.invoke(trimmed).orEmpty()
             }
             val unifiedJob = async {
-                UnifiedConversationStore.list(query = trimmed, limit = 40)
+                UnifiedConversationStore.references(trimmed, limit = 40, current = currentConversation)
                     .getOrElse { emptyList() }
-                    .filterNot { it.id == currentConversationId }
             }
             dshCandidates = dshJob.await()
             unifiedThreads = unifiedJob.await()

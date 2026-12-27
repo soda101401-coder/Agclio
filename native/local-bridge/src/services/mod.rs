@@ -88,7 +88,7 @@ impl PublicServices {
             memory_namespace: None,
         };
         let acp_history_router = acp_history::routes(shared_state.clone());
-        let unified_history_router = unified_history::routes(shared_state.clone());
+        let unified_history_router = unified_history::routes(shared_state.clone(), session_store.clone());
 
         let projects_router = Router::new()
             .route("/api/projects", get(projects::list_projects))

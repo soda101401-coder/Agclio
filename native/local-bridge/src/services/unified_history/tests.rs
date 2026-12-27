@@ -188,7 +188,8 @@ async fn runtime_history_http_never_crosses_provider_or_profile() {
         sync.sync_snapshot(&snap,false);
     }
     let ws=super::super::ws_hub::WsHub::new();
-    let app:axum::Router=routes::<()>(SharedStoreState {home_dir:home.path().to_owned(),memory_namespace:None})
+    let app:axum::Router=routes::<()>(SharedStoreState {home_dir:home.path().to_owned(),memory_namespace:None},
+        crate::session_runtime::store::SessionStore::new())
         .merge(super::super::conversation_catalog::routes(home.path().to_owned(),ws.clone()))
         .merge(super::super::usage_ledger::routes(home.path().to_owned(),ws));
     let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

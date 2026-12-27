@@ -63,21 +63,7 @@ impl SessionSync {
             .unwrap_or(false);
         let history_agent = acp_provider.as_ref().map(|id| format!("acp:{id}"))
             .unwrap_or_else(|| primary_agent.clone());
-        let message_agent = acp_provider.as_deref().unwrap_or(&primary_agent);
-        let model = snapshot.config_options.iter()
-            .find(|c| c.id == "model" || c.category == "model")
-            .and_then(|c| c.value.as_str())
-            .unwrap_or("");
-        let messages: Vec<UnifiedMessage> = snapshot.messages.iter().filter_map(|m| {
-            history_display_text(&m.role, &m.text, m.streaming).map(|content| UnifiedMessage {
-                id: m.id.clone(),
-                role: m.role.to_ascii_lowercase(),
-                content,
-                agent: message_agent.to_owned(),
-                model: model.to_owned(),
-                created_at: m.updated_at_ms,
-            })
-        }).collect();
+        let messages = history_messages(snapshot, usize::MAX);
         let preview = messages.last().map(|m| m.content.chars().take(160).collect::<String>())
             .unwrap_or_default();
 
@@ -207,7 +193,31 @@ fn collapse_prompt_expansion(text: &str) -> String {
         .replace("&amp;", "&")).into_owned()
 }
 
-fn history_display_text(role: &str, text: &str, streaming: bool) -> Option<String> {
+pub(crate) fn history_messages(snapshot: &SessionSnapshot, limit: usize) -> Vec<UnifiedMessage> {
+    let agent = if snapshot.key.provider == ProviderId::Acp {
+        snapshot.native_ext["acpProvider"].as_str().unwrap_or("acp")
+    } else {
+        snapshot.key.provider.as_str()
+    };
+    let model = snapshot.config_options.iter()
+        .find(|option| option.id == "model" || option.category == "model")
+        .and_then(|option| option.value.as_str())
+        .unwrap_or("");
+    let mut messages: Vec<_> = snapshot.messages.iter().rev().filter_map(|message| {
+        history_display_text(&message.role, &message.text, message.streaming).map(|content| UnifiedMessage {
+            id: message.id.clone(),
+            role: message.role.to_ascii_lowercase(),
+            content,
+            agent: agent.to_owned(),
+            model: model.to_owned(),
+            created_at: message.updated_at_ms,
+        })
+    }).take(limit).collect();
+    messages.reverse();
+    messages
+}
+
+pub(crate) fn history_display_text(role: &str, text: &str, streaming: bool) -> Option<String> {
     if streaming { return None; }
     let content = if role.eq_ignore_ascii_case("user") {
         collapse_prompt_expansion(text)
@@ -233,7 +243,7 @@ fn clean_history_title(title: &str) -> String {
         .unwrap_or("").trim().to_owned()
 }
 
-fn extract_title(snapshot: &SessionSnapshot) -> String {
+pub(crate) fn extract_title(snapshot: &SessionSnapshot) -> String {
     if let Some(title) = snapshot.native_ext.get("title").and_then(|v| v.as_str()) {
         let clean = clean_history_title(title);
         if !clean.trim().is_empty() { return clean.trim().to_owned(); }
