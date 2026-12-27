@@ -58,7 +58,6 @@ object RustPublicServices {
     data class MemoryRequest(val scope: String, val namespace: String = "default")
     data class ConversationRequest(val scope: String)
     data class CheckpointRequest(val scope: String)
-    data class ModelCatalogRequest(val scope: String, val allowColdStart: Boolean = false)
     data class UsageLedgerRequest(val scope: String, val allowColdStart: Boolean = false)
     data class ConversationCatalogRequest(val scope: String, val allowColdStart: Boolean = false)
     data class MemoryMcpEndpoint(
@@ -347,7 +346,6 @@ object RustPublicServices {
         val rawFile = fileRead && request.url.encodedPath == "/api/fs/raw"
         val cp = request.tag(CheckpointRequest::class.java)
         val conversation = request.tag(ConversationRequest::class.java)
-        val modelCatalog = request.tag(ModelCatalogRequest::class.java)
         val usageLedger = request.tag(UsageLedgerRequest::class.java)
         val conversationCatalog = request.tag(ConversationCatalogRequest::class.java)
         val memory = request.tag(MemoryRequest::class.java) ?: cp?.let { MemoryRequest(it.scope) }
@@ -382,9 +380,9 @@ object RustPublicServices {
                 .build()
         }
         if (!ide && !git && !explorer && !attachment && !publicFile && !rawFile &&
-            memory == null && conversation == null && modelCatalog == null && usageLedger == null &&
+            memory == null && conversation == null && usageLedger == null &&
             conversationCatalog == null) return null
-        val context = app ?: if (memory != null || conversation != null || modelCatalog != null || usageLedger != null ||
+        val context = app ?: if (memory != null || conversation != null || usageLedger != null ||
             conversationCatalog != null ||
             request.header("X-Agclio-Home-Mutation") != null ||
             (request.tag(EditorRequest::class.java) != null && !AuthPreferences.isRemoteEndpoint()))
@@ -399,17 +397,6 @@ object RustPublicServices {
             if (url.encodedPath !in setOf("/api/catalog/conversations", "/api/catalog/conversations/upsert", "/api/catalog/conversations/mutate"))
                 throw IOException("无效会话目录请求。")
             return sharedConversationCatalogRoute(context, request, conversationCatalog)
-        }
-        if (modelCatalog != null) {
-            if (!isPersistenceScopeCurrent(modelCatalog.scope)) throw IOException("模型目录存储配置已切换，请重试。")
-            val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()
-                ?: throw IOException("无效模型目录连接。")
-            val url = request.url
-            if (configured.scheme != url.scheme || configured.host != url.host || configured.port != url.port)
-                throw IOException("模型目录请求连接已切换。")
-            if (url.encodedPath !in setOf("/api/models/catalog", "/api/models/catalogs"))
-                throw IOException("无效模型目录请求。")
-            return sharedModelCatalogRoute(context, request, modelCatalog)
         }
         if (usageLedger != null) {
             if (!isPersistenceScopeCurrent(usageLedger.scope)) throw IOException("用量账本存储配置已切换，请重试。")

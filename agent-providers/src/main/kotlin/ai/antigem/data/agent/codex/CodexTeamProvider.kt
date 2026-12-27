@@ -20,15 +20,15 @@ import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
 import ai.antigem.data.agent.team.resolveValidatedTeamCwd
 import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.localTeamHosts
 import ai.antigem.data.session.AgclioSessionClient
 import ai.antigem.data.session.TeamControlClient
 import ai.antigem.data.session.ProviderId
 import ai.antigem.data.session.SessionKey
 import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.data.agent.team.formatTeamPromptWithAttachments
-import ai.antigem.data.remote.ModelCatalogBridgeClient
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.domain.model.ModelFamily
 import ai.antigem.domain.model.ChatAttachment
 import android.app.Application
 import kotlinx.coroutines.CancellationException
@@ -71,78 +71,66 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         if (AcpPreferences.get(app).selection(AgentKind.CODEX) == "acp") return emptyList()
 
         val existingBinding = RustCodexRuntime.existingBinding(app, binding.runtime.id)
-        val liveModels = if (existingBinding != null) fetchLiveProfiles(existingBinding) else emptyList()
-        if (liveModels.isNotEmpty()) return liveModels
+        // Read the same scoped, native control catalog as the chat. A sleeping
+        // engine must not be started merely to read the persisted choices.
+        val models = readProfiles(binding, existingBinding)
+        if (!binding.isLive()) return emptyList()
+        if (models.isNotEmpty()) return models
 
-        val cached = ModelCatalogBridgeClient.localStorageScope()?.let { scope ->
-            val providerKey = ModelCatalogBridgeClient.sanitizeProviderKey("codex", binding.runtime.id)
-            ModelCatalogBridgeClient.getCatalog(providerKey, scope = scope).getOrNull()?.let { snapshot ->
-                snapshot.models.map { dto ->
-                    dto.toAiModel(
-                        defaultFamily = ModelFamily.OTHER,
-                        defaultKey = { it },
-                        defaultBaseName = "OpenAI",
-                        defaultModelId = snapshot.defaultModelId,
-                    )
-                }
-            }
-        }.orEmpty()
-            .filter { it.id.isNotBlank() }
-            .distinctBy { it.id }
-            .map { model ->
-                TeamMemberProfile(
-                    id = "codex:${model.id}",
-                    displayName = model.displayName.ifBlank { model.id },
-                    agentKind = AgentKind.CODEX,
-                    modelId = model.id,
-                )
-            }
-        if (cached.isNotEmpty()) return cached
-
+        // A genuinely missing catalog still needs native discovery, using the
+        // existing APP-owned binding path (rather than a second model store).
         val activeBinding = existingBinding ?: RustCodexRuntime.bindForRuntime(app, binding.runtime.id)
-        if (activeBinding != null) {
-            if (existingBinding == null) {
-                val awakened = fetchLiveProfiles(activeBinding)
-                if (awakened.isNotEmpty()) return awakened
-            }
-            return listOf(
-                TeamMemberProfile(
-                    id = "codex",
-                    displayName = "Codex",
-                    agentKind = AgentKind.CODEX,
-                    modelId = "",
-                    roleDescription = "Use the Codex CLI's native default.",
-                )
-            )
+        if (activeBinding == null || !binding.isLive() ||
+            activeBinding.profile != binding.profile || !RustCodexRuntime.isActiveBinding(app, activeBinding))
+            return emptyList()
+        if (existingBinding == null) {
+            val awakened = readProfiles(binding, activeBinding)
+            if (!binding.isLive() || !RustCodexRuntime.isActiveBinding(app, activeBinding)) return emptyList()
+            if (awakened.isNotEmpty()) return awakened
         }
-        return emptyList()
+        return listOf(
+            TeamMemberProfile(
+                id = "codex",
+                displayName = "Codex",
+                agentKind = AgentKind.CODEX,
+                modelId = "",
+                roleDescription = "Use the Codex CLI's native default.",
+            ),
+        )
     }
 
-    private suspend fun fetchLiveProfiles(codexBinding: RustCodexRuntime.Binding): List<TeamMemberProfile> =
-        runCatching {
-            val page = client.rpc(
-                "model/list",
-                buildJsonObject { put("limit", 100) },
-                timeoutMs = 8_000,
-                binding = codexBinding,
-            ).getOrNull()?.obj()
-            page.a("data").orEmpty().mapNotNull { entry ->
-                val obj = entry.obj() ?: return@mapNotNull null
-                val modelId = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val displayName = obj.str("displayName")?.takeIf { it.isNotBlank() }
-                    ?: obj.str("name")?.takeIf { it.isNotBlank() }
-                    ?: modelId
-                TeamMemberProfile(
-                    id = "codex:$modelId",
-                    displayName = displayName,
-                    agentKind = AgentKind.CODEX,
-                    modelId = modelId,
-                )
-            }.distinctBy { it.modelId }
-        }.getOrElse { e ->
-            if (e is CancellationException) throw e
-            emptyList()
-        }
+    private suspend fun readProfiles(
+        binding: TeamRuntimeBinding,
+        native: RustCodexRuntime.Binding?,
+    ): List<TeamMemberProfile> {
+        val host = native?.session ?: RustPublicServices.localTeamHosts.value ?: return emptyList()
+        fun current() = binding.isLive() && host.isAlive &&
+            RustPublicServices.localTeamHosts.value === host &&
+            (native == null || native.profile == binding.profile &&
+                native.runtime.id == binding.runtime.id && RustCodexRuntime.isActiveBinding(app, native))
+        if (!current()) return emptyList()
+        val session = AgclioSessionClient({ host.baseUrl }, { mapOf(host.authHeaderName to "1") })
+        val catalog = session.providerControls(
+            profile = binding.profile,
+            provider = ProviderId.CODEX,
+            runtimeId = binding.runtime.id,
+            extraHeaders = native?.let { mapOf(AgclioSessionClient.CODEX_GENERATION_HEADER to it.generation.toString()) }.orEmpty(),
+            allowWake = false,
+            cacheOnly = native == null,
+        ).getOrNull() ?: return emptyList()
+        if (!current() || !catalog.success) return emptyList()
+        return catalog.catalog.nativeExt.obj().a("models").orEmpty().mapNotNull { entry ->
+            val obj = entry.obj() ?: return@mapNotNull null
+            val modelId = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            TeamMemberProfile(
+                id = "codex:$modelId",
+                displayName = obj.str("displayName")?.takeIf { it.isNotBlank() }
+                    ?: obj.str("name")?.takeIf { it.isNotBlank() } ?: modelId,
+                agentKind = AgentKind.CODEX,
+                modelId = modelId,
+            )
+        }.distinctBy { it.modelId }
+    }
 
     override suspend fun prepare(binding: TeamRuntimeBinding, request: TeamChildSpawnRequest): NativeTeamChild =
         prepare(binding, request, team = null)

@@ -480,7 +480,6 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         "agent-skills",
         "ws-hub",
         "ws-envelope-v1",
-        "model-catalog-v1",
         "usage-ledger-v1",
         "conversation-catalog-v1",
     ]);

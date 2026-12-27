@@ -219,7 +219,7 @@ mod tests {
         let hub = WsHub::new();
         let mut rx = hub.tx.subscribe();
 
-        let s1 = hub.broadcast_v1("default", "ModelCatalogSnapshot", &json!({ "provider": "codex" }));
+        let s1 = hub.broadcast_v1("default", "ConversationCatalogSnapshot", &json!({ "provider": "codex" }));
         let s2 = hub.broadcast_v1("default", "UsageSummary", &json!({ "conversationId": "c1" }));
 
         assert_eq!(s1, 1);
@@ -232,7 +232,7 @@ mod tests {
         assert_eq!(f1["v"], 1);
         assert_eq!(f1["seq"], 1);
         assert_eq!(f1["profile"], "default");
-        assert_eq!(f1["type"], "ModelCatalogSnapshot");
+        assert_eq!(f1["type"], "ConversationCatalogSnapshot");
         assert_eq!(f1["payload"]["provider"], "codex");
         assert!(f1["ts_ms"].as_i64().unwrap_or_default() > 0);
 

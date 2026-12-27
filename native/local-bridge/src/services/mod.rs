@@ -3,7 +3,6 @@ pub(crate) mod acp_discovery;
 pub(crate) mod acp_history;
 pub(crate) mod prompt_pipeline;
 pub(crate) mod unified_history;
-pub(crate) mod model_catalog;
 pub(crate) mod usage_ledger;
 pub(crate) mod storage;
 pub(crate) mod conversation_catalog;
@@ -184,8 +183,6 @@ impl PublicServices {
             )
             .with_state(shared_state);
 
-        let model_catalog_router =
-            model_catalog::routes(self.home_dir.clone(), self.ws_hub.clone());
         let usage_ledger_router =
             usage_ledger::routes(self.home_dir.clone(), self.ws_hub.clone());
         let device_usage_router = match (managed_profiles, crate::bootstrap::usage_statistics_no_backup(), self.host_requests.clone()) {
@@ -209,7 +206,6 @@ impl PublicServices {
             .merge(agy_mcp_config::routes(self.home_dir.clone(), self.host_requests.clone()))
             .merge(acp_history_router)
             .merge(unified_history_router)
-            .merge(model_catalog_router)
             .merge(usage_ledger_router)
             .merge(device_usage_router)
             .merge(conversation_catalog_router)

@@ -10,7 +10,6 @@ import ai.antigem.data.session.nativeAuthMessages
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.longOrNull
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.remote.ModelCatalogBridgeClient
 import ai.antigem.data.agent.claude.BridgeStartup
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.dbl
@@ -28,7 +27,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import ai.antigem.data.agent.codex.CodexSessionFacade.*
@@ -397,37 +395,6 @@ internal fun CodexSessionFacade.refreshModelsImpl() {
                     modelEffortDescriptions = nextEffortDescriptions
                     modelDefaultEffort = nextDefaults
                     _availableModels.value = list
-                    if (threadId == null && list.isNotEmpty()) {
-                        ModelCatalogBridgeClient.localStorageScope()?.let { scope ->
-                            val providerKey = ModelCatalogBridgeClient.sanitizeProviderKey("codex", origin)
-                            val modelObjs = list.take(100).map { m ->
-                                buildJsonObject {
-                                    put("id", m.id)
-                                    put("key", m.key)
-                                    put("displayName", m.displayName)
-                                    put("baseName", m.baseName)
-                                    put("family", m.family.name)
-                                    put("isDefault", m.isDefault)
-                                    put("supportsImages", m.supportsImages)
-                                    put("efforts", buildJsonArray { nextEfforts[m.id].orEmpty().forEach { add(JsonPrimitive(it)) } })
-                                    put("effortDescriptions", buildJsonObject {
-                                        nextEffortDescriptions[m.id].orEmpty().forEach { (k, v) -> put(k, v) }
-                                    })
-                                    put("defaultEffort", nextDefaults[m.id].orEmpty())
-                                }
-                            }
-                            backendScope.launch(Dispatchers.IO) {
-                                ModelCatalogBridgeClient.upsertCatalog(
-                                    provider = providerKey,
-                                    models = modelObjs,
-                                    defaultFamily = ModelFamily.OTHER.name,
-                                    defaultBaseName = "OpenAI",
-                                    maxCount = 100,
-                                    scope = scope,
-                                )
-                            }
-                        }
-                    }
                     publishNativeServiceTiers(tiers)
                     _modelsError.value = if (list.isEmpty()) "没有可用的模型：请在 设置 → Codex 里登录 Codex。" else null
                     val cur = _selectedModelId.value

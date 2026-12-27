@@ -54,7 +54,7 @@ class RemoteRustCapabilitiesTest {
                 firstStarted.complete(Unit)
                 firstReply.await()
             } else {
-                setOf("model-catalog-v1")
+                setOf("conversation-catalog-v1")
             }
         })
         val oldScope = requireNotNull(bridge.scope())
@@ -66,7 +66,7 @@ class RemoteRustCapabilitiesTest {
         identity = identity.copy(framedHeader = "X-New-Test")
         val newScope = requireNotNull(bridge.scope())
         assertFalse(oldScope == newScope)
-        assertEquals("1", bridge.authorize(request, newScope, "model-catalog-v1").header("X-New-Test"))
+        assertEquals("1", bridge.authorize(request, newScope, "conversation-catalog-v1").header("X-New-Test"))
 
         firstReply.complete(setOf(capability))
         assertTrue(oldRequest.await().exceptionOrNull() is IOException)

@@ -282,39 +282,6 @@ internal fun RustPublicServices.sharedConversationsRoute(
         .build()
 }
 
-internal fun RustPublicServices.sharedModelCatalogRoute(
-    context: Context,
-    request: Request,
-    tag: RustPublicServices.ModelCatalogRequest,
-): Request? {
-    if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("模型目录存储配置已切换，请重试。")
-    if (AuthPreferences.isRemoteEndpoint()) return null
-    if (!LocalServerManager.rustHostAvailable(context))
-        throw IOException("当前 Rust 持久化服务不可用，请检查本地运行服务。")
-    val path = request.url.encodedPath
-    val allowed = (request.method == "GET" && (path == "/api/models/catalog" || path == "/api/models/catalogs")) ||
-        (request.method == "POST" && path == "/api/models/catalog") ||
-        (request.method == "DELETE" && path == "/api/models/catalog")
-    if (!allowed) throw IOException("不支持此模型目录操作。")
-    val profile = AgentPersistentStorage.activeProfile(context)
-    val session = if (tag.allowColdStart) {
-        host(context)
-    } else {
-        LocalServerManager.activeRustHost() ?: throw IOException("Rust 模型目录服务尚未运行。")
-    }
-    if ("model-catalog-v1" !in session.capabilities)
-        throw IOException("Rust 宿主缺少模型目录服务能力。")
-    if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("模型目录存储配置已切换，请重试。")
-    val address = session.baseUrl.toHttpUrl()
-    val target = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
-    return request.newBuilder().url(target.build())
-        .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
-        .removeHeader("Authorization").removeHeader("Cookie")
-        .header(session.authHeaderName, "1")
-        .header("X-Agclio-Persistence-Environment", "shared:$profile")
-        .build()
-}
-
 internal fun RustPublicServices.sharedUsageLedgerRoute(
     context: Context,
     request: Request,
