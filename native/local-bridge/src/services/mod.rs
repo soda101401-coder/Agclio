@@ -7,7 +7,6 @@ pub(crate) mod model_catalog;
 pub(crate) mod usage_ledger;
 pub(crate) mod storage;
 pub(crate) mod conversation_catalog;
-mod protocol_adapter;
 mod fs_stream;
 mod fs_actions;
 pub(crate) use fs_actions::rename_entry;
@@ -196,9 +195,6 @@ impl PublicServices {
         };
         let conversation_catalog_router =
             conversation_catalog::routes(self.home_dir.clone(), self.ws_hub.clone());
-        let protocol_adapter_router = protocol_adapter::routes();
-        let trajectory_router =
-            crate::trajectory::TrajectoryStore::new(self.ws_hub.clone()).routes();
 
         let ws_router = Router::new()
             .route("/ws", get(ws_hub::serve_ws))
@@ -217,8 +213,6 @@ impl PublicServices {
             .merge(usage_ledger_router)
             .merge(device_usage_router)
             .merge(conversation_catalog_router)
-            .merge(protocol_adapter_router)
-            .merge(trajectory_router)
             .merge(checkpoint_router)
             .merge(checkpoint_binding_router)
             .merge(acp_discovery::routes(self.home_dir.clone()))

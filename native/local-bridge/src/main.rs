@@ -29,7 +29,6 @@ mod cli_controls;
 mod permissions;
 mod server_info;
 pub(crate) mod protocols;
-pub(crate) mod trajectory;
 mod session_runtime;
 mod idle_retirement;
 mod voice_service;
@@ -484,8 +483,6 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         "model-catalog-v1",
         "usage-ledger-v1",
         "conversation-catalog-v1",
-        "protocols-v1",
-        "trajectory-engine-v1",
     ]);
     if host_core.is_some() {
         capabilities.extend(["acp-stdio-host-v1", "acp-owned-connection-v1", "services-inventory-v1"]);
