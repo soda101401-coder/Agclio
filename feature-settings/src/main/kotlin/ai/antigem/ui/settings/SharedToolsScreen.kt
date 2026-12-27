@@ -114,7 +114,6 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
     val sdkRead = sharedToolsRouteState(SharedToolsRouteProjection.sdk, owner)
     val sdkStatus = sdkRead.snapshot?.value
     val inventoryError = inventoryRead.error
-    val inventoryReady = inventory != null && environment != null
     val toolMenu = remember(owner) { SharedToolMenuState<SharedTool>() }
     var licenseTool by remember { mutableStateOf<SharedTool?>(null) }
     var confirmRemoveTool by remember(owner) { mutableStateOf<SharedTool?>(null) }
@@ -203,7 +202,7 @@ internal fun SharedToolsScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                 DsSettingsRow(
                     title = resources.getString(R.string.agclio_shared_tool_ui_offline_import_into, ai.antigem.data.local.RuntimeEnvironments.independentDistro(runtime)?.title ?: runtime.id),
                     subtitle = resources.getString(R.string.agclio_shared_tool_ui_offline_import_detail, pendingImportTools.size),
-                    enabled = inventoryReady && !anyImportBusy,
+                    enabled = !anyImportBusy,
                     onClick = { SharedTools.importAllStoreToolsToCurrentEnvironment(context) }
                 )
             }
