@@ -69,41 +69,40 @@ internal fun TeamDotMemberProfileSheet(
         stringResource(R.string.team_dot_role_preset_summarizer),
     )
 
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        DsSheetHeader(
-            title = stringResource(R.string.team_dot_member_profile_title),
-            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
-            subtitle = "${providerDisplayName(member.agentKind)} · @${member.mentionHandle}",
-            leading = {
-                TeamDotAvatarBadge(
-                    avatarText = avatarEmoji,
-                    agentKind = member.agentKind,
-                    size = 40.dp,
-                )
-            },
-            actions = {
-                DsTopBarIconButton(
-                    icon = DsRoundedIcons.Close,
-                    contentDescription = stringResource(R.string.team_dot_clear_history_cancel),
-                    onClick = onDismiss,
-                )
-                DsTopBarIconButton(
-                    icon = DsRoundedIcons.Check,
-                    contentDescription = stringResource(R.string.team_dot_action_save),
-                    onClick = {
-                        onSave(displayName, roleTitle, persona, avatarEmoji, activityLevel)
-                        onDismiss()
-                    },
-                )
-            },
-        )
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.team_dot_member_profile_title),
+        subtitle = "${providerDisplayName(member.agentKind)} · @${member.mentionHandle}",
+        headerActions = {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Check,
+                contentDescription = stringResource(R.string.team_dot_action_save),
+                onClick = {
+                    onSave(displayName, roleTitle, persona, avatarEmoji, activityLevel)
+                    onDismiss()
+                },
+            )
+        },
+        skipPartiallyExpanded = true,
+    ) {
         DsSheetScrollColumn(
             contentPadding = PaddingValues(
-                horizontal = AgclioDesign.spacing.screenHorizontal,
-                vertical = AgclioDesign.spacing.md,
+                start = AgclioDesign.spacing.screenHorizontal,
+                end = AgclioDesign.spacing.screenHorizontal,
+                bottom = AgclioDesign.spacing.lg,
             ),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                TeamDotAvatarBadge(
+                    avatarText = avatarEmoji,
+                    agentKind = member.agentKind,
+                    size = 48.dp,
+                )
+            }
             DsFormGroup {
                 DsFormFieldRow(
                     label = stringResource(R.string.team_dot_member_nickname_label),
@@ -141,18 +140,16 @@ internal fun TeamDotMemberProfileSheet(
                 maxLines = 5,
                 modifier = Modifier.fillMaxWidth(),
             )
-            DsSettingsGroup(count = 1) {
-                DsOptionRow(
-                    title = stringResource(R.string.team_dot_member_activity_title),
-                    options = listOf(
-                        DsSegmentOption(MemberActivityLevel.LURKER, stringResource(R.string.team_dot_activity_lurker)),
-                        DsSegmentOption(MemberActivityLevel.MODERATE, stringResource(R.string.team_dot_activity_moderate)),
-                        DsSegmentOption(MemberActivityLevel.CHATTY, stringResource(R.string.team_dot_activity_chatty)),
-                    ),
-                    selected = activityLevel,
-                    onSelect = { activityLevel = it },
-                )
-            }
+            DsOptionRow(
+                title = stringResource(R.string.team_dot_member_activity_title),
+                options = listOf(
+                    DsSegmentOption(MemberActivityLevel.LURKER, stringResource(R.string.team_dot_activity_lurker)),
+                    DsSegmentOption(MemberActivityLevel.MODERATE, stringResource(R.string.team_dot_activity_moderate)),
+                    DsSegmentOption(MemberActivityLevel.CHATTY, stringResource(R.string.team_dot_activity_chatty)),
+                ),
+                selected = activityLevel,
+                onSelect = { activityLevel = it },
+            )
             DsSectionFooter(text = stringResource(R.string.team_dot_member_activity_subtitle))
             if (canRemove) {
                 DsDangerRow(
