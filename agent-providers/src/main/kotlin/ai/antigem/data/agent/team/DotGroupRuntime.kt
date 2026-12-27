@@ -180,7 +180,10 @@ class DotGroupRuntime internal constructor(
         val requested = TeamMemberProfile("$kind:$modelId", displayName, kind, modelId)
         val provider = providers.firstOrNull { it.supports(requested) }
             ?: return@withContext DotGroupTurnResult.Failed(null, "${kind.name} provider is unavailable")
-        val nativeRoot = soloWork && !pureChat && provider is CodexTeamProvider
+        // A work-mode group member can use the same verified Codex root contract as Solo.
+        // Other adapters retain their direct native tools; do not grant delegation to a provider
+        // that has no authoritative root permission receipt.
+        val nativeRoot = !pureChat && (soloWork || useFixedGroupWorkspace) && provider is CodexTeamProvider
         val cwd = if (pureChat || nativeRoot || useFixedGroupWorkspace) {
             try {
                 AgentPersistentStorage.dotGroupWorkspace(app, runtime, profileId)
@@ -257,7 +260,7 @@ class DotGroupRuntime internal constructor(
                         reasoningEffort = effort,
                     )
                     val child = if (nativeRoot && provider is CodexTeamProvider) {
-                        provider.prepareDotRoot(binding, request, team)
+                        provider.prepareDotRoot(binding, request, team, requireEnrollment = !useFixedGroupWorkspace)
                     } else provider.prepare(binding, request)
                     sessionId = child.id
                     DotIsolatedSessionRegistry.get(app).register(child.id)

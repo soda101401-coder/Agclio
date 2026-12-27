@@ -151,12 +151,14 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         binding: TeamRuntimeBinding,
         request: TeamChildSpawnRequest,
         team: NativeTeamRuntime,
-    ): NativeTeamChild = prepare(binding, request, team)
+        requireEnrollment: Boolean = true,
+    ): NativeTeamChild = prepare(binding, request, team, requireEnrollment)
 
     private suspend fun prepare(
         binding: TeamRuntimeBinding,
         request: TeamChildSpawnRequest,
         team: NativeTeamRuntime?,
+        requireEnrollment: Boolean = true,
     ): NativeTeamChild {
         check(binding.isLive() && enabled(AgentKind.CODEX) && RustCodexRuntime.managesLocal(app)) {
             "Codex native provider or runtime is unavailable."
@@ -169,7 +171,9 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         val normalizedEffort = request.reasoningEffort?.trim()?.takeIf(String::isNotBlank)
         val dotConfig = if (request.dotImMode) client.dotPureChatConfig(codexBinding, cwd).getOrThrow() else null
         val enrollment = if (team != null) {
-            team.enroll(codexBinding.session) ?: error("Codex native team is unavailable.")
+            team.enroll(codexBinding.session).also {
+                if (it == null && requireEnrollment) error("Codex native team is unavailable.")
+            }
         } else null
         var attachedId: String? = null
         var registered = false
@@ -211,7 +215,8 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             if (request.isolatedDotBranch || request.dotImMode) {
                 ai.antigem.data.agent.team.DotIsolatedSessionRegistry.get(app).register(threadId)
             }
-            val child = Child(threadId, codexBinding, cwd, model, normalizedEffort, binding, team, enrollment)
+            // An unavailable Team MCP binding must not prevent a group's direct native work.
+            val child = Child(threadId, codexBinding, cwd, model, normalizedEffort, binding, team.takeIf { enrollment != null }, enrollment)
             if (team != null && enrollment != null) {
                 client.rpc("thread/queue/list", buildJsonObject { put("threadId", threadId) }, binding = codexBinding).getOrThrow()
                 child.recordRootSettings(response, fromSettings = false)
