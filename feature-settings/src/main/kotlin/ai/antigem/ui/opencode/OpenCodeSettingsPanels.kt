@@ -79,7 +79,7 @@ internal fun OpenCodeRegisteredSkills(backend: OpenCodeSessionFacade, inventoryR
             if (location.isNative && !location.isNativeConnected) {
                 error(context.getString(R.string.agclio_settings_not_connected))
             }
-            val registered = backend.client.get("/skill", location).getOrThrow().obj()?.a("data")
+            val registered = backend.readRegisteredSkills(location).getOrThrow().obj()?.a("data")
                 ?: error(context.getString(R.string.open_code_registered_skills_directory_missing))
             skills = registered.mapNotNull { entry ->
                 val item = entry.obj() ?: return@mapNotNull null

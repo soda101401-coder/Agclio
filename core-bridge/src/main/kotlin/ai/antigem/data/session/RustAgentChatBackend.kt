@@ -1500,11 +1500,12 @@ class RustAgentChatBackend(
             ?.messages?.map { it.toChatMessage(conversationId) }.orEmpty()
     }
 
-    suspend fun providerAction(action: String, params: JsonElement = JsonObject(emptyMap()), runtimeId: String? = null, headers: Map<String, String> = emptyMap()): Result<JsonElement> {
+    suspend fun providerAction(action: String, params: JsonElement = JsonObject(emptyMap()), runtimeId: String? = null, headers: Map<String, String> = emptyMap(), mayDispatch: () -> Boolean = { true }): Result<JsonElement> {
         val route = currentRoute()
         val key = SessionKey(route.profile, provider, "provider-defaults")
-        return client.nativeAction(key, action, params, headers, mayDispatch = { isCurrentRoute(route) }, runtimeId = runtimeId, prepareHostTransport = false)
-            .mapCatching { check(isCurrentRoute(route)) { "Provider scope changed" }; it }
+        fun current() = isCurrentRoute(route) && mayDispatch()
+        return client.nativeAction(key, action, params, headers, mayDispatch = ::current, runtimeId = runtimeId, prepareHostTransport = false)
+            .mapCatching { check(current()) { "Provider scope changed" }; it }
             .onFailure { if (it is CancellationException) throw it }
     }
 

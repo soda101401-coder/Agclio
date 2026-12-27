@@ -10,12 +10,16 @@ import ai.antigem.data.agent.opencode.OpenCodeSessionFacade.NativeRevertFile
 import ai.antigem.data.agent.opencode.OpenCodeSessionFacade.NativeRevertState
 import ai.antigem.data.local.ComponentTasks
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.hasSharedBridgeCapability
+import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -339,4 +343,24 @@ internal suspend fun OpenCodeSessionFacade.exportNativeSessionImpl(id: String, s
         client.exportNativeSession(id, sanitize, scope).getOrThrow()
     }.onFailure { if (it is CancellationException) throw it }
 }
+
+
+internal suspend fun OpenCodeSessionFacade.readNativeDirectory(location: OpenCodeBridgeClient.McpLocation, action: String, legacyPath: String): Result<JsonElement> = runCatching {
+    client.verifyLocation(location)
+    val owner = RustPublicServices.sharedBridgeScope()
+    if (!location.isNative && !RustPublicServices.hasSharedBridgeCapability("opencode-native-directory-actions-v1")) {
+        return@runCatching client.get(legacyPath, location).getOrThrow()
+    }
+    val headers = if (location.isNative) {
+        val connection = checkNotNull(location.connection) { "OpenCode 服务未运行。" }
+        mapOf("x-agclio-opencode-generation" to connection.generation)
+    } else emptyMap()
+    val response = rustBackend.providerAction(action, buildJsonObject {
+        location.directory?.let { put("directory", it) }
+    }, runtimeId = location.runtimeId, headers = headers,
+        mayDispatch = { RustPublicServices.sharedBridgeScope() == owner }).getOrThrow()
+    client.verifyLocation(location)
+    check(RustPublicServices.sharedBridgeScope() == owner) { "OpenCode 目录所属环境已切换。" }
+    response
+}.onFailure { if (it is CancellationException) throw it }
 

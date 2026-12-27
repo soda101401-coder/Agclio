@@ -535,8 +535,8 @@ class OpenCodeSessionFacade(
         scope.launch {
             try {
                 val location = catalogLocation(conversation, start = false)
-                val commands = client.get("/command", location).getOrThrow()
-                val skills = client.get("/skill", location).getOrNull()
+                val commands = readNativeDirectory(location, "command_list", "/command").getOrThrow()
+                val skills = readRegisteredSkills(location).getOrNull()
                 client.verifyLocation(location)
                 val now = focusedOpenCode()
                 if (slashAttempt === request && now?.id == conversation?.id && now?.workspaceUri == conversation?.workspaceUri) {
@@ -551,6 +551,12 @@ class OpenCodeSessionFacade(
             }
         }
     }
+
+    /** Read the native directory through Rust without waking a stopped CLI.
+     * Only old external peers lacking the native-action capability use their
+     * original read-only native transport. */
+    suspend fun readRegisteredSkills(location: OpenCodeBridgeClient.McpLocation): Result<JsonElement> =
+        readNativeDirectory(location, "skill_list", "/skill")
 
     fun startCliJob(action: String) {
         scope.launch { client.startCliJob(action).onSuccess { _cliJob.value = it } }

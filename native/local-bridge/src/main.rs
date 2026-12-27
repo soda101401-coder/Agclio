@@ -623,6 +623,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 session_builder.store(),
             ).with_native_team(native_team.as_ref().map(|(team,_)|team.clone())));
             session_builder = session_builder.register_driver(oc_driver);
+            capabilities.push("opencode-native-directory-actions-v1");
         }
         let agy_driver = session_runtime::drivers::agy::AgyDriver::new(session_builder.store());
         session_builder = session_builder.register_driver(Arc::new(agy_driver));
