@@ -158,7 +158,6 @@ class DshChatBackend(
     suspend fun setDefaultPermissionPreset(preset: String): Result<Unit> =
         nativeOperation { setDefaultPermissionPreset(preset) }
     val agentPresets: StateFlow<List<DshAgentPreset>> = project(nativeChat.agentPresets, emptyList())
-    val activeAgentPreset: StateFlow<String> = project(nativeChat.activeAgent, "")
     val planModeActive: StateFlow<Boolean> = project(nativeChat.plan, false)
     val actionCards: StateFlow<List<DshActionCard>> = project(nativeChat.actionCards, emptyList())
     val goalState: StateFlow<DshGoalState?> = project(nativeChat.goalState, null)
@@ -536,9 +535,6 @@ class DshChatBackend(
     suspend fun probeMcpServer(name: String): Result<DshMcpProbeResult> = service.probeMcpServer(name)
 
     suspend fun restartMcpServer(name: String): Result<Unit> = service.restartMcpServer(name)
-
-    suspend fun executeSlashCommand(commandLine: String): Result<JsonElement> =
-        nativeOperation { slash(commandLine) }
 
     fun connectRemote(baseUrlOrLaunchUrl: String, hostHeader: String? = null) {
         scope.launch {

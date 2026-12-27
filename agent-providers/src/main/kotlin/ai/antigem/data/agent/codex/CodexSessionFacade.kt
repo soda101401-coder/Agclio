@@ -255,13 +255,6 @@ class CodexSessionFacade(
     fun canChangeWorkingDirectory(): Boolean = !AuthPreferences.isRemoteEndpoint()
     fun canChangeWorkspace(conversationId: String): Boolean = rustBackend.isDraft(conversationId)
 
-    fun updateWorkspace(path: String): String? {
-        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return null
-        if (!canChangeWorkspace(conv.id)) return "已有消息的 Codex 会话无法更改工作目录。"
-        rustBackend.selectDraftWorkspace(conv.id, path)
-        return null
-    }
-
     fun changeWorkingDirectory(id: String, directory: String): String? {
         if (!canChangeWorkingDirectory()) return "远程模式不支持修改本地工作目录。"
         val current = store.currentConversation.value?.takeIf { it.id == id } ?: return "Codex 会话已切换。"
@@ -410,23 +403,6 @@ class CodexSessionFacade(
     )
     internal fun requireCurrentCodexThread(threadId: String) = requireCurrentCodexThreadImpl(threadId)
 
-    data class NativeInstructionField(val key: String, val flag: Boolean, val reported: Boolean, val effective: String?, val userValue: String?)
-    data class NativeInstructionSettings(
-        val fields: List<NativeInstructionField>, val configFile: String,
-        internal val version: String, internal val generation: Long?, internal val settingsTarget: String,
-    )
-    data class NativeInstructionWrite(val settings: NativeInstructionSettings, val overridden: Boolean)
-    data class PromptSection(val role: String, val text: String)
-    suspend fun promptInputSections(target: String? = null): Result<List<PromptSection>> = promptInputSectionsImpl(target)
-    suspend fun writeModelInstructions(text: String?, target: String = mcpSettingsTarget()): Result<NativeInstructionWrite> =
-        writeModelInstructionsImpl(text, target)
-    internal val nativeInstructionKeys = createNativeInstructionKeys()
-    suspend fun nativeInstructionSettings(target: String = mcpSettingsTarget()): Result<NativeInstructionSettings> = runCatching {
-        readInstructionSettings(mcpBinding(null, target), target)
-    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-    suspend fun writeNativeInstruction(expected: NativeInstructionSettings, key: String, value: String?): Result<NativeInstructionWrite> =
-        writeNativeInstructionImpl(expected, key, value)
-
     data class NativeMemoryStatus(val consolidatedThreads: Int, val ready: Boolean)
     data class NativeMemorySummary(
         val threadId: String, val summary: String?, internal val generation: Long,
@@ -500,16 +476,11 @@ class CodexSessionFacade(
         val toolCount: Int, val authStatus: String? = null,
         val configurable: Boolean = true, val pluginId: String? = null, val httpOrigin: String? = null,
     )
-    internal val _mcpAuthEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val mcpAuthEvents: SharedFlow<String> = _mcpAuthEvents
     fun mcpSettingsTarget(): String = defaultAccountScope()
     suspend fun mcpList(threadId: String? = null, expectedTarget: String = mcpSettingsTarget()): Result<List<McpServer>> =
         mcpListImpl(threadId, expectedTarget)
-    suspend fun startMcpOAuth(name: String, threadId: String? = null, expectedTarget: String = mcpSettingsTarget()): Result<String> =
-        startMcpOAuthImpl(name, threadId, expectedTarget)
     suspend fun configuredMcpServers(binding: RustCodexRuntime.Binding? = null, cwd: String? = null): Result<JsonObject> =
         configuredMcpServersImpl(binding, cwd)
-    suspend fun mcpServerNames(): Result<Set<String>> = mcpServerNamesImpl()
     suspend fun addLocalMcp(
         name: String, command: List<String>, env: Map<String, String>,
         expectedTarget: String = mcpSettingsTarget(), threadId: String? = null,

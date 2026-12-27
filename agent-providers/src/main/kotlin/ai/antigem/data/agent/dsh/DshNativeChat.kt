@@ -72,8 +72,6 @@ class DshNativeChat(
     val agentPresets = agents.asStateFlow()
     val activePermission = backend.nativeExt.map { it.obj("permissions").str("currentValue").orEmpty() }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), "")
-    val activeAgent = backend.nativeExt.map { (it as? JsonObject).str("agentPreset").orEmpty() }
-        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), "")
     val reasoning = backend.nativeExt.map { it.obj("modelSelection").obj("next").str("reasoningEffort").orEmpty() }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), "")
     private val _commands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
@@ -615,14 +613,6 @@ class DshNativeChat(
 
     suspend fun refreshModelCatalog(): Result<DshModelCatalog> = withSettingsOwner("extensions", false) { call ->
         DshProtocol.decodeModelCatalog(call("list_models", JsonObject(emptyMap()))).also { catalog.value = it }
-    }
-
-    suspend fun slash(line: String): Result<JsonElement> {
-        val id = currentId() ?: return Result.failure(IllegalStateException("No active DSH session"))
-        val owner = backend.dshFocusToken()
-        val result = client.nativeAction(key(id), "execute_command", buildJsonObject { put("line", line) }, extraHeaders = header(runtime()))
-        if (backend.dshFocusToken() !== owner) return Result.failure(IllegalStateException("DSH session changed"))
-        return result
     }
 
     fun refreshCommands() {

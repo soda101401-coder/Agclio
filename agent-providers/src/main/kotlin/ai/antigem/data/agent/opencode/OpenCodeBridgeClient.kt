@@ -426,11 +426,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }
     }.onFailure { if (it is CancellationException) throw it }
 
-    internal suspend fun nativeSessionRunning(runtimeId: String): Boolean? {
-        val context = checkNotNull(app)
-        return RustOpenCodeRuntime.connectionHealthy(context, runtimeId)
-    }
-
     suspend fun restart(): Result<Unit> = runCatching {
         if (usesRustRuntime()) {
             RustOpenCodeRuntime.session(nativeContext(), restart = true)
@@ -500,50 +495,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     /** One MCP server as Settings shows it. [saved]: added from the app (it can be removed there). */
     data class McpServer(val name: String, val saved: Boolean, val config: JsonObject?, val status: String?, val error: String?,
         val integrationId: String? = null, val title: String? = null)
-
-    data class OpenCodeMcpResource(
-        val server: String, val name: String, val uri: String,
-        val description: String? = null, val mimeType: String? = null
-    )
-    data class OpenCodeMcpResourceTemplate(
-        val server: String, val name: String, val uriTemplate: String,
-        val description: String? = null, val mimeType: String? = null
-    )
-    data class OpenCodeMcpResourceCatalog(
-        val resources: List<OpenCodeMcpResource>,
-        val templates: List<OpenCodeMcpResourceTemplate>
-    )
-
-    /** Read the native resource catalogue; this is discovery only, not resource content. */
-    suspend fun mcpResourceCatalog(location: McpLocation): Result<OpenCodeMcpResourceCatalog> =
-        get("/mcp/resource", location).mapCatching { response ->
-            val data = response.obj().o("data") ?: error("OpenCode 未返回 MCP 资源目录。")
-            val rawResources = data.a("resources") ?: error("OpenCode MCP 资源目录缺少 resources。")
-            require(rawResources.size <= 2000) { "MCP 资源目录超过安全读取上限。" }
-            val resources = rawResources.mapIndexed { index, raw ->
-                val item = raw.obj() ?: error("MCP 资源记录 #${index + 1} 无效。")
-                OpenCodeMcpResource(
-                    server = item.str("server").orEmpty(),
-                    name = item.str("name")?.takeIf { it.isNotBlank() } ?: error("MCP 资源缺少名称。"),
-                    uri = item.str("uri")?.takeIf { it.isNotBlank() } ?: error("MCP 资源缺少 URI。"),
-                    description = item.str("description"),
-                    mimeType = item.str("mimeType")
-                )
-            }
-            val rawTemplates = data.a("templates").orEmpty()
-            require(rawTemplates.size <= 2000) { "MCP 资源模板目录超过安全读取上限。" }
-            val templates = rawTemplates.mapIndexed { index, raw ->
-                val item = raw.obj() ?: error("MCP 资源模板 #${index + 1} 无效。")
-                OpenCodeMcpResourceTemplate(
-                    server = item.str("server").orEmpty(),
-                    name = item.str("name")?.takeIf { it.isNotBlank() } ?: error("MCP 资源模板缺少名称。"),
-                    uriTemplate = item.str("uriTemplate")?.takeIf { it.isNotBlank() } ?: error("MCP 资源模板缺少 URI 模板。"),
-                    description = item.str("description"),
-                    mimeType = item.str("mimeType")
-                )
-            }
-            OpenCodeMcpResourceCatalog(resources, templates)
-        }.onFailure { if (it is CancellationException) throw it }
 
     data class OpenCodeSavedPermission(
         val id: String, val projectId: String, val action: String, val resource: String
@@ -689,17 +640,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             }, location).getOrThrow()
             Unit
         }.onFailure { if (it is CancellationException) throw it }
-
-    /** Runtime-only controls, deliberately distinct from persisted app assignments. */
-    suspend fun setMcpConnected(name: String, enabled: Boolean, location: McpLocation): Result<Unit> =
-        post("/experimental/mcp/${segment(name)}/${if (enabled) "connect" else "disconnect"}", location = location).map { }
-
-    suspend fun mcpIntegration(integrationId: String, location: McpLocation): Result<OpenCodeAuth.Integration> =
-        get("/integration/${segment(integrationId)}", location).mapCatching { body ->
-            val item = body.obj().o("data") ?: error("OpenCode 未返回认证方式。")
-            OpenCodeAuth.integrations(kotlinx.serialization.json.JsonArray(listOf(item)))
-                .singleOrNull()?.takeIf { it.id == integrationId } ?: error("MCP 认证身份不匹配。")
-        }
 
     /** The servers the app added plus every server OpenCode reports (the user's own config included), with their status. */
     suspend fun mcpList(location: McpLocation? = null): Result<List<McpServer>> = runCatching {

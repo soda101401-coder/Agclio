@@ -426,14 +426,6 @@ class ClaudeBridgeClient(
     suspend fun mcpServers(cwd: String? = null, targetRuntimeId: String? = settingsRuntimeId()): Result<ClaudeMcpResponse> =
         rustRead<ClaudeMcpResponse>("mcp", cwd, targetRuntimeId = targetRuntimeId) ?: get("/mcp" + (cwd?.let { "?cwd=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""))
 
-    suspend fun addMcpServer(req: ClaudeMcpAddRequest, targetRuntimeId: String? = settingsRuntimeId()): Result<ClaudeCommandOutput> =
-        nativeManage<ClaudeCommandOutput>("mcp-add", req.cwd, org.json.JSONObject(ClaudeJson.encodeToString(req)), targetRuntimeId)
-            ?: Result.failure(unmanagedRemoteError())
-
-    suspend fun removeMcpServer(name: String, scope: String?, cwd: String?, targetRuntimeId: String? = settingsRuntimeId()): Result<ClaudeCommandOutput> =
-        nativeManage<ClaudeCommandOutput>("mcp-remove", cwd, org.json.JSONObject().put("name", name).put("scope", scope.orEmpty()), targetRuntimeId)
-            ?: Result.failure(unmanagedRemoteError())
-
     suspend fun plugins(targetRuntimeId: String? = settingsRuntimeId()): Result<ClaudePluginsResponse> =
         nativeManage<ClaudePluginsResponse>("plugins", targetRuntimeId = targetRuntimeId)
             ?: Result.failure(unmanagedRemoteError())

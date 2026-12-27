@@ -518,22 +518,6 @@ internal suspend fun CodexSessionFacade.mcpListImpl(threadId: String?, expectedT
     }
 }
 
-internal suspend fun CodexSessionFacade.startMcpOAuthImpl(name: String, threadId: String?, expectedTarget: String) : Result<String> = runCatching {
-    val binding = mcpBinding(threadId, expectedTarget)
-    if (threadId == null) checkMcpSettingsBinding(binding, expectedTarget)
-    val response = client.rpc("mcpServer/oauth/login", buildJsonObject {
-        put("name", name)
-        threadId?.let { put("threadId", it) }
-    }, timeoutMs = 60_000, binding = binding).getOrThrow().obj() ?: error("Invalid MCP authorization response")
-    val url = response.str("authorizationUrl") ?: response.str("authorization_url")
-        ?: error("Codex did not return an authorization URL")
-    val uri = java.net.URI(url)
-    check(uri.scheme in listOf("http", "https") && !uri.host.isNullOrBlank() && uri.userInfo == null) {
-        "Invalid MCP authorization URL"
-    }
-    url
-}
-
 internal suspend fun CodexSessionFacade.configuredMcpServersImpl(binding: RustCodexRuntime.Binding?, cwd: String?) : Result<JsonObject> = runCatching {
     client.rpc("config/read", buildJsonObject { put("includeLayers", false); cwd?.let { put("cwd", it) } }, binding = binding).getOrThrow().obj()
         .o("config").o("mcp_servers") ?: JsonObject(emptyMap())

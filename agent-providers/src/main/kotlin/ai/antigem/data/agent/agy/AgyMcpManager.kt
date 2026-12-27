@@ -24,24 +24,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
-/** Tool annotation hints used by consumer Auto mode to identify read-only safe MCP tools. */
-data class McpToolSafetyHints(
-    val readOnlyHint: Boolean? = null,
-    val destructiveHint: Boolean? = null
-) {
-    /** Consumer Auto mode auto-approves MCP tools advertising readOnlyHint=true and not destructiveHint=true. */
-    val isReadOnlySafe: Boolean
-        get() = readOnlyHint == true && destructiveHint != true
-}
-
 /** True when this MCP server is locked/disabled by organization or MDM administrator policy. */
 val McpServerState.disabledByAdmin: Boolean
     get() = status.equals(AgyMcpManager.STATUS_DISABLED_BY_ADMIN, ignoreCase = true) ||
         error?.contains("disabled by admin", ignoreCase = true) == true
-
-/** Consumer Auto-mode helper: true only when readOnlyHint == true and destructiveHint != true. */
-val McpToolInfo.isReadOnlySafe: Boolean
-    get() = AgyMcpManager.extractToolSafetyHints(inputSchema).isReadOnlySafe
 
 /** Antigravity MCP servers and the Cascade MCP plugin marketplace. */
 class AgyMcpManager(
@@ -599,32 +585,6 @@ class AgyMcpManager(
                 return octets.all { part -> part.toIntOrNull()?.let { it in 0..255 } == true }
             }
             return false
-        }
-
-        /** Consumer Auto-mode read-only safety predicate: readOnlyHint == true && !destructiveHint. */
-        fun isReadOnlySafe(readOnlyHint: Boolean?, destructiveHint: Boolean?): Boolean =
-            readOnlyHint == true && destructiveHint != true
-
-        /** Extracts readOnlyHint/destructiveHint from a tool's schema/annotations JSON (fail-closed). */
-        fun extractToolSafetyHints(schemaJson: String): McpToolSafetyHints {
-            if (schemaJson.isBlank()) return McpToolSafetyHints()
-            val root = runCatching { JSONObject(schemaJson) }.getOrNull() ?: return McpToolSafetyHints()
-            val annotations = root.optJSONObject("annotations")
-            fun optBool(obj: JSONObject?, vararg keys: String): Boolean? {
-                if (obj == null) return null
-                for (key in keys) {
-                    if (obj.has(key) && !obj.isNull(key)) {
-                        val raw = obj.opt(key)
-                        if (raw is Boolean) return raw
-                    }
-                }
-                return null
-            }
-            val readOnly = optBool(annotations, "readOnlyHint", "read_only_hint")
-                ?: optBool(root, "readOnlyHint", "read_only_hint")
-            val destructive = optBool(annotations, "destructiveHint", "destructive_hint")
-                ?: optBool(root, "destructiveHint", "destructive_hint")
-            return McpToolSafetyHints(readOnlyHint = readOnly, destructiveHint = destructive)
         }
 
         /** Deterministically sorts servers and their tools by name while filtering unsafe names. */

@@ -282,17 +282,6 @@ internal fun CodexSessionFacade.requireCurrentCodexThreadImpl(threadId: String) 
     }
 }
 
-internal fun createNativeInstructionKeys(): LinkedHashMap<String, Boolean> = linkedMapOf(
-    "model_instructions_file" to false,
-    "developer_instructions" to false,
-    "personality" to false,
-    "project_doc_fallback_filenames" to false,
-    "project_doc_max_bytes" to false,
-    "compact_prompt" to false,
-    "experimental_compact_prompt_file" to false,
-    "review_model" to false,
-)
-
 internal fun createCodexBuiltinCommands(): List<SlashCommandItem> = listOf(
     SlashCommandItem("model", "/model", "切换 Codex 模型", "command"),
     SlashCommandItem("plan", "/plan", "开关计划模式（先出方案再动手）", "command"),

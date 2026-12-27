@@ -518,33 +518,6 @@ class AgySecuritySettingsManager(
     fun updateGlobalTerminalSandbox(enabled: Boolean, onComplete: ((Boolean) -> Unit)? = null) =
         updateGlobal(sandbox = enabled, onComplete = onComplete)
 
-    fun settingsMatchConversation(conversation: Conversation?, unstarted: Boolean = false): Boolean {
-        if (currentSettingsOrigin() == null || _globalSecuritySettings.value == null) return false
-        if (conversation == null || conversation.isCloud) return true
-        val local = ai.antigem.data.local.LocalServerManager
-        if (!local.ownsAgyHub()) return true
-        val owner = local.agyHubCascadeRuntimeId(context, conversation.id)
-        val activeRuntimeId = local.currentAgyHubRpcBinding()?.runtimeId
-            ?: ai.antigem.data.local.RuntimeEnvironments.current(context).id
-        return (owner == null || owner == activeRuntimeId) &&
-            currentSettingsOrigin()?.runtimeId == activeRuntimeId
-    }
-
-    fun projectFor(conversation: Conversation?, unstarted: Boolean = false): AgyHubClient.ProjectItem? {
-        if (!settingsMatchConversation(conversation, unstarted = unstarted) || conversation == null) return null
-        val projects = _projectsList.value
-        val registered = projects.singleOrNull {
-            if (conversation.cloudProjectId != null) it.id == conversation.cloudProjectId
-            else conversation.id in it.conversationIds
-        }
-        if (registered != null) return registered
-        // The existing Hub creation path registers local workspaces in default-cli-project.
-        // A draft has no daemon conversation ID yet; use only the returned native project.
-        return if (unstarted && !conversation.isCloud && !conversation.workspaceUri.isNullOrBlank())
-            projects.singleOrNull { it.id == "default-cli-project" }
-        else null
-    }
-
     private fun localSandboxDisabled(): Boolean = LocalServerManager.ownsAgyHub() &&
         !LocalCliSandboxPrefs.isEnabled(context, LocalCliSandboxAgent.AGY)
 

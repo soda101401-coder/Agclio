@@ -255,9 +255,6 @@ class OpenCodeSessionFacade(
     internal val _nativePluginChanges = MutableSharedFlow<NativePluginInventory>(extraBufferCapacity=1)
     val nativePluginChanges: SharedFlow<NativePluginInventory> = _nativePluginChanges.asSharedFlow()
 
-    private val _mcpRevision = MutableStateFlow(0)
-    val mcpRevision: StateFlow<Int> = _mcpRevision.asStateFlow()
-
     private val _cliJob = MutableStateFlow<OpenCodeCliJob?>(null)
     val cliJob: StateFlow<OpenCodeCliJob?> = _cliJob.asStateFlow()
 
@@ -408,15 +405,6 @@ class OpenCodeSessionFacade(
     }
     private fun focusedOpenCode(): Conversation? = currentConversation.value?.takeIf {
         it.agent == ai.antigem.domain.model.AgentKind.OPENCODE && !it.paseo && it.acpProvider == null
-    }
-
-    suspend fun nativeSessionState(sessionId: String): OpenCodeState? {
-        val owner=nativeRuntimeId(sessionId) ?: return null
-        return when (client.nativeSessionRunning(owner)) {
-            true -> OpenCodeState.READY
-            false -> OpenCodeState.INACTIVE
-            null -> _state.value
-        }
     }
 
     suspend fun refreshStatus(showProgress: Boolean = false) {
@@ -847,16 +835,6 @@ class OpenCodeSessionFacade(
             put("providerID", provider)
             if (!variant.isNullOrBlank()) put("variant", variant)
         }
-    }
-
-    suspend fun mcpSettingsLocation(
-        conversation: Conversation?,
-        globalDirectory: String? = null,
-    ): OpenCodeBridgeClient.McpLocation {
-        val dir = conversation?.workingDirectory?.takeIf { it.startsWith("/") }
-            ?: conversation?.workspaceUri?.removePrefix("file://")?.takeIf { it.startsWith("/") }
-            ?: globalDirectory?.removePrefix("file://")?.takeIf { it.startsWith("/") }
-        return client.mcpLocation(dir)
     }
 
     suspend fun readNativeContext(id: String) = readNativeContextImpl(id)

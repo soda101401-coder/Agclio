@@ -300,11 +300,6 @@ class CodexBridgeClient(
         rpcEnvelope(method, params, binding = binding, allowLocalStart = expectedRemote == null,
             expectedRemote = expectedRemote).map { it.result }
 
-    /** A settings preview must not turn an absent or replaced local binding into a launch. */
-    internal suspend fun readMcpOverviewConfig(binding: RustCodexRuntime.Binding?): Result<JsonElement> =
-        rpcEnvelope("config/read", buildJsonObject { put("includeLayers", false) },
-            binding = binding, allowLocalStart = false).map { it.result }
-
     internal fun sessionClient(binding: RustCodexRuntime.Binding): ai.antigem.data.session.AgclioSessionClient =
         ai.antigem.data.session.AgclioSessionClient(
             baseUrlProvider = { binding.session.baseUrl },
