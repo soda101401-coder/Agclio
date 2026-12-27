@@ -162,9 +162,10 @@ class RustAgentChatBackend(
         catalogRefreshJob=scope.launch {
             for(attempt in 0..2){
                 if(!isCurrentFocus(owner)||catalogRefreshSignature!=signature)return@launch
-                val reply=readProviderControls(snap.key.conversationId,allowWake=false)
+                val reply=readProviderControls(snap.key.conversationId,cwd=snap.canonicalMeta.cwd,allowWake=false,
+                    refresh=force || controlCatalogObservation == null)
                 if(!isCurrentFocus(owner)||catalogRefreshSignature!=signature)return@launch
-                if(reply.getOrNull()?.source=="native")return@launch
+                if(reply.getOrNull()?.source in setOf("native","atRestCached","sessionCached"))return@launch
                 if(attempt<2)delay(1_000L*(attempt+1))
             }
         }
@@ -178,6 +179,7 @@ class RustAgentChatBackend(
         cwd: String? = null,
         allowWake:Boolean=true,
         cacheOnly: Boolean = false,
+        refresh: Boolean = false,
     ): Result<ProviderControlCatalogResponse> = runCatching {
         val route = currentRoute()
         val id = conversationId?.takeUnless(::isDraft)
@@ -199,7 +201,7 @@ class RustAgentChatBackend(
         val runtimeBefore = selectedRuntimeIntent()
         val accountBefore = RustBridgeControlStore.controlAccountBinding(route.profile, provider, selectedRuntime)
         val reply = client.providerControls(route.profile, provider, id, selectedRuntime, routedHeaders, cwd,
-            allowWake = allowWake, cacheOnly = cacheOnly).getOrThrow()
+            allowWake = allowWake, cacheOnly = cacheOnly, refresh = refresh).getOrThrow()
         check(isCurrentRoute(route) && (!publish || focusBefore === focus && activeKey == key && controlCatalogAttempt === attempt)) { "Provider control scope changed" }
         check(accountBefore == RustBridgeControlStore.controlAccountBinding(route.profile, provider, selectedRuntime) &&
             (key != null || runtimeBefore == selectedRuntimeIntent())) { "Provider control account or runtime changed" }
@@ -207,7 +209,15 @@ class RustAgentChatBackend(
         if(publish){
             val authorityNow=focusBefore?.let{owner->lastSnapshot.value?.takeIf{it.key==key}?.let{catalogAuthority(it,owner)}}
             check(authorityBefore==authorityNow&&reply.snapshotEpoch?.let{epoch->authorityNow?.epoch==epoch}!=false){"Provider catalog model or native owner changed"}
-            if(reply.source=="native"&&authorityNow!=null)controlCatalogObservation=ControlCatalogObservation(route,key,authorityNow,reply)
+            if (authorityNow != null && reply.source in setOf("native", "atRestCached", "sessionCached")) {
+                val prior = controlCatalogObservation?.takeIf { it.authority == authorityNow }?.catalog
+                // Do not replace an already verified session catalog with an incomplete
+                // fallback while the provider is asleep or reconnecting.
+                if (prior == null || reply.source == "native" ||
+                    (prior.source == "sessionCached" && reply.source == "atRestCached")) {
+                    controlCatalogObservation = ControlCatalogObservation(route, key, authorityNow, reply)
+                }
+            }
         }
         if (publish) lastSnapshot.value?.takeIf { key == it.key && activeKey == it.key }?.let { snap ->
             _configOptions.value = snapshotWithCatalog(snap).configOptions
@@ -225,10 +235,18 @@ class RustAgentChatBackend(
         val response=observation.catalog
         val baseline=response.snapshotValues
         val newer=response.snapshotEpoch==snap.bridgeEpoch&&response.snapshotRevision?.let{snap.revision>it}==true&&baseline!=null
-        val options=response.catalog.configOptions.map { candidate ->
+        val model = (observation.authority.model as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val catalogOptions = if (response.source == "atRestCached") projectModelBoundDraftControls(response.catalog, model)
+            else response.catalog.configOptions
+        val options=catalogOptions.map { candidate ->
             val actual=native[candidate.id]
-            if(newer&&actual!=null&&baseline?.get(actual.id)!=actual.value)candidate.copy(value=actual.value) else candidate
-        }+snap.configOptions.filter{actual->response.catalog.configOptions.none{it.id==actual.id}}
+            if (response.source != "native") {
+                // A dormant catalog supplies structure, never a session default as an observed value.
+                // Confirmed native choices and values always take priority over its cached projection.
+                candidate.copy(value = actual?.value ?: JsonNull,
+                    choices = actual?.choices?.takeIf { it.isNotEmpty() } ?: candidate.choices)
+            } else if(newer&&actual!=null&&baseline?.get(actual.id)!=actual.value)candidate.copy(value=actual.value) else candidate
+        }+snap.configOptions.filter{actual->catalogOptions.none{it.id==actual.id}}
         return snap.copy(configOptions = options)
     }
 
@@ -1581,7 +1599,7 @@ class RustAgentChatBackend(
 
     override fun controlBinding(conversationId: String, option: AgentControl): AgentControlBinding? {
         val owner = focus?.takeIf { isCurrentFocus(it) && it.key.conversationId == conversationId } ?: return null
-        val projected = controls(conversationId)?.takeIf { it.connection == AgentConnection.READY } ?: return null
+        val projected = controls(conversationId) ?: return null
         if (projected.options.none { it.id == option.id && it.scope == option.scope }) return null
         val conversation = currentConversation.value?.takeIf { it.id == conversationId } ?: return null
         return AgentControlBinding(owner, option.scope, conversationId, conversation.sessionId,

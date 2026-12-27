@@ -4,7 +4,6 @@ import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatControlBackend
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentChatOptionsBackend
-import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlBinding
 import ai.antigem.data.agent.AgentControlMutation
@@ -42,7 +41,7 @@ internal fun ChatViewModel.routedControlSurface(controls: AgentChatControls): Co
     val current = store.currentConversation.value?.takeIf { it.id == controls.conversationId } ?: return null
     val backend = backendRegistry.controlBackend(current) ?: return null
     if (backend.controls(current.id)?.let {
-        it.connection == AgentConnection.READY && it.modelId == controls.modelId
+        it.modelId == controls.modelId
     } != true) return null
     return ComposerControlSurface(backend, current.id, controls.modelId, backend, current.sessionId, current.workspaceUri)
 }

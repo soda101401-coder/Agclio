@@ -108,12 +108,23 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
                     // Observe native auth and quota panels asynchronously without blocking startup.
                     if (stillRequested()) {
                         launch {
-                            runCatching {
-                                session.call("/api/v2/auth/status?profile=${Uri.encode(profile)}&runtimeId=${Uri.encode(runtime.id)}",
+                            val scopeQuery = "profile=${Uri.encode(profile)}&runtimeId=${Uri.encode(runtime.id)}"
+                            val auth = runCatching {
+                                session.call("/api/v2/auth/status?$scopeQuery",
                                     JSONObject().put("provider", provider).put("probeOnly", true), timeoutSeconds = 30)
                             }.onFailure { err ->
-                                if (err !is CancellationException) {
-                                    Log.w("EnabledLocalCliStartup", "Auth status observation failed for ${agent.name} (${runtime.id})", err)
+                                if (err is CancellationException) throw err
+                                Log.w("EnabledLocalCliStartup", "Auth status observation failed for ${agent.name} (${runtime.id})", err)
+                            }.getOrNull()
+                            // Observe the catalog only after the real account has been resolved.
+                            // This read uses the already launched owner and cannot wake another CLI.
+                            if (auth?.optString("source") == "native" && stillRequested()) {
+                                runCatching {
+                                    session.call("/api/v2/providers/controls?$scopeQuery&provider=${Uri.encode(provider)}&wake=false&refresh=true",
+                                        timeoutSeconds = 30)
+                                }.onFailure { err ->
+                                    if (err is CancellationException) throw err
+                                    Log.w("EnabledLocalCliStartup", "Control catalog observation failed for ${agent.name} (${runtime.id})", err)
                                 }
                             }
                             if (agent == AgentKind.AGY && stillRequested()) {

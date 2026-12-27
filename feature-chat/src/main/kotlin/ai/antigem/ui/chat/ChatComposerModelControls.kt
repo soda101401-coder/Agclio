@@ -133,7 +133,8 @@ internal fun composerControlSource(
     hasNativeOptions: Boolean,
 ): ComposerControlSource = when {
     !modelControlsReady -> ComposerControlSource.UNAVAILABLE
-    hasBackendControls -> if (activeControls?.connection == AgentConnection.READY) {
+    hasBackendControls -> if (activeControls?.connection == AgentConnection.READY ||
+        activeControls?.options?.any { it.isChatControl } == true) {
         ComposerControlSource.ROUTED
     } else {
         ComposerControlSource.UNAVAILABLE
@@ -486,39 +487,37 @@ private fun rememberDraftQuickPanelControls(
         else -> null
     }
     val latestNativeSignal by rememberUpdatedState(nativeSignal)
-    var acceptedNativeSignal by remember(owner?.host?.scope, owner?.runtimeId, owner?.conversationId) {
-        mutableStateOf(nativeSignal)
-    }
     // Collecting the store causes a re-read of the owner when a genuine runtime
     // auth receipt changes; global quota-only rows must not relaunch this effect.
     val observedAuthOwner = remember(authCatalog, owner) { ownerNow() }
-    var catalog by remember(owner, nativeSignal) { mutableStateOf<ProviderControlCatalog?>(null) }
+    // Connection and quota observations are not catalog identity. Keep the last verified
+    // directory throughout ordinary CLI sleep/wake and native auth refreshes.
+    var catalog by remember(owner) { mutableStateOf<ProviderControlCatalog?>(null) }
     var painting by remember(backend) {
         mutableStateOf<Pair<RustAgentChatBackend.DraftControlOwner, ProviderControlCatalog>?>(null)
     }
-    var resolving by remember(owner, nativeSignal) { mutableStateOf(true) }
-    var failure by remember(owner, nativeSignal) { mutableStateOf<String?>(null) }
-    var retry by remember(owner, nativeSignal) { mutableStateOf(0) }
+    var resolving by remember(owner) { mutableStateOf(true) }
+    var failure by remember(owner) { mutableStateOf<String?>(null) }
+    var retry by remember(owner) { mutableStateOf(0) }
     LaunchedEffect(owner, observedOwner, observedAuthOwner, nativeSignal, state.paseoConnected, retry) {
         owner ?: return@LaunchedEffect
         fun current() = ownerNow() == owner && latestNativeSignal == nativeSignal
         if (!current()) return@LaunchedEffect
-        resolving = true
+        // Do not show a loading strip or erase choices on a background observation.
+        resolving = catalog == null
         failure = null
         try {
             val localNative = owner.runtimeId != null && panelProvider != ProviderId.ACP &&
                 panelProvider != ProviderId.PASEO && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
             // Android publishes native readiness/auth after its enabled CLI
             // launch. A passive model panel must never wake or restart it.
-            val authVerified = !localNative
             if (localNative) {
                 check(viewModel.prepareVisibleNativeAgent(backend.kind,
                     viewModel.chatSessionKeyFor(state.currentConv), checkNotNull(owner.runtimeId), checkOnly = true)) {
                     "Selected native provider scope changed"
                 }
             }
-            val cached = if (retry == 0 && nativeSignal == acceptedNativeSignal &&
-                (authVerified || LocalServerManager.rustHostConnection().generation == null)) {
+            val cached = if (retry == 0) {
                 backend.readProviderControls(conversationId = owner.conversationId, runtimeId = owner.runtimeId,
                     cwd = owner.cwd, allowWake = false, cacheOnly = true).getOrNull()
             } else null
@@ -533,7 +532,6 @@ private fun rememberDraftQuickPanelControls(
                     val negotiated = backend.previewDraftControls(owner).getOrThrow()
                     if (current()) {
                         catalog = negotiated
-                        acceptedNativeSignal = nativeSignal
                     }
                 }
                 else -> {
@@ -542,10 +540,9 @@ private fun rememberDraftQuickPanelControls(
                             cwd = owner.cwd, allowWake = !localNative).getOrThrow()
                     }
                     if (!current()) return@LaunchedEffect
-                    if (reply.source == "native" || (reply.source == "atRestCached" && (authVerified || !localNative))) {
+                    if (reply.source == "native" || reply.source == "atRestCached") {
                         catalog = reply.catalog
                         failure = reply.catalogError
-                        if (reply.source == "native" || failure == null) acceptedNativeSignal = nativeSignal
                     } else error(reply.catalogError ?: "Native control catalog unavailable")
                 }
             }
@@ -565,12 +562,12 @@ private fun rememberDraftQuickPanelControls(
     val handoff = painting?.takeIf { owner == null && !hasNativeOptions &&
         backend.isDraftControlPromotion(it.first, state.currentConv?.id) }
     val target = owner ?: handoff?.first ?: return null
-    val status = if (owner == null) null else if (resolving) stringResource(R.string.main_ui_loading_models) else failure
+    val status = if (owner == null || catalog != null) null else if (resolving) stringResource(R.string.main_ui_loading_models) else failure
     val statusGroups = status?.let {
         listOf(ComposerOptionGroup(AgentControlCategory.OTHER, it,
             emptyList(), advanced = false, id = "rust-controls-status", type = ai.antigem.data.agent.AgentControlType.READ_ONLY))
     }.orEmpty()
-    val retryAction: (() -> Unit)? = if (failure != null && !resolving) ({ retry++ }) else null
+    val retryAction: (() -> Unit)? = if (catalog == null && failure != null && !resolving) ({ retry++ }) else null
     val currentCatalog = catalog ?: handoff?.second ?: return DraftQuickPanelPresentation(statusGroups, retryAction)
     val staged = selection?.takeIf { it.owner == target }?.choices.orEmpty()
     fun visibleModel(): String = currentModel.ifBlank {
@@ -598,7 +595,7 @@ private fun rememberDraftQuickPanelControls(
     val groups = projectComposerControlGroups(options, {
         if (panelProvider == ProviderId.ACP) acpControlText(context, it) else AgentControlText.localize(context, it)
     }, acpSessionKey = acpKey) { control, choice ->
-        if (ownerNow() == target && model == visibleModel() && latestNativeSignal == nativeSignal) {
+        if (ownerNow() == target && model == visibleModel()) {
             byId[control.id]?.let { backend.stageDraftControl(target, it, choice, model) }
         } else if (nativeConversation != null && backend.isDraftControlPromotion(target, nativeConversation)) {
             // Resolve this tap against the real current native control binding, never a stale receipt.

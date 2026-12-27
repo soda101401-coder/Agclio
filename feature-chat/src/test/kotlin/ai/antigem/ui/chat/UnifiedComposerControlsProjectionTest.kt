@@ -95,6 +95,18 @@ class UnifiedComposerControlsProjectionTest {
     }
 
     @Test
+    fun `wakeable known owner retains the same cached control groups while disconnected`() {
+        val pending = AgentChatControls(conversationId = "focused", connection = AgentConnection.DISCONNECTED,
+            options = listOf(control("mode", AgentControlCategory.MODE), control("perm", AgentControlCategory.PERMISSION)))
+        assertEquals(ComposerControlSource.ROUTED, composerControlSource(pending, true, true, false, true))
+        assertEquals(ComposerControlSource.UNAVAILABLE, composerControlSource(pending, true, false, false, true))
+        val before = projectComposerControlGroups(pending.options, { it }) { _, _ -> }
+        val after = projectComposerControlGroups(pending.copy(connection = AgentConnection.READY).options, { it }) { _, _ -> }
+        assertEquals(before.map { it.id to it.options.map { choice -> choice.id } },
+            after.map { it.id to it.options.map { choice -> choice.id } })
+    }
+
+    @Test
     fun `selectUnifiedComposerControls preserves controls with commands or busy queue capabilities even without options`() {
         val commandOnly = AgentChatControls(
             conversationId = "c1",

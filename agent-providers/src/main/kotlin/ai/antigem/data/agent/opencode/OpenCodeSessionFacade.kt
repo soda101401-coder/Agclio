@@ -499,7 +499,8 @@ class OpenCodeSessionFacade(
                 }
                 _connectedProviders.value = catalog.connected
                 if (chat && catalog.models.isEmpty()) _chatModelsError.value = "OpenCode 未返回可用模型。"
-                if (selectedModelId.value.isBlank()) {
+                // Settings is a separate provider scope; reading it must never select a chat model.
+                if (chat && selectedModelId.value.isBlank()) {
                     val selected = (reply.catalog.configOptions.firstOrNull { it.id == "model" }?.value as? JsonPrimitive)?.contentOrNull
                     val suggested = selected?.takeIf { id -> catalog.models.any { it.id == id } }
                         ?: catalog.models.firstOrNull { it.isDefault }?.id
