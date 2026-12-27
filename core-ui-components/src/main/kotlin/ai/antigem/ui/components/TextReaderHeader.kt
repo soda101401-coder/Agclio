@@ -11,6 +11,7 @@ import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsJellySearchBarHost
+import ai.antigem.ui.designsystem.DsJellySearchAnchor
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsTopBarSelector
@@ -74,12 +75,13 @@ fun TextReaderHeader(
                     expanded = searching,
                     triggerOnEnd = false,
                     actionSlotSize = AgclioDesign.sizes.topBarCircleButton,
+                    actionVisualSize = AgclioDesign.sizes.touchTarget,
                     gap = AgclioDesign.spacing.sm,
                     expandedRowPadding = PaddingValues(
                         horizontal = AgclioDesign.spacing.md,
                         vertical = AgclioDesign.spacing.sm,
                     ),
-                    collapsedContent = {
+                    collapsedContent = { searchAnchor ->
                         TextReaderTopRow(
                             title = title,
                             subtitle = subtitle,
@@ -88,6 +90,7 @@ fun TextReaderHeader(
                             onCopy = onCopy,
                             onEdit = onEdit,
                             onSearch = { searching = true },
+                            searchMorphSource = searchAnchor,
                         )
                     },
                     expandedField = { fieldModifier ->
@@ -247,6 +250,7 @@ private fun TextReaderTopRow(
     onCopy: () -> Unit,
     onEdit: (() -> Unit)?,
     onSearch: (() -> Unit)?,
+    searchMorphSource: DsJellySearchAnchor? = null,
 ) {
     val pillBorder = BorderStroke(
         AgclioDesign.borders.hairline,
@@ -299,7 +303,7 @@ private fun TextReaderTopRow(
         DsTopBarActionCapsule(
             actions = buildList {
                 if (onSearch != null) {
-                    add(DsTopBarCapsuleAction(DsRoundedIcons.Search, searchDesc, onSearch))
+                    add(DsTopBarCapsuleAction(DsRoundedIcons.Search, searchDesc, onSearch, searchMorphSource = searchMorphSource))
                 }
                 add(DsTopBarCapsuleAction(DsRoundedIcons.Copy, copyLabel, onCopy))
                 if (onEdit != null) {

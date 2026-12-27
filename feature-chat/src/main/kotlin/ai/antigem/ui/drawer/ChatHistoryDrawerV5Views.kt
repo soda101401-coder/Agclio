@@ -11,6 +11,9 @@ import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsJellySearchBarHost
+import ai.antigem.ui.designsystem.DsJellySearchAnchor
+import ai.antigem.ui.designsystem.dsJellySearchSource
+import ai.antigem.ui.designsystem.dsReadableForeground
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSearchField
@@ -113,7 +116,7 @@ internal fun ChatHistoryV5TopBar(
         if (workbenchOpen) R.string.chat_history_drawer_collapse_workbench_hint
         else R.string.chat_history_drawer_pull_workbench_hint,
     )
-    val collapsedRow: @Composable () -> Unit = {
+    val collapsedRow: @Composable (DsJellySearchAnchor?) -> Unit = { searchAnchor ->
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -192,8 +195,10 @@ internal fun ChatHistoryV5TopBar(
                 containerColor = card,
                 separatedSurface = true,
                 contentColor = if (searchQuery.isNotBlank()) colors.primary else colors.onSurface,
-                onClick = onOpenSearch,
-                modifier = Modifier.align(Alignment.CenterEnd),
+                onClick = { searchAnchor?.capture(); onOpenSearch() },
+                modifier = Modifier.align(Alignment.CenterEnd).dsJellySearchSource(
+                    searchAnchor, dsReadableForeground(card, if (searchQuery.isNotBlank()) colors.primary else colors.onSurface, 3f),
+                ),
             )
         }
     }
@@ -206,7 +211,7 @@ internal fun ChatHistoryV5TopBar(
             triggerOnEnd = true,
             actionSlotSize = buttonSize,
             gap = 8.dp,
-            collapsedContent = collapsedRow,
+            collapsedContent = { collapsedRow(it) },
             expandedField = { fieldModifier ->
                 LaunchedEffect(showSearch) {
                     if (showSearch) {
@@ -287,7 +292,7 @@ internal fun ChatHistoryV5TopBar(
                 onRequestKeyboardShow()
             }
         } else {
-            collapsedRow()
+            collapsedRow(null)
         }
     }
 }

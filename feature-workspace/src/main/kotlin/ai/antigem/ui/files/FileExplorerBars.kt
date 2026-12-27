@@ -209,7 +209,7 @@ internal fun FileExplorerTopBar(
                         onSubmit = ::submitSearch,
                     )
                     FileTopBarMode.NORMAL -> {
-                        val normalContent: @Composable () -> Unit = {
+                        val normalContent: @Composable (DsJellySearchAnchor?) -> Unit = { searchAnchor ->
                         Column(Modifier.fillMaxWidth()) {
                     var createMenuOpen by remember { mutableStateOf(false) }
                     var pathMenuOpen by remember { mutableStateOf(false) }
@@ -398,6 +398,7 @@ internal fun FileExplorerTopBar(
                                         icon = DsRoundedIcons.Search,
                                         contentDescription = searchDesc,
                                         onClick = { pathMenuOpen = false; state.searching = true },
+                                        searchMorphSource = searchAnchor,
                                     ),
                                     DsTopBarCapsuleAction(
                                         icon = DsRoundedIcons.More,
@@ -508,7 +509,7 @@ internal fun FileExplorerTopBar(
                                     horizontal = AgclioDesign.spacing.md,
                                     vertical = AgclioDesign.spacing.xs,
                                 ),
-                                collapsedContent = normalContent,
+                                collapsedContent = { normalContent(it) },
                                 expandedField = { fieldModifier ->
                                     LaunchedEffect(state.searching) {
                                         if (state.searching) searchFocus.requestFocus()
@@ -551,7 +552,7 @@ internal fun FileExplorerTopBar(
                                 },
                             )
                         } else {
-                            normalContent()
+                            normalContent(null)
                         }
                     }
                 }

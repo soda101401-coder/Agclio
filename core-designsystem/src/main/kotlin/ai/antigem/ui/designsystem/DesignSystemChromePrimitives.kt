@@ -241,7 +241,6 @@ fun DsTopBarCapsuleSurface(
         content = content,
     )
 }
-
 /** One clickable icon slot inside [DsTopBarActionCapsule]. */
 @Immutable
 data class DsTopBarCapsuleAction(
@@ -252,8 +251,8 @@ data class DsTopBarCapsuleAction(
     val tint: Color? = null,
     val menuExpanded: Boolean = false,
     val menuContent: (@Composable () -> Unit)? = null,
+    val searchMorphSource: DsJellySearchAnchor? = null,
 )
-
 /**
  * Shared 40dp glass pill grouping 2–3 peer top-bar icon actions (e.g. `+` and `⚙`) inside a
  * single capsule surface instead of splitting them into separate pills. Inherits liquid-glass
@@ -306,6 +305,7 @@ fun DsTopBarActionCapsule(
                 Box(
                     modifier = Modifier
                         .size(slotSize)
+                        .dsJellySearchSource(action.searchMorphSource, resolvedTint, grouped = true)
                         .then(if (source == null) Modifier else Modifier.dsFluidPopupTrigger(source))
                         .clip(CircleShape)
                         .dsOpacityPressFeedback(enabled = action.enabled)
@@ -314,7 +314,7 @@ fun DsTopBarActionCapsule(
                             indication = null,
                             enabled = action.enabled,
                             role = Role.Button,
-                            onClick = action.onClick,
+                            onClick = { action.searchMorphSource?.capture(); action.onClick() },
                         ),
                     contentAlignment = Alignment.Center,
                 ) {

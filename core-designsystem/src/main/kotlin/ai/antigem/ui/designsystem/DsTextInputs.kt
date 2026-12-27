@@ -517,6 +517,14 @@ fun DsSearchField(
     onAdjacentClose: (() -> Unit)? = null,
     adjacentCloseGap: Dp = 12.dp
 ) {
+    val morphTactile = LocalDsJellySearchBody.current
+    val morphBody = morphTactile != null
+    val visualEnabled = enabled || morphBody
+    val displayedValue = if (morphBody) {
+        var lastEditableValue by remember { mutableStateOf(value) }
+        if (enabled) SideEffect { lastEditableValue = value }
+        searchMorphDisplayValue(value, lastEditableValue, enabled)
+    } else value
     val colors = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
     val interaction = remember { MutableInteractionSource() }
@@ -528,7 +536,7 @@ fun DsSearchField(
         lerp(baseFill, colors.onSurface, 0.04f)
     }
     val targetFill = when {
-        !enabled -> disabledFill
+        !visualEnabled -> disabledFill
         // Floating search pills stay bright like adjacent floating icon buttons instead of darkening into the canvas.
         focused && !floating -> dsFocusedFieldFill(baseFill)
         else -> baseFill
@@ -546,19 +554,19 @@ fun DsSearchField(
     } else {
         dsInsetMaterialFillColor(base = animatedFill, canvasBackground = canvasBackground, isDark = isDark)
     }
-    val textColor = if (enabled) {
+    val textColor = if (visualEnabled) {
         dsReadableForeground(referenceFill, colors.onSurface)
     } else {
         dsReadableForeground(disabledFill, colors.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled), 3f)
     }
-    val mutedColor = if (enabled) {
+    val mutedColor = if (visualEnabled) {
         dsReadableForeground(referenceFill, colors.onSurfaceVariant)
     } else {
         textColor
     }
     val cursorColor = dsReadableForeground(referenceFill, dsHighContrastFill(), 3f)
     val inputStyle = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Normal, color = textColor)
-    val tactile = rememberDsTactileState(DsTactilePreset.CARD)
+    val tactile = morphTactile ?: rememberDsTactileState(DsTactilePreset.CARD)
     val pillSurfaceModifier = if (isFloatingGlass) {
         Modifier
             .dsFloatingControlElevation(shape = CircleShape, isDark = isDark, enabled = true)
@@ -599,11 +607,11 @@ fun DsSearchField(
     val grown = adjacentProgress.coerceAtLeast(0f)
     val slotSize = 46.dp
     val fieldEndPadding = if (showAdjacentClose) (slotSize + adjacentCloseGap) * grown.coerceAtMost(1.06f) else 0.dp
-    val showInlineClear = value.isNotEmpty() && !showAdjacentClose
+    val showInlineClear = displayedValue.isNotEmpty() && !showAdjacentClose
     val pillField: @Composable (Modifier) -> Unit = { fieldMod ->
         BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
+            value = displayedValue,
+            onValueChange = { if (enabled) onValueChange(it) },
             modifier = fieldMod.dsTactilePointer(tactile, enabled = enabled),
             enabled = enabled,
             interactionSource = interaction,
@@ -614,12 +622,16 @@ fun DsSearchField(
             keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
             decorationBox = { innerTextField ->
                 Box(Modifier.fillMaxWidth().heightIn(min = slotSize), contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier.matchParentSize()
-                            .dsTactileShell(tactile, CircleShape, enabled = enabled)
-                            .then(pillSurfaceModifier)
-                            .then(if (focusBorder == Color.Transparent) Modifier else Modifier.border(2.dp, focusBorder, CircleShape))
-                    )
+                    if (!morphBody) {
+                        Box(
+                            Modifier.matchParentSize()
+                                .dsTactileShell(tactile, CircleShape, enabled = enabled)
+                                .then(pillSurfaceModifier)
+                                .then(if (focusBorder == Color.Transparent) Modifier else Modifier.border(2.dp, focusBorder, CircleShape))
+                        )
+                    } else if (focusBorder != Color.Transparent) {
+                        Box(Modifier.matchParentSize().border(2.dp, focusBorder, CircleShape))
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth().heightIn(min = slotSize)
                             .clip(CircleShape)
@@ -627,7 +639,7 @@ fun DsSearchField(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
+                        if (morphBody) Spacer(Modifier.size(20.dp)) else Icon(
                             imageVector = DsRoundedIcons.Search,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
@@ -637,7 +649,7 @@ fun DsSearchField(
                             modifier = Modifier.weight(1f).padding(vertical = 10.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
-                            if (value.isEmpty()) {
+                            if (displayedValue.isEmpty()) {
                                 Text(
                                     text = placeholder,
                                     style = inputStyle,
