@@ -236,11 +236,8 @@ class AcpSessionFacade private constructor(
             AgentPersistentStorage.guestAgentEnvironment(app, runtime, profile) +
             if (plan.automatic && provider.id == "opencode") mapOf("OPENCODE_CONFIG" to
                 AgentPersistentStorage.guestOpenCodeConfigFile(app, runtime, profile)) else emptyMap()
-        val managed = if(!plan.automatic) null else when (plan.executable.substringAfterLast('/').lowercase()) {
-            "agy" -> RuntimeEnvironments.resolveManagedCli(runtime, "agy")
-            "opencode" -> RuntimeEnvironments.resolveManagedCli(runtime, "opencode")
-            else -> null
-        }
+        val managed = plan.executable.takeIf { plan.automatic && '/' !in it }
+            ?.let { RuntimeEnvironments.resolveManagedCli(runtime, it) }
         val resolved = if(!plan.automatic) null else managed ?: runCatching {
             runtime.resolveExecutable(plan.executable, runtime.homePath, environment)
         }.getOrNull()

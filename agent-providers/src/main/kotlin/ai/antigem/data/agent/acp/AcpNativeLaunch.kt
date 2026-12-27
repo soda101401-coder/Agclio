@@ -55,7 +55,9 @@ suspend fun prepareAcpNativeLaunch(
         openCodeMode = openCodeMode,
     ).getOrThrow()
     val configured = checkNotNull(provider.command.firstOrNull()) { "Missing native ACP command" }
-    val managed = RuntimeEnvironments.resolveManagedCli(runtime, providerId)
+    // The selected protocol may use a separate ACP adapter (e.g. codex-acp).
+    // Resolve the configured executable, never the ordinary provider CLI ID.
+    val managed = configured.takeIf { '/' !in it }?.let { RuntimeEnvironments.resolveManagedCli(runtime, it) }
     val environment = provider.environment + permissions.extraEnv +
         AgentPersistentStorage.guestAgentEnvironment(app, runtime, profile) +
         if (providerId == "opencode") mapOf("OPENCODE_CONFIG" to
