@@ -554,4 +554,85 @@ object MemoryBridgeClient {
                 history.map { hit -> hit.chatId }.toSet().size == history.size) { "Invalid history search identities" }
             SearchResult(memories, history)
         }
+
+    @Serializable
+    data class GlobalContextBlockEntry(
+        val title: String = "",
+        val text: String = "",
+        val enabled: Boolean = true,
+        val nativeOnly: Boolean = false
+    )
+
+    @Serializable
+    data class GlobalContextBlockRender(
+        val state: String = "",
+        val before: String? = null,
+        val after: String? = null,
+        val updated: String = "",
+        val changed: Boolean = false
+    )
+
+    @Serializable
+    data class MemoryIndexBlockRender(
+        val before: String? = null,
+        val after: String? = null,
+        val references: List<String> = emptyList(),
+        val unresolved: List<String> = emptyList(),
+        val updated: String = "",
+        val changed: Boolean = false
+    )
+
+    @Serializable
+    data class LearningExcerptValidation(
+        val text: String = "",
+        val fileName: String? = null
+    )
+
+    suspend fun renderGlobalContextBlock(
+        original: String,
+        entries: List<GlobalContextBlockEntry>,
+        storageScope: String = storageScope(),
+    ): Result<GlobalContextBlockRender> {
+        val arr = JSONArray()
+        entries.forEach { entry ->
+            arr.put(JSONObject()
+                .put("title", entry.title)
+                .put("text", entry.text)
+                .put("enabled", entry.enabled)
+                .put("nativeOnly", entry.nativeOnly))
+        }
+        val body = JSONObject().put("original", original).put("entries", arr)
+        return post("/managed-blocks/global-context/render", body, scope = storageScope)
+            .mapCatching { json.decodeFromJsonElement<GlobalContextBlockRender>(it) }
+    }
+
+    suspend fun renderMemoryIndexBlock(
+        original: String,
+        references: List<String>,
+        global: Boolean,
+        knownReferences: Set<String> = emptySet(),
+        storageScope: String = storageScope(),
+    ): Result<MemoryIndexBlockRender> {
+        val body = JSONObject()
+            .put("original", original)
+            .put("global", global)
+            .put("references", JSONArray(references))
+            .put("knownReferences", JSONArray(knownReferences.toList()))
+        return post("/managed-blocks/index/render", body, scope = storageScope)
+            .mapCatching { json.decodeFromJsonElement<MemoryIndexBlockRender>(it) }
+    }
+
+    suspend fun validateLearningExcerpt(
+        source: String,
+        excerpt: String,
+        path: String = "",
+        storageScope: String = storageScope(),
+    ): Result<LearningExcerptValidation> {
+        val body = JSONObject()
+            .put("source", source)
+            .put("excerpt", excerpt)
+            .put("path", path)
+        return post("/managed-blocks/excerpt/validate", body, scope = storageScope)
+            .mapCatching { json.decodeFromJsonElement<LearningExcerptValidation>(it) }
+    }
 }

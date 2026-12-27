@@ -1,4 +1,5 @@
 use super::*;
+use crate::protocols::dsh_dtos;
 
 fn goal_projection(reply: &Value) -> Result<Value, DriverError> {
     let goal = reply.get("goal").unwrap_or(reply);
@@ -162,7 +163,7 @@ impl ProviderDriver for DshDriver {
                     event=rx.recv()=>{
                         if self.check_endpoint_live(&ep).await.is_err(){break}
                         match event{
-                            Some(DshMuxFrame::Item{value,..})=>{if socket.send(Message::Text(json!({"type":frame_type,"generation":generation,"view":value}).to_string().into())).await.is_err(){break}},
+                            Some(DshMuxFrame::Item{value,..})=>{let view=match frame_type{"connector"=>json!(dsh_dtos::normalize_connector_accounts(&value)),"mcp"=>json!(dsh_dtos::normalize_mcp_server_views(&value)),_=>value};if socket.send(Message::Text(json!({"type":frame_type,"generation":generation,"view":view}).to_string().into())).await.is_err(){break}},
                             Some(DshMuxFrame::Error{code,message,..})=>{let _=socket.send(Message::Text(json!({"type":"error","generation":generation,"code":code,"message":message}).to_string().into())).await;break},
                             Some(DshMuxFrame::End{..})|None=>break,
                         }
@@ -668,7 +669,7 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                 "account_sign_out" => self.call_rpc(&ep, "account/signOut", json!({ "client": client_meta })).await,
                 "account_profile" => self.call_rpc(&ep, "account/getProfile", json!({ "client": client_meta })).await,
                 "account_balance" => self.call_rpc(&ep, "account/getBalance", json!({ "client": client_meta })).await,
-                "account_notifications" => self.call_rpc(&ep, "account/getNotifications", json!({ "client": client_meta })).await,
+                "account_notifications" => self.call_rpc(&ep, "account/getNotifications", json!({ "client": client_meta })).await.map(|v| json!(dsh_dtos::normalize_account_notifications(&v))),
                 "initialize_default_model" => match self.call_rpc(&ep, "models/initializeDefaultModel", json!({})).await {
                     Ok(v) => Ok(v),
                     Err(e) if e.message.starts_with("[gateway/invocation-unavailable]") || e.message.starts_with("DSH models/initializeDefaultModel HTTP 404:") => self.call_rpc(&ep, "session/initializeDefaultModel", json!({})).await,
@@ -683,7 +684,7 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                         .map_err(|error| private_dsh_failure(error, "DSH could not save the credential"))
                 }
                 "clear_api_key" => self.call_rpc(&ep, "credentials/unset", json!({ "ref": params["ref"].as_str().unwrap_or("DEEPSEEK_API_KEY") })).await.map(|_| Value::Null),
-                "describe_credentials" => self.call_rpc(&ep, "credentials/describe", json!({ "refs": params["refs"].as_array().cloned().unwrap_or_else(|| vec![json!("DEEPSEEK_API_KEY")]) })).await,
+                "describe_credentials" => self.call_rpc(&ep, "credentials/describe", json!({ "refs": params["refs"].as_array().cloned().unwrap_or_else(|| vec![json!("DEEPSEEK_API_KEY")]) })).await.map(|v| json!(dsh_dtos::normalize_credential_map(&v))),
                 "list_models" => match self.call_rpc(&ep, "session/modelCatalog", json!({})).await {
                     Ok(v) => Ok(v),
                     Err(_) => self.call_rpc(&ep, "models/catalog", json!({})).await,
@@ -746,7 +747,7 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                 }
                 "session_ref_candidates" => self.call_rpc(&ep,"sessionReferenceResolver/candidates",json!({
                     "sessionId":key.conversation_id,"query":params["query"].as_str().unwrap_or("")
-                })).await,
+                })).await.map(|v| json!(dsh_dtos::normalize_session_ref_candidates(&v))),
                 "session_mark_unread" => {
                     let catalog=self.call_rpc(&ep,"session/list",json!({"_request":{}})).await?;
                     let present=catalog["items"].as_array().is_some_and(|rows|rows.iter().any(|item|
@@ -758,11 +759,11 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                     self.call_rpc(&ep,"sessionStatus/mark",json!({"sessionId":key.conversation_id,"action":{"type":"unread"}})).await
                 }
                 "settings_owner" => { self.check_endpoint_live(&ep).await?;let generation=match &ep.owner{EndpointOwner::Hosted{generation,..}|EndpointOwner::Direct{generation,..}=>generation};Ok(json!({"generation":generation})) },
-                "plugin_bundles" => self.call_rpc(&ep,"pluginManager/listBundles",json!({})).await,
-                "plugin_entries" => self.call_rpc(&ep,"pluginManager/listPlugins",json!({})).await,
-                "plugin_registries" => self.call_rpc(&ep,"pluginManager/registries",json!({})).await,
-                "plugin_market_indexes" => self.call_rpc(&ep,"pluginMarket/listIndexes",json!({})).await,
-                "plugin_market_search" => self.call_rpc(&ep,"pluginMarket/search",json!({"url":params["url"],"query":params["query"]})).await,
+                "plugin_bundles" => self.call_rpc(&ep,"pluginManager/listBundles",json!({})).await.map(|v| json!(dsh_dtos::normalize_plugin_bundles(&v))),
+                "plugin_entries" => self.call_rpc(&ep,"pluginManager/listPlugins",json!({})).await.map(|v| json!(dsh_dtos::normalize_plugin_entries(&v))),
+                "plugin_registries" => self.call_rpc(&ep,"pluginManager/registries",json!({})).await.map(|v| json!(dsh_dtos::normalize_plugin_registries(&v))),
+                "plugin_market_indexes" => self.call_rpc(&ep,"pluginMarket/listIndexes",json!({})).await.map(|v| json!(dsh_dtos::normalize_market_indexes(&v))),
+                "plugin_market_search" => self.call_rpc(&ep,"pluginMarket/search",json!({"url":params["url"],"query":params["query"]})).await.map(|v| json!(dsh_dtos::normalize_market_search_results(&v))),
                 "plugin_cancel_install" => self.call_rpc(&ep,"pluginManager/cancelInstall",json!({"requestId":params["requestId"]})).await,
                 "connector_start" => self.call_rpc(&ep,"connectorAccounts/start",json!({"key":params["key"],"operation":params["operation"]})).await,
                 "connector_cancel" => self.call_rpc(&ep,"connectorAccounts/cancel",json!({"key":params["key"],"id":params["id"]})).await,
@@ -774,13 +775,13 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                 "plugin_set_enabled" => {
                     let endpoint = if params.get("id").is_some() { "pluginManager/setPluginEnabled" } else { "pluginManager/setBundleEnabled" };
                     let args=if params.get("id").is_some(){json!({"id":params["id"],"enabled":params["enabled"]})}else{json!({"name":params["name"],"enabled":params["enabled"]})};
-                    self.call_rpc(&ep, endpoint, args).await
+                    self.call_rpc(&ep, endpoint, args).await.map(|v| json!(dsh_dtos::normalize_plugin_operation_result(&v)))
                 }
-                "plugin_install" => self.call_rpc(&ep, "pluginManager/installBundle", json!({"spec":params["spec"],"options":params["options"]})).await,
-                "plugin_remove" => self.call_rpc(&ep, "pluginManager/removeBundle", json!({ "name": params["name"] })).await,
-                "plugin_update" => self.call_rpc(&ep, "pluginManager/updateBundle", json!({ "name": params["name"], "version": params["version"] })).await,
-                "schedules_list" => self.call_rpc(&ep, "schedule/catalog", json!({})).await,
-                "schedule_create" => self.call_rpc(&ep, "schedule/create", json!({ "request": params })).await,
+                "plugin_install" => self.call_rpc(&ep, "pluginManager/installBundle", json!({"spec":params["spec"],"options":params["options"]})).await.map(|v| json!(dsh_dtos::normalize_plugin_operation_result(&v))),
+                "plugin_remove" => self.call_rpc(&ep, "pluginManager/removeBundle", json!({ "name": params["name"] })).await.map(|v| json!(dsh_dtos::normalize_plugin_operation_result(&v))),
+                "plugin_update" => self.call_rpc(&ep, "pluginManager/updateBundle", json!({ "name": params["name"], "version": params["version"] })).await.map(|v| json!(dsh_dtos::normalize_plugin_operation_result(&v))),
+                "schedules_list" => self.call_rpc(&ep, "schedule/catalog", json!({})).await.map(|v| json!(dsh_dtos::normalize_schedule_catalog(&v))),
+                "schedule_create" => self.call_rpc(&ep, "schedule/create", json!({ "request": params })).await.map(|v| dsh_dtos::normalize_schedule_entry(&v).map(|e| json!(e)).unwrap_or(v)),
                 "schedule_set_active" | "schedule_delete" => {
                     let mut request = if action == "schedule_set_active" {
                         json!({ "id": params["id"], "action": "update", "patch": { "active": params["active"] } })
@@ -791,7 +792,7 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                     if let Some(revision) = params.get("expectedUpdatedAt") {
                         request["expectedUpdatedAt"] = revision.clone();
                     }
-                    self.call_rpc(&ep, "schedule/edit", json!({ "request": request })).await
+                    self.call_rpc(&ep, "schedule/edit", json!({ "request": request })).await.map(|v| if action == "schedule_set_active" { dsh_dtos::normalize_schedule_entry(&v).map(|e| json!(e)).unwrap_or(v) } else { v })
                 }
                 "schedule_run" => {
                     let receipt = self.call_rpc(&ep, "schedule/run", json!({ "request": { "id": params["id"] } })).await?;
@@ -800,9 +801,9 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                     }
                     Ok(receipt)
                 }
-                "schedules_delete_inactive" => self.call_rpc(&ep, "schedule/deleteInactive", json!({})).await,
-                "schedule_history" => self.call_rpc(&ep, "schedule/history", json!({ "request": { "id": params["id"], "limit": params["limit"].as_i64().unwrap_or(15) } })).await,
-                "list_commands" => self.call_rpc(&ep, "commands/list", json!({ "agentId": key.conversation_id })).await,
+                "schedules_delete_inactive" => self.call_rpc(&ep, "schedule/deleteInactive", json!({})).await.map(|v| dsh_dtos::normalize_schedule_cleanup_count(&v).map(|deleted| json!({"deleted": deleted})).unwrap_or(v)),
+                "schedule_history" => self.call_rpc(&ep, "schedule/history", json!({ "request": { "id": params["id"], "limit": params["limit"].as_i64().unwrap_or(15) } })).await.map(|v| json!(dsh_dtos::normalize_schedule_history(&v))),
+                "list_commands" => self.call_rpc(&ep, "commands/list", json!({ "agentId": key.conversation_id })).await.map(|v| json!(dsh_dtos::normalize_commands(&v))),
                 "execute_command" => self.call_rpc(&ep, "commands/execute", json!({ "agentId": key.conversation_id, "line": params["line"], "submittedAttachments": [] })).await,
                 "list_skills" => self.call_rpc(&ep, "skills/list", json!({ "request": { "sessionId": key.conversation_id } })).await,
                 "list_permission_presets" => self.call_rpc(&ep, "permissionPresets/catalog", json!({})).await,
@@ -845,9 +846,9 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                     if !confirmed_dsh_mcp_edit(&after,action,&params){return Err(DriverError::internal("DSH MCP settings readback unconfirmed"));}
                     Ok(json!({"confirmed":true,"revision":after["revision"]}))
                 },
-                "mcp_probe"=>self.call_rpc(&ep,"mcpManager/probe",json!({"name":params["name"]})).await,
+                "mcp_probe"=>self.call_rpc(&ep,"mcpManager/probe",json!({"name":params["name"]})).await.map(|v| json!(dsh_dtos::normalize_mcp_probe_result(&v))),
                 "mcp_restart"=>self.call_rpc(&ep,"mcpManager/restart",json!({"name":params["name"]})).await,
-                "settings_describe" => self.call_rpc(&ep, "settings/describe", json!({})).await,
+                "settings_describe" => self.call_rpc(&ep, "settings/describe", json!({})).await.map(|v| json!(dsh_dtos::normalize_settings_namespaces(&v))),
                 "settings_mutate" => {
                     let ns = params["ns"].as_str().filter(|ns| !ns.is_empty())
                         .ok_or_else(|| DriverError::bad_request("DSH settings namespace is required"))?.to_owned();
@@ -867,11 +868,11 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                     }
                     Ok(confirmed)
                 }
-                "list_providers" => self.call_rpc(&ep, "llm/listProviders", json!({})).await,
-                "list_configurable_providers" => self.call_rpc(&ep, "llm/listConfigurableProviders", json!({})).await,
+                "list_providers" => self.call_rpc(&ep, "llm/listProviders", json!({})).await.map(|v| json!(dsh_dtos::normalize_provider_list(&v))),
+                "list_configurable_providers" => self.call_rpc(&ep, "llm/listConfigurableProviders", json!({})).await.map(|v| json!(dsh_dtos::normalize_configurable_providers(&v))),
                 "discover_provider_models" => {
                     let has_unsaved_key = params["request"]["apiKey"].as_str().is_some_and(|key| !key.is_empty());
-                    self.call_rpc(&ep, "llm/discoverModels", params).await.map_err(|error| {
+                    self.call_rpc(&ep, "llm/discoverModels", params).await.map(|v| json!(dsh_dtos::normalize_discovered_models(&v))).map_err(|error| {
                         if has_unsaved_key { private_dsh_failure(error, "DSH could not discover models with the supplied credential") }
                         else { error }
                     })

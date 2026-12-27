@@ -10,26 +10,42 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.CancellationException
 
+internal fun managedBlockSpan(
+    original: String,
+    startMarker: String,
+    endMarker: String,
+    allowEofAfterStart: Boolean,
+    conflictMessage: String
+): IntRange? {
+    val start = original.indexOf(startMarker)
+    val end = original.indexOf(endMarker)
+    if (start < 0 && end < 0) return null
+    val afterStartOk = if (start + startMarker.length == original.length) allowEofAfterStart
+        else original.getOrNull(start + startMarker.length) in listOf('\r', '\n')
+    require(start >= 0 && end > start &&
+        original.indexOf(startMarker, start + startMarker.length) < 0 &&
+        original.indexOf(endMarker, end + endMarker.length) < 0 &&
+        (start == 0 || original[start - 1] == '\n') &&
+        afterStartOk &&
+        original.getOrNull(end - 1) == '\n' &&
+        (end + endMarker.length == original.length || original[end + endMarker.length] in "\r\n")) {
+        conflictMessage
+    }
+    return start until (end + endMarker.length)
+}
+
 /** Explicit user-level native instructions, not a second prompt injection path. */
 object NativeGlobalContextBlock {
     const val START = "<!-- agclio:global-context:start -->"
     const val END = "<!-- agclio:global-context:end -->"
 
-    private fun span(original: String): IntRange? {
-        val a = original.indexOf(START)
-        val b = original.indexOf(END)
-        if (a < 0 && b < 0) return null
-        require(a >= 0 && b > a &&
-            original.indexOf(START, a + START.length) < 0 &&
-            original.indexOf(END, b + END.length) < 0 &&
-            (a == 0 || original[a - 1] == '\n') &&
-            original.getOrNull(a + START.length) in listOf('\r', '\n') &&
-            original.getOrNull(b - 1) == '\n' &&
-            (b + END.length == original.length || original[b + END.length] in "\r\n")) {
-            "全局指令的 Agclio 管理区块存在冲突，请手动检查。"
-        }
-        return a until (b + END.length)
-    }
+    private fun span(original: String): IntRange? = managedBlockSpan(
+        original = original,
+        startMarker = START,
+        endMarker = END,
+        allowEofAfterStart = false,
+        conflictMessage = "全局指令的 Agclio 管理区块存在冲突，请手动检查。"
+    )
 
     fun block(original: String): String? = span(original)?.let { original.substring(it) }
 
@@ -194,7 +210,13 @@ class NativeGlobalContextPublisher(context: Context) {
         verify(snapshot.runtimeId)
         check(expectedRuntimeId == null || expectedRuntimeId == snapshot.runtimeId) { "运行环境已切换。" }
         val entries = GlobalContext.nativeEntries()
-        val updated = NativeGlobalContextBlock.render(snapshot.text, if (remove) emptyList() else entries)
+        val targetEntries = if (remove) emptyList() else entries
+        val updated = MemoryBridgeClient.renderGlobalContextBlock(
+            original = snapshot.text,
+            entries = targetEntries.map {
+                MemoryBridgeClient.GlobalContextBlockEntry(it.title, it.text, it.enabled, it.nativeOnly)
+            }
+        ).getOrNull()?.updated ?: NativeGlobalContextBlock.render(snapshot.text, targetEntries)
         preflight(destination, snapshot, updated)
         return Preview(destination, snapshot, entries, updated)
     }

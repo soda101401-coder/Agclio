@@ -5,6 +5,7 @@
 
 pub mod acp;
 pub mod dsh;
+pub mod dsh_dtos;
 
 use serde_json::{Map, Value};
 

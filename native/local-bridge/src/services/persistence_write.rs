@@ -452,6 +452,8 @@ fn memory_project_dir(project: &str) -> String {
 
 #[path = "memory_context.rs"]
 mod memory_context;
+#[path = "memory_managed_blocks.rs"]
+mod memory_managed_blocks;
 
 fn extract_memory_blocks(text: &str) -> Vec<String> {
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -712,6 +714,9 @@ pub(in crate::services::mcp_memory) fn memory_write(state:&SharedStoreState,rout
     object(body)?;
     match route{
         "context"=>memory_context::memory_context(state,body),
+        "managed-blocks/global-context/render"=>memory_managed_blocks::handle_global_context_render(body),
+        "managed-blocks/index/render"=>memory_managed_blocks::handle_memory_index_render(body),
+        "managed-blocks/excerpt/validate"=>memory_managed_blocks::handle_excerpt_validate(body),
         "sync"=>memory_sync(state,body),
         "save"|"delete"=>memory_edit(state,route,body),
         "history/save"|"history/delete"|"history/clear"=>history_edit(state,route,body),

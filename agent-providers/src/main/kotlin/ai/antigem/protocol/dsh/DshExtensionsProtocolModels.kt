@@ -1,5 +1,6 @@
 package ai.antigem.protocol.dsh
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -8,6 +9,7 @@ import kotlinx.serialization.json.buildJsonObject
 
 // ── Plugin Manager & Market Models ──────────────────────────────────────────
 
+@Serializable
 data class DshPluginBundle(
     val name: String,
     val version: String? = null,
@@ -26,6 +28,7 @@ data class DshPluginBundle(
     val displayTitle: String get() = title?.takeIf { it.isNotBlank() } ?: name.substringAfterLast("/")
 }
 
+@Serializable
 data class DshPluginEntry(
     val entryId: String,
     val rowId: String? = null,
@@ -35,6 +38,7 @@ data class DshPluginEntry(
     val diagnostic: String? = null
 )
 
+@Serializable
 data class DshPluginOperationResult(
     val applied: Boolean,
     val restartRequired: Boolean = false,
@@ -43,12 +47,14 @@ data class DshPluginOperationResult(
     val errorMessage: String? = null
 )
 
+@Serializable
 data class DshPluginRegistries(
     val configured: String? = null,
     val official: String = "https://registry.npmjs.org/",
     val mirror: String = "https://registry.npmmirror.com/"
 )
 
+@Serializable
 data class DshMarketIndexSummary(
     val url: String,
     val title: String? = null,
@@ -56,6 +62,7 @@ data class DshMarketIndexSummary(
     val error: String? = null
 )
 
+@Serializable
 data class DshMarketPlugin(
     val name: String,
     val title: String? = null,
@@ -72,6 +79,7 @@ data class DshMarketPlugin(
 
 // ── MCP Manager & Settings Models ───────────────────────────────────────────
 
+@Serializable
 data class DshMcpServerView(
     val name: String,
     val configured: Boolean = true,
@@ -87,6 +95,7 @@ data class DshMcpServerView(
     val isFailed: Boolean get() = state.equals("failed", ignoreCase = true) || state.equals("error", ignoreCase = true)
 }
 
+@Serializable
 data class DshMcpProbeResult(
     val ok: Boolean,
     val stage: String? = null,
@@ -96,6 +105,7 @@ data class DshMcpProbeResult(
     val errorMessage: String? = null
 )
 
+@Serializable
 data class DshSettingsNamespace(
     val ns: String,
     val revision: Int? = null,
@@ -134,6 +144,7 @@ data class DshSkillInfo(
     val modelInvocable: Boolean = true
 )
 
+@Serializable
 data class DshSlashCommand(
     val name: String,
     val description: String = "",
@@ -174,16 +185,19 @@ data class DshActionCard(
     }
 }
 
+@Serializable
 data class DshProviderInfo(
     val id: String,
     val name: String
 )
 
+@Serializable
 data class DshNativeAuth(
     val env: List<String> = emptyList(),
     val oauth: Boolean = false
 )
 
+@Serializable
 data class DshConfigurableProvider(
     val provider: String,
     val displayName: String,
@@ -196,6 +210,7 @@ data class DshConfigurableProvider(
     val error: String? = null
 )
 
+@Serializable
 data class DshDiscoveredModel(
     val id: String,
     val name: String? = null,
@@ -204,6 +219,7 @@ data class DshDiscoveredModel(
     val inputModalities: List<String> = emptyList()
 )
 
+@Serializable
 data class DshCredentialInfo(
     val configured: Boolean = false,
     val source: String? = null,
@@ -213,6 +229,7 @@ data class DshCredentialInfo(
 
 // ── Goal, Agent Team & Background Jobs Models ───────────────────────────────
 
+@Serializable
 data class DshGoalState(
     val id: String,
     val revision: Int = 0,
@@ -253,16 +270,9 @@ data class DshBackgroundJob(
     val isLive: Boolean get() = status == "running" || status == "stopping"
 }
 
-data class DshJobOutputFrame(
-    val type: String,
-    val text: String = "",
-    val nextOffset: Long? = null,
-    val job: DshBackgroundJob? = null,
-    val droppedGap: Boolean = false
-)
-
 // ── Connectors & Session References Models ──────────────────────────────────
 
+@Serializable
 data class DshConnectorButton(
     val label: String,
     val commandKind: String,
@@ -273,6 +283,7 @@ data class DshConnectorButton(
     val confirmLabel: String? = null
 )
 
+@Serializable
 data class DshConnectorOperation(
     val id: String,
     val kind: String? = null,
@@ -281,6 +292,7 @@ data class DshConnectorOperation(
     val cancellable: Boolean = false
 )
 
+@Serializable
 data class DshConnectorAccount(
     val key: String,
     val packageName: String,
@@ -294,6 +306,7 @@ data class DshConnectorAccount(
     val noticeText: String? = null
 )
 
+@Serializable
 data class DshSessionRefCandidate(
     val sessionId: String,
     val title: String,
@@ -304,6 +317,7 @@ data class DshSessionRefCandidate(
 
 // ── Schedules, Notifications & Alerts Models ────────────────────────────────
 
+@Serializable
 data class DshScheduleEntry(
     val id: String,
     val kind: String,
@@ -323,6 +337,7 @@ data class DshScheduleEntry(
     val isEnded: Boolean get() = status == "ended"
 }
 
+@Serializable
 data class DshScheduleDelivery(
     val scheduledAt: String,
     val deliveredAt: String,
@@ -330,6 +345,7 @@ data class DshScheduleDelivery(
     val targetSessionId: String
 )
 
+@Serializable
 data class DshAccountNotificationAction(
     val label: String,
     val isPrimary: Boolean = false,
@@ -337,6 +353,7 @@ data class DshAccountNotificationAction(
     val targetUrl: String? = null
 )
 
+@Serializable
 data class DshAccountNotification(
     val id: String,
     val title: String,
@@ -351,23 +368,6 @@ data class DshAccountAlert(
     val message: String
 ) {
     enum class Kind { QUOTA_EXHAUSTED, SESSION_EXPIRED, SIGN_IN_REQUIRED }
-}
-
-// ── Session Read State Models ───────────────────────────────────────────────
-
-data class DshSessionReadState(
-    val sessionId: String,
-    val completedTurn: Int = 0,
-    val failed: Boolean = false,
-    val readTurn: Int = 0,
-    val manualUnread: Boolean = false
-) {
-    val isUnread: Boolean get() = manualUnread || completedTurn > readTurn
-}
-
-sealed interface DshSessionReadFrame {
-    data class Baseline(val items: List<DshSessionReadState>) : DshSessionReadFrame
-    data class Changed(val state: DshSessionReadState) : DshSessionReadFrame
 }
 
 // ── Trajectory & Ledger Models ──────────────────────────────────────────────

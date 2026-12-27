@@ -6,58 +6,34 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.intOrNull
 
-// ── Protocol Decoders ───────────────────────────────────────────────────────
+// ── Thin Canonical DTO Decoders (wire normalization lives in Rust protocols/dsh_dtos.rs) ──
 
 object DshExtensionsProtocol {
 
-    fun decodePluginBundles(element: JsonElement): List<DshPluginBundle> {
-        val arr = element as? JsonArray ?: return emptyList()
-        return arr.mapNotNull { item ->
-            val obj = item as? JsonObject ?: return@mapNotNull null
-            val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val meta = obj["meta"] as? JsonObject
-            val title = localizedText(meta?.get("title")) ?: localizedText(obj["title"])
-            val description = localizedText(meta?.get("description")) ?: obj.str("description")
-            val errorObj = obj["error"] as? JsonObject
-            val errorMsg = errorObj?.str("message") ?: errorObj?.str("code") ?: obj.str("error")
-            DshPluginBundle(
-                name = name,
-                version = obj.str("version"),
-                title = title,
-                description = description,
-                official = obj.bool("official") == true,
-                optional = obj.bool("optional") == true,
-                installed = obj.bool("installed") == true,
-                enabled = obj.bool("enabled") == true,
-                removable = obj.bool("removable") == true,
-                source = obj.str("source"),
-                updateMode = obj.str("update"),
-                readOnlyReason = obj.str("readOnlyReason"),
-                errorMessage = errorMsg
-            )
-        }
+    private inline fun <reified T> decodeList(element: JsonElement?, vararg wrapKeys: String): List<T> {
+        val arr = when (element) {
+            is JsonArray -> element
+            is JsonObject -> wrapKeys.firstNotNullOfOrNull { element[it] as? JsonArray }
+            else -> null
+        } ?: return emptyList()
+        return arr.mapNotNull { runCatching { DshProtocol.json.decodeFromJsonElement<T>(it) }.getOrNull() }
     }
 
-    fun decodePluginEntries(element: JsonElement): List<DshPluginEntry> {
-        val arr = element as? JsonArray ?: return emptyList()
-        return arr.mapNotNull { item ->
-            val obj = item as? JsonObject ?: return@mapNotNull null
-            val id = obj.str("id") ?: obj.str("entryId") ?: return@mapNotNull null
-            DshPluginEntry(
-                entryId = id,
-                rowId = obj.str("rowId"),
-                moduleName = obj.str("name") ?: obj.str("moduleName"),
-                enabled = obj.bool("enabled") == true,
-                phase = obj.str("fiberPhase") ?: obj.str("phase"),
-                diagnostic = obj.str("diagnostic")
-            )
-        }
-    }
+    fun decodePluginBundles(element: JsonElement): List<DshPluginBundle> =
+        decodeList(element)
+
+    fun decodePluginEntries(element: JsonElement): List<DshPluginEntry> =
+        decodeList(element)
 
     fun decodePluginOperationResult(element: JsonElement): DshPluginOperationResult {
         val receipt = element as? JsonObject ?: return DshPluginOperationResult(applied = true)
-        // updateBundle reports the target operation in result; restore only describes the previous version.
+        if ("applied" in receipt && "application" !in receipt && "result" !in receipt && "restart" !in receipt && "error" !in receipt && "status" !in receipt) {
+            return runCatching { DshProtocol.json.decodeFromJsonElement<DshPluginOperationResult>(receipt) }
+                .getOrElse { DshPluginOperationResult(applied = false, errorMessage = it.message) }
+        }
         val obj = (receipt["result"] as? JsonObject)?.takeIf { "application" in it } ?: receipt
         val application = obj.str("application")
         val status = obj.str("status")
@@ -75,93 +51,31 @@ object DshExtensionsProtocol {
             restartRequired = if (application != null) application == "restart-required"
                 else obj.bool("restartRequired") == true || restartObj != null || status == "restart-required",
             restartReason = obj.str("restartReason") ?: restartObj?.str("reason"),
-            errorCode = errorObj?.str("code") ?: obj.str("code"),
+            errorCode = errorObj?.str("code") ?: obj.str("errorCode") ?: obj.str("code"),
             errorMessage = errorObj?.str("diagnostic") ?: errorObj?.str("message")
-                ?: obj.str("message") ?: obj.str("diagnostic")
+                ?: obj.str("errorMessage") ?: obj.str("message") ?: obj.str("diagnostic")
         )
     }
 
-    fun decodePluginRegistries(element: JsonElement): DshPluginRegistries {
-        val obj = element as? JsonObject ?: return DshPluginRegistries()
-        return DshPluginRegistries(
-            configured = obj.str("configured") ?: obj.str("resolved"),
-            official = obj.str("official") ?: "https://registry.npmjs.org/",
-            mirror = obj.str("npmmirror") ?: obj.str("mirror") ?: "https://registry.npmmirror.com/"
-        )
-    }
+    fun decodePluginRegistries(element: JsonElement): DshPluginRegistries =
+        runCatching { DshProtocol.json.decodeFromJsonElement<DshPluginRegistries>(element) }
+            .getOrElse { DshPluginRegistries() }
 
-    fun decodeMarketIndexes(element: JsonElement): List<DshMarketIndexSummary> {
-        val arr = element as? JsonArray ?: return emptyList()
-        return arr.mapNotNull { item ->
-            val obj = item as? JsonObject ?: return@mapNotNull null
-            val url = obj.str("url")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            DshMarketIndexSummary(
-                url = url,
-                title = localizedText(obj["title"]),
-                description = localizedText(obj["description"]),
-                error = obj.str("error")
-            )
-        }
-    }
+    fun decodeMarketIndexes(element: JsonElement): List<DshMarketIndexSummary> =
+        decodeList(element)
 
-    fun decodeMarketSearchResults(element: JsonElement): List<DshMarketPlugin> {
-        val root = element as? JsonObject ?: return emptyList()
-        val entries = (root["entries"] as? JsonArray) ?: (root["plugins"] as? JsonArray) ?: (root["items"] as? JsonArray) ?: return emptyList()
-        return entries.mapNotNull { item ->
-            val obj = item as? JsonObject ?: return@mapNotNull null
-            val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val versions = obj["versions"] as? JsonArray
-            val latest = versions?.firstOrNull() as? JsonObject
-            val latestVersion = latest?.str("version") ?: obj.str("version")
-            val installObj = latest?.get("install") as? JsonObject
-            val installSpec = installObj?.str("spec")
-                ?: latestVersion?.let { "$name@$it" }
-                ?: name
-            val installRegistry = installObj?.str("registry")
-            val installation = obj["installation"] as? JsonObject
-            val compat = latest?.get("compatibility") as? JsonObject
-            DshMarketPlugin(
-                name = name,
-                title = localizedText(obj["title"]),
-                description = localizedText(obj["description"]),
-                latestVersion = latestVersion,
-                installSpec = installSpec,
-                installRegistry = installRegistry,
-                installationStatus = installation?.str("status") ?: "not-installed",
-                installedVersion = installation?.str("installedVersion"),
-                compatible = compat?.bool("compatible") != false
-            )
-        }
-    }
+    fun decodeMarketSearchResults(element: JsonElement): List<DshMarketPlugin> =
+        decodeList(element, "entries", "plugins", "items")
 
-    fun decodeMcpServerViews(element: JsonElement): List<DshMcpServerView> {
-        val arr = element as? JsonArray ?: return emptyList()
-        return arr.mapNotNull { item ->
-            val obj = item as? JsonObject ?: return@mapNotNull null
-            val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val statusObj = obj["status"] as? JsonObject
-            val state = statusObj?.str("state") ?: "unknown"
-            val lastError = statusObj?.str("lastError")
-                ?: (statusObj?.get("result") as? JsonObject)?.str("cleanupError")
-                ?: statusObj?.str("reason")?.takeIf { state == "failed" }
-            val toolCount = statusObj?.int("toolCount")
-                ?: (statusObj?.get("tools") as? JsonArray)?.size
-            val authObj = obj["authorization"] as? JsonObject
-            DshMcpServerView(
-                name = name,
-                configured = obj.bool("configured") != false,
-                state = state,
-                lastError = lastError,
-                toolCount = toolCount,
-                authorizationUrl = authObj?.str("authorizeUrl") ?: authObj?.str("url"),
-                authorizationState = authObj?.str("state")
-            )
-        }
-    }
+    fun decodeMcpServerViews(element: JsonElement): List<DshMcpServerView> =
+        decodeList(element)
 
     fun decodeMcpProbeResult(element: JsonElement): DshMcpProbeResult {
         val obj = element as? JsonObject ?: return DshMcpProbeResult(ok = false, errorMessage = "无效响应")
-        val ok = obj.bool("ok") == true || obj.str("status") == "ok"
+        if (("toolNames" in obj || "serverName" in obj || "errorMessage" in obj) && "serverInfo" !in obj && "error" !in obj && "tools" !in obj) {
+            return runCatching { DshProtocol.json.decodeFromJsonElement<DshMcpProbeResult>(obj) }
+                .getOrElse { DshMcpProbeResult(ok = false, errorMessage = it.message) }
+        }
         val serverInfo = obj["serverInfo"] as? JsonObject
         val tools = ((obj["toolNames"] as? JsonArray) ?: (obj["tools"] as? JsonArray))?.mapNotNull { el ->
             when (el) {
@@ -170,17 +84,14 @@ object DshExtensionsProtocol {
                 else -> null
             }
         }.orEmpty()
-        val errorMsg = obj.str("error")
-            ?: (obj["error"] as? JsonObject)?.str("message")
-            ?: obj.str("message")
-            ?: obj.str("cleanupError")
         return DshMcpProbeResult(
-            ok = ok,
+            ok = obj.bool("ok") == true || obj.str("status") == "ok",
             stage = obj.str("stage"),
             serverName = serverInfo?.str("name"),
             serverVersion = serverInfo?.str("version"),
             toolNames = tools,
-            errorMessage = errorMsg
+            errorMessage = obj.str("error") ?: (obj["error"] as? JsonObject)?.str("message")
+                ?: obj.str("message") ?: obj.str("cleanupError")
         )
     }
 
@@ -209,66 +120,82 @@ object DshExtensionsProtocol {
         )
     }
 
-    fun decodeCommands(element: JsonElement): List<DshSlashCommand> {
+    fun decodeCommands(element: JsonElement): List<DshSlashCommand> =
+        decodeList(element, "commands", "items")
+
+    fun decodeProviderList(element: JsonElement): List<DshProviderInfo> =
+        decodeList(element)
+
+    fun decodeConfigurableProviders(element: JsonElement): List<DshConfigurableProvider> =
+        decodeList(element)
+
+    fun decodeDiscoveredModels(element: JsonElement): List<DshDiscoveredModel> =
+        decodeList(element)
+
+    fun decodeCredentialMap(element: JsonElement): Map<String, DshCredentialInfo> {
+        val obj = element as? JsonObject ?: return emptyMap()
+        val out = LinkedHashMap<String, DshCredentialInfo>()
+        for ((ref, v) in obj) {
+            runCatching { DshProtocol.json.decodeFromJsonElement<DshCredentialInfo>(v) }
+                .getOrNull()?.let { out[ref] = it }
+        }
+        return out
+    }
+
+    fun decodeGoalState(element: JsonElement?): DshGoalState? {
+        val root = element as? JsonObject ?: return null
+        val obj = (root["goal"] as? JsonObject) ?: root
+        val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return null
+        return DshGoalState(
+            id = id,
+            revision = obj.int("revision") ?: 0,
+            objective = obj.str("objective").orEmpty(),
+            phase = obj.str("phase") ?: "active",
+            activation = obj.str("activation") ?: root.str("activation")
+        )
+    }
+
+    fun decodeConnectorAccounts(element: JsonElement?): List<DshConnectorAccount> {
         val arr = when (element) {
             is JsonArray -> element
-            is JsonObject -> (element["commands"] as? JsonArray) ?: (element["items"] as? JsonArray)
-            else -> null
-        } ?: return emptyList()
+            is JsonObject -> element["accounts"] as? JsonArray ?: return emptyList()
+            else -> return emptyList()
+        }
         return arr.mapNotNull { item ->
-            val obj = item as? JsonObject ?: return@mapNotNull null
-            val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val input = obj["input"] as? JsonObject
-            DshSlashCommand(
-                name = name,
-                description = obj.str("description").orEmpty(),
-                definitionId = obj.str("definitionId"),
-                inputHint = input?.str("hint"),
-                acceptsAttachments = input?.bool("attachments") == true
-            )
+            runCatching { DshProtocol.json.decodeFromJsonElement<DshConnectorAccount>(item) }.getOrNull()
+                ?: (item as? JsonObject)?.str("key")?.takeIf { it.isNotBlank() }?.let { key ->
+                    DshConnectorAccount(key = key, packageName = item.str("packageName")?.takeIf { it.isNotBlank() } ?: key)
+                }
         }
     }
 
-    fun decodeProviderList(element: JsonElement): List<DshProviderInfo> =
-        decodeProviderListInternal(element)
-
-    fun decodeConfigurableProviders(element: JsonElement): List<DshConfigurableProvider> =
-        decodeConfigurableProvidersInternal(element)
-
-    fun decodeDiscoveredModels(element: JsonElement): List<DshDiscoveredModel> =
-        decodeDiscoveredModelsInternal(element)
-
-    fun decodeCredentialMap(element: JsonElement): Map<String, DshCredentialInfo> =
-        decodeCredentialMapInternal(element)
-
-    fun decodeGoalState(element: JsonElement?): DshGoalState? =
-        decodeGoalStateInternal(element)
-
-    fun decodeConnectorAccounts(element: JsonElement?): List<DshConnectorAccount> =
-        decodeConnectorAccountsInternal(element)
-
     fun decodeSessionRefCandidates(element: JsonElement?): List<DshSessionRefCandidate> =
-        decodeSessionRefCandidatesInternal(element)
+        decodeList(element)
 
     fun decodeScheduleCatalog(element: JsonElement?): List<DshScheduleEntry> =
-        decodeScheduleCatalogInternal(element)
+        decodeList(element, "items", "tasks")
 
     fun decodeScheduleEntry(element: JsonElement?): DshScheduleEntry? =
-        decodeScheduleEntryInternal(element)
+        element?.let { runCatching { DshProtocol.json.decodeFromJsonElement<DshScheduleEntry>(it) }.getOrNull() }
 
-    fun decodeScheduleCleanupCount(element: JsonElement?): Int? =
-        decodeScheduleCleanupCountInternal(element)
+    fun decodeScheduleCleanupCount(element: JsonElement?): Int? {
+        val obj = element as? JsonObject ?: return null
+        return listOf("deleted", "deletedCount", "count").firstNotNullOfOrNull { field ->
+            (obj[field] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 }
+        }
+    }
 
     fun decodeScheduleHistory(element: JsonElement?): List<DshScheduleDelivery> =
-        decodeScheduleHistoryInternal(element)
+        decodeList(element, "items", "deliveries")
 
     fun decodeAccountNotifications(element: JsonElement?): List<DshAccountNotification> =
-        decodeAccountNotificationsInternal(element)
+        decodeList(element, "notifications")
 }
 
 internal fun localizedText(el: JsonElement?): String? = when (el) {
     null, JsonNull -> null
     is JsonPrimitive -> el.contentOrNull?.takeIf { it.isNotBlank() }
-    is JsonObject -> el.str("zh") ?: el.str("zh-CN") ?: el.str("en") ?: el.values.firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { s -> s.isNotBlank() } }
+    is JsonObject -> el.str("zh") ?: el.str("zh-CN") ?: el.str("en")
+        ?: el.values.firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { s -> s.isNotBlank() } }
     else -> null
 }

@@ -41,23 +41,13 @@ object ProjectMemoryIndex {
         return PREFIX + memory.projectDir + "/" + memory.file
     }
 
-    private fun bounds(original: String, global: Boolean): IntRange? {
-        val startMarker = if (global) GLOBAL_START else START
-        val endMarker = if (global) GLOBAL_END else END
-        val start = original.indexOf(startMarker)
-        val end = original.indexOf(endMarker)
-        if (start < 0 && end < 0) return null
-        require(start >= 0 && end > start &&
-            original.indexOf(startMarker, start + startMarker.length) < 0 &&
-            original.indexOf(endMarker, end + endMarker.length) < 0 &&
-            (start == 0 || original[start - 1] == '\n') &&
-            (start + startMarker.length == original.length || original[start + startMarker.length] in "\r\n") &&
-            original.getOrNull(end - 1) == '\n' &&
-            (end + endMarker.length == original.length || original[end + endMarker.length] in "\r\n")) {
-            "原生指令的 Agclio 管理区块存在冲突，请手动检查。"
-        }
-        return start until (end + endMarker.length)
-    }
+    private fun bounds(original: String, global: Boolean): IntRange? = managedBlockSpan(
+        original = original,
+        startMarker = if (global) GLOBAL_START else START,
+        endMarker = if (global) GLOBAL_END else END,
+        allowEofAfterStart = true,
+        conflictMessage = "原生指令的 Agclio 管理区块存在冲突，请手动检查。"
+    )
 
     fun managedBlock(original: String, global: Boolean = false): String? = bounds(original, global)?.let { original.substring(it) }
 
@@ -262,7 +252,12 @@ class ProjectMemoryDistributor(context: Context) {
                     "OpenCode 索引路径已有非 Agclio 文件，请手动处理。"
                 }
             }
-            val text = ProjectMemoryIndex.render(target.text, refs, project.isEmpty())
+            val text = MemoryBridgeClient.renderMemoryIndexBlock(
+                original = target.text,
+                references = refs,
+                global = project.isEmpty(),
+                storageScope = storageScope
+            ).getOrNull()?.updated ?: ProjectMemoryIndex.render(target.text, refs, project.isEmpty())
             if (project.isEmpty()) globalPublisher.preflight(destination.globalTarget(), target, text, refs.isNotEmpty())
             if (project.isEmpty() || destination != ProjectMemoryTarget.OPENCODE || refs.isEmpty())
                 return@withContext Preview(project, destination, storageScope, selected.toList(), target, text, projectInventory = inventory)

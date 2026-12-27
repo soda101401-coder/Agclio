@@ -62,7 +62,13 @@ class AgyLearningImporter(context: Context) {
                     MemoryBridgeClient.storageScope() == storageScope) { "运行环境或记忆存储已切换，请重新读取。" }
             }
             verify()
-            val text = AgyLearningExcerpt.validate(snapshot.text, excerpt)
+            val validated = MemoryBridgeClient.validateLearningExcerpt(
+                source = snapshot.text,
+                excerpt = excerpt,
+                path = snapshot.path,
+                storageScope = storageScope
+            ).getOrNull()
+            val text = validated?.text ?: AgyLearningExcerpt.validate(snapshot.text, excerpt)
             val fresh = config.inspect(snapshot.target)
             check(fresh.runtimeId == snapshot.runtimeId && fresh.path == snapshot.path &&
                 fresh.exists && fresh.text == snapshot.text) { "原生文件已修改，请重新读取后确认。" }
@@ -71,7 +77,7 @@ class AgyLearningImporter(context: Context) {
             verify()
             val origin = AgyLearningExcerpt.origin(snapshot, text)
             if (origin.alreadyImported(existing, project)) return@withLock false
-            val saved = MemoryBridgeClient.save(id = null, file = AgyLearningExcerpt.fileName(snapshot.path, text),
+            val saved = MemoryBridgeClient.save(id = null, file = validated?.fileName ?: AgyLearningExcerpt.fileName(snapshot.path, text),
                 scope = if (project == null) "global" else "project", project = project, mode = "passive",
                 description = "AGY 原生知识 · ${snapshot.kind.title} · ${snapshot.target.name.orEmpty()}",
                 text = text, storageScope = storageScope, origin = origin).getOrThrow()
