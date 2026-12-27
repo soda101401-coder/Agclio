@@ -43,6 +43,17 @@ class ContextCompactTest {
         assertFalse(open.enabled)
     }
 
+    @Test fun nativeOwnerNotTitleDeterminesAgyCommandScope() {
+        val existing = chat.copy(title = "New Chat", workspaceUri = "/work")
+        val scope = agyCommandScope("hub", existing, existing.id, "debian")
+        assertEquals(existing.id, scope.cascadeId)
+        assertEquals("file:///work", scope.workspaceUri)
+        assertEquals("debian", scope.runtimeId)
+        assertTrue(contextCompact(existing, history, listOf(compact.copy(command = "/COMPACT")), false, hubScope = scope)!!.enabled)
+        assertEquals("", agyCommandScope("hub", existing, null, "ubuntu").cascadeId)
+        assertNotEquals(scope, scope.copy(runtimeId = "ubuntu"))
+    }
+
     @Test fun slashMenuAndPanelIgnoreDisconnectedOrForeignCommandCatalogs() {
         val commands = listOf(AgentControlChoice("compact", "/compact"))
         val controls = AgentChatControls("c", AgentConnection.READY, commands = commands)

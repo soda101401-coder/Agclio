@@ -141,9 +141,8 @@ internal fun ChatViewModel.focusedSlashCommandsFor(conv: Conversation?, draftAge
     val rust = if (mode.isAcp) controls.liveAcpCommands(key?.conversationId)
         else key?.let { UnifiedSlashCommands.fromFocusedControls(it.conversationId, controls) }.orEmpty()
     if (mode.isAgy && !mode.isAcp) {
-        val listed = conv?.id?.takeIf { id -> conversations.value.any { it.id == id } }
         val cached = ai.antigem.data.remote.SlashCommandsCache.getCachedSync(
-            agyCommandScope(ai.antigem.data.preferences.AuthPreferences.currentHubUrl, conv, listed),
+            agyBackend.commandScope(ai.antigem.data.preferences.AuthPreferences.currentHubUrl, conv),
         )
         return UnifiedSlashCommands.mergeBackendCommands(rust, cached)
     }

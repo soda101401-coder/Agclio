@@ -98,15 +98,8 @@ internal fun BoxScope.TimelineSlashSuggestions(
             isCodexChat -> viewModel.refreshCodexSkills(includeExtensions = true)
             isOpenCodeChat -> viewModel.refreshOpenCodeSlashCommands()
             isDshChat -> viewModel.refreshDshSlashCommands()
-            isAgyChat && systemConnectionState.isHubOnline -> SlashCommandsCache.refresh(agyHubUrl,
-                scope = SlashCommandsCache.Scope(
-                    agyHubUrl,
-                    currentConv?.id.orEmpty().takeIf { isExistingConversation }.orEmpty(),
-                    currentConv?.workspaceUri.orEmpty().let {
-                        if (it.isBlank() || it.startsWith("file://")) it else "file://$it"
-                    },
-                    currentConv?.cloudProjectId.orEmpty()
-                ))
+            isAgyChat -> SlashCommandsCache.refresh(agyHubUrl,
+                scope = viewModel.agyBackend.commandScope(agyHubUrl, currentConv))
         }
     }
 

@@ -29,6 +29,7 @@ object SlashCommandsCache {
         val cascadeId: String = "",
         val workspaceUri: String = "",
         val projectId: String = "",
+        val runtimeId: String? = null,
     )
 
     enum class Source { NATIVE, UNAVAILABLE }
@@ -53,7 +54,8 @@ object SlashCommandsCache {
             buildJsonObject {
                 if (selected.projectId.isNotBlank()) put("projectId", selected.projectId)
                 else if (selected.workspaceUri.isNotBlank()) put("workspaceUri", selected.workspaceUri)
-                origin.generation?.let { put("generation", it) }
+                // Rust resolves and verifies the stored native owner for existing sessions.
+                if (draft) origin.generation?.let { put("generation", it) }
             },
             mayDispatch = current,
             runtimeId = origin.runtimeId.takeIf { draft },
@@ -82,12 +84,12 @@ object SlashCommandsCache {
 
     private fun binding(scope: Scope): Key? {
         if (scope.hubUrl != AuthPreferences.currentHubUrl) return null
-        val rpc = if (scope.cascadeId.isBlank()) LocalServerManager.currentAgyHubRpcBinding()
-            else LocalServerManager.agyHubRpcBindingForCascade(scope.cascadeId)
-        if (LocalServerManager.ownsAgyHub() && rpc == null) return null
-        return Key(scope, rpc?.runtimeId, rpc?.hostGeneration, rpc?.generation,
-            rpc?.let { LocalServerManager.agyHubAccountRevision(it.runtimeId) }
-                ?: LocalServerManager.agyHubPreviewStatus.value.accountRevision,
+        // Existing cascades are owned by Rust, not the legacy Android cascade table.
+        val runtime = if (AuthPreferences.isRemoteEndpoint()) null else scope.runtimeId
+            ?: if (scope.cascadeId.isBlank()) app?.let { ai.antigem.data.local.RuntimeEnvironments.current(it).id } else null
+        val rpc = runtime?.let { LocalServerManager.currentAgyHubRpcBinding(it) }
+        return Key(scope, runtime, rpc?.hostGeneration, rpc?.generation,
+            runtime?.let { LocalServerManager.agyHubAccountRevision(it) } ?: 0L,
             AgyAccounts.executionGeneration, AuthPreferences.currentBridgeHttpUrl,
             RustPublicServices.sharedBridgeScope(),
             if (AuthPreferences.isRemoteEndpoint()) "default"

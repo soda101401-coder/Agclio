@@ -123,6 +123,7 @@ impl AgyDriver {
                     let mut result = self.read_slash_definitions(&target,
                         if draft { "" } else { &key.conversation_id }, &params).await?;
                     if !result.is_object() { return Err(DriverError::unavailable("Invalid AGY slash catalog")); }
+                    if target.runtime_binding.is_some() { self.confirm_read_owner(&scoped, &target).await?; }
                     result["catalog"] = json!(super::interactions::project_slash_catalog(&result));
                     Ok(result)
                 }

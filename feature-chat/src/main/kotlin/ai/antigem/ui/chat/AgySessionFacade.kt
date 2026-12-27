@@ -774,10 +774,18 @@ class AgySessionFacade(
         }
     }
 
+    internal fun commandScope(hubUrl: String, conversation: Conversation?): SlashCommandsCache.Scope {
+        val existing = conversation?.id?.takeUnless(rustBackend::isDraft)
+        val runtime = if (!AuthPreferences.isRemoteEndpoint()) {
+            if (existing == null) RuntimeEnvironments.current(application).id else nativeRuntimeId(existing)
+        } else null
+        return agyCommandScope(hubUrl, conversation, existing, runtime)
+    }
+
     fun requestContextCompaction(hubScope: SlashCommandsCache.Scope?, onDeclined: () -> Unit): Boolean {
         val conversation = rustBackend.currentConversation.value ?: return false
         if (hubScope == null || hubScope.cascadeId != conversation.id ||
-            agyCommandScope(AuthPreferences.currentHubUrl, conversation, conversation.id) != hubScope) return false
+            commandScope(AuthPreferences.currentHubUrl, conversation) != hubScope) return false
         return rustBackend.compactConversation(
             id = conversation.id,
             params = buildJsonObject {

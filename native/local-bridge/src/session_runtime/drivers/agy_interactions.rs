@@ -446,32 +446,19 @@ pub(crate) fn resolve_native_slash_items(response: &Value, text: &str) -> Result
 /// Validates and builds the native `/compact` slash-command `TextOrScopeItem`
 /// from the `GetSlashCommands` response, rejecting third-party skills named `compact`.
 pub(crate) fn resolve_native_compact_item(slash_resp: &Value) -> Result<Value, DriverError> {
-    let commands = slash_resp["commands"]
-        .as_array()
-        .ok_or_else(|| DriverError::conflict("AGY Hub returned no slash commands for /compact"))?;
-    let mut matched: Option<&Value> = None;
-    for cmd in commands {
-        let info = &cmd["info"];
-        let name = info["name"]
-            .as_str()
-            .map(|n| n.trim_start_matches('/'))
-            .unwrap_or("");
-        let cmd_type = info["type"].as_str().unwrap_or("");
-        let has_plugin = info["plugin"]["name"]
-            .as_str()
-            .is_some_and(|p| !p.trim().is_empty());
-        if name == "compact" && cmd_type == "SLASH_COMMAND_TYPE_SYSTEM" && !has_plugin {
-            if matched.is_some() {
-                return Err(DriverError::conflict(
-                    "Ambiguous native /compact command definitions on AGY Hub",
-                ));
-            }
-            matched = Some(info);
-        }
-    }
-    let info = matched.ok_or_else(|| {
-        DriverError::not_implemented("AGY Hub session does not expose native system /compact")
+    let definition = command_definition(slash_resp, "compact").ok_or_else(|| {
+        DriverError::conflict("AGY Hub returned no unique native /compact command")
     })?;
+    let info = &definition["info"];
+    if native_command_type(info) != Some("command")
+        || info["plugin"]["name"].as_str().is_some_and(|p| !p.trim().is_empty())
+        || definition["arguments"].as_array().into_iter().flatten().any(|field| {
+            field["required"] == true && field["defaultValue"].as_str().unwrap_or_default().is_empty()
+        }) {
+        return Err(DriverError::not_implemented(
+            "AGY Hub session does not expose argument-free native system /compact",
+        ));
+    }
     Ok(json!({
         "item": {
             "slashCommand": {
@@ -998,5 +985,26 @@ mod unified_approval_tests {
         assert_eq!(allowed["interaction"]["permission"]["scope"],"PERMISSION_SCOPE_CONVERSATION");
         let denied=build_single_interaction_body("c","step:3",Some(&json!({"decision":"deny","feedback":"revise"})),None,Some(&item)).unwrap();
         assert_eq!(denied["interaction"]["permission"]["allow"],false);assert_eq!(denied["interaction"]["permission"]["userDenyInstruction"],"revise");
+    }
+}
+
+#[cfg(test)]
+mod compact_catalog_tests {
+    use super::*;
+
+    #[test]
+    fn native_compact_catalog_and_execution_agree() {
+        let native = json!({"info":{"name":"compact","type":1},"description":"Compact"});
+        let catalog = json!({"commands":[native.clone()]});
+        assert_eq!(project_slash_catalog(&catalog)[0]["type"], "command");
+        assert_eq!(resolve_native_compact_item(&catalog).unwrap()["item"]["slashCommand"]["info"], native["info"]);
+        let required = json!({"commands":[{"info":{"name":"compact","type":1},"arguments":[{"name":"reason","required":true}]}]});
+        assert_eq!(project_slash_catalog(&required)[0]["argumentHint"], "<reason>");
+        assert!(resolve_native_compact_item(&required).is_err());
+        let duplicate = json!({"commands":[native.clone(), native.clone()]});
+        assert!(project_slash_catalog(&duplicate).is_empty());
+        assert!(resolve_native_compact_item(&duplicate).is_err());
+        let plugin = json!({"commands":[{"info":{"name":"compact","type":2,"plugin":{"name":"skill"}}}]});
+        assert!(resolve_native_compact_item(&plugin).is_err());
     }
 }

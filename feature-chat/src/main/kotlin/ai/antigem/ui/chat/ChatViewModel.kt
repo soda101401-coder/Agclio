@@ -775,7 +775,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         ai.antigem.data.local.LocalAgentLifecycleSignal.commitModelSelection()
         val rawInput = originalEditorText ?: content.takeIf { origin.attachmentIds.isNotEmpty() }
         val pendingId = if (rawInput != null && (rawInput.isNotBlank() || origin.attachmentIds.isNotEmpty()) &&
-            !(origin.attachmentIds.isEmpty() && origin.agent == AgentKind.CODEX && content.trim().equals("/compact", true)) &&
+            !(origin.acpProvider == null && ((origin.agent == AgentKind.CODEX && origin.attachmentIds.isEmpty()) || origin.agent == AgentKind.AGY) && content.trim().equals("/compact", true)) &&
             !(origin.attachmentIds.isEmpty() && origin.agent == AgentKind.AGY && (content.trim().startsWith("/btw ", true) || content.trim().startsWith("/side ", true)))) {
             try { draftStore.stagePending(pendingInputScope(origin, origin.conversationId ?: "new", newChatAgent.value.name), rawInput, _attachments.value.filter { it.id in origin.attachmentIds }) }
             catch (_: Exception) {

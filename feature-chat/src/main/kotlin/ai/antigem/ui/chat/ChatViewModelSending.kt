@@ -200,7 +200,7 @@ private fun ChatViewModel.submitPreparedMessage(
     // routes do not use the Kotlin catalogue and must not depend on its readiness.
     val needsShortcutCatalog = PromptExpansion.needsCatalog(content) && run {
         val leading = content.trimStart().takeWhile { !it.isWhitespace() }
-        val nativeShortcut = leading.startsWith("/") && (
+        val nativeShortcut = (origin.acpProvider == null && origin.agent == AgentKind.AGY && content.trim().equals("/compact", true)) || leading.startsWith("/") && (
             UnifiedSlashCommands.nativeName(content, nativeCommandsForOrigin(origin)) != null ||
                 ai.antigem.data.agent.ProviderUiPolicy.forAgent(origin.agent).matchesNativeSlashAlias(leading)
             )
@@ -403,9 +403,9 @@ internal fun ChatViewModel.sendNow(
         pendingSubmissionId?.let { composerSendFeedbackBackend(origin)?.rejectLocalDelivery(it) }
         recoverDraft(id, true)
     }
-    if (origin.agent == AgentKind.CODEX && origin.acpProvider == null &&
-        batchAttachments.isEmpty() && content.trim().equals("/compact", ignoreCase = true)) {
-        return if (requestContextCompact(currentCompact())) SendMessageResult.SUBMITTED else SendMessageResult.REJECTED
+    if (origin.acpProvider == null && content.trim().equals("/compact", ignoreCase = true) &&
+        (origin.agent == AgentKind.AGY || (origin.agent == AgentKind.CODEX && batchAttachments.isEmpty()))) {
+        return if (requestContextCompact(currentCompact(), explicitNative = true)) SendMessageResult.SUBMITTED else SendMessageResult.REJECTED
     }
     if (origin.agent == AgentKind.AGY && origin.acpProvider == null &&
         batchAttachments.isEmpty()) {

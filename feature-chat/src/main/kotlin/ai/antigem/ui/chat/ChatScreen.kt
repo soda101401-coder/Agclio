@@ -185,8 +185,7 @@ fun ChatScreen(
     ReceiveDiffReviewDraft(viewModel, currentConv?.id, isReadOnlyChat, draftState)
     val attachmentActions = rememberChatAttachmentActions(viewModel)
     val effectiveSlashCommands = rememberChatSlashCommands(
-        mode, currentConv, listedConversationId, agyHubUrl,
-        systemConnectionState.isHubOnline, viewModel,
+        mode, currentConv, agyHubUrl, viewModel,
     )
 
     val focusedModelNames by viewModel.focusedModelNames.collectAsStateWithLifecycle()

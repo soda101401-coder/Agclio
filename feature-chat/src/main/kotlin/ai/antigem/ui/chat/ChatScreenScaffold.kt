@@ -236,8 +236,8 @@ internal fun ChatScreenScaffold(
                                         activeContextState.isCompacting || timelineUiState.attachments.isNotEmpty() ||
                                         viewModel.isUploadingAttachment.collectAsStateWithLifecycle().value,
                                     controls = composerUiState.routedControls,
-                                    hubScope = if (mode.isAgy) agyCommandScope(
-                                        timelineUiState.agyHubUrl, currentConv, currentConv?.id
+                                    hubScope = if (mode.isAgy) viewModel.agyBackend.commandScope(
+                                        timelineUiState.agyHubUrl, currentConv
                                     ) else null,
                                 ),
                                 cloudProjects = cloudProjects,

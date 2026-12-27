@@ -137,17 +137,20 @@ internal fun chatDisplayModel(
 internal fun rememberChatSlashCommands(
     mode: ChatAgentMode,
     conversation: ai.antigem.domain.model.Conversation?,
-    listedConversationId: String?,
     agyHubUrl: String,
-    hubOnline: Boolean,
     viewModel: ChatViewModel,
 ): List<ai.antigem.data.remote.SlashCommandItem> {
     val commands by viewModel.focusedBackendSlashCommands.collectAsStateWithLifecycle()
     if (mode.isAgy && !mode.isAcp) {
-        val scope = agyCommandScope(agyHubUrl, conversation, listedConversationId)
-        val identity by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
-        LaunchedEffect(scope, hubOnline, identity.accountRevision, identity.generation) {
-            if (hubOnline) ai.antigem.data.remote.SlashCommandsCache.getCommands(agyHubUrl, scope = scope)
+        val ownerSnapshot by viewModel.focusedRustSnapshots.collectAsStateWithLifecycle(initialValue = null)
+        val statuses by ai.antigem.data.local.LocalServerManager.agyHubStatuses.collectAsStateWithLifecycle()
+        // The snapshot triggers recomposition when Rust learns the native session owner.
+        val scope = remember(conversation, agyHubUrl, ownerSnapshot, statuses) {
+            viewModel.agyBackend.commandScope(agyHubUrl, conversation)
+        }
+        val identity = scope.runtimeId?.let(statuses::get)
+        LaunchedEffect(scope, identity?.phase, identity?.accountRevision, identity?.generation, identity?.hostGeneration) {
+            ai.antigem.data.remote.SlashCommandsCache.getCommands(agyHubUrl, scope = scope)
         }
     }
 

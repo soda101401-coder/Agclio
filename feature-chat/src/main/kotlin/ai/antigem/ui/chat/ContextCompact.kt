@@ -35,13 +35,14 @@ internal data class ContextCompact(
     val enabled get() = available && !busy
 }
 
-internal fun agyCommandScope(hubUrl: String, conv: Conversation?, listedId: String?) =
+internal fun agyCommandScope(hubUrl: String, conv: Conversation?, nativeId: String?, runtimeId: String? = null) =
     SlashCommandsCache.Scope(
-        hubUrl, cascadeId = listedId.takeIf { conv?.title != "New Chat" }.orEmpty(),
+        hubUrl, cascadeId = nativeId.orEmpty(),
         workspaceUri = conv?.workspaceUri.orEmpty().let {
             if (it.isBlank() || it.startsWith("file://")) it else "file://$it"
         },
         projectId = conv?.cloudProjectId.orEmpty(),
+        runtimeId = runtimeId,
     )
 
 // History may keep the previous catalog for display, but it cannot authorize a new action.
@@ -66,7 +67,7 @@ internal fun contextCompact(
         conv.agent == AgentKind.CODEX -> true // thread/compact/start uses the conversation ID.
         conv.agent == AgentKind.DSH -> nativeId.isNotBlank()
         conv.agent == AgentKind.OPENCODE -> false // Must wait for the native snapshot and confirm.
-        else -> commands.singleOrNull { it.command == "/compact" }?.let {
+        else -> commands.singleOrNull { it.command.equals("/compact", ignoreCase = true) }?.let {
             it.type == "command" && it.pluginName.isNullOrBlank() &&
                 (conv.agent != AgentKind.AGY || '<' !in it.argumentHint)
         } == true
@@ -78,7 +79,7 @@ internal fun contextCompact(
 internal fun ChatViewModel.currentCompact(): ContextCompact? {
     val conv = currentConversation.value ?: return null
     val hubScope = if (conv.agent == AgentKind.AGY && conv.acpProvider == null)
-        agyCommandScope(AuthPreferences.currentHubUrl, conv, conv.id.takeIf { id -> conversations.value.any { it.id == id } })
+        agyBackend.commandScope(AuthPreferences.currentHubUrl, conv)
     else null
     val commands = focusedSlashCommandsFor(conv, newChatAgent.value)
     return contextCompact(conv, messages.value, commands,
@@ -88,12 +89,16 @@ internal fun ChatViewModel.currentCompact(): ContextCompact? {
         hubScope = hubScope)
 }
 
-internal fun ChatViewModel.requestContextCompact(target: ContextCompact?, onSubmitted: (() -> Unit)? = null): Boolean {
+internal fun ChatViewModel.requestContextCompact(target: ContextCompact?, explicitNative: Boolean = false, onSubmitted: (() -> Unit)? = null): Boolean {
     fun declined(): Boolean {
         agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.context_compact_not_sent))
         return false
     }
-    if (target == null || !target.enabled || target != currentCompact()) return declined()
+    // Explicit native /compact still asks Rust to verify the live AGY catalog.
+    // A stale or absent UI catalog never turns that action into an ordinary prompt.
+    if (target == null || target.busy || target != currentCompact() ||
+        (!target.available && !(explicitNative && target.agent == AgentKind.AGY && target.provider == null &&
+            target.hubScope?.cascadeId == target.id))) return declined()
     val origin = currentSendOrigin()
     if (origin.conversationId != target.id || origin.agent != target.agent || origin.acpProvider != target.provider ||
         origin.attachmentIds.isNotEmpty() ||
