@@ -232,10 +232,8 @@ private fun RustPublicServices.sharedMemoryRoute(
     if (!LocalServerManager.rustHostAvailable(context))
         throw IOException("当前 Rust 持久化服务不可用，请检查本地运行服务。")
     val operation = request.url.encodedPath.removePrefix("/api/memory/")
-    val reads = setOf("list", "search", "applied", "history/list", "history/get", "history/export")
-    val writes = setOf("context", "sync", "save", "delete", "history/save", "history/delete", "history/clear", "history/import", "undo/preview", "undo")
-    if (!(request.method == "GET" && operation in reads || request.method == "POST" && operation in writes))
-        throw IOException("此旧版自动记忆操作已停用。")
+    // The scoped Rust memory dispatcher owns operations. Do not mirror its
+    // route table here (new native operations must not be blocked by Android).
     val profile = AgentPersistentStorage.activeProfile(context)
     AgentPersistentStorage.ensureSharedMemoryMigrated(context, profile)
     val memoryHome = AgentPersistentStorage.hostMemoryHome(context, profile).canonicalFile

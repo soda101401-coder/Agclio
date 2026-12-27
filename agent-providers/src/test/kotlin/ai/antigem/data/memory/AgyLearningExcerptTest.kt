@@ -12,20 +12,18 @@ class AgyLearningExcerptTest {
         val ref = "~/.agclio/memory/global/fact.md"
         val original = "native lesson\n" + NativeGlobalContextBlock.START +
             "\nmanaged instruction\n" + NativeGlobalContextBlock.END + "\n"
-        val content = ProjectMemoryIndex.render(original, listOf(ref), global = true)
+        val content = original + "<!-- agclio:global-memory:start -->\n- `$ref`\n<!-- agclio:global-memory:end -->\n"
         assertEquals("native lesson", AgyLearningExcerpt.validate(content, "native lesson"))
         assertTrue(runCatching { AgyLearningExcerpt.validate(content, "managed instruction") }.isFailure)
         assertTrue(runCatching { AgyLearningExcerpt.validate(content, ref) }.isFailure)
         assertTrue(runCatching { AgyLearningExcerpt.validate(content,
             checkNotNull(ProjectMemoryIndex.managedBlock(content, global = true))) }.isFailure)
     }
-    @Test fun rejectsCircularIndexAndKeepsStableIdentity() {
+    @Test fun rejectsCircularIndex() {
         val ref = "~/.agclio/memory/projects/example-1/fact.md"
-        val content = ProjectMemoryIndex.render("lesson\n", listOf(ref))
+        val content = "lesson\n<!-- agclio:project-memory:start -->\n- `$ref`\n<!-- agclio:project-memory:end -->\n"
         assertEquals("lesson", AgyLearningExcerpt.validate(content, "lesson"))
         assertTrue(runCatching { AgyLearningExcerpt.validate(content, ref) }.isFailure)
         assertTrue(runCatching { AgyLearningExcerpt.validate(content, checkNotNull(ProjectMemoryIndex.managedBlock(content))) }.isFailure)
-        assertEquals(AgyLearningExcerpt.fileName("/a", "x"), AgyLearningExcerpt.fileName("/a", "x"))
-        assertNotEquals(AgyLearningExcerpt.fileName("/a", "x"), AgyLearningExcerpt.fileName("/b", "x"))
     }
 }

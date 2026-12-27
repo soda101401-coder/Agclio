@@ -8,7 +8,6 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.security.MessageDigest
 
 /** Imports user-reviewed excerpts of saved native customizations, never /learn proposals. */
 object AgyLearningExcerpt {
@@ -41,11 +40,7 @@ object AgyLearningExcerpt {
         return NativeMemoryOrigin.capture("agy", kind, snapshot.path, snapshot.text, excerpt)
     }
 
-    fun fileName(path: String, text: String): String {
-        val hash = MessageDigest.getInstance("SHA-256").digest((path + "\u0000" + text).toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it.toInt() and 255) }
-        return "agy-learn-" + hash.take(24) + ".md"
-    }
+
 }
 
 class AgyLearningImporter(context: Context) {
@@ -67,8 +62,9 @@ class AgyLearningImporter(context: Context) {
                 excerpt = excerpt,
                 path = snapshot.path,
                 storageScope = storageScope
-            ).getOrNull()
-            val text = validated?.text ?: AgyLearningExcerpt.validate(snapshot.text, excerpt)
+            ).getOrThrow()
+            val text = validated.text
+            val fileName = checkNotNull(validated.fileName) { "Rust memory excerpt returned no filename" }
             val fresh = config.inspect(snapshot.target)
             check(fresh.runtimeId == snapshot.runtimeId && fresh.path == snapshot.path &&
                 fresh.exists && fresh.text == snapshot.text) { "原生文件已修改，请重新读取后确认。" }
@@ -77,7 +73,7 @@ class AgyLearningImporter(context: Context) {
             verify()
             val origin = AgyLearningExcerpt.origin(snapshot, text)
             if (origin.alreadyImported(existing, project)) return@withLock false
-            val saved = MemoryBridgeClient.save(id = null, file = validated?.fileName ?: AgyLearningExcerpt.fileName(snapshot.path, text),
+            val saved = MemoryBridgeClient.save(id = null, file = fileName,
                 scope = if (project == null) "global" else "project", project = project, mode = "passive",
                 description = "AGY 原生知识 · ${snapshot.kind.title} · ${snapshot.target.name.orEmpty()}",
                 text = text, storageScope = storageScope, origin = origin).getOrThrow()

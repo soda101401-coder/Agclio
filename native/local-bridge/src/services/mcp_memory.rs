@@ -299,8 +299,8 @@ pub async fn memory_dispatch(
         match (method.as_str(),route.as_str()) {
             ("GET","list") => Ok(json!({"success":true,"memories":collect_memories(&state.memory_root())?,"root":state.memory_root()})),
             ("GET","history/export") => legacy_persistence::history_export(state,&query),
-            ("GET","search"|"applied"|"history/list"|"history/get") => legacy_persistence::memory_read(state,&route,&query),
-            ("POST","context"|"sync"|"save"|"delete"|"history/save"|"history/delete"|"history/clear"|"history/import"|"undo/preview"|"undo") => {
+            ("GET",_) => legacy_persistence::memory_read(state,&route,&query),
+            ("POST",_) => {
                 let value=body.map(|Json(v)|v).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing JSON body"))?;
                 legacy_persistence::memory_write(state,&route,&value)
             }
@@ -848,4 +848,34 @@ fn durable_extraction_uses_atomic_existing_store_and_receipts(){
     assert!(extract_inventory(home,"work","default").unwrap().1.is_empty());
     let altered=vec!["file: another.md\nscope: global\nmode: passive\ndescription: fixture\nextraction-job: test-id-1\n---\nsynthetic other".to_owned()];
     assert!(apply_extracted_memory(home,"work","dot","codex","",&digest,&altered).is_err());
+}
+
+#[cfg(test)]
+mod managed_dispatch_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn managed_memory_commands_reach_the_shared_dispatcher() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = SharedStoreState { home_dir: temp.path().to_owned(), memory_namespace: None };
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("x-agclio-persistence-environment", "shared:fixture".parse().unwrap());
+        let reference = "~/.agclio/memory/global/note.md";
+        let original = format!("User rules\n<!-- agclio:global-memory:start -->\n- `{reference}`\n<!-- agclio:global-memory:end -->");
+        let cases = [
+            ("managed-blocks/global-context/render", json!({"original":"User rules\n","entries":[{"title":"Style","text":"Concise","nativeOnly":true}]}), "state"),
+            ("managed-blocks/index/render", json!({"original":"User rules\n","references":[reference],"global":true}), "updated"),
+            ("managed-blocks/index/observe", json!({"original":original,"global":true,"knownReferences":[reference]}), "references"),
+            ("managed-blocks/excerpt/validate", json!({"source":"Saved rule","excerpt":"Saved rule","path":"/rules.md"}), "fileName"),
+        ];
+        for (route, input, field) in cases {
+            let response = memory_dispatch(State(state.clone()), Method::POST, AxumPath(route.to_owned()),
+                Query(HashMap::new()), headers.clone(), Some(Json(input))).await;
+            assert_eq!(response.status(), axum::http::StatusCode::OK, "{route}");
+            let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+            let value: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(value["success"], true, "{route}");
+            assert!(!value[field].is_null(), "{route}: {value}");
+        }
+    }
 }

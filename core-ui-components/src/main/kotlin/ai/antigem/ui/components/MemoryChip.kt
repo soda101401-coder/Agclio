@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 /** Agent memory: the ```agclio-memory (and legacy ```antigem-memory) blocks agents write in their replies. */
@@ -131,8 +133,14 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     val currentScope = observedPersistenceStorageScope()
     val storageScope = remember(key) { currentScope }
     val scopeMatches = storageScope == currentScope && MemoryBridgeClient.canUndoLegacyBlock(storageScope)
-    var status by remember(key) { mutableStateOf<MemoryBridgeClient.Applied?>(null) }
-    var asked by remember(key) { mutableStateOf(false) }
+    var status by remember(key, storageScope, memoryNamespace) { mutableStateOf<MemoryBridgeClient.Applied?>(null) }
+    var asked by remember(key, storageScope, memoryNamespace) { mutableStateOf(false) }
+    var inventoryRevision by remember(storageScope, memoryNamespace) { mutableIntStateOf(0) }
+    LaunchedEffect(storageScope, memoryNamespace, scopeMatches, complete) {
+        if (scopeMatches && complete) ai.antigem.data.memory.MemoryInventoryObservation.observe(storageScope, memoryNamespace).collect {
+            inventoryRevision++
+        }
+    }
     var busy by remember(key) { mutableStateOf(false) }
     var error by remember(key) { mutableStateOf<String?>(null) }
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
@@ -142,20 +150,19 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     val scope = rememberCoroutineScope()
 
     val readError = stringResource(R.string.memory_receipt_read_error)
-    LaunchedEffect(key, storageScope, memoryNamespace, complete, enabled, changes, scopeMatches, readError) {
+    LaunchedEffect(key, storageScope, memoryNamespace, complete, enabled, changes, inventoryRevision, scopeMatches, readError) {
         confirmUndo = false
         undoPreview = null
         if (!complete || !scopeMatches) return@LaunchedEffect
-        status = null
-        error = null
-        asked = false
+        // Keep the verified receipt visible while the same owner's read refreshes.
+        // Do not turn every native write notification into a loading flash.
         // Keep the previous remote opt-in gate for historical block lookups.
         if (storageScope.startsWith("remote:") && !enabled) return@LaunchedEffect
         // The completion handler writes the block; the renderer only reads its receipt.
         val result = MemoryBridgeClient.applied(key, storageScope, memoryNamespace)
         ensureActive()
-        result.onSuccess { status = it }
-            .onFailure { error = it.message ?: readError }
+        result.onSuccess { status = it; error = null }
+            .onFailure { status = null; error = it.message ?: readError }
         asked = true
     }
 

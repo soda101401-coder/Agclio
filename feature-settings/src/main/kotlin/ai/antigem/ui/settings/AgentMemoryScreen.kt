@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsMorphingContent
@@ -85,7 +86,13 @@ private fun AgentMemoryScopedScreen(
     val loadError = readState?.error?.let { it.message ?: resources.getString(R.string.agclio_memory_ui_bridge_unreachable) }
     val memories = readState?.snapshot.orEmpty()
     val initialLoading = loading && readState?.snapshot == null
-    var requestedRevision by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var inventoryRevision by remember { mutableIntStateOf(0) }
+    var requestedRevision by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
+    LaunchedEffect(owner) {
+        ai.antigem.data.memory.MemoryInventoryObservation.observe(storageScope, namespace).collect {
+            inventoryRevision++
+        }
+    }
 
     var search by remember { mutableStateOf(AgentMemorySearch<MemoryBridgeClient.SearchResult>()) }
     val query = search.query
@@ -95,8 +102,8 @@ private fun AgentMemoryScopedScreen(
     // A memory with a blank id is a new one.
     var editing by remember { mutableStateOf<MemoryBridgeClient.Memory?>(null) }
 
-    LaunchedEffect(owner, changes, reload) {
-        val revision = changes to reload
+    LaunchedEffect(owner, changes, reload, inventoryRevision) {
+        val revision = Triple(changes, reload, inventoryRevision)
         val force = requestedRevision != null && requestedRevision != revision
         requestedRevision = revision
         if (force || isDotNamespace || MemorySettingsRead.projection.states.value[owner]?.snapshot == null) {
@@ -104,7 +111,7 @@ private fun AgentMemoryScopedScreen(
         }
     }
 
-    LaunchedEffect(query, changes) {
+    LaunchedEffect(query, changes, inventoryRevision) {
         if (query.isEmpty() || search.query != query) return@LaunchedEffect
         search = search.copy(response = null)
         delay(300)

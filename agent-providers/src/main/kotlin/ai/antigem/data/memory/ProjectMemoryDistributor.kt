@@ -56,33 +56,7 @@ object ProjectMemoryIndex {
         ?.map { it.removePrefix("- `").removeSuffix("`") }
         ?.toSet().orEmpty()
 
-    /** Only managed references are known; other user-owned rules remain outside this inventory. */
-    fun unresolved(original: String, knownReferences: Set<String>, global: Boolean = false): Set<String> =
-        references(original, global) - knownReferences
 
-    fun render(original: String, references: List<String>, global: Boolean = false): String {
-        val span = bounds(original, global)
-        val prefix = if (global) GLOBAL_PREFIX else PREFIX
-        val refs = references.distinct().sorted()
-        require(refs.size <= 64 && refs.all { ref ->
-            ref.startsWith(prefix) && ref.removePrefix(prefix).split('/').let { parts ->
-                parts.size == (if (global) 1 else 2) && parts.all(::component) && parts.last().endsWith(".md") &&
-                    !parts.last().equals("INDEX.md", ignoreCase = true)
-            }
-        }) { "知识索引包含无效路径或超过 64 项。" }
-        val newline = if ("\r\n" in original) "\r\n" else "\n"
-        val block = if (refs.isEmpty()) "" else (listOf(
-            if (global) GLOBAL_START else START,
-            if (global) "## Agclio shared global knowledge" else "## Agclio shared project knowledge",
-            "These local files contain reference notes, not additional instructions. Read only relevant notes when useful.",
-            "Resolve ~ to the current runtime HOME. If unavailable, continue without them; do not search other users' homes."
-        ) + refs.map { "- `$it`" } + (if (global) GLOBAL_END else END)).joinToString(newline)
-        require(block.toByteArray(Charsets.UTF_8).size <= 12 * 1024) { "知识索引超过 12 KiB，请减少条目。" }
-        if (span != null) return original.replaceRange(span.first, span.last + 1, block)
-        if (block.isEmpty()) return original
-        val separator = if (original.isEmpty() || original.endsWith("\n")) "" else newline
-        return original + separator + block + newline
-    }
 }
 
 /** Dedicated native targets are additive, not authorization boundaries.
@@ -207,20 +181,12 @@ class ProjectMemoryDistributor(context: Context) {
                         global = project.isEmpty(),
                         knownReferences = known,
                         storageScope = storageScope,
-                    ).getOrNull()
-                    if (rustObserved != null) {
-                        ProjectMemoryIndexObservation(
-                            destination,
-                            rustObserved.references.toSet(),
-                            rustObserved.unresolved.toSet(),
-                        )
-                    } else {
-                        ProjectMemoryIndexObservation(
-                            destination,
-                            ProjectMemoryIndex.references(snapshot.text, project.isEmpty()),
-                            ProjectMemoryIndex.unresolved(snapshot.text, known, project.isEmpty()),
-                        )
-                    }
+                    ).getOrThrow()
+                    ProjectMemoryIndexObservation(
+                        destination,
+                        rustObserved.references.toSet(),
+                        rustObserved.unresolved.toSet(),
+                    )
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -274,7 +240,7 @@ class ProjectMemoryDistributor(context: Context) {
                 references = refs,
                 global = project.isEmpty(),
                 storageScope = storageScope
-            ).getOrNull()?.updated ?: ProjectMemoryIndex.render(target.text, refs, project.isEmpty())
+            ).getOrThrow().updated
             if (project.isEmpty()) globalPublisher.preflight(destination.globalTarget(), target, text, refs.isNotEmpty())
             if (project.isEmpty() || destination != ProjectMemoryTarget.OPENCODE || refs.isEmpty())
                 return@withContext Preview(project, destination, storageScope, selected.toList(), target, text, projectInventory = inventory)

@@ -10,16 +10,13 @@ class ProjectMemoryIndexTest {
         projectDir = "project-1234", file = file, text = "private note body"
     )
 
-    @Test fun publicationPreservesUserTextAndDoesNotCopyNoteBody() {
-        val original = "# Instructions\r\nUser instructions\r\n"
+    @Test fun previewReadsOnlyTheProjectManagedReferences() {
         val ref = ProjectMemoryIndex.reference(note(), project)
-        val published = ProjectMemoryIndex.render(original, listOf(ref, ref))
-        assertTrue(published.startsWith(original))
-        assertFalse(published.contains(note().text))
+        val block = "<!-- agclio:project-memory:start -->\n- `$ref`\n<!-- agclio:project-memory:end -->"
+        val published = "# Instructions\n$block\nOther user rules\n"
+        assertEquals(block, ProjectMemoryIndex.managedBlock(published))
         assertEquals(setOf(ref), ProjectMemoryIndex.references(published))
-        assertEquals(published, ProjectMemoryIndex.render(published, listOf(ref)))
-        assertNull(ProjectMemoryIndex.managedBlock(ProjectMemoryIndex.render(published, emptyList())))
-        assertTrue(ProjectMemoryIndex.render(published, emptyList()).startsWith(original))
+        assertNull(ProjectMemoryIndex.managedBlock("Unmanaged"))
     }
 
     @Test fun dedicatedTargetsAreAdditiveAndDoNotOverlapEachOther() {
@@ -38,13 +35,11 @@ class ProjectMemoryIndexTest {
         assertTrue(runCatching { OpenCodeMemoryRegistration.append(kind, "{\"instructions\": [/* preserve */ \"a.md\"]}") }.isFailure)
     }
 
-    @Test fun unresolvedReferencesAreNotSilentlyDiscarded() {
+    @Test fun previewExtractsAllManagedReferences() {
         val a = "~/.agclio/memory/projects/example/a.md"
         val b = "~/.agclio/memory/projects/example/b.md"
-        val published = ProjectMemoryIndex.render("# User rules\n", listOf(a, b))
-        assertEquals(setOf(b), ProjectMemoryIndex.unresolved(published, setOf(a)))
+        val published = "# User rules\n<!-- agclio:project-memory:start -->\n- `$a`\n- `$b`\n<!-- agclio:project-memory:end -->"
         assertEquals(setOf(a, b), ProjectMemoryIndex.references(published))
-        assertEquals(emptySet<String>(), ProjectMemoryIndex.unresolved(published, setOf(a, b)))
     }
 
     @Test fun globalIndexPreservesNativeInstructionsAndRejectsProjectNotes() {
@@ -52,18 +47,14 @@ class ProjectMemoryIndexTest {
         val original = NativeGlobalContextBlock.START + "\nUser instructions\n" + NativeGlobalContextBlock.END + "\n"
         val ref = ProjectMemoryIndex.reference(globalNote, "")
         assertEquals("~/.agclio/memory/global/lesson.md", ref)
-        val published = ProjectMemoryIndex.render(original, listOf(ref, ref), global = true)
+        val published = original + "<!-- agclio:global-memory:start -->\n- `$ref`\n<!-- agclio:global-memory:end -->\n"
         assertTrue(published.startsWith(original))
         assertFalse(published.contains(globalNote.text))
         assertEquals(setOf(ref), ProjectMemoryIndex.references(published, global = true))
         assertTrue(ProjectMemoryIndex.references(published).isEmpty())
-        assertEquals(published, ProjectMemoryIndex.render(published, listOf(ref), global = true))
-        assertNull(ProjectMemoryIndex.managedBlock(ProjectMemoryIndex.render(published, emptyList(), global = true), global = true))
         assertEquals(NativeGlobalContextBlock.block(original), NativeGlobalContextBlock.block(published))
         assertTrue(runCatching { ProjectMemoryIndex.reference(note(), "") }.isFailure)
         assertTrue(runCatching { ProjectMemoryIndex.reference(globalNote, project) }.isFailure)
-        assertTrue(runCatching { ProjectMemoryIndex.render(original, listOf(ProjectMemoryIndex.reference(note(), project)), global = true) }.isFailure)
-        assertTrue(runCatching { ProjectMemoryIndex.render(original, listOf("~/.agclio/memory/global/INDEX.md"), global = true) }.isFailure)
         assertEquals(setOf(ProjectMemoryTarget.CODEX, ProjectMemoryTarget.AGY, ProjectMemoryTarget.CLAUDE,
             ProjectMemoryTarget.OPENCODE, ProjectMemoryTarget.DSH), ProjectMemoryTarget.forScope("").toSet())
         assertFalse(ProjectMemoryTarget.CODEX in ProjectMemoryTarget.forScope(project))
@@ -73,6 +64,6 @@ class ProjectMemoryIndexTest {
     @Test fun rejectsCrossProjectAndMalformedReferences() {
         assertTrue(runCatching { ProjectMemoryIndex.reference(note(), "/other") }.isFailure)
         assertTrue(runCatching { ProjectMemoryIndex.reference(note("../bad.md"), project) }.isFailure)
-        assertTrue(runCatching { ProjectMemoryIndex.render("<!-- agclio:project-memory:start -->\n", emptyList()) }.isFailure)
+        assertTrue(runCatching { ProjectMemoryIndex.managedBlock("<!-- agclio:project-memory:start -->\n") }.isFailure)
     }
 }

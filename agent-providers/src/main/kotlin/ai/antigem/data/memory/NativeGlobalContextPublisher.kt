@@ -49,34 +49,7 @@ object NativeGlobalContextBlock {
 
     fun block(original: String): String? = span(original)?.let { original.substring(it) }
 
-    /** Compare managed content only; unrelated changes in the user file are not drift. */
-    fun state(original: String, entries: List<GlobalContext.Entry>): NativeGlobalContextState {
-        val before = block(original)
-        val after = block(render(original, entries))
-        return when {
-            before == null && after == null -> NativeGlobalContextState.NO_INSTRUCTIONS
-            before == null -> NativeGlobalContextState.NOT_PUBLISHED
-            after == null -> NativeGlobalContextState.REMOVE_REQUIRED
-            before == after -> NativeGlobalContextState.IN_SYNC
-            else -> NativeGlobalContextState.UPDATE_REQUIRED
-        }
-    }
 
-    fun render(original: String, entries: List<GlobalContext.Entry>): String {
-        val range = span(original)
-        val active = entries.filter { it.enabled && it.nativeOnly && it.text.isNotBlank() }
-        val newline = if ("\r\n" in original) "\r\n" else "\n"
-        val body = active.joinToString("\n\n") {
-            require(!it.title.contains(START) && !it.title.contains(END) &&
-                !it.text.contains(START) && !it.text.contains(END)) { "指令包含保留的管理标记。" }
-            (if (it.title.isNotBlank()) "### ${it.title.trim()}\n" else "") + it.text.trim()
-        }.replace("\r\n", "\n").replace("\n", newline)
-        val next = if (body.isEmpty()) "" else listOf(START, "## Agclio user instructions", body, END).joinToString(newline)
-        require(next.toByteArray(Charsets.UTF_8).size <= 16 * 1024) { "原生全局指令超过 16 KiB，请精简。" }
-        if (range != null) return original.replaceRange(range.first, range.last + 1, next)
-        if (next.isEmpty()) return original
-        return original + (if (original.isEmpty() || original.endsWith("\n")) "" else newline) + next + newline
-    }
 }
 
 enum class NativeGlobalContextTarget(val label: String, val kind: Kind) {
@@ -187,16 +160,16 @@ class NativeGlobalContextPublisher(context: Context) {
                 entries = entries.map {
                     MemoryBridgeClient.GlobalContextBlockEntry(it.title, it.text, it.enabled, it.nativeOnly)
                 }
-            ).getOrNull()
-            val state = when (rustRender?.state) {
+            ).getOrThrow()
+            val state = when (rustRender.state) {
                 "no_instructions" -> NativeGlobalContextState.NO_INSTRUCTIONS
                 "not_published" -> NativeGlobalContextState.NOT_PUBLISHED
                 "in_sync" -> NativeGlobalContextState.IN_SYNC
                 "update_required" -> NativeGlobalContextState.UPDATE_REQUIRED
                 "remove_required" -> NativeGlobalContextState.REMOVE_REQUIRED
-                else -> NativeGlobalContextBlock.state(snapshot.text, entries)
+                else -> error("Invalid Rust instruction state")
             }
-            val updated = rustRender?.updated ?: NativeGlobalContextBlock.render(snapshot.text, entries)
+            val updated = rustRender.updated
             val diagnostic = try {
                 preflight(destination, snapshot, updated)
                 null
@@ -229,7 +202,7 @@ class NativeGlobalContextPublisher(context: Context) {
             entries = targetEntries.map {
                 MemoryBridgeClient.GlobalContextBlockEntry(it.title, it.text, it.enabled, it.nativeOnly)
             }
-        ).getOrNull()?.updated ?: NativeGlobalContextBlock.render(snapshot.text, targetEntries)
+        ).getOrThrow().updated
         preflight(destination, snapshot, updated)
         return Preview(destination, snapshot, entries, updated)
     }

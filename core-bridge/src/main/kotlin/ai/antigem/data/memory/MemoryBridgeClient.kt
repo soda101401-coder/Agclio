@@ -581,34 +581,34 @@ object MemoryBridgeClient {
 
     @Serializable
     data class GlobalContextBlockRender(
-        val state: String = "",
-        val before: String? = null,
-        val after: String? = null,
-        val updated: String = "",
-        val changed: Boolean = false
+        val state: String,
+        val before: String?,
+        val after: String?,
+        val updated: String,
+        val changed: Boolean
     )
 
     @Serializable
     data class MemoryIndexBlockRender(
-        val before: String? = null,
-        val after: String? = null,
-        val references: List<String> = emptyList(),
-        val unresolved: List<String> = emptyList(),
-        val updated: String = "",
-        val changed: Boolean = false
+        val before: String?,
+        val after: String?,
+        val references: List<String>,
+        val unresolved: List<String>,
+        val updated: String,
+        val changed: Boolean
     )
 
     @Serializable
     data class MemoryIndexBlockObservation(
-        val before: String? = null,
-        val references: List<String> = emptyList(),
-        val unresolved: List<String> = emptyList()
+        val before: String?,
+        val references: List<String>,
+        val unresolved: List<String>
     )
 
     @Serializable
     data class LearningExcerptValidation(
-        val text: String = "",
-        val fileName: String? = null
+        val text: String,
+        val fileName: String?
     )
 
     suspend fun renderGlobalContextBlock(
