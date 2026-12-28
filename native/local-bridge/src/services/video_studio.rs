@@ -1,4 +1,4 @@
-//! Local Video Studio service & slim 4-tool MCP server (`/api/mcp/video`).
+//! Local Video Studio service & 7-tool MCP server (`/api/mcp/video`).
 //!
 //! Responsibilities:
 //! - Maintains immutable versioned `EditPlan v1..vN` sessions on disk under

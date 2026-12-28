@@ -28,7 +28,7 @@ fn tool_definitions() -> Value {
         json!(
         {
             "name": "video_session",
-            "description": "Discover saved video editing sessions (list/latest), register extra media assets (add_asset), or roll back / switch active plan version (undo/select_version).",
+            "description": "Discover saved video editing sessions (list/latest), register extra media assets (add_asset), synthesize narration voiceover directly onto the timeline (synthesize_voiceover), or roll back / switch active plan version (undo/select_version).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -36,9 +36,9 @@ fn tool_definitions() -> Value {
                     "planId": { "type": "string", "description": "Optional session plan ID (defaults to latest active session)." },
                     "version": { "type": "integer", "description": "1-based version number to activate when action is select_version." },
                     "asset": { "type": "object", "description": "Media asset to register when action is add_asset ({assetId, kind: video|image|audio, probe, label, audioProfile})." },
-                    "script": { "type": "string", "description": "Narration script text to synthesize into an offline voiceover WAV + exact sentence-timed transcript when action is synthesize_voiceover." },
-                    "speaker": { "type": "string", "description": "Optional Kokoro voice/speaker ID for synthesize_voiceover." },
-                    "speed": { "type": "number", "description": "Optional speech speed multiplier (0.7..1.5) for synthesize_voiceover." }
+                    "script": { "type": "string", "description": "Narration script text to synthesize into a 24kHz WAV voiceover + exact sentence-timed transcript and attach as primary voiceover (uses configured official Microsoft Azure Speech online TTS first, falling back to local Kokoro)." },
+                    "speaker": { "type": "string", "description": "Optional voice ID for synthesize_voiceover, e.g. Azure neural voices (zh-CN-XiaoxiaoNeural, zh-CN-YunxiNeural, zh-CN-YunjianNeural, zh-CN-YunyangNeural) or local Kokoro voice ID; omit to use the user's configured default voice." },
+                    "speed": { "type": "number", "description": "Optional speech speed multiplier (0.7..1.5, default 1.05) for synthesize_voiceover." }
                 },
                 "required": ["action"]
             }
@@ -238,7 +238,7 @@ pub(super) async fn video_mcp(
                     "protocolVersion": protocol,
                     "capabilities": { "tools": { "listChanged": false } },
                     "serverInfo": { "name": "agclio-video", "version": "1.0.0" },
-                    "instructions": "agclio-video: read captured Trend Browser snapshots with video_trends, inspect sessions with video_inspect, read compact transcripts with video_transcript, apply incremental edits with video_plan, and trigger device export with video_export."
+                    "instructions": "agclio-video: manage sessions, assets, and Azure/local voiceover with video_session; read Trend Browser snapshots with video_trends; inspect timeline/frames with video_inspect; read transcripts/captions with video_transcript; plan shots/briefs/reframe with video_storyboard; apply incremental edits with video_plan; and trigger verified device export with video_export."
                 }),
             )
         }
