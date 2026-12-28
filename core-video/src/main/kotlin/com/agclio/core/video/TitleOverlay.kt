@@ -31,6 +31,7 @@ class TitleOverlay(
     private val safeZone: SafeZone,
     private val items: List<OverlayItem>,
     private val customTypeface: Typeface? = null,
+    private val placement: TextPlacement? = null,
 ) : BitmapOverlay() {
 
     private val emptyBitmap: Bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
@@ -80,6 +81,12 @@ class TitleOverlay(
     private fun defaultSettings(position: OverlayPosition): OverlaySettings = settingsFor(position)
 
     private fun settingsFor(position: OverlayPosition): OverlaySettings {
+        placement?.let {
+            return StaticOverlaySettings.Builder()
+                .setOverlayFrameAnchor(0f, 0f)
+                .setBackgroundFrameAnchor(2f * it.x - 1f, 1f - 2f * it.y)
+                .build()
+        }
         val leftX = (-1f + 2f * safeZone.left.coerceIn(0.04f, 0.35f)).coerceIn(-0.92f, 0f)
         val rightX = (1f - 2f * safeZone.right.coerceIn(0.04f, 0.35f)).coerceIn(0f, 0.92f)
         val topY = (1f - 2f * safeZone.top.coerceIn(0.05f, 0.35f)).coerceIn(0.10f, 0.92f)
@@ -105,22 +112,24 @@ class TitleOverlay(
         if (titleText.isEmpty()) return emptyBitmap
         val subtitleText = item.subtitle?.trim()?.takeIf { it.isNotEmpty() }
 
-        val titleSize = when (item.kind) {
+        val titleSize = placement?.pixels(frameWidth, frameHeight) ?: when (item.kind) {
             OverlayKind.TITLE -> baseSizePx * 1.12f
             OverlayKind.CALLOUT -> baseSizePx * 0.92f
             OverlayKind.LOWER_THIRD -> baseSizePx * 0.86f
             OverlayKind.WATERMARK -> baseSizePx * 0.54f
+            OverlayKind.STICKER, OverlayKind.IMAGE -> return emptyBitmap
         }
         val subtitleSize = titleSize * 0.66f
 
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = when {
+                placement != null -> Color.WHITE
                 item.kind == OverlayKind.WATERMARK -> Color.argb(175, 255, 255, 255)
                 item.stylePreset == "bold_card" -> Color.rgb(0xFF, 0xD1, 0x66)
                 else -> Color.WHITE
             }
             textSize = titleSize
-            typeface = Typeface.create(customTypeface ?: Typeface.DEFAULT, Typeface.BOLD)
+            typeface = Typeface.create(customTypeface ?: Typeface.DEFAULT, placement?.style?.nativeStyle ?: Typeface.BOLD)
             setShadowLayer(titleSize * 0.10f, 0f, titleSize * 0.04f, Color.argb(160, 0, 0, 0))
         }
         val subtitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -130,8 +139,9 @@ class TitleOverlay(
         }
 
         val sideFrac = maxOf(safeZone.left, safeZone.right).coerceIn(0.05f, 0.25f)
-        val availWidth = (frameWidth * (1f - 2f * sideFrac)).roundToInt().coerceAtLeast(180)
-        val alignment = when (item.position) {
+        val availWidth = placement?.let { (frameWidth * it.widthFraction(frameWidth > frameHeight) - titleSize * 0.5f).roundToInt().coerceAtLeast(1) }
+            ?: (frameWidth * (1f - 2f * sideFrac)).roundToInt().coerceAtLeast(180)
+        val alignment = if (placement != null) Layout.Alignment.ALIGN_CENTER else when (item.position) {
             OverlayPosition.TOP_LEFT, OverlayPosition.BOTTOM_LEFT -> Layout.Alignment.ALIGN_NORMAL
             OverlayPosition.TOP_RIGHT, OverlayPosition.BOTTOM_RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
             else -> Layout.Alignment.ALIGN_CENTER
@@ -156,7 +166,7 @@ class TitleOverlay(
             for (i in 0 until subtitleLayout.lineCount) contentW = maxOf(contentW, subtitleLayout.getLineWidth(i))
         }
 
-        val hasCard = item.kind != OverlayKind.WATERMARK && item.stylePreset != "minimal"
+        val hasCard = placement == null && item.kind != OverlayKind.WATERMARK && item.stylePreset != "minimal"
         val padX = if (hasCard) titleSize * 0.56f else titleSize * 0.24f
         val padY = if (hasCard) titleSize * 0.34f else titleSize * 0.18f
         val accentW = if (item.kind == OverlayKind.LOWER_THIRD) (titleSize * 0.14f).coerceAtLeast(5f) else 0f

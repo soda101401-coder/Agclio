@@ -912,145 +912,8 @@ pub enum CaptionPreset {
     Off,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum CaptionBackgroundStyle {
-    #[default]
-    None,
-    GradientFade,
-    PerLine,
-    Block,
-}
-
-fn default_bg_color() -> String {
-    "#000000".to_owned()
-}
-
-fn default_bg_alpha() -> f32 {
-    0.72
-}
-
-fn default_bg_round_radius() -> f32 {
-    0.25
-}
-
-fn default_bg_padding() -> f32 {
-    0.35
-}
-
-/// Optional backdrop strip behind subtitle lines (feathered gradient fade, per-line strip, or block).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct CaptionBackground {
-    #[serde(default)]
-    pub style: CaptionBackgroundStyle,
-    #[serde(default = "default_bg_color")]
-    pub color: String,
-    #[serde(default = "default_bg_alpha")]
-    pub alpha: f32,
-    #[serde(default = "default_bg_round_radius")]
-    pub round_radius: f32,
-    #[serde(default = "default_bg_padding")]
-    pub padding: f32,
-}
-
-impl Default for CaptionBackground {
-    fn default() -> Self {
-        Self {
-            style: CaptionBackgroundStyle::None,
-            color: default_bg_color(),
-            alpha: default_bg_alpha(),
-            round_radius: default_bg_round_radius(),
-            padding: default_bg_padding(),
-        }
-    }
-}
-
-impl CaptionBackground {
-    pub fn clamped(self) -> Self {
-        Self {
-            style: self.style,
-            color: sanitize_hex_color(self.color, default_bg_color),
-            alpha: self.alpha.clamp(0.0, 1.0),
-            round_radius: self.round_radius.clamp(0.0, 1.0),
-            padding: self.padding.clamp(0.0, 1.0),
-        }
-    }
-}
-
-fn default_text_color() -> String {
-    "#FFFFFF".to_owned()
-}
-
-fn default_outline_color() -> String {
-    "#0C0C0E".to_owned()
-}
-
-fn default_outline_width() -> f32 {
-    0.35
-}
-
-fn default_soft_fade_ms() -> u32 {
-    120
-}
-
-fn sanitize_hex_color(raw: String, fallback: fn() -> String) -> String {
-    let trimmed = raw.trim();
-    if trimmed.starts_with('#')
-        && (trimmed.len() == 7 || trimmed.len() == 9)
-        && trimmed[1..].bytes().all(|b| b.is_ascii_hexdigit())
-    {
-        trimmed.to_owned()
-    } else {
-        fallback()
-    }
-}
-
-/// Fine-grained restrained subtitle styling (stroke color/width, soft fade-in/out, and optional backdrop strip).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct CaptionStyleConfig {
-    #[serde(default = "default_text_color")]
-    pub text_color: String,
-    #[serde(default = "default_true")]
-    pub outline: bool,
-    #[serde(default = "default_outline_color")]
-    pub outline_color: String,
-    #[serde(default = "default_outline_width")]
-    pub outline_width: f32,
-    #[serde(default = "default_soft_fade_ms")]
-    pub soft_fade_ms: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub background: Option<CaptionBackground>,
-}
-
-impl Default for CaptionStyleConfig {
-    fn default() -> Self {
-        Self {
-            text_color: default_text_color(),
-            outline: true,
-            outline_color: default_outline_color(),
-            outline_width: default_outline_width(),
-            soft_fade_ms: default_soft_fade_ms(),
-            background: None,
-        }
-    }
-}
-
-impl CaptionStyleConfig {
-    pub fn clamped(self) -> Self {
-        let text_color = sanitize_hex_color(self.text_color, default_text_color);
-        let outline_color = sanitize_hex_color(self.outline_color, default_outline_color);
-        Self {
-            text_color,
-            outline: self.outline,
-            outline_color,
-            outline_width: self.outline_width.clamp(0.0, 1.0),
-            soft_fade_ms: self.soft_fade_ms.min(600),
-            background: self.background.map(CaptionBackground::clamped),
-        }
-    }
-}
+mod typography;
+pub use typography::*;
 
 /// Normalized platform safe-zone margins (`0.0..1.0` fraction of frame width/height).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -1298,6 +1161,8 @@ pub struct EditPatch {
     pub caption_style: Option<CaptionStyleConfig>,
     #[serde(default)]
     pub clear_caption_style: bool,
+    #[serde(default)]
+    pub layout_preset: Option<LayoutPreset>,
 }
 
 impl EditRequest {
@@ -1559,6 +1424,11 @@ impl EditRequest {
         }
         if let Some(style) = patch.caption_style {
             self.caption_style = Some(style.clamped());
+        }
+        if let Some(preset) = patch.layout_preset {
+            let layout = CaptionLayout::initial(preset);
+            self.aspect_ratio = layout.aspect();
+            self.caption_style.get_or_insert_with(Default::default).layout = Some(layout);
         }
     }
 }

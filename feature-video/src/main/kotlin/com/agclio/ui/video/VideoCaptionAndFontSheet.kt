@@ -68,6 +68,8 @@ private val CAPTION_TEXT_SWATCHES = listOf(
 
 @Composable
 internal fun VideoCaptionSheet(
+    studio: VideoStudioUiState,
+    onApplyLayout: (com.agclio.core.video.EditPatch) -> Unit,
     selectedPreset: CaptionPreset,
     captionStyle: CaptionStyleConfig?,
     selectedFontId: String?,
@@ -117,6 +119,9 @@ internal fun VideoCaptionSheet(
                 .padding(bottom = AgclioDesign.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
+            studio.plan?.let { plan ->
+                CaptionCalibration(studio, plan, effectiveStyle, onApplyLayout)
+            }
             DsSectionHeader("底色条样式")
             UniformOptionGrid(
                 options = listOf(

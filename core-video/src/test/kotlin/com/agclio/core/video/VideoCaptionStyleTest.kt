@@ -9,6 +9,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VideoCaptionStyleTest {
+    @Test
+    fun layoutRoundTripsAndPinsTheEditedVersion() {
+        val portrait = CaptionLayout.initial(LayoutPreset.PORTRAIT)
+        assertEquals(575f, (portrait.caption.y - 0.5f) * 1920, 0.001f)
+        assertEquals(0.5f, CaptionLayout.initial(LayoutPreset.SPLIT).caption.y, 0f)
+        val wide = CaptionLayout.initial(LayoutPreset.LANDSCAPE).copy(locked = true)
+        assertEquals(0.94f, wide.caption.y, 0f)
+        assertEquals(0.7f, wide.caption.widthFraction(true), 0f)
+        val template = TypographyTemplate(CaptionStyleConfig(layout = wide), null, true, CaptionPreset.CLEAN)
+        assertEquals(template, TypographyTemplate.decode(template.encode()))
+        val patch = template.patch(4)
+        assertEquals(4, patch.expectedVersion)
+        assertEquals(AspectRatio.LANDSCAPE_16X9, patch.aspectRatio)
+        assertTrue(patch.clearCaptionFontId)
+    }
+
 
     private val json = Json {
         ignoreUnknownKeys = true

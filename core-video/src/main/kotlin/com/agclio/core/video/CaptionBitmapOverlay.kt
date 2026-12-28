@@ -34,7 +34,7 @@ class CaptionBitmapOverlay(
     private val frameHeight: Int,
     private val preset: CaptionPreset,
     private val safeZone: SafeZone,
-    private val captions: List<CaptionEvent>,
+    captions: List<CaptionEvent>,
     private val customTypeface: Typeface? = null,
     private val captionStyle: CaptionStyleConfig? = null,
 ) : BitmapOverlay() {
@@ -44,21 +44,22 @@ class CaptionBitmapOverlay(
     private var currentBitmap: Bitmap = emptyBitmap
     private var retiredBitmap: Bitmap? = null
 
-    private val textSizePx: Float = (minOf(frameWidth, frameHeight) * 0.052f).coerceIn(28f, 84f)
-    private val anchorY: Float =
+    private val layout = captionStyle?.layout
+    private val placement = layout?.caption
+    private val textSizePx: Float = placement?.pixels(frameWidth, frameHeight) ?: (minOf(frameWidth, frameHeight) * 0.052f).coerceIn(28f, 84f)
+    private val anchorX = placement?.let { 2f * it.x - 1f } ?: 0f
+    private val edgeY = if (layout != null && !layout.wide) 0f else -1f
+    private val anchorY: Float = placement?.let { 1f - 2f * it.y } ?:
         (-1f + 2f * safeZone.bottom.coerceIn(0.02f, 0.85f)).coerceIn(-0.96f, 0.70f)
 
     private val baseOverlaySettings: OverlaySettings = StaticOverlaySettings.Builder()
-        .setOverlayFrameAnchor(0f, -1f)
-        .setBackgroundFrameAnchor(0f, anchorY)
+        .setOverlayFrameAnchor(0f, edgeY)
+        .setBackgroundFrameAnchor(anchorX, anchorY)
         .build()
 
-    private val resolvedTypeface: Typeface =
-        if (customTypeface != null) {
-            Typeface.create(customTypeface, Typeface.BOLD)
-        } else {
-            Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
+    private val resolvedTypeface = Typeface.create(
+        customTypeface ?: Typeface.DEFAULT, placement?.style?.nativeStyle ?: Typeface.BOLD,
+    )
 
     private val effectiveBg: CaptionBackground? = when {
         captionStyle != null -> captionStyle.background?.takeIf { it.style != CaptionBackgroundStyle.NONE }
@@ -104,6 +105,13 @@ class CaptionBitmapOverlay(
         clearShadowLayer()
     }
 
+    private val singleWidth = placement?.let {
+        (frameWidth * it.widthFraction(frameWidth > frameHeight) - textSizePx * 0.45f).toInt().coerceAtLeast(1)
+    }
+    private val captions = singleWidth?.let { singleLineCues(captions, fillPaint, it.toFloat()) } ?: captions
+
+    internal fun previewFrames() = captions.map { it to renderCueBitmap(it) }
+
     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
         if (softFadeMs <= 0 || preset == CaptionPreset.OFF || captions.isEmpty()) {
             return baseOverlaySettings
@@ -113,8 +121,8 @@ class CaptionBitmapOverlay(
         val alpha = computeSoftFadeAlpha(timeMs, cue.outStartMs, cue.outEndMs, softFadeMs)
         if (alpha >= 0.995f) return baseOverlaySettings
         return StaticOverlaySettings.Builder()
-            .setOverlayFrameAnchor(0f, -1f)
-            .setBackgroundFrameAnchor(0f, anchorY)
+            .setOverlayFrameAnchor(0f, edgeY)
+            .setBackgroundFrameAnchor(anchorX, anchorY)
             .setAlphaScale(alpha)
             .build()
     }
@@ -155,7 +163,7 @@ class CaptionBitmapOverlay(
             val c = captions[mid]
             when {
                 timeMs < c.outStartMs -> hi = mid - 1
-                timeMs > c.outEndMs -> lo = mid + 1
+                timeMs >= c.outEndMs -> lo = mid + 1
                 else -> return c
             }
         }
@@ -167,9 +175,10 @@ class CaptionBitmapOverlay(
         if (text.isBlank()) return emptyBitmap
 
         val sideMarginFrac = maxOf(safeZone.left, safeZone.right)
-        val availWidth = (frameWidth * (1f - 2f * sideMarginFrac)).roundToInt().coerceAtLeast(160)
+        val availWidth = singleWidth ?: (frameWidth * (1f - 2f * sideMarginFrac)).roundToInt().coerceAtLeast(160)
         val fillLayout = StaticLayout.Builder.obtain(text, 0, text.length, fillPaint, availWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setMaxLines(if (singleWidth == null) Int.MAX_VALUE else 1)
             .setLineSpacing(0f, 1.24f)
             .setIncludePad(false)
             .build()
@@ -250,6 +259,7 @@ class CaptionBitmapOverlay(
         if (useOutline) {
             val strokeLayout = StaticLayout.Builder.obtain(text, 0, text.length, strokePaint, availWidth)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setMaxLines(if (singleWidth == null) Int.MAX_VALUE else 1)
                 .setLineSpacing(0f, 1.24f)
                 .setIncludePad(false)
                 .build()

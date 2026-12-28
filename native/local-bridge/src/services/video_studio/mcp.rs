@@ -69,6 +69,7 @@ fn tool_definitions() -> Value {
                 "properties": {
                     "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
                     "assetId": { "type": "string", "description": "Optional imported audio/voiceover assetId to inspect its local transcript (defaults to primary narration transcript)." },
+                    "captionSheet": { "type":"boolean", "description":"Read all numbered output captions with start/end milliseconds for the selected version." },
                     "silenceThresholdMs": { "type": "integer", "description": "Pause grouping threshold in ms (default 500)." },
                     "version": { "type": "integer", "description": "Read an immutable plan version." },
                     "startMs": { "type":"integer", "description":"Source transcript range start." },
@@ -82,6 +83,7 @@ fn tool_definitions() -> Value {
                 "shortFormPreset": { "type": "string", "enum": ["none", "feed_ad", "talking_head", "commentary_montage"], "description": "Curated short-form style preset setting pacing, 9:16 framing, caption style, and ducking guardrails." },
                 "style": { "type": "string", "enum": ["tight", "natural", "podcast"] },
                 "aspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "original"] },
+                "layoutPreset": { "type": "string", "enum": ["portrait", "split", "landscape"], "description": "Choose single-line typography and canvas for an unlocked plan. Read request.captionStyle.layout in video_inspect. When locked, update title text and timing within the saved layout." },
                 "captionPreset": { "type": "string", "enum": ["clean", "bold_card", "minimal", "off"] },
                 "captionFontId": { "type": "string", "description": "Optional user-imported local font ID (e.g. font_a1b2c3d4e5f6) applied to captions and optionally titles." },
                 "clearCaptionFontId": { "type": "boolean" },
@@ -487,6 +489,10 @@ pub(super) async fn handle_mcp_tool(
                     }
                     let version=args.get("version").and_then(Value::as_u64).and_then(|v|u32::try_from(v).ok()).unwrap_or(rec.active_version);
                     let Some(plan)=rec.plan(version)else{return mcp_tool_text(id,"Version not found".into(),true)};
+                    if args.get("captionSheet").and_then(Value::as_bool) == Some(true) {
+                        let rows: Vec<_> = plan.captions.iter().map(|c| json!([c.index, c.out_start_ms, c.out_end_ms, c.text])).collect();
+                        return mcp_tool_text(id, json!({"planId": plan.plan_id, "version": version, "captions": rows}).to_string(), false);
+                    }
                     let start=args.get("startMs").and_then(Value::as_u64).unwrap_or(0);
                     let end=args.get("endMs").and_then(Value::as_u64).unwrap_or(plan.probe.duration_ms);
                     if start>end||end>plan.probe.duration_ms{return mcp_tool_text(id,"Invalid source transcript range".into(),true);}

@@ -371,6 +371,8 @@ fun VideoStudioScreen(
         }
         VideoStudioSheet.CAPTION -> {
             VideoCaptionSheet(
+                studio = state,
+                onApplyLayout = controller::applyPatch,
                 selectedPreset = state.plan?.captionPreset ?: state.request.captionPreset,
                 captionStyle = state.plan?.captionStyle ?: state.request.captionStyle,
                 selectedFontId = state.plan?.captionFontId ?: state.request.captionFontId,
@@ -763,99 +765,3 @@ private fun VideoEmptyImportStage(
         }
     }
 }
-
-@Composable
-private fun VideoStudioBottomDock(
-    onOpenAiEdit: () -> Unit,
-    onOpenAspect: () -> Unit,
-    onOpenPackaging: () -> Unit,
-    onOpenPacing: () -> Unit,
-    onOpenAssets: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .dsEdgeMaterial(
-                base = MaterialTheme.colorScheme.background,
-                edge = DsEdge.Bottom,
-                solidFraction = 0.64f,
-            )
-            .navigationBarsPadding()
-            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        DockActionItem(
-            icon = DsRoundedIcons.Reasoning,
-            label = "智能剪辑",
-            onClick = onOpenAiEdit,
-            highlighted = true,
-            modifier = Modifier.weight(1f),
-        )
-        DockActionItem(
-            icon = DsRoundedIcons.Image,
-            label = "构图",
-            onClick = onOpenAspect,
-            modifier = Modifier.weight(1f),
-        )
-        DockActionItem(
-            icon = DsRoundedIcons.Palette,
-            label = "包装",
-            onClick = onOpenPackaging,
-            modifier = Modifier.weight(1f),
-        )
-        DockActionItem(
-            icon = DsRoundedIcons.Appearance,
-            label = "节奏",
-            onClick = onOpenPacing,
-            modifier = Modifier.weight(1f),
-        )
-        DockActionItem(
-            icon = DsRoundedIcons.FolderOpen,
-            label = "素材",
-            onClick = onOpenAssets,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun DockActionItem(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    highlighted: Boolean = false,
-    modifier: Modifier = Modifier,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val tint = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-    Column(
-        modifier = modifier
-            .heightIn(min = AgclioDesign.sizes.touchTarget)
-            .dsOpacityPressFeedback()
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(DsRoundedIcons.toolbarSize),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
-            color = tint,
-            maxLines = 1,
-        )
-    }
-}
-

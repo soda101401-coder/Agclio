@@ -902,6 +902,7 @@ mod tests {
             caption_font_id: Some("  font_a1b2c3d4e5f6  ".to_owned()),
             apply_font_to_titles: Some(false),
             caption_style: Some(CaptionStyleConfig {
+                layout: None,
                 text_color: "#FFF8EC".to_owned(),
                 outline: true,
                 outline_color: "#2B1E16".to_owned(),

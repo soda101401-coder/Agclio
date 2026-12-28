@@ -257,12 +257,19 @@ pub fn build_captions_with_audio(
     preset: CaptionPreset,
     max_units_per_line: usize,
 ) -> Vec<CaptionEvent> {
+    build_events(tokens, segments, audio_tracks, preset, max_units_per_line, false)
+}
+
+pub(crate) fn build_events(
+    tokens: &[Token], segments: &[KeptSegment], audio_tracks: &[AudioTrackClip],
+    preset: CaptionPreset, max_units_per_line: usize, single: bool,
+) -> Vec<CaptionEvent> {
     let spans = collect_primary_spans(segments, audio_tracks);
     if preset == CaptionPreset::Off || spans.is_empty() {
         return Vec::new();
     }
 
-    let max_cue_units = (max_units_per_line.max(6) * 2) as f32;
+    let max_cue_units = if single { max_units_per_line.max(1) as f32 } else { (max_units_per_line.max(6) * 2) as f32 };
     let mut kept: Vec<(&Token, u64, u64)> = tokens
         .iter()
         .filter(|t| {
@@ -298,14 +305,17 @@ pub fn build_captions_with_audio(
             out_end = out_start + 120;
         }
         let tok_refs: Vec<&Token> = bucket.iter().map(|(t, _, _)| *t).collect();
-        let text = join_tokens_text(&tok_refs);
+        let mut text = join_tokens_text(&tok_refs);
+        if single && text.contains(['\r', '\n']) {
+            text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        }
         if text.is_empty() {
             bucket.clear();
             return;
         }
-        let lines = wrap_caption_lines(&text, max_units_per_line);
-        let token_ids = bucket.iter().map(|(t, _, _)| t.id).collect();
-        let words = bucket
+        let lines = if single { vec![text.clone()] } else { wrap_caption_lines(&text, max_units_per_line) };
+        let mut token_ids = bucket.iter().map(|(t, _, _)| t.id).collect();
+        let mut words = bucket
             .iter()
             .map(|(t, ws, we)| CaptionWordTiming {
                 token_id: t.id,
@@ -314,6 +324,17 @@ pub fn build_captions_with_audio(
                 out_end_ms: (*we).max(*ws),
             })
             .collect();
+        if single {
+            if let Some(last) = events.last_mut().filter(|c| c.out_start_ms == out_start) {
+                last.text.push_str(&text);
+                last.lines = vec![last.text.clone()];
+                last.token_ids.append(&mut token_ids);
+                last.words.append(&mut words);
+                last.out_end_ms = last.out_end_ms.max(out_end);
+                bucket.clear();
+                return;
+            }
+        }
         events.push(CaptionEvent {
             index: events.len() + 1,
             out_start_ms: out_start,
@@ -334,7 +355,10 @@ pub fn build_captions_with_audio(
             None => false,
         };
 
-        if !bucket.is_empty() && (gap_break || bucket_units + tok_units > max_cue_units) {
+        if !bucket.is_empty()
+            && (gap_break || bucket_units + tok_units > max_cue_units)
+            && (!single || tok_out_start > bucket[0].1)
+        {
             flush(&mut bucket, &mut events, max_units_per_line);
             bucket_units = 0.0;
         }
@@ -350,6 +374,15 @@ pub fn build_captions_with_audio(
     }
 
     flush(&mut bucket, &mut events, max_units_per_line);
+    if single {
+        let mut end = segments.iter().map(|s| s.out_end_ms).max().unwrap_or(0);
+        for event in events.iter_mut().rev() {
+            event.out_end_ms = event.out_end_ms.min(end);
+            end = event.out_start_ms;
+        }
+        events.retain(|event| event.out_start_ms < event.out_end_ms);
+        for (index, event) in events.iter_mut().enumerate() { event.index = index + 1; }
+    }
     events
 }
 

@@ -661,17 +661,8 @@ object Media3VideoEngine {
         } else {
             null
         }
-        val textOverlays = plan.overlays.filter { it.kind != OverlayKind.STICKER && it.kind != OverlayKind.IMAGE }
+        overlays.addAll(titleTracks(plan, outW, outH, customTypeface))
         val stickerOverlays = plan.overlays.filter { it.kind == OverlayKind.STICKER || it.kind == OverlayKind.IMAGE }
-        if (textOverlays.isNotEmpty()) {
-            overlays += TitleOverlay(
-                frameWidth = outW,
-                frameHeight = outH,
-                safeZone = plan.safeZone,
-                items = textOverlays,
-                customTypeface = if (plan.applyFontToTitles) customTypeface else null,
-            )
-        }
         if (context != null) {
             for (pip in imagePips) {
                 val uri = resolvedUris[pip.assetId] ?: continue

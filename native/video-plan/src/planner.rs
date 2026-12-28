@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::breaks::{contains_cjk, visual_units};
-use crate::captions::build_captions_with_audio;
+mod subtitle_plan;
 use crate::model::{
     AssetKind, AudioTrackClip, AudioTrackRole, ClipEditOp, ClipTransition, CropFitMode, EditPlan,
     EditRequest, KeptSegment, MediaAsset, MediaProbe, OverlayItem, OverlayKind, PipTrackItem,
@@ -19,9 +18,6 @@ const MAX_RETAKE_LOOKBACK_MS: u64 = 12_000;
 const RETAKE_SENTENCE_PAUSE_MS: u64 = 1_500;
 const EYE_LINE_FOCUS_Y: f32 = 0.38;
 const LARGE_CUT_PUNCH_MS: u64 = 1_000;
-const MAX_CJK_CPS: f32 = 13.0;
-const MAX_LATIN_CPS: f32 = 20.0;
-const MIN_COMFORTABLE_CUE_MS: u64 = 300;
 const DEFAULT_IMAGE_DURATION_MS: u64 = 3_000;
 
 #[derive(Debug, Clone)]
@@ -540,7 +536,10 @@ pub fn build_plan_with_assets(
         out_cursor,
         &mut stats.warnings,
     );
-    let overlays = normalize_overlays(&raw_overlays, &asset_map, out_cursor, &mut stats.warnings);
+    let mut overlays = normalize_overlays(&raw_overlays, &asset_map, out_cursor, &mut stats.warnings);
+    if let Some(layout) = req.caption_style.as_ref().and_then(|style| style.layout) {
+        layout.position_titles(&mut overlays);
+    }
     let pip_tracks = normalize_pip_tracks(&raw_pips, &asset_map, out_cursor, &mut stats.warnings);
 
     stats.output_duration_ms = out_cursor;
@@ -563,44 +562,7 @@ pub fn build_plan_with_assets(
         ));
     }
 
-    let captions = build_captions_with_audio(
-        &tokens,
-        &kept_segments,
-        &audio_tracks,
-        req.caption_preset,
-        rules.max_caption_chars,
-    );
-
-    // Subtitle QC checks: reading speed (CPS) & flash-cue guard.
-    let mut fast_cues = 0usize;
-    let mut flash_cues = 0usize;
-    for cue in &captions {
-        let dur_ms = cue.out_end_ms.saturating_sub(cue.out_start_ms);
-        if dur_ms < MIN_COMFORTABLE_CUE_MS {
-            flash_cues += 1;
-        }
-        if dur_ms > 0 {
-            let cps = visual_units(&cue.text) / (dur_ms as f32 / 1000.0);
-            let limit = if contains_cjk(&cue.text) {
-                MAX_CJK_CPS
-            } else {
-                MAX_LATIN_CPS
-            };
-            if cps > limit {
-                fast_cues += 1;
-            }
-        }
-    }
-    if fast_cues > 0 {
-        stats.warnings.push(format!(
-            "{fast_cues} subtitle cue(s) exceed comfortable reading speed; consider shorter lines or slower pacing."
-        ));
-    }
-    if flash_cues > 0 {
-        stats.warnings.push(format!(
-            "{flash_cues} subtitle cue(s) are shorter than {MIN_COMFORTABLE_CUE_MS}ms."
-        ));
-    }
+    let captions = subtitle_plan::build(&tokens, &kept_segments, &audio_tracks, req, rules.max_caption_chars, &mut stats);
 
     EditPlan {
         plan_id: plan_id.into(),

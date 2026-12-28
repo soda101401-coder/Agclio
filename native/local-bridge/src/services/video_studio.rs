@@ -39,6 +39,8 @@ use agclio_video_plan::{
 use super::mcp_protocol::negotiate_mcp_protocol_version;
 use crate::session_runtime::host_requests::HostRequests;
 mod mcp;
+mod layout_edits;
+use layout_edits::apply_patches_core;
 mod jobs;
 mod timeline;
 mod range_edits;
@@ -493,7 +495,7 @@ async fn transact<T: Send + 'static>(
 async fn apply_patch_core(
     state: &VideoStudioState, plan_id: &str, patch: EditPatch,
 ) -> Result<(PlanSnapshot, Option<EditPlan>), EditError> {
-    apply_patches_core(state,plan_id,vec![patch]).await
+    layout_edits::commit_patches(state, plan_id, vec![patch], false).await
 }
 
 pub(super) fn effective_transcript<'a>(
@@ -514,29 +516,6 @@ pub(super) fn effective_transcript<'a>(
     &record.transcript
 }
 
-async fn apply_patches_core(
-    state:&VideoStudioState, plan_id:&str, patches:Vec<EditPatch>,
-)->Result<(PlanSnapshot,Option<EditPlan>),EditError>{
-    transact(state, plan_id, move |loaded| {
-        let mut record = loaded.ok_or_else(|| edit_error(StatusCode::NOT_FOUND,"Session not found"))?;
-        let previous = record.active_plan().cloned();
-        let mut next_req = record.active_request();
-        let active=previous.as_ref().ok_or_else(||edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Active video version missing"))?;
-        for patch in range_edits::resolve_patches(patches,active)? { next_req.apply_patch(patch); }
-        let next_version = record.versions.len() as u32 + 1;
-        let transcript = effective_transcript(&record, &next_req);
-        let plan = build_plan_with_assets(record.plan_id.clone(), next_version, &record.probe, &record.assets, transcript, &next_req);
-        let parent = Some(record.active_version);
-        record.requests.push(next_req);
-        record.versions.push(plan);
-        record.parent_versions.resize(next_version.saturating_sub(1) as usize, None);
-        record.parent_versions.push(parent);
-        record.active_version = next_version;
-        record.updated_at_ms = chrono::Utc::now().timestamp_millis();
-        let snap = snapshot(&record, next_version)?;
-        Ok((record, snap, previous))
-    }).await
-}
 
 async fn add_asset_core(
     state: &VideoStudioState,
