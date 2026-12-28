@@ -89,7 +89,7 @@ fun SlashCommandOverlay(
                     }
                 }
                 items(list, key = { "${it.type}_${it.command}_${it.path}" }) { item ->
-                    SlashRow(item, slashCommandPresentation(context, agent, item), runsOnTap(item)) { onPick(item) }
+                    SlashRow(item, slashCommandPresentation(context, agent, item), query, runsOnTap(item)) { onPick(item) }
                 }
             }
         }
@@ -97,9 +97,10 @@ fun SlashCommandOverlay(
 }
 
 @Composable
-private fun SlashRow(item: SlashCommandItem, presentation: SlashCommandPresentation, runs: Boolean, onClick: () -> Unit) {
+private fun SlashRow(item: SlashCommandItem, presentation: SlashCommandPresentation, query: String, runs: Boolean, onClick: () -> Unit) {
     val title = listOfNotNull(item.command, presentation.label).joinToString(" · ")
     val subtitle = listOf(item.argumentHint, presentation.description).filter { it.isNotBlank() }.joinToString("  ")
+    val highlightRanges = if (query.isBlank()) emptyList() else ComposerFuzzyMatcher.match(query, title)?.titleRanges.orEmpty()
     val tag = item.pluginName ?: when {
         item.type == "app" -> stringResource(R.string.slash_action_open)
         runs -> stringResource(R.string.slash_action_run)
@@ -107,6 +108,7 @@ private fun SlashRow(item: SlashCommandItem, presentation: SlashCommandPresentat
     }
     com.agclio.ui.designsystem.DsCompactRow(
         title = title, subtitle = subtitle.takeIf { it.isNotBlank() }, onClick = onClick,
+        titleHighlightRanges = highlightRanges,
         leading = {
             Icon(commandIcon(item), contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(DsRoundedIcons.fileTreeSize))

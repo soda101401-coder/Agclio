@@ -21,7 +21,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -65,9 +68,11 @@ fun DsCompactRow(
     enabled: Boolean = true,
     titleColor: Color? = null,
     inputEnabled: Boolean = true,
+    titleHighlightRanges: List<IntRange> = emptyList(),
 ) {
     DsListRowLayout(title, onClick, modifier, subtitle, leading, trailing, onLongClick,
-        false, selected, null, enabled, compact = true, titleColor = titleColor, inputEnabled = inputEnabled)
+        false, selected, null, enabled, compact = true, titleColor = titleColor, inputEnabled = inputEnabled,
+        titleHighlightRanges = titleHighlightRanges)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -88,6 +93,7 @@ private fun DsListRowLayout(
     titleColor: Color? = null,
     inputEnabled: Boolean = true,
     subtitleMaxLines: Int = 1,
+    titleHighlightRanges: List<IntRange> = emptyList(),
 ) {
     val design = AgclioDesign.spacing
     val colors = MaterialTheme.colorScheme
@@ -122,9 +128,24 @@ private fun DsListRowLayout(
             ) { leading() }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(design.xxs)) {
-            Text(title, style = if (compact) MaterialTheme.typography.bodyMedium else AgclioDesign.typography.rowTitle,
-                color = (titleColor ?: colors.onSurface).copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled),
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val resolvedTitleColor = (titleColor ?: colors.onSurface).copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled)
+            val resolvedTitleStyle = if (compact) MaterialTheme.typography.bodyMedium else AgclioDesign.typography.rowTitle
+            if (titleHighlightRanges.isEmpty()) {
+                Text(title, style = resolvedTitleStyle, color = resolvedTitleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                val highlightColor = colors.primary.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled)
+                val annotated = buildAnnotatedString {
+                    append(title)
+                    for (range in titleHighlightRanges) {
+                        val start = range.first.coerceIn(0, title.length)
+                        val end = (range.last + 1).coerceIn(start, title.length)
+                        if (end > start) {
+                            addStyle(SpanStyle(color = highlightColor, fontWeight = FontWeight.SemiBold), start, end)
+                        }
+                    }
+                }
+                Text(annotated, style = resolvedTitleStyle, color = resolvedTitleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, style = AgclioDesign.typography.rowSubtitle,
                     color = colors.onSurfaceVariant.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled),

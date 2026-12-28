@@ -122,11 +122,26 @@ internal fun BoxScope.TimelineSlashSuggestions(
                 effectiveCommands = effectiveSlashCommands,
                 preferNativeOnCollision = true,
             )
-            merged.filter { item ->
+            val eligible = merged.filter { item ->
                 val agyPositionValid = slashAgent != com.agclio.domain.model.AgentKind.AGY || agySlashAtStart ||
                     (item.type == "custom" && customCommands.any { it.name == item.name && it.pluginId.isBlank() && it.skill.isBlank() })
-                agyPositionValid && (item.type != "app" || canOpenSlashPage) &&
-                    slashCommandPresentation(context, slashAgent, item).matches(item, slashQuery)
+                agyPositionValid && (item.type != "app" || canOpenSlashPage)
+            }
+            if (slashQuery.isBlank()) {
+                eligible
+            } else {
+                eligible.mapNotNull { item ->
+                    val presentation = slashCommandPresentation(context, slashAgent, item)
+                    val title = listOfNotNull(item.command, presentation.label).joinToString(" · ")
+                    val aliases = listOfNotNull(
+                        item.name.takeIf { it.isNotBlank() },
+                        item.pluginName?.takeIf { it.isNotBlank() },
+                        item.argumentHint.takeIf { it.isNotBlank() },
+                        presentation.description.takeIf { it.isNotBlank() },
+                    )
+                    val match = ComposerFuzzyMatcher.match(slashQuery, title, aliases) ?: return@mapNotNull null
+                    item to match.score
+                }.sortedByDescending { it.second }.map { it.first }
             }
         }
     }
@@ -237,13 +252,16 @@ internal fun BoxScope.TimelineMentionSuggestions(
     val atQuery = mention?.query ?: ""
 
     var mentionResults by remember { mutableStateOf(UnifiedMentionResults()) }
+    val mentionGeneration = remember { java.util.concurrent.atomic.AtomicLong(0L) }
     LaunchedEffect(isAtMentioning, atQuery, mentionProjectPath, isDshChat, currentConv?.id, currentConv?.agent, currentConv?.acpProvider ) {
+        val gen = mentionGeneration.incrementAndGet()
         if (!isAtMentioning) {
             mentionResults = UnifiedMentionResults()
             return@LaunchedEffect
         }
         val trimmed = atQuery.trim()
-        if (trimmed.isNotEmpty()) delay(200)
+        if (trimmed.isNotEmpty()) delay(80)
+        if (mentionGeneration.get() != gen) return@LaunchedEffect
         coroutineScope {
             val dshJob = async {
                 if (isDshChat) viewModel.dshSessionRefCandidates(trimmed).getOrElse { emptyList() }
@@ -258,11 +276,29 @@ internal fun BoxScope.TimelineMentionSuggestions(
                     com.agclio.data.files.FileExplorerApi.searchFileNames(mentionProjectPath, trimmed, filesOnly = false)
                 } else emptyList()
             }
-            mentionResults = UnifiedMentionResults(
-                dshCandidates = dshJob.await(),
-                threadSuggestions = threadJob.await(),
-                fileSuggestions = fileJob.await(),
-            )
+            val rawDsh = dshJob.await()
+            val rawThreads = threadJob.await()
+            val rawFiles = fileJob.await()
+            if (mentionGeneration.get() != gen) return@coroutineScope
+            mentionResults = if (trimmed.isEmpty()) {
+                UnifiedMentionResults(
+                    dshCandidates = rawDsh,
+                    threadSuggestions = rawThreads,
+                    fileSuggestions = rawFiles,
+                )
+            } else {
+                UnifiedMentionResults(
+                    dshCandidates = rawDsh.sortedByDescending {
+                        ComposerFuzzyMatcher.match(trimmed, it.title, listOfNotNull(it.mention, it.cwd))?.score ?: 0
+                    },
+                    threadSuggestions = rawThreads.sortedByDescending {
+                        ComposerFuzzyMatcher.match(trimmed, it.title, listOf(it.preview))?.score ?: 0
+                    },
+                    fileSuggestions = rawFiles.sortedByDescending {
+                        ComposerFuzzyMatcher.match(trimmed, it.name, listOf(it.path))?.score ?: 0
+                    },
+                )
+            }
         }
     }
 
@@ -313,6 +349,7 @@ internal fun BoxScope.TimelineMentionSuggestions(
                     items(dshCandidates, key = { "dsh:${it.mention}" }) { item ->
                         com.agclio.ui.designsystem.DsCompactRow(
                             title = item.title,
+                            titleHighlightRanges = if (atQuery.isBlank()) emptyList() else ComposerFuzzyMatcher.match(atQuery, item.title)?.titleRanges.orEmpty(),
                             subtitle = item.mention +
                                 if (!item.sameWorkspace && !item.cwd.isNullOrBlank()) " · ${item.cwd}" else "",
                             leading = {
@@ -340,8 +377,10 @@ internal fun BoxScope.TimelineMentionSuggestions(
                         val preview = cleanThreadPreview(thread.preview)
                         val engine = unifiedEngineDisplayName(thread.primaryAgent)
                         val sub = if (preview.isNotBlank()) "$engine · $preview" else engine
+                        val threadTitle = thread.title.ifBlank { stringResource(R.string.thread_history_untitled) }
                         com.agclio.ui.designsystem.DsCompactRow(
-                            title = thread.title.ifBlank { stringResource(R.string.thread_history_untitled) },
+                            title = threadTitle,
+                            titleHighlightRanges = if (atQuery.isBlank()) emptyList() else ComposerFuzzyMatcher.match(atQuery, threadTitle)?.titleRanges.orEmpty(),
                             subtitle = sub,
                             leading = {
                                 Icon(DsRoundedIcons.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -367,6 +406,7 @@ internal fun BoxScope.TimelineMentionSuggestions(
                     items(fileSuggestions, key = { file -> "file:${file.path}" }) { file ->
                         com.agclio.ui.designsystem.DsCompactRow(
                             title = file.name, subtitle = file.path,
+                            titleHighlightRanges = if (atQuery.isBlank()) emptyList() else ComposerFuzzyMatcher.match(atQuery, file.name)?.titleRanges.orEmpty(),
                             leading = {
                                 AttachmentTypeBadge(
                                     name = file.name,
