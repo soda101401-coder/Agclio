@@ -2190,6 +2190,7 @@ class RustAgentChatBackend(
         if (policy.useNativeExtSelectedModel) dshNativeSelectedModel(snap.nativeExt)?.let { _selectedModelId.value = it }
         val (models, selectedModelId) = snapshotWithCatalog(snap).projectChatModels()
         models?.let { _availableModels.value = it }
-        selectedModelId?.let { _selectedModelId.value = it }
+        // Preserve an explicitly queued model for the next send; control rows still show native observations.
+        (snap.pendingCodexModel() ?: selectedModelId)?.let { _selectedModelId.value = it }
     }
 }

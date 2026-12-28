@@ -109,6 +109,22 @@ private fun SessionSnapshot.projectClaudeControl(option: ConfigOption): AgentCon
     return control
 }
 
+/** Offline requested settings are not the last native-observed selection. */
+internal fun SessionSnapshot.pendingCodexModel(): String? =
+    if (key.provider == ProviderId.CODEX)
+        (((nativeExt as? JsonObject)?.get("pendingConfig") as? JsonObject)?.get("model") as? JsonPrimitive)?.contentOrNull
+    else null
+
+private fun SessionSnapshot.projectCodexPendingControl(option: ConfigOption): AgentControl {
+    val control=option.toAgentControl()
+    if(option.id!="model" && option.id!="effort") return control
+    val pending=(nativeExt as? JsonObject)?.get("pendingConfig") as? JsonObject ?: return control
+    val value=(pending[option.id] ?: if(option.id=="effort")pending["reasoningEffort"] else null) ?: return control
+    val target=control.choices.firstOrNull { option.nativeComposerChoiceValue(it.id)==value }?.id
+        ?: (value as? JsonPrimitive)?.contentOrNull ?: return control
+    return control.copy(transition=AgentControlTransition(target,AgentControlWriteState.PreparedForNextTurn))
+}
+
 internal fun SessionSnapshot.projectChatControls(
     connection: AgentConnection,
     models: List<AiModel>,
@@ -161,6 +177,7 @@ internal fun SessionSnapshot.projectChatControls(
         options = when (provider) {
             ProviderId.ACP -> acpSessionOptions().map { it.control }
             ProviderId.CLAUDE -> configOptions.map { projectClaudeControl(it) }
+            ProviderId.CODEX -> configOptions.map { projectCodexPendingControl(it) }
             else -> configOptions.map { it.toAgentControl() }
         },
         context = ctx,

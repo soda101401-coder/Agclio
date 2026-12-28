@@ -85,7 +85,8 @@ impl CodexDriver {
             }
         }
         let merged = Value::Object(pending);
-        merge_config_options(&self.store, key, extract_config_options(&merged));
+        // These two controls are user intent until the native settings receipt.
+        merge_config_options(&self.store,key,extract_config_options(&merged).into_iter().filter(|o|!matches!(o.id.as_str(),"model"|"effort")).collect());
         self.store.apply_delta(
             key,
             SessionDelta::NativeExtPatched {
@@ -109,6 +110,7 @@ impl CodexDriver {
         let Some(mut payload) = pending.filter(|v| v.as_object().is_some_and(|m| !m.is_empty())) else {
             return;
         };
+        let pending_receipt=payload.clone();
         payload["threadId"] = json!(key.conversation_id);
         if let Ok(reply) = self
             .rpc(ctx, "thread/settings/update", payload.clone(), Duration::from_secs(15))
@@ -118,11 +120,12 @@ impl CodexDriver {
                 // An empty native ACK is acceptance, not an observed selection.
                 // The existing thread/settings/updated notification owns that state.
                 merge_config_options(&self.store, key, extract_config_options(&result["threadSettings"]));
-                self.store.apply_delta(
+                self.store.apply_delta_if(
                     key,
                     SessionDelta::NativeExtPatched {
                         patch: json!({ "pendingConfig": Value::Null }),
                     },
+                    |s|s.is_some_and(|s|s.native_ext["pendingConfig"]==pending_receipt),
                 );
             }
         }
@@ -521,6 +524,8 @@ impl ProviderDriver for CodexDriver {
                 .and_then(|s| s.native_ext.get("pendingConfig").cloned())
                 .filter(|v| v.as_object().is_some_and(|m| !m.is_empty()));
             let mut snapshot = build_codex_snapshot_with_store(Some(&self.store), key, result);
+            // Preserve the exact queued intent if native resume succeeded but its settings write fails.
+            if let Some(pending)=prior_pending.as_ref(){snapshot.native_ext["pendingConfig"]=pending.clone();}
             let expected = self.stamp_owner(&codex, &mut snapshot).map_err(|error| DriverError { outcome: None, ..error })?;
             let newly_admitted = self.attach_team_projection(&codex, &mut snapshot, result, launch).await;
             let Some(published) = publish_codex_resume(&self.store, &codex.native_requests(), snapshot, expected).await else {
@@ -1083,5 +1088,24 @@ mod permission_catalog_cwd_tests {
         assert!(permission_catalog_cwd(Some("../a"), None, false).is_err());
         let traversal = root.join("workspace").join("..").join("a");
         assert!(permission_catalog_cwd(traversal.to_str(), None, false).is_err());
+    }
+}
+
+#[cfg(test)]
+mod offline_control_receipt_tests {
+    use super::*;
+    #[test]
+    fn offline_model_and_effort_stay_pending_until_native_observed() {
+        let store=SessionStore::new();
+        let key=SessionKey::validated("default",ProviderId::Codex,"offline-config").unwrap();
+        let driver=CodexDriver::new(CodexSource::Mock(Arc::new(|_,_|panic!("offline staging must not send RPC")),None),store.clone());
+        merge_config_options(&store,&key,extract_config_options(&json!({"model":"old","effort":"medium"})));
+        let pending=driver.stage_offline_config(&key,&json!({"threadId":"offline-config","model":"new","effort":"high"}));
+        let snap=store.snapshot(&key).unwrap();
+        assert_eq!(snap.config_options.iter().find(|o|o.id=="model").unwrap().value,"old");
+        assert_eq!(snap.config_options.iter().find(|o|o.id=="effort").unwrap().value,"medium");
+        assert_eq!(snap.native_ext["pendingConfig"],pending);
+        assert_eq!(snap.native_ext["pendingConfig"]["model"],"new");
+        assert_eq!(snap.native_ext["pendingConfig"]["effort"],"high");
     }
 }

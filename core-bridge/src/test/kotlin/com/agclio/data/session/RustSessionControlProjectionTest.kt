@@ -171,4 +171,19 @@ class RustSessionControlProjectionTest {
         assertEquals("high",control.transition?.targetId)
         assertEquals(com.agclio.data.agent.AgentControlWriteState.PreparedForNextTurn,control.transition?.state)
     }
+
+    @Test fun codexOfflineChoiceKeepsNativeSelectionAndPendingModelForSend() {
+        val snap=runningSnapshot(ProviderId.CODEX,nativeExt=kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"pendingConfig":{"model":"new","effort":"high"}}"""
+        )).copy(configOptions=listOf(
+            ConfigOption(id="model",category="model",label="Model",value=JsonPrimitive("old"),choices=listOf(JsonPrimitive("old"),JsonPrimitive("new"))),
+            ConfigOption(id="effort",category="thought_level",label="Effort",value=JsonPrimitive("medium"),choices=listOf(JsonPrimitive("medium"),JsonPrimitive("high")))
+        ))
+        val controls=snap.projectChatControls(AgentConnection.READY,emptyList(),"old").options
+        val effort=controls.single{it.id=="effort"}
+        assertEquals("medium",effort.selectedId)
+        assertEquals("high",effort.transition?.targetId)
+        assertEquals(com.agclio.data.agent.AgentControlWriteState.PreparedForNextTurn,effort.transition?.state)
+        assertEquals("new",snap.pendingCodexModel())
+    }
 }
