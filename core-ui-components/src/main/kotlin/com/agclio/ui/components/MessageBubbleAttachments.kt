@@ -1,6 +1,8 @@
 package com.agclio.ui.components
 
 import com.agclio.core.resources.R
+import com.agclio.data.local.RustPublicServices
+import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.remote.HubMediaResolver
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsRoundedIcons
@@ -135,18 +137,6 @@ internal fun UserMessageImagesGrid(
     }
 }
 
-private fun isTextDocumentAttachment(attachment: com.agclio.domain.model.ChatAttachment): Boolean {
-    val mime = attachment.mimeType?.lowercase() ?: ""
-    val ext = (attachment.name.ifBlank { attachment.path }).substringAfterLast('.', "").lowercase()
-    return mime.startsWith("text/") || mime.contains("json") || mime.contains("javascript") ||
-        mime.contains("xml") || mime.contains("yaml") || mime.contains("toml") ||
-        mime.contains("markdown") || ext in listOf(
-            "txt", "md", "markdown", "patch", "diff", "kt", "kts", "java", "py", "js", "ts", "jsx", "tsx",
-            "html", "css", "json", "xml", "yaml", "yml", "toml", "sh", "bash", "c", "cpp",
-            "h", "hpp", "rs", "go", "sql", "gradle", "properties", "conf", "ini", "log", "env"
-        )
-}
-
 private fun formatAttachmentSize(sizeBytes: Long): String? =
     if (sizeBytes <= 0L) null else LocalEnvironmentManager.formatFileSize(sizeBytes)
 
@@ -159,7 +149,6 @@ private fun UserMessageDocumentRow(
     val context = LocalContext.current
     val fileLinkHandler = LocalFileLinkHandler.current
     val scope = rememberCoroutineScope()
-    val isText = remember(attachment.id, attachment.mimeType, attachment.name, attachment.path) { isTextDocumentAttachment(attachment) }
     val displayName = attachment.name.ifBlank {
         attachment.path.substringAfterLast('/').ifBlank { "Attachment" }
     }
@@ -199,12 +188,15 @@ private fun UserMessageDocumentRow(
         }
         val bridgeUrl = attachment.url?.takeIf { HubMediaResolver.isBridgeFileUrl(it) }
         if (bridgeUrl != null && attachment.localUri.isNullOrBlank()) {
-            // saved on the bridge (Claude chat): fetch it, then open like a local file
+            // The normal file opener inspects the authorized cache copy once, just like a chat file link.
+            val connection = RustPublicServices.editorConnectionScope()
             scope.launch {
+                if (connection != RustPublicServices.editorConnectionScope()) return@launch
                 val file = HubMediaResolver.downloadBridgeFile(context, bridgeUrl, attachment.name)
+                if (connection != RustPublicServices.editorConnectionScope()) return@launch
                 if (file == null) {
                     AppToastHelper.showToast(context.getString(R.string.message_bubble_attachment_unavailable, displayName), ChatToastType.ERROR)
-                } else if (isText && !com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+                } else if (!AuthPreferences.isRemoteEndpoint()) {
                     fileLinkHandler.openAttachmentPath(file.absolutePath)
                 } else {
                     try {
