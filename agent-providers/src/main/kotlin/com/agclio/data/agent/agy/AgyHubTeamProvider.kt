@@ -15,6 +15,7 @@ import com.agclio.data.agent.team.TeamProviderCapabilities
 import com.agclio.data.agent.team.TeamRuntimeBinding
 import com.agclio.data.agent.team.TeamSessionStatus
 import com.agclio.data.agent.team.TeamTurnObservation
+import com.agclio.data.agent.team.DotTurnObserver
 import com.agclio.data.local.LocalServerManager
 import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.data.local.RustPublicServices
@@ -205,7 +206,7 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
         private val teamMcpEndpoint: RustPublicServices.TeamMcpEndpoint?,
         private val host: RustLocalBridge.Session,
         private val hubOwner:LocalServerManager.AgyHubRpcBinding,
-    ) : NativeTeamChild {
+    ) : NativeTeamChild, DotTurnObserver {
         override val id: String = cascadeId
         private val hubClient = AgyHubClient()
         private val key=SessionKey(binding.profile,ProviderId.AGY,id)
@@ -221,7 +222,7 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
                 put("modelEnum",modelEnum);put("autoExecutionPolicy",autoExecutionPolicy);put("deliveryStrategy",strategy);put("clientMessageId",UUID.randomUUID().toString());put("generation",hubOwner.generation);put("isSupplement",supplement)
             },extraHeaders=route)
         }
-        private val turnObservation by lazy {
+        override val turnObservation by lazy {
             TeamTurnObservation(session,
                 TeamNativeOwner(key.profile, key.provider.wire, id, binding.runtime.id, hubOwner.generation.toString()),
                 live = { binding.isLive() && host.isAlive && currentHost() === host && LocalServerManager.isCurrentAgyHubRpcBinding(hubOwner) })

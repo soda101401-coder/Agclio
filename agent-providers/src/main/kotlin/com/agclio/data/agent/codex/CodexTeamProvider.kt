@@ -19,6 +19,7 @@ import com.agclio.data.agent.team.TeamProviderCapabilities
 import com.agclio.data.agent.team.TeamRuntimeBinding
 import com.agclio.data.agent.team.TeamSessionStatus
 import com.agclio.data.agent.team.TeamTurnObservation
+import com.agclio.data.agent.team.DotTurnObserver
 import com.agclio.data.agent.team.resolveValidatedTeamCwd
 import com.agclio.data.local.RustCodexRuntime
 import com.agclio.data.local.RustPublicServices
@@ -242,13 +243,13 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         private val rootTeam: NativeTeamRuntime?,
         private val rootEnrollment: NativeTeamRuntime.Enrollment?,
         private val isolatedDotBranch: Boolean,
-    ) : NativeTeamChild {
+    ) : NativeTeamChild, DotTurnObserver {
         private val key = SessionKey(binding.profile, ProviderId.CODEX, id)
         override val nativeOwner:TeamNativeOwner? get() = if(binding.isLive() && RustCodexRuntime.isActiveBinding(app,codexBinding)) TeamNativeOwner(key.profile,key.provider.wire,key.conversationId,binding.runtime.id,codexBinding.generation.toString()) else null
         private val dispatch = TeamDispatchClient({ codexBinding.session.baseUrl }, { mapOf(codexBinding.session.authHeaderName to "1") }, readTimeoutSeconds = 150)
         private val route = mapOf(AgclioSessionClient.CODEX_GENERATION_HEADER to codexBinding.generation.toString())
         private val session = AgclioSessionClient({ codexBinding.session.baseUrl }, { mapOf(codexBinding.session.authHeaderName to "1") })
-        private val turnObservation by lazy {
+        override val turnObservation by lazy {
             TeamTurnObservation(session,
                 TeamNativeOwner(key.profile, key.provider.wire, id, binding.runtime.id, codexBinding.generation.toString()),
                 live = { binding.isLive() && RustCodexRuntime.isActiveBinding(app, codexBinding) },

@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -82,12 +84,131 @@ internal fun TeamNativeOwner.dotHeaders(): Map<String, String> = buildMap {
     }
 }
 
-private fun SessionSnapshot.uniqueDotRequest(id: String): ApprovalItem? =
-    projectInteractionRequests().singleOrNull { it.requestId == id }
+/** The tools and native requests shown for one member turn, not another state owner. */
+internal class DotExecutionProjection(
+    private val owner: TeamNativeOwner,
+    private val initial: SessionSnapshot,
+    private val current: () -> Boolean,
+    private val onUpdate: suspend (DotGroupExecutionUpdate) -> Unit,
+    private val confirm: suspend () -> Result<SessionSnapshot>,
+    private val respond: suspend (String, JsonElement?, JsonElement?, () -> Boolean) -> Result<JsonElement>,
+) {
+    private class Frame(
+        val revision: Long,
+        val requests: Map<String, DotGroupNativeRequest>,
+        val connected: () -> Boolean,
+    )
 
-/** Read the same v2 event source as ordinary chat. The child remains the sole turn owner.
- * The observation is optional for ordinary IM/Solo, never blocks starting or retries native sends.
- */
+    private val authority = AtomicReference<Frame?>(null)
+    private val baseline = initial.messages.flatMap { it.toolCalls }.associateBy { it.id }
+    private val tools = LinkedHashMap<String, ToolRecord>()
+    private var revision = initial.revision
+    private var lastUpdate: DotGroupExecutionUpdate? = null
+
+    private fun belongs(snapshot: SessionSnapshot, minimumRevision: Long) =
+        owner.dotSnapshotBelongs(snapshot) && snapshot.bridgeEpoch == initial.bridgeEpoch &&
+            snapshot.revision >= minimumRevision
+
+    suspend fun accept(
+        snapshot: SessionSnapshot?,
+        connected: () -> Boolean = { true },
+    ) {
+        if (!current() || snapshot == null || !belongs(snapshot, revision)) {
+            revoke()
+            return
+        }
+        revision = snapshot.revision
+        snapshot.messages.flatMap { it.toolCalls }.forEach { tool ->
+            if (baseline[tool.id] != tool) tools[tool.id] = tool
+        }
+        val previous = authority.get()?.requests.orEmpty()
+        val requests = if (!connected()) emptyMap() else
+            snapshot.projectInteractionRequests().groupBy { it.requestId }.values.mapNotNull { it.singleOrNull() }
+                .associate { item ->
+                    item.requestId to (previous[item.requestId]?.takeIf { it.item == item } ?: request(item))
+                }
+        authority.set(Frame(revision, requests, connected))
+        publish()
+    }
+
+    suspend fun revoke() {
+        authority.set(null)
+        if (lastUpdate?.requests?.isNotEmpty() == true) publish()
+    }
+
+    suspend fun reconcile() {
+        if (!current()) return
+        val result = confirm()
+        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        accept(result.getOrNull(), connected = { false })
+    }
+
+    private suspend fun publish() {
+        if (!current()) return
+        val update = DotGroupExecutionUpdate(tools.values.toList(), authority.get()?.requests?.values.orEmpty().toList())
+        if (update == lastUpdate) return
+        try {
+            onUpdate(update)
+            lastUpdate = update
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            authority.set(null) // A projection callback cannot decide or replay the native turn.
+        }
+    }
+
+    private fun request(item: ApprovalItem): DotGroupNativeRequest {
+        lateinit var publication: DotGroupNativeRequest
+        publication = DotGroupNativeRequest(item, initial.key.provider) { result, error ->
+            fun ownedFrame(): Frame? = authority.get()?.takeIf {
+                current() && it.connected() && it.requests[item.requestId] === publication
+            }
+            val displayed = ownedFrame()
+            if (displayed == null) {
+                Result.failure(IllegalStateException("The member request changed"))
+            } else {
+                val confirmed = confirm()
+                confirmed.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+                val fresh = confirmed.getOrNull()
+                if (fresh == null || ownedFrame() == null || !belongs(fresh, displayed.revision) ||
+                    fresh.projectInteractionRequests().singleOrNull { it.requestId == item.requestId } != item) {
+                    Result.failure(IllegalStateException("The native request is no longer current"))
+                } else {
+                    respond(item.requestId, result, error) { ownedFrame() != null }
+                }
+            }
+        }
+        return publication
+    }
+}
+
+internal interface DotTurnObserver {
+    val turnObservation: TeamTurnObservation
+}
+
+internal class DotExecutionBinding(
+    val observer: TeamTurnObservation,
+    val initial: SessionSnapshot,
+    val projection: DotExecutionProjection,
+) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<DotExecutionBinding>
+}
+
+internal fun AgclioSessionClient.dotExecutionProjection(
+    owner: TeamNativeOwner,
+    initial: SessionSnapshot,
+    headers: Map<String, String>,
+    current: () -> Boolean,
+    onUpdate: suspend (DotGroupExecutionUpdate) -> Unit,
+) = DotExecutionProjection(
+    owner, initial, current, onUpdate,
+    confirm = { snapshot(initial.key, headers) },
+    respond = { id, result, error, mayDispatch ->
+        respondApproval(initial.key, id, result, error, headers, mayDispatch)
+    },
+)
+
+/** The child remains the sole turn owner. Non-adopters keep their original independent observer. */
 internal suspend fun <T> NativeTeamChild.observeDotExecution(
     ownsMember: () -> Boolean,
     onUpdate: (suspend (DotGroupExecutionUpdate) -> Unit)?,
@@ -96,22 +217,27 @@ internal suspend fun <T> NativeTeamChild.observeDotExecution(
     if (onUpdate == null) return@coroutineScope run()
     val owner = nativeOwner ?: return@coroutineScope run()
     val host = RustPublicServices.localTeamHosts.value ?: return@coroutineScope run()
+    val active = AtomicBoolean(true)
+    fun current() = active.get() && ownsMember() && nativeOwner == owner &&
+        host.isAlive && RustPublicServices.localTeamHosts.value === host
+    (this@observeDotExecution as? DotTurnObserver)?.turnObservation?.let { observer ->
+        return@coroutineScope try {
+            observer.withDotExecution(owner, ::current, onUpdate, run)
+        } finally {
+            active.set(false)
+        }
+    }
+
     val provider = ProviderId.entries.firstOrNull { it.wire == owner.provider } ?: return@coroutineScope run()
     val key = SessionKey(owner.profile, provider, owner.conversationId)
     val headers = owner.dotHeaders()
     val client = AgclioSessionClient({ host.baseUrl }, { mapOf(host.authHeaderName to "1") })
-    val active = AtomicBoolean(true)
-    fun current() = active.get() && ownsMember() && nativeOwner == owner &&
-        host.isAlive && RustPublicServices.localTeamHosts.value === host
     val initialResult = client.snapshot(key, headers)
     initialResult.exceptionOrNull()?.let { if (it is CancellationException) throw it }
     val initial = initialResult.getOrNull()
         ?.takeIf { current() && owner.dotSnapshotBelongs(it) }
         ?: return@coroutineScope run()
-    val baseline = initial.messages.flatMap { it.toolCalls }.associateBy { it.id }
-    val latest = AtomicReference<SessionSnapshot?>(initial)
-    val authority = AtomicReference<Map<String, DotGroupNativeRequest>>(emptyMap())
-    val tools = LinkedHashMap<String, ToolRecord>()
+    val projection = client.dotExecutionProjection(owner, initial, headers, ::current, onUpdate)
     val stream = try {
         client.openStream(key, initial, headers)
     } catch (cancelled: CancellationException) {
@@ -123,84 +249,19 @@ internal suspend fun <T> NativeTeamChild.observeDotExecution(
         try {
             combine(stream.snapshot, stream.disconnect) { snapshot, disconnect -> snapshot to disconnect }
                 .takeWhile { (_, disconnect) -> disconnect == null && current() }
-                .collect { (snapshot, _) ->
-                    if (snapshot == null || !owner.dotSnapshotBelongs(snapshot) ||
-                        snapshot.bridgeEpoch != initial.bridgeEpoch || snapshot.revision < initial.revision) {
-                        latest.set(null)
-                        authority.set(emptyMap())
-                        onUpdate(DotGroupExecutionUpdate(tools.values.toList(), emptyList()))
-                        return@collect
-                    }
-                    latest.set(snapshot)
-                    snapshot.messages.flatMap { it.toolCalls }.forEach { tool ->
-                        if (baseline[tool.id] != tool) tools[tool.id] = tool
-                    }
-                    val pending = snapshot.projectInteractionRequests().groupBy { it.requestId }
-                        .values.mapNotNull { it.singleOrNull() }
-                    val previous = authority.get()
-                    val requests = pending.associate { item ->
-                        val retained = previous[item.requestId]?.takeIf { it.item == item }
-                        val request = retained ?: kotlin.run {
-                            lateinit var publication: DotGroupNativeRequest
-                            publication = DotGroupNativeRequest(item, provider) { result, error ->
-                                // A request disappearing and reappearing with the same ID is not
-                                // the same publication. Old UI callbacks cannot answer a new request.
-                                fun ownsRequest(s: SessionSnapshot?) = current() && s != null &&
-                                    authority.get()[item.requestId] === publication &&
-                                    owner.dotSnapshotBelongs(s) && s.bridgeEpoch == initial.bridgeEpoch &&
-                                    s.uniqueDotRequest(item.requestId) == item
-                                if (!ownsRequest(latest.get())) {
-                                    Result.failure(IllegalStateException("The member request changed"))
-                                } else {
-                                    val confirmed = client.snapshot(key, headers)
-                                    confirmed.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-                                    if (!ownsRequest(confirmed.getOrNull())) {
-                                        Result.failure(IllegalStateException("The native request is no longer current"))
-                                    } else {
-                                        client.respondApproval(key, item.requestId, result, error, headers,
-                                            mayDispatch = { ownsRequest(latest.get()) })
-                                    }
-                                }
-                            }
-                            publication
-                        }
-                        item.requestId to request
-                    }
-                    authority.set(requests)
-                    onUpdate(DotGroupExecutionUpdate(tools.values.toList(), requests.values.toList()))
-                }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            latest.set(null)
-            onUpdate(DotGroupExecutionUpdate(tools.values.toList(), emptyList()))
+                .collect { (snapshot, _) -> projection.accept(snapshot) { stream.disconnect.value == null } }
         } finally {
-            latest.set(null)
-            authority.set(emptyMap())
-            if (current()) onUpdate(DotGroupExecutionUpdate(tools.values.toList(), emptyList()))
+            projection.revoke()
         }
     }
     try {
         val result = run()
         observer.cancelAndJoin()
-        // The native turn may finish before its last WS delta reaches the display. Reconcile
-        // with the same owned snapshot, without starting or retrying the underlying CLI.
-        if (current()) {
-            val settled = client.snapshot(key, headers)
-            settled.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-            settled.getOrNull()?.takeIf { owner.dotSnapshotBelongs(it) && it.bridgeEpoch == initial.bridgeEpoch }
-                ?.messages?.flatMap { it.toolCalls }?.forEach { tool ->
-                    if (baseline[tool.id] != tool) tools[tool.id] = tool
-                }
-            if (current()) onUpdate(DotGroupExecutionUpdate(tools.values.toList(), emptyList()))
-        }
+        projection.reconcile()
         result
     } finally {
         active.set(false)
-        latest.set(null)
-        authority.set(emptyMap())
         stream.close()
         observer.cancelAndJoin()
     }
 }
-

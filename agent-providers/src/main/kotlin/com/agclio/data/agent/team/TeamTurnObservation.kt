@@ -7,6 +7,8 @@ import com.agclio.data.session.SessionSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
@@ -92,6 +94,23 @@ internal class TeamTurnObservation(
     private val headers = owner.dotHeaders()
     private var lastObserved: SessionSnapshot? = null
 
+    suspend fun <T> withDotExecution(
+        expectedOwner: TeamNativeOwner,
+        current: () -> Boolean,
+        onUpdate: suspend (DotGroupExecutionUpdate) -> Unit,
+        run: suspend () -> T,
+    ): T {
+        if (owner != expectedOwner || !live()) return run()
+        // A queued send runs alongside awaitNextTurn. Capture the display baseline before it
+        // can dispatch, then use this exact snapshot for native observation instead of a second GET.
+        val result = client.snapshot(key, headers)
+        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        val initial = result.getOrNull()?.takeIf { current() && live() && owner.dotSnapshotBelongs(it) }
+            ?: return run()
+        val projection = client.dotExecutionProjection(owner, initial, headers, { current() && live() }, onUpdate)
+        return withContext(DotExecutionBinding(this, initial, projection)) { run() }
+    }
+
     suspend fun observe(
         update: suspend (TeamSessionStatus) -> Unit,
         onText: suspend (String) -> Unit,
@@ -99,8 +118,10 @@ internal class TeamTurnObservation(
         begin: (suspend () -> String?)? = null,
     ): NativeTeamOutcome = coroutineScope {
         if (!live()) return@coroutineScope NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED)
+        val dotExecution = currentCoroutineContext()[DotExecutionBinding]?.takeIf { it.observer === this@TeamTurnObservation }
+        val projection = dotExecution?.projection
         try {
-            val now = client.snapshot(key, headers).getOrThrow()
+            val now = dotExecution?.initial ?: client.snapshot(key, headers).getOrThrow()
             val baseline = if (begin == null) lastObserved ?: now else now
             fun belongs(s: SessionSnapshot) = live() && owner.dotSnapshotBelongs(s) &&
                 s.bridgeEpoch == baseline.bridgeEpoch && s.revision >= baseline.revision
@@ -130,6 +151,10 @@ internal class TeamTurnObservation(
                                 val receipt = owner.nativeTeamReceipt(snapshot)?.takeIf { (id, _) ->
                                     id != previous && (expected == null || id == expected)
                                 }
+                                projection?.accept(snapshot) {
+                                    receipt == null && disconnected == null && !gap &&
+                                        stream.disconnect.value == null && !resync.value
+                                }
                                 val text = teamObservedText(snapshot, baseline, receipt?.first ?: expected, receipt != null)
                                 if (text.isNotBlank() && text != lastText && (!isolatedDot || receipt != null)) {
                                     lastText = text
@@ -144,9 +169,15 @@ internal class TeamTurnObservation(
                             }
                             disconnected != null || gap || !live() || (snapshot != null && !belongs(snapshot))
                         }
-                    } finally { watch.cancel() }
+                    } finally {
+                        watch.cancel()
+                        projection?.revoke()
+                    }
                 }
             }
+            if (result == null) projection?.reconcile()
+            // On confirmed completion the Rust receipt already includes the tools committed
+            // by that turn. They were projected above before returning the native outcome.
             result ?: NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED, lastText)
         } catch (cancelled: CancellationException) {
             throw cancelled
