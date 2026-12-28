@@ -93,7 +93,7 @@ import com.agclio.ui.designsystem.DsSearchField
 import com.agclio.ui.designsystem.DsTextField
 import kotlinx.coroutines.launch
 
-private fun toast(msg: String, ok: Boolean = true) =
+internal fun toast(msg: String, ok: Boolean = true) =
     AppToastHelper.showToast(msg, if (ok) ChatToastType.SUCCESS else ChatToastType.ERROR)
 
 /** What the plugin formats a repository holds mean for [agent], when it has no skills to add. */
@@ -727,80 +727,3 @@ internal fun AgentSkillsSubPage(agent: AgentKind?, accent: Color, title: String,
     }
 }
 
-/**
- * Install through the documented AGY CLI repository interface for local root URLs.
- * Local branch/subfolder installs stage the exact selection for the same native CLI.
- */
-@Composable
-fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () -> Unit) {
-    val resources = LocalResources.current
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current.applicationContext
-    val manager = remember(context) { AgyNativePluginManager(context) }
-    var source by remember { mutableStateOf("") }
-    var installing by remember { mutableStateOf(false) }
-    var output by remember { mutableStateOf<String?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    fun install() {
-        if (source.isBlank() || installing) return
-        installing = true
-        output = null
-        val input = source.trim()
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val result = if (AuthPreferences.isRemoteEndpoint()) {
-                // Remote Go backend remains compatible.
-                // Never retry a native request through another backend after dispatch.
-                AgentSkillsClient.installAgyPlugin(input)
-            } else {
-                runCatching { manager.installRepository(input) }.onSuccess {
-                    AgentSkillsClient.notifyChanged(AgentKind.AGY)
-                }
-            }
-            result.onFailure { if (it is CancellationException) throw it }
-                .onSuccess {
-                    failed = false
-                    output = it.ifBlank { resources.getString(R.string.agclio_agy_plugins_github_installed_result) }
-                    toast(resources.getString(R.string.agclio_agy_plugins_github_installed_feedback))
-                    onInstalled()
-                }
-                .onFailure {
-                    failed = true
-                    output = it.message ?: resources.getString(R.string.agclio_agy_plugins_github_install_failed)
-                }
-            installing = false
-        }
-    }
-    val finished = output != null && !failed
-    DsConfirmDialog(
-        title = stringResource(R.string.agent_skills_panel_install_a_plugin_from_github),
-        confirmLabel = if (finished) stringResource(R.string.browser_screen_done) else stringResource(R.string.claude_settings_screen_install),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        onConfirm = { if (finished) onDismiss() else install() },
-        onDismiss = { if (!installing) onDismiss() },
-        confirmEnabled = finished || (source.isNotBlank() && !installing)
-    ) {
-        Column {
-            Hint(stringResource(R.string.agclio_agy_plugins_github_repository_help))
-            Spacer(Modifier.height(AgclioDesign.spacing.md))
-            DsTextField(
-                value = source,
-                onValueChange = { source = it },
-                singleLine = true,
-                enabled = !installing,
-                placeholder = stringResource(R.string.agent_skills_panel_owner_repo_or_github_com_link),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { install() }),
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (installing) DsLoadingRow(label = stringResource(R.string.agclio_skills_installing))
-            output?.let {
-                Spacer(Modifier.height(AgclioDesign.spacing.md))
-                DsGroupedCard {
-                    Text(it, style = AgclioDesign.typography.codeBlock,
-                        color = if (failed) dsStatusContentColor(DsStatusTone.DANGER) else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(AgclioDesign.spacing.sm).fillMaxWidth())
-                }
-            }
-        }
-    }
-}
