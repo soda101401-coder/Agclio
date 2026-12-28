@@ -42,6 +42,8 @@ mod mcp;
 mod layout_edits;
 use layout_edits::apply_patches_core;
 mod jobs;
+mod export_options;
+use export_options::ExportBody;
 mod timeline;
 mod range_edits;
 mod storyboard;
@@ -152,25 +154,6 @@ pub(super) struct AddAssetBody {
     pub(super) use_as_voiceover: bool,
     #[serde(default)]
     pub(super) audio_profile: Option<AudioProfile>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ExportBody {
-    #[serde(default)]
-    version: Option<u32>,
-    #[serde(default = "default_resolution")]
-    resolution: String,
-    #[serde(default = "default_true")]
-    include_srt: bool,
-}
-
-fn default_resolution() -> String {
-    "1080p".to_owned()
-}
-
-fn default_true() -> bool {
-    true
 }
 
 pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, ws_hub: WsHub, host_requests: Option<HostRequests>, host_work: Arc<AtomicUsize>) -> Router<S> {

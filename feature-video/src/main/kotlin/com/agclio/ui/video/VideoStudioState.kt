@@ -1264,7 +1264,7 @@ class VideoStudioController(
         }
     }
 
-    fun startExport() {
+    fun startExport(aiInterpolation: Boolean = false) {
         val uri = state.sourceUri ?: return
         val plan = state.plan ?: return
         val previous = sessionScope ?: return
@@ -1284,7 +1284,8 @@ class VideoStudioController(
                 val owner = selectedScope(previous)
                 if (!stillSelected()) return@launch
                 pipeline.export(sourceUri = uri, plan = plan, outputFile = outputFile,
-                    resolution = resolution, includeSrt = includeSrt, scope = owner).collect { next ->
+                    resolution = resolution, includeSrt = includeSrt, scope = owner,
+                    aiInterpolation = aiInterpolation).collect { next ->
                     if (stillSelected()) {
                         check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换。" }
                         state = state.copy(exportState = next)

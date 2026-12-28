@@ -5,6 +5,11 @@ plugins {
 
 android {
     namespace = "com.agclio.core.video"
+    ndkVersion = "28.2.13676358"
+    defaultConfig { ndk { abiFilters += "arm64-v8a" } }
+    externalNativeBuild {
+        cmake { path = file("src/main/cpp/CMakeLists.txt") }
+    }
     androidResources.enable = false
     testOptions {
         unitTests.isReturnDefaultValues = true

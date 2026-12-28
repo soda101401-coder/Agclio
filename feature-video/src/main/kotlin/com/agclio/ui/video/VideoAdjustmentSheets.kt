@@ -41,7 +41,6 @@ import com.agclio.core.video.CropFitMode
 import com.agclio.core.video.EditPlan
 import com.agclio.core.video.EditRequest
 import com.agclio.core.video.EditStyle
-import com.agclio.core.video.Media3VideoEngine
 import com.agclio.core.video.PRIMARY_ASSET_ID
 import com.agclio.core.video.ShortFormPreset
 import com.agclio.core.video.ShotCard
@@ -71,13 +70,11 @@ import com.agclio.ui.designsystem.DsSlidingSelector
 import com.agclio.ui.designsystem.DsSlidingSelectorSize
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.DsSquircleShape
-import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsSwitch
 import com.agclio.ui.designsystem.DsTextField
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import com.agclio.ui.designsystem.dsRowPressHighlight
 import com.agclio.ui.designsystem.dsSoftSelectedFill
-import java.io.File
 
 @Composable
 internal fun VideoAspectSheet(
@@ -650,157 +647,6 @@ internal fun VideoPacingSheet(
                     checked = request.punchIn,
                     onCheckedChange = onTogglePunchIn,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun VideoExportSheet(
-    resolution: Media3VideoEngine.ExportResolution,
-    includeSrt: Boolean,
-    exportState: Media3VideoEngine.ExportState?,
-    savedMessage: String?,
-    onResolutionChange: (Media3VideoEngine.ExportResolution) -> Unit,
-    onIncludeSrtChange: (Boolean) -> Unit,
-    onStartExport: () -> Unit,
-    onSaveToGallery: (File) -> Unit,
-    onShareFile: (File) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val isExporting = exportState is Media3VideoEngine.ExportState.Preparing ||
-        exportState is Media3VideoEngine.ExportState.Progress
-
-    DsSnapBottomSheet(
-        onDismiss = onDismiss,
-        dismissible = !isExporting,
-        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
-    ) { dismiss ->
-        SheetHeader(title = "导出", onDone = if (isExporting) null else dismiss)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
-                .padding(bottom = AgclioDesign.spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-        ) {
-            DsSlidingSelector(
-                options = listOf(
-                    DsSegmentOption(Media3VideoEngine.ExportResolution.SOURCE, "原画质"),
-                    DsSegmentOption(Media3VideoEngine.ExportResolution.P1080, "1080p 高清"),
-                    DsSegmentOption(Media3VideoEngine.ExportResolution.P720, "720p 轻量"),
-                ),
-                selected = resolution,
-                onSelect = onResolutionChange,
-                modifier = Modifier.fillMaxWidth(),
-                equalWidth = true,
-                size = DsSlidingSelectorSize.Standard,
-            )
-
-            DsCard(
-                containerColor = dsGroupedCardColor(),
-                contentPadding = PaddingValues(0.dp),
-            ) {
-                UniformToggleRow(
-                    title = "同步导出 SRT 字幕",
-                    checked = includeSrt,
-                    onCheckedChange = onIncludeSrtChange,
-                )
-            }
-
-            when (exportState) {
-                is Media3VideoEngine.ExportState.Preparing -> {
-                    DsProgress(
-                        progress = 0f,
-                        label = "正在准备硬件管线…",
-                        showPercent = false,
-                    )
-                }
-                is Media3VideoEngine.ExportState.Progress -> {
-                    DsProgress(
-                        progress = exportState.fraction,
-                        label = "正在硬件编码导出…",
-                        showPercent = true,
-                    )
-                }
-                is Media3VideoEngine.ExportState.Completed -> {
-                    DsProgress(
-                        progress = 1f,
-                        label = "导出完成并通过核验",
-                        tone = DsStatusTone.SUCCESS,
-                        showPercent = true,
-                    )
-                    val qaSummary = buildString {
-                        val q = exportState.quality
-                        if (q?.width != null && q.height != null) {
-                            append("${q.width}×${q.height}")
-                        }
-                        if (q?.videoFrameCount != null) {
-                            if (isNotEmpty()) append(" · ")
-                            append("${q.videoFrameCount} 帧")
-                        }
-                        if (exportState.durationMs > 0L) {
-                            if (isNotEmpty()) append(" · ")
-                            append(VideoStudioUiLogic.formatShortDuration(exportState.durationMs))
-                        }
-                        if (exportState.srtFile != null) {
-                            if (isNotEmpty()) append(" · ")
-                            append("含 SRT")
-                        }
-                    }
-                    if (qaSummary.isNotBlank()) {
-                        Text(
-                            text = qaSummary,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (!savedMessage.isNullOrBlank()) {
-                        Text(
-                            text = savedMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                    ) {
-                        DsButton(
-                            text = "保存到相册",
-                            onClick = { onSaveToGallery(exportState.outputFile) },
-                            kind = DsButtonKind.SECONDARY,
-                            modifier = Modifier.weight(1f),
-                        )
-                        DsButton(
-                            text = "分享视频",
-                            onClick = { onShareFile(exportState.outputFile) },
-                            kind = DsButtonKind.PRIMARY,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-                is Media3VideoEngine.ExportState.Failed -> {
-                    Text(
-                        text = exportState.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    DsButton(
-                        text = "重试导出",
-                        onClick = onStartExport,
-                        kind = DsButtonKind.PRIMARY,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                null -> {
-                    DsButton(
-                        text = "开始导出",
-                        onClick = onStartExport,
-                        kind = DsButtonKind.PRIMARY,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
             }
         }
     }

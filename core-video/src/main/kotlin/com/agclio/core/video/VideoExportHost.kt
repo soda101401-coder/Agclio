@@ -37,6 +37,7 @@ internal data class ClaimedVideoJob(
     val includeSrt: Boolean,
     val plan: EditPlan,
     val srt: String? = null,
+    val aiInterpolation: Boolean = false,
 ) {
     fun validate(): ClaimedVideoJob {
         require(jobId.isNotBlank() && planId == plan.planId && version == plan.version) {
@@ -76,8 +77,8 @@ internal data class ClaimedVoiceoverJob(
 /** Lives in the same Android owner as the Rust host, even when no editing screen is mounted. */
 object VideoExportHost {
     private data class Active(val id: String, val task: Job)
-    private data class Output(val video: File, val subtitles: File) {
-        fun remove() { video.delete(); subtitles.delete() }
+    private data class Output(val video: File, val subtitles: File?) {
+        fun remove() { video.delete(); subtitles?.delete() }
     }
     private data class Artifact(val video: File, val subtitles: File?, val receipt: JSONObject) {
         fun remove() {
@@ -85,7 +86,11 @@ object VideoExportHost {
             subtitles?.delete()
         }
     }
-    private data class Outcome(val artifact: Artifact? = null, val visual: JSONObject? = null)
+    private data class Outcome(
+        val artifact: Artifact? = null,
+        val visual: JSONObject? = null,
+        val voiceover: JSONObject? = null,
+    )
     private class Lane(val kind: String) {
         val workerId = UUID.randomUUID().toString()
         val wake = Channel<Unit>(Channel.CONFLATED)
@@ -166,9 +171,11 @@ object VideoExportHost {
         for (signal in lane.wake) {
             while (host.isAlive) {
                 val claimed = try {
-                    try { host.claimVideoJob(lane.workerId, lane.kind) }
-                    catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) {
+                    try {
+                        host.claimVideoJob(lane.workerId, lane.kind)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
                         // Retry the same claim identity once after an unconfirmed transport result.
                         delay(350L)
                         host.claimVideoJob(lane.workerId, lane.kind)
@@ -245,22 +252,33 @@ object VideoExportHost {
             throw cancelled
         } catch (failure: Exception) {
             // Never re-render. A receipt can have arrived even if the HTTP response was lost.
-            val state = try { host.videoJobStatus(id).optString("status") }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { null }
+            val state = try {
+                host.videoJobStatus(id).optString("status")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
             if (state == "cancelled") artifact?.remove()
             else if (state == "cancelling") {
                 artifact?.remove()
                 try {
                     host.finishVideoJob(id, JSONObject().put("workerId", result.getString("workerId"))
                         .put("status", "cancelled").put("error", "Video export cancelled"))
-                } catch (cancelled: CancellationException) { throw cancelled }
-                catch (retry: Exception) { Log.w(TAG, "Video cancellation receipt not confirmed", retry) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (retry: Exception) {
+                    Log.w(TAG, "Video cancellation receipt not confirmed", retry)
+                }
             } else if (state == "running") {
                 // Submit the same receipt after the authoritative job proves it was not terminal; never replay Media3.
-                try { host.finishVideoJob(id, result) }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (retry: Exception) { Log.w(TAG, "Video terminal receipt not confirmed", retry) }
+                try {
+                    host.finishVideoJob(id, result)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (retry: Exception) {
+                    Log.w(TAG, "Video terminal receipt not confirmed", retry)
+                }
             } else if (state != "completed" && state != "failed") {
                 Log.w(TAG, "Video terminal receipt not confirmed", failure)
             }
@@ -298,6 +316,7 @@ object VideoExportHost {
                 outputFile = output,
                 resolution = spec.resolutionValue(),
                 srtContent = spec.srt.takeIf { spec.includeSrt },
+                aiInterpolation = spec.aiInterpolation,
                 assetUris = assetUris,
             ).first { it is Media3VideoEngine.ExportState.Completed || it is Media3VideoEngine.ExportState.Failed }
             if (terminal is Media3VideoEngine.ExportState.Failed) throw terminal.cause ?: IllegalStateException(terminal.message)
@@ -314,7 +333,11 @@ object VideoExportHost {
             val authority = context.packageName + ".fileprovider"
             val body = JSONObject().put("fileUri", FileProvider.getUriForFile(context, authority, output).toString())
                 .put("sizeBytes", output.length()).put("durationMs", qa.actualDurationMs)
-            complete.quality?.let { body.put("quality", it.receipt()) }
+            complete.quality?.let { quality ->
+                val receipt = quality.receipt()
+                complete.interpolatedFrames?.let { receipt.put("interpolatedFrames", it) }
+                body.put("quality", receipt)
+            }
             body.put("qa", qa.receipt())
             if (hasSrt) body.put("srtUri", FileProvider.getUriForFile(context, authority, srtFile).toString())
             committed = true

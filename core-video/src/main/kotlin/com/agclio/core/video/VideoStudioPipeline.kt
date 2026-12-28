@@ -31,7 +31,9 @@ class VideoStudioPipeline(
         val probe: MediaProbe,
         val snapshot: VideoBridgeClient.SessionSnapshot,
         val audioSkippedReason: String? = null,
-    ) { val plan: EditPlan get() = snapshot.plan }
+    ) {
+        val plan: EditPlan get() = snapshot.plan
+    }
 
     /**
      * Ingests a SAF [videoUri] into a versioned `EditPlan v1` stored in Rust `local-bridge`.
@@ -364,6 +366,7 @@ class VideoStudioPipeline(
         resolution: Media3VideoEngine.ExportResolution = Media3VideoEngine.ExportResolution.P1080,
         includeSrt: Boolean = true,
         scope: VideoBridgeClient.Scope? = null,
+        aiInterpolation: Boolean = false,
     ): Flow<Media3VideoEngine.ExportState> {
         val captured = scope ?: bridgeClient.captureScope()
         check(bridgeClient.isCurrentScope(captured)) { "视频工程所属连接已变更" }
@@ -380,6 +383,7 @@ class VideoStudioPipeline(
             outputFile = outputFile,
             resolution = resolution,
             srtContent = srt,
+            aiInterpolation = aiInterpolation,
         )
     }
 }

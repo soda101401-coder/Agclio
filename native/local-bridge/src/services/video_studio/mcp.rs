@@ -202,7 +202,8 @@ fn tool_definitions() -> Value {
                     "jobId": { "type": "string", "description": "Submitted job ID; returns actual status and artifact." },
                     "action": { "type": "string", "enum": ["status", "cancel"] },
                     "resolution": { "type": "string", "enum": ["1080p", "720p", "source"] },
-                    "includeSrt": { "type": "boolean" }
+                    "includeSrt": { "type": "boolean" },
+                    "aiInterpolation": { "type": "boolean", "default": false, "description": "Enable on-device RIFE for requested SDR slow motion. Downloads a verified 10.6 MB model on first use. Read artifact.quality.interpolatedFrames after completion." }
                 }
             }
         }),

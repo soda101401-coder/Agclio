@@ -2,6 +2,10 @@
 
 开发人员只修改、静态检查并提交小号仓库 `soda101401-coder/Agclio` 的 `main`。专责人员在收到指示后，从最新或指定的 `main` 提交统一编译或构建，不为每个改动单独启动任务。
 
+## 本地慢动作补帧依赖
+
+`core-video` 复用 NDK 28.2.13676358 与 arm64-v8a，需要 Android SDK CMake 3.22.1 或更高版本。首次原生配置通过 CMake FetchContent 下载并校验腾讯 ncnn 20261020 Android Vulkan 静态 SDK，离线环境可设置 CMake 变量 `FETCHCONTENT_SOURCE_DIR_NCNN_SDK` 指向包含 `arm64-v8a/lib/cmake/ncnn` 的已校验解压目录。RIFE 模型由应用按需下载，未打入 APK。上游 Warp 层来自 nihui/rife-ncnn-vulkan a7532fc3，补充显式标准头文件，许可见 core-video/src/main/resources/META-INF/agclio。
+
 ## 编译与验证
 
 推送 `main` 不会自动编译。补丁可先合入主线，需验编时再手动运行 CI Verification；手动签名、出包和发布流程不变。

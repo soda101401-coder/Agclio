@@ -54,7 +54,7 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
    - **音频驱动拆画面（`set_sheet` → `compile_sheet`）**：用 `action="set_sheet"` 产出结构化 `ShotSheet`（配音/混剪场景设 `audioDriven: true`，每条分镜直接引用 `shotId` 与 `wordAnchor`，编译时自动按动作高光 `peakMs` 对齐句段时长，支持主轨 `primary` 与 B-roll 混合重排）；允许用户用 `action="update_entry"` 局部审批、替换或跳过单条镜头，确认后调用 `action="compile_sheet"` 原子编译为一个新的 `EditPlan` 版本。
    - **16:9→9:16 主体/人脸平滑追踪裁切**：调用 `action="compute_reframe"` 传入主体采样框（`samples`），自动经死区+指数平滑生成防抖 `CropRect` 与 `TransformKeyframe`，可设 `applyToSegmentIndex` 或 `applyToAllSegments: true` 直接应用。
    - **词锚定（`wordAnchor`）**：给贴纸/花字（`addOverlays`）、画中画（`addPipTracks`）、音效（`addAudioTracks`）或分镜表条目附加 `wordAnchor: {startTokenId, endTokenId, phrase, startOffsetMs, endOffsetMs}`，即便后续删气口、改语速或换配音，系统也会自动重新对齐输出时码（关闭硬字幕时同样生效）。
-6. **`video_export`**：提交固定 `planId` / `version`、`resolution`（`1080p`/`720p`/`source`）与 `includeSrt`，返回 `jobId`；通过 `jobId` 查询至 `completed` 且附真实 `artifact` 与机械 QA（`qa`）结果后才能报告导出成功。
+6. **`video_export`**：用户选择 AI 慢动作补帧时传 `aiInterpolation=true`，首次使用按需下载约 10.6 MB 模型，在设备上处理 SDR 慢动作。完成后读取 `artifact.quality.interpolatedFrames`，按实际生成帧数报告。提交固定 `planId` / `version`、`resolution`（`1080p`/`720p`/`source`）与 `includeSrt`，返回 `jobId`；通过 `jobId` 查询至 `completed` 且附真实 `artifact` 与机械 QA（`qa`）结果后才能报告导出成功。
 
 ## 剪辑审美与生产护栏
 
