@@ -18,6 +18,7 @@ import com.agclio.data.webpreview.previewOwnerChanged
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +45,7 @@ private const val BACKGROUND_DESKTOP_USER_AGENT =
  */
 class BackgroundWebPreviewHost(
     private val context: Context,
-    private val offscreenContainer: FrameLayout,
+    private val activityContent: ViewGroup,
 ) : WebPreviewHost {
 
     private class BrowserTab(
@@ -61,6 +62,10 @@ class BackgroundWebPreviewHost(
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val offscreenContainer = FrameLayout(context).apply {
+        visibility = View.INVISIBLE
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    }
     private val tabCounter = AtomicInteger(0)
     private val tabs = mutableListOf<BrowserTab>()
     private var activeTabId: String = ""
@@ -111,6 +116,7 @@ class BackgroundWebPreviewHost(
             }
         }
         tabs.clear()
+        activityContent.removeView(offscreenContainer)
         activeTabId = ""
         scope.cancel()
         WebPreviewBridge.detachHost(this)
@@ -249,9 +255,21 @@ class BackgroundWebPreviewHost(
 
     private fun reconcileActiveSurface() {
         if (destroyed) return
+        if (tabs.isEmpty()) {
+            activityContent.removeView(offscreenContainer)
+            return
+        }
         val visibleTarget = sheetSurface ?: inlineSurface ?: offscreenContainer
         tabs.forEach { tab ->
             val target = if (tab.id == activeTabId) visibleTarget else offscreenContainer
+            if (target === offscreenContainer && offscreenContainer.parent == null) {
+                val density = context.resources.displayMetrics.density
+                val width = (390 * density).roundToInt()
+                val height = (844 * density).roundToInt()
+                offscreenContainer.translationY = -height.toFloat()
+                // Keep background rendering outside the Compose input tree.
+                activityContent.addView(offscreenContainer, 0, ViewGroup.LayoutParams(width, height))
+            }
             val view = tab.webView
             val currentParent = view.parent as? ViewGroup
             if (currentParent !== target) {

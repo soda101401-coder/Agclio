@@ -3,7 +3,6 @@ package com.agclio.ui.components
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
@@ -45,7 +44,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -54,7 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -84,28 +82,14 @@ import java.net.URI
 import kotlinx.coroutines.launch
 
 /**
- * Mounts the invisible offscreen 390x844 WebView host container once at Activity scope
- * and hosts the top-level [AgentBrowserTakeoverSheet] whenever the user opens takeover
- * or the agent requests human handoff.
+ * Registers the Activity's browser host and shows [AgentBrowserTakeoverSheet] on handoff.
  */
 @Composable
-fun AgentBrowserHostBridge(
-    modifier: Modifier = Modifier,
-) {
+fun AgentBrowserHostBridge() {
     val context = LocalContext.current
-    val density = LocalDensity.current
-    val offscreenWidthPx = remember(density) { with(density) { 390.dp.roundToPx() } }
-    val offscreenHeightPx = remember(density) { with(density) { 844.dp.roundToPx() } }
-    val offscreenContainer = remember(context) {
-        FrameLayout(context).apply {
-            visibility = View.INVISIBLE
-            isClickable = false
-            isFocusable = false
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        }
-    }
-    val host = remember(context, offscreenContainer) {
-        BackgroundWebPreviewHost(context, offscreenContainer)
+    val rootView = LocalView.current.rootView
+    val host = remember(context, rootView) {
+        BackgroundWebPreviewHost(context, rootView.requireViewById<ViewGroup>(android.R.id.content))
     }
 
     DisposableEffect(host) {
@@ -114,21 +98,6 @@ fun AgentBrowserHostBridge(
             BackgroundWebPreviewHostRegistry.detach(host)
             host.destroy()
         }
-    }
-
-    Box(modifier = modifier) {
-        AndroidView(
-            factory = { offscreenContainer },
-            modifier = Modifier
-                .size(width = 390.dp, height = 844.dp)
-                .alpha(0f),
-            update = { view ->
-                val lp = view.layoutParams
-                if (lp == null || lp.width != offscreenWidthPx || lp.height != offscreenHeightPx) {
-                    view.layoutParams = ViewGroup.LayoutParams(offscreenWidthPx, offscreenHeightPx)
-                }
-            },
-        )
     }
 
     val previewState by WebPreviewBridge.state.collectAsStateWithLifecycle()

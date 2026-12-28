@@ -85,6 +85,8 @@ Rust CLI 核心不扩展为 Android 系统服务；APP 控制系统进程与设�
 
 ### 内置浏览器操作
 
+浏览器宿主在 Activity 注册，第一次需要后台渲染时才把 WebView 容器挂到 Activity 的原生内容层，放在 Compose 界面下方及屏幕外。可见 WebView 只挂到聊天预览或浏览器接管面板。关闭最后一个标签页或销毁宿主时移除后台容器。
+
 各 Agent 通过本地 `/web-preview` 共用 WebView 操作。导航返回首屏控件，`web_preview_act` 可顺序执行最多 12 步（支持点击、输入及 `contenteditable`/`submit`、按键 `press_key`、滚动、历史 `back`/`forward`、刷新与等待）并统一回传一次快照或差异。点击或输入后紧跟显式等待、或批次中不带 `submit` 的中间输入步骤默认跳过额外静默等待，步骤中的 `settle=true` 可保留额外的页面稳定等待。`web_preview_screenshot` 保存 PNG 的同时默认随回执内联返回压缩 JPEG 图像，减少二次读图往返。
 
 文字和选择器等待复用 DOM 变化通知，空闲等待按剩余静默时间和请求结束事件复查。通知只唤醒检查，结果以页面实查为准，缺少通知时由限时复查兜底。显式等待超时返回失败和批次中止位置；动作本身已成功而自动稳定等待超时则标记 `settleTimedOut`，保留动作回执。
