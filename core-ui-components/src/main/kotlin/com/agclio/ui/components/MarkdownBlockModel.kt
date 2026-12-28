@@ -48,6 +48,8 @@ sealed class MarkdownBlock {
     @androidx.compose.runtime.Immutable
     data class A2Ui(val json: String, val complete: Boolean) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
+    data class McpCard(val json: String, val complete: Boolean) : MarkdownBlock()
+    @androidx.compose.runtime.Immutable
     data class InteractiveUi(val htmlCode: String, val title: String = "交互式应用", val complete: Boolean = true, val filePath: String? = null) : MarkdownBlock()
     /** An ```agclio-memory block (Agent memory): shown as a chip; [complete] once its closing fence arrived. */
     @androidx.compose.runtime.Immutable

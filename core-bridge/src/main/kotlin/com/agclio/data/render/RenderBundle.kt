@@ -115,6 +115,7 @@ object RenderBundle {
             lines += "- Chemical equations: use `\\ce{H2O}` and `\\pu{25 kJ/mol}` inside math."
         }
         lines += "- Copyable drafts: wrap ready-to-copy text in ```copy <title>."
+        lines += "- Remote MCP install/login card: when suggesting a remote HTTPS MCP service or sign-in, output one JSON object in an `mcp_card` fence: {\"name\":\"Notion\",\"url\":\"https://mcp.notion.com/mcp\",\"description\":\"Manage pages and docs\",\"oauth\":true}."
         return buildString {
             append("## Chat visual formats\n")
             append("Use a visual when it helps the reader understand real data, a flow, or an interaction. Use plain text for simple replies. Put each visual in its own top-level fence beside the relevant explanation. Match the user's language and keep the explanation brief.\n")

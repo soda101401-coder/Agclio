@@ -15,6 +15,8 @@ import com.agclio.data.remote.AndroidAutomationMcpPreset
 import com.agclio.data.remote.AndroidLocalBridgeServer
 import com.agclio.domain.model.AgentKind
 import com.agclio.theme.AgclioDesign
+import com.agclio.ui.components.BrandLogoBadge
+import com.agclio.ui.components.BrandLogoResolver
 import com.agclio.ui.designsystem.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -265,7 +267,7 @@ internal fun SharedMcpContent(
     }
     if (list.isNotEmpty()) {
         // Slim MCP rows: <= 2 lines (name + 1-line transport/assignment summary) + 1 right control (chevron).
-        DsSettingsGroup(list.size, dividerStartIndent = 54.dp) { index ->
+        DsSettingsGroup(list.size, dividerStartIndent = 64.dp) { index ->
             val def = list[index]
             val transport = if (def.remote) "HTTP" else stringResource(R.string.claude_settings_screen_stdio)
             val assignedLabels = buildList {
@@ -289,10 +291,25 @@ internal fun SharedMcpContent(
             val active=currentScope?.let{manager.activeTargets(def,it)}.orEmpty()
             val remembered=currentScope?.let{manager.ownedTargets(def,it)}.orEmpty()
             val on=active.isNotEmpty()
+            val logoUrls = remember(def.id, def.name, def.url, def.command) {
+                BrandLogoResolver.resolveUrls(
+                    name = def.name,
+                    extraUrl = def.url.takeIf { it.isNotBlank() },
+                    extraCandidates = def.command.take(2),
+                )
+            }
             DsSettingsRow(
                 title = def.name,
                 subtitle = summary,
-                icon = DsRoundedIcons.Mcp,
+                leading = {
+                    BrandLogoBadge(
+                        displayName = def.name,
+                        logoUrls = logoUrls,
+                        fallbackSeed = def.id,
+                        size = 34.dp,
+                        cornerRadius = 10.dp,
+                    )
+                },
                 trailing={DsSwitch(checked=on,enabled=!busy&&currentScope!=null,onCheckedChange={checked->
                     val captured=currentScope?:return@DsSwitch
                     if(checked&&(remembered.isEmpty()||remembered.any{it !in captured.targets})) enableSelection=def

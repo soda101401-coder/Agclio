@@ -444,6 +444,13 @@ internal fun parseMarkdownBlocksBody(
                 addSpecial(MarkdownBlock.A2Ui(json = codeLines.joinToString("\n").trim(), complete = i < lines.size))
             } else if (lang.equals("mermaid", ignoreCase = true) && i < lines.size) {
                 addSpecial(MarkdownBlock.Mermaid(code = codeLines.joinToString("\n").trim()))
+            } else if (lang.substringBefore(' ').trim().lowercase() in setOf("mcp_card", "plugin_card")) {
+                addSpecial(
+                    MarkdownBlock.McpCard(
+                        json = codeLines.joinToString("\n").trim(),
+                        complete = i < lines.size,
+                    )
+                )
             } else if (lang.substringBefore(' ').trim().lowercase() in setOf("interactive_ui", "interactive_app", "html_app", "canvas_app", "live_preview", "html_preview", "widget", "ui", "mini_app")) {
                 val fenceTitle = lang.substringAfter(' ', "").trim().takeIf { it.isNotEmpty() }
                 addSpecial(

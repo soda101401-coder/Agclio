@@ -109,6 +109,9 @@ fun MarkdownBlockView(
         is MarkdownBlock.CopyCard -> {
             CopyableProseCard(title = block.title, text = block.text, modifier = modifier)
         }
+        is MarkdownBlock.McpCard -> {
+            ChatMcpCard(json = block.json, complete = block.complete, modifier = modifier)
+        }
         is MarkdownBlock.Table -> {
             MarkdownTableView(table = block, modifier = modifier)
         }

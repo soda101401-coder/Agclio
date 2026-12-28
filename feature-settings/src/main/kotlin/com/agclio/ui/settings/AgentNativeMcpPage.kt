@@ -7,6 +7,8 @@ import com.agclio.data.agent.extensions.SharedMcpSnapshot
 import com.agclio.data.agent.extensions.SharedMcpState
 import com.agclio.domain.model.AgentKind
 import com.agclio.theme.AgclioDesign
+import com.agclio.ui.components.BrandLogoBadge
+import com.agclio.ui.components.BrandLogoResolver
 import com.agclio.ui.designsystem.DsActionItem
 import com.agclio.ui.designsystem.DsAnchoredPopup
 import com.agclio.ui.designsystem.DsButton
@@ -257,14 +259,29 @@ internal fun AgentNativeMcpPage(
             if (availableDefs.isEmpty()) {
                 SettingsSectionFooter(stringResource(R.string.agent_mcp_mount_empty))
             } else {
-                DsSettingsGroup(availableDefs.size, dividerStartIndent = 54.dp, itemKey = { availableDefs[it].id }) { index ->
+                DsSettingsGroup(availableDefs.size, dividerStartIndent = 64.dp, itemKey = { availableDefs[it].id }) { index ->
                     val def = availableDefs[index]
                     val state = stateOf(def)
                     val canEnable = state != SharedMcpState.CONFLICT && state != SharedMcpState.UNAVAILABLE
+                    val logoUrls = remember(def.id, def.name, def.url, def.command) {
+                        BrandLogoResolver.resolveUrls(
+                            name = def.name,
+                            extraUrl = def.url.takeIf { it.isNotBlank() },
+                            extraCandidates = def.command.take(2),
+                        )
+                    }
                     DsSettingsRow(
                         title = def.name,
                         subtitle = agentMcpEndpointSummary(def),
-                        icon = if (def.remote) DsRoundedIcons.Link else DsRoundedIcons.Terminal,
+                        leading = {
+                            BrandLogoBadge(
+                                displayName = def.name,
+                                logoUrls = logoUrls,
+                                fallbackSeed = def.id,
+                                size = 34.dp,
+                                cornerRadius = 10.dp,
+                            )
+                        },
                         enabled = !busy && canEnable,
                         trailing = {
                             DsButton(
@@ -343,7 +360,7 @@ internal fun AgentNativeMcpPage(
         }
         if (enabledDefs.isNotEmpty()) {
             DsSectionHeader(title = stringResource(R.string.agent_mcp_section_enabled))
-            DsSettingsGroup(enabledDefs.size, dividerStartIndent = 54.dp, itemKey = { enabledDefs[it].id }) { index ->
+            DsSettingsGroup(enabledDefs.size, dividerStartIndent = 64.dp, itemKey = { enabledDefs[it].id }) { index ->
                 val def = enabledDefs[index]
                 val state = stateOf(def)
                 AgentMcpServerRow(
@@ -357,7 +374,7 @@ internal fun AgentNativeMcpPage(
         }
         if (availableDefs.isNotEmpty()) {
             DsSectionHeader(title = stringResource(R.string.agent_mcp_section_available))
-            DsSettingsGroup(availableDefs.size, dividerStartIndent = 54.dp, itemKey = { availableDefs[it].id }) { index ->
+            DsSettingsGroup(availableDefs.size, dividerStartIndent = 64.dp, itemKey = { availableDefs[it].id }) { index ->
                 val def = availableDefs[index]
                 val state = stateOf(def)
                 AgentMcpServerRow(
@@ -388,10 +405,25 @@ private fun AgentMcpServerRow(
         SharedMcpState.CONFLICT -> DsStatusTone.DANGER
         else -> DsStatusTone.NEUTRAL
     }
+    val logoUrls = remember(def.id, def.name, def.url, def.command) {
+        BrandLogoResolver.resolveUrls(
+            name = def.name,
+            extraUrl = def.url.takeIf { it.isNotBlank() },
+            extraCandidates = def.command.take(2),
+        )
+    }
     DsSettingsRow(
         title = def.name,
         subtitle = agentMcpEndpointSummary(def),
-        icon = if (def.remote) DsRoundedIcons.Link else DsRoundedIcons.Terminal,
+        leading = {
+            BrandLogoBadge(
+                displayName = def.name,
+                logoUrls = logoUrls,
+                fallbackSeed = def.id,
+                size = 34.dp,
+                cornerRadius = 10.dp,
+            )
+        },
         subtitleMaxLines = 1,
         onClick = onInspect,
         trailing = {

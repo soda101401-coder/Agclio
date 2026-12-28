@@ -485,37 +485,18 @@ internal fun AgyNativePluginsScreen() {
 
 @Composable
 internal fun AgyPluginLogo(displayName: String, logoUrl: String?, fallbackSeed: String = displayName) {
-    val context = LocalContext.current
-    val cleanUrl = logoUrl?.trim()?.takeIf { it.isNotEmpty() }
-    var loadFailed by remember(cleanUrl) { mutableStateOf(false) }
-    if (cleanUrl != null && !loadFailed) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
-            contentAlignment = Alignment.Center
-        ) {
-            val request = remember(context, cleanUrl) {
-                ImageRequest.Builder(context)
-                    .data(cleanUrl)
-                    .decoderFactory(SvgDecoder.Factory())
-                    .crossfade(false)
-                    .build()
-            }
-            AsyncImage(
-                model = request,
-                contentDescription = displayName,
-                contentScale = ContentScale.Fit,
-                onError = { loadFailed = true },
-                modifier = Modifier.size(24.dp).clip(RoundedCornerShape(6.dp))
-            )
-        }
-    } else {
-        PluginMonogramBadge(
+    val urls = remember(displayName, logoUrl, fallbackSeed) {
+        com.agclio.ui.components.BrandLogoResolver.resolveUrls(
             name = displayName,
-            seed = fallbackSeed,
-            size = 36.dp
+            explicitLogoUrl = logoUrl,
+            extraCandidates = listOf(fallbackSeed),
         )
     }
+    com.agclio.ui.components.BrandLogoBadge(
+        displayName = displayName,
+        logoUrls = urls,
+        fallbackSeed = fallbackSeed,
+        size = 36.dp,
+        cornerRadius = 10.dp,
+    )
 }

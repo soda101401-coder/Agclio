@@ -272,6 +272,7 @@ fun formatMarkdownForReadingClipboard(markdown: String): ReadingClipboardPayload
             is MarkdownBlock.Audio,
             is MarkdownBlock.YouTubeVideo,
             is MarkdownBlock.A2Ui,
+            is MarkdownBlock.McpCard,
             is MarkdownBlock.InteractiveUi,
             is MarkdownBlock.MemoryChip,
             is MarkdownBlock.AgentThought,
