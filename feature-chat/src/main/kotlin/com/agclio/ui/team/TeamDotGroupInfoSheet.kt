@@ -4,6 +4,9 @@ import com.agclio.core.resources.R
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppMotion
 import com.agclio.ui.designsystem.DsAdaptiveSlidingSelector
+import com.agclio.ui.designsystem.DsBottomSheet
+import com.agclio.ui.designsystem.DsChoiceRow
+import com.agclio.ui.designsystem.DsInsetDivider
 import com.agclio.ui.designsystem.DsPageFrame
 import com.agclio.ui.designsystem.DsTopBar
 import com.agclio.ui.designsystem.DsConfirmDialog
@@ -71,6 +74,7 @@ internal fun TeamDotGroupInfoSheet(
     state: TeamDotUiState,
     onDismiss: () -> Unit,
     onSetMode: (TeamDotMode) -> Unit,
+    onApplyGroupPreset: (TeamDotGroupPreset) -> Unit,
     onUpdateGroupProfile: (groupName: String, groupAvatarEmoji: String, ownerNickname: String, ownerAvatarEmoji: String) -> Unit,
     onUpdateAnnouncement: suspend (text: String, notifyAll: Boolean) -> Boolean,
     onAddMember: (option: TeamDotModelOption, displayName: String, roleTitle: String) -> Unit,
@@ -88,6 +92,7 @@ internal fun TeamDotGroupInfoSheet(
     var removeMode by remember { mutableStateOf(false) }
     var editingMemberId by remember { mutableStateOf<String?>(null) }
     var showAddMember by remember { mutableStateOf(false) }
+    var showPresetPicker by remember { mutableStateOf(false) }
     var showProfileEditor by remember { mutableStateOf(false) }
     var showAnnouncementEditor by remember { mutableStateOf(false) }
     var showFiles by remember(state.activeThreadId) { mutableStateOf(false) }
@@ -176,17 +181,30 @@ internal fun TeamDotGroupInfoSheet(
                                 ),
                             )
 
-                            // 2. Group Profile, Announcement, Pins, Files, Digest
-                            DsSettingsGroup(count = 5, dividerStartIndent = 54.dp) { index ->
+                            // 2. Group Preset, Profile, Announcement, Files, Pins, Digest
+                            val activePreset = TeamDotGroupPreset.fromId(state.groupPresetId)
+                            DsSettingsGroup(count = 6, dividerStartIndent = 54.dp) { index ->
                                 when (index) {
                                     0 -> DsSettingsRow(
+                                        title = stringResource(R.string.team_dot_group_preset_row_title),
+                                        subtitle = stringResource(
+                                            when (activePreset) {
+                                                TeamDotGroupPreset.NOVEL_TEAM -> R.string.team_dot_group_preset_novel_title
+                                                TeamDotGroupPreset.GENERAL -> R.string.team_dot_group_preset_general_title
+                                            },
+                                        ),
+                                        icon = DsRoundedIcons.Model,
+                                        showChevron = true,
+                                        onClick = { showPresetPicker = true },
+                                    )
+                                    1 -> DsSettingsRow(
                                         title = stringResource(R.string.team_dot_group_profile_row_title),
                                         subtitle = "$displayGroupName · $displayOwnerName",
                                         icon = DsRoundedIcons.Edit,
                                         showChevron = true,
                                         onClick = { showProfileEditor = true },
                                     )
-                                    1 -> DsSettingsRow(
+                                    2 -> DsSettingsRow(
                                         title = stringResource(R.string.team_dot_group_announcement_label),
                                         subtitle = state.groupAnnouncement.ifBlank {
                                             stringResource(R.string.team_dot_group_announcement_empty)
@@ -195,7 +213,7 @@ internal fun TeamDotGroupInfoSheet(
                                         showChevron = true,
                                         onClick = { showAnnouncementEditor = true },
                                     )
-                                    2 -> DsSettingsRow(
+                                    3 -> DsSettingsRow(
                                         title = stringResource(R.string.team_dot_group_files_title),
                                         subtitle = if (state.groupFiles.isEmpty()) {
                                             stringResource(R.string.team_dot_group_files_none)
@@ -206,7 +224,7 @@ internal fun TeamDotGroupInfoSheet(
                                         showChevron = true,
                                         onClick = { showFiles = true },
                                     )
-                                    3 -> DsSettingsRow(
+                                    4 -> DsSettingsRow(
                                         title = stringResource(R.string.team_dot_group_pins_row_title),
                                         subtitle = if (state.pinnedMessages.isEmpty()) {
                                             stringResource(R.string.team_dot_group_pins_empty)
@@ -328,6 +346,45 @@ internal fun TeamDotGroupInfoSheet(
             onDismiss = { showAddMember = false },
             onAddMember = onAddMember,
         )
+    }
+
+    if (showPresetPicker) {
+        val currentPreset = TeamDotGroupPreset.fromId(state.groupPresetId)
+        DsBottomSheet(
+            onDismiss = { showPresetPicker = false },
+            skipPartiallyExpanded = true,
+            title = stringResource(R.string.team_dot_group_preset_sheet_title),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = AgclioDesign.spacing.screenHorizontal,
+                        end = AgclioDesign.spacing.screenHorizontal,
+                        bottom = AgclioDesign.spacing.md,
+                    ),
+            ) {
+                DsChoiceRow(
+                    title = stringResource(R.string.team_dot_group_preset_novel_title),
+                    subtitle = stringResource(R.string.team_dot_group_preset_novel_subtitle),
+                    selected = currentPreset == TeamDotGroupPreset.NOVEL_TEAM,
+                    onClick = {
+                        showPresetPicker = false
+                        onApplyGroupPreset(TeamDotGroupPreset.NOVEL_TEAM)
+                    },
+                )
+                DsInsetDivider(startIndent = AgclioDesign.spacing.md)
+                DsChoiceRow(
+                    title = stringResource(R.string.team_dot_group_preset_general_title),
+                    subtitle = stringResource(R.string.team_dot_group_preset_general_subtitle),
+                    selected = currentPreset == TeamDotGroupPreset.GENERAL,
+                    onClick = {
+                        showPresetPicker = false
+                        onApplyGroupPreset(TeamDotGroupPreset.GENERAL)
+                    },
+                )
+            }
+        }
     }
 
     if (showProfileEditor) {

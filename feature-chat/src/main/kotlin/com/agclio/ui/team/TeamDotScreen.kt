@@ -12,7 +12,9 @@ import com.agclio.data.files.FileOpener
 import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.ui.components.FullScreenImageDialog
 import com.agclio.theme.rememberDsPopupTriggerState
+import com.agclio.ui.chat.ChatComposerExecutionPlanSlot
 import com.agclio.ui.chat.HudPull
+import com.agclio.ui.chat.hasLiveComposerExecutionStatus
 import com.agclio.ui.components.AttachmentSelectorBottomSheet
 import androidx.compose.ui.unit.IntRect
 import com.agclio.ui.designsystem.DsBottomSheet
@@ -50,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.LocalContext
@@ -381,6 +384,20 @@ internal fun TeamDotConversation(
             }
         },
         footer = {
+            val fallbackPlanTitle = stringResource(R.string.team_dot_execution_plan_title)
+            val executionProjection = remember(
+                state.tasks,
+                state.activeNodes,
+                state.waitingApprovalNodes,
+                state.completedNodes,
+                state.interruptedNodes,
+                state.groupName,
+                state.activeThreadId,
+                state.rootSessionId,
+                fallbackPlanTitle,
+            ) {
+                projectTeamDotExecutionStatus(state, fallbackPlanTitle)
+            }
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (inGroup) {
                     TeamDotGroupReadingStripHost(
@@ -388,6 +405,29 @@ internal fun TeamDotConversation(
                         members = members,
                     )
                     TeamDotGroupNativeRequests(controller, state.activeThreadId)
+                }
+                if (hasLiveComposerExecutionStatus(executionProjection.plan, executionProjection.subagents)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = AgclioDesign.spacing.screenHorizontal,
+                                vertical = AgclioDesign.spacing.xxs,
+                            ),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        ChatComposerExecutionPlanSlot(
+                            convId = state.activeThreadId.ifBlank { state.rootSessionId },
+                            latestPlan = executionProjection.plan,
+                            subagents = executionProjection.subagents,
+                            autoExpandOnAttention = state.waitingApprovalNodes.isNotEmpty(),
+                            onOpenChild = {
+                                hubReturnPage = TeamDotScreenPage.CHAT
+                                hubInitialPage = DotHubPage.PROFILE
+                                activePage = TeamDotScreenPage.HUB
+                            },
+                        )
+                    }
                 }
                 TeamDotComposerFooter(
                 draft = draft,
@@ -488,6 +528,7 @@ internal fun TeamDotConversation(
             controller.setMode(nextMode)
             if (nextMode != TeamDotMode.GROUP_CHAT) activePage = TeamDotScreenPage.CHAT
         },
+        onApplyGroupPreset = controller::applyGroupPreset,
         onUpdateGroupProfile = controller::updateGroupProfile,
         onUpdateAnnouncement = controller::updateGroupAnnouncement,
         onAddMember = { option, name, role ->

@@ -204,6 +204,8 @@ internal class TeamDotController(
     fun updateGroupMember(memberId: String, transform: (GroupMemberConfig) -> GroupMemberConfig) =
         groupActions.updateGroupMember(memberId, transform)
     fun removeGroupMember(memberId: String) = groupActions.removeGroupMember(memberId)
+    fun applyGroupPreset(preset: TeamDotGroupPreset) =
+        groupActions.applyGroupPreset(preset, _uiState.value.groupModelOptions)
     fun togglePinMessage(target: TeamDotMessageMenuTarget) = groupActions.togglePinMessage(target)
     fun unpinMessage(pinId: String) = groupActions.unpinMessage(pinId)
     suspend fun addGroupFile(title: String, content: String) = groupActions.addGroupFile(title, content)

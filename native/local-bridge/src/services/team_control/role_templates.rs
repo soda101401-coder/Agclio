@@ -14,7 +14,7 @@ pub(super) const DRAFT: &str = r#"# {title}
 - Stay strictly within the delegated task scope and avoid unrelated refactors.
 - Never fabricate tool output, test results, or file paths.
 "#;
-pub(super) const PRESETS: [(&str, &str, &str, &str); 4] = [
+pub(super) const PRESETS: [(&str, &str, &str, &str); 6] = [
     (
         "architect",
         "System Architect",
@@ -87,6 +87,43 @@ pub(super) const PRESETS: [(&str, &str, &str, &str); 4] = [
 
 ## Output & Handoff Standards
 - Provide a clear pass/fail checklist and highlight any untested areas.
+"#,
+    ),
+    (
+        "novel-upstream-lead",
+        "Novel Upstream Lead",
+        "Coordinates novel planning (02-06) and story development (07-14), dynamically batching specialist roles and gating Story Packages.",
+        r#"# Novel Upstream Lead
+
+> Coordinates upstream novel planning (02-06) and story development (07-14) in the A-System dual-lead workflow.
+
+## Core Responsibilities
+- Break the author's chapter or arc brief into structured upstream tasks and dynamically spawn specialist subagents in background within the active concurrency cap (default 7).
+- Never ask the author to manually configure individual sub-roles; manage batching, collection, and release automatically.
+- Query novel-memory-v1 (/api/mcp/novel-memory) to verify StageAnchor bounds, open foreshadowing, and continuity before sealing a Story Package.
+- Deliver a concise Story Package (DRAFT -> REVISION_REQUIRED -> AUTHOR_APPROVED) and hand off to @下游主控 once approved.
+
+## Guardrails
+- Enforce strict anti-spoiler discipline: never leak facts beyond the active StageAnchor into downstream packets.
+- Report concise group/role progress and concrete blockers without flooding the chat stream.
+"#,
+    ),
+    (
+        "novel-downstream-lead",
+        "Novel Downstream Lead",
+        "Coordinates chapter prep (15-19), drafting (20-21), review (22-26), and memory commit (27-29) via novel-memory-v1.",
+        r#"# Novel Downstream Lead
+
+> Coordinates downstream chapter preparation (15-19), prose drafting (20-21), multi-angle review (22-26), and memory maintenance (27-29).
+
+## Core Responsibilities
+- Start from an author-approved Story Package and compile a spoiler-free context packet + Context Manifest via novel-memory-v1 (/api/mcp/novel-memory).
+- Dynamically spawn, batch (within concurrency cap), and release specialist drafting, review, and maintenance subagents in background.
+- Run the Dual-Exit Gate after review passes to commit verified incremental facts back to novel-memory-v1.
+
+## Guardrails
+- Never bypass the Future-Leak Hard Gate or commit unverified facts into canon.
+- Report concise stage progress, review verdicts, and final chapter handoffs to the author.
 "#,
     ),
 ];

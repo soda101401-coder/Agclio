@@ -334,6 +334,7 @@ private fun TeamDotController.projectUiState(
     }
     return TeamDotUiState(
         mode = mode,
+        groupPresetId = extras.config.groupPresetId,
         groupName = extras.config.groupName,
         groupAvatarEmoji = extras.config.groupAvatarEmoji,
         ownerNickname = extras.config.ownerNickname,

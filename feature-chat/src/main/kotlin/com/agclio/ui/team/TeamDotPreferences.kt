@@ -24,6 +24,7 @@ internal data class TeamDotConfig(
     val voiceAutoFastModel: Boolean = true,
     val voiceAgent: AgentKind? = null,
     val voiceModelId: String = "",
+    val groupPresetId: String = "",
     val groupName: String = "",
     val groupAvatarEmoji: String = "",
     val ownerNickname: String = "",
@@ -95,6 +96,25 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
 
     fun setDotWorkProfile(profile: DotWorkProfile) {
         update { prev -> prev.copy(dotWorkProfile = profile) }
+    }
+
+    fun applyGroupPreset(
+        preset: TeamDotGroupPreset,
+        members: List<GroupMemberConfig>? = null,
+    ) {
+        update { prev ->
+            when (preset) {
+                TeamDotGroupPreset.NOVEL_TEAM -> prev.copy(
+                    groupPresetId = preset.id,
+                    groupMembers = members ?: prev.groupMembers,
+                    dotWorkProfile = DotWorkProfile.WORK,
+                    groupRoutingPolicy = GroupRoutingPolicy.AUTONOMOUS,
+                )
+                TeamDotGroupPreset.GENERAL -> prev.copy(
+                    groupPresetId = "",
+                )
+            }
+        }
     }
 
     fun setDotBuiltInEnabled(enabled: Boolean) {
@@ -281,6 +301,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 voiceAutoFastModel = obj.optBoolean("voiceAutoFastModel", true),
                 voiceAgent = obj.optString("voiceAgent", "").takeIf { it.isNotBlank() }?.let { runCatching { AgentKind.valueOf(it) }.getOrNull() },
                 voiceModelId = obj.optString("voiceModelId", ""),
+                groupPresetId = obj.optString("groupPresetId", "").trim(),
                 groupName = obj.optString("groupName", "").take(MAX_GROUP_NAME_CHARS),
                 groupAvatarEmoji = obj.optString("groupAvatarEmoji", "").take(MAX_AVATAR_EMOJI_CHARS),
                 ownerNickname = obj.optString("ownerNickname", "").take(MAX_OWNER_NICKNAME_CHARS),
@@ -372,6 +393,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 put("voiceAutoFastModel", cfg.voiceAutoFastModel)
                 put("voiceAgent", cfg.voiceAgent?.name ?: "")
                 put("voiceModelId", cfg.voiceModelId)
+                if (cfg.groupPresetId.isNotBlank()) put("groupPresetId", cfg.groupPresetId)
                 put("groupRoutingPolicy", cfg.groupRoutingPolicy.name)
                 put("maxRelayRounds", cfg.maxRelayRounds.coerceIn(3, 5))
                 put("autonomousChatPace", cfg.autonomousChatPace.name)

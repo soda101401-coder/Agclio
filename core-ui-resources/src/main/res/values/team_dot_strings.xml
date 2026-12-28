@@ -272,4 +272,14 @@
     <string name="team_dot_receipt_status_read">Read</string>
     <string name="team_dot_group_dispatch_unknown">An earlier group turn could not be confirmed and will not be resent automatically.</string>
     <string name="team_dot_group_dispatch_scope_changed">The runtime or profile changed before this turn was dispatched. The original turn was not sent.</string>
+    <string name="team_dot_group_preset_row_title">Group Preset</string>
+    <string name="team_dot_group_preset_sheet_title">Choose Group Preset</string>
+    <string name="team_dot_group_preset_novel_title">Novel Team (Dual-Lead · A-System)</string>
+    <string name="team_dot_group_preset_novel_subtitle">Keeps only Upstream &amp; Downstream Leads in chat; specialist roles run dynamically in background via novel-memory-v1.</string>
+    <string name="team_dot_group_preset_general_title">General Group</string>
+    <string name="team_dot_group_preset_general_subtitle">Standard multi-agent group chat without novel pipeline orchestration.</string>
+    <string name="team_dot_group_preset_no_models">Enable at least one supported model before applying the Novel Team preset.</string>
+    <string name="team_dot_notice_preset_novel_applied">Applied Novel Team preset (Upstream &amp; Downstream Leads, WORK mode).</string>
+    <string name="team_dot_notice_preset_general_applied">Switched to General Group preset.</string>
+    <string name="team_dot_execution_plan_title">Team Progress</string>
 </resources>

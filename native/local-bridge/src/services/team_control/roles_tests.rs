@@ -131,7 +131,7 @@ fn seeds_original_presets_discovers_external_disabled_and_preserves_settings() {
     let d = tempfile::tempdir().unwrap();
     let home = d.path();
     let rows = run(home, "work", Action::List, 1).unwrap();
-    assert_eq!(rows["roles"].as_array().unwrap().len(), 4);
+    assert_eq!(rows["roles"].as_array().unwrap().len(), PRESETS.len());
     assert!(
         rows["roles"][0]["markdown"]
             .as_str()
@@ -174,4 +174,29 @@ fn refuses_symlink_role_files_without_touching_the_target() {
     std::os::unix::fs::symlink(&outside, &md).unwrap();
     assert!(run(home, "work", Action::Lookup, 2).is_err());
     assert_eq!(fs::read_to_string(outside).unwrap(), "private");
+}
+
+
+#[test]
+fn novel_team_lead_presets_are_seeded_in_registry() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path();
+    let listed = run(home, "work", Action::List, 1).unwrap();
+    let roles = listed["roles"].as_array().expect("roles array");
+    let ids: Vec<&str> = roles
+        .iter()
+        .filter_map(|row| row["config"]["id"].as_str())
+        .collect();
+    assert!(ids.contains(&"novel-upstream-lead"), "missing novel-upstream-lead in {ids:?}");
+    assert!(ids.contains(&"novel-downstream-lead"), "missing novel-downstream-lead in {ids:?}");
+    let up = roles
+        .iter()
+        .find(|row| row["config"]["id"] == "novel-upstream-lead")
+        .unwrap();
+    assert!(up["markdown"].as_str().unwrap_or("").contains("novel-memory-v1"));
+    let down = roles
+        .iter()
+        .find(|row| row["config"]["id"] == "novel-downstream-lead")
+        .unwrap();
+    assert!(down["markdown"].as_str().unwrap_or("").contains("Dual-Exit Gate"));
 }

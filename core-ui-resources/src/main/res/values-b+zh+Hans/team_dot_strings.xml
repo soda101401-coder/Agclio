@@ -272,4 +272,14 @@
     <string name="team_dot_receipt_status_read">已读</string>
     <string name="team_dot_group_dispatch_unknown">此前的群聊派工结果未确认，不会自动重复发送。</string>
     <string name="team_dot_group_dispatch_scope_changed">派工前运行环境或配置身份已改变，原消息未派发。</string>
+    <string name="team_dot_group_preset_row_title">群预设模板</string>
+    <string name="team_dot_group_preset_sheet_title">选择群预设模板</string>
+    <string name="team_dot_group_preset_novel_title">小说团队（双主控 · A 系统）</string>
+    <string name="team_dot_group_preset_novel_subtitle">前台仅保留上游主控与下游主控；细化岗位由主控按阶段在后台动态拉起并接入 novel-memory-v1。</string>
+    <string name="team_dot_group_preset_general_title">通用讨论群</string>
+    <string name="team_dot_group_preset_general_subtitle">标准多智能体群聊，不启用长篇小说双主控流水线。</string>
+    <string name="team_dot_group_preset_no_models">请先启用至少一个支持群聊的模型，再应用「小说团队」预设。</string>
+    <string name="team_dot_notice_preset_novel_applied">已应用「小说团队」预设（上游主控 + 下游主控，工作模式）。</string>
+    <string name="team_dot_notice_preset_general_applied">已切换为「通用讨论群」预设。</string>
+    <string name="team_dot_execution_plan_title">团队进度</string>
 </resources>

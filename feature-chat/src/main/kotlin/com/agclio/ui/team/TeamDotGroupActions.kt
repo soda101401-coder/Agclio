@@ -153,6 +153,86 @@ internal class TeamDotGroupActions(
         )
     }
 
+    fun applyGroupPreset(
+        preset: TeamDotGroupPreset,
+        availableOptions: List<TeamDotModelOption>,
+    ) {
+        val roomId = currentGroupRoom() ?: return
+        val previousMembers = prefs.config.value.groupMembers
+        when (preset) {
+            TeamDotGroupPreset.NOVEL_TEAM -> {
+                val leads = buildNovelTeamPresetMembers(availableOptions)
+                if (leads.size < TeamDotPreferences.MIN_GROUP_MEMBERS) {
+                    AppToastHelper.showToast(
+                        appContext.getString(R.string.team_dot_group_preset_no_models),
+                        ChatToastType.ERROR,
+                    )
+                    return
+                }
+                group.pause()
+                previousMembers.forEach { old ->
+                    viewModel.teamRuntime.dotGroup.closeMember(roomId, old.memberId)
+                }
+                prefs.applyGroupPreset(preset, leads)
+                val cfg = prefs.config.value
+                val targetName = cfg.groupName.trim().ifBlank { NOVEL_TEAM_DEFAULT_GROUP_NAME }
+                val targetAvatar = cfg.groupAvatarEmoji.trim().ifBlank { NOVEL_TEAM_DEFAULT_AVATAR }
+                val shouldSeedAnnouncement = cfg.groupAnnouncement.isBlank()
+                if (roomId.isNotBlank()) {
+                    scope.launch {
+                        groupFileRequests.withLock {
+                            val profileSaved = groupFileRequest(
+                                roomId,
+                                JSONObject()
+                                    .put("action", "set_profile")
+                                    .put("group_name", targetName)
+                                    .put("group_avatar_emoji", targetAvatar)
+                                    .put("owner_nickname", cfg.ownerNickname)
+                                    .put("owner_avatar_emoji", cfg.ownerAvatarEmoji),
+                            )
+                            if (profileSaved == null) {
+                                AppToastHelper.showToast(
+                                    appContext.getString(R.string.team_dot_announcement_save_failed),
+                                    ChatToastType.ERROR,
+                                )
+                                return@withLock
+                            }
+                            if (shouldSeedAnnouncement) {
+                                val annSaved = groupFileRequest(
+                                    roomId,
+                                    JSONObject()
+                                        .put("action", "set_announcement")
+                                        .put("text", NOVEL_TEAM_DEFAULT_ANNOUNCEMENT),
+                                )
+                                if (annSaved == null) {
+                                    AppToastHelper.showToast(
+                                        appContext.getString(R.string.team_dot_announcement_save_failed),
+                                        ChatToastType.ERROR,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    appendNotice(
+                        appContext.getString(R.string.team_dot_notice_preset_novel_applied),
+                        SystemNoticeKind.INFO,
+                        roomId,
+                    )
+                }
+            }
+            TeamDotGroupPreset.GENERAL -> {
+                prefs.applyGroupPreset(preset)
+                if (roomId.isNotBlank()) {
+                    appendNotice(
+                        appContext.getString(R.string.team_dot_notice_preset_general_applied),
+                        SystemNoticeKind.INFO,
+                        roomId,
+                    )
+                }
+            }
+        }
+    }
+
     fun togglePinMessage(target: TeamDotMessageMenuTarget) {
         val roomId = currentGroupRoom() ?: return
         scope.launch {

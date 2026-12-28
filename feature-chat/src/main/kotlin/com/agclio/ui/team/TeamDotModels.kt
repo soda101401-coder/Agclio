@@ -179,6 +179,7 @@ internal data class TeamDotUiState(
     val rootSessionId: String = DEFAULT_TEAM_DOT_ROOT_ID,
     val activeThreadId: String = "",
     val mode: TeamDotMode = TeamDotMode.COORDINATOR,
+    val groupPresetId: String = "",
     val groupName: String = "",
     val groupAvatarEmoji: String = "",
     val ownerNickname: String = "",
