@@ -446,22 +446,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     fun updateChatDisplayPolicy(policy: com.agclio.domain.model.ChatDisplayPolicy) {
         com.agclio.data.preferences.ChatDisplayPrefs.update(policy)
     }
-    private val facadeModelCatalogs: Map<AgentKind, StateFlow<List<AiModel>>> by lazy {
-        mapOf(
-            AgentKind.AGY to agyBackend.availableModels,
-            AgentKind.CODEX to codexBackend.availableModels,
-            AgentKind.CLAUDE to claudeBackend.availableModels,
-            AgentKind.OPENCODE to openCodeBackend.chatAvailableModels,
-            AgentKind.DSH to dshBackend.availableModels,
-        )
-    }
-
-    private fun chatModels(backend: AgentChatBackend): Flow<List<AiModel>> {
-        val facadeFlow = facadeModelCatalogs[backend.kind] ?: return backend.availableModels
-        return combine(backend.availableModels, facadeFlow) { rust, facade ->
-            rust.ifEmpty { facade }
-        }
-    }
+    private fun chatModels(backend: AgentChatBackend): Flow<List<AiModel>> =
+        if (backend.kind == AgentKind.OPENCODE) openCodeBackend.chatAvailableModels
+        else backend.availableModels
 
     val availableModels = routed(::chatModels, acpFallback = emptyList(), acpControls = { it.models })
     val enabledModels = routed({ if (it.kind == AgentKind.AGY) agyBackend.enabledModels else chatModels(it) },
@@ -495,19 +482,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     fun refreshClaudeChatAccount(force: Boolean = false) = refreshClaudeChatAccountImpl(force)
     internal val claudeQuotas: Flow<List<ModelQuota>> = buildClaudeQuotasFlow()
     internal val codexQuotas: Flow<List<ModelQuota>> = buildCodexQuotasFlow()
-    private val facadeQuotaFallbacks: Map<AgentKind, Flow<List<ModelQuota>>> by lazy {
-        mapOf(
-            AgentKind.AGY to agyBackend.quotas,
-            AgentKind.CODEX to codexQuotas,
-        )
-    }
-
     val quotas = routed(
         native = { backend ->
             if (backend.kind == AgentKind.CLAUDE) return@routed claudeQuotas
-            val v2 = buildUnifiedRustQuotasFlow(backend.kind.toProviderId(), backend.selectedModelId)
-            val detailedFallback = facadeQuotaFallbacks[backend.kind] ?: return@routed v2
-            combine(v2, detailedFallback) { rust, detailed -> rust.ifEmpty { detailed } }
+            buildUnifiedRustQuotasFlow(backend.kind.toProviderId(), backend.selectedModelId)
         },
         acpFallback = emptyList(),
         acpRust = { _, rust -> buildUnifiedRustQuotasFlow(ProviderId.ACP, rust.selectedModelId) },
@@ -964,9 +942,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
         else if (runtimeHidden.isEmpty()) storeHidden
         else storeHidden + runtimeHidden
     }
+    private val catalogPinnedOverrides = MutableStateFlow<Pair<LocalHistoryCatalogOwner?, Map<Pair<ProviderId, String>, Boolean>>>(null to emptyMap())
     internal val dotIsolatedRegistry = com.agclio.data.agent.team.DotIsolatedSessionRegistry.get(application)
-    val conversations: StateFlow<List<Conversation>> = combine(historyBackendChanges, localHistoryOwner, coldHistory, dotHiddenConversationIds) { backends, owner, cold, hidden ->
-        mergeColdHistory(owner, cold, backends.map { it.historyCatalogSlice() }).filterNot {
+    val conversations: StateFlow<List<Conversation>> = combine(
+        historyBackendChanges,
+        localHistoryOwner,
+        coldHistory,
+        dotHiddenConversationIds,
+        catalogPinnedOverrides,
+    ) { backends, owner, cold, hidden, pinOverrides ->
+        val activePins = if (pinOverrides.first == owner) pinOverrides.second else emptyMap()
+        mergeColdHistory(owner, cold, backends.map { it.historyCatalogSlice() }).map { row ->
+            val override = activePins[row.toProviderId() to row.id]
+            if (override != null && row.pinned != override) row.copy(pinned = override) else row
+        }.filterNot {
             dotIsolatedRegistry.isIsolated(it) ||
                 it.id in hidden ||
                 (it.sessionId.isNotBlank() && it.sessionId in hidden)
@@ -1067,7 +1056,35 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
         return true
     }
     internal fun activeAgyHubUrl(conversationId: String) = agyBackend.activeHubUrl(conversationId)
-    internal fun setAgyConversationPinned(id: String, pinned: Boolean) = agyBackend.setPinned(id, pinned)
+    internal fun setConversationPinned(conversation: Conversation, pinned: Boolean) {
+        val owner = localHistoryOwner.value
+        val key = conversation.toProviderId() to conversation.id
+        catalogPinnedOverrides.update { (currentOwner, map) ->
+            val base = if (currentOwner == owner) map else emptyMap()
+            owner to (base + (key to pinned))
+        }
+        if (conversation.agent == AgentKind.AGY && conversation.acpProvider == null) {
+            agyBackend.setPinned(conversation.id, pinned)
+        }
+        viewModelScope.launch {
+            val providerWire = conversation.toProviderId().wire
+            val mutated = com.agclio.data.remote.ConversationCatalogBridgeClient.mutatePin(
+                id = conversation.id,
+                provider = providerWire,
+                pinned = pinned,
+            )
+            if (mutated.isFailure) {
+                com.agclio.data.remote.ConversationCatalogBridgeClient.upsert(
+                    rows = listOf(
+                        com.agclio.data.remote.ConversationCatalogRowDto.fromConversation(
+                            conversation.copy(pinned = pinned),
+                        ),
+                    ),
+                    source = "native",
+                )
+            }
+        }
+    }
     internal fun cancelAgyLogin() = agyBackend.cancelAgyLogin()
     internal fun logoutFromAgyHub() = agyBackend.logoutFromAgyHub()
     internal suspend fun ensureAgyHubReadyForDictation(conversationId: String?) =
@@ -1079,13 +1096,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     internal suspend fun resolveReadyAgyHubForPrewarm(conversationId: String) =
         agyBackend.resolveReadyAgyHubForPrewarm(conversationId)
     internal fun clearAgyCsrfToken() = agyHubClient.clearCsrfToken()
-    internal fun availableModelsFor(kind: AgentKind): List<AiModel> {
-        val rustModels = backendRegistry.rustBackend(kind.toProviderId())?.availableModels?.value.orEmpty()
-        if (rustModels.isNotEmpty()) return rustModels
-        if (kind == AgentKind.AGY) return agyEnabledModels.value.ifEmpty { agyAvailableModels.value }
-        return if (kind == AgentKind.OPENCODE) openCodeBackend.availableModels.value
-        else facadeModelCatalogs[kind]?.value.orEmpty()
-    }
+    internal fun availableModelsFor(kind: AgentKind): List<AiModel> =
+        if (kind == AgentKind.OPENCODE) openCodeBackend.chatAvailableModels.value
+        else backendRegistry.rustBackend(kind.toProviderId())?.availableModels?.value.orEmpty()
     internal suspend fun refreshAgentStatus(kind: AgentKind) = when (kind) {
         AgentKind.CODEX -> codexBackend.refreshStatus()
         AgentKind.OPENCODE -> openCodeBackend.refreshStatus()

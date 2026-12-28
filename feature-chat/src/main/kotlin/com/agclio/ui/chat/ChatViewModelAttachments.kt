@@ -84,11 +84,14 @@ internal fun ChatViewModel.restorePendingDraftAttachments(scope: String) {
     }
 }
 
+internal fun ChatViewModel.attachmentScopeKey(conversationId: String?): String? =
+    conversationId?.takeIf { it.isNotBlank() }?.let { composerDraftScope(it) }
+
 internal fun ChatViewModel.saveCurrentAttachments() {
-    val id = store.currentConversation.value?.id?.takeIf { it.isNotBlank() } ?: return
+    val key = attachmentScopeKey(store.currentConversation.value?.id) ?: return
     val current = _attachments.value
-    if (current.isEmpty()) _conversationAttachments.remove(id)
-    else _conversationAttachments[id] = current
+    if (current.isEmpty()) _conversationAttachments.remove(key)
+    else _conversationAttachments[key] = current
 }
 
 
@@ -96,7 +99,7 @@ internal fun ChatViewModel.restoreAttachmentsFor(conversationId: String?) {
     attachmentFocusVersion++
     attachmentPreparations = 0
     _isUploadingAttachment.value = false
-    val restored = conversationId?.takeIf { it.isNotBlank() }?.let { _conversationAttachments.remove(it) }.orEmpty()
+    val restored = attachmentScopeKey(conversationId)?.let { _conversationAttachments.remove(it) }.orEmpty()
     _attachments.value = restored
 }
 
@@ -492,7 +495,8 @@ internal fun ChatViewModel.finishDirectSubmission(origin: ChatViewModel.SendOrig
     // A receipt may arrive after navigation. The parked draft uses its original/native ID;
     // consume only the frozen chip IDs, leaving other drafts and subsequent picks alone.
     for (ownerId in listOfNotNull(origin.conversationId, boundId).distinct()) {
-        _conversationAttachments.computeIfPresent(ownerId) { _, parked ->
+        val ownerKey = attachmentScopeKey(ownerId) ?: ownerId
+        _conversationAttachments.computeIfPresent(ownerKey) { _, parked ->
             parked.filterNot { it.id in sentIds }.takeIf { it.isNotEmpty() }
         }
     }

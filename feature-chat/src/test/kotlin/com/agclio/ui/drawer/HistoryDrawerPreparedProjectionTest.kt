@@ -35,7 +35,7 @@ class HistoryDrawerPreparedProjectionTest {
 
     private fun render(route: HistoryDrawerRoute, source: List<Conversation> = input,
                        groupOrder: List<String> = emptyList(), chatOrder: Map<String, List<String>> = emptyMap()): HistoryDrawerRenderPage {
-        val catalog = buildHistoryDrawerCatalog(source, emptySet(), setOf(AgentKind.CODEX, AgentKind.AGY), emptyList(), route.archived)
+        val catalog = buildHistoryDrawerCatalog(source, setOf(AgentKind.CODEX, AgentKind.AGY), emptyList(), route.archived)
         val filter = catalog.filters.firstOrNull { it?.key == route.agentKey }
         return buildHistoryDrawerRenderPage(
             route, catalog, filter, null, null, SessionRunDirectory(), emptySet(), emptySet(),

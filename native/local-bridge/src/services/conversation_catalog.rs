@@ -74,6 +74,8 @@ pub struct ConversationCatalogRow {
     #[serde(default)]
     pub archived: bool,
     #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
     pub preview: String,
     #[serde(default)]
     pub engines: Vec<String>,
@@ -130,6 +132,7 @@ pub struct UpsertCatalogRowsRequest {
 pub enum ConversationMutation {
     Rename { title: String },
     Archive { archived: bool },
+    Pin { pinned: bool },
     #[serde(rename = "setRunning")]
     SetRunning {
         #[serde(rename = "isRunning")]

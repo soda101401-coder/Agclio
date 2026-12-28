@@ -47,6 +47,7 @@ private fun ConversationCatalogRowDto.asColdHistoryRow(): Conversation? {
         workspaceUri = workspaceUri,
         workingDirectory = workspaceUri.takeIf { it.isNotBlank() },
         archived = archived,
+        pinned = pinned,
         parentConversationId = parentConversationId?.takeUnless { it == id },
         subagentRole = subagentRole,
         hideFromConversationList = hideFromConversationList,
@@ -62,9 +63,15 @@ internal fun mergeColdHistory(
 ): List<Conversation> {
     val durable = cold?.takeIf { owner != null && it.owner == owner }?.rows.orEmpty()
         .groupBy { it.toProviderId() }
+    val durablePinned = durable.values.flatten()
+        .filter { it.pinned }
+        .mapTo(HashSet()) { it.toProviderId() to it.id }
     return buildList {
         for (slice in slices) {
-            val live = slice.rows
+            val live = slice.rows.map { row ->
+                if (!row.pinned && (row.toProviderId() to row.id) in durablePinned) row.copy(pinned = true)
+                else row
+            }
             addAll(live)
             if (slice.allowLocalProjection && !slice.confirmed) {
                 val liveIds = live.mapTo(HashSet()) { it.id }

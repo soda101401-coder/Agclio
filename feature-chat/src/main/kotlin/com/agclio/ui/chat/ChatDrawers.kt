@@ -298,10 +298,8 @@ internal fun ChatHistoryDrawerHost(
                 },
                 prepareStopConversation = viewModel::prepareHistoryStop,
                 onTogglePinConversation = { id, pinned ->
-                    com.agclio.data.preferences.PinnedChats.setPinned(id, pinned)
-                    val target = conversations.firstOrNull { it.id == id }
-                    if (target != null && target.agent == AgentKind.AGY && target.acpProvider == null) {
-                        viewModel.setAgyConversationPinned(id, pinned)
+                    conversations.firstOrNull { it.id == id }?.let { target ->
+                        viewModel.setConversationPinned(target, pinned)
                     }
                 },
                 onClose = { scope.launch { drawerState.close() } },

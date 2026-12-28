@@ -28,6 +28,7 @@ data class ConversationCatalogRowDto(
     val updatedAtMs: Long = 0L,
     val isRunning: Boolean = false,
     val archived: Boolean = false,
+    val pinned: Boolean = false,
     val preview: String = "",
     val engines: List<String> = emptyList(),
     val localOptimistic: Boolean = false,
@@ -63,6 +64,7 @@ data class ConversationCatalogRowDto(
                 updatedAtMs = conversation.updatedAt,
                 isRunning = conversation.isRunning,
                 archived = conversation.archived,
+                pinned = conversation.pinned,
                 preview = rawPreview.replace(whitespaceRegex, " ").trim().take(160),
                 engines = engines,
                 localOptimistic = localOptimistic,
@@ -111,6 +113,35 @@ object ConversationCatalogBridgeClient {
             }
             val req = Request.Builder()
                 .url("${SharedBridgeJsonClient.baseUrl()}/api/catalog/conversations/upsert")
+                .tag(
+                    RustPublicServices.ConversationCatalogRequest::class.java,
+                    RustPublicServices.ConversationCatalogRequest(scope, allowColdStart),
+                )
+                .post(payload.toString().toRequestBody(SharedBridgeJsonClient.jsonMediaType))
+                .build()
+            SharedBridgeJsonClient.executeJson(req, scope, "conversation-catalog-v1") { obj ->
+                val el = obj["snapshot"] ?: error("Missing conversation catalog snapshot")
+                SharedBridgeJsonClient.json.decodeFromJsonElement<ConversationCatalogSnapshotDto>(el)
+            }
+        }.onFailure { if (it is CancellationException) throw it }
+    }
+
+    suspend fun mutatePin(
+        id: String,
+        provider: String?,
+        pinned: Boolean,
+        scope: String = storageScope(),
+        allowColdStart: Boolean = false,
+    ): Result<ConversationCatalogSnapshotDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = buildJsonObject {
+                put("id", id)
+                if (!provider.isNullOrBlank()) put("provider", provider)
+                put("op", "pin")
+                put("pinned", pinned)
+            }
+            val req = Request.Builder()
+                .url("${SharedBridgeJsonClient.baseUrl()}/api/catalog/conversations/mutate")
                 .tag(
                     RustPublicServices.ConversationCatalogRequest::class.java,
                     RustPublicServices.ConversationCatalogRequest(scope, allowColdStart),

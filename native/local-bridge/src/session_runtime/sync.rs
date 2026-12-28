@@ -49,6 +49,7 @@ impl SessionSync {
                 updated_at_ms: s.updated_at_ms,
                 is_running: false, // durable metadata never proves a live process
                 archived: s.canonical_meta.archived || s.native_ext.get("archived").and_then(|v| v.as_bool()).unwrap_or(false),
+                pinned: s.native_ext.get("pinned").and_then(|v| v.as_bool()).unwrap_or(false),
                 preview: native_str("preview").unwrap_or_default(),
                 engines: vec![provider.as_str().to_owned()],
                 local_optimistic: false,
@@ -109,6 +110,7 @@ impl SessionSync {
             updated_at_ms: snapshot.updated_at_ms,
             is_running,
             archived,
+            pinned: snapshot.native_ext.get("pinned").and_then(|v| v.as_bool()).unwrap_or(false),
             preview,
             engines: vec![primary_agent.clone()],
             local_optimistic: false,

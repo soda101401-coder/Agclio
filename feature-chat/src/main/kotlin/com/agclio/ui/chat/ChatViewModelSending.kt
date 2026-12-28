@@ -389,7 +389,8 @@ internal fun ChatViewModel.sendNow(
             if (focused) {
                 _attachments.update { current -> (batchAttachments + current).distinctBy { it.id } }
             } else if (batchAttachments.isNotEmpty()) {
-                _conversationAttachments.compute(recoveryId) { _, current ->
+                val recoveryKey = attachmentScopeKey(recoveryId) ?: recoveryId
+                _conversationAttachments.compute(recoveryKey) { _, current ->
                     (batchAttachments + current.orEmpty()).distinctBy { it.id }
                 }
             }

@@ -101,7 +101,6 @@ internal fun ChatHistoryDrawerDialogs(
             onConfirm = {
                 val id = targetConv.id
                 onDismissDeleteConversation()
-                com.agclio.data.preferences.PinnedChats.setPinned(id, false)
                 onDeleteConversation(id)
             },
             onDismiss = onDismissDeleteConversation,

@@ -719,4 +719,8 @@ object ConversationScrollCache {
     fun clear(convId: String) {
         scrollPositions.remove(convId)
     }
+
+    fun clearAll() {
+        scrollPositions.clear()
+    }
 }

@@ -154,11 +154,6 @@ internal fun archivedConversationIds(conversations: List<Conversation>): Set<Str
     return byId.values.filter(::isArchived).map { it.id }.toSet()
 }
 
-/** Combines local PinnedChats IDs with server-synced `Conversation.pinned` flags. */
-internal fun combinePinnedIds(localPinnedIds: Set<String>, conversations: List<Conversation>): Set<String> =
-    buildSet {
-        addAll(localPinnedIds)
-        for (conv in conversations) {
-            if (conv.pinned) add(conv.id)
-        }
-    }
+/** Extracts pinned conversation IDs from Rust-synced `Conversation.pinned` flags. */
+internal fun extractPinnedIds(conversations: List<Conversation>): Set<String> =
+    conversations.filter { it.pinned }.mapTo(LinkedHashSet()) { it.id }

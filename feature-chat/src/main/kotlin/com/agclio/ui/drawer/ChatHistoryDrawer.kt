@@ -176,12 +176,6 @@ fun ChatHistoryDrawer(
         isInitialGracePeriod = false
     }
     val context = LocalContext.current
-    LaunchedEffect(context) {
-        withContext(Dispatchers.IO) {
-            com.agclio.data.preferences.PinnedChats.init(context)
-        }
-    }
-    val localPinnedIds by com.agclio.data.preferences.PinnedChats.ids.collectAsStateWithLifecycle()
     val drawerCoroutineScope = rememberCoroutineScope()
     val latestOnSelectConversation by rememberUpdatedState(onSelectConversation)
     var pendingSelectJob by remember { mutableStateOf<Job?>(null) }
@@ -195,7 +189,7 @@ fun ChatHistoryDrawer(
     }
 
     val acpProviders by remember(context) { AcpPreferences.get(context).providers }.collectAsStateWithLifecycle()
-    val preparedCatalog = rememberHistoryDrawerCatalog(owner, conversations, localPinnedIds, enabledAgents, acpProviders, showArchived)
+    val preparedCatalog = rememberHistoryDrawerCatalog(owner, conversations, enabledAgents, acpProviders, showArchived)
     val catalog = key(owner, showArchived) { rememberHistoryFirstProjection(preparedCatalog) { it.visible.isNotEmpty() } }
     var chosenAgent by remember(owner) { mutableStateOf<HistoryDrawerAgentFilter?>(null) }
     val agentFilterKey = chosenAgent?.key
@@ -576,7 +570,6 @@ fun ChatHistoryDrawer(
                                                                 selectConversationCloseFirst(id)
                                                             },
                                                             onUnpinConversation = { id ->
-                                                                com.agclio.data.preferences.PinnedChats.setPinned(id, false)
                                                                 onTogglePinConversation?.invoke(id, false)
                                                             }
                                                         )

@@ -428,6 +428,8 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
             // its real readiness edge without waiting for focused CLI startup or a drawer tap.
             if (recovering) {
                 com.agclio.data.session.RustBridgeControlStore.clear()
+        ConversationScrollCache.clearAll()
+        _conversationAttachments.clear()
                 viewModelScope.launch {
                     com.agclio.data.session.RustBridgeControlStore.refreshAll(
                         force = true,

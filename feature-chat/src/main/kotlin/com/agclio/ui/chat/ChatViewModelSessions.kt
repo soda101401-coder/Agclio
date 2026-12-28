@@ -430,7 +430,7 @@ internal fun ChatViewModel.deleteConversationImpl(id: String) {
 
 internal fun ChatViewModel.discardConversationDraft(id: String): Boolean {
     clearDraft(id)
-    _conversationAttachments.remove(id)?.forEach({ discardAttachment(it) })
+    (attachmentScopeKey(id)?.let { _conversationAttachments.remove(it) } ?: _conversationAttachments.remove(id))?.forEach({ discardAttachment(it) })
     if (store.currentConversation.value?.id != id) return false
     val activeAttachments = _attachments.value
     _attachments.value = emptyList()

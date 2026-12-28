@@ -79,7 +79,6 @@ internal fun HistoryDrawerConversationRow(
         onTogglePin = if (item.depth == 0) {
             {
                 val nextPinned = !effectivePinned
-                com.agclio.data.preferences.PinnedChats.setPinned(conv.id, nextPinned)
                 onTogglePinConversation?.invoke(conv.id, nextPinned)
             }
         } else null,

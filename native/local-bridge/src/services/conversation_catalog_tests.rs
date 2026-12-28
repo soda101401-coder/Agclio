@@ -13,6 +13,7 @@ fn row(id: &str, agent: &str, updated_at_ms: i64) -> ConversationCatalogRow {
         updated_at_ms,
         is_running: false,
         archived: false,
+        pinned: false,
         preview: String::new(),
         engines: Vec::new(),
         local_optimistic: false,
@@ -279,4 +280,71 @@ fn rejects_path_traversal_profiles_and_invalid_ids() {
 
     assert!(sanitize_id("   ").is_err());
     assert!(sanitize_id(&"a".repeat(257)).is_err());
+}
+
+#[test]
+fn pin_mutation_persists_and_isolates_by_provider_and_profile() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path_a = resolve_catalog_path(tmp.path(), "profile_a").unwrap();
+    let path_b = resolve_catalog_path(tmp.path(), "profile_b").unwrap();
+
+    upsert_in_path(
+        &path_a,
+        "profile_a",
+        UpsertCatalogRowsRequest {
+            source: Some("native".into()),
+            rows: vec![row("shared-id", "codex", 100), row("shared-id", "claude", 100)],
+            acknowledge_ids: vec![],
+            updated_at_ms: Some(100),
+        },
+    )
+    .unwrap();
+    upsert_in_path(
+        &path_b,
+        "profile_b",
+        UpsertCatalogRowsRequest {
+            source: Some("native".into()),
+            rows: vec![row("shared-id", "codex", 100)],
+            acknowledge_ids: vec![],
+            updated_at_ms: Some(100),
+        },
+    )
+    .unwrap();
+
+    // Pin only codex in profile_a
+    sync_mutate_row(
+        tmp.path(),
+        "profile_a",
+        ProviderId::Codex,
+        "shared-id".into(),
+        ConversationMutation::Pin { pinned: true },
+    )
+    .unwrap();
+
+    let snap_a = read_snapshot(&path_a, "profile_a").unwrap();
+    let codex_a = snap_a.rows.iter().find(|r| r.provider == Some(ProviderId::Codex)).unwrap();
+    let claude_a = snap_a.rows.iter().find(|r| r.provider == Some(ProviderId::Claude)).unwrap();
+    assert!(codex_a.pinned);
+    assert!(!claude_a.pinned);
+
+    // profile_b must remain untouched
+    let snap_b = read_snapshot(&path_b, "profile_b").unwrap();
+    assert!(!snap_b.rows[0].pinned);
+
+    // Native upsert without pin flag must preserve catalog pin
+    sync_session_row(tmp.path(), "profile_a", row("shared-id", "codex", 200)).unwrap();
+    let snap_a2 = read_snapshot(&path_a, "profile_a").unwrap();
+    assert!(snap_a2.rows.iter().find(|r| r.provider == Some(ProviderId::Codex)).unwrap().pinned);
+
+    // Explicit unpin clears it
+    sync_mutate_row(
+        tmp.path(),
+        "profile_a",
+        ProviderId::Codex,
+        "shared-id".into(),
+        ConversationMutation::Pin { pinned: false },
+    )
+    .unwrap();
+    let snap_a3 = read_snapshot(&path_a, "profile_a").unwrap();
+    assert!(!snap_a3.rows.iter().find(|r| r.provider == Some(ProviderId::Codex)).unwrap().pinned);
 }

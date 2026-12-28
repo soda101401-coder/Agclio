@@ -78,13 +78,13 @@ class AgentViewProjectionTest {
     }
 
     @Test
-    fun combinePinnedIdsMergesServerAndLocalPins() {
+    fun extractPinnedIdsReflectsRustSyncedConversationFlagsOnly() {
         val c1 = conv("c1").copy(pinned = true)
         val c2 = conv("c2").copy(pinned = false)
-        val combined = combinePinnedIds(setOf("c2", "c3"), listOf(c1, c2))
-        assertEquals(setOf("c1", "c2", "c3"), combined)
-        assertTrue(c1.isPinnedEffective(emptySet()))
-        assertTrue(c2.isPinnedEffective(setOf("c2")))
+        val pinned = extractPinnedIds(listOf(c1, c2))
+        assertEquals(setOf("c1"), pinned)
+        assertTrue(c1.isPinnedEffective(pinned))
+        assertFalse(c2.isPinnedEffective(pinned))
     }
 
     @Test

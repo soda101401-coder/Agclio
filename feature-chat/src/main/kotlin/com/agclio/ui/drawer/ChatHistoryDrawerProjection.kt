@@ -180,7 +180,6 @@ internal class HistoryDrawerCatalog(
 
 internal fun buildHistoryDrawerCatalog(
     conversations: List<Conversation>,
-    localPinnedIds: Set<String>,
     enabledAgents: Set<AgentKind>,
     acpProviders: List<AcpProvider>,
     showArchived: Boolean,
@@ -191,7 +190,8 @@ internal fun buildHistoryDrawerCatalog(
     val counts = filters.associateWith { filter ->
         if (filter == null) visible.size else visible.count(filter::matches)
     }
-    return HistoryDrawerCatalog(visible, combinePinnedIds(localPinnedIds, conversations), filters, counts, conversations)
+    val pinnedIds = conversations.filter { it.pinned }.mapTo(LinkedHashSet()) { it.id }
+    return HistoryDrawerCatalog(visible, pinnedIds, filters, counts, conversations)
 }
 
 /** A first real directory can fill the empty shell during opening, then holds until motion settles. */
@@ -214,15 +214,14 @@ internal suspend fun <T> prepareHistoryDrawerProjection(build: () -> T): T =
 internal fun rememberHistoryDrawerCatalog(
     owner: HistoryDrawerOwner,
     conversations: List<Conversation>,
-    localPinnedIds: Set<String>,
     enabledAgents: Set<AgentKind>,
     acpProviders: List<AcpProvider>,
     showArchived: Boolean,
 ): HistoryDrawerCatalog? {
     var catalog by remember(owner, showArchived) { mutableStateOf<HistoryDrawerCatalog?>(null) }
-    LaunchedEffect(owner, showArchived, conversations, localPinnedIds, enabledAgents, acpProviders) {
+    LaunchedEffect(owner, showArchived, conversations, enabledAgents, acpProviders) {
         catalog = prepareHistoryDrawerProjection {
-            buildHistoryDrawerCatalog(conversations, localPinnedIds, enabledAgents, acpProviders, showArchived)
+            buildHistoryDrawerCatalog(conversations, enabledAgents, acpProviders, showArchived)
         }
     }
     return catalog

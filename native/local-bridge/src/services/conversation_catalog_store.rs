@@ -51,6 +51,7 @@ pub(crate) fn seed_session_rows(
                 if !row.preview.is_empty() { existing.preview = row.preview; }
                 existing.updated_at_ms = existing.updated_at_ms.max(row.updated_at_ms);
                 existing.archived = row.archived;
+                existing.pinned |= row.pinned;
                 existing.local_optimistic = false;
                 existing.parent_conversation_id = row.parent_conversation_id.or(existing.parent_conversation_id.take());
                 existing.subagent_role = row.subagent_role.or(existing.subagent_role.take());
@@ -297,6 +298,7 @@ fn merge_row(existing: ConversationCatalogRow, incoming: ConversationCatalogRow)
         updated_at_ms,
         is_running,
         archived,
+        pinned: existing.pinned || incoming.pinned,
         preview,
         engines: merged_engines,
         local_optimistic,
@@ -443,6 +445,17 @@ pub(super) fn mutate_in_path(
                 .find(|r| matches(r))
                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "conversation not found"))?;
             row.archived = archived;
+            row.updated_at_ms = row.updated_at_ms.max(now);
+            row.revision = row.revision.saturating_add(1);
+            changed = true;
+        }
+        ConversationMutation::Pin { pinned } => {
+            let row = snapshot
+                .rows
+                .iter_mut()
+                .find(|r| matches(r))
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "conversation not found"))?;
+            row.pinned = pinned;
             row.updated_at_ms = row.updated_at_ms.max(now);
             row.revision = row.revision.saturating_add(1);
             changed = true;

@@ -178,9 +178,13 @@ object RustBridgeControlStore {
         return LocalServerManager.rustHostStatus.value is LocalServerStatus.Running
     }
 
-    private fun currentScopeKey(): String =
-        if (AuthPreferences.isRemoteEndpoint()) "remote:${AuthPreferences.currentBridgeHttpUrl}"
+    private fun currentScopeKey(profile: String? = null): String {
+        val base = if (AuthPreferences.isRemoteEndpoint()) "remote:${AuthPreferences.currentBridgeHttpUrl}"
         else "local:${LocalServerManager.rustHostConnection().generation}"
+        val scopedProfile = profile?.trim()?.takeIf { it.isNotEmpty() }
+            ?: RustPublicServices.sharedBridgeScope().trim().takeIf { it.isNotEmpty() }
+        return if (scopedProfile != null) "$base|profile:$scopedProfile" else base
+    }
 
     /**
      * Refresh Rust-owned passive state without starting a CLI. The provider
@@ -196,7 +200,7 @@ object RustBridgeControlStore {
         if (!canQueryBridgeNow()) return
         val ageMs = System.currentTimeMillis() - _lastUpdatedAtMs.value
         val staleForRefocus = refocusAwayMs >= REFOCUS_STALE_MS && ageMs >= REFOCUS_STALE_MS
-        if (force || staleForRefocus || ageMs >= PERIODIC_REFRESH_MS || currentScopeKey() != lastRefreshScope) {
+        if (force || staleForRefocus || ageMs >= PERIODIC_REFRESH_MS || currentScopeKey(profile) != lastRefreshScope) {
             refreshAll(force = force || staleForRefocus, profile = profile)
         }
     }
@@ -219,7 +223,7 @@ object RustBridgeControlStore {
      */
     suspend fun refreshAll(force: Boolean = false, profile: String? = null) {
         if (!canQueryBridgeNow()) return
-        val scopeKey = currentScopeKey()
+        val scopeKey = currentScopeKey(profile)
         val now = System.currentTimeMillis()
         if (!force && scopeKey == lastRefreshScope && now - _lastUpdatedAtMs.value < MIN_REFRESH_INTERVAL_MS) {
             return
@@ -236,6 +240,9 @@ object RustBridgeControlStore {
                 _runtimeSlots.value = emptyMap()
                 publishAuthCatalog(ScopedRustAuthCatalog())
                 _dshPricing.value = null
+                _agyConfig.value = null
+                clearAgyCloudState()
+                _lastControlError.value = null
             }
             val captured = captureScope()
             _refreshing.value = true
@@ -246,8 +253,10 @@ object RustBridgeControlStore {
                         val authDef = async { refreshAuthStatuses(profile) }
                         val lifecycleDef = async { client.getRuntimeLifecycleWithStatus() }
                         val dshPricingDef = async { client.dshPricing() }
-                        val slashSyncDef = async { runCatching { com.agclio.data.remote.CustomSlashCommands.syncFromRust(profile ?: "default") } }
-                        val contextSyncDef = async { runCatching { com.agclio.data.context.GlobalContext.syncFromRust(profile ?: "default") } }
+                        val syncProfile = profile?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: RustPublicServices.sharedBridgeScope().trim().takeIf { it.isNotEmpty() }
+                        val slashSyncDef = async { syncProfile?.let { p -> runCatching { com.agclio.data.remote.CustomSlashCommands.syncFromRust(p) } } }
+                        val contextSyncDef = async { syncProfile?.let { p -> runCatching { com.agclio.data.context.GlobalContext.syncFromRust(p) } } }
 
                         var anySuccess = false
                         var firstError: String? = null
