@@ -50,9 +50,18 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
                                     "modelSelection": { "lastUsed": {"provider":"native","model":"used"}, "next": {"provider":"native","model":"opening","reasoningEffort":"high"} },
                                     "permissions":{"currentValue":"read"},
                                     "userQuestions":{"active":[{"state":"continued","callId":"call-1","questions":[{"id":"question","question":"Pick options","multiSelect":true,"options":[{"label":"first"},{"label":"second"}]}]}]} } }, "records": [] } });
-                            let delta = json!({ "type": "item", "streamId": sid, "value": { "type": "assistant-stream", "attemptId": "m1", "kind": "text", "delta": "Hello Mux" } });
                             let _ = socket.send(Message::Text(snap.to_string().into())).await;
-                            let _ = socket.send(Message::Text(delta.to_string().into())).await;
+                            // The native producer emits injected context as a model user-role event,
+                            // and its process-local assistant chunks have a nested envelope.
+                            for value in [
+                                json!({"type":"event","event":{"seq":13,"type":"user/message","data":{"source":{"kind":"runtime-context"},"content":[{"type":"text","text":"<system-reminder>runtime context"}]}}}),
+                                json!({"type":"assistant-stream","frame":{"type":"start","attemptId":"m1","revision":1,"turn":1,"step":1,"startedAfterSeq":13}}),
+                                json!({"type":"assistant-stream","frame":{"type":"chunk","attemptId":"m1","revision":2,"index":0,"chunk":{"type":"text-delta","delta":"Hello Mux"}}}),
+                                json!({"type":"event","event":{"seq":14,"type":"assistant/message","data":{"turn":1,"step":1,"message":{"content":[{"type":"text","text":"Hello Mux"}]}}}}),
+                            ] {
+                                let frame=json!({"type":"item","streamId":sid,"value":value});
+                                let _=socket.send(Message::Text(frame.to_string().into())).await;
+                            }
                             if let Some(control) = &control_stream_id {
                                 for (seq, model) in [(14, "live"), (13, "late")] {
                                     let changed = json!({ "type": "item", "streamId": control, "value": {
@@ -159,7 +168,7 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
 
     // Wait briefly for mux snapshot + delta + waterfall approval
     for _ in 0..40 {
-        if store.snapshot(&created.key).is_some_and(|s| s.messages.first().is_some_and(|m| m.text == "Hello Mux")
+        if store.snapshot(&created.key).is_some_and(|s| s.messages.first().is_some_and(|m| m.text == "Hello Mux" && !m.streaming)
             && !s.pending_approvals.is_empty() && s.native_ext["dshControlSeq"] == 14 && s.native_ext["dshQueue"].is_array()) {
             break;
         }
@@ -167,6 +176,8 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
     }
     let snap = store.snapshot(&created.key).unwrap();
     assert_eq!(snap.messages[0].text, "Hello Mux");
+    assert_eq!(snap.messages.len(),1);
+    assert!(!snap.messages[0].streaming);
     assert_eq!(snap.native_ext["planMode"], "active");
     assert_eq!(snap.native_ext["modelSelection"]["next"]["model"], "live");
     assert_eq!(snap.native_ext["modelSelection"]["lastUsed"]["model"], "used");
@@ -282,7 +293,7 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
     let plan_lines: Vec<&str> = rpcs.iter().filter(|(ep, _)| ep == "commands/execute")
         .filter_map(|(_, args)| args["line"].as_str()).collect();
     assert_eq!(plan_lines, ["/plan", "/plan off"]);
-    assert!(rpcs.iter().any(|(ep, _)| ep == "session/prompt"));
+    assert_eq!(rpcs.iter().filter(|(ep, _)| ep == "session/prompt").count(),1);
     assert!(rpcs.iter().any(|(ep, _)| ep == "session/cancel"));
     let edits: Vec<_> = rpcs.iter().filter(|(ep, _)| ep == "schedule/edit").map(|(_, args)| &args["request"]).collect();
     assert_eq!(edits, [

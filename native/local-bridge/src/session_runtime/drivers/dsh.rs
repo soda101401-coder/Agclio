@@ -61,6 +61,7 @@ struct FollowStream {
     key: SessionKey,
     ready: watch::Sender<bool>,
     usage: usage_follow::FollowUsage,
+    transcript: transcript::FollowTranscript,
 }
 
 struct MuxHandle {
@@ -316,7 +317,7 @@ impl DshDriver {
                 let (ready, receiver) = watch::channel(false);
                 let mut usage = usage_follow::FollowUsage::default();
                 if let Some(proof) = home.take() { usage.bind(proof); }
-                streams.insert(stream_id.clone(), FollowStream { key: key.clone(), ready, usage });
+                streams.insert(stream_id.clone(), FollowStream { key: key.clone(), ready, usage, transcript: Default::default() });
                 if mux.tx.send(frame).is_err() || mux.tx.send(state_frame).is_err() {
                     streams.remove(&stream_id);
                     return Err(DriverError::unavailable("DSH mux stream channel closed"));
@@ -423,6 +424,11 @@ fn handle_mux_frame(
                         if let Ok(key) = SessionKey::validated(profile, ProviderId::Dsh, sid) {
                             if !owns(&key) { return; }
                             store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({ "lastHostEvent": { "name": name, "payload": payload } }) });
+                            if name=="api-session/error" {
+                                if let Some(message)=payload[1].as_str().or_else(||payload["message"].as_str()) {
+                                    store.apply_delta(&key,SessionDelta::RunStateChanged{run_state:RunState{phase:RunPhase::Error,active_turn_id:None,status_text:None,error:Some(message.into())}});
+                                }
+                            }
                         }
                     }
                 }
@@ -457,11 +463,12 @@ fn handle_mux_frame(
             }
         }
         DshMuxFrame::Item { stream_id, value } => {
-            let follow = streams.lock().unwrap_or_else(|e| e.into_inner()).get(&stream_id)
-                .map(|follow| (follow.key.clone(), follow.ready.clone()));
-            if let Some((key, ready)) = follow.filter(|(key, _)| owns(key)) {
-                project_follow_frame(store, &key, &value,owner);
+            let follow = streams.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&stream_id)
+                .map(|follow| (follow.key.clone(), follow.ready.clone(), std::mem::take(&mut follow.transcript)));
+            if let Some((key, ready, mut chat)) = follow.filter(|(key, _, _)| owns(key)) {
+                project_follow_frame(store, &key, &value, owner, &mut chat);
                 if let Some(follow) = streams.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&stream_id) {
+                    follow.transcript=chat;
                     follow.usage.observe(&value, &key, owner, host);
                 }
                 if value["type"].as_str() == Some("snapshot") {
@@ -499,7 +506,9 @@ fn native_queue_view(queue: &Value) -> Value {
 #[path = "dsh_deliverables.rs"]
 mod deliverables;
 
-fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,owner:&EndpointOwner) {
+#[path = "dsh_transcript.rs"]
+mod transcript;
+fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,owner:&EndpointOwner, chat:&mut transcript::FollowTranscript) {
     match frame["type"].as_str() {
         Some("snapshot") => {
             commands::project_control_baseline(store, key, &frame["projections"]);
@@ -537,6 +546,7 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,ow
                 }
             }
             if let Some(records) = frame["records"].as_array().or_else(|| frame["events"].as_array()) {
+                transcript::repair_snapshot_projection(store,key,records,frame["assistantStream"]["activeAttempt"]["attemptId"].as_str());
                 for rec in records {
                     let ev = rec.get("event").unwrap_or(rec);
                     if !deliverables::project(store, key, ev, owner, rec["seq"].as_u64()) {
@@ -545,33 +555,24 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,ow
                     project_dsh_team_terminal(store,key,ev,owner);
                 }
             }
+            chat.baseline(store,key,frame);
+            let running=frame["projections"]["values"]["running"].as_bool().or_else(||frame["projections"]["running"].as_bool())
+                .unwrap_or(frame["assistantStream"]["activeAttempt"].is_object());
+            if running && store.inspect_snapshot(key,|snap|matches!(snap.run_state.phase,RunPhase::Idle|RunPhase::Error)).unwrap_or(false){
+                let turn=frame["assistantStream"]["activeAttempt"]["turn"].as_u64().map(|turn|turn.to_string());
+                store.apply_delta(key,SessionDelta::RunStateChanged{run_state:RunState{phase:RunPhase::Running,active_turn_id:turn,status_text:None,error:None}});
+            }
         }
         Some("event") => {
             let ev = frame.get("event").unwrap_or(frame);
+            if !chat.accept_event(ev){return}
+            chat.durable(store,key,ev);
             if !deliverables::project(store, key, ev, owner, frame["seq"].as_u64()) {
                 project_dsh_durable_event(store, key, ev);
             }
             project_dsh_team_terminal(store,key,ev,owner);
         }
-        Some("assistant-stream") => {
-            let msg_id = frame["attemptId"].as_str().unwrap_or("dsh-live").to_owned();
-            let kind = frame["kind"].as_str().or_else(|| frame["delta"]["type"].as_str()).unwrap_or("");
-            let text = frame["delta"].as_str().or_else(|| frame["text"].as_str()).or_else(|| frame["delta"]["text"].as_str());
-            match kind {
-                "reasoning" | "thinking" | "reasoning-delta" => {
-                    if let Some(d) = text {
-                        store.apply_delta(key, SessionDelta::ThoughtAppend { message_id: msg_id, turn_id: None, delta: d.to_owned() });
-                    }
-                }
-                _ => {
-                    if let Some(d) = text {
-                        store.apply_delta(key, SessionDelta::MessageAppend {
-                            message_id: msg_id, role: "assistant".to_owned(), turn_id: None, delta: d.to_owned(),
-                        });
-                    }
-                }
-            }
-        }
+        Some("assistant-stream") => chat.stream(store,key,frame),
         _ => project_dsh_event(store, key, frame),
     }
 }
@@ -604,33 +605,17 @@ fn project_dsh_durable_event(store: &SessionStore, key: &SessionKey, ev: &Value)
                 run_state: RunState { phase: RunPhase::Running, active_turn_id: data["turn"].as_i64().map(|t| t.to_string()), status_text: None, error: None },
             });
         }
-        Some("turn/end") => {
-            store.apply_delta(key, SessionDelta::RunStateChanged { run_state: RunState::default() });
+        Some("turn/end" | "turn/error" | "session/error") => {
+            let run_state=if ev["type"]=="turn/end"{transcript::terminal_state(data)}else{
+                let mut error=transcript::terminal_state(data);
+                error.phase=RunPhase::Error;
+                if error.error.is_none(){error.error=Some(data["error"]["message"].as_str().or_else(||data["message"].as_str()).unwrap_or("DSH reported a native session failure").into());}
+                error
+            };
+            store.apply_delta(key, SessionDelta::RunStateChanged { run_state });
         }
-        Some("message/user" | "user/message") => {
-            let text = data["text"].as_str().or_else(|| data["content"][0]["text"].as_str()).unwrap_or("");
-            let id = ev["seq"].as_i64().map(|s| format!("seq-{s}")).unwrap_or_else(|| next_id("user"));
-            store.apply_delta(key, SessionDelta::MessageUpsert {
-                message: SessionMessage {
-                    id, role: "user".into(), text: text.into(), thought: None, tool_calls: Vec::new(),
-                    turn_id: store.inspect_snapshot(key,|s|s.run_state.active_turn_id.clone()).flatten(), streaming: false, meta: ev.clone(), updated_at_ms: now_ms(),
-                    blocks: Vec::new(),
-                    content_rev: 0,
-                },
-            });
-        }
-        Some("message/assistant" | "assistant/message") => {
-            let text = data["text"].as_str().or_else(|| data["content"][0]["text"].as_str()).unwrap_or("");
-            let id = ev["seq"].as_i64().map(|s| format!("seq-{s}")).unwrap_or_else(|| next_id("asst"));
-            store.apply_delta(key, SessionDelta::MessageUpsert {
-                message: SessionMessage {
-                    id, role: "assistant".into(), text: text.into(), thought: data["reasoning"].as_str().map(str::to_owned),
-                    tool_calls: Vec::new(), turn_id: store.inspect_snapshot(key,|s|s.run_state.active_turn_id.clone()).flatten(), streaming: false, meta: ev.clone(), updated_at_ms: now_ms(),
-                    blocks: Vec::new(),
-                    content_rev: 0,
-                },
-            });
-        }
+        Some("message/user" | "user/message") => transcript::project_message(store,key,ev,true),
+        Some("message/assistant" | "assistant/message") => transcript::project_message(store,key,ev,false),
         _ => project_dsh_event(store, key, ev),
     }
 }
