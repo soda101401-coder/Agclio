@@ -15,7 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-/** Writes only replies to a live, app-submitted turn, never a reopened transcript. */
+/** Legacy remote/cloud completion and opt-in external extraction only. Local
+ * native explicit writes are owned by Rust's accepted-turn transaction. */
 object MemorySync {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var started = false
@@ -27,6 +28,7 @@ object MemorySync {
         val previousIds: Set<String>,
         val namespace: String = MemoryBridgeClient.DEFAULT_NAMESPACE,
         val openCodeScope: OpenCodeExtractionScope? = null,
+        val nativeExplicit: Boolean = false,
     )
 
     private val pending = LinkedHashMap<String, Pending>()
@@ -40,12 +42,14 @@ object MemorySync {
         previousIds: Set<String>,
         namespace: String = MemoryBridgeClient.DEFAULT_NAMESPACE,
         openCodeScope: OpenCodeExtractionScope? = null,
+        nativeExplicit: Boolean = false,
     ) {
         if (!AgentMemory.enabled.value || !AgentMemory.canWrite(agent)) return
+        if (nativeExplicit && AgentMemory.extractMode.value != "cloud") return
         if (chatId.isBlank() || storage.endsWith(":unavailable")) return
         val ns = MemoryBridgeClient.normalizeNamespace(namespace)
         // Supplemental input must not replace the original turn's baseline.
-        pending.putIfAbsent(chatId, Pending(agent, storage, startedAt, previousIds, ns, openCodeScope))
+        pending.putIfAbsent(chatId, Pending(agent, storage, startedAt, previousIds, ns, openCodeScope, nativeExplicit))
         while (pending.size > 128) pending.remove(pending.keys.first())
     }
 
@@ -85,6 +89,9 @@ object MemorySync {
         if (fresh.isEmpty()) return
         val blocks = fresh.filter { it.content.contains("antigem-memory") || it.content.contains("agclio-memory") }
         if (blocks.isNotEmpty()) {
+            // This response's explicit writes belong to the native Rust job.
+            // Do not replay it here or send explicit memory output to another model.
+            if (turn.nativeExplicit) return
             val isDot = turn.namespace == MemoryBridgeClient.DOT_NAMESPACE
             val applied = MemoryBridgeClient.sync(
                 chatId = conversation.id,

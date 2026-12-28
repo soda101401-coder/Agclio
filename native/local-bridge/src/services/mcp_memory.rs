@@ -8,6 +8,9 @@ use axum::{
 use serde::Serialize;
 #[path = "memory_excerpt.rs"]
 mod memory_excerpt;
+#[path = "memory_explicit.rs"]
+mod memory_explicit;
+pub(crate) use memory_explicit::{apply_explicit_memory, explicit_memory_blocks};
 #[path = "persistence_scope.rs"]
 pub(super) mod persistence_scope;
 use std::collections::HashMap;
@@ -815,15 +818,7 @@ pub(crate) fn apply_extracted_memory(home:&Path,profile:&str,namespace:&str,agen
         }
         if already==blocks.len(){return Ok(saved)}
         if already!=0||inventory_unlocked(state)?.0!=expected{return Err(io::Error::new(io::ErrorKind::WouldBlock,"Memory inventory changed during extraction"));}
-        let mut text=String::new();
-        for block in blocks{
-            // Match the existing fenced-memory parser without interpreting a
-            // model-generated line of backticks as the end of our generated block.
-            let mut longest=0;let mut run=0;
-            for ch in block.chars(){if ch=='`'{run+=1;longest=longest.max(run)}else{run=0}}
-            let fence="`".repeat((longest+1).max(3));
-            text.push_str(&format!("{fence}agclio-memory\n{block}\n{fence}\n"));
-        }
+        let text=memory_explicit::fenced_blocks(blocks);
         let result=legacy_persistence::memory_write(state,"sync",&json!({"write_only":true,"agent":agent,"project":project,
             "turns":[{"role":"assistant","text":text}]}))?;
         Ok(result["applied"].as_array().into_iter().flatten().filter(|v|matches!(v["action"].as_str(),Some("saved"|"updated"))).count())

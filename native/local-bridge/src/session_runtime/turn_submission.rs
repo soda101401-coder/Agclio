@@ -293,7 +293,8 @@ pub(super) async fn submit(
                 (Some(id),Some(f))=>runtime.turn_receipts.accept(&key,id,f,&result).is_ok(),
                 _=>true,
             };
-            if durable{runtime.memory_jobs.accept(memory_job,&result);}else{runtime.memory_jobs.rejected(memory_job,false);}
+            if result["accepted"]==false || result["written"]==false {runtime.memory_jobs.rejected(memory_job,true);}
+            else if durable{runtime.memory_jobs.accept(memory_job,&result);}else{runtime.memory_jobs.rejected(memory_job,false);}
             let after=runtime.store.snapshot(&key);
             let committed=resources::finish_native(home,resource,&key,after.as_ref().or(resource_snapshot.as_ref())).await;
             if runtime.voice.turns.accept(&runtime.store,voice_txn.as_deref(),&key,&result){if let Some(id)=voice_txn.as_deref(){runtime.voice.turns.cancel_exact(runtime,&key,id).await;}}

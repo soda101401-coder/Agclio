@@ -1,4 +1,4 @@
-//! Durable automatic memory extraction. A native send receipt is admission,
+//! Durable explicit memory writes and optional automatic extraction. A native send receipt is admission,
 //! not completion; only new completed native messages can supply a transcript.
 use super::{SessionRuntime,driver::DriverError,host_requests::HostRequest,types::{SessionKey,SessionSnapshot,ProviderId,RunPhase,now_ms}};
 use crate::services::{mcp_memory,storage::write_json_atomic};
@@ -20,13 +20,16 @@ pub(super) struct Config {
     agent:String,
     models:Vec<String>,
     interval:u8,
+    #[serde(default)]
+    explicit_write:bool,
 }
 impl Config {
     fn valid(&self)->bool{
-        self.runtime_id.starts_with("app:linux:") && self.runtime_id.len()<=160 &&
+        !self.runtime_id.is_empty() && self.runtime_id.len()<=160 &&
+        (self.explicit_write || self.runtime_id.starts_with("app:linux:")) &&
         (self.namespace=="default" || mcp_memory::sanitize_memory_namespace(Some(&self.namespace)).as_ref()==Some(&self.namespace)) &&
         matches!(self.agent.as_str(),"agy"|"claude"|"codex"|"opencode"|"dsh") &&
-        (1..=10).contains(&self.interval) && !self.models.is_empty() && self.models.len()<=8 &&
+        (1..=10).contains(&self.interval) && (self.explicit_write || !self.models.is_empty()) && self.models.len()<=8 &&
         self.models.iter().all(|s|!s.is_empty()&&s.len()<=120&&s.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_'|b'.')))
     }
 }
@@ -47,6 +50,7 @@ struct Job{
 enum JobState{
     Reserved,Waiting,Ready{transcript:String,project:String,reply_digest:String},
     Dispatching,Result{blocks:Vec<String>,inventory:String,project:String,model:String},
+    Explicit{blocks:Vec<String>,project:String},
     Finished{status:String,saved:usize},Unknown,
 }
 #[derive(Clone,Default)]
@@ -70,35 +74,47 @@ fn known_turn(result:&Value)->Option<String>{
     result["turnId"].as_str().or_else(||result["result"]["turn"]["id"].as_str())
         .or_else(||result["uuid"].as_str()).filter(|s|!s.is_empty()&&s.len()<=256).map(str::to_owned)
 }
-fn completion(job:&Job,snap:&SessionSnapshot)->Option<(String,String,String)>{
+enum Completion { Explicit{blocks:Vec<String>,project:String}, Extract{transcript:String,project:String,reply_digest:String}, NoWrite }
+fn completion(job:&Job,snap:&SessionSnapshot)->Option<Completion>{
     if snap.key!=job.key || snap.bridge_epoch!=job.epoch || snap.run_state.phase!=RunPhase::Idle ||
         snap.canonical_meta.runtime_id.as_deref().is_some_and(|r|r!=job.config.runtime_id) {return None}
     let baseline:HashSet<&str>=job.baseline.iter().map(String::as_str).collect();
-    let recent:Vec<_>=snap.messages.iter().filter(|m|!baseline.contains(m.id.as_str())&&
+    let new_messages:Vec<_>=snap.messages.iter().filter(|m|!baseline.contains(m.id.as_str())&&
         matches!(m.role.as_str(),"user"|"assistant")&&!m.text.trim().is_empty()).collect();
+    // Supplemental input or a fast subsequent turn must not erase the original
+    // accepted reply. Where the native adapter supplies exact turn IDs, use
+    // that identity rather than the latest history tail.
+    let exact:Vec<_>=if job.config.explicit_write {
+        new_messages.iter().copied().filter(|m|job.turn_id.as_deref().is_some_and(|id|m.turn_id.as_deref()==Some(id))).collect()
+    }else{Vec::new()};
+    let exact_turn=new_messages.iter().filter(|m|m.role=="user").count()>1&&exact.iter().any(|m|m.role=="assistant")&&exact.iter().any(|m|m.role=="user"&&digest(visible(&m.text).as_bytes())==job.user_digest);
+    let recent=if exact_turn{exact}else{new_messages};
     if recent.iter().any(|m|m.streaming||m.meta["aborted"]==true){return None}
     let users:Vec<_>=recent.iter().filter(|m|m.role=="user").collect();
-    // If a native receipt includes a turn id, require its exact user/assistant
-    // pair where the driver projects it. Otherwise a single new user whose
-    // visible input matches admission is required (never a guessed history tail).
-    if users.len()!=1{return None}
-    let user=users[0];
-    if digest(visible(&user.text).as_bytes())!=job.user_digest{return None}
+    // Without exact native turn identity, still require a single new user
+    // whose visible input matches admission, not a guessed transcript tail.
+    if !exact_turn&&users.len()!=1{return None}
+    let user=*users.iter().find(|m|digest(visible(&m.text).as_bytes())==job.user_digest)?;
     if user.turn_id.as_deref().zip(job.turn_id.as_deref()).is_some_and(|(a,b)|a!=b){return None}
     let pos=recent.iter().position(|m|m.id==user.id)?;
     let assistants:Vec<_>=recent[pos+1..].iter().filter(|m|m.role=="assistant").collect();
     if assistants.is_empty() || assistants.iter().any(|m|m.turn_id.as_deref().zip(job.turn_id.as_deref()).is_some_and(|(a,b)|a!=b)){return None}
-    // Native explicit memory blocks are already handled by the existing sync
-    // flow. Do not send those replies to another model too.
-    if assistants.iter().any(|m|m.text.contains("antigem-memory")||m.text.contains("agclio-memory")){return None}
+    let project=if job.config.namespace=="dot"{String::new()}else{snap.canonical_meta.cwd.clone().or_else(||snap.native_ext["cwd"].as_str().map(str::to_owned)).unwrap_or_default()};
+    if job.config.explicit_write {
+        let blocks=assistants.iter().flat_map(|m|mcp_memory::explicit_memory_blocks(&m.text)).collect::<Vec<_>>();
+        if !blocks.is_empty(){return Some(Completion::Explicit{blocks,project})}
+    } else if assistants.iter().any(|m|m.text.contains("antigem-memory")||m.text.contains("agclio-memory")) {
+        // Older persisted extraction jobs still belong to their original writer.
+        return Some(Completion::NoWrite)
+    }
+    if job.config.models.is_empty(){return Some(Completion::NoWrite)}
     let last=assistants.last()?;
     let user_text=job.personal_text.clone().unwrap_or_else(||visible(&user.text));
-    if user_text.chars().count()<12&&last.text.trim().chars().count()<40{return None}
+    if user_text.chars().count()<12&&last.text.trim().chars().count()<40{return Some(Completion::NoWrite)}
     let mut lines=vec![format!("User:\n{}",cap(&user_text,1500))];
     for m in assistants.iter().take(5){lines.push(format!("Assistant:\n{}",cap(&m.text,1500)));}
-    let project=if job.config.namespace=="dot"{String::new()}else{snap.canonical_meta.cwd.clone().or_else(||snap.native_ext["cwd"].as_str().map(str::to_owned)).unwrap_or_default()};
-    let reply=digest(&serde_json::to_vec(&(user.id.as_str(),assistants.iter().map(|m|m.id.as_str()).collect::<Vec<_>>())).ok()?);
-    Some((lines.join("\n\n"),project,reply))
+    let reply_digest=digest(&serde_json::to_vec(&(user.id.as_str(),assistants.iter().map(|m|m.id.as_str()).collect::<Vec<_>>())).ok()?);
+    Some(Completion::Extract{transcript:lines.join("\n\n"),project,reply_digest})
 }
 
 /** The exact native Team input is hashed for receipt matching; only explicitly
@@ -166,14 +182,23 @@ impl MemoryJobs{
     pub(super) async fn reserve(&self,runtime:&SessionRuntime,key:&SessionKey,txn:&str,config:Config,input:&Value)->Option<PathBuf>{
         self.reserve_text(runtime,key,txn,config,input.as_str()?,None).await
     }
-    async fn reserve_text(&self,runtime:&SessionRuntime,key:&SessionKey,txn:&str,config:Config,input:&str,personal_text:Option<String>)->Option<PathBuf>{
+    async fn reserve_text(&self,runtime:&SessionRuntime,key:&SessionKey,txn:&str,mut config:Config,input:&str,personal_text:Option<String>)->Option<PathBuf>{
         let broker=runtime.host_requests.as_ref()?;
         if !broker.has_android_binding()||!config.valid(){return None}
         let text=visible(input);
         if text.is_empty() || text.starts_with('/') {return None}
         let snap=runtime.store.snapshot_or_empty(key);
         if snap.run_state.phase!=RunPhase::Idle || snap.messages.iter().any(|m|m.streaming){return None}
-        let stamp=broker.selected_runtime_stamp(&key.profile,&config.runtime_id).await.ok()?;
+        if snap.canonical_meta.runtime_id.as_deref().is_some_and(|r|r!=config.runtime_id){return None}
+        // Writing a completed reply uses the admitted profile's shared store;
+        // only optional OpenCode generation requires the selected executable's stamp.
+        let stamp=if config.models.is_empty(){Value::Null}else{
+            match broker.selected_runtime_stamp(&key.profile,&config.runtime_id).await {
+                Ok(stamp)=>stamp,
+                Err(_) if config.explicit_write=>{config.models.clear();Value::Null},
+                Err(_)=>return None,
+            }
+        };
         let job=Job{key:key.clone(),txn:txn.into(),config,stamp,epoch:snap.bridge_epoch,
             baseline:snap.messages.iter().map(|m|m.id.clone()).collect(),user_digest:digest(text.as_bytes()),created:now_ms(),turn_id:None,personal_text,state:JobState::Reserved};
         self.insert(job)
@@ -267,18 +292,35 @@ impl MemoryJobs{
                     return Ok(())
                 };
                 if snap.run_state.phase==RunPhase::Error{return self.finish(path,&mut job,"native_failed",0)}
-                let Some((transcript,project,reply_digest))=completion(&job,&snap) else{
+                let Some(completed)=completion(&job,&snap) else{
                     if snap.run_state.phase==RunPhase::Idle&&now_ms().saturating_sub(job.created)>45_000&&now_ms().saturating_sub(snap.updated_at_ms)>15_000{
                         return self.finish(path,&mut job,"no_confirmed_new_reply",0)
                     }
                     return Ok(())
                 };
-                if !self.due(&job,&reply_digest)?{return self.finish(path,&mut job,"interval",0)}
-                job.state=JobState::Ready{transcript,project,reply_digest};Self::put(path,&job)?;
+                job.state=match completed{
+                    Completion::Explicit{blocks,project}=>JobState::Explicit{blocks,project},
+                    Completion::Extract{transcript,project,reply_digest}=>{
+                        if !self.due(&job,&reply_digest)?{return self.finish(path,&mut job,"interval",0)}
+                        JobState::Ready{transcript,project,reply_digest}
+                    },
+                    Completion::NoWrite=>return self.finish(path,&mut job,"no_memory_write",0),
+                };
+                Self::put(path,&job)?;
             }
             _=>{}
         }
         if now_ms().saturating_sub(job.created)>MAX_WAIT_MS{return self.finish(path,&mut job,"expired",0)}
+        if let JobState::Explicit{blocks,project}=job.state.clone(){
+            // No model launch, selected-environment wait, or UI state is needed.
+            // The native receipt pinned the original profile and project; the
+            // existing app-owned shared profile store is the sole write authority.
+            let _lease=rt.command_lease();
+            if rt.is_shutting_down(){return Ok(())}
+            let home=rt.store.sync().ok_or_else(||io::Error::other("Memory store unavailable"))?.home_dir();
+            let (saved,errors)=mcp_memory::apply_explicit_memory(home,&job.key.profile,&job.config.namespace,&job.config.agent,&project,&blocks)?;
+            return self.finish(path,&mut job,if errors>0{"explicit_memory_rejected"}else{"explicit_memory_complete"},saved)
+        }
         let broker=rt.host_requests.as_ref().ok_or_else(||io::Error::other("Host unavailable"))?;
         // Same bridge generation: the exact original selection must still be
         // current. Across restart, only an already confirmed final may resume,
@@ -386,7 +428,7 @@ mod tests {
     use super::super::{host_requests::HostRequests,types::{SessionMessage,RunState}};
     use tempfile::TempDir;
 
-    fn config()->Config{Config{runtime_id:"app:linux:debian".into(),namespace:"default".into(),agent:"codex".into(),models:vec!["first".into(),"second".into()],interval:1}}
+    fn config()->Config{Config{runtime_id:"app:linux:debian".into(),namespace:"default".into(),agent:"codex".into(),models:vec!["first".into(),"second".into()],interval:1,explicit_write:false}}
     fn key()->SessionKey{SessionKey::validated("work",ProviderId::Codex,"same").unwrap()}
     fn msg(id:&str,role:&str,text:&str,streaming:bool)->SessionMessage{
         serde_json::from_value(json!({"id":id,"role":role,"text":text,"streaming":streaming,"updatedAtMs":now_ms(),"turnId":"native-turn"})).unwrap()
@@ -441,6 +483,37 @@ mod tests {
         assert!(jobs.reserve(&rt,&key,"txn",config(),&json!("A synthetic durable preference for test")).await.is_none());
         server.abort();
     }
+
+    #[tokio::test]
+    async fn explicit_native_reply_persists_without_an_extractor_or_frontend() {
+        let (home,rt,http,base,server)=fixture().await;
+        let jobs=rt.memory_jobs.clone();
+        let mut cfg=config();cfg.models.clear();cfg.explicit_write=true;
+        let path=jobs.reserve(&rt,&key(),"explicit",cfg.clone(),&json!("A synthetic durable preference for test")).await.unwrap();
+        let mut snapshot=final_snapshot(&rt);
+        snapshot.messages[1].text="Confirmed.\n```agclio-memory\nfile: quiet.md\nscope: global\n---\nPrefer quiet notifications\n```".into();
+        rt.store.replace_snapshot(snapshot.clone());
+        jobs.process(&rt,&path).await.unwrap(); // reserved is not a native acceptance
+        assert!(mcp_memory::extract_inventory(home.path(),"work","default").unwrap().1.is_empty());
+        jobs.accept(Some(path.clone()),&json!({"turnId":"native-turn"}));
+        snapshot.messages[1].streaming=true;rt.store.replace_snapshot(snapshot.clone());
+        jobs.process(&rt,&path).await.unwrap();
+        assert!(mcp_memory::extract_inventory(home.path(),"work","default").unwrap().1.is_empty());
+        snapshot.messages[1].streaming=false;
+        snapshot.messages.insert(1,msg("supplement","user","One more detail",false));
+        let mut unrelated=msg("next","user","Different native turn",false);
+        unrelated.turn_id=Some("later-turn".into());
+        snapshot.messages.push(unrelated);
+        rt.store.replace_snapshot(snapshot);
+        jobs.process(&rt,&path).await.unwrap();
+        assert!(matches!(MemoryJobs::read(&jobs.receipt_path(&key(),"explicit").unwrap()).unwrap().state,JobState::Finished{saved:1,..}));
+        let notes=mcp_memory::extract_inventory(home.path(),"work","default").unwrap().1;
+        assert_eq!(notes.len(),1);assert_eq!(notes[0]["text"],"Prefer quiet notifications");
+        assert!(mcp_memory::extract_inventory(home.path(),"other","default").unwrap().1.is_empty());
+        assert!(tokio::time::timeout(Duration::from_millis(50),next(&http,&base)).await.is_err());
+        assert!(jobs.reserve(&rt,&key(),"explicit",cfg,&json!("A synthetic durable preference for test")).await.is_none());
+        server.abort();
+    }
     #[tokio::test]
     async fn stale_profile_and_unknown_dispatch_never_fall_through(){
         let (_home,rt,http,base,server)=fixture().await;let jobs=rt.memory_jobs.clone();
@@ -487,7 +560,7 @@ mod tests {
         snapshot.messages[1].streaming=true;
         assert!(completion(&job,&snapshot).is_none());
         snapshot.messages[1].streaming=false;
-        let (transcript,project,_)=completion(&job,&snapshot).unwrap();
+        let Completion::Extract{transcript,project,..}=completion(&job,&snapshot).unwrap() else{panic!("expected extraction")};
         assert!(transcript.contains(user));
         assert!(!transcript.contains("prior group history") && !transcript.contains("System instructions"));
         assert!(project.is_empty());

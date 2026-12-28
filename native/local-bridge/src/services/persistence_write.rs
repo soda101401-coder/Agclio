@@ -454,7 +454,7 @@ mod memory_context;
 #[path = "memory_managed_blocks.rs"]
 mod memory_managed_blocks;
 
-fn extract_memory_blocks(text: &str) -> Vec<String> {
+pub(in crate::services::mcp_memory) fn extract_memory_blocks(text: &str) -> Vec<String> {
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
     let mut blocks = Vec::new();
     let mut in_other_fence = false;

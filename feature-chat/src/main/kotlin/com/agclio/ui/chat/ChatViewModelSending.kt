@@ -319,15 +319,20 @@ internal fun ChatViewModel.sendNow(
         ?.takeIf { com.agclio.data.memory.AgentMemory.extractMode.value == "opencode" }
         ?.let { com.agclio.data.memory.MemoryAutoExtractor.captureOpenCodeScope(it) }
         ?.takeIf { origin.matchesSendOwner(currentSendOrigin()) }
-    val rustMemoryExtraction = openCodeMemoryScope?.let {
+    val nativeMemoryRuntime = origin.localRuntimeId?.takeIf { memoryScope != null && !origin.cloud }
+    val rustMemoryExtraction = if (nativeMemoryRuntime != null) {
+        com.agclio.data.memory.MemoryAutoExtractor.rustTurnIntent(nativeMemoryRuntime, memoryNamespace, memoryAgent, openCodeMemoryScope)
+    } else openCodeMemoryScope?.let {
         com.agclio.data.memory.MemoryAutoExtractor.rustIntent(it, memoryNamespace, memoryAgent)
     }
+    val nativeExplicitMemory = nativeMemoryRuntime != null && rustMemoryExtraction != null
     fun armMemory(id: String) {
         if (memoryScope != null && !content.trimStart().startsWith("/")) {
             com.agclio.data.agent.MemorySync.arm(
                 id, memoryAgent, memoryScope, memoryStartedAt, memoryPreviousIds,
                 namespace = memoryNamespace,
                 openCodeScope = openCodeMemoryScope,
+                nativeExplicit = nativeExplicitMemory,
             )
         }
     }

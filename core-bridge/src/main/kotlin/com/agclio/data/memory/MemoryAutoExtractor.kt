@@ -98,6 +98,23 @@ object MemoryAutoExtractor {
         }.getOrNull()
     }
 
+    /** Explicit writes are part of the accepted local native turn, even when
+     * optional background extraction is disabled or uses a separate cloud model. */
+    fun rustTurnIntent(
+        runtimeId: String, namespace: String, agent: AgentKind, extraction: OpenCodeExtractionScope?,
+    ): JsonObject? {
+        if (AuthPreferences.isRemoteEndpoint() || runtimeId.isBlank() || !AgentMemory.canWrite(agent)) return null
+        val automatic = extraction?.takeIf { it.runtimeId == runtimeId }?.let { rustIntent(it, namespace, agent) }
+        return buildJsonObject {
+            put("runtimeId", runtimeId)
+            put("namespace", MemoryBridgeClient.normalizeNamespace(namespace))
+            put("agent", agent.name.lowercase())
+            put("models", automatic?.get("models") ?: JsonArray(emptyList()))
+            put("interval", automatic?.get("interval") ?: JsonPrimitive(1))
+            put("explicitWrite", true)
+        }
+    }
+
     private fun rustConfig(scope: OpenCodeExtractionScope, namespace: String, agent: String) = buildJsonObject {
         put("runtimeId", scope.runtimeId)
         put("namespace", MemoryBridgeClient.normalizeNamespace(namespace))
