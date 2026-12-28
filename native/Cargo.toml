@@ -34,3 +34,9 @@ tempfile = "3"
 # changing the bridge or its dependencies' release profiles.
 [profile.release.package.agclio-runtime-core]
 strip = true
+
+# Opt-in distribution profile for CI / release packaging (keeps default `release` fast for daily builds).
+[profile.release-dist]
+inherits = "release"
+lto = "thin"
+codegen-units = 1

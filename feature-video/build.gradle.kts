@@ -15,9 +15,7 @@ dependencies {
     api(project(":core-domain"))
     implementation(project(":core-video"))
     implementation(project(":core-designsystem"))
-    implementation(project(":core-navigation"))
     implementation(project(":core-platform"))
-    implementation(project(":core-ui-resources"))
 
     val composeBom = platform(libs.androidx.compose.bom)
     api(composeBom)
@@ -26,7 +24,6 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.media3.common)
     implementation(libs.androidx.media3.exoplayer)
 

@@ -190,6 +190,7 @@ android {
 
     androidResources {
         noCompress += listOf("gz", "tgz", "tar.gz", "tar", "xz")
+        localeFilters += listOf("en", "zh", "zh-rCN", "b+zh+Hans")
     }
 
     packaging {
@@ -205,10 +206,13 @@ android {
         excludes += "*.xsd"
         excludes += "**/*.xsd"
         excludes += "META-INF/INDEX.LIST"
-        excludes += "META-INF/io.netty.versions.properties"
         excludes += "META-INF/DEPENDENCIES"
         excludes += "META-INF/LICENSE*"
         excludes += "META-INF/NOTICE*"
+        excludes += "META-INF/maven/**"
+        excludes += "META-INF/proguard/**"
+        excludes += "DebugProbesKt.bin"
+        excludes += "kotlin-tooling-metadata.json"
         // jcodings (pulled in by the editor's TextMate highlighting through joni) ships character-set converters
         // (Big5, EUC-JP, GBK…, 1.1 MB) that regex matching never uses; its Unicode tables (tables/CR_*) stay
         excludes += "tables/Transcoder_*"
@@ -231,7 +235,6 @@ dependencies {
   implementation(project(":core-ui-resources"))
   implementation(project(":core-prefs"))
   implementation(project(":core-platform"))
-  implementation(project(":core-voice"))
   implementation(project(":core-designsystem"))
   implementation(project(":core-navigation"))
   implementation(project(":core-bridge"))

@@ -33,7 +33,7 @@ def write_state(folder, pose, images):
     side = images[0].width
     state = {
         "id": pose.name,
-        "sheet": f"sprites/{pose.name}_sheet.png",
+        "sheet": f"sprites/{pose.name}_sheet.webp",
         "webp": f"webp/{pose.name}.webp",
         "frameWidth": side,
         "frameHeight": side,
@@ -51,7 +51,7 @@ def write_state(folder, pose, images):
         white = Image.new("RGB", sheet.size, "white")
         white.paste(sheet, mask=sheet.getchannel("A"))
         white.save(folder / "white" / f"{pose.name}_sheet.png")
-    sheet.save(folder / state["sheet"])
+    sheet.save(folder / state["sheet"], format="WEBP", lossless=True, method=6)
     save_animation(folder / state["webp"], images, pose.fps)
     if pose.name == "idle":
         save_animation(folder / NATURAL, [images[i] for i in IDLE_TICKS], pose.fps)

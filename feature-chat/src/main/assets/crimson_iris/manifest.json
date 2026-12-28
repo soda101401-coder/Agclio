@@ -3,7 +3,7 @@
   "states": [
     {
       "id": "idle",
-      "sheet": "sprites/idle_sheet.png",
+      "sheet": "sprites/idle_sheet.webp",
       "frameWidth": 256,
       "frameHeight": 256,
       "frameCount": 6,
@@ -46,7 +46,7 @@
     },
     {
       "id": "thinking",
-      "sheet": "sprites/thinking_sheet.png",
+      "sheet": "sprites/thinking_sheet.webp",
       "frameWidth": 256,
       "frameHeight": 256,
       "frameCount": 6,
@@ -71,7 +71,7 @@
     },
     {
       "id": "working",
-      "sheet": "sprites/working_sheet.png",
+      "sheet": "sprites/working_sheet.webp",
       "frameWidth": 256,
       "frameHeight": 256,
       "frameCount": 6,
@@ -96,7 +96,7 @@
     },
     {
       "id": "error",
-      "sheet": "sprites/error_sheet.png",
+      "sheet": "sprites/error_sheet.webp",
       "frameWidth": 256,
       "frameHeight": 256,
       "frameCount": 6,
@@ -121,7 +121,7 @@
     },
     {
       "id": "done",
-      "sheet": "sprites/done_sheet.png",
+      "sheet": "sprites/done_sheet.webp",
       "frameWidth": 256,
       "frameHeight": 256,
       "frameCount": 6,
@@ -146,7 +146,7 @@
     },
     {
       "id": "surprised",
-      "sheet": "sprites/surprised_sheet.png",
+      "sheet": "sprites/surprised_sheet.webp",
       "frameWidth": 256,
       "frameHeight": 256,
       "frameCount": 6,

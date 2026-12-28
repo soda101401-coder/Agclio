@@ -149,6 +149,8 @@ pub(super) fn build_termux_jni(root: &Path, lock: &ExecutorsLock, ndk_dir: &Path
                     "-Wextra",
                     "-Wl,-z,max-page-size=16384",
                     "-Wl,-z,common-page-size=16384",
+                    "-Wl,--gc-sections",
+                    "-Wl,--icf=safe",
                     &format!("-Wl,-soname,{}", lock.termux_jni.soname),
                     "-o",
                 ])
@@ -251,6 +253,14 @@ pub(super) fn build_burrow(root: &Path, lock: &ExecutorsLock, ndk_dir: &Path, bu
                 .args(["-j", &jobs]),
             "make Burrow",
         )?;
+
+        let strip = llvm_bin.join("llvm-strip");
+        if strip.is_file() {
+            run_cmd(
+                Command::new(&strip).arg("--strip-unneeded").arg(&output),
+                "llvm-strip libburrow.so",
+            )?;
+        }
 
         let launcher = burrow_dir
             .join("jniLibs")

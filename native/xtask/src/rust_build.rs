@@ -52,7 +52,7 @@ fn configure_android_ndk_env(cmd: &mut Command, root: &Path, ndk_dir: &Path) -> 
         .env("RANLIB_aarch64_linux_android", &ranlib)
         .env(
             "CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS",
-            "-C link-arg=-Wl,-z,max-page-size=16384",
+            "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--pack-dyn-relocs=android+relr",
         );
     Ok(())
 }

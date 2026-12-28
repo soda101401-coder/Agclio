@@ -82,7 +82,6 @@
 -keep class com.agclio.data.adb.ShizukuAutomationService { <init>(android.content.Context); }
 -keep class com.agclio.data.adb.ShizukuShellService { <init>(android.content.Context); }
 -keep class com.agclio.data.adb.ShizukuDocumentService { <init>(android.content.Context); }
--keep class com.agclio.data.adb.ShizukuXmsfFirewallService { <init>(android.content.Context); }
 -dontwarn com.google.errorprone.annotations.CanIgnoreReturnValue
 
 # sherpa-onnx Android JNI resolves Java classes/getters by their native names.

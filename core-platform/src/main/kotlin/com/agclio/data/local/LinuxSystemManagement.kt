@@ -167,7 +167,7 @@ object LinuxSystemManagement {
                 }
                 val native = File(context.applicationInfo.nativeLibraryDir)
                 val artifacts = (listOf(File(native, "libagclio_runtime_core.so")) +
-                    listOf("libagclio_local_bridge.so", "libagclio_codex_cloud.so")
+                    listOf("libagclio_local_bridge.so")
                         .map { File(native, it) }.filter { it.exists() } +
                     selection.attempts.flatMap { LinuxEnvironmentManager.executorFiles(context, it.executor) })
                     .distinctBy { it.absolutePath }.map(::artifactObservation)
