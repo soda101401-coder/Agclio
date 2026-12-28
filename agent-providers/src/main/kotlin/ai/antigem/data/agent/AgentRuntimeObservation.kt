@@ -42,6 +42,12 @@ interface AgentRuntimeObservation {
         AgentKind.CODEX -> loadCodexMessages(conversation.id)
         else -> emptyList()
     }
+    /** Cold native read may populate Rust's snapshot; return importable messages only for a proven non-Rust source. */
+    suspend fun readUnmirroredHistoryForHandoff(conversation: Conversation): List<ChatMessage> {
+        val messages = loadMemoryMessages(conversation)
+        return messages.takeIf { ownsLegacyConversationHistory(conversation) }.orEmpty()
+    }
+
     /** Stops an actively running conversation from a live-update notification action. */
     fun stopConversationFromNotification(conversationId: String) = Unit
 }

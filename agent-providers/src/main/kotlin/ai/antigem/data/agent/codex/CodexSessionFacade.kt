@@ -292,6 +292,11 @@ class CodexSessionFacade(
 
     suspend fun loadMessages(id: String): List<ChatMessage> {
         if (currentConversation.value?.id == id) return rustBackend.messages.value
+        return readNativeHistory(id)
+    }
+
+    /** Direct native cold history, never the current UI buffer. */
+    suspend fun readNativeHistory(id: String): List<ChatMessage> {
         val binding = RustCodexRuntime.existingBinding(application, nativeRuntimeId(id))
         val response = client.rpc("thread/turns/list", buildJsonObject {
             put("threadId", id)

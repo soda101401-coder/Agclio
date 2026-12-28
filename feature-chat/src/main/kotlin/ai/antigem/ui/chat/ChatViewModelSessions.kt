@@ -292,14 +292,22 @@ internal suspend fun ChatViewModel.prepareCrossEngineHandoff(
             fun matches(c: Conversation) = c.id == conversationId && UnifiedConversationStore.providerFor(c) == provider
             conversations.value.firstOrNull(::matches) ?: store.currentConversation.value?.takeIf(::matches)
         }
-        if (liveConv != null && ai.antigem.data.agent.UnifiedHistorySync.mirrorNow(this, liveConv, historyScope)) {
-            handoffResult = UnifiedConversationStore.handoff(
-                id = conversationId,
-                targetAgent = targetKey,
-                mode = "continue",
-                scope = historyScope,
-                provider = sourceProvider,
-            )
+        if (liveConv != null) {
+            suspend fun refreshRustHandoff(): Boolean {
+                if (UnifiedConversationStore.storageScope() != historyScope) return false
+                handoffResult = UnifiedConversationStore.handoff(
+                    id = conversationId,
+                    targetAgent = targetKey,
+                    mode = "continue",
+                    scope = historyScope,
+                    provider = sourceProvider,
+                )
+                return UnifiedConversationStore.isMissing(handoffResult.exceptionOrNull())
+            }
+            val imported = ai.antigem.data.agent.UnifiedHistorySync.mirrorNow(this, liveConv, historyScope) {
+                refreshRustHandoff()
+            }
+            if (imported && UnifiedConversationStore.isMissing(handoffResult.exceptionOrNull())) refreshRustHandoff()
         }
     }
     val handoff = handoffResult.getOrElse { return Result.failure(it) }

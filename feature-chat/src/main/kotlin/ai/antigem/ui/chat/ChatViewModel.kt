@@ -874,6 +874,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             else -> super.loadMemoryMessages(conversation)
         }
 
+    override suspend fun readUnmirroredHistoryForHandoff(conversation: Conversation): List<ChatMessage> {
+        if (conversation.acpProvider != null || conversation.agent != AgentKind.CODEX || conversation.isCloud)
+            return super.readUnmirroredHistoryForHandoff(conversation)
+        // Only this actual Codex native thread/turns/list fallback bypasses Rust's stored snapshot.
+        // Current UI messages and Rust's snapshot are never re-imported as an independent source.
+        var directNativeRead = false
+        val result = readHistoryForOwner(ProviderId.CODEX, conversation.id) {
+            directNativeRead = true
+            codexBackend.readNativeHistory(conversation.id)
+        }
+        return result.takeIf { directNativeRead }.orEmpty()
+    }
+
     /** Sidebar export / share of a DSH chat that is not open. */
     suspend fun loadDshMessages(conversationId: String): List<ChatMessage> =
         readHistoryForOwner(ProviderId.DSH, conversationId) { dshBackend.loadMessages(conversationId) }

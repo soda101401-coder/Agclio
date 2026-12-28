@@ -48,13 +48,15 @@ object UnifiedHistorySync {
         source: AgentRuntimeObservation,
         conversation: Conversation,
         historyScope: String = UnifiedConversationStore.storageScope(),
-    ): Boolean = mirrorConversation(source, conversation, historyScope, legacyOnly = false)
+        rustStillMissing: suspend () -> Boolean,
+    ): Boolean = mirrorConversation(source, conversation, historyScope, legacyOnly = false, rustStillMissing = rustStillMissing)
 
     private suspend fun mirrorConversation(
         source: AgentRuntimeObservation,
         conversation: Conversation,
         historyScope: String,
         legacyOnly: Boolean,
+        rustStillMissing: (suspend () -> Boolean)? = null,
     ): Boolean {
         fun canWrite(): Boolean = historyMirrorAdmission(
             historyScope, UnifiedConversationStore.storageScope(), AuthPreferences.isRemoteEndpoint(),
@@ -63,20 +65,22 @@ object UnifiedHistorySync {
         if (!canWrite()) return false
         val catalogScope = ConversationCatalogBridgeClient.localStorageScope()
         val foreground = source.messages.value
-        val rawMessages = if (legacyHistorySourceMatches(conversation, source.currentConversation.value, rustOwned = false) &&
-            foreground.any { it.conversationId == conversation.id }) {
+        val legacyForeground = (legacyOnly || source.ownsLegacyConversationHistory(conversation)) &&
+            legacyHistorySourceMatches(conversation, source.currentConversation.value, rustOwned = false) &&
+            foreground.any { it.conversationId == conversation.id }
+        val rawMessages = if (legacyForeground) {
             foreground
-        } else {
+        } else if (legacyOnly) {
             source.loadMemoryMessages(conversation)
+        } else {
+            source.readUnmirroredHistoryForHandoff(conversation)
         }
         if (!canWrite()) return false
-        // A native history read may have populated the Rust mirror while loading.
-        // The explicit import must not replace an already present authoritative row.
-        if (!legacyOnly) {
-            val existing = UnifiedConversationStore.get(conversation.id, scope = historyScope, provider = UnifiedConversationStore.providerFor(conversation))
-            if (existing.isSuccess) return canWrite()
-            if (!UnifiedConversationStore.isMissing(existing.exceptionOrNull()) || !canWrite()) return false
-        }
+        // A native read may have populated a Rust snapshot, even without a persisted mirror.
+        // Let Rust's actual handoff resolver read that snapshot before considering a legacy import.
+        // A successful or non-missing Rust receipt must never become a Kotlin write.
+        if (!legacyOnly && !historyImportStillNeeded(::canWrite, rustStillMissing ?: return false)) return false
+        if (legacyForeground && !source.ownsLegacyConversationHistory(conversation)) return false
         val normalized = normalizeMessages(rawMessages, conversation)
         if (normalized.isEmpty() || !canWrite()) return false
 
@@ -162,3 +166,7 @@ internal fun historyMirrorAdmission(
     conversationId: String,
 ): Boolean = !remote && capturedScope == currentScope &&
     legacyOrExplicitImport && conversationId.isNotBlank()
+
+/** Check the real Rust handoff after native reading, then recheck the exact source before any fallback. */
+internal suspend fun historyImportStillNeeded(canWrite: () -> Boolean, rustStillMissing: suspend () -> Boolean): Boolean =
+    canWrite() && rustStillMissing() && canWrite()
