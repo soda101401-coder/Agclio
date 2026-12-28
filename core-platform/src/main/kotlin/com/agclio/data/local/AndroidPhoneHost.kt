@@ -123,16 +123,17 @@ private suspend fun executePhone(
     val start = SystemClock.elapsedRealtime()
     val intent = request.getJSONObject("intent")
     val thread = request.getString("conversationId")
+    val provider = request.getString("provider")
     val turn = intent.getString("turnId")
     val tool = intent.getString("tool")
     val focus = RuntimeBridgeHooks.phoneFocus
     // The authenticated Rust socket already owns this precise runtime, generation and
     // active turn. Disconnect revokes in-flight work; do not wait for a UI snapshot.
     fun admitted() = live() && RuntimeBridgeHooks.phoneFocus === focus &&
-        focus?.invoke(thread) == true && RustCodexRuntime.isAgentEnabled(context)
+        focus?.invoke(provider, thread) == true
     var jpeg: ByteArray? = null
     val result = try {
-        check(request.getString("provider") == "codex" && request.getString("profile") == profile &&
+        check(request.getString("profile") == profile &&
             request.getString("kind") == "androidPhone" && turn.isNotBlank() && admitted())
         val readScope = if (tool == "android_get_ui_tree") {
             val epoch = checkNotNull(AutomationControl.automaticUiReadGeneration(context))

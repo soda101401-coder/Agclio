@@ -584,6 +584,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         }
         services.git_work = session_builder.native_work_counter();
         let host_requests_for_codex = services.host_requests.clone();
+        if let Some(ref broker) = host_requests_for_codex {
+            app = app.merge(broker.phone_model_routes(address));
+        }
         protected = protected.merge(services.routes(managed_profiles, session_builder.store()));
         capabilities.push("video-studio-v1");
         if let Some((core, binary)) = claude_stdio_arg {

@@ -120,6 +120,11 @@ async fn upgrade(
 }
 
 impl HostRequests {
+    pub(crate) fn phone_catalog_now(&self, profile: &str) -> Option<Value> {
+        let live = self.inner.phone.active.borrow();
+        live.as_ref().filter(|link| link.profile == profile).map(|link| link.tools.clone())
+    }
+
     pub(crate) async fn phone_catalog(&self, profile: &str) -> Option<Value> {
         let mut ready = self.inner.phone.active.subscribe();
         let live = ready

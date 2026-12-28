@@ -3,9 +3,15 @@
 mod runtime_binding;
 #[path = "phone_socket.rs"]
 mod phone_socket;
+#[path = "phone_mcp.rs"]
+mod phone_mcp;
+pub(crate) use phone_mcp::{PhoneGrant, PhoneTurnLease, phone_mcp_result};
+#[cfg(test)]
+#[path = "phone_mcp_tests.rs"]
+mod phone_mcp_tests;
 
 use self::runtime_binding::{Binding, BindingLease};
-use super::{driver::DriverError,types::{ProviderId,valid_profile,valid_conversation_id}};
+use super::{driver::DriverError,types::{ProviderId,SessionKey,valid_profile,valid_conversation_id}};
 use axum::{extract::{State,DefaultBodyLimit},http::{HeaderMap,StatusCode},response::{IntoResponse,Response},routing::post,Json,Router};
 use serde::{Serialize,Deserialize};
 use serde_json::{Value,json};
@@ -21,6 +27,7 @@ pub struct HostRequests {inner:Arc<Inner>}
 impl fmt::Debug for HostRequests {fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result {f.write_str("HostRequests(private)")}}
 struct Inner {
     phone: phone_socket::PhoneSocket,
+    phone_mcp: phone_mcp::PhoneMcpRegistry,
     secret: String,
     seq: AtomicU64,
     state: Mutex<Queue>,
@@ -54,6 +61,7 @@ impl HostRequests {
     }
     Ok(Self { inner: Arc::new(Inner {
         phone: Default::default(),
+        phone_mcp: Default::default(),
         secret,
         seq: AtomicU64::new(1),
         state: Mutex::new(Queue::default()),

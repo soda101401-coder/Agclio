@@ -15,7 +15,7 @@ object RuntimeBridgeHooks {
     fun confirmedDetachedMemoryPolicy(): NativeMemoryPolicy? = RuntimeSharedBridgeScope.selected.value?.memoryPolicy
 
     /** Host focus only. Native runtime and turn authority belong to the authenticated Rust socket. */
-    @Volatile var phoneFocus: ((thread: String) -> Boolean)? = null
+    @Volatile var phoneFocus: ((provider: String, thread: String) -> Boolean)? = null
 
     data class SessionHostReceipt(val result: org.json.JSONObject, val releaseIfUnclaimed: suspend () -> Unit = {})
     @Volatile var executeSessionHostCapability: suspend (Context, org.json.JSONObject) -> SessionHostReceipt = { _, _ ->
