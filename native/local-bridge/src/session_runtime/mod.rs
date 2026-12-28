@@ -24,6 +24,8 @@ pub mod sync;
 pub mod types;
 pub(crate) mod voice_turns;
 mod scheduled_turn;
+pub(crate) mod voice_worker;
+mod voice_worker_source;
 mod turn_receipts;
 mod turn_submission;
 mod memory_jobs;
@@ -298,6 +300,9 @@ impl SessionRuntime {
             .route("/api/local/automation/execute", post(scheduled_turn::execute))
             .route("/api/local/external-mcp", post(external_mcp::call))
             .route("/api/local/automation/cancel", post(scheduled_turn::cancel))
+            .route("/api/v2/voice/worker/prepare", post(voice_worker::prepare))
+            .route("/api/v2/voice/worker/send", post(voice_worker::send))
+            .route("/api/v2/voice/worker/source", post(voice_worker::source))
             .route("/api/v2/voice/turn", get(voice_turns::get_turn))
             .route("/api/v2/voice/turn/cancel", post(voice_turns::cancel_turn))
             .route("/api/v2/voice/turn/release", post(voice_turns::release_turn))

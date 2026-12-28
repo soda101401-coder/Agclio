@@ -288,6 +288,13 @@ object RustLocalBridge {
             if (serviceOwned) serviceOperation("voiceDevice", profile, body, 12)
             else call("/api/v2/voice/device",body,8,hostControlHeaders()+mapOf("X-Agclio-Persistence-Environment" to profile))
 
+        internal suspend fun voiceWorker(profile: String, command: VoiceWorkerCommand, body: JSONObject): JSONObject =
+            kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
+                if (serviceOwned) serviceOperation(command.hostName, profile, body, command.timeoutSeconds + 5)
+                else call(command.path, body, command.timeoutSeconds,
+                    hostControlHeaders() + mapOf("X-Agclio-Persistence-Environment" to profile))
+            }
+
         internal suspend fun executeScheduledTurn(profile: String, body: JSONObject): JSONObject =
             if (serviceOwned) kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
                 serviceOperation("scheduleExecute", profile, body, body.getLong("timeoutMs").coerceIn(0, 1_800_000) / 1000 + 35)

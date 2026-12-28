@@ -21,7 +21,9 @@ object RuntimeBridgeHooks {
     @Volatile var phoneFocus: ((PhoneFocusScope) -> Boolean)? = null
     /** A visible Dot room supersedes ordinary chat focus. */
     @Volatile var phoneTeamFocus: ((PhoneFocusScope) -> Boolean)? = null
-    fun selectedPhoneFocus() = phoneTeamFocus ?: phoneFocus
+    /** Explicit operation mode owns the phone only through its confirmed worker receipt. */
+    @Volatile var phoneWorkerFocus: ((PhoneFocusScope) -> Boolean)? = null
+    fun selectedPhoneFocus() = phoneWorkerFocus ?: phoneTeamFocus ?: phoneFocus
 
     data class SessionHostReceipt(val result: org.json.JSONObject, val releaseIfUnclaimed: suspend () -> Unit = {})
     @Volatile var executeSessionHostCapability: suspend (Context, org.json.JSONObject) -> SessionHostReceipt = { _, _ ->

@@ -362,6 +362,9 @@ class RuntimeHostService : Service() {
                         body.getString("leaseId"), body.optJSONObject("endpoint"))
                     "phoneTicket" -> owner.phoneTicket(profile)
                     "voiceDevice" -> owner.publishVoiceDevice(profile, body)
+                    "voiceWorkerPrepare", "voiceWorkerSend", "voiceWorkerSource" -> owner.voiceWorker(profile,
+                        VoiceWorkerCommand.entries.single { it.hostName == kind }, body.also {
+                            require(it.getString("profile") == profile && it.getString("runtimeId") == selected.runtimeId) })
                     "scheduleExecute" -> owner.executeScheduledTurn(profile, body)
                     "scheduleCancel" -> owner.cancelScheduledTurn(profile, body.getString("runId"))
                     "deviceTokenUsage" -> owner.deviceTokenUsage(profile, body)

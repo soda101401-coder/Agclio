@@ -188,6 +188,7 @@ impl CodexDriver {
                             let data = frame.get("data").unwrap_or(&frame["payload"]);
                             if data["method"] == "account/updated" {
                                 if let Some(capture) = metered_usage.as_mut() { capture.invalidate(); }
+                                if let Some(runtime)=runtime.as_deref(){store.voice_worker_accounts.invalidate(&profile,runtime);}
                             }
                             if hosted {
                                 let Some(thread) = data["params"]["threadId"].as_str().or_else(|| data["params"]["thread"]["id"].as_str()) else { continue; };
@@ -220,6 +221,7 @@ impl CodexDriver {
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
                         if let Some(capture) = metered_usage.as_mut() { capture.invalidate(); }
+                        if let Some(runtime)=runtime.as_deref(){store.voice_worker_accounts.invalidate(&profile,runtime);}
                         suppressed_lag_frames = suppressed_lag_frames.saturating_add(skipped);
                         if last_lag_warn.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) { eprintln!("[agclio:codex] event bridge lagged by {suppressed_lag_frames} frames (gen={key})"); suppressed_lag_frames = 0; last_lag_warn = Some(std::time::Instant::now()); }
                         continue;

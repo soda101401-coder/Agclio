@@ -137,8 +137,24 @@ impl CodexDriver {
 }
 
 impl ProviderDriver for CodexDriver {
+    fn pin_voice_worker_runtime<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<DriverContext,DriverError>> {
+        Box::pin(self.ready_provider_context(ctx,true))
+    }
+
     fn pin_voice_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
         let mut pinned=ctx.clone();
+        if ctx.voice_pinned && crate::session_runtime::voice_worker::is_worker(&self.store,key) {
+            if !crate::session_runtime::voice_worker::pinned_worker(&self.store,key,ctx) {
+                return Err(DriverError::conflict("Independent voice worker owner changed"));
+            }
+            let mut scoped=self.session_context(ctx,key,false)?;
+            let native=self.resolve_codex(&scoped)?;
+            if scoped.codex_generation!=Some(native.generation()) {
+                return Err(DriverError::conflict("Independent voice worker generation changed"));
+            }
+            scoped.host_requests=None;scoped.team_dispatch=false;scoped.voice_pinned=true;
+            return Ok(scoped);
+        }
         if matches!(&self.source,CodexSource::Hosted(_)) && pinned.codex_generation.is_none(){
             pinned=self.ready_session_context(&pinned,key).await?;
             let previous=self.store.inspect_snapshot(key,|s|s.native_ext["codexOwner"]["generation"].as_u64()).flatten();

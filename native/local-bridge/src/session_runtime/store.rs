@@ -138,6 +138,7 @@ pub struct SessionStore {
     persistence_shards: Arc<Vec<Mutex<()>>>,
     sync: Option<SessionSync>,
     run_changes: watch::Sender<u64>,
+    pub(super) voice_worker_accounts: super::voice_worker::AccountEpoch,
 }
 
 impl Default for SessionStore {
@@ -156,6 +157,7 @@ impl SessionStore {
             persistence_shards: new_persistence_shards(),
             sync: None,
             run_changes: watch::channel(0).0,
+            voice_worker_accounts: Default::default(),
         }
     }
 
@@ -185,6 +187,7 @@ impl SessionStore {
             persistence_shards: new_persistence_shards(),
             sync: Some(SessionSync::new(home_dir)),
             run_changes: watch::channel(0).0,
+            voice_worker_accounts: Default::default(),
         }
     }
 

@@ -195,6 +195,12 @@ pub trait ProviderDriver: Send + Sync {
         Box::pin(async move { self.verify_dispatch_owner(ctx,key)?; Ok(ctx.clone()) })
     }
 
+    /// Prepare a native runtime once for an explicitly selected independent
+    /// voice worker. No thread read or model inference is implied.
+    fn pin_voice_worker_runtime<'a>(&'a self, _ctx:&'a DriverContext)->BoxFuture<'a,Result<DriverContext,DriverError>> {
+        Box::pin(async {Err(DriverError::not_implemented("Independent voice workers are not supported by this native adapter"))})
+    }
+
     /// Pin the original live owner for a voice dispatch; same native admission authority as Team.
     fn pin_voice_owner<'a>(&'a self, ctx:&'a DriverContext,key:&'a SessionKey,_params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>> {
         self.pin_dispatch_owner(ctx,key)

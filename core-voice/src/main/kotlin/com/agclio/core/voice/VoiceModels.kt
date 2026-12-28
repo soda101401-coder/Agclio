@@ -88,7 +88,7 @@ data class VoiceSettings(
     val voiceConcisePromptEnabled: Boolean = true,
     val voiceCallDiscussOnly: Boolean = true,
     val voiceCallAutoLowThinking: Boolean = true,
-    val voiceCallThinkingTier: VoiceCallThinkingTier = VoiceCallThinkingTier.OFF,
+    val voiceCallThinkingTier: VoiceCallThinkingTier = VoiceCallThinkingTier.LOW,
     val captionsVisible: Boolean = true,
     val liveIslandEnabled: Boolean = true,
     val systemPrompt: String = "You are a warm, attentive voice assistant on a phone call. Listen closely and respond in brief, natural spoken sentences."

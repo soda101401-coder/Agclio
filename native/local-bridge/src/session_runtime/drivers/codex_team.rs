@@ -19,7 +19,12 @@ impl CodexDriver {
         let codex = self.resolve_codex(ctx)?;
         let mut launch = self.prepare_team_root(&codex, ctx, params);
         let phone = launch.params.as_object_mut().and_then(|p| p.remove("agclioPhone"));
-        if method == "thread/start" && phone == Some(Value::Bool(true)) && !turn_denies_team(&launch.params) {
+        let worker = launch.params.as_object_mut().and_then(|p| p.remove("agclioPhoneWorker"));
+        if method == "thread/start" && worker == Some(Value::Bool(true)) {
+            if turn_denies_team(&launch.params) || !codex.register_worker_phone_tools(&mut launch.params).await {
+                return Err(DriverError::unavailable("Native phone tools are not available to the selected operator session"));
+            }
+        } else if method == "thread/start" && phone == Some(Value::Bool(true)) && !turn_denies_team(&launch.params) {
             codex.register_phone_tools(&mut launch.params).await;
         }
         let reply = codex.dispatch(method.to_owned(), std::mem::take(&mut launch.params), Duration::from_secs(60)).await;

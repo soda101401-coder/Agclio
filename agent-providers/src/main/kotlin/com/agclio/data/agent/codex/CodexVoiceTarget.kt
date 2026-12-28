@@ -64,3 +64,17 @@ suspend fun CodexSessionFacade.ensureThreadReadyForVoice(
         CodexVoiceTarget(client, threadId, binding, current)
     }.onFailure { if (it is CancellationException) throw it }
 }
+
+/** Preserve native Codex audio, but bind to the Rust-prepared independent talk thread. */
+suspend fun CodexSessionFacade.voiceWorkerTarget(
+    owner: com.agclio.data.local.RuntimeBridgeHooks.PhoneFocusScope,
+    mayUse: () -> Boolean,
+): CodexVoiceTarget {
+    val binding = RustCodexRuntime.existingBinding(application, owner.runtime)
+        ?: RustCodexRuntime.withExistingBinding(application, owner.runtime) { it }
+    fun current() = mayUse() && !AuthPreferences.isRemoteEndpoint() &&
+        binding.profile == owner.profile && binding.runtime.id == owner.runtime &&
+        binding.generation.toString() == owner.generation && RustCodexRuntime.isActiveBinding(application, binding)
+    check(current()) { "Codex voice worker changed." }
+    return CodexVoiceTarget(client, owner.thread, binding, ::current)
+}

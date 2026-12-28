@@ -61,6 +61,22 @@ impl Codex {
         }
     }
 
+    /// Explicit operator preparation consumes the already-connected phone
+    /// catalogue. The shared runtime is not probed or started again here.
+    pub(crate) async fn register_worker_phone_tools(&self, params: &mut Value) -> bool {
+        let Some(host)=self.phone.get() else {return false};
+        // Usually cached; initial user-enabled Android connection may still be
+        // handshaking. Only preparation waits for its actual one-time catalogue.
+        let catalog=match host.broker.phone_catalog_now(self.profile()) {
+            Some(catalog)=>catalog,
+            None=>match timeout(Duration::from_secs(2),host.broker.phone_catalog(self.profile())).await {
+                Ok(Some(catalog))=>catalog,_=>return false,
+            },
+        };
+        append_tools(params,catalog);
+        params["dynamicTools"].as_array().is_some_and(|tools|!tools.is_empty())
+    }
+
     async fn run_phone_call(&self, p: &Value) -> Option<Value> {
         let thread = p["threadId"].as_str()?;
         let turn = p["turnId"].as_str()?;

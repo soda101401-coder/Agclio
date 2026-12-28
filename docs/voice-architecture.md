@@ -39,3 +39,45 @@ Cascaded calls use the current chat backend, including ACP. Spoken sends reuse t
 2. **OpenAI Realtime (`OPENAI_REALTIME`)** / **Gemini Live (`GEMINI_LIVE`)**: When `liveAgentBridgeEnabled` is on and a task executor is supplied, both clients expose the `dispatch_agent_task` function tool so the live model can act as a spoken Talker and delegate coding work to the active chat agent (Worker), returning a filtered summary as the tool response.
 2. **OpenAI Realtime (`OPENAI_REALTIME`)**: Runs `DuplexAudioEngine` at 24kHz/24kHz with hardware AEC and streams frames bidirectionally over `OpenAiRealtimeClient`. Server-side `input_audio_buffer.speech_started` flushes `AudioTrack` immediately for barge-in.
 3. **Gemini Live (`GEMINI_LIVE`)**: Runs `DuplexAudioEngine` at 16kHz capture / 24kHz playback with hardware AEC and streams frames over `GeminiLiveClient`. Incoming `serverContent.interrupted == true` flushes `AudioTrack` immediately.
+
+## Independent native voice and operation worker
+
+The local Rust worker API binds an explicit voice-talk or operation purpose to
+a separate Codex native thread, reusing the existing app-server process. The
+selected native model and reasoning effort (normally low) are applied to that
+thread's creation and each actual turn, never to the selected main chat or its
+saved controls. Preparation is performed once for the current purpose,
+workspace, model/effort, explicit source conversation, account and native
+generation. A warm dispatch uses its confirmed thread/start receipt and
+existing native connection, without another thread/read or a child process.
+The worker's own conversation and native history remain visible.
+
+The Android host controls microphone, audio playback, explicit device
+permission and process lifecycle. Only an explicitly phone-enabled operation
+worker receives the dynamic phone tool catalogue; the already-connected
+Android host contributes its actual catalogue during preparation. Non-phone
+operation workers and voice-talk workers have independent native sessions
+without this registration. A native account change or lost event stream
+invalidates stale prepared worker ownership; the native generation and bridge
+epoch also bound reuse. The normal voice turn receipt and cancellation API
+remains the transaction owner. Unknown native delivery is never automatically
+resent.
+
+A worker can reference the selected main conversation by profile, provider,
+native conversation and optional turn ID. The source is the already-published
+SessionRuntime projection, not another main-model request: it contains
+bounded user-visible assistant text, exact native progress and known terminal
+receipts, and explicit delivered resource references, not hidden reasoning or
+entire histories. File references are not grants or proof that bytes exist;
+existing scoped file and resource verification must authorize openings. No
+source CLI wake, model round trip or periodic scan is needed. A partial or
+unconfirmed result remains explicitly distinct from a completed turn.
+
+Performance acceptance should compare ordinary high/low and cold/warm
+dedicated low on the same device/provider/model. Record final STT, native turn
+admission, first assistant/tool, host execution round trip, first TTS and
+terminal receipt; report p50/p95 and preserve ordinary controls and concurrent
+work. Native voice protocols that automatically run tools must not submit the
+same transcript to a second worker. Actual Android performance and native
+provider compatibility remain device-acceptance evidence, not inferred from
+an HTTP fixture.

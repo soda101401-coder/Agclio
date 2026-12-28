@@ -60,7 +60,7 @@ impl Record{fn pending()->Self{Self{scheduled:false,reserved:false,key:None,ctx:
    let same_active=self.observed_active_id.as_deref()==Some(id);
    if same_active&&snap.revision>self.initial_revision&&!active(snap.run_state.phase){
     if snap.run_state.phase==RunPhase::Error{self.finish("failed",snap.run_state.error.clone());}
-    else if snap.run_state.phase==RunPhase::Idle&&!self.text.is_empty(){self.finish(if self.cancel_requested{"unconfirmed"}else{"completed"},None);}
+    else if snap.run_state.phase==RunPhase::Idle&&!self.text.is_empty()&&!snap.native_ext["voiceWorker"].is_object(){self.finish(if self.cancel_requested{"unconfirmed"}else{"completed"},None);}
    }
   }
  }
