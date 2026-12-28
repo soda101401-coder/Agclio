@@ -30,6 +30,7 @@ class TitleOverlay(
     private val frameHeight: Int,
     private val safeZone: SafeZone,
     private val items: List<OverlayItem>,
+    private val customTypeface: Typeface? = null,
 ) : BitmapOverlay() {
 
     private val emptyBitmap: Bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
@@ -119,13 +120,13 @@ class TitleOverlay(
                 else -> Color.WHITE
             }
             textSize = titleSize
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = Typeface.create(customTypeface ?: Typeface.DEFAULT, Typeface.BOLD)
             setShadowLayer(titleSize * 0.10f, 0f, titleSize * 0.04f, Color.argb(160, 0, 0, 0))
         }
         val subtitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(230, 232, 236, 244)
             textSize = subtitleSize
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            typeface = Typeface.create(customTypeface ?: Typeface.DEFAULT, Typeface.NORMAL)
         }
 
         val sideFrac = maxOf(safeZone.left, safeZone.right).coerceIn(0.05f, 0.25f)

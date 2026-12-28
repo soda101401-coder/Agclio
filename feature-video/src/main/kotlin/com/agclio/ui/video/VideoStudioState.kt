@@ -29,6 +29,9 @@ import com.agclio.core.video.WordAnchor
 import com.agclio.data.local.KeystoreSecretPrefs
 import com.agclio.core.video.CaptionEvent
 import com.agclio.core.video.CaptionPreset
+import com.agclio.core.video.CaptionStyleConfig
+import com.agclio.core.video.ImportedFont
+import com.agclio.core.video.VideoFontLibrary
 import com.agclio.core.video.CloudAsrClient
 import com.agclio.core.video.LocalSenseVoiceAsrTranscriber
 import com.agclio.core.video.EditPatch
@@ -119,6 +122,8 @@ data class VideoStudioUiState(
     val shotSamplingMode: ShotSamplingMode = ShotSamplingMode.AUTO,
     val isIndexingShots: Boolean = false,
     val contactSheetCount: Int = 0,
+    val importedFonts: List<ImportedFont> = emptyList(),
+    val isImportingFont: Boolean = false,
 ) {
     val isBusyIngesting: Boolean get() = ingestStage != null
     val isExporting: Boolean
@@ -267,6 +272,10 @@ class VideoStudioController(
         ),
     )
         private set
+
+    init {
+        refreshImportedFonts()
+    }
 
 
     private fun beginOperation(): Long {
@@ -599,6 +608,9 @@ class VideoStudioController(
                 clearOverrideMinCutMs = true,
                 clearOverrideMaxCaptionChars = true,
                 clearRangeEdits = true,
+                clearCaptionFontId = true,
+                clearCaptionStyle = true,
+                applyFontToTitles = defaultReq.applyFontToTitles,
             ),
         )
     }
@@ -613,6 +625,68 @@ class VideoStudioController(
         applyPatch(
             patch = EditPatch(captionPreset = preset),
         )
+    }
+
+    fun refreshImportedFonts() {
+        scope.launch {
+            val fonts = withContext(Dispatchers.IO) { VideoFontLibrary.listFonts(appContext) }
+            state = state.copy(importedFonts = fonts)
+        }
+    }
+
+    fun importCaptionFont(uri: Uri) {
+        if (state.isImportingFont) return
+        state = state.copy(isImportingFont = true, errorMessage = null)
+        scope.launch {
+            val imported = withContext(Dispatchers.IO) { VideoFontLibrary.importFont(appContext, uri) }
+            val fonts = withContext(Dispatchers.IO) { VideoFontLibrary.listFonts(appContext) }
+            imported.onSuccess { font ->
+                state = state.copy(
+                    importedFonts = fonts,
+                    isImportingFont = false,
+                    syncBannerMessage = "已导入字体 · ${font.displayName}",
+                )
+                if (state.plan != null) {
+                    selectCaptionFont(font.fontId)
+                }
+            }.onFailure { err ->
+                state = state.copy(
+                    importedFonts = fonts,
+                    isImportingFont = false,
+                    errorMessage = err.message ?: "导入字体失败，请检查文件格式",
+                )
+            }
+        }
+    }
+
+    fun selectCaptionFont(fontId: String?) {
+        val clean = fontId?.trim()?.takeIf { it.isNotEmpty() }
+        applyPatch(
+            patch = if (clean == null) {
+                EditPatch(clearCaptionFontId = true)
+            } else {
+                EditPatch(captionFontId = clean)
+            },
+        )
+    }
+
+    fun deleteCaptionFont(fontId: String) {
+        scope.launch {
+            val remaining = withContext(Dispatchers.IO) { VideoFontLibrary.deleteFont(appContext, fontId) }
+            val wasActive = state.plan?.captionFontId == fontId || state.request.captionFontId == fontId
+            state = state.copy(importedFonts = remaining)
+            if (wasActive && state.plan != null) {
+                applyPatch(EditPatch(clearCaptionFontId = true))
+            }
+        }
+    }
+
+    fun setApplyFontToTitles(enabled: Boolean) {
+        applyPatch(EditPatch(applyFontToTitles = enabled))
+    }
+
+    fun setCaptionStyle(style: CaptionStyleConfig) {
+        applyPatch(EditPatch(captionStyle = style))
     }
 
     fun setStyle(style: EditStyle) {

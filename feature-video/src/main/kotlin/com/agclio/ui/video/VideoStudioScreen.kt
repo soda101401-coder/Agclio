@@ -42,6 +42,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.agclio.core.video.AspectRatio
 import com.agclio.core.video.AssetKind
+import com.agclio.core.video.CaptionBackgroundStyle
+import com.agclio.core.video.CaptionPreset
 import com.agclio.core.video.CropFitMode
 import com.agclio.core.video.ShotEntryStatus
 import com.agclio.core.video.TokenKind
@@ -138,6 +140,11 @@ fun VideoStudioScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) controller.addAuxiliaryAsset(uri, AssetKind.IMAGE)
+    }
+    val importFontLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) controller.importCaptionFont(uri)
     }
 
     val launchPicker = { openVideoLauncher.launch(arrayOf("video/*")) }
@@ -359,14 +366,43 @@ fun VideoStudioScreen(
         }
         VideoStudioSheet.CAPTION -> {
             VideoCaptionSheet(
-                selected = state.plan?.captionPreset ?: state.request.captionPreset,
+                selectedPreset = state.plan?.captionPreset ?: state.request.captionPreset,
+                captionStyle = state.plan?.captionStyle ?: state.request.captionStyle,
+                selectedFontId = state.plan?.captionFontId ?: state.request.captionFontId,
+                applyFontToTitles = state.plan?.applyFontToTitles ?: state.request.applyFontToTitles,
+                importedFonts = state.importedFonts,
+                isImportingFont = state.isImportingFont,
                 onSelectPreset = controller::setCaptionPreset,
+                onUpdateCaptionStyle = controller::setCaptionStyle,
+                onSelectFont = controller::selectCaptionFont,
+                onImportFont = {
+                    importFontLauncher.launch(
+                        arrayOf(
+                            "font/*",
+                            "application/x-font-ttf",
+                            "application/x-font-opentype",
+                            "application/octet-stream",
+                        ),
+                    )
+                },
+                onDeleteFont = controller::deleteCaptionFont,
+                onToggleApplyFontToTitles = controller::setApplyFontToTitles,
                 onDismiss = controller::dismissSheet,
             )
         }
         VideoStudioSheet.PACKAGING -> {
             val activePlan = state.plan
             if (activePlan != null) {
+                val activeBgLabel = when (activePlan.captionStyle?.background?.style) {
+                    CaptionBackgroundStyle.GRADIENT_FADE -> "渐隐底条"
+                    CaptionBackgroundStyle.PER_LINE -> "逐行底条"
+                    CaptionBackgroundStyle.BLOCK -> "整块底框"
+                    CaptionBackgroundStyle.NONE -> "无底色"
+                    null -> if (activePlan.captionPreset == CaptionPreset.OFF) "已关闭" else "默认样式"
+                }
+                val activeFontLabel = state.importedFonts
+                    .firstOrNull { it.fontId == activePlan.captionFontId }
+                    ?.displayName ?: "系统默认"
                 VideoPackagingSheet(
                     plan = activePlan,
                     request = state.request,
@@ -376,6 +412,8 @@ fun VideoStudioScreen(
                     onClearOverlays = controller::clearOverlays,
                     onClearPipTracks = controller::clearPipTracks,
                     onClearAudioTracks = controller::clearAudioTracks,
+                    captionFontSummary = "$activeBgLabel · $activeFontLabel",
+                    onOpenCaptionFontSheet = { controller.openSheet(VideoStudioSheet.CAPTION) },
                     onDismiss = controller::dismissSheet,
                 )
             }

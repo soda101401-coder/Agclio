@@ -3,8 +3,10 @@ package com.agclio.core.video
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
@@ -21,8 +23,10 @@ import kotlin.math.roundToInt
  * Single-pass GPU subtitle overlay for Media3 `OverlayEffect`.
  *
  * Draws tightly-cropped CJK/Latin caption bitmaps anchored into [EditPlan.safeZone] via
- * Media3 NDC [StaticOverlaySettings] (avoiding ~8.3 MB full-frame bitmaps per cue), and
- * uses deferred bitmap retention so a bitmap is never recycled while GL is still uploading.
+ * Media3 NDC [StaticOverlaySettings] (avoiding ~8.3 MB full-frame bitmaps per cue), supports
+ * user-imported [Typeface], crisp outline + feathered gradient-fade / per-line / block backdrops,
+ * optional soft fade-in/out alpha ramps, and deferred bitmap retention so a bitmap is never
+ * recycled while GL is still uploading.
  */
 @OptIn(UnstableApi::class)
 class CaptionBitmapOverlay(
@@ -31,56 +35,89 @@ class CaptionBitmapOverlay(
     private val preset: CaptionPreset,
     private val safeZone: SafeZone,
     private val captions: List<CaptionEvent>,
+    private val customTypeface: Typeface? = null,
+    private val captionStyle: CaptionStyleConfig? = null,
 ) : BitmapOverlay() {
 
     private val emptyBitmap: Bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
     private var currentCueIndex: Int = -1
     private var currentBitmap: Bitmap = emptyBitmap
-    // Keep the immediately previous bitmap alive until the *next* cue switch so GL texture
-    // upload / identity caching can never hit a use-after-recycle error.
     private var retiredBitmap: Bitmap? = null
 
     private val textSizePx: Float = (minOf(frameWidth, frameHeight) * 0.052f).coerceIn(28f, 84f)
+    private val anchorY: Float =
+        (-1f + 2f * safeZone.bottom.coerceIn(0.02f, 0.85f)).coerceIn(-0.96f, 0.70f)
 
-    // Bottom of the tight-cropped caption box sits at `safeZone.bottom` in Media3 NDC [-1, 1].
-    private val overlaySettings: OverlaySettings = StaticOverlaySettings.Builder()
+    private val baseOverlaySettings: OverlaySettings = StaticOverlaySettings.Builder()
         .setOverlayFrameAnchor(0f, -1f)
-        .setBackgroundFrameAnchor(
-            0f,
-            (-1f + 2f * safeZone.bottom.coerceIn(0.02f, 0.85f)).coerceIn(-0.96f, 0.70f),
-        )
+        .setBackgroundFrameAnchor(0f, anchorY)
         .build()
 
+    private val resolvedTypeface: Typeface =
+        if (customTypeface != null) {
+            Typeface.create(customTypeface, Typeface.BOLD)
+        } else {
+            Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+
+    private val effectiveBg: CaptionBackground? = when {
+        captionStyle != null -> captionStyle.background?.takeIf { it.style != CaptionBackgroundStyle.NONE }
+        preset == CaptionPreset.BOLD_CARD -> CaptionBackground(
+            style = CaptionBackgroundStyle.BLOCK,
+            color = "#14171F",
+            alpha = 0.88f,
+            roundRadius = 0.32f,
+            padding = 0.40f,
+        )
+        preset == CaptionPreset.MINIMAL -> CaptionBackground(
+            style = CaptionBackgroundStyle.PER_LINE,
+            color = "#14171F",
+            alpha = 0.54f,
+            roundRadius = 0.25f,
+            padding = 0.35f,
+        )
+        else -> null
+    }
+
+    private val useOutline: Boolean = captionStyle?.outline ?: (preset == CaptionPreset.CLEAN)
+    private val softFadeMs: Int = (captionStyle?.softFadeMs ?: 0).coerceIn(0, 600)
+
     private val fillPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = when (preset) {
+        color = captionStyle?.let { parseHexColor(it.textColor, Color.WHITE) } ?: when (preset) {
             CaptionPreset.BOLD_CARD -> Color.rgb(0xFF, 0xD1, 0x66)
             else -> Color.WHITE
         }
         textSize = textSizePx
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        if (preset == CaptionPreset.CLEAN || preset == CaptionPreset.MINIMAL) {
+        typeface = resolvedTypeface
+        if (effectiveBg == null) {
             setShadowLayer(textSizePx * 0.14f, 0f, textSizePx * 0.05f, Color.argb(190, 0, 0, 0))
         }
     }
 
     private val strokePaint = TextPaint(fillPaint).apply {
+        val widthNorm = (captionStyle?.outlineWidth ?: 0.35f).coerceIn(0f, 1f)
+        val strokeRgb = parseHexColor(captionStyle?.outlineColor ?: "#0C0C0E", Color.rgb(12, 12, 14))
         style = Paint.Style.STROKE
-        strokeWidth = (textSizePx * 0.13f).coerceAtLeast(4f)
+        strokeWidth = (textSizePx * (0.06f + 0.16f * widthNorm)).coerceAtLeast(2.5f)
         strokeJoin = Paint.Join.ROUND
-        color = Color.argb(242, 12, 12, 14)
+        color = Color.argb(242, Color.red(strokeRgb), Color.green(strokeRgb), Color.blue(strokeRgb))
         clearShadowLayer()
     }
 
-    private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = when (preset) {
-            CaptionPreset.BOLD_CARD -> Color.argb(224, 20, 23, 31)
-            CaptionPreset.MINIMAL -> Color.argb(136, 20, 23, 31)
-            else -> Color.TRANSPARENT
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+        if (softFadeMs <= 0 || preset == CaptionPreset.OFF || captions.isEmpty()) {
+            return baseOverlaySettings
         }
-        style = Paint.Style.FILL
+        val timeMs = presentationTimeUs / 1000L
+        val cue = findActiveCue(timeMs) ?: return baseOverlaySettings
+        val alpha = computeSoftFadeAlpha(timeMs, cue.outStartMs, cue.outEndMs, softFadeMs)
+        if (alpha >= 0.995f) return baseOverlaySettings
+        return StaticOverlaySettings.Builder()
+            .setOverlayFrameAnchor(0f, -1f)
+            .setBackgroundFrameAnchor(0f, anchorY)
+            .setAlphaScale(alpha)
+            .build()
     }
-
-    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings = overlaySettings
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
         if (preset == CaptionPreset.OFF || captions.isEmpty()) {
@@ -142,27 +179,75 @@ class CaptionBitmapOverlay(
             maxLineW = maxOf(maxLineW, fillLayout.getLineWidth(i))
         }
 
-        val hasCard = preset == CaptionPreset.BOLD_CARD || preset == CaptionPreset.MINIMAL
-        val padX = if (hasCard) textSizePx * 0.55f else textSizePx * 0.28f
-        val padY = if (hasCard) textSizePx * 0.30f else textSizePx * 0.22f
-        val strokePad = if (preset == CaptionPreset.CLEAN) strokePaint.strokeWidth else 0f
+        val bg = effectiveBg
+        val padFactor = bg?.padding?.coerceIn(0f, 1f) ?: 0.35f
+        val extraFadeEdge = if (bg?.style == CaptionBackgroundStyle.GRADIENT_FADE) textSizePx * 0.65f else 0f
+        val padX = if (bg != null) textSizePx * (0.28f + 0.44f * padFactor) + extraFadeEdge else textSizePx * 0.28f
+        val padY = if (bg != null) textSizePx * (0.14f + 0.28f * padFactor) else textSizePx * 0.22f
+        val strokePad = if (useOutline) strokePaint.strokeWidth else 0f
 
         val bmpW = ceil(maxLineW + (padX + strokePad) * 2f).toInt().coerceIn(4, frameWidth.coerceAtLeast(4))
         val bmpH = ceil(fillLayout.height + (padY + strokePad) * 2f).toInt().coerceIn(4, frameHeight.coerceAtLeast(4))
         val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
 
-        if (hasCard) {
-            val rect = RectF(0f, 0f, bmpW.toFloat(), bmpH.toFloat())
-            val radius = textSizePx * 0.32f
-            canvas.drawRoundRect(rect, radius, radius, cardPaint)
-        }
-
         val translateX = (bmpW - availWidth) / 2f
         val translateY = padY + strokePad
+
+        if (bg != null) {
+            val baseRgb = parseHexColor(bg.color, Color.BLACK)
+            val alphaInt = (bg.alpha.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+            val solidColor = Color.argb(alphaInt, Color.red(baseRgb), Color.green(baseRgb), Color.blue(baseRgb))
+            val transparentColor = Color.argb(0, Color.red(baseRgb), Color.green(baseRgb), Color.blue(baseRgb))
+            val radius = textSizePx * 0.50f * bg.roundRadius.coerceIn(0f, 1f)
+
+            when (bg.style) {
+                CaptionBackgroundStyle.BLOCK -> {
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = solidColor
+                        style = Paint.Style.FILL
+                    }
+                    canvas.drawRoundRect(RectF(0f, 0f, bmpW.toFloat(), bmpH.toFloat()), radius, radius, paint)
+                }
+                CaptionBackgroundStyle.PER_LINE -> {
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = solidColor
+                        style = Paint.Style.FILL
+                    }
+                    val linePadX = textSizePx * (0.24f + 0.36f * padFactor)
+                    val linePadY = textSizePx * (0.08f + 0.16f * padFactor)
+                    for (i in 0 until fillLayout.lineCount) {
+                        val l = (translateX + fillLayout.getLineLeft(i) - linePadX).coerceAtLeast(0f)
+                        val r = (translateX + fillLayout.getLineRight(i) + linePadX).coerceAtMost(bmpW.toFloat())
+                        val t = (translateY + fillLayout.getLineTop(i) - linePadY).coerceAtLeast(0f)
+                        val b = (translateY + fillLayout.getLineBottom(i) + linePadY).coerceAtMost(bmpH.toFloat())
+                        if (r > l && b > t) {
+                            canvas.drawRoundRect(RectF(l, t, r, b), radius, radius, paint)
+                        }
+                    }
+                }
+                CaptionBackgroundStyle.GRADIENT_FADE -> {
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.FILL
+                        shader = LinearGradient(
+                            0f,
+                            0f,
+                            bmpW.toFloat(),
+                            0f,
+                            intArrayOf(transparentColor, solidColor, solidColor, transparentColor),
+                            floatArrayOf(0f, 0.18f, 0.82f, 1f),
+                            Shader.TileMode.CLAMP,
+                        )
+                    }
+                    canvas.drawRoundRect(RectF(0f, 0f, bmpW.toFloat(), bmpH.toFloat()), radius, radius, paint)
+                }
+                CaptionBackgroundStyle.NONE -> Unit
+            }
+        }
+
         canvas.save()
         canvas.translate(translateX, translateY)
-        if (preset == CaptionPreset.CLEAN) {
+        if (useOutline) {
             val strokeLayout = StaticLayout.Builder.obtain(text, 0, text.length, strokePaint, availWidth)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
                 .setLineSpacing(0f, 1.24f)
@@ -186,6 +271,22 @@ class CaptionBitmapOverlay(
         }
         if (!emptyBitmap.isRecycled) {
             emptyBitmap.recycle()
+        }
+    }
+
+    companion object {
+        internal fun parseHexColor(hex: String, fallback: Int): Int =
+            runCatching { Color.parseColor(hex.trim()) }.getOrDefault(fallback)
+
+        fun computeSoftFadeAlpha(timeMs: Long, startMs: Long, endMs: Long, fadeMs: Int): Float {
+            if (fadeMs <= 0 || endMs <= startMs) return 1f
+            val duration = endMs - startMs
+            val effectiveFade = minOf(fadeMs.toLong(), duration / 2L).coerceAtLeast(1L)
+            val fromStart = (timeMs - startMs).coerceAtLeast(0L)
+            val toEnd = (endMs - timeMs).coerceAtLeast(0L)
+            val fadeIn = (fromStart.toFloat() / effectiveFade.toFloat()).coerceIn(0f, 1f)
+            val fadeOut = (toEnd.toFloat() / effectiveFade.toFloat()).coerceIn(0f, 1f)
+            return minOf(fadeIn, fadeOut)
         }
     }
 }

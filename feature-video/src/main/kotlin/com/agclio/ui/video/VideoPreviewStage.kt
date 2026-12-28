@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
@@ -49,6 +50,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -62,8 +64,13 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import com.agclio.core.video.AspectRatio
+import com.agclio.core.video.CaptionBackground
+import com.agclio.core.video.CaptionBackgroundStyle
+import com.agclio.core.video.CaptionBitmapOverlay
 import com.agclio.core.video.CaptionEvent
 import com.agclio.core.video.CaptionPreset
+import com.agclio.core.video.CaptionStyleConfig
+import com.agclio.core.video.VideoFontLibrary
 import com.agclio.core.video.CropRect
 import com.agclio.core.video.EditPlan
 import com.agclio.core.video.KeptSegment
@@ -232,6 +239,9 @@ internal fun VideoPreviewStage(
     val activePipTracks = remember(plan, currentOutMs, isComparingOriginal) {
         if (isComparingOriginal) emptyList() else VideoStudioUiLogic.findActivePipTracks(plan, currentOutMs)
     }
+    val customFontFamily = remember(plan.captionFontId) {
+        VideoFontLibrary.resolveTypeface(context, plan.captionFontId)?.let { FontFamily(it) }
+    }
 
     // `SafMediaProber` already stores display-oriented width/height; never swap rotation twice.
     val sourceRatio = remember(plan.probe.width, plan.probe.height) {
@@ -360,6 +370,7 @@ internal fun VideoPreviewStage(
                 LiveShortFormOverlay(
                     overlay = overlay,
                     currentOutMs = currentOutMs,
+                    fontFamily = if (plan.applyFontToTitles) customFontFamily else null,
                 )
             }
 
@@ -369,6 +380,8 @@ internal fun VideoPreviewStage(
                     caption = activeCaption,
                     currentOutMs = currentOutMs,
                     preset = plan.captionPreset,
+                    captionStyle = plan.captionStyle,
+                    fontFamily = customFontFamily,
                     bottomPad = (stageHeight * plan.safeZone.bottom.coerceIn(0.04f, 0.55f))
                         .coerceAtLeast(12.dp),
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -574,6 +587,7 @@ private fun LivePipPreviewBadge(
 private fun LiveShortFormOverlay(
     overlay: OverlayItem,
     currentOutMs: Long,
+    fontFamily: FontFamily? = null,
 ) {
     val elapsedMs = (currentOutMs - overlay.outStartMs).coerceAtLeast(0L)
     val anim = KeyframeInterpolator.evaluateEntrance(overlay.entranceAnim, elapsedMs)
@@ -615,14 +629,19 @@ private fun LiveShortFormOverlay(
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = fontFamily ?: FontFamily.Default,
+                ),
                 color = badgeFg,
                 textAlign = TextAlign.Center,
             )
             if (!overlay.subtitle.isNullOrBlank() && overlay.text.isNotBlank()) {
                 Text(
                     text = overlay.subtitle,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = fontFamily ?: FontFamily.Default,
+                    ),
                     color = badgeFg.copy(alpha = 0.82f),
                     textAlign = TextAlign.Center,
                 )
@@ -636,6 +655,8 @@ private fun LiveCaptionOverlay(
     caption: CaptionEvent,
     currentOutMs: Long,
     preset: CaptionPreset,
+    captionStyle: CaptionStyleConfig? = null,
+    fontFamily: FontFamily? = null,
     bottomPad: Dp,
     modifier: Modifier = Modifier,
 ) {
@@ -643,74 +664,153 @@ private fun LiveCaptionOverlay(
     val activeWordIdx = remember(caption, currentOutMs) {
         VideoStudioUiLogic.findActiveCaptionWordIndex(caption, currentOutMs)
     }
+    val effectiveBg = remember(captionStyle, preset) {
+        when {
+            captionStyle != null -> captionStyle.background?.takeIf { it.style != CaptionBackgroundStyle.NONE }
+            preset == CaptionPreset.BOLD_CARD -> CaptionBackground(
+                style = CaptionBackgroundStyle.BLOCK,
+                color = "#14171F",
+                alpha = 0.88f,
+            )
+            preset == CaptionPreset.MINIMAL -> CaptionBackground(
+                style = CaptionBackgroundStyle.PER_LINE,
+                color = "#14171F",
+                alpha = 0.54f,
+            )
+            else -> null
+        }
+    }
+    val useOutline = captionStyle?.outline ?: (preset == CaptionPreset.CLEAN)
+    val softFadeMs = (captionStyle?.softFadeMs ?: 0).coerceIn(0, 600)
+    val fadeAlpha = CaptionBitmapOverlay.computeSoftFadeAlpha(
+        timeMs = currentOutMs,
+        startMs = caption.outStartMs,
+        endMs = caption.outEndMs,
+        fadeMs = softFadeMs,
+    )
+    val textColor = remember(captionStyle, preset) {
+        captionStyle?.textColor?.let { hex ->
+            runCatching { Color(android.graphics.Color.parseColor(hex.trim())) }.getOrNull()
+        } ?: when (preset) {
+            CaptionPreset.BOLD_CARD -> Color(0xFFFFD166)
+            else -> Color.White
+        }
+    }
+    val bgTint = remember(effectiveBg) {
+        effectiveBg?.let { bg ->
+            val base = runCatching { Color(android.graphics.Color.parseColor(bg.color.trim())) }.getOrDefault(Color.Black)
+            base.copy(alpha = bg.alpha.coerceIn(0f, 1f))
+        }
+    }
+    val highlightColor = Color(0xFFFFD166)
+    val containerShape = DsSquircleShape(AgclioDesign.radii.sm)
+    val resolvedFontFamily = fontFamily ?: FontFamily.Default
+    val outlineColor = remember(captionStyle?.outlineColor) {
+        captionStyle?.outlineColor?.let { hex ->
+            runCatching { Color(android.graphics.Color.parseColor(hex.trim())) }.getOrNull()
+        } ?: Color(0xFF0C0C0E)
+    }
+    val outlineWeight = (captionStyle?.outlineWidth ?: 0.35f).coerceIn(0f, 1f)
+    val textShadow = if (useOutline || effectiveBg == null) {
+        Shadow(
+            color = (if (useOutline) outlineColor else Color.Black).copy(alpha = if (useOutline) 0.96f else 0.78f),
+            offset = Offset(0f, if (useOutline) 0.8f + outlineWeight * 1.4f else 1.5f),
+            blurRadius = if (useOutline) 1.6f + outlineWeight * 3.0f else 4f,
+        )
+    } else {
+        null
+    }
+    val textSize = if (preset == CaptionPreset.BOLD_CARD) 14.sp else 13.sp
+
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer { alpha = fadeAlpha }
             .padding(start = 12.dp, end = 12.dp, bottom = bottomPad),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        val bgColor = when (preset) {
-            CaptionPreset.CLEAN -> Color.Transparent
-            CaptionPreset.BOLD_CARD -> Color(0xE014171F)
-            CaptionPreset.MINIMAL -> Color(0x8814171F)
-            CaptionPreset.OFF -> Color.Transparent
-        }
-        val textColor = when (preset) {
-            CaptionPreset.BOLD_CARD -> Color(0xFFFFD166)
-            else -> Color.White
-        }
-        val highlightColor = Color(0xFFFFD166)
-        val containerShape = DsSquircleShape(AgclioDesign.radii.sm)
-        Column(
-            modifier = Modifier
-                .clip(containerShape)
-                .background(bgColor)
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (caption.words.isNotEmpty() && lines.size == 1) {
-                val annotated = buildAnnotatedString {
-                    caption.words.forEachIndexed { idx, w ->
-                        val isCurrent = idx == activeWordIdx
-                        withStyle(
-                            SpanStyle(
-                                color = if (isCurrent) highlightColor else textColor,
-                                fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Bold,
-                            ),
-                        ) {
-                            append(w.text)
-                        }
-                    }
-                }
-                Text(
-                    text = annotated,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = if (preset == CaptionPreset.BOLD_CARD) 14.sp else 13.sp,
-                        shadow = Shadow(
-                            color = Color.Black.copy(alpha = 0.85f),
-                            offset = Offset(0f, 1.5f),
-                            blurRadius = 4f,
-                        ),
-                    ),
-                )
-            } else {
-                lines.forEach { line ->
+        if (effectiveBg?.style == CaptionBackgroundStyle.PER_LINE && bgTint != null) {
+            lines.forEach { line ->
+                Box(
+                    modifier = Modifier
+                        .clip(containerShape)
+                        .background(bgTint)
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                ) {
                     Text(
                         text = line,
                         color = textColor,
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = if (preset == CaptionPreset.BOLD_CARD) 14.sp else 13.sp,
+                            fontSize = textSize,
                             fontWeight = FontWeight.Bold,
-                            shadow = Shadow(
-                                color = Color.Black.copy(alpha = 0.85f),
-                                offset = Offset(0f, 1.5f),
-                                blurRadius = 4f,
-                            ),
+                            fontFamily = resolvedFontFamily,
+                            shadow = textShadow,
                         ),
                     )
+                }
+            }
+        } else {
+            val containerModifier = when {
+                effectiveBg?.style == CaptionBackgroundStyle.GRADIENT_FADE && bgTint != null -> Modifier
+                    .clip(containerShape)
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to Color.Transparent,
+                            0.18f to bgTint,
+                            0.82f to bgTint,
+                            1f to Color.Transparent,
+                        ),
+                    )
+                    .padding(horizontal = 22.dp, vertical = 4.dp)
+                effectiveBg?.style == CaptionBackgroundStyle.BLOCK && bgTint != null -> Modifier
+                    .clip(containerShape)
+                    .background(bgTint)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                else -> Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            }
+            Column(
+                modifier = containerModifier,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (captionStyle == null && caption.words.isNotEmpty() && lines.size == 1 && preset == CaptionPreset.BOLD_CARD) {
+                    val annotated = buildAnnotatedString {
+                        caption.words.forEachIndexed { idx, w ->
+                            val isCurrent = idx == activeWordIdx
+                            withStyle(
+                                SpanStyle(
+                                    color = if (isCurrent) highlightColor else textColor,
+                                    fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Bold,
+                                ),
+                            ) {
+                                append(w.text)
+                            }
+                        }
+                    }
+                    Text(
+                        text = annotated,
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = textSize,
+                            fontFamily = resolvedFontFamily,
+                            shadow = textShadow,
+                        ),
+                    )
+                } else {
+                    lines.forEach { line ->
+                        Text(
+                            text = line,
+                            color = textColor,
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = textSize,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = resolvedFontFamily,
+                                shadow = textShadow,
+                            ),
+                        )
+                    }
                 }
             }
         }

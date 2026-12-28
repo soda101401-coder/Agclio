@@ -669,6 +669,13 @@ fn compute_plan_diff(prev: Option<&EditPlan>, next: &EditPlan) -> Value {
         if p.caption_preset != next.caption_preset {
             changes.push(format!("字幕 {:?} → {:?}", p.caption_preset, next.caption_preset));
         }
+        if p.caption_font_id != next.caption_font_id {
+            let label = next.caption_font_id.as_deref().unwrap_or("系统默认");
+            changes.push(format!("字幕字体 → {label}"));
+        }
+        if p.caption_style != next.caption_style {
+            changes.push("更新字幕描边与底色样式".to_owned());
+        }
         let added_cuts = next.stats.manual_cuts.saturating_sub(p.stats.manual_cuts);
         let restored = p.stats.manual_cuts.saturating_sub(next.stats.manual_cuts);
         if added_cuts > 0 {

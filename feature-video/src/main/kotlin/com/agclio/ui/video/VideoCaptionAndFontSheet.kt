@@ -1,0 +1,458 @@
+package com.agclio.ui.video
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.agclio.core.video.CaptionBackground
+import com.agclio.core.video.CaptionBackgroundStyle
+import com.agclio.core.video.CaptionPreset
+import com.agclio.core.video.CaptionStyleConfig
+import com.agclio.core.video.ImportedFont
+import com.agclio.core.video.VideoFontLibrary
+import com.agclio.theme.AgclioDesign
+import com.agclio.ui.designsystem.DsBlockScanIndicator
+import com.agclio.ui.designsystem.DsButton
+import com.agclio.ui.designsystem.DsButtonKind
+import com.agclio.ui.designsystem.DsButtonSize
+import com.agclio.ui.designsystem.DsCard
+import com.agclio.ui.designsystem.DsSectionHeader
+import com.agclio.ui.designsystem.DsSheetHeightPolicy
+import com.agclio.ui.designsystem.DsSnapBottomSheet
+import com.agclio.ui.designsystem.dsGroupedCardColor
+import com.agclio.ui.designsystem.dsRowPressHighlight
+import java.util.Locale
+
+private val CAPTION_BG_SWATCHES = listOf(
+    Triple("#000000", "纯黑", "#FFFFFF"),
+    Triple("#FFFFFF", "纯白", "#111215"),
+    Triple("#FFD166", "暖黄", "#111215"),
+    Triple("#D93829", "砖红", "#FFFFFF"),
+    Triple("#1B3A5C", "深靛", "#FFFFFF"),
+)
+
+private val CAPTION_TEXT_SWATCHES = listOf(
+    "#FFFFFF" to "白",
+    "#111215" to "黑",
+    "#FFD166" to "黄",
+)
+
+@Composable
+internal fun VideoCaptionSheet(
+    selectedPreset: CaptionPreset,
+    captionStyle: CaptionStyleConfig?,
+    selectedFontId: String?,
+    applyFontToTitles: Boolean,
+    importedFonts: List<ImportedFont>,
+    isImportingFont: Boolean,
+    onSelectPreset: (CaptionPreset) -> Unit,
+    onUpdateCaptionStyle: (CaptionStyleConfig) -> Unit,
+    onSelectFont: (String?) -> Unit,
+    onImportFont: () -> Unit,
+    onDeleteFont: (String) -> Unit,
+    onToggleApplyFontToTitles: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val effectiveStyle = captionStyle ?: CaptionStyleConfig(
+        textColor = if (selectedPreset == CaptionPreset.BOLD_CARD) "#FFD166" else "#FFFFFF",
+        outline = selectedPreset == CaptionPreset.CLEAN,
+        softFadeMs = 120,
+        background = when (selectedPreset) {
+            CaptionPreset.BOLD_CARD -> CaptionBackground(
+                style = CaptionBackgroundStyle.BLOCK,
+                color = "#14171F",
+                alpha = 0.88f,
+            )
+            CaptionPreset.MINIMAL -> CaptionBackground(
+                style = CaptionBackgroundStyle.GRADIENT_FADE,
+                color = "#000000",
+                alpha = 0.68f,
+            )
+            else -> null
+        },
+    )
+    val bgStyle = effectiveStyle.background?.style ?: CaptionBackgroundStyle.NONE
+    val bg = effectiveStyle.background ?: CaptionBackground(style = bgStyle)
+
+    DsSnapBottomSheet(
+        onDismiss = onDismiss,
+        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
+    ) { dismiss ->
+        SheetHeader(title = "字幕与字体", onDone = dismiss)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                .padding(bottom = AgclioDesign.spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+        ) {
+            DsSectionHeader("底色条样式")
+            UniformOptionGrid(
+                options = listOf(
+                    CaptionBackgroundStyle.NONE to "无底色",
+                    CaptionBackgroundStyle.GRADIENT_FADE to "渐隐底条",
+                    CaptionBackgroundStyle.PER_LINE to "逐行底条",
+                    CaptionBackgroundStyle.BLOCK to "整块底框",
+                ),
+                selected = bgStyle,
+                onSelect = { nextBgStyle ->
+                    if (selectedPreset == CaptionPreset.OFF) {
+                        onSelectPreset(CaptionPreset.CLEAN)
+                    }
+                    val nextBg = if (nextBgStyle == CaptionBackgroundStyle.NONE) {
+                        null
+                    } else {
+                        bg.copy(style = nextBgStyle)
+                    }
+                    onUpdateCaptionStyle(effectiveStyle.copy(background = nextBg))
+                },
+            )
+
+            DsCard(
+                containerColor = dsGroupedCardColor(),
+                contentPadding = PaddingValues(0.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (bgStyle != CaptionBackgroundStyle.NONE) {
+                        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                            Text(
+                                text = "底色",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val bgIsCustom = CAPTION_BG_SWATCHES.none { it.first.equals(bg.color, ignoreCase = true) }
+                                if (bgIsCustom) {
+                                    ColorSwatchDot(hex = bg.color, selected = true, onClick = {})
+                                }
+                                CAPTION_BG_SWATCHES.forEach { (hex, _, autoText) ->
+                                    ColorSwatchDot(
+                                        hex = hex,
+                                        selected = bg.color.equals(hex, ignoreCase = true),
+                                        onClick = {
+                                            onUpdateCaptionStyle(
+                                                effectiveStyle.copy(
+                                                    textColor = autoText,
+                                                    background = bg.copy(style = bgStyle, color = hex),
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                        Text(
+                            text = "字色",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val textIsCustom = CAPTION_TEXT_SWATCHES.none { it.first.equals(effectiveStyle.textColor, ignoreCase = true) }
+                            if (textIsCustom) {
+                                ColorSwatchDot(hex = effectiveStyle.textColor, selected = true, onClick = {})
+                            }
+                            CAPTION_TEXT_SWATCHES.forEach { (hex, _) ->
+                                ColorSwatchDot(
+                                    hex = hex,
+                                    selected = effectiveStyle.textColor.equals(hex, ignoreCase = true),
+                                    onClick = {
+                                        onUpdateCaptionStyle(effectiveStyle.copy(textColor = hex))
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (bgStyle != CaptionBackgroundStyle.NONE) {
+                    SheetRowDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "底色不透明度",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "${(bg.alpha * 100f).toInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Slider(
+                            value = bg.alpha.coerceIn(0.2f, 1f),
+                            onValueChange = { nextAlpha ->
+                                onUpdateCaptionStyle(
+                                    effectiveStyle.copy(background = bg.copy(style = bgStyle, alpha = nextAlpha)),
+                                )
+                            },
+                            valueRange = 0.2f..1f,
+                        )
+                    }
+                }
+
+                SheetRowDivider()
+                UniformToggleRow(
+                    title = "细黑描边",
+                    checked = effectiveStyle.outline,
+                    onCheckedChange = { onUpdateCaptionStyle(effectiveStyle.copy(outline = it)) },
+                )
+                SheetRowDivider()
+                UniformToggleRow(
+                    title = "柔和渐隐进出",
+                    checked = effectiveStyle.softFadeMs > 0,
+                    onCheckedChange = { enabled ->
+                        onUpdateCaptionStyle(effectiveStyle.copy(softFadeMs = if (enabled) 120 else 0))
+                    },
+                )
+                SheetRowDivider()
+                UniformToggleRow(
+                    title = "显示字幕",
+                    checked = selectedPreset != CaptionPreset.OFF,
+                    onCheckedChange = { enabled ->
+                        onSelectPreset(if (enabled) CaptionPreset.CLEAN else CaptionPreset.OFF)
+                    },
+                )
+            }
+
+            DsSectionHeader("本地字体库")
+            DsCard(
+                containerColor = dsGroupedCardColor(),
+                contentPadding = PaddingValues(0.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = AgclioDesign.sizes.settingsRowMinHeight)
+                        .dsRowPressHighlight()
+                        .clickable(
+                            enabled = !isImportingFont,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onImportFont,
+                        )
+                        .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "＋ 导入本地字体",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = "支持 .ttf / .otf / .ttc，导入后离线永久可用",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (isImportingFont) {
+                        DsBlockScanIndicator(color = MaterialTheme.colorScheme.primary, blockCount = 4)
+                    }
+                }
+
+                SheetRowDivider()
+                FontOptionRow(
+                    title = "系统默认粗黑",
+                    subtitle = "内置默认",
+                    sampleFamily = null,
+                    selected = selectedFontId.isNullOrBlank(),
+                    onSelect = { onSelectFont(null) },
+                    onDelete = null,
+                )
+
+                importedFonts.forEach { font ->
+                    SheetRowDivider()
+                    val family = remember(font.fontId, font.filePath) {
+                        VideoFontLibrary.resolveTypeface(context, font.fontId)?.let { FontFamily(it) }
+                    }
+                    FontOptionRow(
+                        title = font.displayName,
+                        subtitle = formatFontSize(font.sizeBytes),
+                        sampleFamily = family,
+                        selected = selectedFontId == font.fontId,
+                        onSelect = { onSelectFont(font.fontId) },
+                        onDelete = { onDeleteFont(font.fontId) },
+                    )
+                }
+
+                SheetRowDivider()
+                UniformToggleRow(
+                    title = "同时应用于标题与贴字卡片",
+                    checked = applyFontToTitles,
+                    onCheckedChange = onToggleApplyFontToTitles,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FontOptionRow(
+    title: String,
+    subtitle: String,
+    sampleFamily: FontFamily?,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onDelete: (() -> Unit)?,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = AgclioDesign.sizes.settingsRowMinHeight)
+            .dsRowPressHighlight()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onSelect,
+            )
+            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    ),
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = "短视频口播预览 Abc 123",
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = sampleFamily ?: FontFamily.Default,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (onDelete != null) {
+            DsButton(
+                text = "删除",
+                onClick = onDelete,
+                kind = DsButtonKind.TEXT,
+                size = DsButtonSize.COMPACT,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .clip(CircleShape)
+                .border(
+                    width = 1.8.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    shape = CircleShape,
+                )
+                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onPrimary),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColorSwatchDot(
+    hex: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val swatchColor = remember(hex) {
+        runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color.Black)
+    }
+    Box(
+        modifier = Modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .border(
+                width = if (selected) 2.5.dp else 1.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                shape = CircleShape,
+            )
+            .padding(2.dp)
+            .clip(CircleShape)
+            .background(swatchColor)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+    )
+}
+
+private fun formatFontSize(bytes: Long): String {
+    if (bytes <= 0L) return "本地字体"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 0.1) {
+        String.format(Locale.US, "%.1f MB", mb)
+    } else {
+        "${(bytes / 1024L).coerceAtLeast(1L)} KB"
+    }
+}

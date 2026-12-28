@@ -31,8 +31,8 @@ pub use captions::{
     render_srt, wrap_caption_lines,
 };
 pub use model::{
-    AspectRatio, AssetKind, AudioDuckingConfig, AudioTrackClip, AudioTrackRole, CaptionEvent,
-    CaptionPreset, CaptionWordTiming, ClipEditOp, ClipTransition, ColorGrade, CropFitMode,
+    AspectRatio, AssetKind, AudioDuckingConfig, AudioTrackClip, AudioTrackRole,
+    CaptionBackground, CaptionBackgroundStyle, CaptionEvent, CaptionPreset, CaptionStyleConfig, CaptionWordTiming, ClipEditOp, ClipTransition, ColorGrade, CropFitMode,
     CropRect, EasingKind, EditPatch, EditPlan, EditRequest, EditStyle, KeptSegment, MaskKind,
     MaskSpec, MediaAsset, MediaProbe, OverlayEntranceAnim, OverlayItem, OverlayKind,
     OverlayPosition, PipTrackItem, PlanStats, SafeZone, ShortFormPreset, Token, TokenKind,
@@ -886,5 +886,51 @@ mod tests {
         assert!(res.keyframes.len() >= 2, "expected smoothed pan keyframes, got {:?}", res.keyframes);
         assert_eq!(res.keyframes[0].time_ms, 0);
         assert!(res.keyframes.iter().all(|k| k.time_ms != 500));
+    }
+
+    #[test]
+    fn caption_font_and_style_config_round_trip_and_clamp() {
+        let mut req = EditRequest::default();
+        req.apply_patch(EditPatch {
+            caption_font_id: Some("  font_a1b2c3d4e5f6  ".to_owned()),
+            apply_font_to_titles: Some(false),
+            caption_style: Some(CaptionStyleConfig {
+                text_color: "#FFF8EC".to_owned(),
+                outline: true,
+                outline_color: "#2B1E16".to_owned(),
+                outline_width: 1.8,
+                soft_fade_ms: 999,
+                background: Some(CaptionBackground {
+                    style: CaptionBackgroundStyle::GradientFade,
+                    color: "#1A1410".to_owned(),
+                    alpha: 1.5,
+                    round_radius: -0.2,
+                    padding: 2.0,
+                }),
+            }),
+            ..Default::default()
+        });
+
+        let plan = build_plan("p_cap_style", 1, &sample_probe(), &Transcript::default(), &req);
+        assert_eq!(plan.caption_font_id.as_deref(), Some("font_a1b2c3d4e5f6"));
+        assert!(!plan.apply_font_to_titles);
+        let style = plan.caption_style.as_ref().expect("caption_style propagated");
+        assert_eq!(style.text_color, "#FFF8EC");
+        assert_eq!(style.outline_color, "#2B1E16");
+        assert!((style.outline_width - 1.0).abs() < 1e-4);
+        assert_eq!(style.soft_fade_ms, 600);
+        let bg = style.background.as_ref().expect("background present");
+        assert_eq!(bg.style, CaptionBackgroundStyle::GradientFade);
+        assert!((bg.alpha - 1.0).abs() < 1e-4);
+        assert!(bg.round_radius.abs() < 1e-4);
+        assert!((bg.padding - 1.0).abs() < 1e-4);
+
+        req.apply_patch(EditPatch {
+            clear_caption_font_id: true,
+            clear_caption_style: true,
+            ..Default::default()
+        });
+        assert!(req.caption_font_id.is_none());
+        assert!(req.caption_style.is_none());
     }
 }

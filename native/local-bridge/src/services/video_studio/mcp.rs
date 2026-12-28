@@ -79,6 +79,32 @@ fn tool_definitions() -> Value {
                 "style": { "type": "string", "enum": ["tight", "natural", "podcast"] },
                 "aspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "original"] },
                 "captionPreset": { "type": "string", "enum": ["clean", "bold_card", "minimal", "off"] },
+                "captionFontId": { "type": "string", "description": "Optional user-imported local font ID (e.g. font_a1b2c3d4e5f6) applied to captions and optionally titles." },
+                "clearCaptionFontId": { "type": "boolean" },
+                "applyFontToTitles": { "type": "boolean", "description": "Whether captionFontId also applies to title/callout overlays (default true)." },
+                "captionStyle": {
+                    "type": "object",
+                    "description": "Restrained subtitle palette & stroke config. Recommended curated palettes by scene tone: (1) Clean talking-head: textColor=#FFFFFF, outline=true, outlineColor=#0C0C0E, outlineWidth=0.35, background=null (or gradient_fade #000000 alpha=0.65 on bright scenes); (2) Warm vlog: textColor=#FFF8EC, outline=true, outlineColor=#2B1E16, outlineWidth=0.35, background={style:gradient_fade,color:#1A1410,alpha:0.62}; (3) Cool/night/tech: textColor=#FFFFFF, outline=true, outlineColor=#0F1B2D, outlineWidth=0.35, background={style:gradient_fade,color:#14243B,alpha:0.68}; (4) High-contrast emphasis: textColor=#FFD166, outline=true, outlineColor=#111215, outlineWidth=0.40, background={style:per_line,color:#14171F,alpha:0.78}; (5) Minimal light strip: textColor=#111215, outline=false, background={style:per_line,color:#FFFFFF,alpha:0.90}. Any valid #RRGGBB hex is accepted.",
+                    "properties": {
+                        "textColor": { "type": "string", "description": "Subtitle fill hex color (#RRGGBB, default #FFFFFF)." },
+                        "outline": { "type": "boolean", "description": "Enable crisp glyph stroke (default true)." },
+                        "outlineColor": { "type": "string", "description": "Stroke hex color (#RRGGBB, default #0C0C0E)." },
+                        "outlineWidth": { "type": "number", "description": "Normalized stroke thickness in 0.0..1.0 (default 0.35; hairline ~0.2, bold ~0.6)." },
+                        "softFadeMs": { "type": "integer", "description": "Soft alpha fade-in/out duration in ms (0..600, default 120)." },
+                        "background": {
+                            "type": "object",
+                            "description": "Optional subtitle backdrop strip.",
+                            "properties": {
+                                "style": { "type": "string", "enum": ["none", "gradient_fade", "per_line", "block"] },
+                                "color": { "type": "string", "description": "Backdrop hex color (#RRGGBB, default #000000)." },
+                                "alpha": { "type": "number", "description": "Backdrop opacity 0.0..1.0 (default 0.68)." },
+                                "roundRadius": { "type": "number", "description": "Normalized corner radius 0.0..1.0 (default 0.25)." },
+                                "padding": { "type": "number", "description": "Normalized strip padding 0.0..1.0 (default 0.35)." }
+                            }
+                        }
+                    }
+                },
+                "clearCaptionStyle": { "type": "boolean" },
                 "removeFillers": { "type": "boolean" },
                 "removeRetakes": { "type": "boolean" },
                 "removePauses": { "type": "boolean" },
@@ -419,6 +445,9 @@ pub(super) async fn handle_mcp_tool(
                         "style": plan.style,
                         "aspectRatio": plan.aspect_ratio,
                         "captionPreset": plan.caption_preset,
+                        "captionFontId": plan.caption_font_id,
+                        "applyFontToTitles": plan.apply_font_to_titles,
+                        "captionStyle": plan.caption_style,
                         "stats": plan.stats,
                         "captionCount": plan.captions.len(),
                         "shortFormPreset": plan.short_form_preset,

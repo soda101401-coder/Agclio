@@ -547,6 +547,40 @@ enum class CaptionPreset {
 }
 
 @Serializable
+enum class CaptionBackgroundStyle {
+    @SerialName("none")
+    NONE,
+
+    @SerialName("gradient_fade")
+    GRADIENT_FADE,
+
+    @SerialName("per_line")
+    PER_LINE,
+
+    @SerialName("block")
+    BLOCK,
+}
+
+@Serializable
+data class CaptionBackground(
+    val style: CaptionBackgroundStyle = CaptionBackgroundStyle.NONE,
+    val color: String = "#000000",
+    val alpha: Float = 0.72f,
+    val roundRadius: Float = 0.25f,
+    val padding: Float = 0.35f,
+)
+
+@Serializable
+data class CaptionStyleConfig(
+    val textColor: String = "#FFFFFF",
+    val outline: Boolean = true,
+    val outlineColor: String = "#0C0C0E",
+    val outlineWidth: Float = 0.35f,
+    val softFadeMs: Int = 120,
+    val background: CaptionBackground? = null,
+)
+
+@Serializable
 data class SafeZone(
     val top: Float,
     val bottom: Float,
@@ -597,6 +631,9 @@ data class EditRequest(
     val overlays: List<OverlayItem> = emptyList(),
     val shortFormPreset: ShortFormPreset = ShortFormPreset.NONE,
     val pipTracks: List<PipTrackItem> = emptyList(),
+    val captionFontId: String? = null,
+    val applyFontToTitles: Boolean = true,
+    val captionStyle: CaptionStyleConfig? = null,
 )
 
 /**
@@ -644,6 +681,11 @@ data class EditPatch(
     val addPipTracks: List<PipTrackItem> = emptyList(),
     val removePipTrackIds: List<String> = emptyList(),
     val clearPipTracks: Boolean = false,
+    val captionFontId: String? = null,
+    val clearCaptionFontId: Boolean = false,
+    val applyFontToTitles: Boolean? = null,
+    val captionStyle: CaptionStyleConfig? = null,
+    val clearCaptionStyle: Boolean = false,
 )
 
 @Serializable
@@ -736,6 +778,9 @@ data class EditPlan(
     val overlays: List<OverlayItem> = emptyList(),
     val shortFormPreset: ShortFormPreset = ShortFormPreset.NONE,
     val pipTracks: List<PipTrackItem> = emptyList(),
+    val captionFontId: String? = null,
+    val applyFontToTitles: Boolean = true,
+    val captionStyle: CaptionStyleConfig? = null,
 )
 
 @Serializable

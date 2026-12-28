@@ -602,6 +602,9 @@ pub fn build_plan_with_assets(
         overlays,
         short_form_preset: req.short_form_preset,
         pip_tracks,
+        caption_font_id: req.caption_font_id.clone(),
+        apply_font_to_titles: req.apply_font_to_titles,
+        caption_style: req.caption_style.clone().map(crate::model::CaptionStyleConfig::clamped),
         captions,
         stats,
     }

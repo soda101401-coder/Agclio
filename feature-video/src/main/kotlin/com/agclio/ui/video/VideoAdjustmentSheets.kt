@@ -206,6 +206,8 @@ internal fun VideoPackagingSheet(
     onClearOverlays: () -> Unit,
     onClearPipTracks: () -> Unit,
     onClearAudioTracks: () -> Unit,
+    captionFontSummary: String = "默认样式 · 系统默认",
+    onOpenCaptionFontSheet: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     DsSnapBottomSheet(
@@ -243,6 +245,12 @@ internal fun VideoPackagingSheet(
                 ),
                 selected = plan.captionPreset,
                 onSelect = onSelectCaptionPreset,
+            )
+            DsButton(
+                text = "自定义底色条与本地字体 · $captionFontSummary",
+                onClick = onOpenCaptionFontSheet,
+                kind = DsButtonKind.SECONDARY,
+                modifier = Modifier.fillMaxWidth(),
             )
 
             DsCard(
@@ -484,38 +492,6 @@ internal fun VideoAssetsSheet(
                 kind = DsButtonKind.TEXT,
                 size = DsButtonSize.COMPACT,
                 modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
-@Composable
-internal fun VideoCaptionSheet(
-    selected: CaptionPreset,
-    onSelectPreset: (CaptionPreset) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    DsSnapBottomSheet(
-        onDismiss = onDismiss,
-        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
-    ) { dismiss ->
-        SheetHeader(title = "字幕", onDone = dismiss)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
-                .padding(bottom = AgclioDesign.spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-        ) {
-            UniformOptionGrid(
-                options = listOf(
-                    CaptionPreset.CLEAN to "口播黑描边",
-                    CaptionPreset.BOLD_CARD to "重点词高亮",
-                    CaptionPreset.MINIMAL to "极简半透明",
-                    CaptionPreset.OFF to "关闭字幕",
-                ),
-                selected = selected,
-                onSelect = onSelectPreset,
             )
         }
     }
@@ -886,7 +862,7 @@ internal fun VideoAsrConfigSheet(
 }
 
 @Composable
-private fun SheetHeader(
+internal fun SheetHeader(
     title: String,
     onDone: (() -> Unit)?,
 ) {
@@ -905,7 +881,7 @@ private fun SheetHeader(
  * Uniform-height 2-column option selector so sibling cards never stretch unevenly.
  */
 @Composable
-private fun <T> UniformOptionGrid(
+internal fun <T> UniformOptionGrid(
     options: List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,
@@ -954,7 +930,7 @@ private fun <T> UniformOptionGrid(
 }
 
 @Composable
-private fun UniformToggleRow(
+internal fun UniformToggleRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
@@ -1030,7 +1006,7 @@ private fun BorderlessFormFieldRow(
 }
 
 @Composable
-private fun SheetRowDivider() {
+internal fun SheetRowDivider() {
     DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
 }
 

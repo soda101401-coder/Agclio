@@ -613,6 +613,11 @@ object Media3VideoEngine {
         // 3) Global single-pass GPU overlays (Text titles/callouts + animated stickers/images + static image PiPs + captions).
         val globalVideoEffects = mutableListOf<Effect>()
         val overlays = mutableListOf<TextureOverlay>()
+        val customTypeface = if (context != null) {
+            VideoFontLibrary.resolveTypeface(context, plan.captionFontId)
+        } else {
+            null
+        }
         val textOverlays = plan.overlays.filter { it.kind != OverlayKind.STICKER && it.kind != OverlayKind.IMAGE }
         val stickerOverlays = plan.overlays.filter { it.kind == OverlayKind.STICKER || it.kind == OverlayKind.IMAGE }
         if (textOverlays.isNotEmpty()) {
@@ -621,6 +626,7 @@ object Media3VideoEngine {
                 frameHeight = outH,
                 safeZone = plan.safeZone,
                 items = textOverlays,
+                customTypeface = if (plan.applyFontToTitles) customTypeface else null,
             )
         }
         if (context != null) {
@@ -667,6 +673,8 @@ object Media3VideoEngine {
                 preset = plan.captionPreset,
                 safeZone = plan.safeZone,
                 captions = plan.captions,
+                customTypeface = customTypeface,
+                captionStyle = plan.captionStyle,
             )
         }
         if (overlays.isNotEmpty()) {
