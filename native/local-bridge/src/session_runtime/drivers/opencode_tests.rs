@@ -533,3 +533,55 @@ async fn reviewed_history_move_accepts_once_and_export_uses_native_archive() {
     assert_eq!(export["data"]["info"]["id"],"move-root");
     assert_eq!(calls.lock().unwrap().iter().filter(|s|s.starts_with("POST")).count(),1);
 }
+
+#[tokio::test]
+async fn sse_readiness_reuses_live_stream_but_not_disconnected_feed() {
+    use axum::{body::{Body, Bytes}, response::Response};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::sync::Notify;
+    let requests = Arc::new(AtomicUsize::new(0));
+    let disconnect = Arc::new(Notify::new());
+    let app = Router::new().route("/api/event", axum::routing::get({
+        let requests = requests.clone();
+        let disconnect = disconnect.clone();
+        move || {
+            let index = requests.fetch_add(1, Ordering::SeqCst);
+            let disconnect = disconnect.clone();
+            async move {
+                let stream = futures_util::stream::unfold(0, move |step| {
+                    let disconnect = disconnect.clone();
+                    async move {
+                        match step {
+                            0 => Some((Ok::<_, std::convert::Infallible>(Bytes::from_static(
+                                b"data: {\"type\":\"server.connected\"}\n\n")), 1)),
+                            _ if index == 0 => { disconnect.notified().await; None }
+                            _ => { std::future::pending::<()>().await; None }
+                        }
+                    }
+                });
+                Response::builder().header("content-type", "text/event-stream")
+                    .body(Body::from_stream(stream)).unwrap()
+            }
+        }
+    }));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let proxy = OpenCodeProxy::managed().unwrap();
+    proxy.publish_for_runtime("linux-runtime-a", port, "secret", "gen-1").unwrap();
+    let driver = OpenCodeDriver::new(proxy, SessionStore::new());
+    let ctx = DriverContext { profile:"default".into(), opencode_generation:Some("gen-1".into()), ..Default::default() };
+    let key = SessionKey::validated("default", ProviderId::Opencode, "sse-owner").unwrap();
+    driver.require_owner_claim(&ctx, &key).unwrap();
+    let (_, _, _, mut ready) = driver.upstream_with_sse(&ctx, Some(&key)).unwrap();
+    tokio::time::timeout(Duration::from_secs(2), ready.wait_for(|v| *v)).await.unwrap().unwrap();
+    // No new subscription or 1.5-second delay while the same native feed is live.
+    tokio::time::timeout(Duration::from_millis(300), driver.upstream_ready(&ctx, Some(&key))).await.unwrap().unwrap();
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
+    disconnect.notify_one();
+    tokio::time::timeout(Duration::from_secs(2), ready.wait_for(|v| !*v)).await.unwrap().unwrap();
+    // During the existing 1-second reconnect backoff, a stale readiness flag must not release a prompt.
+    assert!(tokio::time::timeout(Duration::from_millis(100), driver.upstream_ready(&ctx, Some(&key))).await.is_err());
+    tokio::time::timeout(Duration::from_secs(3), ready.wait_for(|v| *v)).await.unwrap().unwrap();
+    assert_eq!(requests.load(Ordering::SeqCst), 2);
+}

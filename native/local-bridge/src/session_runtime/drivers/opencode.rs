@@ -412,6 +412,9 @@ impl OpenCodeDriver {
                     }
                     Err(_) => {}
                 }
+                // A disconnected HTTP feed has no native cursor replay. Do not
+                // let the old connection's readiness release a new prompt.
+                let _ = ready_tx.send_replace(false);
                 if saw_shutdown {
                     break;
                 }
