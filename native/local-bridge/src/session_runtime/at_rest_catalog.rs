@@ -117,8 +117,27 @@ pub(super) fn selected_catalog_model(catalog: &ProviderControlCatalog) -> Option
 /// A present, known-empty model capability is authoritative and retires its old row.
 pub(super) fn retain_known_model_controls(catalog: &mut ProviderControlCatalog, previous: &ProviderControlCatalog, keep_draft_model: bool) {
     let selected_before = selected_catalog_model(previous);
+    // DSH resolves provider groups independently. A failed group is not a
+    // removal; successful groups (even empty) are authoritative for membership.
+    let dsh_failures = (catalog.provider == ProviderId::Dsh).then(||catalog.native_ext["failedModelProviders"].as_array()).flatten();
+    if let Some(failed) = dsh_failures {
+        let is_failed = |row: &Value| row["provider"].as_str().is_some_and(|p|failed.iter().any(|v|v.as_str()==Some(p)));
+        if let (Some(model),Some(prior)) = (catalog.config_options.iter_mut().find(|o|o.category=="model"),
+            previous.config_options.iter().find(|o|o.category=="model")) {
+            for choice in prior.choices.iter().filter(|row|is_failed(row)) {
+                if !model.choices.iter().any(|row|row["id"]==choice["id"]) {
+                    model.choices.push(choice.clone());
+                    if let Some(id)=choice["id"].as_str() {
+                        if let Some(prior_meta)=previous.model_control_meta.get(id) {
+                            catalog.model_control_meta.entry(id.to_owned()).or_default().default_effort=prior_meta.default_effort.clone();
+                        }
+                    }
+                }
+            }
+        }
+    }
     let has_models = catalog.config_options.iter().any(|o| o.category == "model" && !o.choices.is_empty());
-    if !has_models && keep_draft_model {
+    if !has_models && keep_draft_model && dsh_failures.is_none() {
         if let Some(old) = previous.config_options.iter().find(|o| o.category == "model" && !o.choices.is_empty()) {
             if let Some(model) = catalog.config_options.iter_mut().find(|o| o.id == old.id) { *model = old.clone(); }
             else { catalog.config_options.insert(0, old.clone()); }
@@ -532,4 +551,33 @@ mod inventory_tests {
         reloaded.upsert_observed_scoped("default",Some("r"),mk(true,vec![]),None,rev,Some("same")).unwrap();
         assert!(reloaded.get_scoped("default",ProviderId::Codex,Some("r"),Some("same")).unwrap().catalog.model_bound_controls[model].is_empty());
     }
+    #[test]
+    fn dsh_failed_provider_retains_only_its_same_scope_models() {
+        use serde_json::json;
+        use crate::session_runtime::types::{ConfigOption,ModelControlMeta};
+        let home=tempfile::tempdir().unwrap();
+        let store=AtRestControlCatalog::with_home_dir(home.path().to_path_buf());
+        let mk=|ids:&[&str], failed:Option<&[&str]>| {
+            let rows:Vec<_>=ids.iter().map(|id|json!({"id":id,"provider":id.split_once(':').unwrap().0})).collect();
+            let mut c:ProviderControlCatalog=serde_json::from_value(json!({"provider":"dsh","configOptions":[{"id":"model","category":"model","label":"Model","value":"a:m","choices":rows}],"nativeExt":{"failedModelProviders":failed}})).unwrap();
+            for id in ids {
+                c.model_bound_controls.insert((*id).to_owned(),vec![ConfigOption{id:"reasoningEffort".into(),category:"thought_level".into(),label:"Effort".into(),description:None,control_type:None,value:json!("high"),choices:vec![json!("high")]}]);
+                c.model_control_meta.insert((*id).to_owned(),ModelControlMeta{efforts_known:Some(true),default_effort:Some("high".into()),..Default::default()});
+            }
+            c
+        };
+        let rev=store.inventory_revision("default",ProviderId::Dsh,Some("r"));
+        store.upsert_observed_scoped("default",Some("r"),mk(&["a:m","b:m","c:old"],None),None,rev.clone(),Some("same")).unwrap();
+        store.upsert_observed_scoped("default",Some("r"),mk(&["b:m"],Some(&["a"])),None,rev.clone(),Some("same")).unwrap();
+        let cold=AtRestControlCatalog::with_home_dir(home.path().to_path_buf());
+        let saved=cold.get_scoped("default",ProviderId::Dsh,Some("r"),Some("same")).unwrap().catalog;
+        assert!(saved.config_options[0].choices.iter().any(|r|r["id"]=="a:m"));
+        assert!(!saved.config_options[0].choices.iter().any(|r|r["id"]=="c:old"));
+        assert_eq!(saved.model_bound_controls["a:m"][0].choices,vec![json!("high")]);
+        assert_eq!(saved.model_control_meta["a:m"].efforts_known,None);
+        assert!(cold.get_scoped("default",ProviderId::Dsh,Some("r"),Some("other")).is_none());
+        cold.upsert_observed_scoped("default",Some("r"),mk(&[],Some(&[])),None,rev,Some("same")).unwrap();
+        assert!(cold.get_scoped("default",ProviderId::Dsh,Some("r"),Some("same")).unwrap().catalog.config_options[0].choices.is_empty());
+    }
+
 }
