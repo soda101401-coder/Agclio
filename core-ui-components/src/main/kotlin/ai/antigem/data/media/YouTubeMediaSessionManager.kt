@@ -659,6 +659,8 @@ object YouTubeMediaSessionManager {
                         updateNotification(context)
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.d(TAG, "Thumbnail download for notification skipped: ${e.message}")
             }

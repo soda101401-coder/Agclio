@@ -80,6 +80,8 @@ object ConversationExportHelper {
                     AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.conversation_export_failed_save), ChatToastType.ERROR)
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Export failed: ${e.message}", e)
             withContext(Dispatchers.Main) {

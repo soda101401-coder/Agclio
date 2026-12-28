@@ -310,6 +310,8 @@ fun ReadmePreviewDialog(
                     ).getOrThrow()
                 }
                 content = text
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 error = e.message ?: e.javaClass.simpleName
             } finally {

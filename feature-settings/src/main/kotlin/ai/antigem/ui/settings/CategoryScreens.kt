@@ -367,7 +367,7 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
                         val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(intent)
+                        runCatching { context.startActivity(intent) }
                     }
                 )
             }

@@ -57,6 +57,8 @@ import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsOpacityPressFeedback
 import ai.antigem.ui.designsystem.dsTopEdgeMaterial
 import java.util.Locale
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
 
 /**
  * Thin Jetpack Compose UI shell for Agclio Video Studio.
@@ -280,7 +282,11 @@ fun VideoStudioScreen(
                 onSaveToGallery = controller::saveExportedToGallery,
                 onShareFile = { file ->
                     controller.buildShareIntent(file)?.let { intent ->
-                        context.startActivity(Intent.createChooser(intent, "分享视频"))
+                        runCatching {
+                            context.startActivity(Intent.createChooser(intent, "分享视频"))
+                        }.onFailure {
+                            AppToastHelper.showToast("无法分享视频", ChatToastType.ERROR)
+                        }
                     }
                 },
                 onDismiss = controller::dismissSheet,

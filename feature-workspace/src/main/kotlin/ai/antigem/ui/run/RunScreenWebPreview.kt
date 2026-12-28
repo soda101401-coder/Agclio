@@ -252,7 +252,7 @@ internal fun WebPreviewPanel(
             check(epoch==WebPreviewBridge.currentDocumentEpoch()&&pins==WebPreviewBridge.state.value.pinnedElements)
             if(sendRenderedPageToChat(WebPreviewBridge.formatPickedListForChat(pins),path)){path=null;clearSelectionPins()}
         }catch(c:kotlinx.coroutines.CancellationException){throw c}catch(_:Exception){
-            android.widget.Toast.makeText(context,"Selection changed or capture failed; retry",android.widget.Toast.LENGTH_SHORT).show()
+            AppToastHelper.showToast("Selection changed or capture failed; retry", ChatToastType.WARNING)
         }finally{path?.let{java.io.File(it).delete()};sendingSelection=false}
     }
     fun captureBeforeSnapshot() {

@@ -625,6 +625,8 @@ internal fun ChatViewModel.loadMarkdownFromUriImpl(context: Context, uri: Uri) {
             withContext(Dispatchers.Main) {
                 ai.antigem.ui.components.AppToastHelper.showToast(getApplication<Application>().getString(R.string.main_ui_opened, resolvedName), ai.antigem.ui.components.ChatToastType.SUCCESS)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e("ChatViewModel", "Failed to load markdown from URI $uri: ${e.message}", e)
             withContext(Dispatchers.Main) {
@@ -652,6 +654,8 @@ internal fun ChatViewModel.openFileInIdeDirectlyImpl(context: Context, uri: Uri)
             withContext(Dispatchers.Main) {
                 ai.antigem.ui.components.AppToastHelper.showToast(getApplication<Application>().getString(R.string.main_ui_opened_in_ide, resolvedName), ai.antigem.ui.components.ChatToastType.SUCCESS)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e("ChatViewModel", "Failed to open file in IDE from URI $uri: ${e.message}", e)
             withContext(Dispatchers.Main) {

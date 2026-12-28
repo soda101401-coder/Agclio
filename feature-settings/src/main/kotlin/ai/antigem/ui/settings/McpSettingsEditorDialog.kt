@@ -209,6 +209,8 @@ internal fun AddEditMcpServerDialog(
                         rawJsonText = sObj.toString(2)
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {}
         }
     }

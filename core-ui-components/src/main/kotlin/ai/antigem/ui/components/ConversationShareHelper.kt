@@ -135,6 +135,8 @@ object ConversationShareHelper {
                     AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.conversation_export_saved, savedFileName), ChatToastType.SUCCESS)
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Share failed: ${e.message}", e)
             withContext(Dispatchers.Main) {

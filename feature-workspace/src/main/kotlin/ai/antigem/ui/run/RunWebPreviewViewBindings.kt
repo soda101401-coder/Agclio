@@ -14,6 +14,8 @@ import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
 
 internal fun registerRunPreviewBridgeListener(
     wv: WebView,
@@ -88,7 +90,7 @@ internal suspend fun sendOwnedWebPreviewPageToChat(
         } else {
             "Preview changed or no longer belongs to this conversation"
         }
-        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+        AppToastHelper.showToast(message, ChatToastType.WARNING)
         return false
     }
     return onSendToChat(text, path, ::stillRendered)
