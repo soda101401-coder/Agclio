@@ -1,0 +1,394 @@
+package com.agclio.data.automation.background
+
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.media.ImageReader
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Display
+import androidx.core.content.ContextCompat
+import com.agclio.data.adb.ShizukuAutomation
+import com.agclio.data.adb.ShizukuBackgroundDisplayClient
+import com.agclio.data.adb.ShizukuBackgroundDisplayService
+import com.agclio.data.automation.AutomationControl
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import rikka.shizuku.Shizuku
+
+/** Explicitly enabled isolated display. A missing or stale scope must never mean the main screen. */
+object ExperimentalPhoneSession {
+    data class Scope(
+        val displayId: Int, val generation: Long, val width: Int, val height: Int,
+        val owner: String, val targetPackage: String, val independent: Boolean,
+    )
+    data class Frame(val scope: Scope, val bitmap: Bitmap, val sequence: Long)
+    sealed interface State {
+        data object Idle : State
+        data object Starting : State
+        data class Ready(val scope: Scope) : State
+        data class Failed(val message: String) : State
+    }
+
+    private val mutableEnabled = MutableStateFlow(false)
+    val enabledState: StateFlow<Boolean> = mutableEnabled.asStateFlow()
+    val enabled: Boolean get() = mutableEnabled.value
+    private val epoch = AtomicLong()
+    val modeGeneration: Long get() = epoch.get()
+    private val mutableState = MutableStateFlow<State>(State.Idle)
+    val state: StateFlow<State> = mutableState.asStateFlow()
+    private val mutablePreview = MutableStateFlow<Frame?>(null)
+    val preview: StateFlow<Frame?> = mutablePreview.asStateFlow()
+    private val lifecycle = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val publication = Any()
+    private val releaseFence = Mutex()
+    @Volatile private var unconfirmedDisplay: Display? = null
+    @Volatile private var active: Run? = null
+
+    private class Run(
+        val context: Context,
+        val generation: Long,
+        val worker: HandlerThread,
+        val reader: ImageReader,
+        val bridge: ShizukuBackgroundDisplayClient,
+        val manager: DisplayManager,
+    ) {
+        val closed = AtomicBoolean()
+        val frames = BackgroundDisplayFrames()
+        val firstFrame = CompletableDeferred<Unit>()
+        val displayRemoved = CompletableDeferred<Unit>()
+        val released = CompletableDeferred<Unit>()
+        @Volatile var scope: Scope? = null
+        @Volatile var captureScope: Scope? = null
+        @Volatile var display: Display? = null
+        var presentation: BackgroundPhonePresentation? = null
+        var receiver: BroadcastReceiver? = null
+        var displayListener: DisplayManager.DisplayListener? = null
+        var shizukuDeath: Shizuku.OnBinderDeadListener? = null
+        var shizukuPermission: Shizuku.OnRequestPermissionResultListener? = null
+        var accessibilityJob: Job? = null
+    }
+
+    fun current(): Scope? {
+        val scope = (state.value as? State.Ready)?.scope ?: return null
+        val run = active ?: return null
+        if (!enabled || run.scope != scope || run.closed.get()) return null
+        if (!run.bridge.isAlive() || run.display?.isValid != true ||
+            !ShizukuBackgroundDisplayService.isUnlocked(run.context) ||
+            !runCatching { Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
+        ) {
+            lose(run.generation, "Independent display or its authorization ended.")
+            return null
+        }
+        return scope
+    }
+
+    fun isCurrent(scope: Scope): Boolean = current() == scope
+
+    /** Creates a real isolated native display. The initial target is deliberately unassigned. */
+    suspend fun start(context: Context): Result<Scope> = withContext(Dispatchers.Main.immediate) {
+        current()?.let { return@withContext Result.success(it) }
+        if (active != null && state.value == State.Starting) {
+            return@withContext Result.failure(IllegalStateException("Independent display is already starting."))
+        }
+        val id = epoch.incrementAndGet()
+        mutableEnabled.value = true
+        val old = detach(State.Starting)
+        try {
+            if (old != null) release(old)
+            releaseFence.withLock { }
+        } catch (cancelled: CancellationException) {
+            if (modeGeneration == id) mutableState.value = State.Idle
+            throw cancelled
+        }
+        if (!enabled || modeGeneration != id) return@withContext interrupted()
+        if (unconfirmedDisplay?.isValid == true) {
+            val failure = IllegalStateException("Android has not confirmed release of the previous display.")
+            mutableState.value = State.Failed(errorMessage(failure))
+            return@withContext Result.failure(failure)
+        }
+        unconfirmedDisplay = null
+        val app = context.applicationContext
+        val run = try {
+            check(ShizukuBackgroundDisplayService.isUnlocked(app)) { "Unlock the phone before opening the independent display." }
+            val worker = HandlerThread("Agclio-independent-display").apply { start() }
+            try {
+                val manager = requireNotNull(app.getSystemService(DisplayManager::class.java))
+                val reader = ImageReader.newInstance(WIDTH, HEIGHT, PixelFormat.RGBA_8888, 2)
+                val bridge = ShizukuBackgroundDisplayClient(app) { lose(id, "Independent display service disconnected.") }
+                Run(app, id, worker, reader, bridge, manager)
+            } catch (failure: Exception) {
+                worker.quitSafely()
+                throw failure
+            }
+        } catch (failure: Exception) {
+            if (modeGeneration == id) mutableState.value = State.Failed(errorMessage(failure))
+            return@withContext Result.failure(failure)
+        }
+        synchronized(publication) { active = run }
+        try {
+            registerLifecycle(run)
+            val displayId = run.bridge.create(run.reader.surface, WIDTH, HEIGHT, DENSITY)
+            ensureActive(run)
+            val display = requireNotNull(run.manager.getDisplay(displayId)) { "The created display is not accessible." }
+            check(displayId != Display.DEFAULT_DISPLAY && display.isValid &&
+                display.mode.physicalWidth == WIDTH && display.mode.physicalHeight == HEIGHT) {
+                "Android did not return a valid independent display with the requested frame size."
+            }
+            val initial = Scope(displayId, id, WIDTH, HEIGHT, app.packageName, "", true)
+            run.display = display
+            run.scope = initial
+            run.captureScope = initial
+            run.reader.setOnImageAvailableListener({ readFrame(run, it) }, Handler(run.worker.looper))
+            // Draw our real non-focusable presentation until an actual Agent launch request.
+            val presentation = BackgroundPhonePresentation(app, display, displayId)
+            run.presentation = presentation
+            presentation.show()
+            withTimeout(FIRST_FRAME_TIMEOUT) { run.firstFrame.await() }
+            ensureActive(run)
+            mutableState.value = State.Ready(initial)
+            Result.success(initial)
+        } catch (timeout: TimeoutCancellationException) {
+            fail(run, IllegalStateException("Independent display did not render its first frame."))
+        } catch (cancelled: CancellationException) {
+            if (active === run) {
+                epoch.incrementAndGet()
+                detach(State.Idle)
+            }
+            release(run)
+            throw cancelled
+        } catch (failure: Exception) {
+            fail(run, failure)
+        }
+    }
+
+    /** Same display and run owner; native target launch is a genuinely new task and is not replayed. */
+    suspend fun launch(scope: Scope, target: ComponentName): Result<Scope> = withContext(Dispatchers.Main.immediate) {
+        if (!isCurrent(scope)) return@withContext interrupted()
+        val run = active ?: return@withContext interrupted()
+        try {
+            // The shell service uses the platform's fresh-task contract; don't sample or
+            // gate on the user's physical main screen.
+            ensureActive(run)
+            synchronized(publication) {
+                run.captureScope = null
+                mutablePreview.value = null
+                mutableState.value = State.Starting
+            }
+            run.presentation?.dismiss()
+            run.presentation = null
+            run.bridge.launch(scope.displayId, target)
+            check(ExperimentalPhoneWindows.awaitTarget(scope.displayId, target.packageName)) {
+                "Android did not confirm the target app on the independent display."
+            }
+            ensureActive(run)
+            val confirmed = scope.copy(targetPackage = target.packageName)
+            synchronized(publication) {
+                ensureActive(run)
+                run.scope = confirmed
+                run.captureScope = confirmed
+                mutableState.value = State.Ready(confirmed)
+            }
+            Result.success(confirmed)
+        } catch (cancelled: CancellationException) {
+            if (active === run) {
+                epoch.incrementAndGet()
+                detach(State.Idle)
+            }
+            release(run)
+            throw cancelled
+        } catch (failure: Exception) {
+            fail(run, failure)
+        }
+    }
+
+    suspend fun stop() = withContext(Dispatchers.Main.immediate) {
+        epoch.incrementAndGet()
+        detach(State.Idle)?.let { release(it) }
+        releaseFence.withLock { }
+    }
+
+    suspend fun exit() = withContext(Dispatchers.Main.immediate) {
+        val next = epoch.incrementAndGet()
+        detach(State.Idle)?.let { release(it) }
+        releaseFence.withLock { }
+        // Main-screen mode resumes only after the actual display lease was released.
+        if (modeGeneration == next) {
+            if (unconfirmedDisplay?.isValid == true) {
+                mutableState.value = State.Failed("Android has not confirmed release of the previous display.")
+            } else {
+                unconfirmedDisplay = null
+                mutableState.value = State.Idle
+                mutableEnabled.value = false
+            }
+        }
+    }
+
+    private fun ensureActive(run: Run) {
+        check(active === run && !run.closed.get() && enabled && modeGeneration == run.generation &&
+            ShizukuBackgroundDisplayService.isUnlocked(run.context)) { "Independent display authorization changed." }
+    }
+
+    private fun detach(next: State): Run? = synchronized(publication) {
+        val run = active
+        active = null
+        run?.captureScope = null
+        mutablePreview.value = null
+        mutableState.value = next
+        run
+    }
+
+    private suspend fun fail(run: Run, failure: Exception): Result<Scope> {
+        if (active === run) {
+            epoch.incrementAndGet()
+            detach(State.Failed(errorMessage(failure)))
+        }
+        release(run)
+        return Result.failure(failure)
+    }
+
+    private fun lose(id: Long, message: String) {
+        lifecycle.launch {
+            val run = active?.takeIf { it.generation == id } ?: return@launch
+            fail(run, IllegalStateException(message))
+        }
+    }
+
+    private fun registerLifecycle(run: Run) {
+        run.receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == Intent.ACTION_SCREEN_OFF) lose(run.generation, "Phone screen locked or turned off.")
+            }
+        }.also {
+            ContextCompat.registerReceiver(run.context, it, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
+        run.displayListener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) {
+                if (run.display?.displayId == displayId) {
+                    run.displayRemoved.complete(Unit)
+                    lose(run.generation, "Android removed the independent display.")
+                }
+            }
+        }.also { run.manager.registerDisplayListener(it, Handler(Looper.getMainLooper())) }
+        run.shizukuDeath = Shizuku.OnBinderDeadListener { lose(run.generation, "Shizuku disconnected.") }.also {
+            Shizuku.addBinderDeadListener(it)
+        }
+        run.shizukuPermission = Shizuku.OnRequestPermissionResultListener { _, _ ->
+            if (ShizukuAutomation.status() != ShizukuAutomation.Status.READY) {
+                lose(run.generation, "Shizuku authorization ended.")
+            }
+        }.also { Shizuku.addRequestPermissionResultListener(it) }
+        // A disconnected/paused accessibility service is not allowed to keep a target session alive.
+        run.accessibilityJob = lifecycle.launch {
+            AutomationControl.accessibilityRunning.collect { running ->
+                if (active !== run) return@collect
+                if (!running && run.scope?.targetPackage?.isNotEmpty() == true) {
+                    lose(run.generation, "Accessibility service disconnected.")
+                }
+            }
+        }
+    }
+
+    private fun readFrame(run: Run, reader: ImageReader) {
+        try {
+            reader.acquireLatestImage()?.use { image ->
+                val scope = run.captureScope ?: return
+                val now = SystemClock.elapsedRealtime()
+                if (!run.frames.wantsFrame(now)) return
+                if (!ShizukuBackgroundDisplayService.isUnlocked(run.context)) {
+                    lose(run.generation, "Phone screen locked or turned off.")
+                    return
+                }
+                val bitmap = BackgroundPhoneFrameReader.copy(image, scope.width, scope.height) ?: return
+                if (!run.firstFrame.isCompleted && !BackgroundPhoneFrameReader.hasPresentationContent(bitmap)) {
+                    bitmap.recycle()
+                    return
+                }
+                synchronized(publication) {
+                    if (active !== run || run.closed.get() || run.captureScope != scope) {
+                        bitmap.recycle()
+                        return
+                    }
+                    val sequence = run.frames.publish(now)
+                    if (sequence == null) {
+                        bitmap.recycle()
+                        return
+                    }
+                    mutablePreview.value = Frame(scope, bitmap, sequence)
+                    run.firstFrame.complete(Unit)
+                }
+            }
+        } catch (failure: Exception) {
+            if (!run.closed.get()) lose(run.generation, errorMessage(failure))
+        }
+    }
+
+    private suspend fun release(run: Run) = withContext(NonCancellable + Dispatchers.Main.immediate) {
+        if (!run.closed.compareAndSet(false, true)) {
+            run.released.await()
+            return@withContext
+        }
+        try {
+            releaseFence.withLock {
+                run.frames.close()
+                run.firstFrame.completeExceptionally(CancellationException("Independent display stopped."))
+                run.accessibilityJob?.cancel()
+                runCatching { run.presentation?.dismiss() }
+                runCatching { run.reader.setOnImageAvailableListener(null, null) }
+                run.receiver?.let { runCatching { run.context.unregisterReceiver(it) } }
+                run.shizukuDeath?.let { runCatching { Shizuku.removeBinderDeadListener(it) } }
+                run.shizukuPermission?.let { runCatching { Shizuku.removeRequestPermissionResultListener(it) } }
+                runCatching { run.bridge.close() }
+                val display = run.display
+                if (display?.isValid == true) {
+                    withTimeoutOrNull(RELEASE_TIMEOUT) { run.displayRemoved.await() }
+                    if (display.isValid) {
+                        unconfirmedDisplay = display
+                        if (active == null) mutableState.value = State.Failed("Android has not confirmed release of the previous display.")
+                    }
+                }
+                run.displayListener?.let { runCatching { run.manager.unregisterDisplayListener(it) } }
+                runCatching { run.reader.close() }
+                run.worker.quitSafely()
+            }
+        } finally {
+            run.released.complete(Unit)
+        }
+    }
+
+    private fun interrupted(): Result<Scope> = Result.failure(IllegalStateException("Independent display changed or stopped."))
+    private fun errorMessage(error: Throwable): String = error.message?.takeIf(String::isNotBlank) ?: error.javaClass.simpleName
+
+    private const val WIDTH = 480
+    private const val HEIGHT = 800
+    private const val DENSITY = 160
+    private const val FIRST_FRAME_TIMEOUT = 5_000L
+    private const val RELEASE_TIMEOUT = 1_500L
+}

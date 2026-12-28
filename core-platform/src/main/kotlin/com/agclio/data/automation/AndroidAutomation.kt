@@ -1,4 +1,5 @@
 
+
 package com.agclio.data.automation
 
 import android.accessibilityservice.AccessibilityService
@@ -158,8 +159,9 @@ object AndroidAutomation {
         notReadyMessage(context)?.let { return error(it) }
         val svc = AutomationAccessibilityService.instance ?: return error(notReadyMessage(context) ?: "Accessibility service not running")
         if (currentAutomaticRead != null && name != "android_get_ui_tree") return error("Read capability only.")
+        val foregroundAdmitted = com.agclio.data.automation.background.ExperimentalPhoneAutomation.foregroundScope(admitted) ?: return error("Independent display selected; use its scoped phone connection.")
         return try {
-            AutomationControl.execute(svc, name, args, admitted) { checkActive ->
+            AutomationControl.execute(svc, name, args, foregroundAdmitted) { checkActive ->
                 fun revoked() = error("Automatic foreground UI access is no longer authorized. Unlock the phone and check Phone Control. Do not retry here.")
                 if (currentAutomaticRead != null) {
                     if (!currentAutomaticRead()) return@execute revoked()
@@ -180,7 +182,7 @@ object AndroidAutomation {
                 } else if (name == "android_screenshot") {
                     phoneScreenshot(context, svc, args, binaryImage)
                 } else dispatch(context, svc, name, args)
-                if (currentAutomaticRead?.invoke() == false || (epoch != null &&
+                if (!foregroundAdmitted() || currentAutomaticRead?.invoke() == false || (epoch != null &&
                     (AutomationControl.foregroundReadGeneration(svc) != epoch || AutomationAccessibilityService.instance !== svc))) {
                     forgetElements()
                     return@execute revoked()
@@ -196,7 +198,7 @@ object AndroidAutomation {
                 }
                 if (observe) {
                     fun valid() = observeEpoch != null && AutomationControl.foregroundReadGeneration(svc) == observeEpoch &&
-                        AutomationAccessibilityService.instance === svc && admitted?.invoke() != false
+                        AutomationAccessibilityService.instance === svc && foregroundAdmitted()
                     val tree = if (valid()) runCatching { uiTree(svc, JSONObject(), compact = true) }.getOrNull() else null
                     val feedback = if (tree != null && valid()) tree else {
                         forgetElements()
@@ -308,7 +310,7 @@ object AndroidAutomation {
 
     // ---------------- device info ----------------
 
-    private fun deviceInfo(context: Context, sections: String): JSONObject {
+    internal fun deviceInfo(context: Context, sections: String): JSONObject {
         val wanted = sections.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
         fun want(name: String) = wanted.isEmpty() || name in wanted
         val gb = 1024.0 * 1024 * 1024

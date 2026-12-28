@@ -81,6 +81,7 @@
 # Shizuku instantiates this user service by name.
 -keep class com.agclio.data.adb.ShizukuAutomationService { <init>(android.content.Context); }
 -keep class com.agclio.data.adb.ShizukuShellService { <init>(android.content.Context); }
+-keep class com.agclio.data.adb.ShizukuBackgroundDisplayService { <init>(android.content.Context); }
 -keep class com.agclio.data.adb.ShizukuDocumentService { <init>(android.content.Context); }
 -dontwarn com.google.errorprone.annotations.CanIgnoreReturnValue
 

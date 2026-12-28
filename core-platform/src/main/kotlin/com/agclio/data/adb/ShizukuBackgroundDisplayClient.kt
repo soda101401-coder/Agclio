@@ -1,0 +1,77 @@
+package com.agclio.data.adb
+
+import android.content.ComponentName
+import android.content.Context
+import android.os.Binder
+import android.os.IBinder
+import android.os.Parcel
+import android.view.Surface
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+
+/** One local user-service owner and one native display. Never rebind or replay a dispatched launch. */
+internal class ShizukuBackgroundDisplayClient(
+    context: Context,
+    private val onLost: () -> Unit,
+) {
+    private val session = ShizukuUserServiceSession(context, ShizukuBackgroundDisplayService::class.java, "background_display")
+    private val owner = Binder()
+    private val death = IBinder.DeathRecipient { onLost() }
+    @Volatile private var remote: IBinder? = null
+
+    fun isAlive(): Boolean = remote?.isBinderAlive == true
+
+    suspend fun create(surface: Surface, width: Int, height: Int, density: Int): Int =
+        session.use { binder ->
+            remote = binder
+            binder.linkToDeath(death, 0)
+            call(binder, ShizukuBackgroundDisplayService.CREATE, {
+                writeTypedObject(surface, 0)
+                writeInt(width)
+                writeInt(height)
+                writeInt(density)
+            }) { readInt() }
+        }
+
+    suspend fun launch(displayId: Int, target: ComponentName) = withContext(Dispatchers.IO) {
+        check(ShizukuAutomation.status() == ShizukuAutomation.Status.READY) { "Shizuku authorization ended." }
+        val binder = requireNotNull(remote?.takeIf { it.isBinderAlive }) { "Independent display service disconnected." }
+        call(binder, ShizukuBackgroundDisplayService.LAUNCH, {
+            writeInt(displayId)
+            writeTypedObject(target, 0)
+        }) { Unit }
+    }
+
+    suspend fun close() = withContext(NonCancellable) {
+        val binder = remote
+        remote = null
+        withContext(Dispatchers.IO) {
+            if (binder != null) {
+                runCatching {
+                    if (binder.isBinderAlive) call(binder, ShizukuBackgroundDisplayService.CLOSE, {}) { Unit }
+                }
+                runCatching { binder.unlinkToDeath(death, 0) }
+            }
+        }
+        session.close()
+    }
+
+    private fun <T> call(
+        binder: IBinder, code: Int, input: Parcel.() -> Unit, output: Parcel.() -> T,
+    ): T {
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        try {
+            data.writeInterfaceToken(ShizukuBackgroundDisplayService.DESCRIPTOR)
+            data.writeStrongBinder(owner)
+            data.input()
+            check(binder.transact(code, data, reply, 0)) { "Independent display service unavailable." }
+            reply.readException()
+            return reply.output()
+        } finally {
+            data.recycle()
+            reply.recycle()
+        }
+    }
+}

@@ -1,0 +1,12 @@
+<resources>
+    <string name="phone_experiment_title">后台手机操控（实验）</string>
+    <string name="phone_experiment_disabled">未开启 · 正常手机操控</string>
+    <string name="phone_experiment_idle_enabled">实验已停止 · 关闭后可重新开启</string>
+    <string name="phone_experiment_starting">正在创建副屏…</string>
+    <string name="phone_experiment_failed">无法启动副屏</string>
+    <string name="phone_experiment_ready">副屏 %1$d · %2$d × %3$d</string>
+    <string name="phone_experiment_limited">受限 · 副屏 %1$d · %2$d × %3$d</string>
+    <string name="phone_experiment_target">%1$s · %2$s</string>
+    <string name="phone_experiment_note">开启后，手机操控将使用实验副屏，遵循现有 Android 系统权限。关闭开关即释放副屏并恢复正常手机操控。实验不会回退至主屏。</string>
+    <string name="phone_experiment_preview">实时副屏预览</string>
+</resources>

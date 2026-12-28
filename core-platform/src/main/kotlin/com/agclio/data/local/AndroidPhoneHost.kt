@@ -1,7 +1,12 @@
+
 package com.agclio.data.local
 
 import com.agclio.data.automation.AndroidAutomation
 import com.agclio.data.automation.AutomationControl
+import com.agclio.data.automation.background.ExperimentalPhoneAutomation
+import com.agclio.data.automation.background.ExperimentalPhoneOwner
+import com.agclio.data.automation.background.ExperimentalPhoneSession
+import com.agclio.data.automation.background.PhoneDisplayTurnBinding
 import com.agclio.data.preferences.AuthPreferences
 import android.content.Context
 import android.os.SystemClock
@@ -87,6 +92,7 @@ private suspend fun connectPhone(context: Context, session: RustLocalBridge.Sess
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { disconnected.complete(Unit) }
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { disconnected.complete(Unit) }
     })
+    val displayTurns = PhoneDisplayTurnBinding()
     val worker = launch {
         try {
             var lastId = 0L
@@ -96,7 +102,7 @@ private suspend fun connectPhone(context: Context, session: RustLocalBridge.Sess
                 if (id != lastId + 1 || !live()) break
                 lastId = id
                 val sent = withTimeoutOrNull(145_000L) {
-                    executePhone(context, profile, socket, id, command.getJSONObject("request"), ::live)
+                    executePhone(context, profile, socket, id, command.getJSONObject("request"), displayTurns, ::live)
                 }
                 if (sent != true) break
             }
@@ -118,7 +124,8 @@ private suspend fun connectPhone(context: Context, session: RustLocalBridge.Sess
 }
 
 private suspend fun executePhone(
-    context: Context, profile: String, socket: WebSocket, id: Long, request: JSONObject, live: () -> Boolean,
+    context: Context, profile: String, socket: WebSocket, id: Long, request: JSONObject,
+    displayTurns: PhoneDisplayTurnBinding, live: () -> Boolean,
 ): Boolean {
     val start = SystemClock.elapsedRealtime()
     val intent = request.getJSONObject("intent")
@@ -129,10 +136,13 @@ private suspend fun executePhone(
     val owner = RuntimeBridgeHooks.PhoneFocusScope(profile, provider, thread,
         request.getString("runtimeId"), intent.optString("generation"))
     val focus = RuntimeBridgeHooks.selectedPhoneFocus()
+    val mode = ExperimentalPhoneSession.modeGeneration
+    val experimental = ExperimentalPhoneSession.enabled
+    val displayOwner = ExperimentalPhoneOwner(profile, provider, thread, owner.runtime, owner.generation, turn)
     // The authenticated Rust socket already owns this precise runtime, generation and
     // active turn. Disconnect revokes in-flight work; do not wait for a UI snapshot.
-    fun admitted() = live() && RuntimeBridgeHooks.selectedPhoneFocus() === focus &&
-        focus?.invoke(owner) == true
+    fun ownerAdmitted() = live() && RuntimeBridgeHooks.selectedPhoneFocus() === focus && focus?.invoke(owner) == true
+    fun admitted() = ownerAdmitted() && ExperimentalPhoneSession.modeGeneration == mode
     var jpeg: ByteArray? = null
     val result = try {
         check(request.getString("profile") == profile &&
@@ -142,8 +152,18 @@ private suspend fun executePhone(
             val checkRead = { admitted() && AutomationControl.automaticUiReadGeneration(context) == epoch }
             checkRead
         } else null
-        AndroidAutomation.call(context, tool, intent.getJSONObject("args"), readScope, ::admitted) { jpeg = it }
-            .also { check(admitted()) }
+        check(displayTurns.bind(displayOwner, mode)) { "Display mode changed for this turn." }
+        val arguments = intent.getJSONObject("args")
+        (if (experimental) {
+            val display = ExperimentalPhoneSession.current()
+            if (display == null) ExperimentalPhoneAutomation.unavailable()
+            else ExperimentalPhoneAutomation.call(context, tool, arguments, displayOwner, display, ::admitted) { jpeg = it }
+        } else AndroidAutomation.call(context, tool, arguments, readScope, ::admitted) { jpeg = it })
+            .also {
+                // Native launch failure can revoke its display generation. Preserve that real
+                // error for the still-authorized owner, never a result from a stale display.
+                check(if (experimental && it.optBoolean("isError")) ownerAdmitted() else admitted())
+            }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {

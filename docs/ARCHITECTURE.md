@@ -91,7 +91,9 @@ Rust CLI 核心不扩展为 Android 系统服务；APP 控制系统进程与设�
 
 ### 本地 Agent 手机操控
 
-Android 自动化设置提供 APP 自有独立副屏基础：用户显式开启后，Android 宿主通过公开 VirtualDisplay/PRESENTATION 创建仅本 APP 拥有的非交互副屏，实际绘制 APP 的 Presentation，常驻 ImageReader Surface 接收画面。只有收到本次 displayId / generation 的真实非空画面才发布已创建与预览；关闭开关、系统释放或窗口关闭均撤销该代次并释放窗口、显示器、图像缓冲与线程。现阶段只呈现 APP 自身内容，不接 Agent 手机操作、跨 APP 启动、主屏输入或录屏；没有后台第三方 APP 权限，也不自动回落到主屏。设备特权及独立跨 APP 操控属于后续具备真实平台能力后接入的独立能力。
+Android 自动化设置提供 APP 自有独立副屏基础：用户显式开启后，Android 宿主通过公开 VirtualDisplay/PRESENTATION 创建仅本 APP 拥有的非交互副屏，实际绘制 APP 的 Presentation，常驻 ImageReader Surface 接收画面。只有收到本次 displayId / generation 的真实非空画面才发布已创建与预览；关闭开关、系统释放或窗口关闭均撤销该代次并释放窗口、显示器、图像缓冲与线程。该基础模式只呈现 APP 自身内容，不接 Agent 手机操作、跨 APP 启动、主屏输入或录屏；没有后台第三方 APP 权限，也不自动回落到主屏。
+
+独立副屏另有用户显式选择的跨 APP 实验模式（不预设目标 APP）；已授权的 Shizuku 系统服务仅负责实际平台许可的独立显示器创建、原生新任务启动与释放，并核实系统返回的独立焦点及销毁任务策略。常规 APP 无障碍服务按本次 displayId/generation 读取窗口、派发手势、节点文字和系统截图；Rust 继续复用现有手机 broker 及真实任务所有权、回执，不为每次操作启动 shell，不新增 MCP。实验模式无显示器或系统拒绝时原样报错，绝不自动落到主屏；不支持定向的系统动作仍返回不支持。退出、撤销或不再满足实际授权即释放。系统特权、ROM 和目标应用兼容性需真机验收，不保证普通 Android 授权可跨 APP。
 
 普通文字请求由当前对话里的 Agent 直接调用已挂载的手机工具，沿用本回合模型和推理档位，结果随原对话返回。`/automation` 是可选快捷指令。独立语音执行会话的档位规则见 [语音架构](voice-architecture.md)。
 

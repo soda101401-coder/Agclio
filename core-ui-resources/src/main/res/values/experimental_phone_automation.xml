@@ -1,0 +1,12 @@
+<resources>
+    <string name="phone_experiment_title">Background phone control (experimental)</string>
+    <string name="phone_experiment_disabled">Off · normal phone control</string>
+    <string name="phone_experiment_idle_enabled">Experiment stopped · turn off and on to restart</string>
+    <string name="phone_experiment_starting">Creating the secondary display…</string>
+    <string name="phone_experiment_failed">Could not start the secondary display</string>
+    <string name="phone_experiment_ready">Display %1$d · %2$d × %3$d</string>
+    <string name="phone_experiment_limited">Limited · display %1$d · %2$d × %3$d</string>
+    <string name="phone_experiment_target">%1$s · %2$s</string>
+    <string name="phone_experiment_note">Enabling this switches phone operations to the experimental secondary display. Existing Android permissions still apply. Turn it off to release the display and restore normal phone control. The experiment never falls back to the main screen.</string>
+    <string name="phone_experiment_preview">Live secondary-display preview</string>
+</resources>

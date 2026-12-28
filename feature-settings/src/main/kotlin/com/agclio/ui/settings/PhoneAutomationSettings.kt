@@ -43,6 +43,7 @@ internal fun PhoneAutomationSettings(
             })
     }
 
+    ExperimentalPhoneSettings()
     BackgroundPhoneSettings()
 
     if (running || status.state != State.READY) {
