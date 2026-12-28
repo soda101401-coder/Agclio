@@ -15,18 +15,19 @@ import org.json.JSONObject
 internal object GitDetachedReviewRepository {
     class Review internal constructor(
         internal val project: String,
-        internal val runtimeId: String,
+        internal val connection: GitConnection,
         internal val root: String,
         val path: String,
         val base: String,
         internal val commonDir: String,
         internal val adminDir: String,
+        internal val identity: JSONObject,
     )
 
     private fun connection(runtimeId: String): GitConnection =
-        GitConnection(RustPublicServices.gitConnectionScope(runtimeId))
+        GitConnection(RustPublicServices.gitConnectionScope(runtimeId), runtimeId)
 
-    private fun parseReview(project: String, runtimeId: String, json: JSONObject): Review {
+    private fun parseReview(project: String, connection: GitConnection, json: JSONObject): Review {
         check(json.optBoolean("success", false))
         val root = json.getString("root")
         val path = json.getString("path")
@@ -34,7 +35,8 @@ internal object GitDetachedReviewRepository {
         val commonDir = json.getString("commonDir")
         val adminDir = json.getString("adminDir")
         check(root.isNotBlank() && path.isNotBlank() && GitReviewIdentity.validOid(base))
-        return Review(project, runtimeId, root, path, base, commonDir, adminDir)
+        check(connection.scope == RustPublicServices.gitConnectionScope(connection.runtimeId))
+        return Review(project, connection, root, path, base, commonDir, adminDir, json.getJSONObject("identity"))
     }
 
     suspend fun create(
@@ -45,12 +47,13 @@ internal object GitDetachedReviewRepository {
         expectedHead: String,
     ): Result<Review> = guarded(context) {
         val project = workspacePath.removePrefix("file://")
+        val connection = connection(runtime.id)
         val payload = JSONObject()
             .put("project", project)
             .put("expectedRoot", expectedRoot)
             .put("expectedHead", expectedHead)
-        val reply = checkNotNull(GitApiClient.reviewPost("create", payload, connection(runtime.id)))
-        parseReview(project, runtime.id, reply)
+        val reply = checkNotNull(GitApiClient.reviewPost("create", payload, connection))
+        parseReview(project, connection, reply)
     }
 
     suspend fun open(
@@ -61,12 +64,13 @@ internal object GitDetachedReviewRepository {
         path: String,
     ): Result<Review> = guarded(context) {
         val project = workspacePath.removePrefix("file://")
+        val connection = connection(runtime.id)
         val payload = JSONObject()
             .put("project", project)
             .put("expectedRoot", expectedRoot)
             .put("path", path)
-        val reply = checkNotNull(GitApiClient.reviewPost("open", payload, connection(runtime.id)))
-        parseReview(project, runtime.id, reply)
+        val reply = checkNotNull(GitApiClient.reviewPost("open", payload, connection))
+        parseReview(project, connection, reply)
     }
 
     suspend fun inspect(context: Context, review: Review): Result<GitRepoSnapshot> = guarded(context) {
@@ -77,8 +81,10 @@ internal object GitDetachedReviewRepository {
             .put("base", review.base)
             .put("commonDir", review.commonDir)
             .put("adminDir", review.adminDir)
-        val reply = checkNotNull(GitApiClient.reviewPost("inspect", payload, connection(review.runtimeId)))
+            .put("identity", review.identity)
+        val reply = checkNotNull(GitApiClient.reviewPost("inspect", payload, review.connection))
         check(reply.optBoolean("success", false))
+        check(review.connection.scope == RustPublicServices.gitConnectionScope(review.connection.runtimeId))
         val array = reply.optJSONArray("changes")
         val changes = buildList {
             if (array != null) {
@@ -107,9 +113,11 @@ internal object GitDetachedReviewRepository {
             .put("base", review.base)
             .put("commonDir", review.commonDir)
             .put("adminDir", review.adminDir)
+            .put("identity", review.identity)
             .put("file", change.path)
-        val reply = checkNotNull(GitApiClient.reviewPost("diff", payload, connection(review.runtimeId)))
+        val reply = checkNotNull(GitApiClient.reviewPost("diff", payload, review.connection))
         check(reply.optBoolean("success", false))
+        check(review.connection.scope == RustPublicServices.gitConnectionScope(review.connection.runtimeId))
         reply.optString("diff", "").ifBlank { context.getString(R.string.agclio_git_workbench_no_text_diff) }
     }
 

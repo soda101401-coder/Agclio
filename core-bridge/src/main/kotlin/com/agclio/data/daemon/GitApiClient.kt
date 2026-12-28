@@ -5,6 +5,7 @@ import com.agclio.data.local.SharedHttpClient
 import com.agclio.data.local.RustPublicServices.GitConnection
 import com.agclio.data.preferences.AuthPreferences
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlinx.coroutines.withContext
@@ -774,8 +775,10 @@ object GitApiClient {
                 .build()
             client.newCall(request).execute().use { response ->
                 val bodyStr = response.body?.string() ?: return@withContext null
-                JSONObject(bodyStr)
+                JSONObject(bodyStr).also { if (!response.isSuccessful) it.put("success", false) }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.d(TAG, "reviewPost($action) failed: ${e.message}")
             null

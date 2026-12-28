@@ -1,7 +1,8 @@
 //! Rust-owned detached Git review worktree operations (`/api/git/review/*`).
 //! Runs strictly inside the scoped `git_runtime` middleware (both local Android bound
 //! runtimes and remote/standalone bridges) without spawning ad-hoc client `git` processes.
-use super::git::run_git;
+use super::{git::run_git, git_runtime::review_host_path};
+use std::os::unix::fs::MetadataExt;
 use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
@@ -125,7 +126,8 @@ async fn run_safe_git(cwd: &str, args: &[&str]) -> Result<(bool, String, String)
     let mut full = Vec::with_capacity(SAFE_GIT_FLAGS.len() + args.len());
     full.extend_from_slice(SAFE_GIT_FLAGS);
     full.extend_from_slice(args);
-    run_git(cwd, &full).await
+    let host = review_host_path(cwd, false).map_err(|e| e.to_string())?;
+    run_git(host.to_str().ok_or_else(|| "Invalid Git review path encoding".to_owned())?, &full).await
 }
 
 async fn read_git(cwd: &str, args: &[&str]) -> Result<String, String> {
@@ -193,6 +195,25 @@ async fn filters_disabled(cwd: &str) -> Result<Vec<String>, String> {
     Ok(flags)
 }
 
+fn directory_identity(path: &str) -> Result<String, String> {
+    let host = review_host_path(path, false).map_err(|e| e.to_string())?;
+    let meta = std::fs::symlink_metadata(host).map_err(|e| e.to_string())?;
+    if !meta.is_dir() {
+        return Err("Git review directory changed".to_owned());
+    }
+    Ok(format!("{}:{}", meta.dev(), meta.ino()))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct ReviewIdentity {
+    project: String,
+    root: String,
+    common: String,
+    checkout: String,
+    admin: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct VerifiedCheckout {
@@ -202,13 +223,16 @@ struct VerifiedCheckout {
     head: String,
     common_dir: String,
     admin_dir: String,
+    identity: ReviewIdentity,
 }
 
 async fn verify_checkout(
+    project: &str,
     project_root: &str,
     selected_path: &str,
     expected_common_dir: Option<&str>,
     expected_admin_dir: Option<&str>,
+    expected_identity: Option<&ReviewIdentity>,
 ) -> Result<VerifiedCheckout, String> {
     let base = review_base(selected_path)
         .ok_or_else(|| "Selected path is not a detached review checkout".to_owned())?
@@ -222,8 +246,14 @@ async fn verify_checkout(
     {
         return Err("Review checkout must be a sibling of the repository root".to_owned());
     }
+    let project_identity = directory_identity(project)?;
+    let root_identity = directory_identity(project_root)?;
+    let checkout_identity = directory_identity(selected_path)?;
+    if root_identity == checkout_identity {
+        return Err("Review checkout must be a separate worktree".to_owned());
+    }
     let repo_raw = read_git(
-        project_root,
+        project,
         &[
             "rev-parse",
             "--path-format=absolute",
@@ -237,6 +267,7 @@ async fn verify_checkout(
         return Err("Repository root mismatch".to_owned());
     }
     let common_dir = repo[1].to_owned();
+    let common_identity = directory_identity(&common_dir)?;
     if expected_common_dir.is_some_and(|exp| exp != common_dir) {
         return Err("Repository common directory changed".to_owned());
     }
@@ -275,6 +306,23 @@ async fn verify_checkout(
     if expected_admin_dir.is_some_and(|exp| exp != admin_dir) {
         return Err("Detached review administration directory changed".to_owned());
     }
+    let identity = ReviewIdentity {
+        project: project_identity,
+        root: root_identity,
+        common: common_identity,
+        checkout: checkout_identity,
+        admin: directory_identity(&admin_dir)?,
+    };
+    if identity.admin == identity.common
+        || expected_identity.is_some_and(|expected| expected != &identity)
+        || directory_identity(project)? != identity.project
+        || directory_identity(project_root)? != identity.root
+        || directory_identity(&common_dir)? != identity.common
+        || directory_identity(selected_path)? != identity.checkout
+        || directory_identity(&admin_dir)? != identity.admin
+    {
+        return Err("Detached review directory identity changed".to_owned());
+    }
     Ok(VerifiedCheckout {
         root: project_root.to_owned(),
         path: selected_path.to_owned(),
@@ -282,6 +330,7 @@ async fn verify_checkout(
         head,
         common_dir,
         admin_dir,
+        identity,
     })
 }
 
@@ -304,25 +353,25 @@ pub struct ReviewOpenReq {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewInspectReq {
-    #[allow(dead_code)]
     project: String,
     root: String,
     path: String,
     base: String,
     common_dir: String,
     admin_dir: String,
+    identity: ReviewIdentity,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewDiffReq {
-    #[allow(dead_code)]
     project: String,
     root: String,
     path: String,
     base: String,
     common_dir: String,
     admin_dir: String,
+    identity: ReviewIdentity,
     file: String,
 }
 
@@ -345,24 +394,33 @@ fn err_reply(msg: impl Into<String>) -> Response {
 
 pub async fn review_create(Json(req): Json<ReviewCreateReq>) -> Response {
     let result: Result<VerifiedCheckout, String> = async {
-        let root = read_git(&req.project, &["rev-parse", "--show-toplevel"]).await?;
-        if root != req.expected_root {
+        let project_identity = directory_identity(&req.project)?;
+        let repo_args = ["rev-parse", "--path-format=absolute", "--show-toplevel",
+            "--git-common-dir", "HEAD^{commit}"];
+        let source = read_git(&req.project, &repo_args).await?;
+        let info: Vec<&str> = source.split('\n').collect();
+        if info.len() != 3 || info[0] != req.expected_root {
             return Err("Repository root mismatch".to_owned());
         }
-        let common_dir = read_git(
-            &root,
-            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        )
-        .await?;
-        let head = read_git(&root, &["rev-parse", "--verify", "HEAD^{commit}"]).await?;
+        let (root, common_dir, head) = (info[0], info[1], info[2]);
+        let root_identity = directory_identity(root)?;
+        let common_identity = directory_identity(common_dir)?;
         if !valid_oid(&req.expected_head) || head != req.expected_head {
             return Err("HEAD commit changed before creating review".to_owned());
         }
-        let path = sibling_path(&root, &head, &review_nonce())?;
-        let filters = filters_disabled(&root).await?;
+        let path = sibling_path(root, head, &review_nonce())?;
+        review_host_path(&path, true).map_err(|e| e.to_string())?;
+        let filters = filters_disabled(root).await?;
+        if read_git(&req.project, &repo_args).await? != source
+            || directory_identity(&req.project)? != project_identity
+            || directory_identity(root)? != root_identity
+            || directory_identity(common_dir)? != common_identity
+        {
+            return Err("Repository identity changed before creating review".to_owned());
+        }
         let mut argv: Vec<&str> = filters.iter().map(String::as_str).collect();
-        argv.extend_from_slice(&["worktree", "add", "--detach", "--", &path, &head]);
-        let (ok, _, stderr) = run_safe_git(&root, &argv).await?;
+        argv.extend_from_slice(&["worktree", "add", "--detach", "--", &path, head]);
+        let (ok, _, stderr) = run_safe_git(root, &argv).await?;
         if !ok {
             return Err(if stderr.trim().is_empty() {
                 "Failed to create detached review worktree".to_owned()
@@ -370,9 +428,13 @@ pub async fn review_create(Json(req): Json<ReviewCreateReq>) -> Response {
                 stderr.trim().to_owned()
             });
         }
-        let verified = verify_checkout(&root, &path, Some(&common_dir), None).await?;
-        if verified.head != head {
-            return Err("Detached review HEAD mismatch".to_owned());
+        let verified = verify_checkout(&req.project, root, &path, Some(common_dir), None, None).await?;
+        if verified.head != head
+            || verified.identity.project != project_identity
+            || verified.identity.root != root_identity
+            || verified.identity.common != common_identity
+        {
+            return Err("Detached review source or HEAD changed".to_owned());
         }
         Ok(verified)
     }
@@ -387,6 +449,7 @@ pub async fn review_create(Json(req): Json<ReviewCreateReq>) -> Response {
             "head": v.head,
             "commonDir": v.common_dir,
             "adminDir": v.admin_dir,
+            "identity": v.identity,
         }))
         .into_response(),
         Err(e) => err_reply(e),
@@ -395,16 +458,7 @@ pub async fn review_create(Json(req): Json<ReviewCreateReq>) -> Response {
 
 pub async fn review_open(Json(req): Json<ReviewOpenReq>) -> Response {
     let result: Result<VerifiedCheckout, String> = async {
-        let root = read_git(&req.project, &["rev-parse", "--show-toplevel"]).await?;
-        if root != req.expected_root {
-            return Err("Repository root mismatch".to_owned());
-        }
-        let common_dir = read_git(
-            &root,
-            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        )
-        .await?;
-        verify_checkout(&root, &req.path, Some(&common_dir), None).await
+        verify_checkout(&req.project, &req.expected_root, &req.path, None, None, None).await
     }
     .await;
 
@@ -417,6 +471,7 @@ pub async fn review_open(Json(req): Json<ReviewOpenReq>) -> Response {
             "head": v.head,
             "commonDir": v.common_dir,
             "adminDir": v.admin_dir,
+            "identity": v.identity,
         }))
         .into_response(),
         Err(e) => err_reply(e),
@@ -426,8 +481,8 @@ pub async fn review_open(Json(req): Json<ReviewOpenReq>) -> Response {
 pub async fn review_inspect(Json(req): Json<ReviewInspectReq>) -> Response {
     let result: Result<Vec<ReviewFileChange>, String> = async {
         let verified =
-            verify_checkout(&req.root, &req.path, Some(&req.common_dir), Some(&req.admin_dir))
-                .await?;
+            verify_checkout(&req.project, &req.root, &req.path, Some(&req.common_dir),
+                Some(&req.admin_dir), Some(&req.identity)).await?;
         if verified.base != req.base {
             return Err("Detached review base mismatch".to_owned());
         }
@@ -485,6 +540,8 @@ pub async fn review_inspect(Json(req): Json<ReviewInspectReq>) -> Response {
             });
         }
         changes.sort_by(|a, b| a.path.cmp(&b.path));
+        verify_checkout(&req.project, &req.root, &req.path, Some(&req.common_dir),
+            Some(&req.admin_dir), Some(&req.identity)).await?;
         Ok(changes)
     }
     .await;
@@ -506,8 +563,8 @@ pub async fn review_diff(Json(req): Json<ReviewDiffReq>) -> Response {
             return Err("Invalid diff file path".to_owned());
         }
         let verified =
-            verify_checkout(&req.root, &req.path, Some(&req.common_dir), Some(&req.admin_dir))
-                .await?;
+            verify_checkout(&req.project, &req.root, &req.path, Some(&req.common_dir),
+                Some(&req.admin_dir), Some(&req.identity)).await?;
         if verified.base != req.base {
             return Err("Detached review base mismatch".to_owned());
         }
@@ -531,6 +588,8 @@ pub async fn review_diff(Json(req): Json<ReviewDiffReq>) -> Response {
                 err.trim().to_owned()
             });
         }
+        verify_checkout(&req.project, &req.root, &req.path, Some(&req.common_dir),
+            Some(&req.admin_dir), Some(&req.identity)).await?;
         Ok(diff_out)
     }
     .await;
@@ -605,6 +664,7 @@ mod tests {
             let base = created["base"].as_str().unwrap().to_owned();
             let common_dir = created["commonDir"].as_str().unwrap().to_owned();
             let admin_dir = created["adminDir"].as_str().unwrap().to_owned();
+            let identity: ReviewIdentity = serde_json::from_value(created["identity"].clone()).unwrap();
             assert_eq!(base, head);
 
             // Re-open existing review worktree
@@ -627,6 +687,7 @@ mod tests {
                 base: base.clone(),
                 common_dir: common_dir.clone(),
                 admin_dir: admin_dir.clone(),
+                identity: identity.clone(),
             }))
             .await;
             assert_eq!(inspect_resp.status(), StatusCode::OK);
@@ -649,6 +710,7 @@ mod tests {
                 base: base.clone(),
                 common_dir: common_dir.clone(),
                 admin_dir: admin_dir.clone(),
+                identity: identity.clone(),
                 file: "hello.txt".to_owned(),
             }))
             .await;
@@ -658,6 +720,38 @@ mod tests {
             )
             .unwrap();
             assert!(diff_json["diff"].as_str().unwrap().contains("+line2"));
+
+            // A selected project may not be replaced by another repository,
+            // even when its detached review reply appears structurally valid.
+            let other = workspace.path().join("other");
+            fs::create_dir_all(&other).unwrap();
+            assert!(Command::new("git").current_dir(&other).arg("init").status().unwrap().success());
+            let mismatched = review_inspect(Json(ReviewInspectReq {
+                project: other.to_string_lossy().into_owned(),
+                root: repo_canon.clone(),
+                path: review_path.clone(),
+                base: base.clone(),
+                common_dir: common_dir.clone(),
+                admin_dir: admin_dir.clone(),
+                identity: identity.clone(),
+            })).await;
+            assert_eq!(mismatched.status(), StatusCode::BAD_REQUEST);
+
+            // Keep old directories alive to prevent reuse of their inode.
+            fs::rename(&review_path, workspace.path().join("old-review")).unwrap();
+            fs::rename(&admin_dir, workspace.path().join("old-admin")).unwrap();
+            git(&["worktree", "prune", "--expire=now"]);
+            git(&["worktree", "add", "--detach", "--", &review_path, &head]);
+            let replaced = review_inspect(Json(ReviewInspectReq {
+                project: repo_canon.clone(),
+                root: repo_canon.clone(),
+                path: review_path.clone(),
+                base: base.clone(),
+                common_dir: common_dir.clone(),
+                admin_dir: admin_dir.clone(),
+                identity: identity.clone(),
+            })).await;
+            assert_eq!(replaced.status(), StatusCode::BAD_REQUEST);
         })
         .await;
     }

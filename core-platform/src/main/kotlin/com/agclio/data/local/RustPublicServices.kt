@@ -827,7 +827,8 @@ object RustPublicServices {
     private val gitReads = setOf("status", "config", "branches", "diff", "log",
         "commit/details", "commit/diff", "commit/content")
     private val gitWrites = setOf("init", "config", "checkout", "branch/create", "stage", "unstage", "discard",
-        "commit", "push", "pull", "stash", "stash/pop", "clone")
+        "commit", "push", "pull", "stash", "stash/pop", "clone",
+        "review/create", "review/open", "review/inspect", "review/diff")
 
     private fun gitProjectPath(context: Context, raw: String): String {
         val selected = File(projectPath(context, raw.removePrefix("file://"), false))

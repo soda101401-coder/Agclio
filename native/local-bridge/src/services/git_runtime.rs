@@ -367,6 +367,68 @@ pub(super) fn standalone_root() -> Option<PathBuf> {
     STANDALONE_ROOT.try_with(Clone::clone).ok()
 }
 
+/// Resolve a native Git review path to its actual host directory inside this
+/// request's existing binding. Native Git still receives guest paths.
+pub(super) fn review_host_path(raw: &str, allow_missing_leaf: bool) -> io::Result<PathBuf> {
+    if let Some(binding) = captured() {
+        review_path_in_roots(&binding.root, Path::new(&binding.plan.guest_root), raw, allow_missing_leaf)
+    } else {
+        let root = standalone_root().ok_or_else(|| io::Error::other("projects root unavailable"))?;
+        let canonical = root.canonicalize()?;
+        review_path_in_roots(&canonical, &canonical, raw, allow_missing_leaf)
+    }
+}
+
+fn review_path_in_roots(root: &Path, guest_root: &Path, raw: &str, allow_missing_leaf: bool) -> io::Result<PathBuf> {
+    let root = root.canonicalize()?;
+    let path = Path::new(raw);
+    if !path.is_absolute() || path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return Err(io::Error::other("Invalid Git review directory"));
+    }
+    let relative = path.strip_prefix(guest_root).or_else(|_| path.strip_prefix(&root))
+        .map_err(|_| io::Error::other("Git review path is outside shared workspace"))?;
+    if relative.as_os_str().is_empty() {
+        return Err(io::Error::other("Git review requires a project directory"));
+    }
+    let target = root.join(relative);
+    if allow_missing_leaf {
+        let parent = target.parent().ok_or_else(|| io::Error::other("Missing Git review parent"))?;
+        if parent.canonicalize()? != parent || !parent.starts_with(&root) {
+            return Err(io::Error::other("Git review parent changed"));
+        }
+        match std::fs::symlink_metadata(&target) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(target),
+            Err(e) => return Err(e),
+            Ok(_) => return Err(io::Error::other("Git review destination already exists")),
+        }
+    }
+    let metadata = std::fs::symlink_metadata(&target)?;
+    if !metadata.is_dir() || target.canonicalize()? != target {
+        return Err(io::Error::other("Git review directory changed"));
+    }
+    Ok(target)
+}
+
+#[cfg(test)]
+#[test]
+fn review_paths_preserve_host_and_guest_identity() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().join("projects");
+    let repo = root.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let root = root.canonicalize().unwrap();
+    let repo = repo.canonicalize().unwrap();
+    let guest = Path::new("/opt/agclio/projects");
+    assert_eq!(review_path_in_roots(&root, guest, "/opt/agclio/projects/repo", false).unwrap(), repo);
+    assert_eq!(review_path_in_roots(&root, guest, repo.to_str().unwrap(), false).unwrap(), repo);
+    assert_eq!(review_path_in_roots(&root, guest, "/opt/agclio/projects/review", true).unwrap(), root.join("review"));
+    assert!(review_path_in_roots(&root, guest, "/opt/agclio/projects/repo", true).is_err());
+    assert!(review_path_in_roots(&root, guest, "/opt/agclio/projects/../elsewhere", false).is_err());
+    assert!(review_path_in_roots(&root, guest, "/opt/agclio/elsewhere/repo", false).is_err());
+    std::os::unix::fs::symlink(fixture.path(), root.join("outside")).unwrap();
+    assert!(review_path_in_roots(&root, guest, "/opt/agclio/projects/outside", false).is_err());
+}
+
 pub async fn run_bound(dir: &str, args: &[&str]) -> Option<Result<(bool, String, String), String>> {
     let binding = BINDING.try_with(Arc::clone).ok()?;
     Some(run_owned(binding, dir, args).await.map_err(|e| e.to_string()))
