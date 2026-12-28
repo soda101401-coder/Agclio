@@ -337,11 +337,11 @@ object VideoExportHost {
         val dir = File(context.filesDir, "video_voiceovers").apply { mkdirs() }
         val wavFile = File(dir, "vo_${spec.planId}_${System.currentTimeMillis()}.wav")
         owned.set(Output(wavFile, null))
-        val synthesized = VideoVoiceoverSynthesizer.synthesizeScript(
+        val synthesized = VideoVoiceoverSynthesizer.synthesizeScriptAuto(
             context = context,
             script = spec.voiceoverScript,
             outputFile = wavFile,
-            voice = spec.voiceoverSpeaker?.takeIf { it.isNotBlank() } ?: "zf_xiaobei",
+            voice = spec.voiceoverSpeaker?.takeIf { it.isNotBlank() },
             speed = spec.voiceoverSpeed?.coerceIn(0.7f, 1.5f) ?: 1.05f,
         )
         val audioProfile = AudioBeatAnalyzer.analyzeWav(synthesized.wavFile)

@@ -436,12 +436,24 @@ fun VideoStudioScreen(
                     contactSheetCount = state.contactSheetCount,
                     onSelectSamplingMode = controller::setShotSamplingMode,
                     onIndexAssetPool = { controller.indexAssetPool() },
+                    onOpenOnlineVoiceover = { controller.openSheet(VideoStudioSheet.VOICEOVER) },
                     onImportVoiceover = { importVoiceoverLauncher.launch(arrayOf("audio/*", "video/*")) },
                     onExportLosslessSlices = controller::batchExportLosslessSlices,
                     onAddVideoAsset = { addVideoAssetLauncher.launch(arrayOf("video/*")) },
                     onAddAudioAsset = { addAudioAssetLauncher.launch(arrayOf("audio/*")) },
                     onAddImageAsset = { addImageAssetLauncher.launch(arrayOf("image/*")) },
                     onReplacePrimaryVideo = launchPicker,
+                    onDismiss = controller::dismissSheet,
+                )
+            }
+        }
+        VideoStudioSheet.VOICEOVER -> {
+            if (state.plan != null) {
+                VideoVoiceoverSheet(
+                    initialConfig = state.azureTtsConfig,
+                    isSynthesizing = state.isSynthesizingVoiceover,
+                    onSaveConfig = controller::saveAzureTtsConfig,
+                    onSynthesize = controller::synthesizeVoiceover,
                     onDismiss = controller::dismissSheet,
                 )
             }
@@ -602,7 +614,7 @@ private fun VideoStudioTopBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (state.isApplyingPatch || state.isAutoReframing || state.isAddingAsset) {
+                if (state.isApplyingPatch || state.isAutoReframing || state.isAddingAsset || state.isSynthesizingVoiceover) {
                     DsBlockScanIndicator(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         blockCount = 4,

@@ -91,6 +91,137 @@ object VideoVoiceoverSynthesizer {
     }
 
     /**
+     * Synthesizes [script] automatically via official Azure AI Speech REST TTS when configured
+     * (zero download, 24 kHz mono 16-bit PCM), falling back to local offline Kokoro TTS otherwise.
+     */
+    suspend fun synthesizeScriptAuto(
+        context: Context,
+        script: String,
+        outputFile: File,
+        voice: String? = null,
+        speed: Float = 1.05f,
+        pauseBetweenSentencesMs: Long = 160L,
+        language: String = "zh",
+        azureConfig: AzureSpeechTtsConfig? = null,
+    ): VoiceoverResult {
+        val resolvedAzure = azureConfig ?: AzureSpeechTtsClient.loadConfig(context)
+        return if (resolvedAzure.isConfigured) {
+            synthesizeScriptAzure(
+                script = script,
+                outputFile = outputFile,
+                azureConfig = resolvedAzure,
+                voiceOverride = voice,
+                speed = speed,
+                pauseBetweenSentencesMs = pauseBetweenSentencesMs,
+                language = language,
+            )
+        } else {
+            val localVoice = voice?.takeIf { it.isNotBlank() && !AzureSpeechTtsClient.isAzureVoiceId(it) }
+                ?: "zf_xiaobei"
+            try {
+                synthesizeScript(
+                    context = context,
+                    script = script,
+                    outputFile = outputFile,
+                    voice = localVoice,
+                    speed = speed,
+                    pauseBetweenSentencesMs = pauseBetweenSentencesMs,
+                    language = language,
+                )
+            } catch (err: Exception) {
+                throw IllegalStateException(
+                    "尚未配置微软 Azure 语音 API（每月免费 50 万字），且本地离线配音不可用：${err.message ?: "未安装模型"}",
+                    err,
+                )
+            }
+        }
+    }
+
+    /**
+     * Synthesizes [script] online via official Microsoft Azure AI Speech REST API into [outputFile],
+     * deriving exact sentence-level [Transcript] timings directly from returned 24 kHz PCM bytes.
+     */
+    suspend fun synthesizeScriptAzure(
+        script: String,
+        outputFile: File,
+        azureConfig: AzureSpeechTtsConfig,
+        voiceOverride: String? = null,
+        speed: Float = 1.05f,
+        pauseBetweenSentencesMs: Long = 160L,
+        language: String = "zh",
+    ): VoiceoverResult = withContext(Dispatchers.IO) {
+        val sentences = splitScriptSentences(script)
+        require(sentences.isNotEmpty()) { "配音文案不能为空" }
+
+        val pcmBuffer = ByteArrayOutputStream()
+        val tokens = mutableListOf<Token>()
+        val pauseBytes = ByteArray(
+            ((pauseBetweenSentencesMs.coerceIn(0L, 1_500L) * SAMPLE_RATE_HZ / 1000L) * BYTES_PER_SAMPLE).toInt(),
+        )
+
+        var cursorBytes = 0L
+        sentences.forEachIndexed { idx, sentence ->
+            val startMs = pcmBytesToDurationMs(cursorBytes)
+            val sentencePcm = AzureSpeechTtsClient.synthesizeSentencePcm(
+                config = azureConfig,
+                text = sentence,
+                voiceOverride = voiceOverride,
+                speed = speed.coerceIn(0.6f, 1.8f),
+            )
+            // Ensure 16-bit PCM sample alignment (even byte count).
+            val alignedLen = sentencePcm.size and 1.inv()
+            if (alignedLen > 0) {
+                pcmBuffer.write(sentencePcm, 0, alignedLen)
+                cursorBytes += alignedLen.toLong()
+            }
+            val endMs = pcmBytesToDurationMs(cursorBytes).coerceAtLeast(startMs + 100L)
+            tokens += Token(
+                id = idx,
+                text = sentence,
+                startMs = startMs,
+                endMs = endMs,
+                kind = TokenKind.WORD,
+                deleted = false,
+                confidence = 1.0f,
+                timingAccuracy = "azure_tts_exact",
+            )
+            if (idx < sentences.lastIndex && pauseBytes.isNotEmpty()) {
+                pcmBuffer.write(pauseBytes)
+                cursorBytes += pauseBytes.size.toLong()
+            }
+        }
+
+        val pcmBytes = pcmBuffer.toByteArray()
+        check(pcmBytes.isNotEmpty()) { "微软在线配音未生成有效音频数据" }
+
+        outputFile.parentFile?.mkdirs()
+        FileOutputStream(outputFile).use { fos ->
+            fos.write(buildWavHeader(pcmBytes.size))
+            fos.write(pcmBytes)
+        }
+
+        val durationMs = pcmBytesToDurationMs(pcmBytes.size.toLong()).coerceAtLeast(1L)
+        val uriString = Uri.fromFile(outputFile).toString()
+        val probe = MediaProbe(
+            durationMs = durationMs,
+            width = 0,
+            height = 0,
+            fps = 0f,
+            hasAudio = true,
+            isHdr = false,
+            rotationDegrees = 0,
+            fileName = outputFile.name,
+            contentUri = uriString,
+        )
+        VoiceoverResult(
+            wavFile = outputFile,
+            contentUri = uriString,
+            probe = probe,
+            transcript = Transcript(language = language, tokens = tokens),
+        )
+    }
+
+    /**
      * Synthesizes [script] offline using local Kokoro TTS into [outputFile] and returns
      * its [MediaProbe] and exact sentence-timed [Transcript].
      */

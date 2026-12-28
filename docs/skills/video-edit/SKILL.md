@@ -18,12 +18,17 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 4. **预设护栏 + 智能体自主包装**：优先按场景选择 `shortFormPreset`（`feed_ad` / `talking_head` / `commentary_montage`）确立节奏、9:16 构图、字幕风格与 BGM 闪避基线，再按镜头语义自主决定是否启用局部裁切、关键帧、蒙版、特效、贴纸或画中画，克制使用、服务转化与观感。
 5. **每次修改都是增量 Patch，改完给清晰前后对比**：`video_plan` 增量合并并返回 `diff`（版本、成片时长、改动清单）。用 2–3 句讲清改动与当前版本号，并提醒可随时试播或撤回。
 
+## 字幕与标题排版
+
+先从 `video_inspect` 读取 `request.captionStyle.layout`。已锁定时沿用画幅、字体、字号、字形和位置，使用 `kind="title"` 更新标题内容和时段，按 `showTitle` 决定是否展示。口播单行，POV 和说明文案可分行，画面保持一个视觉重点。未锁定时按用户构图通过 `video_plan(layoutPreset="portrait" | "split" | "landscape")` 选排版。split 将字幕置于中线，双画面由视频轨道单独编排。用 `video_transcript(captionSheet=true, version=...)` 复核当前成片字幕，行格式为 [编号, 开始毫秒, 结束毫秒, 文字]。
+
 ## 六工具标准流程
 
 1. **`video_session`**：
    - `action="latest"` / `action="list"`：发现或切换已保存会话。
    - `action="add_asset"`：向素材池注册新的视频、图片/贴纸或音频素材（含离线 AI 配音 WAV、`asset: { assetId, kind: "video"|"image"|"audio", probe, label, audioProfile }`）。
    - `action="synthesize_voiceover"`：把用户提供、调研获取或看画面写好的文案（`script`）交给 Android 端 Kokoro 离线 TTS 合成带精确句级时码的配音 WAV，自动静音原片并挂为主配音轨，直接返回 `narrationBeats` 供后续按音频拆画面。
+   - `action="synthesize_voiceover"`：直接根据文案（`script`、可选 `speaker` 如微软 `zh-CN-XiaoxiaoNeural`/`zh-CN-YunxiNeural`、`speed`）优先调用已配置的微软 Azure 官方在线配音（未配置时自动回退本地离线 Kokoro）合成配音并自动挂为主配音轨，产出精确句级时码与节拍画像，零手动下载导入。
    - `action="undo"` / `action="select_version"`：一键撤回或切换任意历史版本。
 2. **`video_inspect`**：读取固定 `version`、源视频信息、素材池（`assets`）、独立音轨（`audioTracks`）、画中画（`pipTracks`）、贴片贴纸（`overlays`）、当前短视频预设（`shortFormPreset`）及时间轴。传 `assetId` 可直接抽取素材池中任意视频的源帧（`frameTimesMs` 1–12 点或 `sceneOverview: true`）。
 3. **`video_transcript`**：按固定 `version` 读取压缩口播/配音稿（`[#start..#end | 00.00-02.15]`，`~~删除线~~` 表示已标删词）。

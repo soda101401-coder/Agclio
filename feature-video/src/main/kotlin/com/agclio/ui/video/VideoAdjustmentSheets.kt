@@ -322,6 +322,7 @@ internal fun VideoAssetsSheet(
     contactSheetCount: Int,
     onSelectSamplingMode: (ShotSamplingMode) -> Unit,
     onIndexAssetPool: () -> Unit,
+    onOpenOnlineVoiceover: () -> Unit = {},
     onImportVoiceover: () -> Unit = {},
     onExportLosslessSlices: () -> Unit,
     onAddVideoAsset: () -> Unit,
@@ -348,9 +349,17 @@ internal fun VideoAssetsSheet(
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
             DsButton(
-                text = "导入配音（支持音频 / MP4 抽音轨并本地转写）",
-                onClick = onImportVoiceover,
+                text = "微软在线配音（晓晓 / 云希）",
+                onClick = onOpenOnlineVoiceover,
                 kind = DsButtonKind.PRIMARY,
+                enabled = !isAddingAsset,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            DsButton(
+                text = "导入本地配音文件",
+                onClick = onImportVoiceover,
+                kind = DsButtonKind.SECONDARY,
+                size = DsButtonSize.COMPACT,
                 enabled = !isAddingAsset,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1029,7 +1038,7 @@ internal fun UniformToggleRow(
 }
 
 @Composable
-private fun BorderlessFormFieldRow(
+internal fun BorderlessFormFieldRow(
     label: String,
     value: String,
     placeholder: String,

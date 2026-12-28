@@ -14,6 +14,8 @@ import androidx.core.content.FileProvider
 import com.agclio.core.video.AspectRatio
 import com.agclio.core.video.AsrTranscriber
 import com.agclio.core.video.AssetKind
+import com.agclio.core.video.AzureSpeechTtsClient
+import com.agclio.core.video.AzureSpeechTtsConfig
 import com.agclio.core.video.ClipEditOp
 import com.agclio.core.video.CropFitMode
 import com.agclio.core.video.CropRect
@@ -79,6 +81,7 @@ enum class VideoStudioSheet {
     PACKAGING,
     PACING,
     ASSETS,
+    VOICEOVER,
     SHOT_PICKER,
     EXPORT,
     ASR_CONFIG,
@@ -128,6 +131,8 @@ data class VideoStudioUiState(
     val isSlicingExport: Boolean = false,
     val importedFonts: List<ImportedFont> = emptyList(),
     val isImportingFont: Boolean = false,
+    val azureTtsConfig: AzureSpeechTtsConfig = AzureSpeechTtsConfig(),
+    val isSynthesizingVoiceover: Boolean = false,
 ) {
     val isBusyIngesting: Boolean get() = ingestStage != null
     val isExporting: Boolean
@@ -277,6 +282,7 @@ class VideoStudioController(
             asrApiKey = KeystoreSecretPrefs.getOrMigratePlaintext(appContext, prefs, KEY_ASR_API_KEY, SECRET_NAMESPACE, KEY_ASR_API_KEY),
             asrModel = prefs.getString(KEY_ASR_MODEL, "whisper-1") ?: "whisper-1",
             preferCloudAsr = prefs.getBoolean(KEY_PREFER_CLOUD_ASR, false),
+            azureTtsConfig = AzureSpeechTtsClient.loadConfig(appContext),
         ),
     )
         private set
@@ -337,6 +343,7 @@ class VideoStudioController(
             workspaceTab = if (replaceSource) VideoStudioWorkspaceTab.TRANSCRIPT else previous.workspaceTab,
             isAutoReframing = false,
             isAddingAsset = false,
+            isSynthesizingVoiceover = false,
             isIndexingShots = if (replaceSource) false else previous.isIndexingShots,
             isSlicingExport = if (replaceSource) false else previous.isSlicingExport,
         )
@@ -528,7 +535,7 @@ class VideoStudioController(
                     exportState = null, savedToGalleryMessage = null, audioSkippedReason = null, errorMessage = null, syncBannerMessage = null,
                     workspaceTab = VideoStudioWorkspaceTab.TRANSCRIPT, shotCards = emptyList(), shotSheet = null,
                     contactSheetCount = 0, replacingEntryId = null, isAutoReframing = false, isAddingAsset = false,
-                    isIndexingShots = false, isSlicingExport = false)
+                    isSynthesizingVoiceover = false, isIndexingShots = false, isSlicingExport = false)
             }
             recentScope = null
             state = state.copy(recentSessions = emptyList())
@@ -955,6 +962,76 @@ class VideoStudioController(
                     state = state.copy(
                         isAddingAsset = false,
                         errorMessage = failure.message ?: "添加素材失败",
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveAzureTtsConfig(region: String, apiKey: String, voice: String) {
+        val saved = AzureSpeechTtsClient.saveConfig(appContext, region, apiKey, voice)
+        state = state.copy(
+            azureTtsConfig = saved,
+            syncBannerMessage = if (saved.isConfigured) {
+                "已保存微软 Azure 语音配置 · ${saved.region}"
+            } else {
+                "已更新 Azure 语音配置"
+            },
+        )
+    }
+
+    fun synthesizeVoiceover(
+        script: String,
+        region: String,
+        apiKey: String,
+        voice: String,
+        speed: Float,
+    ) {
+        val plan = state.plan ?: return
+        val uri = state.sourceUri ?: return
+        val previous = sessionScope ?: return
+        if (state.isSynthesizingVoiceover || state.isApplyingPatch) return
+        val cleanScript = script.trim()
+        if (cleanScript.isEmpty()) return
+
+        val savedConfig = AzureSpeechTtsClient.saveConfig(appContext, region, apiKey, voice)
+        val revision = beginOperation()
+        state = state.copy(
+            azureTtsConfig = savedConfig,
+            isSynthesizingVoiceover = true,
+            errorMessage = null,
+        )
+        activeJob = scope.launch {
+            try {
+                val owner = selectedScope(previous)
+                if (!operations.isCurrent(revision)) return@launch
+                val added = pipeline.synthesizeAndAttachVoiceover(
+                    planId = plan.planId,
+                    script = cleanScript,
+                    voice = savedConfig.voice,
+                    speed = speed,
+                    azureConfig = savedConfig,
+                    scope = owner,
+                )
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner) && added.snapshot.plan.planId == plan.planId) {
+                    "剪辑工程已切换，请刷新。"
+                }
+                state = state.copy(activeSheet = VideoStudioSheet.NONE)
+                publish(
+                    snapshot = added.snapshot,
+                    owner = owner,
+                    uri = uri,
+                    replaceSource = false,
+                    syncNotice = "已合成并挂载配音 · ${added.asset.label ?: added.asset.assetId} · v${added.snapshot.activeVersion}",
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (operations.isCurrent(revision)) {
+                    state = state.copy(
+                        isSynthesizingVoiceover = false,
+                        errorMessage = failure.message ?: "微软在线配音合成失败",
                     )
                 }
             }

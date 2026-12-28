@@ -204,6 +204,53 @@ class VideoStudioPipeline(
         }
     }
 
+    suspend fun synthesizeAndAttachVoiceover(
+        planId: String,
+        script: String,
+        voice: String? = null,
+        speed: Float = 1.05f,
+        azureConfig: AzureSpeechTtsConfig? = null,
+        scope: VideoBridgeClient.Scope? = null,
+    ): VideoBridgeClient.AddedAssetResult {
+        val captured = scope ?: bridgeClient.captureScope()
+        val dir = File(appContext.filesDir, "video_voiceovers").apply { mkdirs() }
+        val wavFile = File(dir, "vo_${planId}_${System.currentTimeMillis()}.wav")
+        val synthesized = try {
+            VideoVoiceoverSynthesizer.synthesizeScriptAuto(
+                context = appContext,
+                script = script,
+                outputFile = wavFile,
+                voice = voice,
+                speed = speed,
+                azureConfig = azureConfig,
+            )
+        } catch (err: Exception) {
+            runCatching { wavFile.delete() }
+            throw err
+        }
+        val audioProfile = runCatching { AudioBeatAnalyzer.analyzeWav(synthesized.wavFile) }.getOrNull()
+        val voiceLabel = AzureSpeechTtsClient.CURATED_VOICES
+            .firstOrNull { it.id == (voice ?: azureConfig?.voice) }
+            ?.displayName
+            ?.let { "微软配音 · $it" }
+            ?: "在线 AI 配音"
+        return try {
+            bridgeClient.addAsset(
+                planId = planId,
+                probe = synthesized.probe,
+                kind = AssetKind.AUDIO,
+                label = voiceLabel,
+                transcript = synthesized.transcript,
+                useAsVoiceover = true,
+                audioProfile = audioProfile,
+                scope = captured,
+            )
+        } catch (err: Exception) {
+            runCatching { wavFile.delete() }
+            throw err
+        }
+    }
+
     suspend fun getStoryboard(
         planId: String,
         scope: VideoBridgeClient.Scope? = null,
