@@ -483,7 +483,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         if opencode.as_ref().is_some_and(opencode_proxy::OpenCodeProxy::manages_instances) {
             capabilities.push("opencode-instances-v1");
         }
-        if owns_opencode {capabilities.extend(["opencode-owned-v1","opencode-remote-config-v1"]);}
+        if owns_opencode {capabilities.extend(["opencode-owned-v1","opencode-remote-config-v1","opencode-mcp-inventory-v1"]);}
     }
     if auth.is_none() {
         capabilities.retain(|cap| *cap == "health");
@@ -526,7 +526,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         if let Some(upstream) = opencode {
             protected = protected.merge(opencode_proxy::routes(upstream));
         }
-        if let Some(config)=remote_opencode_config {protected=protected.merge(config.routes());}
+        if let (Some(config), Some(proxy)) = (remote_opencode_config, opencode_for_runtime.clone()) {
+            protected = protected.merge(config.routes(proxy));
+        }
         protected = protected
             .route("/api/server/info", any(server_info::info))
             .route("/api/status", any(status))

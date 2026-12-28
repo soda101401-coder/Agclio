@@ -20,8 +20,8 @@ use std::{
 };
 use tokio::sync::watch;
 
-#[path = "opencode_usage_home.rs"]
-mod usage_home;
+#[path = "opencode_mcp.rs"] mod mcp;
+#[path = "opencode_usage_home.rs"] mod usage_home;
 pub(crate) use usage_home::UsageHome;
 
 type Instances = Arc<std::sync::Mutex<std::collections::BTreeMap<String, Arc<Endpoint>>>>;

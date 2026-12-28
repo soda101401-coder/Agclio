@@ -79,6 +79,16 @@ fn owned_directory(home:&Path,identity:&str)->io::Result<(PathBuf,File)> {
     Ok((dir, owner))
 }
 
+pub(crate) fn profile_for_config_directory(path: &Path) -> Option<String> {
+    if path.file_name()?.to_str()? != "opencode-agclio" {return None}
+    let config=path.parent()?;if config.file_name()?.to_str()? != "config"{return None}
+    let xdg=config.parent()?;if xdg.file_name()?.to_str()? != "xdg"{return None}
+    let profile=xdg.parent()?;let profiles=profile.parent()?;
+    if profiles.file_name()?.to_str()? != "profiles"||profiles.parent()?.file_name()?.to_str()? != "agent-data"{return None}
+    let profile=profile.file_name()?.to_str()?;
+    crate::session_runtime::types::SessionKey::validated(profile,crate::session_runtime::types::ProviderId::Opencode,"probe").ok().map(|k|k.profile)
+}
+
 fn command_directory(state: &ConfigState, c: &Command) -> io::Result<(PathBuf, Option<Arc<File>>)> {
     if let Some((dir, lease)) = &state.remote {
         if c.directory.is_some() || !c.extra.is_empty() {
@@ -325,6 +335,27 @@ fn redact_mcp_servers(servers: &Value) -> Value {
     Value::Object(out)
 }
 
+fn mcp_inventory(saved: &Value, live: Vec<Value>) -> Vec<Value> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let live: BTreeMap<_, _> = live.iter().filter_map(|row| Some((row["name"].as_str()?, row))).collect();
+    let saved = saved.as_object();
+    let names: BTreeSet<_> = saved.into_iter().flat_map(|map| map.keys().map(String::as_str))
+        .chain(live.keys().copied()).filter(|name| !name.trim().is_empty()).collect();
+    names.into_iter().map(|name| {
+        let config = saved.and_then(|map| map.get(name));
+        let state = live.get(name).copied().unwrap_or(&Value::Null);
+        json!({
+            "name": name,
+            "saved": config.is_some(),
+            "config": config.filter(|value| value.is_object()),
+            "status": state["status"]["status"].as_str(),
+            "error": state["status"]["error"].as_str(),
+            "integrationId": state["integrationID"].as_str(),
+            "title": state["title"].as_str(),
+        })
+    }).collect()
+}
+
 fn restore_redacted_map(previous_map: Option<&Map<String, Value>>, incoming: &Value) -> Value {
     let Some(map) = incoming.as_object() else {
         return incoming.clone();
@@ -392,7 +423,7 @@ fn run(state: &ConfigState, c: Command) -> io::Result<Value> {
             let servers=object_field(object_field(&mut config,"mcp")?,"servers")?;if enable{servers.insert(c.id,update_mcp_server(None,expected.clone())?);}else{servers.remove(&c.id);}
             json!({"success":true})
         },
-        "mcp.list" => {
+        "mcp.list" | "mcp.inventory" => {
             let raw = config.get("mcp").and_then(|m| m.get("servers")).cloned().unwrap_or_else(|| json!({}));
             return Ok(json!({"success":true,"servers": redact_mcp_servers(&raw)}));
         }
@@ -476,8 +507,30 @@ fn model_request(state: &ConfigState, c: Command) -> io::Result<(String,String,b
 }
 async fn command(State(state): State<ConfigState>, proxy: Option<Extension<OpenCodeProxy>>,
     headers: HeaderMap, Json(command): Json<Command>) -> Response {
-    let reload = headers.contains_key("x-agclio-opencode-generation")
-        && matches!(command.action.as_str(), "providers.add" | "providers.update" | "providers.delete" | "mcp.put" | "mcp.delete" | "mcp.apply");
+    let generation = headers.get("x-agclio-opencode-generation");
+    // Existing remote clients own the second (reload) request. Only clients
+    // using the negotiated inventory contract give that step to this handler.
+    let remote_reload = state.remote.is_some() &&
+        headers.get("x-agclio-opencode-config-reload").is_some_and(|v| v == "1");
+    let reload = (state.remote.is_none() && generation.is_some() &&
+        matches!(command.action.as_str(), "providers.add" | "providers.update" | "providers.delete" | "mcp.put" | "mcp.delete" | "mcp.apply"))
+        || (remote_reload && matches!(command.action.as_str(), "mcp.put" | "mcp.delete"));
+    let inventory = if command.action == "mcp.inventory" {
+        let remote = state.remote.is_some();
+        let native = match (remote || generation.is_some(), proxy.as_ref()) {
+            (false, _) => Ok(Vec::new()),
+            (true, Some(Extension(proxy))) => {
+                let scope = command.directory.as_deref().and_then(profile_for_config_directory);
+                proxy.mcp_status(&headers, remote, scope.as_deref(), &command.value).await
+            }
+            (true, None) => Err(StatusCode::SERVICE_UNAVAILABLE),
+        };
+        match native {
+            Ok(rows) => Some(rows),
+            Err(status) => return (status, [(header::CACHE_CONTROL, "no-store")],
+                Json(json!({"success": false, "error": "OpenCode 原生 MCP 状态未确认。"}))).into_response(),
+        }
+    } else { None };
     let result = if command.action=="models.fetch" {
         match tokio::task::spawn_blocking(move || model_request(&state,command)).await {
             Ok(Ok((base,key,anthropic,owner))) => {
@@ -491,11 +544,14 @@ async fn command(State(state): State<ConfigState>, proxy: Option<Extension<OpenC
     } else {tokio::task::spawn_blocking(move || run(&state, command)).await};
     let (code, body) = match result {
         Ok(Ok(body)) => {
+            if let Some(rows) = inventory {
+                let reply = json!({"success": true, "inventory": mcp_inventory(&body["servers"], rows)});
+                return (StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], Json(reply)).into_response();
+            }
             let reload_failed = if reload {
-                if let Some(Extension(proxy)) = proxy {
-                    proxy.reload(&headers).await.is_err()
-                } else {
-                    false
+                match proxy {
+                    Some(Extension(proxy)) => proxy.reload(&headers).await.is_err(),
+                    None => remote_reload,
                 }
             } else {
                 false
@@ -526,8 +582,9 @@ impl RemoteConfig {
         Ok(Self(state))
     }
     pub(crate) fn path(&self)->PathBuf{self.0.remote.as_ref().expect("fixed remote config").0.join(CONFIG)}
-    pub(crate) fn routes<S:Clone+Send+Sync+'static>(self)->Router<S>{
+    pub(crate) fn routes<S:Clone+Send+Sync+'static>(self, proxy:OpenCodeProxy)->Router<S>{
         Router::new().route("/api/opencode/config",post(command))
+            .layer(Extension(proxy))
             .layer(axum::extract::DefaultBodyLimit::max(2*1024*1024)).with_state(self.0)
     }
 }
@@ -540,6 +597,10 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(state: ConfigState, proxy
         None => routes,
     }
 }
+
+#[cfg(test)]
+#[path = "opencode_mcp_tests.rs"]
+mod mcp_tests;
 
 #[cfg(test)]
 mod tests {

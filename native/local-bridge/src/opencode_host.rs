@@ -145,15 +145,6 @@ impl Host {
     }
 
     pub(crate) fn attach_team_state(&self,state:crate::services::mcp_team::TeamMcpState,addr:std::net::SocketAddr){*self.team.lock().unwrap()=Some((state,addr));}
-    fn team_profile(path:&std::path::Path)->Option<String>{
-        if path.file_name()?.to_str()? != "opencode-agclio" {return None}
-        let config=path.parent()?;if config.file_name()?.to_str()? != "config"{return None}
-        let xdg=config.parent()?;if xdg.file_name()?.to_str()? != "xdg"{return None}
-        let profile=xdg.parent()?;let profiles=profile.parent()?;
-        if profiles.file_name()?.to_str()? != "profiles"||profiles.parent()?.file_name()?.to_str()? != "agent-data"{return None}
-        let profile=profile.file_name()?.to_str()?;
-        crate::session_runtime::types::SessionKey::validated(profile,crate::session_runtime::types::ProviderId::Opencode,"probe").ok().map(|k|k.profile)
-    }
     async fn bind(&self, mut plan: Bind) -> io::Result<Value> {
         let slot = self.instances.lock().unwrap().entry(plan.runtime_id.clone()).or_default().clone();
         let mut current = slot.lock().await;
@@ -181,7 +172,7 @@ impl Host {
         self.config.prepare(plan.config_directory.clone())?;
         let wants_team=plan.env.get("AGCLIO_OC_TEAM_STDIN").is_some_and(|v|v=="1")||plan.argv.iter().any(|v|v=="AGCLIO_OC_TEAM_STDIN=1");
         let team=self.team.lock().unwrap().clone();
-        let bound_profile=Self::team_profile(&plan.config_directory);
+        let bound_profile=crate::opencode_config::profile_for_config_directory(&plan.config_directory);
         let usage_home=crate::bootstrap::android().and_then(|android|
             crate::opencode_proxy::UsageHome::from_launch(&android.files_dir,bound_profile.as_deref()?,
                 &plan.runtime_id,&plan.config_directory,&plan.argv,&plan.env));

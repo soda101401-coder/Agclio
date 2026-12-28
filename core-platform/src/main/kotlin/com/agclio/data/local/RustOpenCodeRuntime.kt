@@ -8,6 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -178,6 +180,25 @@ object RustOpenCodeRuntime {
                 request(host, binding)
             }
         }
+
+    /** Pass the observed owner and Android paths to the existing Rust config service. */
+    suspend fun <T> withMcpInventoryRequest(
+        context: Context, runtimeId: String, profile: String, directory: String?, observed: Connection?,
+        read: suspend (Request) -> T,
+    ): T = withContext(Dispatchers.IO) {
+        val runtime = selected(context, runtimeId)
+        val host = observed?.host ?: LocalServerManager.ensureRustHost(context)
+        RuntimeEnvironments.withUse(runtime) {
+            val target = JSONObject().put("runtimeId", runtimeId).put("directory", directory ?: JSONObject.NULL)
+            val body = JSONObject().put("action", "mcp.inventory").put("value", target)
+                .put("directory", configDirectory(context, runtime, profile))
+            val request = Request.Builder().url("${host.baseUrl}/api/local/opencode/config")
+                .header(host.authHeaderName, "1").apply {
+                    observed?.let { header("X-Agclio-OpenCode-Generation", it.generation) }
+                }.post(body.toString().toRequestBody("application/json".toMediaType())).build()
+            read(request)
+        }
+    }
 
     /** Inspect the current binding without starting or replacing a process. */
     suspend fun activeConnection(context: Context, runtimeId: String? = null): Connection? = withContext(Dispatchers.IO) {

@@ -5,6 +5,9 @@ import com.agclio.data.agent.pollRemoteAgentCliJob
 import com.agclio.data.agent.startRemoteAgentCliJob
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.local.sharedBridgeScope
+import com.agclio.data.local.AgentPersistentStorage
+import com.agclio.data.local.RustPublicServices
+import com.agclio.data.local.hasSharedBridgeCapability
 import com.agclio.data.local.RustOpenCodeRuntime
 import com.agclio.data.local.SharedHttpClient
 import android.content.Context
@@ -179,6 +182,32 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }
     }
 
+    private fun remoteMcpInventorySupported() =
+        RustPublicServices.hasSharedBridgeCapability("opencode-mcp-inventory-v1")
+
+    private suspend fun remoteConfig(
+        scope: PinnedBridgeScope, action: String, id: String = "", value: org.json.JSONObject? = null,
+        rustReload: Boolean = false,
+    ): org.json.JSONObject {
+        val payload = org.json.JSONObject().put("action", action).put("id", id)
+            .put("value", value ?: org.json.JSONObject.NULL)
+        val request = Request.Builder().url("${scope.base}/api/opencode/config")
+            .post(payload.toString().toRequestBody(jsonType)).apply {
+                if (rustReload) header("X-Agclio-OpenCode-Config-Reload", "1")
+            }.build()
+        val http = client.newBuilder().retryOnConnectionFailure(false).build()
+        return readConfig(http.newCall(request))
+    }
+
+    private suspend fun readConfig(call: Call): org.json.JSONObject =
+        readCall(call) { response ->
+            val result = org.json.JSONObject(response.body?.string().orEmpty())
+            check(response.isSuccessful && result.optBoolean("success")) {
+                result.optString("error", "OpenCode 配置请求失败")
+            }
+            result
+        }
+
     private suspend fun execute(
         request: Request, binding: RustOpenCodeRuntime.Connection? = null,
         nativeHttp: OkHttpClient = directClient,
@@ -196,7 +225,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             val segments = request.url.pathSegments.drop(2)
             val id = segments.getOrNull(1).orEmpty()
             val action = when {
-                relative == "/mcp" && request.method == "GET" -> "mcp.list"
                 segments.size == 2 && segments.first() == "mcp" && request.method == "PUT" -> "mcp.put"
                 segments.size == 2 && segments.first() == "mcp" && request.method == "DELETE" -> "mcp.delete"
                 relative == "/custom-providers/fetch-models" && request.method == "POST" -> "models.fetch"
@@ -226,16 +254,11 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                 check(mcpDeletionLocation == null || mcpDeletionLocation.base == base) { "OpenCode 远程连接已切换" }
                 fun verify() = scope.verify(managedRemote(), "OpenCode 远程连接已切换")
                 verify()
-                val payload = org.json.JSONObject().put("action", action).put("id", id).put("value", body ?: org.json.JSONObject.NULL)
-                val http = client.newBuilder().retryOnConnectionFailure(false).build()
-                val result = readCall(http.newCall(Request.Builder().url("$base/api/opencode/config")
-                    .post(payload.toString().toRequestBody(jsonType)).build())) { response ->
-                    val value = org.json.JSONObject(response.body?.string().orEmpty())
-                    check(response.isSuccessful && value.optBoolean("success")) { value.optString("error", "OpenCode 配置请求失败") }
-                    value.toString()
-                }
+                val rustReload = (action == "mcp.put" || action == "mcp.delete") && remoteMcpInventorySupported()
+                val result = remoteConfig(scope, action, id, body, rustReload)
                 verify()
-                if (action !in setOf("providers.list", "mcp.list", "models.fetch")) {
+                if (!rustReload && action !in setOf("providers.list", "models.fetch")) {
+                    val http = client.newBuilder().retryOnConnectionFailure(false).build()
                     try {
                         readCall(http.newCall(Request.Builder().url("$base/api/opencode/x/location/reload")
                             .post("{}".toRequestBody(jsonType)).build())) { response -> check(response.isSuccessful) }
@@ -243,7 +266,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (failure: Exception) { throw java.io.IOException("配置已保存，但 OpenCode 尚未重新加载；请重启后检查。", failure) }
                 }
-                return@withContext result
+                return@withContext result.toString()
             }
             // Local v2 must never silently fall through to a different backend.
             // Install/update is handled explicitly by LocalCliJobs; only
@@ -493,6 +516,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     suspend fun forwardOAuthCallback(callbackUrl:String,location:McpLocation?=null):Result<Unit> = nativeAuth("oauth_callback",location,kotlinx.serialization.json.buildJsonObject{put("url",kotlinx.serialization.json.JsonPrimitive(callbackUrl))}).map{}
 
     /** One MCP server as Settings shows it. [saved]: added from the app (it can be removed there). */
+    @Serializable
     data class McpServer(val name: String, val saved: Boolean, val config: JsonObject?, val status: String?, val error: String?,
         val integrationId: String? = null, val title: String? = null)
 
@@ -641,31 +665,50 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             Unit
         }.onFailure { if (it is CancellationException) throw it }
 
-    /** The servers the app added plus every server OpenCode reports (the user's own config included), with their status. */
+    /** Read the saved declarations and observed native MCP state for one owner. */
     suspend fun mcpList(location: McpLocation? = null): Result<List<McpServer>> = runCatching {
-        if (location != null) checkLocation(location, requireRunning = false)
-        val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp")).get().build(),
-            runtimeId = location?.runtimeId, scopedNative = location?.native)).obj()
-        if (o.bool("success") == false) error(o.str("error") ?: "Could not list the MCP servers")
-        val saved = o.o("servers") ?: JsonObject(emptyMap())
-        val liveStatus = if (managedRemote()) get("/mcp", location).getOrThrow().obj()
-        else if (location != null) {
-            if (location.native && location.connection == null) null
-            else get("/mcp", location).getOrThrow().obj()
-        } else if (usesRustRuntime()) {
-            val binding = RustOpenCodeRuntime.activeConnection(nativeContext())
-            binding?.let {
-                OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/x/mcp")).get().build(), it)).obj()
+        withContext(Dispatchers.IO) {
+            val native = location?.native ?: usesRustRuntime()
+            val context = if (native) nativeContext() else null
+            val profile = context?.let(AgentPersistentStorage::activeProfile)
+            val target = location ?: mcpLocation(null)
+            checkLocation(target, requireRunning = false)
+            val response = if (context != null) {
+                RustOpenCodeRuntime.withMcpInventoryRequest(context, checkNotNull(target.runtimeId), checkNotNull(profile),
+                    target.directory, target.connection) { request -> readConfig(directClient.newCall(request)) }
+            } else {
+                val scope = PinnedBridgeScope()
+                check(scope.base == target.base) { "OpenCode 远程连接已切换" }
+                scope.verify(managedRemote(), "OpenCode 远程连接已切换")
+                if (!remoteMcpInventorySupported()) {
+                    val legacy = legacyRemoteMcpList(scope, target)
+                    scope.verify(managedRemote(), "OpenCode 远程连接已切换")
+                    return@withContext legacy
+                }
+                val value = org.json.JSONObject().put("directory", target.directory ?: org.json.JSONObject.NULL)
+                remoteConfig(scope, "mcp.inventory", value = value).also {
+                    scope.verify(managedRemote(), "OpenCode 远程连接已切换")
+                }
             }
-        } else null
-        if (location != null) checkLocation(location, requireRunning = false)
-        val live = liveStatus.a("data").orEmpty().mapNotNull { it.obj() }.associateBy { it.str("name").orEmpty() }
-        (saved.keys + live.keys).filter { it.isNotBlank() }.distinct().sorted().map { name ->
-            val st = live[name]?.o("status")
-            McpServer(name, name in saved.keys, saved[name]?.obj(), st.str("status"), st.str("error"),
-                live[name].str("integrationID"), live[name].str("title"))
+            checkLocation(target, requireRunning = false)
+            check(context == null || profile == AgentPersistentStorage.activeProfile(context)) { "OpenCode 配置已切换，请刷新。" }
+            OpenCodeJson.decodeFromString<List<McpServer>>(response.getJSONArray("inventory").toString())
         }
     }.onFailure { if (it is CancellationException) throw it }
+
+    /** Servers that do not advertise the Rust inventory contract still speak two separate reads. */
+    private suspend fun legacyRemoteMcpList(scope: PinnedBridgeScope, location: McpLocation): List<McpServer> {
+        val o = OpenCodeJson.parseToJsonElement(remoteConfig(scope, "mcp.list").toString()).obj()
+        val saved = o.o("servers") ?: JsonObject(emptyMap())
+        scope.verify(managedRemote(), "OpenCode 远程连接已切换")
+        val live = get("/mcp", location).getOrThrow().obj().a("data").orEmpty()
+            .mapNotNull { it.obj() }.associateBy { it.str("name").orEmpty() }
+        return (saved.keys + live.keys).filter { it.isNotBlank() }.sorted().map { name ->
+            val st = live[name]?.o("status")
+            McpServer(name, name in saved, saved[name]?.obj(), st.str("status"), st.str("error"),
+                live[name].str("integrationID"), live[name].str("title"))
+        }
+    }
 
     /** Adds (or replaces) a local MCP server (a command OpenCode starts) for every OpenCode chat. */
     suspend fun addLocalMcp(name: String, command: List<String>, env: Map<String, String>,
