@@ -86,6 +86,7 @@ Rust CLI 核心不扩展为 Android 系统服务；APP 控制系统进程与设�
 - 无障碍已连接、手机控制就绪且本地 Bridge 已运行时，Android 主进程预先建立一条本机 WebSocket，连接时发送工具目录。主进程通过私有 Binder 请 `:runtime` 按当前 profile、宿主代次向 Rust 申请一次性票据，票据 15 秒内有效。主进程不持有宿主管理密钥。暂停、停止、关闭无障碍、切换 profile 或离开本地模式时断开旧连接。断线后只重建连接，绝不重放操作。空闲时不采集画面、不唤醒 CLI、不阻止系统回收进程。
 - 新建本地 Codex 会话时，Rust 在 `thread/start` 前消费 `agclioPhone`，从当前连接读取目录并合并到 `dynamicTools`。首次连接最多等 2 秒，超时仍可创建会话。已有会话沿用原生工具集，`thread/resume` 不追加工具。其他 Agent 继续使用共享 Android MCP，直接进入同一个 Android 执行器。两种入口从同一份定义生成工具参数，支持相同的单步操作回读和批量操作。内置 MCP 目录按进程复用，外部提供的目录仍动态读取。Rust 按当前连接实际声明的工具分派。
 - Rust 收到 `item/tool/call` 后按原生创建/恢复回执核对 SessionStore 中的真实运行绑定及代次，再核对订阅、权限和活动回合，经已认证 WebSocket 直达主进程；原生回合完成、用户中断、退订或 CLI 停止会撤销在途请求并取消旧连接上的执行，不重放已派发动作。主进程只核对当前真实本地会话焦点、用户已开启的手机操控和 Android 权限，不等待异步聊天快照或 UI 回合投影。宿主不再按动作、坐标或标签逐项审批。暂停、停止、批量中断、Android 权限、独立 Shizuku/ADB 授权和各 CLI 自身权限保持有效。操作可用 `include_final_snapshot` 一次返回前台精简控件树。截图用二进制帧传送，前四字节为大端 JSON 头长度，随后是 UTF-8 回执和 JPEG。Rust 写回 Codex 时生成图片数据 URL。
+- 原生工具与兼容 MCP 共用 Android 控件树读取器。读取前台根节点和遍历子节点时沿用系统混合预取策略，请求系统将每批预取结果与目标节点一起返回。批量操作已核验的根节点直接复用，不另建跨请求缓存。复测时固定页面和参数，分开统计首轮与后续轮次。对照 AndroidPhoneHost 的 hostMs、treeMs，按 rootsMs、childrenMs、walkOtherMs、finishMs 区分取根、读取子节点、其余遍历与结果生成。childCalls 包含系统缓存命中，不代表跨进程次数。对比时核对 rows 和 truncated，日志不记录节点内容。
 - `AndroidPhoneHost` 记录 `connectMs`（建连至目录入队）、`hostMs`（单次处理至回执入队）、`idleMs`（等待界面稳定）和 JPEG 字节数。Rust 标准错误中的 `roundTripMs` 覆盖原生请求到写回，不含模型推理。耗时区间有重叠，不相加。日志不记录工具参数或画面。
 
 ## 5. 运行环境与数据

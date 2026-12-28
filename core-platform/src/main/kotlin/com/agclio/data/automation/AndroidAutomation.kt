@@ -483,9 +483,11 @@ object AndroidAutomation {
         val bounds = args.optBoolean("include_bounds")
         val previous = previousSnapshot
         forgetElements()
+        val read = AndroidUiTreeRead()
         val roots = if (allWindows) svc.windows.mapNotNull { w -> w.root?.let { "${w.title ?: it.packageName} (${windowType(w.type)})" to it } }
-        else listOfNotNull((checkedRoot ?: svc.rootInActiveWindow)?.let { "${it.packageName}" to it })
+        else listOfNotNull((checkedRoot ?: read.activeRoot(svc))?.let { "${it.packageName}" to it })
         if (roots.isEmpty()) return "No window content available (the screen may be off, or showing a secure lock screen)."
+        read.rootsReady()
         val shortRows = if (compact) linkedMapOf<String, String>() else null
         val out = StringBuilder()
         var count = 0
@@ -535,7 +537,7 @@ object AndroidAutomation {
             }
             for (i in 0 until node.childCount) {
                 if (truncated) return
-                node.getChild(i)?.let { walk(it, childDepth) }
+                read.child(node, i)?.let { walk(it, childDepth) }
             }
         }
 
@@ -543,16 +545,20 @@ object AndroidAutomation {
             out.append("Window: ").append(title).append('\n')
             walk(root, 1)
         }
-        if (shortRows != null) {
+        read.walkFinished()
+        val result = if (shortRows != null) {
             val root = roots.single().second
             val scope = UiSnapshot.scope(root.windowId, root.packageName?.toString().orEmpty(), filter, max, bounds)
             val snapshot = UiSnapshot.capture(scope, shortRows, truncated)
             previousSnapshot = snapshot
-            return snapshot.render(shortRows, previous, args.optString("since_snapshot"))
+            snapshot.render(shortRows, previous, args.optString("since_snapshot"))
+        } else {
+            if (count == 0) out.append(if (filter != null) "No elements match \"$filter\".\n" else "No readable elements; try android_screenshot.\n")
+            if (truncated) out.append("…more elements not shown; use filter or max_elements.\n")
+            out.toString()
         }
-        if (count == 0) out.append(if (filter != null) "No elements match \"$filter\".\n" else "No readable elements; try android_screenshot.\n")
-        if (truncated) out.append("…more elements not shown; use filter or max_elements.\n")
-        return out.toString()
+        read.report(count, truncated)
+        return result
     }
 
     private fun windowType(type: Int) = when (type) {
