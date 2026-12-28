@@ -563,6 +563,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
                             errorReason = dotVisibleReply(obj.optString("errorReason")).takeIf { it.isNotBlank() },
                             failed = failed || settledStatus == GroupBubbleStatus.FAILED,
                             executionTools = decodeDotExecutionTools(obj.optJSONArray("executionTools")),
+                            soloContextReceipt = obj.optString("soloContextReceipt").takeIf { it.isNotBlank() },
                             replyTo = obj.optJSONObject("replyTo")?.let { r ->
                                 val refId = r.optString("messageId", "").ifBlank { return@let null }
                                 val refSnippet = r.optString("snippet", "").ifBlank { return@let null }

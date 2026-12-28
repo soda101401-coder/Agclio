@@ -46,12 +46,12 @@ internal class GroupChatRouter(
     private val _messageReceipts = MutableStateFlow<Map<String, Map<String, GroupReadStatus>>>(emptyMap())
     val messageReceipts = _messageReceipts.asStateFlow()
 
-    private fun markMemberReceipt(userMessageId: String, memberId: String, status: GroupReadStatus) {
+    private fun markMemberReceipt(userMessageId: String, memberId: String, status: GroupReadStatus?) {
         _messageReceipts.update { current ->
             val updated = LinkedHashMap(current)
             val perMsg = LinkedHashMap(updated[userMessageId].orEmpty())
-            perMsg[memberId] = status
-            updated[userMessageId] = perMsg
+            if (status == null) perMsg.remove(memberId) else perMsg[memberId] = status
+            if (perMsg.isEmpty()) updated.remove(userMessageId) else updated[userMessageId] = perMsg
             if (updated.size > 40) {
                 val firstKey = updated.keys.firstOrNull()
                 if (firstKey != null) updated.remove(firstKey)
@@ -428,13 +428,24 @@ internal class GroupChatRouter(
         if (!allowSilentPass && !deferBubbleInsert) {
             store.upsertMessage(roomId, streamingBubble, persist = true)
             bubbleInserted = true
-            markMemberReceipt(user.id, member.memberId, GroupReadStatus.SPEAKING)
         } else {
             setMemberReading(member.memberId, true)
-            markMemberReceipt(user.id, member.memberId, GroupReadStatus.READING)
         }
+        // The local bubble/indicator is pending intent, not proof that the provider saw it.
+        val priorReceipt = _messageReceipts.value[user.id]?.get(member.memberId)
         val publicationLock = Any()
         var latestTools = emptyList<ToolRecord>()
+        var observedReply = false
+        var receiptSettled = false
+        fun observeNativeReply() {
+            observedReply = true
+            setMemberReading(member.memberId, false)
+            markMemberReceipt(user.id, member.memberId, GroupReadStatus.SPEAKING)
+        }
+        fun settleReceipt(status: GroupReadStatus) {
+            receiptSettled = true
+            markMemberReceipt(user.id, member.memberId, status)
+        }
         fun finish(
             status: GroupBubbleStatus,
             text: String = "",
@@ -476,12 +487,16 @@ internal class GroupChatRouter(
                         attachments = attachments,
                         onSession = { store.bindBackendConversation(roomId, it) },
                         onTeamRoot = { store.bindTeamRoot(roomId, it) },
+                        onReplyObserved = { text ->
+                            if (text.isNotBlank()) synchronized(publicationLock) { observeNativeReply() }
+                        },
                         onExecution = if (config.dotWorkProfile == DotWorkProfile.WORK) { state ->
                             synchronized(publicationLock) {
                                 latestTools = state.tools
+                                // New native tool records are evidence of this turn, not a queued send.
+                                if (state.tools.isNotEmpty()) observeNativeReply()
                                 if (!bubbleInserted && (state.tools.isNotEmpty() || state.requests.isNotEmpty())) {
                                     setMemberReading(member.memberId, false)
-                                    markMemberReceipt(user.id, member.memberId, GroupReadStatus.SPEAKING)
                                     store.upsertMessage(roomId, streamingBubble, persist = false)
                                     bubbleInserted = true
                                 }
@@ -502,6 +517,8 @@ internal class GroupChatRouter(
             currentCoroutineContext().ensureActive()
             when (result) {
                 is DotGroupTurnResult.Completed -> {
+                    // Native terminal receipt also proves delivery, even if no visible text.
+                    observedReply = true
                     val cleaned = stripSelfPrefix(result.text, member.displayName)
                     if (policy == GroupRoutingPolicy.AUTONOMOUS) {
                         val parsed = TeamDotGroupProtocol.parseFinalReply(
@@ -515,7 +532,7 @@ internal class GroupChatRouter(
                             if (bubbleInserted) {
                                 store.removeMessage(roomId, streamingBubble.id, persist = true)
                             }
-                            markMemberReceipt(user.id, member.memberId, GroupReadStatus.PASSED)
+                            settleReceipt(GroupReadStatus.PASSED)
                             return Reply("", stop = publicDiscussion && parsed.stopRelay, silent = true)
                         }
                         if (parsed.visibleText.isBlank() && latestTools.isEmpty()) {
@@ -527,7 +544,7 @@ internal class GroupChatRouter(
                             text = parsed.visibleText,
                             replyTo = parsed.replyTo,
                         )
-                        markMemberReceipt(user.id, member.memberId, GroupReadStatus.SPOKE)
+                        settleReceipt(GroupReadStatus.SPOKE)
                         return Reply(parsed.visibleText, stop = parsed.stopRelay, silent = false)
                     }
                     val stop = stopMarker.containsMatchIn(cleaned)
@@ -536,7 +553,7 @@ internal class GroupChatRouter(
                         finish(GroupBubbleStatus.FAILED, reason = "Model returned an empty reply")
                     } else {
                         finish(GroupBubbleStatus.COMPLETED, text)
-                        markMemberReceipt(user.id, member.memberId, GroupReadStatus.SPOKE)
+                        settleReceipt(GroupReadStatus.SPOKE)
                         return Reply(text, stop)
                     }
                 }
@@ -562,6 +579,10 @@ internal class GroupChatRouter(
             }
             throw e
         } finally {
+            synchronized(publicationLock) {
+                if (!receiptSettled) markMemberReceipt(user.id, member.memberId,
+                    if (observedReply) GroupReadStatus.READ else priorReceipt)
+            }
             _executions.update { it - streamingBubble.id }
             setMemberReading(member.memberId, false)
         }

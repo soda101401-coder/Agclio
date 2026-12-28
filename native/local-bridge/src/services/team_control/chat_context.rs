@@ -1,6 +1,6 @@
 //! Public Dot room prompt projection. Runs inside the existing local Team Control bridge.
 
-use axum::{Json, response::Response};
+use axum::{Json, extract::State, response::Response};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -39,6 +39,23 @@ pub(super) struct Bubble {
     quote: Option<Quote>,
     #[serde(default)]
     has_attachments: bool,
+    #[serde(default)]
+    solo_context_receipt: Option<SoloReceipt>,
+}
+
+/// Rust context decision persisted with the confirmed native reply in the existing Dot journal.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SoloReceipt {
+    room_id: String,
+    topic_id: String,
+    trigger_id: String,
+    complex: bool,
+    turn_count: u32,
+    #[serde(default)]
+    native_session_id: String,
+    #[serde(default)]
+    completed_at_ms: i64,
 }
 
 #[derive(Deserialize)]
@@ -63,11 +80,10 @@ pub(super) enum Request {
         transcript: Vec<Bubble>,
         trigger_id: String,
         text: String,
-        last_active_ms: i64,
+        room_id: String,
+        topic_id: String,
+        root_ids: Vec<String>,
         now_ms: i64,
-        prior_turns: u32,
-        sticky_high: bool,
-        has_active_children: bool,
         check_rotation: bool,
         manual_effort: String,
     },
@@ -99,13 +115,20 @@ struct SoloContext<'a> {
     history: String,
     effort: &'a str,
     complex: bool,
-    next_turns: u32,
+    receipt: SoloReceipt,
 }
 
-pub(super) async fn handle(Json(request): Json<Request>) -> Response {
+pub(super) async fn handle(State(plane): State<super::TeamControlPlane>, Json(request): Json<Request>) -> Response {
     match &request {
         Request::Group { .. } => super::ok_json(json!({ "context": group_context(&request) })),
-        Request::Solo { .. } => super::ok_json(json!({ "context": solo_context(&request) })),
+        Request::Solo { root_ids, .. } => {
+            let active = {
+                let inner = plane.inner.lock().unwrap_or_else(|e| e.into_inner());
+                inner.state.nodes.values().any(|node| node.parent_session_id.is_some() &&
+                    root_ids.contains(&node.root_session_id) && node.status.is_active())
+            };
+            super::ok_json(json!({ "context": solo_context(&request, active) }))
+        },
     }
 }
 
@@ -263,14 +286,23 @@ fn group_context(request: &Request) -> GroupContext<'_> {
     GroupContext { room_prompt, effort: if complex { "high" } else { "low" }, refs, published_texts }
 }
 
-fn solo_context(request: &Request) -> SoloContext<'_> {
-    let Request::Solo { transcript, trigger_id, text, last_active_ms, now_ms, prior_turns,
-        sticky_high, has_active_children, check_rotation, manual_effort } = request else { unreachable!() };
-    let rotate = *check_rotation && !has_active_children
-        && ((*last_active_ms > 0 && now_ms.saturating_sub(*last_active_ms) >= 45 * 60 * 1000) || *prior_turns >= 24);
-    let complex = (*sticky_high && !rotate) || is_complex(text);
-    let effort = if !manual_effort.trim().is_empty() { manual_effort } else if complex { "high" } else { "low" };
+fn solo_context(request: &Request, has_active_children: bool) -> SoloContext<'_> {
+    let Request::Solo { transcript, trigger_id, text, room_id, topic_id, now_ms,
+        check_rotation, manual_effort, .. } = request else { unreachable!() };
     let (topic, trigger) = topic_and_trigger(transcript, trigger_id);
+    let prior = topic[..trigger].iter().rev().filter(|row| matches!(row.kind, Kind::Peer))
+        .filter_map(|row| row.solo_context_receipt.as_ref())
+        .find(|state| state.room_id == *room_id && (topic_id.is_empty() || state.topic_id == *topic_id) &&
+            !state.native_session_id.is_empty() && state.completed_at_ms > 0 && state.trigger_id != *trigger_id);
+    // A very long retained history may have already pruned the original topic divider.
+    let topic_id = if topic_id.is_empty() { prior.map_or(topic_id, |state| &state.topic_id) } else { topic_id };
+    let last_active_ms = prior.map_or(0, |state| state.completed_at_ms);
+    let prior_turns = prior.map_or(0, |state| state.turn_count);
+    let sticky_high = prior.is_some_and(|state| state.complex);
+    let rotate = *check_rotation && !has_active_children
+        && ((last_active_ms > 0 && now_ms.saturating_sub(last_active_ms) >= 45 * 60 * 1000) || prior_turns >= 24);
+    let complex = (sticky_high && !rotate) || is_complex(text);
+    let effort = if !manual_effort.trim().is_empty() { manual_effort } else if complex { "high" } else { "low" };
     let mut recent: Vec<_> = topic[..trigger].iter().rev()
         .filter(|row| matches!(row.kind, Kind::User | Kind::Peer) && !row.text.trim().is_empty())
         .take(SOLO_ITEMS).collect();
@@ -287,7 +319,11 @@ fn solo_context(request: &Request) -> SoloContext<'_> {
         history.push_str(&text);
         history.push('\n');
     }
-    SoloContext { history, effort, complex, next_turns: if rotate { 1 } else { prior_turns.saturating_add(1) } }
+    SoloContext { history, effort, complex, receipt: SoloReceipt {
+        room_id: room_id.clone(), topic_id: topic_id.clone(), trigger_id: trigger_id.clone(), complex,
+        turn_count: if rotate { 1 } else { prior_turns.saturating_add(1) },
+        native_session_id: String::new(), completed_at_ms: 0,
+    } }
 }
 
 #[cfg(test)]
@@ -354,26 +390,43 @@ mod tests {
     }
 
     #[test]
+    fn solo_context_ignores_unconfirmed_and_other_topic_receipts() {
+        let input = json!({"mode":"solo","transcript":[
+            {"id":"other","kind":"peer","text":"old","soloContextReceipt":{"roomId":"other","topicId":"topic","triggerId":"old","complex":true,"turnCount":23,"nativeSessionId":"native","completedAtMs":100}},
+            {"id":"wrong-topic","kind":"peer","text":"old","soloContextReceipt":{"roomId":"room","topicId":"old","triggerId":"wrong","complex":true,"turnCount":23,"nativeSessionId":"native","completedAtMs":100}},
+            {"id":"pending","kind":"peer","text":"pending","soloContextReceipt":{"roomId":"room","topicId":"topic","triggerId":"pending","complex":true,"turnCount":23}},
+            {"id":"now","kind":"user","text":"hello"}],
+            "triggerId":"now","text":"hello","roomId":"room","topicId":"topic","rootIds":[],"nowMs":100,
+            "checkRotation":true,"manualEffort":""});
+        let request = serde_json::from_value(input).unwrap();
+        let next = solo_context(&request, false);
+        assert!(!next.complex);
+        assert_eq!(next.receipt.turn_count, 1);
+        assert!(next.receipt.native_session_id.is_empty());
+        assert_eq!(next.receipt.completed_at_ms, 0);
+    }
+
+    #[test]
     fn solo_sticky_effort_explicit_selection_and_child_safe_reset() {
         let mut input = json!({"mode":"solo","transcript":[
             {"id":"before","kind":"user","text":"before"},
+            {"id":"reply","kind":"peer","text":"reply","soloContextReceipt":{"roomId":"room","topicId":"topic","triggerId":"before","complex":true,"turnCount":22,"nativeSessionId":"native","completedAtMs":1}},
             {"id":"now","kind":"user","text":"now"},
             {"id":"after","kind":"peer","text":"after"}],
-            "triggerId":"now","text":"hello","lastActiveMs":1,"nowMs":3_000_000,"priorTurns":22,
-            "stickyHigh":true,"hasActiveChildren":true,"checkRotation":true,"manualEffort":"native-depth"});
+            "triggerId":"now","text":"hello","roomId":"room","topicId":"topic","rootIds":[],"nowMs":3_000_000,
+            "checkRotation":true,"manualEffort":"native-depth"});
         let request = serde_json::from_value(input.clone()).unwrap();
-        let active = solo_context(&request);
+        let active = solo_context(&request, true);
         assert!(active.complex);
         assert_eq!(active.effort, "native-depth");
-        assert_eq!(active.next_turns, 23);
+        assert_eq!(active.receipt.turn_count, 23);
         assert!(active.history.contains("User: before"));
         assert!(!active.history.contains("now") && !active.history.contains("after"));
-        input["hasActiveChildren"] = json!(false);
         input["manualEffort"] = json!("");
         let request = serde_json::from_value(input).unwrap();
-        let rotated = solo_context(&request);
+        let rotated = solo_context(&request, false);
         assert!(!rotated.complex);
         assert_eq!(rotated.effort, "low");
-        assert_eq!(rotated.next_turns, 1);
+        assert_eq!(rotated.receipt.turn_count, 1);
     }
 }

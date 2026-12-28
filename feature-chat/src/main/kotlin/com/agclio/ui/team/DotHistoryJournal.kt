@@ -229,6 +229,7 @@ private fun encodeDotHistoryItem(item: TeamDotThreadItem): JSONObject {
             item.errorReason?.let { obj.put("errorReason", it) }
             if (item.failed) obj.put("failed", true)
             if (item.executionTools.isNotEmpty()) obj.put("executionTools", encodeDotExecutionTools(item.executionTools))
+            item.soloContextReceipt?.let { obj.put("soloContextReceipt", it) }
             item.replyTo?.let { r ->
                 obj.put("replyTo", JSONObject().apply {
                     put("messageId", r.messageId)

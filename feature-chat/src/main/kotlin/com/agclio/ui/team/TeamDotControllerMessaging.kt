@@ -376,10 +376,6 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
     onVoiceEndedWithoutReply: (() -> Unit)? = null,
 ) {
     coordinatorAgent.value = activeCoordinator
-    val previousActiveAt = coordinatorLastActiveByThread[threadId] ?: 0L
-    val previousTurns = coordinatorTurnCountByThread[threadId] ?: 0
-    val stickyHigh = coordinatorTopicEffortByThread[threadId] == TeamDotEffortPolicy.EFFORT_HIGH
-    val hasActiveChildren = _uiState.value.activeNodes.isNotEmpty()
     val config = prefs.config.value
     val enabledPool = viewModel.enabledAgents.value.ifEmpty { setOf(activeCoordinator) }
     val modelId = overrideModelId?.ifBlank { null }
@@ -441,11 +437,9 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                 transcript = convStore.messagesOfThread(threadId),
                 triggerId = userBubbleId,
                 text = text,
-                lastActiveMs = previousActiveAt,
+                roomId = threadId,
+                rootIds = convStore.threads.value.firstOrNull { it.id == threadId }?.boundTeamRootIds.orEmpty(),
                 nowMs = now,
-                priorTurns = previousTurns,
-                stickyHigh = stickyHigh,
-                hasActiveChildren = hasActiveChildren,
                 checkRotation = checkRotation,
                 manualEffort = config.dotReasoningChoiceId,
             )
@@ -453,9 +447,6 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                 DotGroupTurnResult.Failed(null, appContext.getString(com.agclio.core.resources.R.string.team_dot_status_offline))
             } else {
                 if (soloJob !== coroutineContext[Job]) return@launch
-                coordinatorLastActiveByThread[threadId] = now
-                coordinatorTurnCountByThread[threadId] = projected.nextTurns
-                coordinatorTopicEffortByThread[threadId] = if (projected.complex) TeamDotEffortPolicy.EFFORT_HIGH else TeamDotEffortPolicy.EFFORT_LOW
                 viewModel.teamRuntime.dotGroup.runMemberTurn(
                     roomId = threadId,
                     memberId = "solo:${activeCoordinator.name.lowercase()}",
@@ -508,6 +499,8 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                                 isAck = false,
                                 groupStatus = GroupBubbleStatus.COMPLETED,
                                 stableKey = pendingId,
+                                soloContextReceipt = projected?.receipt?.put("nativeSessionId", result.sessionId)
+                                    ?.put("completedAtMs", System.currentTimeMillis())?.toString(),
                             ),
                             persist = !awaitingScheduleConfirmation,
                         )

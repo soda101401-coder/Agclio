@@ -143,9 +143,6 @@ internal fun TeamDotController.resetRootState() {
     val rootId = _uiState.value.rootSessionId
     val threadId = convStore.activeThreadId.value
     cancelSoloTurn(closeRoomThreadId = threadId.ifBlank { null })
-    coordinatorTopicEffortByThread.remove(threadId)
-    coordinatorTurnCountByThread.remove(threadId)
-    coordinatorLastActiveByThread.remove(threadId)
     scope.launch(Dispatchers.IO) {
         client.closeRoot(rootId)
         convStore.clearThreadMessages(threadId)

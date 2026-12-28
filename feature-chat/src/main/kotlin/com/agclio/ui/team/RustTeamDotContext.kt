@@ -16,7 +16,7 @@ internal object RustTeamDotContext {
         val published: Set<String>,
     )
 
-    data class Solo(val history: String, val effort: String, val complex: Boolean, val nextTurns: Int)
+    data class Solo(val history: String, val effort: String, val complex: Boolean, val receipt: JSONObject)
 
     suspend fun group(
         context: Context,
@@ -77,11 +77,9 @@ internal object RustTeamDotContext {
         transcript: List<TeamDotThreadItem>,
         triggerId: String,
         text: String,
-        lastActiveMs: Long,
+        roomId: String,
+        rootIds: Set<String>,
         nowMs: Long,
-        priorTurns: Int,
-        stickyHigh: Boolean,
-        hasActiveChildren: Boolean,
         checkRotation: Boolean,
         manualEffort: String,
     ): Solo? = withContext(Dispatchers.Default) {
@@ -90,15 +88,15 @@ internal object RustTeamDotContext {
             .put("transcript", toWire(transcript, group = false))
             .put("triggerId", triggerId)
             .put("text", text)
-            .put("lastActiveMs", lastActiveMs)
+            .put("roomId", roomId)
+            .put("topicId", transcript.filterIsInstance<TeamDotThreadItem.TopicDivider>().lastOrNull()?.id ?: "")
+            .put("rootIds", JSONArray(rootIds.toList()))
             .put("nowMs", nowMs)
-            .put("priorTurns", priorTurns)
-            .put("stickyHigh", stickyHigh)
-            .put("hasActiveChildren", hasActiveChildren)
             .put("checkRotation", checkRotation)
             .put("manualEffort", manualEffort)) ?: return@withContext null
         val effort = raw.optString("effort").takeIf { it.isNotBlank() } ?: return@withContext null
-        Solo(raw.optString("history"), effort, raw.optBoolean("complex"), raw.optInt("nextTurns"))
+        val receipt = raw.optJSONObject("receipt") ?: return@withContext null
+        Solo(raw.optString("history"), effort, raw.optBoolean("complex"), receipt)
     }
 
     /** There is no route from internal agent transcripts, failed or streaming rows into this wire. */
@@ -119,7 +117,14 @@ internal object RustTeamDotContext {
                         .put("text", item.text)
                         .put("sender", item.senderName ?: JSONObject.NULL)
                         .put("handle", item.groupMemberId?.let(handles::get) ?: JSONObject.NULL)
-                        .putQuote(item.replyTo))
+                        .putQuote(item.replyTo)
+                        .apply {
+                            if (!group) item.soloContextReceipt?.let { raw ->
+                                runCatching { JSONObject(raw) }.getOrNull()?.let { receipt ->
+                                    put("soloContextReceipt", receipt)
+                                }
+                            }
+                        })
                 }
                 is TeamDotThreadItem.TopicDivider, is TeamDotThreadItem.SystemNotice -> Unit
             }

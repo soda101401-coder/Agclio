@@ -16,7 +16,9 @@ class DotGroupDispatchTest {
     @Test
     fun serialSecondTurnUsesNativePromptWhenQueueUnsupported() = runBlocking {
         val child = RecordingChild(supportsQueue = false)
-        val outcome = child.runSerializedDotTurn("follow-up", emptyList(), TeamProviderCapabilities(supportsQueue = true))
+        val observed = mutableListOf<String>()
+        val outcome = child.runSerializedDotTurn("follow-up", emptyList(), TeamProviderCapabilities(supportsQueue = true)) { observed += it }
+        assertEquals(listOf("answer"), observed)
         assertEquals(NativeTeamOutcome(TeamSessionStatus.COMPLETED, "answer"), outcome)
         assertEquals(listOf("prompt:follow-up"), child.sent)
     }
@@ -24,7 +26,9 @@ class DotGroupDispatchTest {
     @Test
     fun queueCapableChildUsesQueueOnce() = runBlocking {
         val child = RecordingChild(supportsQueue = true)
-        val outcome = child.runSerializedDotTurn("follow-up", emptyList(), TeamProviderCapabilities(supportsQueue = false))
+        val observed = mutableListOf<String>()
+        val outcome = child.runSerializedDotTurn("follow-up", emptyList(), TeamProviderCapabilities(supportsQueue = false)) { observed += it }
+        assertEquals(listOf("answer"), observed)
         assertEquals(NativeTeamOutcome(TeamSessionStatus.COMPLETED, "answer"), outcome)
         assertEquals(listOf("queue:follow-up"), child.sent)
     }
@@ -35,10 +39,12 @@ class DotGroupDispatchTest {
         val sent = mutableListOf<String>()
         override suspend fun run(prompt: String, update: suspend (TeamSessionStatus) -> Unit, onText: suspend (String) -> Unit): NativeTeamOutcome {
             sent += "prompt:$prompt"
+            onText("answer")
             return NativeTeamOutcome(TeamSessionStatus.COMPLETED, "answer")
         }
         override suspend fun queueAndObserveTurn(text: String, onText: suspend (String) -> Unit): NativeTeamOutcome {
             sent += "queue:$text"
+            onText("answer")
             return NativeTeamOutcome(TeamSessionStatus.COMPLETED, "answer")
         }
         override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean = error("Unexpected extra delivery")

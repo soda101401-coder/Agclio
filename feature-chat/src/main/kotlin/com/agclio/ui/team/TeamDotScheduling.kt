@@ -165,13 +165,11 @@ internal fun TeamDotController.resolveScheduleProposal(proposal: DotScheduleProp
 }
 
 private fun TeamDotController.publishScheduleReceipt(proposal: DotScheduleProposal, text: String) {
-    if (convStore.messagesOfThread(proposal.threadId).none { it.id == proposal.messageId }) return
+    val previous = convStore.messagesOfThread(proposal.threadId)
+        .firstOrNull { it.id == proposal.messageId } as? TeamDotThreadItem.DotBubble ?: return
     convStore.upsertMessage(
         proposal.threadId,
-        TeamDotThreadItem.DotBubble(
-            id = proposal.messageId, text = text, timestampMs = System.currentTimeMillis(),
-            isAck = false
-        )
+        previous.copy(text = text, isAck = false)
     )
 }
 

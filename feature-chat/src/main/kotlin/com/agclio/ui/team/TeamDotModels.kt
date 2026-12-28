@@ -14,7 +14,7 @@ internal enum class MemberActivityLevel { LURKER, MODERATE, CHATTY }
 
 internal enum class GroupBubbleStatus { QUEUED, STREAMING, COMPLETED, ABORTED, FAILED }
 
-internal enum class GroupReadStatus { READING, SPEAKING, SPOKE, PASSED }
+internal enum class GroupReadStatus { READING, SPEAKING, READ, SPOKE, PASSED }
 
 internal enum class DotChatStyle { NATURAL_CHAT, CONCISE_DIRECT, PLAYFUL_BUDDY }
 
@@ -155,6 +155,8 @@ internal sealed interface TeamDotThreadItem {
         val replyTo: TeamDotReplyRef? = null,
         val stableKey: String = id,
         val executionTools: List<com.agclio.data.session.ToolRecord> = emptyList(),
+        // Opaque Rust context state, attached only to a confirmed native Solo completion.
+        val soloContextReceipt: String? = null,
     ) : TeamDotThreadItem
 
     @Immutable

@@ -112,9 +112,6 @@ internal class TeamDotController(
             true
         }
     }
-    internal val coordinatorTopicEffortByThread = ConcurrentHashMap<String, String>()
-    internal val coordinatorTurnCountByThread = ConcurrentHashMap<String, Int>()
-    internal val coordinatorLastActiveByThread = ConcurrentHashMap<String, Long>()
     internal var soloJob: Job? = null
     internal var voiceThreadId: String? = null
     internal var pendingCoordinatorBubbleId: String? = null
@@ -261,9 +258,6 @@ internal class TeamDotController(
             group.onTopicReset(threadId)
         }
         convStore.startNewTopic(threadId)
-        coordinatorTopicEffortByThread.remove(threadId)
-        coordinatorTurnCountByThread.remove(threadId)
-        coordinatorLastActiveByThread.remove(threadId)
         if (activeMode() == TeamDotMode.COORDINATOR) {
             cancelSoloTurn(closeRoomThreadId = threadId)
         } else {

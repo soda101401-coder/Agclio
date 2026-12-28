@@ -435,7 +435,7 @@ internal fun TeamDotUserReadReceiptPill(
     val reading = members.filter { receipts[it.memberId] == GroupReadStatus.READING }
     val readMembers = members.filter {
         val st = receipts[it.memberId]
-        st == GroupReadStatus.SPEAKING || st == GroupReadStatus.SPOKE || st == GroupReadStatus.PASSED
+        st == GroupReadStatus.READ || st == GroupReadStatus.SPEAKING || st == GroupReadStatus.SPOKE || st == GroupReadStatus.PASSED
     }
     val passedCount = members.count { receipts[it.memberId] == GroupReadStatus.PASSED }
     val unreadCount = (members.size - readMembers.size - reading.size).coerceAtLeast(0)
@@ -547,6 +547,7 @@ internal fun TeamDotReadReceiptSheet(
                 val status = receipts[member.memberId]
                 val (statusLabel, canNudge) = when (status) {
                     GroupReadStatus.READING -> stringResource(R.string.team_dot_receipt_status_reading) to false
+                    GroupReadStatus.READ -> stringResource(R.string.team_dot_receipt_status_read) to true
                     GroupReadStatus.SPEAKING -> stringResource(R.string.team_dot_receipt_status_speaking) to false
                     GroupReadStatus.SPOKE -> stringResource(R.string.team_dot_receipt_status_spoke) to false
                     GroupReadStatus.PASSED -> stringResource(R.string.team_dot_receipt_status_passed) to true

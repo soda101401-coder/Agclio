@@ -173,6 +173,7 @@ class DotGroupRuntime internal constructor(
         onSession: suspend (String) -> Unit,
         onTeamRoot:suspend(String)->Unit={},
         onExecution: (suspend (DotGroupExecutionUpdate) -> Unit)? = null,
+        onReplyObserved: suspend (String) -> Unit = {},
     ): DotGroupTurnResult = withContext(Dispatchers.IO) {
         if (!supports(kind)) {
             return@withContext DotGroupTurnResult.Failed(null, "${kind.name} is unavailable for Dot group chat")
@@ -216,6 +217,9 @@ class DotGroupRuntime internal constructor(
 
         withMemberTurn(key) { slot ->
             fun ownsSlot() = members[key] === slot && binding.isLive()
+            suspend fun publishReply(text: String) {
+                if (ownsSlot()) onReplyObserved(text)
+            }
             if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(null)
             var sessionId: String? = null
             LocalAgentLifecycleSignal.commitModelSelection()
@@ -259,7 +263,7 @@ class DotGroupRuntime internal constructor(
                         sendPersonal(session.child) {
                             // The slot serializes user turns. A provider without a native queue
                             // must receive a fresh prompt on its current session, not fake QUEUE.
-                            session.child.runSerializedDotTurn(prompt, attachments, provider.capabilities)
+                            session.child.runSerializedDotTurn(prompt, attachments, provider.capabilities, ::publishReply)
                         }
                     }
                 } else {
@@ -295,8 +299,8 @@ class DotGroupRuntime internal constructor(
                     if(nativeRoot)child.nativeOwner?.let{team.scopedRootFor(it)}?.let{onTeamRoot(it)}
                     outcome = child.observeDotExecution(::ownsSlot, onExecution) {
                         sendPersonal(child) {
-                            if (attachments.isEmpty()) child.run(prompt, update = {})
-                            else child.runWithAttachments(prompt, attachments, update = {})
+                            if (attachments.isEmpty()) child.run(prompt, update = {}, onText = ::publishReply)
+                            else child.runWithAttachments(prompt, attachments, update = {}, onText = ::publishReply)
                         }
                     }
                 }
@@ -382,13 +386,14 @@ internal suspend fun NativeTeamChild.runSerializedDotTurn(
     prompt: String,
     attachments: List<ChatAttachment>,
     providerCapabilities: TeamProviderCapabilities,
+    onText: suspend (String) -> Unit = {},
 ): NativeTeamOutcome? {
     val supportsQueue = nativeCapabilities?.supportsQueue ?: providerCapabilities.supportsQueue
     return if (supportsQueue) {
-        if (attachments.isEmpty()) queueAndObserveTurn(prompt) {}
-        else queueAndObserveTurnWithAttachments(prompt, attachments) {}
+        if (attachments.isEmpty()) queueAndObserveTurn(prompt, onText)
+        else queueAndObserveTurnWithAttachments(prompt, attachments, onText)
     } else {
-        if (attachments.isEmpty()) run(prompt, update = {})
-        else runWithAttachments(prompt, attachments, update = {})
+        if (attachments.isEmpty()) run(prompt, update = {}, onText = onText)
+        else runWithAttachments(prompt, attachments, update = {}, onText = onText)
     }
 }

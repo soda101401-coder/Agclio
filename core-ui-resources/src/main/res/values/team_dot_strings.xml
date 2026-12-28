@@ -269,4 +269,5 @@
     <string name="drawer_dot_entry_title">Dot Pure Chat</string>
     <string name="drawer_dot_entry_subtitle">Solo &amp; group chat · Separate from dev workspace</string>
     <string name="drawer_workbench_roles">Roles</string>
+    <string name="team_dot_receipt_status_read">Read</string>
 </resources>
