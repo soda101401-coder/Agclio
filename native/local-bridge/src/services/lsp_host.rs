@@ -7,7 +7,7 @@ use axum::{extract::{DefaultBodyLimit, Query, State, ws::{WebSocket, WebSocketUp
 use serde::Deserialize;
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,HashMap},io,path::{Path,PathBuf},
-    sync::{Arc,Mutex as ShortMutex,atomic::{AtomicBool,AtomicI64,AtomicUsize,Ordering}},time::Duration};
+    sync::{Arc,Mutex as ShortMutex,atomic::{AtomicBool,AtomicI64,AtomicU8,AtomicUsize,Ordering}},time::Duration};
 use tokio::{io::AsyncReadExt,sync::{Mutex,watch}};
 use url::Url;
 
@@ -35,17 +35,39 @@ struct Edit { #[serde(flatten)] owner:Owner,text:String,version:i64 }
 #[serde(rename_all="camelCase")]
 struct Position { #[serde(flatten)] owner:Owner,line:u32,character:u32,version:i64 }
 
+// Reservation starts only after native initialize and document binding have completed.
+// Allow ample time for the initial didOpen (existing 30s transport budget) and WS handshake.
+const OBSERVATION_RESERVATION:Duration=Duration::from_secs(60);
+const PENDING_OBSERVATION:u8=0;
+const OBSERVING:u8=1;
+const EXPIRED_OBSERVATION:u8=2;
+
 struct Document {
     uri:String, language:String,
-    opened:AtomicBool, closed:AtomicBool, version:AtomicI64,
+    opened:AtomicBool, closed:AtomicBool, version:AtomicI64, observation:AtomicU8,
     text:Mutex<String>,
     diagnostics:watch::Sender<Value>,
 }
 impl Document {
     fn new(uri:String,language:String)->Arc<Self>{
         Arc::new(Self{uri,language,opened:AtomicBool::new(false),closed:AtomicBool::new(false),
-            version:AtomicI64::new(0),text:Mutex::new(String::new()),diagnostics:watch::channel(json!({"diagnostics":[]})).0})
+            version:AtomicI64::new(0),observation:AtomicU8::new(PENDING_OBSERVATION),text:Mutex::new(String::new()),diagnostics:watch::channel(json!({"diagnostics":[]})).0})
     }
+    fn claim_observation(&self)->bool{
+        !self.closed.load(Ordering::Acquire) &&
+            self.observation.compare_exchange(PENDING_OBSERVATION,OBSERVING,Ordering::AcqRel,Ordering::Acquire).is_ok()
+    }
+}
+async fn expired_reservation(doc:std::sync::Weak<Document>,delay:Duration)->Option<Arc<Document>>{
+    tokio::time::sleep(delay).await;
+    let doc=doc.upgrade()?;
+    (!doc.closed.load(Ordering::Acquire) &&
+        doc.observation.compare_exchange(PENDING_OBSERVATION,EXPIRED_OBSERVATION,Ordering::AcqRel,Ordering::Acquire).is_ok()).then_some(doc)
+}
+/// A delayed close must never remove a replacement using the same document ID.
+fn take_document(docs:&mut HashMap<String,Arc<Document>>,id:&str,expected:Option<&Arc<Document>>)->Option<Arc<Document>>{
+    if expected.is_some_and(|old|!docs.get(id).is_some_and(|current|Arc::ptr_eq(current,old))){return None;}
+    docs.remove(id)
 }
 struct Server {
     scope:Scope, id:String, stamp:Value, rpc:Arc<Rpc>,
@@ -138,21 +160,35 @@ impl Lsp {
         };
         self.valid(&server)?;
         server.idle_epoch.fetch_add(1,Ordering::AcqRel);
-        let old={
+        let (old,reserved)={
             let mut docs=server.docs.lock().unwrap_or_else(|e|e.into_inner());
             if let Some(doc)=docs.get(&req.execution_id) {
                 if doc.uri!=uri || doc.language!=req.language_id{return Err(err("LSP binding replay scope changed"))}
-                None
+                (None,None)
             } else {
                 let old=docs.iter().find(|(_,d)|d.uri==uri).map(|(key,_)|key.clone()).and_then(|id|docs.remove(&id));
-                docs.insert(req.execution_id.clone(),Document::new(uri.clone(),req.language_id.clone()));
-                old
+                let reserved=Document::new(uri.clone(),req.language_id.clone());
+                docs.insert(req.execution_id.clone(),reserved.clone());
+                (old,Some(reserved))
             }
         };
         if let Some(old)=old {
             let _guard=old.text.lock().await;
             old.closed.store(true,Ordering::Release);
             if old.opened.swap(false,Ordering::AcqRel){let _=server.rpc.notify("textDocument/didClose",json!({"textDocument":{"uri":old.uri}})).await;}
+        }
+        if let Some(reserved)=reserved {
+            let state=Arc::downgrade(&self.0);
+            let weak=Arc::downgrade(&reserved);
+            let owner=Owner{server_id:server.id.clone(),document_id:req.execution_id.clone()};
+            tokio::spawn(async move{
+                if let Some(expired)=expired_reservation(weak,OBSERVATION_RESERVATION).await{
+                    if let Some(state)=state.upgrade(){
+                        // An abandoned editor has no live diagnostics subscriber. Close only its original document.
+                        let _=Lsp(state).close_matching(owner,true,Some(&expired)).await;
+                    }
+                }
+            });
         }
         Ok(json!({"success":true,"serverId":server.id,"documentId":req.execution_id,"executionId":server.id,
             "runtimeId":req.runtime_id,"profile":req.profile,"uri":uri,"workspaceUri":path_uri(&server.scope.guest)?,
@@ -243,8 +279,11 @@ impl Lsp {
         Ok(json!({"success":true,"result":value,"version":req.version}))
     }
     async fn close(&self,owner:Owner,stop_server:bool)->io::Result<Value>{
+        self.close_matching(owner,stop_server,None).await
+    }
+    async fn close_matching(&self,owner:Owner,stop_server:bool,expected:Option<&Arc<Document>>)->io::Result<Value>{
         let srv=self.server(&owner.server_id)?;
-        let doc={srv.docs.lock().unwrap_or_else(|e|e.into_inner()).remove(&owner.document_id)};
+        let doc={take_document(&mut srv.docs.lock().unwrap_or_else(|e|e.into_inner()),&owner.document_id,expected)};
         if let Some(doc)=doc{
             let _text=doc.text.lock().await;
             doc.closed.store(true,Ordering::Release);
@@ -303,6 +342,9 @@ async fn diagnostics(State(s):State<Lsp>,Query(owner):Query<Owner>,ws:WebSocketU
     match s.doc(&owner,true){Ok((srv,doc))=>ws.on_upgrade(move|socket|stream_diagnostics(s,srv,doc,owner,socket)).into_response(),Err(e)=>failed(e)}
 }
 async fn stream_diagnostics(s:Lsp,srv:Arc<Server>,doc:Arc<Document>,owner:Owner,mut socket:WebSocket){
+    // Only a successful upgrade claims the existing document reservation.
+    // A late/duplicate socket cannot retire the actual observing owner.
+    if !doc.claim_observation(){return;}
     let mut rx=doc.diagnostics.subscribe();
     loop{
         if s.valid(&srv).is_err()||doc.closed.load(Ordering::Acquire){break;}
@@ -310,11 +352,37 @@ async fn stream_diagnostics(s:Lsp,srv:Arc<Server>,doc:Arc<Document>,owner:Owner,
         if socket.send(Message::Text(value.to_string().into())).await.is_err(){break;}
         tokio::select!{result=rx.changed()=>{if result.is_err(){break;}},message=socket.recv()=>{if message.is_none()||matches!(message,Some(Ok(Message::Close(_)))|Some(Err(_))){break;}}}
     }
-    let _=s.close(owner,false).await;
+    let _=s.close_matching(owner,false,Some(&doc)).await;
 }
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[tokio::test]
+    async fn unobserved_reservation_expires_once_but_attached_or_closed_doc_does_not(){
+        let abandoned=Document::new("file:///work/a.rs".into(),"rust".into());
+        let attached=Document::new("file:///work/b.rs".into(),"rust".into());
+        let closed=Document::new("file:///work/c.rs".into(),"rust".into());
+        assert!(attached.claim_observation());
+        assert!(!attached.claim_observation());
+        closed.closed.store(true,Ordering::Release);
+        let delay=Duration::from_millis(1);
+        assert!(Arc::ptr_eq(&expired_reservation(Arc::downgrade(&abandoned),delay).await.unwrap(),&abandoned));
+        assert!(!abandoned.claim_observation());
+        assert!(expired_reservation(Arc::downgrade(&abandoned),delay).await.is_none());
+        assert!(expired_reservation(Arc::downgrade(&attached),delay).await.is_none());
+        assert!(expired_reservation(Arc::downgrade(&closed),delay).await.is_none());
+    }
+    #[test]
+    fn delayed_reservation_close_never_removes_replacement_or_other_document(){
+        let old=Document::new("file:///work/a.rs".into(),"rust".into());
+        let replacement=Document::new("file:///work/a.rs".into(),"rust".into());
+        let other=Document::new("file:///work/b.rs".into(),"rust".into());
+        let mut docs=HashMap::from([("same".into(),replacement.clone()),("other".into(),other.clone())]);
+        assert!(take_document(&mut docs,"same",Some(&old)).is_none());
+        assert!(Arc::ptr_eq(&docs["same"],&replacement));
+        assert!(Arc::ptr_eq(&take_document(&mut docs,"same",Some(&replacement)).unwrap(),&replacement));
+        assert!(Arc::ptr_eq(&docs["other"],&other));
+    }
     #[test]fn utf16_crlf_end_and_uri(){assert_eq!(end_position("a\r\n🚀"),(1,2));assert_eq!(end_position("x\n"),(1,0));assert_eq!(path_uri(Path::new("/opt/agclio/projects/a b/中.rs")).unwrap(),"file:///opt/agclio/projects/a%20b/%E4%B8%AD.rs");}
     #[tokio::test] async fn framed_utf8_and_duplicate_length(){
         let msg=json!({"jsonrpc":"2.0","id":1,"result":"中"}).to_string();
