@@ -123,7 +123,7 @@ internal fun PaseoDesktopHostsPage(
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 DsSectionHeader(stringResource(R.string.paseo_hosts_section_paired))
                 DsSettingsGroup(
-                    itemCount = hosts.size,
+                    count = hosts.size,
                     containerColor = cardBg,
                     dividerStartIndent = 54.dp,
                 ) { index ->
@@ -413,7 +413,7 @@ private fun PaseoHostDetailSheet(
                 )
             }
 
-            DsSettingsGroup(itemCount = infoRows.size, dividerStartIndent = 16.dp) { index ->
+            DsSettingsGroup(count = infoRows.size, dividerStartIndent = 16.dp) { index ->
                 val (rowTitle, rowValue) = infoRows[index]
                 DsSettingsRow(
                     title = rowTitle,

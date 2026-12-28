@@ -674,7 +674,7 @@ internal fun ServersSubScreen(
     runtimePage?.let { page ->
         ServersRuntimePageHost(page, remote, tunnel, bridgeText, hubText, cardBg, subtle, onBack = { runtimePage = null }) {
             when (page) {
-                RuntimePage.HOST_TASKS -> Unit // Separate pages handled above.
+                RuntimePage.HOST_TASKS, RuntimePage.PASEO_HOSTS -> Unit // Dedicated pages handled by ServersRuntimePageHost.
                 RuntimePage.STRATEGY -> AppRuntimeStrategySettings()
                 RuntimePage.CONNECTION -> {
                     if (!remote) {
