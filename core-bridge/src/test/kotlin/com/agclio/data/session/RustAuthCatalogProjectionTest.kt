@@ -38,4 +38,36 @@ class RustAuthCatalogProjectionTest {
         assertEquals(previous, mergeAuthPreservingQuotas(previous, next.copy(updatedAtMs = 50)))
         assertEquals(emptyList<QuotaWindow>(), mergeAuthPreservingQuotas(previous, next.copy(phase = AuthPhase.SIGNED_OUT)).quotas)
     }
+
+    @Test fun parsesRustQuotaDeltaAndNormalizedDshBalance() {
+        val raw = """
+            {
+              "provider": "dsh",
+              "profile": "default",
+              "phase": "signedIn",
+              "balance": {
+                "currency": "CNY",
+                "totalBalance": 4.3,
+                "lowThreshold": 5.0,
+                "isLow": true
+              },
+              "quotas": [
+                {
+                  "id": "codex:primary",
+                  "label": "5h",
+                  "usedPercent": 27.5,
+                  "remainingPercent": 72.5,
+                  "deltaUsedPercent": 7.5
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = SessionRuntimeJson.decodeFromString(ProviderAuthStatus.serializer(), raw)
+        assertEquals(7.5, parsed.quotas.single().deltaUsedPercent!!, 1e-6)
+        val bal = parsed.normalizedBalance!!
+        assertEquals("CNY", bal.currency)
+        assertEquals(4.3, bal.totalBalance, 1e-6)
+        assertEquals(5.0, bal.lowThreshold, 1e-6)
+        assertEquals(true, bal.isLow)
+    }
 }

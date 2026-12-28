@@ -97,6 +97,11 @@ class DeviceTokenUsage private constructor(
     }
 
     companion object {
+        suspend fun fetchPricingCatalog(force: Boolean = false): String? {
+            if (AuthPreferences.isRemoteEndpoint()) return null
+            return LocalServerManager.activeRustHost()?.pricingCatalog(refresh = true, force = force)
+        }
+
         suspend fun openIfRunning(context: Context): DeviceTokenUsage? {
             val app = context.applicationContext
             if (AuthPreferences.isRemoteEndpoint()) return null

@@ -247,4 +247,51 @@ class PublicModelPricingCatalogTest {
         assertNotNull(snap.resolve("agy", "Claude 4.5 Sonnet (Non-Thinking)"))
         assertNotNull(snap.resolve("agy", "Claude Opus 4.6 (Preview)"))
     }
+
+    @Test
+    fun parsesRustBridgePricingEnvelopeWithCacheRatesAndFx() {
+        val bridgeJson = """
+            {
+              "success": true,
+              "pricing": {
+                "scopedRates": {
+                  "anthropic/claude-sonnet-4-5": {
+                    "inputPerMillion": 3.0,
+                    "outputPerMillion": 15.0,
+                    "cacheReadPerMillion": 0.3,
+                    "cacheWritePerMillion": 3.75
+                  }
+                },
+                "bareRates": {
+                  "claude-sonnet-4-5": {
+                    "inputPerMillion": 3.0,
+                    "outputPerMillion": 15.0,
+                    "cacheReadPerMillion": 0.3,
+                    "cacheWritePerMillion": 3.75
+                  }
+                },
+                "updatedAtMs": 1700000000000,
+                "source": "models.dev"
+              },
+              "fx": {
+                "usdToCny": 7.24,
+                "updatedAtMs": 1700000000000,
+                "rateDate": "2026-12-28",
+                "source": "frankfurter"
+              }
+            }
+        """.trimIndent()
+        val (pricing, fx) = PublicModelPricingCatalog.parseBridgePricingJson(bridgeJson)
+        assertNotNull(pricing)
+        assertEquals("models.dev", pricing!!.source)
+        val rates = pricing.resolve("claude", "claude-sonnet-4-5")
+        assertNotNull(rates)
+        assertEquals(3.0, rates!!.inputPerMillion, 1e-6)
+        assertEquals(0.3, rates.cacheReadPerMillion!!, 1e-6)
+        assertEquals(3.75, rates.cacheWritePerMillion!!, 1e-6)
+        assertNotNull(fx)
+        assertEquals(7.24, fx!!.usdToCny, 1e-6)
+        assertEquals("2026-12-28", fx.rateDate)
+        assertEquals("frankfurter", fx.source)
+    }
 }

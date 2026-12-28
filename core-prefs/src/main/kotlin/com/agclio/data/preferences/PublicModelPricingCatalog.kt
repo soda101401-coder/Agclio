@@ -88,6 +88,14 @@ object PublicModelPricingCatalog {
     @Volatile
     private var metaPrefs: SharedPreferences? = null
 
+    @Volatile
+    private var bridgePricingFetcher: (suspend (force: Boolean) -> String?)? = null
+
+    /** Registers the Rust `/api/v2/pricing` fetcher so Android consumes the Rust SSOT first. */
+    fun setBridgePricingFetcher(fetcher: (suspend (force: Boolean) -> String?)?) {
+        bridgePricingFetcher = fetcher
+    }
+
     private val _snapshot = MutableStateFlow(ModelPricingSnapshot())
     val snapshot: StateFlow<ModelPricingSnapshot> = _snapshot.asStateFlow()
 
@@ -140,6 +148,12 @@ object PublicModelPricingCatalog {
 
         ioScope.launch {
             try {
+                val bridgeRaw = bridgePricingFetcher?.let { fetcher ->
+                    runCatching { fetcher(force) }.getOrNull()
+                }
+                if (!bridgeRaw.isNullOrBlank() && applyBridgePricingJson(bridgeRaw, nowMs)) {
+                    return@launch
+                }
                 if (pricingStale) {
                     refreshPricingCatalog(file, prefs, force, lastPricingFetch, nowMs)
                 }
@@ -234,6 +248,86 @@ object PublicModelPricingCatalog {
             _fxRate.value = next
             writeCachedFxRate(prefs, next)
         }
+    }
+
+    /**
+     * Parses a Rust `GET /api/v2/pricing` JSON envelope (`{"success":true,"pricing":{...},"fx":{...}}`)
+     * into `(ModelPricingSnapshot?, FxRateSnapshot?)`.
+     */
+    fun parseBridgePricingJson(rawJson: String): Pair<ModelPricingSnapshot?, FxRateSnapshot?> {
+        val root = runCatching { jsonParser.parseToJsonElement(rawJson).jsonObject }.getOrNull()
+            ?: return null to null
+        val pricingSnap = (root["pricing"] as? JsonObject)?.let { p ->
+            val scoped = decodeBridgeRateMap(p["scopedRates"] as? JsonObject)
+            val bare = decodeBridgeRateMap(p["bareRates"] as? JsonObject)
+            if (scoped.isEmpty() && bare.isEmpty()) {
+                null
+            } else {
+                ModelPricingSnapshot(
+                    scopedRates = scoped,
+                    bareRates = bare,
+                    updatedAtMs = (p["updatedAtMs"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L,
+                    source = (p["source"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                )
+            }
+        }
+        val fxSnap = (root["fx"] as? JsonObject)?.let { fx ->
+            val rate = fx.optNonNegativeDouble("usdToCny")?.takeIf { it in 1.0..20.0 } ?: return@let null
+            FxRateSnapshot(
+                usdToCny = rate,
+                updatedAtMs = (fx["updatedAtMs"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L,
+                rateDate = (fx["rateDate"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                source = (fx["source"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+            )
+        }
+        return pricingSnap to fxSnap
+    }
+
+    /**
+     * Applies a Rust `GET /api/v2/pricing` response to in-memory state and mirrors it into the local
+     * cold-start cache. Returns `true` if either pricing or FX was updated.
+     */
+    fun applyBridgePricingJson(rawJson: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val (pricingSnap, fxSnap) = parseBridgePricingJson(rawJson)
+        var applied = false
+        val prefs = metaPrefs
+        val file = cacheFile
+        if (pricingSnap != null && !pricingSnap.isEmpty) {
+            val stamped = if (pricingSnap.updatedAtMs > 0L) pricingSnap else pricingSnap.copy(updatedAtMs = nowMs)
+            _snapshot.value = stamped
+            if (file != null && prefs != null) {
+                writeCachedSnapshot(file, prefs, stamped, etag = null)
+            }
+            applied = true
+        }
+        if (fxSnap != null) {
+            val stampedFx = if (fxSnap.updatedAtMs > 0L) fxSnap else fxSnap.copy(updatedAtMs = nowMs)
+            _fxRate.value = stampedFx
+            if (prefs != null) {
+                writeCachedFxRate(prefs, stampedFx)
+            }
+            applied = true
+        }
+        return applied
+    }
+
+    private fun decodeBridgeRateMap(obj: JsonObject?): Map<String, ModelTokenRates> {
+        if (obj == null || obj.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<String, ModelTokenRates>(obj.size)
+        for ((key, elem) in obj) {
+            val r = elem as? JsonObject ?: continue
+            val input = r.optNonNegativeDouble("inputPerMillion") ?: continue
+            val output = r.optNonNegativeDouble("outputPerMillion") ?: continue
+            if (input == 0.0 && output == 0.0) continue
+            out[key] = ModelTokenRates(
+                inputPerMillion = input,
+                outputPerMillion = output,
+                cacheReadPerMillion = r.optNonNegativeDouble("cacheReadPerMillion"),
+                cacheWritePerMillion = r.optNonNegativeDouble("cacheWritePerMillion"),
+                reasoningPerMillion = r.optNonNegativeDouble("reasoningPerMillion"),
+            )
+        }
+        return out
     }
 
     /** Parses Frankfurter response `{"base":"USD","date":"YYYY-MM-DD","rates":{"CNY":7.24}}`. */

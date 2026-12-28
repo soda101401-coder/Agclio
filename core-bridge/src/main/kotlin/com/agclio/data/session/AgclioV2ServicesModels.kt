@@ -8,6 +8,8 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 
 // 1. Auth Catalog (/api/v2/auth) — camelCase wire schema
 
@@ -29,6 +31,14 @@ data class QuotaWindow(
     val remainingPercent: Double? = null,
     val windowDurationMins: Long? = null,
     val resetsAtMs: Long? = null,
+    val deltaUsedPercent: Double? = null,
+)
+
+data class NormalizedBalanceSummary(
+    val currency: String,
+    val totalBalance: Double,
+    val lowThreshold: Double,
+    val isLow: Boolean,
 )
 
 @Serializable
@@ -59,6 +69,25 @@ data class ProviderAuthStatus(
 
     val isSignInTimedOut: Boolean
         get() = phase == AuthPhase.ERROR && error.equals("Sign-in timed out", ignoreCase = true)
+
+    /** Normalized balance summary projected by Rust `auth_catalog` (e.g. DSH recharge + bonus). */
+    val normalizedBalance: NormalizedBalanceSummary?
+        get() {
+            val obj = balance as? JsonObject ?: return null
+            val currency = (obj["currency"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return null
+            val total = (obj["totalBalance"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
+                ?: return null
+            val threshold = (obj["lowThreshold"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
+                ?: 5.0
+            val isLow = (obj["isLow"] as? JsonPrimitive)?.booleanOrNull ?: (total < threshold)
+            return NormalizedBalanceSummary(
+                currency = currency,
+                totalBalance = total,
+                lowThreshold = threshold,
+                isLow = isLow,
+            )
+        }
 }
 
 @Serializable

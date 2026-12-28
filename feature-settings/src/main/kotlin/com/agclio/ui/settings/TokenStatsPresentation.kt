@@ -3,6 +3,7 @@ package com.agclio.ui.settings
 import com.agclio.data.local.DeviceTokenUsage
 import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.preferences.ModelPricingSnapshot
+import com.agclio.data.preferences.PublicModelPricingCatalog
 import com.agclio.data.preferences.TokenBreakdownRow
 import com.agclio.data.preferences.TokenNativeCost
 import com.agclio.data.preferences.TokenNativeMetric
@@ -174,6 +175,11 @@ private suspend fun loadPanel(
     selection: DeviceTokenUsage.Selection?,
 ): UsagePanel {
     val client = DeviceTokenUsage.open(context)
+    PublicModelPricingCatalog.init(context)
+    PublicModelPricingCatalog.setBridgePricingFetcher { force ->
+        DeviceTokenUsage.fetchPricingCatalog(force = force)
+    }
+    PublicModelPricingCatalog.refreshIfStale()
     val privacy = client.privacy()
     val slice = if (!previous) {
         client.period(window.boundariesMs, selection).toSlice(window)
