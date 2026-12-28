@@ -36,7 +36,11 @@ import com.agclio.ui.components.copyPlainTextToClipboard
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
+import com.agclio.ui.designsystem.DsEmptyState
+import com.agclio.ui.designsystem.DsEmptyStateKind
 import com.agclio.ui.designsystem.DsInsetDivider
+import com.agclio.ui.designsystem.DsRoundedIcons
+import com.agclio.ui.designsystem.DsSheetHeader
 import com.agclio.ui.designsystem.DsSectionHeader
 import com.agclio.ui.designsystem.DsSettingsGroup
 import com.agclio.ui.designsystem.DsSettingsRow
@@ -212,34 +216,26 @@ private fun ExternalMcpAuditSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md)
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.external_mcp_audit),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (entries.isNotEmpty()) {
-                    DsButton(
-                        text = stringResource(R.string.external_mcp_audit_clear),
-                        kind = DsButtonKind.SECONDARY,
-                        onClick = onClear
-                    )
-                }
-            }
-            Spacer(Modifier.height(AgclioDesign.spacing.sm))
+            DsSheetHeader(
+                title = stringResource(R.string.external_mcp_audit),
+                actions = if (entries.isNotEmpty()) {
+                    {
+                        DsButton(
+                            text = stringResource(R.string.external_mcp_audit_clear),
+                            kind = DsButtonKind.SECONDARY,
+                            onClick = onClear
+                        )
+                    }
+                } else null
+            )
+            Spacer(Modifier.height(AgclioDesign.spacing.xs))
             if (entries.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.external_mcp_audit_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = AgclioDesign.spacing.lg)
+                DsEmptyState(
+                    icon = DsRoundedIcons.History,
+                    title = stringResource(R.string.external_mcp_audit_empty),
+                    kind = DsEmptyStateKind.INLINE
                 )
             } else {
                 LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
