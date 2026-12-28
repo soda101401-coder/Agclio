@@ -1,0 +1,47 @@
+package com.agclio.data.agent.team
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class DotGroupDispatchTest {
+    @Test
+    fun selectedAcpIdentityDoesNotCollapseIntoNativeProvider() {
+        assertNull(dotAcpProviderId("", "agy"))
+        assertEquals("agy", dotAcpProviderId("acp", "agy"))
+        assertEquals("custom-provider", dotAcpProviderId("custom-provider", "agy"))
+    }
+
+    @Test
+    fun serialSecondTurnUsesNativePromptWhenQueueUnsupported() = runBlocking {
+        val child = RecordingChild(supportsQueue = false)
+        val outcome = child.runSerializedDotTurn("follow-up", emptyList(), TeamProviderCapabilities(supportsQueue = true))
+        assertEquals(NativeTeamOutcome(TeamSessionStatus.COMPLETED, "answer"), outcome)
+        assertEquals(listOf("prompt:follow-up"), child.sent)
+    }
+
+    @Test
+    fun queueCapableChildUsesQueueOnce() = runBlocking {
+        val child = RecordingChild(supportsQueue = true)
+        val outcome = child.runSerializedDotTurn("follow-up", emptyList(), TeamProviderCapabilities(supportsQueue = false))
+        assertEquals(NativeTeamOutcome(TeamSessionStatus.COMPLETED, "answer"), outcome)
+        assertEquals(listOf("queue:follow-up"), child.sent)
+    }
+
+    private class RecordingChild(supportsQueue: Boolean) : NativeTeamChild {
+        override val id = "child"
+        override val nativeCapabilities = TeamProviderCapabilities(supportsQueue = supportsQueue)
+        val sent = mutableListOf<String>()
+        override suspend fun run(prompt: String, update: suspend (TeamSessionStatus) -> Unit, onText: suspend (String) -> Unit): NativeTeamOutcome {
+            sent += "prompt:$prompt"
+            return NativeTeamOutcome(TeamSessionStatus.COMPLETED, "answer")
+        }
+        override suspend fun queueAndObserveTurn(text: String, onText: suspend (String) -> Unit): NativeTeamOutcome {
+            sent += "queue:$text"
+            return NativeTeamOutcome(TeamSessionStatus.COMPLETED, "answer")
+        }
+        override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean = error("Unexpected extra delivery")
+        override suspend fun cancel(): Boolean = false
+    }
+}

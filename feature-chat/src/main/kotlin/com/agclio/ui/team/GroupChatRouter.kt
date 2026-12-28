@@ -519,11 +519,8 @@ internal class GroupChatRouter(
                             return Reply("", stop = publicDiscussion && parsed.stopRelay, silent = true)
                         }
                         if (parsed.visibleText.isBlank() && latestTools.isEmpty()) {
-                            if (bubbleInserted) {
-                                store.removeMessage(roomId, streamingBubble.id, persist = true)
-                            }
-                            markMemberReceipt(user.id, member.memberId, GroupReadStatus.PASSED)
-                            return Reply("", stop = !publicDiscussion || parsed.stopRelay, silent = true)
+                            finish(GroupBubbleStatus.FAILED, reason = context.getString(R.string.team_dot_group_member_unavailable))
+                            return null
                         }
                         finish(
                             status = GroupBubbleStatus.COMPLETED,
@@ -551,9 +548,6 @@ internal class GroupChatRouter(
                     }
                 }
                 is DotGroupTurnResult.Failed -> {
-                    if (allowSilentPass && !bubbleInserted) {
-                        return null
-                    }
                     finish(GroupBubbleStatus.FAILED, reason = result.reason)
                 }
             }

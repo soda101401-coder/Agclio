@@ -1,6 +1,7 @@
 package com.agclio.data.agent.team
 
 import android.app.Application
+import com.agclio.data.agent.acp.AcpPreferences
 import com.agclio.data.agent.codex.CodexTeamProvider
 import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.local.LocalAgentLifecycleSignal
@@ -52,6 +53,7 @@ class DotGroupRuntime internal constructor(
         val runtimeId: String,
         val profileId: String,
         val modelId: String,
+        val acpProviderId: String?,
         val effort: String?,
         val pureChat: Boolean,
         val cwd: String,
@@ -181,7 +183,15 @@ class DotGroupRuntime internal constructor(
         }
         val profileId = AgentPersistentStorage.activeProfile(app)
         val key = MemberKey(roomId, memberId)
-        val requested = TeamMemberProfile("$kind:$modelId", displayName, kind, modelId)
+        val selection = AcpPreferences.get(app).selection(kind)
+        val acpProviderId = dotAcpProviderId(selection, AcpPreferences.builtIn(kind)?.id)
+        val requested = TeamMemberProfile(
+            id = acpProviderId?.let { "acp:$it" } ?: "$kind:$modelId",
+            displayName = displayName,
+            agentKind = kind,
+            modelId = modelId,
+            acpProviderId = acpProviderId,
+        )
         val provider = providers.firstOrNull { it.supports(requested) }
             ?: return@withContext DotGroupTurnResult.Failed(null, "${kind.name} provider is unavailable")
         // A work-mode group member can use the same verified Codex root contract as Solo.
@@ -213,7 +223,8 @@ class DotGroupRuntime internal constructor(
             try {
                 val cached = slot.session
                 val sameConfig = cached != null && cached.runtimeId == runtime.id && cached.profileId == profileId &&
-                    cached.modelId == modelId && cached.effort == effort && cached.pureChat == pureChat &&
+                    cached.modelId == modelId && cached.acpProviderId == acpProviderId &&
+                    cached.effort == effort && cached.pureChat == pureChat &&
                     cached.cwd == cwd && cached.nativeRoot == nativeRoot &&
                     cached.personalConversation == personalConversation
                 if (!sameConfig && !closeSession(slot, automatic = true)) {
@@ -246,13 +257,16 @@ class DotGroupRuntime internal constructor(
                     // attempted, a missing receipt or result cannot authorize another launch.
                     outcome = session.child.observeDotExecution(::ownsSlot, onExecution) {
                         sendPersonal(session.child) {
-                            if (attachments.isEmpty()) session.child.queueAndObserveTurn(prompt) {}
-                            else session.child.queueAndObserveTurnWithAttachments(prompt, attachments) {}
+                            // The slot serializes user turns. A provider without a native queue
+                            // must receive a fresh prompt on its current session, not fake QUEUE.
+                            session.child.runSerializedDotTurn(prompt, attachments, provider.capabilities)
                         }
                     }
                 } else {
-                    val available = provider.profiles(binding, kind).filter { it.available }
-                    val resolved = resolveGroupProfile(available, modelId, displayName)
+                    // ACP preparation resolves the exact selected registry provider on Rust.
+                    // Do not enumerate other providers or substitute a cached model/identity.
+                    val resolved = if (acpProviderId != null) requested.copy(capabilities = provider.capabilities)
+                    else resolveGroupProfile(provider.profiles(binding, kind).filter { it.available }, modelId, displayName)
                         ?: return@withMemberTurn DotGroupTurnResult.Failed(null, "Model ${modelId.ifBlank { displayName }} is unavailable on ${kind.name}")
                     val prompt = withRecall(initialPrompt())
                     if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(null)
@@ -273,7 +287,7 @@ class DotGroupRuntime internal constructor(
                     } else provider.prepare(binding, request)
                     sessionId = child.id
                     DotIsolatedSessionRegistry.get(app).register(child.id)
-                    session = MemberSession(child, runtime.id, profileId, modelId, effort, pureChat, cwd, nativeRoot, personalConversation)
+                    session = MemberSession(child, runtime.id, profileId, modelId, acpProviderId, effort, pureChat, cwd, nativeRoot, personalConversation)
                     slot.session = session
                     if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(child.id)
                     promptSize = prompt.length
@@ -353,5 +367,28 @@ class DotGroupRuntime internal constructor(
         const val SESSION_IDLE_MS = 15L * 60L * 1000L
         const val MAX_TURNS = 20
         const val MAX_CONTEXT_CHARS = 120_000
+    }
+}
+
+/** Preserve protocol intent; registry/provider validity is decided by the native launch. */
+internal fun dotAcpProviderId(selection: String, builtInId: String?): String? = when (selection) {
+    "" -> null
+    "acp" -> builtInId
+    else -> selection
+}
+
+/** A completed member slot is safe to prompt directly if its native protocol has no queue. */
+internal suspend fun NativeTeamChild.runSerializedDotTurn(
+    prompt: String,
+    attachments: List<ChatAttachment>,
+    providerCapabilities: TeamProviderCapabilities,
+): NativeTeamOutcome? {
+    val supportsQueue = nativeCapabilities?.supportsQueue ?: providerCapabilities.supportsQueue
+    return if (supportsQueue) {
+        if (attachments.isEmpty()) queueAndObserveTurn(prompt) {}
+        else queueAndObserveTurnWithAttachments(prompt, attachments) {}
+    } else {
+        if (attachments.isEmpty()) run(prompt, update = {})
+        else runWithAttachments(prompt, attachments, update = {})
     }
 }

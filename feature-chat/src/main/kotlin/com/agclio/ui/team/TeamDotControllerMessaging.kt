@@ -513,7 +513,19 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                         )
                         onVoiceStreamingText?.invoke(finalText, false)
                     } else {
-                        convStore.removeMessage(threadId, pendingId, persist = false)
+                        convStore.upsertMessage(
+                            threadId,
+                            TeamDotThreadItem.DotBubble(
+                                id = pendingId,
+                                text = "",
+                                timestampMs = System.currentTimeMillis(),
+                                groupStatus = GroupBubbleStatus.FAILED,
+                                errorReason = appContext.getString(com.agclio.core.resources.R.string.team_dot_group_member_unavailable),
+                                failed = true,
+                                stableKey = pendingId,
+                            ),
+                            persist = true,
+                        )
                         onVoiceEndedWithoutReply?.invoke()
                     }
                 }
