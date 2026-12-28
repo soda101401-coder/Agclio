@@ -21,154 +21,6 @@ import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class WebPreviewViewport { MOBILE, TABLET, DESKTOP }
-
-data class ElementAncestor(
-    val selector: String,
-    val tag: String,
-    val label: String,
-)
-
-data class PickedElementInfo(
-    val url: String,
-    val tag: String,
-    val selector: String,
-    val text: String,
-    val rectSummary: String,
-    val stylesSummary: String,
-    val framework: String? = null,
-    val component: String? = null,
-    val source: String? = null,
-    val note: String = "",
-    val intent: String? = null,
-    val ancestors: List<ElementAncestor> = emptyList(),
-) {
-    fun sourceHeadline(): String? = when {
-        !component.isNullOrBlank() && !source.isNullOrBlank() -> "in `$component` (at `$source`)"
-        !component.isNullOrBlank() -> "in `$component`"
-        !source.isNullOrBlank() -> "at `$source`"
-        else -> null
-    }
-
-    fun toChatPrompt(): String = WebPreviewBridge.formatPickedListForChat(listOf(this))
-}
-
-data class AgentActionVisual(
-    val op: String,
-    val ref: String,
-    val label: String,
-    val x: Float,
-    val y: Float,
-    val w: Float,
-    val h: Float,
-    val vw: Float,
-    val vh: Float,
-    val ts: Long = System.currentTimeMillis(),
-)
-
-data class ViteErrorOverlayInfo(
-    val url: String,
-    val plugin: String = "",
-    val message: String,
-    val file: String = "",
-    val frame: String = "",
-    val stack: String = "",
-) {
-    fun toChatPrompt(): String = buildString {
-        appendLine("Web Preview build/runtime error ($url):")
-        if (plugin.isNotBlank()) appendLine("- Plugin: $plugin")
-        if (file.isNotBlank()) appendLine("- File: `$file`")
-        appendLine("- Error: $message")
-        if (frame.isNotBlank()) {
-            appendLine("```")
-            appendLine(frame)
-            appendLine("```")
-        }
-        if (stack.isNotBlank()) {
-            appendLine("Stack:")
-            appendLine(stack)
-        }
-    }.trimEnd()
-}
-
-data class WebPreviewTabSummary(
-    val id: String,
-    val url: String = "",
-    val title: String = "",
-    val loading: Boolean = false,
-    val active: Boolean = false,
-)
-
-enum class WebPreviewHandoffOutcome { COMPLETED, CANCELLED, TIMED_OUT }
-
-data class WebPreviewHandoffState(
-    val id: String,
-    val reason: String,
-    val url: String = "",
-    val requestedAtMs: Long = System.currentTimeMillis(),
-)
-
-data class WebPreviewActionStep(
-    val action: String,
-    val ref: String? = null,
-    val value: String? = null,
-    val deltaY: Int? = null,
-    val settle: Boolean = true,
-    val timeoutMs: Int = 3000,
-)
-
-data class WebPreviewState(
-    val source: WebPreviewSource? = null,
-    val url: String = "",
-    val title: String = "",
-    val loading: Boolean = false,
-    val viewport: WebPreviewViewport = WebPreviewViewport.MOBILE,
-    val erudaEnabled: Boolean = false,
-    val pickerActive: Boolean = false,
-    val consoleErrors: Int = 0,
-    val networkErrors: Int = 0,
-    val attached: Boolean = false,
-    val pinnedElements: List<PickedElementInfo> = emptyList(),
-    val viteOverlay: ViteErrorOverlayInfo? = null,
-    val agentAction: AgentActionVisual? = null,
-    val agentPaused: Boolean = false,
-    val hmrStatus: String = "",
-    val hmrPulseTs: Long = 0L,
-    val recentRoutes: List<String> = emptyList(),
-    val colorScheme: String = "system",
-    val motionPaused: Boolean = false,
-    val networkSim: String = "normal",
-    val tabs: List<WebPreviewTabSummary> = emptyList(),
-    val activeTabId: String = "",
-    val canGoBack: Boolean = false,
-    val canGoForward: Boolean = false,
-    val handoff: WebPreviewHandoffState? = null,
-    val agentDriving: Boolean = false,
-    val lastAgentActivityTs: Long = 0L,
-    val takeoverSheetOpen: Boolean = false,
-)
-
-/** Live WebView host attached by either RunScreen Preview or the background offscreen host. */
-interface WebPreviewHost {
-    suspend fun navigate(url: String): JSONObject
-    suspend fun reload(): JSONObject
-    suspend fun evaluateJson(script: String): JSONObject
-    suspend fun captureScreenshot(savePath: String?): JSONObject
-    suspend fun setViewport(viewport: WebPreviewViewport): JSONObject
-
-    suspend fun listTabs(): JSONObject = JSONObject().put("ok", true).put("tabs", JSONArray())
-    suspend fun newTab(url: String? = null): JSONObject =
-        JSONObject().put("ok", false).put("error", "Multi-tab is not supported by the active preview host.")
-    suspend fun selectTab(tabId: String): JSONObject =
-        JSONObject().put("ok", false).put("error", "Multi-tab is not supported by the active preview host.")
-    suspend fun closeTab(tabId: String): JSONObject =
-        JSONObject().put("ok", false).put("error", "Multi-tab is not supported by the active preview host.")
-    suspend fun goBack(): JSONObject =
-        JSONObject().put("ok", false).put("error", "Navigation history is not supported by the active preview host.")
-    suspend fun goForward(): JSONObject =
-        JSONObject().put("ok", false).put("error", "Navigation history is not supported by the active preview host.")
-}
-
 /**
  * Process-wide coordinator bridging the Run screen's Dev Preview WebView and
  * [WebPreviewMcp] (`/web-preview` on [com.agclio.data.remote.AndroidLocalBridgeServer]).
@@ -394,6 +246,7 @@ object WebPreviewBridge {
         if(documentEpoch!=docEpoch||rawJson.length>256*1024)return
         val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: return
         when (obj.optString("type")) {
+            "waitChanged" -> WebPreviewWait.signal()
             "stats" -> {
                 _state.update {
                     it.copy(
@@ -510,43 +363,7 @@ object WebPreviewBridge {
         )
     }
 
-    fun statusJson(): JSONObject {
-        val s = _state.value
-        val tabsArray = JSONArray().apply {
-            s.tabs.forEach { tab ->
-                put(JSONObject().apply {
-                    put("id", tab.id)
-                    put("url", tab.url)
-                    put("title", tab.title)
-                    put("loading", tab.loading)
-                    put("active", tab.active)
-                })
-            }
-        }
-        return JSONObject().apply {
-            put("attached", s.attached)
-            put("url", s.url)
-            put("title", s.title)
-            put("loading", s.loading)
-            put("viewport", s.viewport.name.lowercase())
-            put("erudaEnabled", s.erudaEnabled)
-            put("consoleErrors", s.consoleErrors)
-            put("networkErrors", s.networkErrors)
-            put("pinnedCount", s.pinnedElements.size)
-            put("hasViteErrorOverlay", s.viteOverlay != null)
-            put("agentPaused", s.agentPaused)
-            put("agentDriving", s.agentDriving)
-            put("hmrStatus", s.hmrStatus)
-            put("docEpoch", docEpoch)
-            put("activeTabId", s.activeTabId)
-            put("tabCount", s.tabs.size)
-            put("tabs", tabsArray)
-            put("canGoBack", s.canGoBack)
-            put("canGoForward", s.canGoForward)
-            put("handoffPending", s.handoff != null)
-            if (s.handoff != null) put("handoffReason", s.handoff.reason)
-        }
-    }
+    fun statusJson(): JSONObject = previewStatusJson(_state.value, docEpoch)
 
     suspend fun navigate(
         url: String,
@@ -776,7 +593,7 @@ object WebPreviewBridge {
         val res = when (op) {
             "reload" -> host.reload()
             "wait_idle", "wait_text", "wait_selector" ->
-                pollWaitCondition(host, op, value, timeoutMs.coerceIn(200, 8000))
+                WebPreviewWait.await(host, op, value, timeoutMs.coerceIn(200, 8000))
             else -> {
                 val boundedTimeout = timeoutMs.coerceIn(200, 8000)
                 if (op == "click" || op == "type") {
@@ -789,9 +606,10 @@ object WebPreviewBridge {
                     "JSON.stringify(window.__agclioPreview?window.__agclioPreview.act(${JSONObject.quote(op)},$refArg,$valArg,$dyArg):{ok:false,error:'Probe not injected'})"
                 )
                 if (settle && execRes.optBoolean("ok", false) && (op == "click" || op == "type")) {
-                    val settleRes = pollWaitCondition(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000))
+                    val settleRes = WebPreviewWait.await(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000))
                     execRes.put("settled", settleRes.optBoolean("settled", false))
                     execRes.put("waitedMs", settleRes.optLong("waitedMs", 0L))
+                    if (settleRes.optBoolean("timedOut")) execRes.put("settleTimedOut", true)
                     if (settleRes.has("pending")) execRes.put("pending", settleRes.optJSONArray("pending"))
                     execRes.put("consoleErrors", settleRes.optInt("consoleErrors", _state.value.consoleErrors))
                     execRes.put("networkErrors", settleRes.optInt("networkErrors", _state.value.networkErrors))
@@ -816,85 +634,11 @@ object WebPreviewBridge {
         }
         markAgentActivity()
         ensureHost() ?: return notAttachedJson()
-        val results = JSONArray()
-        var completed = 0
-        var failedAt = -1
-        var failureError: String? = null
-        for ((index, step) in steps.withIndex()) {
-            val stepRes = act(
-                op = step.action,
-                ref = step.ref,
-                value = step.value,
-                deltaY = step.deltaY,
-                settle = step.settle,
-                timeoutMs = step.timeoutMs,
-                includeSnapshot = false,
-                maxElements = maxElements,
-            )
-            stepRes.put("stepIndex", index)
-            stepRes.put("action", step.action)
-            results.put(stepRes)
-            if (!stepRes.optBoolean("ok", false)) {
-                failedAt = index
-                failureError = stepRes.optString("error").ifBlank { "Step $index (${step.action}) failed." }
-                break
-            }
-            completed++
-        }
-        val out = JSONObject().apply {
-            put("ok", failedAt < 0)
-            put("completedSteps", completed)
-            put("totalSteps", steps.size)
-            put("results", results)
-            if (failedAt >= 0) {
-                put("failedAtIndex", failedAt)
-                put("error", failureError)
-            }
-        }
+        val out = runPreviewSteps(steps, maxElements)
         if (includeSnapshot) {
             attachAutoSnapshot(out, maxElements)
         }
         return out
-    }
-
-    private suspend fun attachAutoSnapshot(target: JSONObject, maxElements: Int) {
-        val snap = runCatching {
-            snapshot(
-                inViewportOnly = false,
-                maxElements = maxElements.coerceIn(10, 250),
-                diff = lastSnapshotLines.isNotEmpty(),
-            )
-        }.getOrNull()
-        if (snap != null && snap.optBoolean("ok", true)) {
-            target.put("snapshot", snap)
-        }
-    }
-
-    private suspend fun pollWaitCondition(
-        host: WebPreviewHost,
-        kind: String,
-        target: String?,
-        timeoutMs: Int,
-    ): JSONObject {
-        val startMs = System.currentTimeMillis()
-        val targetArg = if (target == null) "null" else JSONObject.quote(target)
-        var last = JSONObject().put("ok", true).put("settled", false)
-        while (System.currentTimeMillis() - startMs < timeoutMs) {
-            val check = host.evaluateJson(
-                "JSON.stringify(window.__agclioPreview?window.__agclioPreview.checkWait(${JSONObject.quote(kind)},$targetArg):{ok:false,error:'Probe not injected'})"
-            )
-            if (!check.optBoolean("ok", false)) return check
-            last = check
-            val done = if (kind == "wait_idle") check.optBoolean("settled", false) else check.optBoolean("matched", false)
-            if (done) {
-                check.put("waitedMs", System.currentTimeMillis() - startMs)
-                return check
-            }
-            delay(100)
-        }
-        last.put("waitedMs", System.currentTimeMillis() - startMs)
-        last.put("timedOut", true)
-        return last
     }
 
     suspend fun audit(): JSONObject {

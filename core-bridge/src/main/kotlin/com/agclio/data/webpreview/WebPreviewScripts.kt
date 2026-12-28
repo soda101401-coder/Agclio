@@ -10,7 +10,7 @@ package com.agclio.data.webpreview
  * - Read-only Vite/Next HMR WebSocket tap for live update pulse + post-HMR DOM mutation flash.
  * - Compact interactive accessibility/DOM snapshot with `@eN` refs + modal isolation.
  * - React-controlled-input-safe `click`/`type`/`scroll` emitting target rects for
- *   native Compose agent action highlights + DOM/network settle polling.
+ *   native Compose agent action highlights + DOM/network wait signals.
  * - Multi-element touch Pin Mode with ancestor breadcrumb re-targeting, Shadow DOM box-model
  *   visualizer, and multi-framework source resolution.
  * - Pure-JS layout/mobile health audit, SPA route history tracking, color-scheme/motion
@@ -104,6 +104,15 @@ object WebPreviewScripts {
         b.postMessage(JSON.stringify(payload));
       }
     } catch (_) {}
+  }
+  // Arm one notification per outstanding check. Idle pages send no mutation traffic.
+  let domWaitUntil = 0;
+  let networkWaitUntil = 0;
+  function wakeWait(network) {
+    if (performance.now() >= (network ? networkWaitUntil : domWaitUntil)) return;
+    if (network) networkWaitUntil = 0;
+    else domWaitUntil = 0;
+    notifyHost({ type: 'waitChanged' });
   }
   function pushConsole(level, text) {
     const entry = { ts: Date.now(), level, text: trunc(text, 512) };
@@ -261,6 +270,7 @@ object WebPreviewScripts {
   try {
     const domObserver = new MutationObserver(() => {
       lastMutationTs = performance.now();
+      wakeWait(false);
       inspectErrorOverlays();
     });
     domObserver.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
@@ -284,6 +294,7 @@ object WebPreviewScripts {
         inFlight.add(tracker);
         return origFetch.apply(this, arguments).then((res) => {
           inFlight.delete(tracker);
+          wakeWait(true);
           try {
             const entry = {
               ts: Date.now(), method, url, status: res.status, ok: res.ok,
@@ -301,6 +312,7 @@ object WebPreviewScripts {
           return res;
         }, (err) => {
           inFlight.delete(tracker);
+          wakeWait(true);
           try {
             pushCapped(networkLogs, {
               ts: Date.now(), method, url, status: 0, ok: false,
@@ -342,6 +354,7 @@ object WebPreviewScripts {
       inFlight.add(tracker);
       this.addEventListener('loadend', () => {
         inFlight.delete(tracker);
+        wakeWait(true);
         try {
           const status = this.status || 0;
           const entry = {
@@ -481,17 +494,23 @@ object WebPreviewScripts {
     if (kind === 'wait_text') {
       const needle = String(target || '');
       const bodyText = (document.body && (document.body.innerText || document.body.textContent)) || '';
-      return { ok: true, matched: !!needle && bodyText.includes(needle) };
+      const matched = !!needle && bodyText.includes(needle);
+      if (!matched) domWaitUntil = performance.now() + 250;
+      return { ok: true, matched };
     }
     if (kind === 'wait_selector') {
       try {
         const el = target ? document.querySelector(target) : null;
-        return { ok: true, matched: !!(el && isVisible(el, false)) };
+        const matched = !!(el && isVisible(el, false));
+        if (!matched) domWaitUntil = performance.now() + 250;
+        return { ok: true, matched };
       } catch (e) {
         return { ok: false, error: 'Invalid selector: ' + String(e) };
       }
     }
-    return pollSettle(200);
+    const result = pollSettle(200);
+    if (result.pending.length) networkWaitUntil = performance.now() + 250;
+    return result;
   }
   function emitActionVisual(op, ref, el) {
     try {

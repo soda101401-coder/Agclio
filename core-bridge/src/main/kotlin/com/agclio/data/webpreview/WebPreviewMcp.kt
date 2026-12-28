@@ -17,15 +17,12 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
     override val endpoint = AndroidLocalBridgeServer.McpEndpoint.WEB_PREVIEW
 
     override fun instructions(context: Context?): String =
-        "Controls Agclio's unified built-in controllable browser (Android WebView, auto-hosted in the background even when Run -> Preview is closed). " +
-            "Use web_preview_navigate (auto-returns initial @eN snapshot) and web_preview_tabs (list/new/select/close, up to 6 tabs) to manage pages, " +
-            "web_preview_act for click/type/scroll/reload/wait_* — pass a 'steps' array to batch deterministic multi-step flows (e.g. fill fields + submit) in one call; act auto-settles DOM/network and returns a compact +/- snapshot delta so you do not need a separate snapshot call, " +
-            "web_preview_snapshot when you need a fresh full or diff @eN tree, " +
-            "web_preview_handoff when login, 2FA, CAPTCHA, or human confirmation is required (suspends until the user finishes and hands control back), " +
-            "web_preview_audit for zero-vision layout/overflow/broken-image/a11y checks, " +
-            "web_preview_console / web_preview_network / web_preview_storage for runtime state, " +
-            "web_preview_viewport for mobile/tablet/desktop presets, and web_preview_screenshot " +
-            "(saves PNG to disk and returns the file path) only when visual inspection is needed."
+        "Use web_preview_navigate for the initial @eN snapshot and web_preview_tabs for up to 6 tabs. " +
+            "Group predictable actions in web_preview_act steps. Follow a click or edit with wait_text or wait_selector " +
+            "for a specific outcome. Reuse the returned snapshot delta and refresh with web_preview_snapshot as needed. " +
+            "Use web_preview_handoff for login, 2FA, CAPTCHA or confirmation. " +
+            "Inspect layout with web_preview_audit, runtime state with web_preview_console, web_preview_network or web_preview_storage, " +
+            "and visuals with web_preview_viewport and web_preview_screenshot."
 
     override suspend fun tools(context: Context): JSONArray = JSONArray().apply {
         put(tool(
@@ -86,12 +83,12 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
         ))
         put(tool(
             name = "web_preview_act",
-            description = "Perform one action or a batched 'steps' sequence (up to 12 steps) on the active page: click/type on @eN refs, scroll, reload, or wait_idle / wait_text / wait_selector. Auto-settles DOM & network and attaches a compact +/- snapshot delta by default.",
+            description = "Perform one action or a batched 'steps' sequence (up to 12 steps) on the active page: click/type on @eN refs, scroll, reload, or wait_idle / wait_text / wait_selector. Returns a snapshot delta. A timed-out wait ends the batch at failedAtIndex.",
             properties = JSONObject().apply {
                 put("action", JSONObject().apply {
                     put("type", "string")
                     put("enum", JSONArray(listOf("click", "type", "scroll", "reload", "wait_idle", "wait_text", "wait_selector")))
-                    put("description", "Single action to execute (omit when using 'steps')")
+                    put("description", "Action for a single-step call")
                 })
                 put("ref", prop("string", "Element ref from snapshot (e.g. @e3), required for click and type"))
                 put("value", prop("string", "Text to enter (for type), text to wait for (wait_text), or CSS selector (wait_selector)"))
@@ -111,7 +108,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                             put("ref", prop("string", "Element ref (e.g. @e3)"))
                             put("value", prop("string", "Input value, wait text, or CSS selector"))
                             put("delta_y", prop("integer", "Scroll delta in pixels"))
-                            put("settle", prop("boolean", "Auto-settle after this step (default true)"))
+                            put("settle", prop("boolean", "After click/type, default to the next explicit wait or DOM/network quiet. Set true for both."))
                             put("timeout_ms", prop("integer", "Step wait timeout in ms (default 3000, max 8000)"))
                         })
                         put("required", JSONArray(listOf("action")))
@@ -209,7 +206,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                                     ref = item.optString("ref").ifBlank { null },
                                     value = if (item.has("value")) item.optString("value") else null,
                                     deltaY = if (item.has("delta_y")) item.optInt("delta_y") else null,
-                                    settle = item.optBoolean("settle", true),
+                                    settle = if (item.has("settle")) item.optBoolean("settle", true) else null,
                                     timeoutMs = item.optInt("timeout_ms", 3000),
                                 )
                             )
@@ -254,7 +251,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
             put("content", JSONArray().apply {
                 put(JSONObject().apply {
                     put("type", "text")
-                    put("text", result.toString(2))
+                    put("text", result.toString())
                 })
             })
         }

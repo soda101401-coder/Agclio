@@ -259,6 +259,62 @@ class WebPreviewBridgeTest {
     }
 
     @Test
+    fun explicitWaitReplacesDefaultSettleAndTimeoutHaltsBeforeNextClick() = runBlocking {
+        var clicks = 0
+        var idleChecks = 0
+        var textChecks = 0
+        val host = object : WebPreviewHost {
+            override suspend fun navigate(url: String) = JSONObject()
+            override suspend fun reload() = JSONObject()
+            override suspend fun captureScreenshot(savePath: String?) = JSONObject()
+            override suspend fun setViewport(viewport: WebPreviewViewport) = JSONObject()
+            override suspend fun evaluateJson(script: String): JSONObject {
+                val result = JSONObject().put("ok", true)
+                when {
+                    ".act(" in script -> clicks++
+                    "wait_idle" in script -> {
+                        idleChecks++
+                        result.put("settled", true)
+                    }
+                    "wait_text" in script -> {
+                        textChecks++
+                        if (textChecks == 1) WebPreviewBridge.handleBridgeMessage("""{"type":"waitChanged"}""")
+                        result.put("matched", textChecks >= 2)
+                    }
+                    "wait_selector" in script -> result.put("matched", false)
+                    ".snapshot(" in script -> result.put("elements", "@e1 button")
+                }
+                return result
+            }
+        }
+        try {
+            WebPreviewBridge.registerBackgroundHostProvider { host }
+            val click = WebPreviewActionStep("click", ref = "@e1")
+            val result = WebPreviewBridge.actBatch(listOf(
+                click,
+                WebPreviewActionStep("wait_text", value = "Ready"),
+                click.copy(settle = true),
+                WebPreviewActionStep("wait_selector", value = "#missing", timeoutMs = 200),
+                click,
+            ))
+            assertEquals(2, clicks)
+            assertEquals(1, idleChecks)
+            assertEquals(2, textChecks)
+            assertFalse(result.getBoolean("ok"))
+            assertEquals(3, result.getInt("completedSteps"))
+            assertEquals(3, result.getInt("failedAtIndex"))
+            val failed = result.getJSONArray("results").getJSONObject(3)
+            assertTrue(failed.getBoolean("timedOut"))
+            assertFalse(failed.getBoolean("matched"))
+            assertNotNull(result.optJSONObject("snapshot"))
+        } finally {
+            WebPreviewBridge.registerBackgroundHostProvider(null)
+            WebPreviewBridge.detachHost(host)
+            WebPreviewBridge.dismissLivePreview()
+        }
+    }
+
+    @Test
     fun navigateAndActBatch_attachSnapshotsAndStopOnFirstFailure() = runBlocking {
         var snapshotCalls = 0
         val executedOps = mutableListOf<String>()
