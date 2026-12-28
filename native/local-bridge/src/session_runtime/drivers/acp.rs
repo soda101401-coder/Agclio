@@ -26,6 +26,8 @@ const DEFAULT_RPC_TIMEOUT: Duration = Duration::from_secs(30);
 mod prompt;
 #[path = "acp_native_draft.rs"]
 mod native_draft;
+#[path = "acp_phone_setup.rs"]
+mod phone_setup;
 
 #[derive(Clone)]
 pub struct AcpDriver {
@@ -411,7 +413,8 @@ impl AcpDriver {
             }
             if params.get("agclioAcpInitialControls").is_some() && !host.channel_capabilities(&ctx.profile,None,process)
                 .is_some_and(|caps|caps.native_actions.iter().any(|action|action=="session_options")) { initial_config.clear(); }
-            let mcp_servers = self.shared_mcp_servers(ctx,&params,provider_id,runtime_id,None,process).await?;
+            let mut mcp_servers = self.shared_mcp_servers(ctx,&params,provider_id,runtime_id,None,process).await?;
+            let phone = self.prepare_phone_setup(ctx, runtime_id, None, process, &mut mcp_servers);
             let frame = encode_session_setup(1, "session/new", cwd, mcp_servers, None, metadata, &initial_config)
                 .map_err(|e| DriverError::bad_request(e.to_string()))?;
             let (exec_id, result) = host
@@ -451,6 +454,7 @@ impl AcpDriver {
                 });
             }
             self.store.replace_snapshot(snapshot);
+            host.finish_phone_setup(&key, &exec_id, phone);
             self.apply_session_setup_response(&key, &result);
             if let Some(draft) = draft.as_ref() {
                 self.record_native_draft(draft, &key, &exec_id);
@@ -726,7 +730,8 @@ impl ProviderDriver for AcpDriver {
             let mut resumed_live = false;
             if let Some(host) = self.host.as_ref().filter(|h| h.has_live_channel(&ctx.profile)) {
                 let exec_hint = requested_exec;
-                let mcp_servers=self.shared_mcp_servers(ctx,&params,ext.and_then(|e| e["acpProvider"].as_str()),ext.and_then(|e| e["runtimeId"].as_str()),Some(&key.conversation_id),exec_hint).await?;
+                let mut mcp_servers=self.shared_mcp_servers(ctx,&params,ext.and_then(|e| e["acpProvider"].as_str()),ext.and_then(|e| e["runtimeId"].as_str()),Some(&key.conversation_id),exec_hint).await?;
+                let phone = self.prepare_phone_setup(ctx, saved_runtime, Some(&key.conversation_id), exec_hint, &mut mcp_servers);
                 let load_frame = encode_session_setup(
                     1, "session/load", cwd, mcp_servers.clone(), Some(&key.conversation_id), metadata.clone(), &initial_config,
                 ).map_err(|e| DriverError::bad_request(e.to_string()))?;
@@ -751,6 +756,7 @@ impl ProviderDriver for AcpDriver {
                         self.store.apply_delta(key, SessionDelta::NativeExtPatched {
                             patch: json!({ "executionId": exec_id, "supportsSteeringExtension": host.native_steering(&ctx.profile, &exec_id) }),
                         });
+                        host.finish_phone_setup(key, &exec_id, phone);
                         self.apply_session_setup_response(key, &result);
                         self.flush_pending_config(ctx, key, Some(&exec_id)).await;
                         resumed_live = true;
@@ -1093,7 +1099,8 @@ impl ProviderDriver for AcpDriver {
             let cwd = params["cwd"].as_str().filter(|s| !s.is_empty()).or_else(|| ext.as_ref().and_then(|e|e["cwd"].as_str()).filter(|s| !s.is_empty())).unwrap_or("/");
             let provider_id=ext.as_ref().and_then(|e|e["acpProvider"].as_str());
             let runtime_id=ext.as_ref().and_then(|e|e["runtimeId"].as_str());
-            let mcp_servers=self.shared_mcp_servers(ctx,&params,provider_id,runtime_id,Some(&key.conversation_id),ctx.instance_id.as_deref()).await?;
+            let mut mcp_servers=self.shared_mcp_servers(ctx,&params,provider_id,runtime_id,Some(&key.conversation_id),ctx.instance_id.as_deref()).await?;
+            let phone = self.prepare_phone_setup(ctx, runtime_id, Some(&key.conversation_id), ctx.instance_id.as_deref(), &mut mcp_servers);
             let metadata = match params["agyForkStep"].as_str().filter(|s| !s.is_empty()) {
                 Some(step) => Some(agy_fork_metadata(step).map_err(|e| DriverError::bad_request(e.to_string()))?),
                 None => params.get("_meta").cloned(),
@@ -1117,9 +1124,12 @@ impl ProviderDriver for AcpDriver {
             let new_key = SessionKey::validated(&ctx.profile, ProviderId::Acp, new_id)
                 .map_err(DriverError::bad_request)?;
             if new_key == *key { return Err(DriverError::conflict("ACP fork reused the parent session")); }
-            host.register_session_route(&ctx.profile, new_id, &exec_id);
+            if !host.register_session_route(&ctx.profile, new_id, &exec_id) {
+                return Err(DriverError::conflict("ACP fork session belongs to another execution"));
+            }
             self.store.replace_snapshot(SessionSnapshot::empty(new_key.clone()));
             self.store.apply_delta(&new_key, SessionDelta::NativeExtPatched { patch: json!({ "cwd":cwd, "executionId":exec_id, "acpProvider":provider_id, "runtimeId":runtime_id, "supportsSteeringExtension": host.native_steering(&ctx.profile, &exec_id) }) });
+            host.finish_phone_setup(&new_key, &exec_id, phone);
             self.apply_session_setup_response(&new_key, &res);
             Ok(self.store.snapshot_or_empty(&new_key))
         })

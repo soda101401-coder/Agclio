@@ -57,6 +57,7 @@ impl Host {
         // Inbound approval publication, cancel and terminal state all use this
         // execution's ordering lock; unrelated CLI processes remain independent.
         let _flow = channel.approval_flow.lock().unwrap_or_else(|e| e.into_inner());
+        channel.cancel_phone_turn(&key.conversation_id);
         send(&channel, encode_notification("session/cancel", json!({"sessionId": key.conversation_id})))?;
         if let Some(run_state) = store.inspect_snapshot(key, |snapshot| snapshot.run_state.clone())
             .filter(|state| matches!(state.phase, RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval))

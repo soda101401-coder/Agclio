@@ -10,6 +10,9 @@ mod rpc;
 #[path = "acp_host_usage.rs"]
 mod usage;
 use rpc::StdinFrame;
+#[path = "acp_host_phone.rs"]
+mod phone;
+pub(crate) use phone::PreparedPhone;
 #[cfg(test)]
 pub(crate) use rpc::FixtureStdin;
 use crate::{
@@ -82,16 +85,17 @@ struct LiveChannel {
     stdin_tx: mpsc::Sender<StdinFrame>,
     native: Option<native::Owner>,
     approval_flow: std::sync::Mutex<()>,
+    phone_sessions: std::sync::Mutex<HashMap<String, Arc<phone::BoundPhone>>>,
     pending: std::sync::Mutex<HashMap<RpcId, oneshot::Sender<Result<Value, Value>>>>,
 }
 
 impl LiveChannel {
     fn new(execution_id: String, profile: String, stdin_tx: mpsc::Sender<StdinFrame>) -> Self {
-        Self { execution_id, profile, stdin_tx, native: None, approval_flow: std::sync::Mutex::new(()), pending: std::sync::Mutex::new(HashMap::new()) }
+        Self { execution_id, profile, stdin_tx, native: None, approval_flow: std::sync::Mutex::new(()), phone_sessions: Default::default(), pending: std::sync::Mutex::new(HashMap::new()) }
     }
 
     pub(super) fn try_send_stdin(&self, line: String) -> io::Result<()> {
-        self.queue_stdin(StdinFrame { line, written: None })
+        self.queue_stdin(StdinFrame { line, written: None, phone: None })
     }
 
     fn queue_stdin(&self, frame: StdinFrame) -> io::Result<()> {
@@ -216,6 +220,9 @@ impl Host {
     }
 
     pub(crate) fn release_session_route(&self, profile: &str, session_id: &str) {
+        if let Ok(channel) = self.resolve_channel(profile, Some(session_id), None) {
+            channel.replace_phone(session_id, None);
+        }
         let execution = {
             let mut routes = self.session_routes.lock().unwrap_or_else(|e| e.into_inner());
             let Some(execution) = routes.remove(&(profile.to_owned(), session_id.to_owned())) else { return };
@@ -546,6 +553,7 @@ impl Host {
     fn detach_channel(&self, id: &str) {
         self.usage_capture.lock().unwrap_or_else(|e| e.into_inner()).drop_execution(id);
         if let Some(ch) = self.channels.lock().unwrap_or_else(|e| e.into_inner()).remove(id) {
+            ch.revoke_phones();
             ch.fail_all_pending("ACP stdio connection closed");
         }
         let mut detached_sessions: Vec<(String, String)> = Vec::new();

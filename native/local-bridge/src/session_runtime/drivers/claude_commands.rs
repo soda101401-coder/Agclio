@@ -510,6 +510,9 @@ impl ProviderDriver for ClaudeDriver {
                     return Err(DriverError::conflict("Claude runtime changed while confirming first-turn controls"));
                 }
             }
+            // Register the actual local SDK MCP server once, before writing the
+            // native user prompt. Ordinary sends never depend on its availability.
+            self.host().prepare_phone_for(key, generation, &self.store).await;
             let was_running = self
                 .store
                 .snapshot(key)

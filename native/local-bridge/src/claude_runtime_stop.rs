@@ -68,6 +68,7 @@ pub(super) fn test_instance(
             reaped,
             changed,
             history: None,
+            phone: Arc::new(super::phone::State::default()),
         },
         stopped,
         reap,

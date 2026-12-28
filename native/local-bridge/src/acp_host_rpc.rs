@@ -6,6 +6,7 @@ use tokio::io::AsyncWrite;
 pub(super) struct StdinFrame {
     pub(super) line: String,
     pub(super) written: Option<oneshot::Sender<()>>,
+    pub(super) phone: Option<super::phone::PhoneStart>,
 }
 
 impl StdinFrame {
@@ -15,6 +16,7 @@ impl StdinFrame {
             stdin.write_all(b"\n").await
         })
         .await??;
+        if let Some(phone) = &self.phone { phone.written(); }
         if let Some(written) = self.written {
             let _ = written.send(());
         }
@@ -36,6 +38,7 @@ impl FixtureStdin {
     }
 
     fn written(frame: StdinFrame) -> String {
+        if let Some(phone) = &frame.phone { phone.written(); }
         if let Some(written) = frame.written {
             let _ = written.send(());
         }
@@ -77,6 +80,7 @@ impl Host {
             params,
             timeout_dur,
             None,
+            None,
         )
         .await
     }
@@ -90,6 +94,7 @@ impl Host {
         params: Value,
         timeout_dur: Duration,
         written: Option<oneshot::Sender<()>>,
+        turn_id: Option<&str>,
     ) -> io::Result<(String, Value)> {
         let channel = self.resolve_channel(profile, session_id, execution_id)?;
         let id_num = self.next_rpc_id.fetch_add(1, Ordering::Relaxed);
@@ -106,7 +111,24 @@ impl Host {
             channel: &channel,
             id: rpc_id,
         };
-        channel.queue_stdin(StdinFrame { line, written })?;
+        // Scope admission to the actual session/prompt write, not queueing or
+        // an optimistic UI state. Drop revokes even when the RPC times out.
+        let _phone_turn = {
+            let _flow = channel.approval_flow.lock().unwrap_or_else(|e| e.into_inner());
+            let turn = if method == "session/prompt" {
+                session_id.zip(turn_id).and_then(|(session, turn)| {
+                    let key = super::SessionKey::validated(profile, super::ProviderId::Acp, session).ok()?;
+                    let store = self.session_store.read().unwrap_or_else(|e|e.into_inner()).clone()?;
+                    let owned = store.inspect_snapshot(&key, |s| s.run_state.active_turn_id.as_deref() == Some(turn) &&
+                        matches!(s.run_state.phase, crate::session_runtime::types::RunPhase::Running |
+                            crate::session_runtime::types::RunPhase::WaitingApproval)).unwrap_or(false);
+                    if owned { channel.phone_turn(session, turn) } else { None }
+                })
+            } else { None };
+            let phone = turn.as_ref().map(|scope| scope.start());
+            channel.queue_stdin(StdinFrame { line, written, phone })?;
+            turn
+        };
         let outcome = match timeout(timeout_dur, rx).await {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(_)) => {

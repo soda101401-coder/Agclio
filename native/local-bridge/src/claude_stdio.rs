@@ -14,6 +14,8 @@ mod usage_owner;
 mod native_storage;
 #[path = "claude_socket_frame.rs"]
 mod socket_frame;
+#[path = "claude_stdio_phone.rs"]
+mod phone;
 use socket_frame::SocketFrame;
 #[path = "claude_remote.rs"]
 mod remote;
@@ -231,6 +233,7 @@ struct Stream {
     reason: Option<&'static str>,
     last_activity: std::time::Instant,
     usage: usage_owner::Meter,
+    phone_activity: phone::Activity,
 }
 
 impl Stream {
@@ -238,7 +241,7 @@ impl Stream {
         Self { live:true, next:0, bytes:0, replay:VecDeque::new(),
             pending:BTreeSet::new(), seen_requests:BTreeSet::new(), outbound:BTreeSet::new(), seen_outbound:BTreeSet::new(), feedback:feedback::Feedback::default(), initialized:false, session_id:None, open_prompts:VecDeque::new(),
             seen_prompts:BTreeSet::new(), anonymous:0, saw_lifecycle:false, result_prompt:None, ambiguous_result_prompt:false,
-            exit_code:None, reason:None, last_activity:std::time::Instant::now(), usage:usage_owner::Meter::default() }
+            exit_code:None, reason:None, last_activity:std::time::Instant::now(), usage:usage_owner::Meter::default(), phone_activity: Default::default() }
     }
     fn first(&self) -> u64 { self.replay.front().map_or(self.next, |e| e.0) }
     fn receive(&mut self, mut value: Value, bytes: usize) -> io::Result<Option<usage_owner::Accepted>> {
@@ -307,6 +310,7 @@ impl Stream {
             Some(_) => {}
             None => return Err(invalid("Missing Claude event type")),
         }
+        self.refresh_phone_activity(&v);
         self.replay.push_back((self.next, bytes, v));
         self.next += 1;
         self.bytes += bytes;
@@ -393,6 +397,7 @@ struct Instance {
     reaped: watch::Receiver<bool>,
     changed: watch::Sender<u64>,
     history: Option<Transcript>,
+    phone: Arc<phone::State>,
 }
 
 
@@ -477,6 +482,7 @@ impl Instance {
         })();
         let mut instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history,overlay,record.as_deref(),meter).await.map_err(|e|(e,false))?;
         instance.runtime_id = runtime_id;
+        instance.phone.set_launch_mcp(plan.mcp_config.as_ref());
         if let Some(config)=official_config {
             if let Err(error)=native_storage::set_session_model(&config,id,"") {
                 let cleanup_uncertain = instance.stop().await.is_err();
@@ -508,7 +514,7 @@ impl Instance {
         let generation=generation();
         stream.usage=usage_owner::Meter::new(usage,generation);
         let instance = Self { generation, stream:Arc::new(Mutex::new(stream)),
-            writer:Arc::new(Mutex::new(Some(input))), stop, reaped, changed, history, runtime_id:None };
+            writer:Arc::new(Mutex::new(Some(input))), stop, reaped, changed, history, runtime_id:None, phone: Arc::new(phone::State::default()) };
         let owner = instance.clone();
         tokio::spawn(async move {
             // Own the private provider settings for exactly this process lifetime.
@@ -527,6 +533,7 @@ impl Instance {
                     Ok(n) if n <= MAX_FRAME && line.last() == Some(&b'\n') => {
                         match serde_json::from_slice::<Value>(&line) {
                             Ok(v) if v.is_object() => {
+                                if owner.intercept_phone_control(&v).await { continue; }
                                 let received = { owner.stream.lock().await.receive(v,n) };
                                 let usage = match received {
                                     Ok(usage)=>usage,
@@ -553,6 +560,7 @@ impl Instance {
                 s.feedback.close();
                 s.outbound.clear();
                 s.open_prompts.clear();
+                s.phone_activity.clear();
                 s.usage.fence();
                 s.anonymous = 0;
                 s.reason = Some(reason);
@@ -600,11 +608,18 @@ impl Instance {
             .map_err(|_| invalid("Claude writer busy"))?;
         if *self.stop.borrow() { return Err(invalid("Claude transport stopping")); }
         let pipe = writer.as_mut().ok_or_else(|| invalid("Claude input closed"))?;
-        self.stream.lock().await.admit(&frame)?;
+        {
+            let mut stream = self.stream.lock().await;
+            stream.admit(&frame)?;
+            if frame["type"] == "control_request" && frame["request"]["subtype"] == "interrupt" {
+                stream.interrupt_phone_activity();
+            }
+        }
         self.notify();
         match timeout(STDIN_WRITE_TIMEOUT, pipe.write_all(&bytes)).await {
             Ok(Ok(())) => {
                 if frame["type"]=="user" {
+                    self.stream.lock().await.phone_written(&frame);
                     if let Some(path)=self.history.as_ref().and_then(|h|h.rewind_marker.as_ref()) {
                         match std::fs::remove_file(path) {
                             Ok(())=>{},Err(e) if e.kind()==io::ErrorKind::NotFound=>{},Err(_)=>{
@@ -699,6 +714,7 @@ pub(crate) struct Host {
     sealed: Arc<AtomicBool>,
     cleanup_unknown: Arc<AtomicBool>,
     shutdown: watch::Receiver<bool>,
+    phone_broker: Arc<std::sync::OnceLock<crate::session_runtime::host_requests::HostRequests>>,
 }
 
 #[derive(Deserialize)]
@@ -726,7 +742,7 @@ impl Host {
             starting: Arc::new(Mutex::new(std::collections::BTreeSet::new())),
             sealed: Arc::new(AtomicBool::new(false)),
             cleanup_unknown: Arc::new(AtomicBool::new(false)),
-            shutdown,
+            shutdown, phone_broker: Arc::default(),
         }
     }
 
@@ -806,6 +822,7 @@ impl Host {
             reaped,
             changed,
             history: None,
+            phone: Arc::new(phone::State::default()),
         };
         let (written_tx, written_rx) = tokio::sync::mpsc::channel(64);
         tokio::spawn(async move {

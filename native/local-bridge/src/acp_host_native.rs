@@ -64,6 +64,10 @@ impl Owner {
     pub(super) fn provider_id(&self) -> &str {
         &self.provider_id
     }
+    pub(super) fn phone_capable(&self, runtime: &str) -> bool {
+        self.runtime_id == runtime && self.ready.load(Ordering::Acquire) &&
+            !*self.stop.borrow() && self.mcp_transports.load(Ordering::Relaxed) & 2 != 0
+    }
     pub(super) fn runtime_id(&self) -> &str {
         &self.runtime_id
     }
