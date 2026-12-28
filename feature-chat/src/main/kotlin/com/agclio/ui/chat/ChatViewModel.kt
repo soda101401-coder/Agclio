@@ -193,6 +193,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     private val composerControlRoute = composerRouteEvents.map { it?.let { conv ->
         ComposerControlRoute(conv.toProviderId(), conv.id)
     } }
+    // Connection is independent of the availability of optional composer fields.
+    internal val ownerComposerConnection = combine(
+        composerControlRoute,
+        combine(ProviderId.entries.map { provider -> backendRegistry.rustBackend(provider).acpControls }) { values ->
+            ProviderId.entries.zip(values.toList()).toMap()
+        },
+    ) { route, catalogs ->
+        route?.let { owner -> catalogs[owner.provider]?.takeIf { it.conversationId == owner.conversationId }
+            ?.let { backendRegistry.rustBackend(owner.provider).controls(owner.conversationId)?.connection?.let { owner to it } } }
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val unifiedComposerControls: StateFlow<AgentChatControls?> = combine(
         composerControlRoute,
         combine(ProviderId.entries.map { provider -> backendRegistry.rustBackend(provider)?.acpControls ?: flowOf(null) }) { values ->
@@ -338,11 +349,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     ) { focused, pending ->
         if (focused) pending else emptyList()
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val isStreaming = routed(
-        AgentChatBackend::isStreaming,
-        acpFallback = false,
-        acpRust = { _, rust -> rust.isStreaming },
-    )
     internal fun chatSessionKeyFor(conversation: Conversation?): SessionKey? =
         conversation?.let { SessionKey(chatStorageProfile(), it.toProviderId(), it.id) }
 
@@ -398,6 +404,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     ) { conversation, snapshots ->
         conversation?.let { snapshots[it] } ?: com.agclio.domain.model.AgentRunSnapshot.IDLE
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.agclio.domain.model.AgentRunSnapshot.IDLE)
+
+    val isStreaming = activeRunState.map { it.isActive }
+        .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val busyDeliveryMode: StateFlow<String>
         get() = com.agclio.data.preferences.ChatDisplayPrefs.busyDeliveryMode

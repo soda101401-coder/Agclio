@@ -18,6 +18,7 @@ mod queue_projection;
 mod draft_controls;
 pub mod store;
 pub mod stream;
+mod run_directory;
 pub mod subagent_types;
 pub mod sync;
 pub mod types;

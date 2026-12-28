@@ -23,7 +23,7 @@ use std::{
         Arc, Mutex, MutexGuard, RwLock,
     },
 };
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 const MAX_SESSIONS: usize = 256;
 const MAX_EVENTS_PER_SESSION: usize = 256;
@@ -137,6 +137,7 @@ pub struct SessionStore {
     persist_dir: Option<PathBuf>,
     persistence_shards: Arc<Vec<Mutex<()>>>,
     sync: Option<SessionSync>,
+    run_changes: watch::Sender<u64>,
 }
 
 impl Default for SessionStore {
@@ -154,6 +155,7 @@ impl SessionStore {
             persist_dir: None,
             persistence_shards: new_persistence_shards(),
             sync: None,
+            run_changes: watch::channel(0).0,
         }
     }
 
@@ -182,8 +184,26 @@ impl SessionStore {
             persist_dir: Some(persist_dir),
             persistence_shards: new_persistence_shards(),
             sync: Some(SessionSync::new(home_dir)),
+            run_changes: watch::channel(0).0,
         }
     }
+
+    pub(super) fn subscribe_run_changes(&self) -> watch::Receiver<u64> {
+        self.run_changes.subscribe()
+    }
+
+    pub(super) fn run_directory(&self, profile: &str, runtime: Option<&str>) -> Vec<SessionSnapshot> {
+        let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        let mut rows: Vec<_> = guard.values().map(|slot| &slot.snapshot)
+            .filter(|s| s.key.profile == profile && !s.canonical_meta.archived &&
+                runtime.is_none_or(|id| s.canonical_meta.runtime_id.as_deref() == Some(id)))
+            .map(super::run_directory::observation).collect();
+        rows.sort_by(|a,b| a.key.provider.as_str().cmp(b.key.provider.as_str())
+            .then_with(|| a.key.conversation_id.cmp(&b.key.conversation_id)));
+        rows
+    }
+
+    fn signal_run_change(&self) { self.run_changes.send_modify(|r| *r = r.wrapping_add(1)); }
 
     pub fn bridge_epoch(&self) -> u64 {
         self.bridge_epoch
@@ -319,7 +339,11 @@ impl SessionStore {
             snapshot.updated_at_ms = ts;
             sync_canonical_meta(&mut snapshot);
             normalize_snapshot_messages(&mut snapshot);
+            let before = (self.run_changes.receiver_count()>0).then(|| super::run_directory::observation(&slot.snapshot));
             slot.snapshot = snapshot.clone();
+            if before.as_ref().is_some_and(|old| !super::run_directory::same_observation(old, &super::run_directory::observation(&slot.snapshot))) {
+                self.signal_run_change();
+            }
             slot.last_touch_ms = ts;
             let event = Arc::new(SessionEventEnvelope {
                 key,
@@ -387,6 +411,10 @@ impl SessionStore {
                 None => SessionSlot::new(key.clone(), self.bridge_epoch),
             });
             let delta = prepare_wire_delta(&slot.snapshot, delta);
+            let track_run = self.run_changes.receiver_count()>0 && matches!(&delta, SessionDelta::RunStateChanged { .. } | SessionDelta::ApprovalAdded { .. } |
+                SessionDelta::ApprovalResolved { .. } | SessionDelta::CanonicalMetaUpdated { .. } |
+                SessionDelta::ConfigUpdated { .. } | SessionDelta::NativeExtPatched { .. } | SessionDelta::SnapshotReplaced { .. });
+            let old_run = track_run.then(|| super::run_directory::observation(&slot.snapshot));
             let ts = now_ms();
             let next_rev = slot.snapshot.revision.saturating_add(1);
             slot.snapshot.bridge_epoch = epoch;
@@ -395,6 +423,9 @@ impl SessionStore {
                 SessionDelta::RunStateChanged { .. })
                 .then(|| slot.snapshot.canonical_meta.clone());
             apply_delta_to_snapshot(&mut slot.snapshot, &delta, next_rev, ts);
+            if old_run.as_ref().is_some_and(|old| !super::run_directory::same_observation(old, &super::run_directory::observation(&slot.snapshot))) {
+                self.signal_run_change();
+            }
             let canonical_meta = meta_before.filter(|before| *before != slot.snapshot.canonical_meta)
                 .map(|_| slot.snapshot.canonical_meta.clone());
             slot.last_touch_ms = ts;
@@ -451,7 +482,7 @@ impl SessionStore {
                     Err(error) => return Err(error),
                 }
             }
-            guard.remove(key);
+            if guard.remove(key).is_some() { self.signal_run_change(); }
         }
         if let Some(sync) = &self.sync {
             sync.sync_delete(key);

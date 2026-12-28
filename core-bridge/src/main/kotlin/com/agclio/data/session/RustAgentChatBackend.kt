@@ -631,7 +631,7 @@ class RustAgentChatBackend(
         val snapshot = lastSnapshot.value?.takeIf { it.key == owner.key } ?: return null
         val host = SessionRunHost(owner.route.scope, owner.route.generation)
         if (host != currentRunHost()) return null
-        return ScopedSessionRun(SessionRunOwner(owner.key, host), snapshot.toAgentRunSnapshot())
+        return ScopedSessionRun(SessionRunOwner(owner.key, host), snapshot.toAgentRunSnapshot(), snapshot.revision, snapshot.bridgeEpoch)
     }
 
     fun observeScopedRunChanges(): Flow<Unit> = combine(
@@ -1938,8 +1938,7 @@ class RustAgentChatBackend(
                     val nonRetryable = error is SessionCommandFailure && (error.isAuthRequired || error.isUnsupportedProtocolVersion)
                     if (nonRetryable) {
                         if (activeOwner) {
-                            _isStreaming.value = false
-                            _runState.value = AgentRunSnapshot.IDLE
+                            // A transport failure is not a native turn completion.
                             _isLoadingConversation.value = false
                         }
                         if (error is SessionCommandFailure && error.isAuthRequired) {
@@ -2026,8 +2025,7 @@ class RustAgentChatBackend(
                 forceFullSnapshot = disconnect.requiresFullSnapshot || (forceFullSnapshot && next.snapshot.value == null)
                 if (!disconnect.retryable) {
                     disconnect.message?.let { store.conversationError.value = it }
-                    _isStreaming.value = false
-                    _runState.value = AgentRunSnapshot.IDLE
+                    // Retain the last native receipt until the owner reports another phase.
                     _isLoadingConversation.value = false
                     if (disconnect.code in setOf(401, 403, 4401, 4403)) {
                         scope.launch { RustBridgeControlStore.refreshAuthStatuses() }

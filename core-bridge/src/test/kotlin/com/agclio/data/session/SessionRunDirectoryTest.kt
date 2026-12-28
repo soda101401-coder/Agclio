@@ -24,4 +24,13 @@ class SessionRunDirectoryTest {
         val replaced=SessionRunDirectory("work",hosts+(ProviderId.AGY to nextHost),listOf(old,run("work",ProviderId.AGY,AgentRunPhase.IDLE,nextHost)))
         assertNull(replaced[old.owner]);assertEquals(AgentRunPhase.IDLE,replaced[native]?.phase)
     }
+    @Test fun backgroundObservationWinsOverOlderFocusedReceipt() {
+        val focused = run("work", ProviderId.AGY, AgentRunPhase.GENERATING).copy(revision=2)
+        val terminal = run("work", ProviderId.AGY, AgentRunPhase.IDLE).copy(revision=3)
+        val another = run("work",ProviderId.CODEX,AgentRunPhase.GENERATING).copy(revision=4)
+        val dir = SessionRunDirectory("work",hosts,listOf(focused))
+            .withLiveObservations(listOf(terminal, another))
+        assertEquals(AgentRunPhase.IDLE, dir[native]?.phase)
+        assertEquals(AgentRunPhase.GENERATING, dir[codex]?.phase)
+    }
 }

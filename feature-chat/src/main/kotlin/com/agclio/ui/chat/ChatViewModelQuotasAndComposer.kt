@@ -9,6 +9,7 @@ import com.agclio.data.session.ScopedRustAuthCatalog
 import com.agclio.data.session.SessionRunDirectory
 import com.agclio.data.session.RustBridgeControlStore
 import com.agclio.data.session.toProviderId
+import com.agclio.data.session.toAgentRunSnapshot
 import com.agclio.data.agent.AgentChatBackend
 import android.app.Application
 import androidx.lifecycle.viewModelScope
@@ -26,16 +27,35 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import com.agclio.ui.chat.ChatViewModel.*
 
-internal fun ChatViewModel.buildActiveRunStatesFlow(): StateFlow<SessionRunDirectory> =
-    combine(
-        backendRegistry.nativeRunChanges(),
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+internal fun ChatViewModel.buildActiveRunStatesFlow(): StateFlow<SessionRunDirectory> {
+    val routes = combine(
         com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>()),
         endpointChanges,
         authPreferences.observeRemoteRequestHeaders(),
-        combine(com.agclio.data.local.LocalServerManager.rustHostStatus, dshRemoteBaseUrl) { _, _ -> Unit },
-    ) { _, _, _, _, _ ->
-        backendRegistry.currentRunDirectory(rustSessionHub.chatStorageProfile())
+        com.agclio.data.local.LocalServerManager.rustHostStatus,
+    ) { _, _, headers, hostStatus ->
+        val profile = rustSessionHub.chatStorageProfile()
+        val host = backendRegistry.rustBackend(ProviderId.CODEX).currentRunHost()
+        Triple(profile, host, AuthPreferences.isRemoteEndpoint() ||
+            hostStatus is com.agclio.data.local.LocalServerStatus.Running) to headers
+    }.distinctUntilChanged()
+    val background = routes.flatMapLatest { (route, _) ->
+        val (profile, host, available) = route
+        if (!available) flowOf(emptyList<com.agclio.data.session.ScopedSessionRun>())
+        else rustSessionHub.client.observeRunDirectory(profile).map { rows ->
+            rows.map { row -> com.agclio.data.session.ScopedSessionRun(
+                com.agclio.data.session.SessionRunOwner(row.key, host),
+                row.toAgentRunSnapshot(), row.revision, row.bridgeEpoch) }
+        }.onStart { emit(emptyList()) }
+    }
+    val focused = combine(
+        backendRegistry.nativeRunChanges(), routes, dshRemoteBaseUrl,
+    ) { _, _, _ -> backendRegistry.currentRunDirectory(rustSessionHub.chatStorageProfile()) }
+    return combine(focused, background) { scoped, rows ->
+        scoped.withLiveObservations(rows)
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, SessionRunDirectory())
+}
 
 
 internal fun ChatViewModel.buildCurrentModelDisplayNameFlow(): StateFlow<String> = combine(

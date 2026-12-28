@@ -428,11 +428,16 @@ class ComposerPresentationResolverTest {
             dshAccountState = DshAccountManager.State(phase = DshAccountManager.Phase.SIGNED_IN),
         ), null, false)
         assertTrue(direct.isAuth)
-        assertTrue(direct.isOnline)
+        assertFalse(direct.isOnline)
+        assertTrue(direct.canSubmit)
         val rejected = resolveComposerAvailability(cold.copy(
             dshAccountState = DshAccountManager.State(phase = DshAccountManager.Phase.SIGNED_OUT),
         ), null, false)
-        assertFalse(rejected.isAuth)
+        assertTrue(rejected.isAuth)
+        assertTrue(rejected.canSubmit)
+        val disconnected = resolveComposerAvailability(cold.copy(ownerConnection = AgentConnection.DISCONNECTED), null, false)
+        assertFalse(disconnected.isOnline)
+        assertTrue(disconnected.canSubmit)
     }
 
     @Test

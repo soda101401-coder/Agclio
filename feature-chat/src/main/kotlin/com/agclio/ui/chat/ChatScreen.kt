@@ -1,5 +1,7 @@
 package com.agclio.ui.chat
 
+import com.agclio.data.session.toProviderId
+
 import com.agclio.data.session.blocksComposer
 
 import com.agclio.core.voice.VoiceSessionPhase
@@ -56,6 +58,7 @@ fun ChatScreen(
     val currentConv by viewModel.currentConversation.collectAsStateWithLifecycle()
     val newChatAgent by viewModel.newChatAgent.collectAsStateWithLifecycle()
     val backendControls by viewModel.activeControls.collectAsStateWithLifecycle()
+    val ownerConnection by viewModel.ownerComposerConnection.collectAsStateWithLifecycle()
     val canonicalChat by viewModel.canonicalChatProjection.collectAsStateWithLifecycle()
     val canonicalMessages = canonicalChat.messages
     val artifacts by viewModel.artifacts.collectAsStateWithLifecycle()
@@ -417,6 +420,9 @@ fun ChatScreen(
             (statuses.hasChosenAgents || currentConv?.acpProvider != null) && statuses.localRuntimeEntry == null && !(mode.isDsh && statuses.dshRemote),
         draftAgent = newChatAgent,
         routedControls = backendControls,
+        ownerConnection = ownerConnection?.takeIf { (owner, _) ->
+            currentConv?.let { it.id == owner.conversationId && it.toProviderId() == owner.provider } == true
+        }?.second,
         conversationError = conversationError,
         messages = messages,
         attachments = attachments,

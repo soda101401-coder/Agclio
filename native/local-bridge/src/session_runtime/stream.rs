@@ -42,8 +42,10 @@ pub(super) struct StreamState {
 #[serde(rename_all = "camelCase")]
 pub(super) struct WsQuery {
     pub profile: Option<String>,
-    pub provider: String,
-    pub conversation_id: String,
+    pub provider: Option<String>,
+    pub conversation_id: Option<String>,
+    #[serde(default)]
+    pub run_directory: bool,
     pub since_revision: Option<u64>,
     pub since_epoch: Option<u64>,
 }
@@ -54,18 +56,23 @@ pub(super) async fn serve_ws(
     Query(query): Query<WsQuery>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let profile = match super::transport_context(&headers, query.profile, None) {
-        Ok(ctx) => ctx.profile,
+    let ctx = match super::transport_context(&headers, query.profile, None) {
+        Ok(ctx) => ctx,
         Err(err) => return super::err_response(err),
     };
-    let Some(provider) = ProviderId::parse(&query.provider) else {
+    let profile = ctx.profile;
+    if query.run_directory {
+        return ws.max_message_size(WS_MAX_MESSAGE).max_frame_size(WS_MAX_MESSAGE)
+            .on_upgrade(move |socket| super::run_directory::serve(state.store,state.shutdown,socket,profile,ctx.runtime_id));
+    }
+    let Some(provider) = query.provider.as_deref().and_then(ProviderId::parse) else {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({"success": false, "error": "Unsupported provider"})),
         )
             .into_response();
     };
-    let initial_key = match SessionKey::validated(profile, provider, query.conversation_id) {
+    let initial_key = match SessionKey::validated(profile, provider, query.conversation_id.unwrap_or_default()) {
         Ok(k) => k,
         Err(err) => {
             return (
@@ -133,7 +140,7 @@ async fn send_close(socket: &mut WebSocket, code: u16, reason: &'static str) {
     .await;
 }
 
-async fn wait_optional_shutdown(shutdown: Option<watch::Receiver<bool>>) {
+pub(super) async fn wait_optional_shutdown(shutdown: Option<watch::Receiver<bool>>) {
     match shutdown {
         Some(rx) => crate::wait_for_shutdown(rx).await,
         None => std::future::pending().await,

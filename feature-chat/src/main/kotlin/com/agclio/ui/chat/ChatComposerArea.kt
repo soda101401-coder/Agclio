@@ -108,6 +108,7 @@ internal data class ChatComposerUiState(
     val swipeQuote: com.agclio.ui.components.ChatComposerSwipeQuote? = null,
     val rustAuthStatus: com.agclio.data.session.ProviderAuthStatus? = null,
     val rustPreflightProvider: com.agclio.data.session.PreflightProviderStatus? = null,
+    val ownerConnection: com.agclio.data.agent.AgentConnection? = null,
 )
 
 @Stable
@@ -523,7 +524,7 @@ internal fun ChatComposerArea(
         contextState = if (state.showContextUsage) state.activeContextState else null,
         contextAtTop = state.contextAtComposerTop,
         onOpenContextDetails = { callbacks.onOpenChatTelemetry() },
-        isOnline = availability.isOnline || allowAcpConnectionWait || offlineBackend!=null,
+        isOnline = availability.canSubmit || allowAcpConnectionWait || offlineBackend!=null,
         isAuth = availability.isAuth,
         offlineMessage = availability.offlineMessage(context),
         onAuthBlockedAction = state.setupEntry?.action?.onClick ?: when {
@@ -726,7 +727,7 @@ internal fun ChatComposerArea(
         },
         isDictating = state.isDictating,
         onToggleDictation = callbacks.onToggleDictation,
-        onStartVoiceMode = callbacks.onStartVoiceMode.takeIf { availability.isOnline && availability.isAuth }
+        onStartVoiceMode = callbacks.onStartVoiceMode.takeIf { availability.canSubmit }
     )
 
     ChatComposerModelControls(

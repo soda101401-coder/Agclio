@@ -16,7 +16,6 @@ import com.agclio.data.agent.opencode.OpenCodeState
 import com.agclio.ui.components.AgentControlText
 import com.agclio.domain.model.Conversation
 import com.agclio.domain.model.agyReasoningVariants
-import com.agclio.data.session.AuthPhase
 import com.agclio.data.session.ProviderId
 import android.content.Context
 
@@ -46,6 +45,7 @@ internal data class ComposerAvailability(
     val isOnline: Boolean,
     val isAuth: Boolean,
     val controlsReady: Boolean,
+    val canSubmit: Boolean,
     val offlineMessageRes: Int? = null,
     val offlineMessageOverride: String? = null,
 ) {
@@ -72,44 +72,18 @@ internal fun resolveComposerAvailability(
     val preflight = state.rustPreflightProvider
     // Preflight is inventory, not the authentication result of the focused native owner.
     val authBlock = state.rustAuthStatus.authBlock()
-    val rustSignedIn = state.rustAuthStatus?.phase == AuthPhase.SIGNED_IN
     val rustBinaryMissing = preflight?.binaryInstalled == false
     val rustBinaryInstalled = preflight?.binaryInstalled == true
-    // Preflight binaryInstalled is informational only; never lock isOnline, canWake, or controlsReady.
+    // Auth and connection are different observations. A profile's login cannot
+    // establish a live session; a stale inventory enum cannot reject a prompt.
     val agyMissing = state.agyNotInstalled
-    val isOnline = when {
-        hasBackendControls -> activeControls?.connection == AgentConnection.READY
-        rustSignedIn && !agyMissing -> true
-        state.isCodexChat -> codexState.isComposerOnline
-        state.isOpenCodeChat -> !openCodeState.isBlocking
-        state.isClaudeChat -> !claudeState.isBlocking
-        state.isDshChat -> state.dshConnected
-        else -> systemState.canSend
-    }
+    val connection = activeControls?.connection ?: state.ownerConnection
+    val isAuth = authBlock == null
     val canWake = state.canWakeLocalCli && !state.isReadOnlyChat && !state.isActivelyRunning &&
-        !state.serverRestarting && authBlock == null &&
-        (!hasBackendControls || activeControls?.approval == null)
-    val isAuth = when {
-        state.currentConv?.acpProvider != null || state.isOpenCodeChat -> true
-        authBlock != null || (state.isDshChat && state.dshAccountState.signingIn) -> false
-        rustSignedIn -> true
-        hasBackendControls -> true
-        state.isCodexChat -> codexState != CodexState.SIGNED_OUT
-        state.isClaudeChat -> claudeChatState != ClaudeStatus.SIGNED_OUT && claudeChatState != ClaudeStatus.SIGNING_IN
-        // Unknown means the backend can check at admission. Only an actual
-        // native sign-out blocks the first attempt; disconnected is not signed out.
-        state.isDshChat -> state.dshAccountState.phase != com.agclio.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT
-        else -> systemState.status != com.agclio.data.remote.SystemStatus.UNAUTHENTICATED
-    }
-    val controlsReady = !state.serverRestarting && isAuth && when {
-        hasBackendControls -> activeControls?.connection == AgentConnection.READY || canWake
-        rustSignedIn && !agyMissing -> true
-        state.isClaudeChat -> (claudeChatState == ClaudeStatus.READY && isAuth) || (canWake && isAuth)
-        state.isCodexChat -> (codexState.isComposerOnline || canWake) && isAuth
-        state.isOpenCodeChat -> !openCodeState.isBlocking || canWake
-        state.isDshChat -> (state.dshConnected && isAuth) || (canWake && isAuth)
-        else -> !agyMissing && ((systemState.canSend && isAuth) || (canWake && isAuth))
-    }
+        !state.serverRestarting && isAuth && activeControls?.approval == null
+    val isOnline = connection == AgentConnection.READY || (connection == null && canWake)
+    val canSubmit = !state.serverRestarting && !state.isReadOnlyChat && isAuth
+    val controlsReady = !state.serverRestarting && isAuth && (isOnline || canWake)
     val offlineOverride = state.setupEntry?.takeUnless { isAuth && it.isSignedOut && !it.needsInstall }
         ?.let { it.detail ?: it.label }
     val isRemoteEndpoint = com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()
@@ -155,7 +129,8 @@ internal fun resolveComposerAvailability(
         else -> R.string.chat_screen_server_is_offline_start_the_server_to
     }
     return ComposerAvailability(
-        isOnline = isOnline || canWake,
+        isOnline = isOnline,
+        canSubmit = canSubmit,
         isAuth = isAuth,
         controlsReady = controlsReady,
         offlineMessageRes = offlineRes,

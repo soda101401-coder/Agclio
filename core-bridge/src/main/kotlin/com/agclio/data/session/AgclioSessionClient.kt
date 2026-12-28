@@ -12,6 +12,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.delay
+import kotlinx.serialization.Serializable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
@@ -632,6 +640,37 @@ class AgclioSessionClient(
         stream.attach(socket)
         return stream
     }
+
+    /** A single lightweight profile directory subscription; never launches a native CLI. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun observeRunDirectory(profile: String): Flow<List<SessionSnapshot>> = callbackFlow<List<SessionSnapshot>> {
+        val url = (baseUrl() + "/api/v2/sessions/ws").toHttpUrl().newBuilder()
+            .addQueryParameter("profile", profile).addQueryParameter("runDirectory", "true")
+            .build().toString().replaceFirst("http", "ws")
+        val raw = Request.Builder().url(url).applyHeaders(profile, emptyMap()).build()
+        val req = withContext(Dispatchers.IO) { requestAuthorizer?.invoke(raw) ?: raw }
+        val socket = wsHttp.newWebSocket(req, object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                val frame = runCatching { SessionRuntimeJson.decodeFromString(RunDirectoryFrame.serializer(), text) }.getOrNull() ?: return
+                if (frame.profile == profile && frame.runs.all { it.key.profile == profile }) trySend(frame.runs)
+            }
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                close(RunDirectoryDisconnected(code !in setOf(1008, 4401, 4403)))
+            }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                close(RunDirectoryDisconnected(response?.code !in setOf(400, 401, 403, 404, 422)))
+            }
+        })
+        awaitClose { socket.cancel() }
+    }.conflate().retryWhen { error, attempt ->
+        if (error is CancellationException || (error is RunDirectoryDisconnected && !error.retryable)) false
+        else { delay(computeFullJitterBackoffMs(attempt.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())); true }
+    }.catch { if (it is CancellationException) throw it }
+
+    @Serializable
+    private data class RunDirectoryFrame(val profile: String, val runs: List<SessionSnapshot>)
+    private class RunDirectoryDisconnected(val retryable: Boolean) : IOException()
 
     private suspend fun postCommand(
         profile: String,
