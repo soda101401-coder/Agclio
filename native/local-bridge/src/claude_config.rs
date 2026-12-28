@@ -416,37 +416,59 @@ async fn remote_manage(State(host):State<ControlHost>,
             settings_patch(State(host),Json(SettingsPatch{config_dir:config.config_dir,expected_revision:revision.into(),patch:args["patch"].clone(),desired_settings:args.get("desired_settings").cloned(),chat_default})).await
         }
         "plugins"=>plugins_route(State(host),Json(plan)).await,
-        "plugin"=>{
-            let Some(action)=args["action"].as_str() else{return fail(StatusCode::BAD_REQUEST,"Plugin action required")};
-            let body=args["body"].clone();
-            if !body.is_object(){return fail(StatusCode::BAD_REQUEST,"Plugin body required");}
-            // Construct a typed request with the server-owned plan.
-            let text=|key:&str|body[key].as_str().map(str::to_owned);
-            plugin_route(State(host),Path(action.to_owned()),Json(Plugin{plan,
-                plugin:text("plugin").unwrap_or_default(),scope:text("scope"),source:text("source"),name:text("name")})).await
-        }
-        "mcp-add"|"mcp-remove"=>{
-            let Some(name)=args["name"].as_str() else{return fail(StatusCode::BAD_REQUEST,"MCP server name required")};
-            let add=operation=="mcp-add";
-            let scope=args["scope"].as_str().filter(|s|!s.is_empty()).unwrap_or(if add{"user"}else{""});
-            let value=if add{
-                let transport=args["transport"].as_str().unwrap_or("stdio");
-                let mut v=json!({"type":transport});
-                if transport=="stdio"{
-                    v["command"]=args["command"].clone();
-                    v["args"]=args.get("args").cloned().unwrap_or(json!([]));
-                    v["env"]=args.get("env").cloned().unwrap_or(json!({}));
-                }else{
-                    v["url"]=args["url"].clone();
-                    v["headers"]=args.get("headers").cloned().unwrap_or(json!({}));
-                }
-                Some(v)
-            }else{None};
-            mcp_route(State(host),Path(if add{"add".into()}else{"remove".into()}),
-                Json(Mcp{plan,name:name.into(),scope:scope.into(),config:value})).await
-        }
+        "plugin"|"mcp-add"|"mcp-remove"=>native_config_intent(host,plan,&operation,args).await,
         _=>fail(StatusCode::NOT_FOUND,"Unsupported Claude configuration operation"),
     }
+}
+
+// Both Android and desktop submit the same semantic form. The supervisor
+// supplies the actual Plan; only Rust normalizes native MCP/plugin requests.
+fn mcp_intent(plan:Plan,operation:&str,args:&Value)->io::Result<(String,Mcp)> {
+    let name=args["name"].as_str().ok_or_else(||invalid("MCP server name required"))?;
+    let add=operation=="mcp-add";
+    let scope=args["scope"].as_str().filter(|s|!s.is_empty()).unwrap_or(if add{"user"}else{""});
+    let config=if add{
+        let transport=args["transport"].as_str().unwrap_or("stdio");
+        let mut v=json!({"type":transport});
+        if transport=="stdio"{
+            v["command"]=args["command"].clone();
+            v["args"]=args.get("args").cloned().unwrap_or(json!([]));
+            v["env"]=args.get("env").cloned().unwrap_or(json!({}));
+        }else{
+            v["url"]=args["url"].clone();
+            v["headers"]=args.get("headers").cloned().unwrap_or(json!({}));
+        }
+        Some(v)
+    }else{None};
+    Ok((if add{"add".into()}else{"remove".into()},Mcp{plan,name:name.into(),scope:scope.into(),config}))
+}
+fn plugin_intent(plan:Plan,args:&Value)->io::Result<(String,Plugin)> {
+    let action=args["action"].as_str().ok_or_else(||invalid("Plugin action required"))?;
+    let body=&args["body"];
+    if !body.is_object(){return Err(invalid("Plugin body required"));}
+    let text=|key:&str|body[key].as_str().map(str::to_owned);
+    Ok((action.into(),Plugin{plan,plugin:text("plugin").unwrap_or_default(),scope:text("scope"),
+        source:text("source"),name:text("name")}))
+}
+async fn native_config_intent(host:ControlHost,plan:Plan,operation:&str,args:Value)->Response {
+    if !args.is_object(){return fail(StatusCode::BAD_REQUEST,"Claude management arguments must be an object");}
+    match operation {
+        "plugin"=>match plugin_intent(plan,&args){
+            Ok((action,req))=>plugin_route(State(host),Path(action),Json(req)).await,
+            Err(e)=>fail(StatusCode::BAD_REQUEST,&e.to_string()),
+        },
+        "mcp-add"|"mcp-remove"=>match mcp_intent(plan,operation,&args){
+            Ok((action,req))=>mcp_route(State(host),Path(action),Json(req)).await,
+            Err(e)=>fail(StatusCode::BAD_REQUEST,&e.to_string()),
+        },
+        _=>fail(StatusCode::NOT_FOUND,"Unsupported Claude configuration operation"),
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HostConfigIntent {plan:Plan,args:Value}
+async fn host_config_intent(State(host):State<ControlHost>,Path(operation):Path<String>,Json(req):Json<HostConfigIntent>)->Response{
+    native_config_intent(host,req.plan,&operation,req.args).await
 }
 
 pub(super) fn remote_routes()->Router<ControlHost>{
@@ -455,6 +477,7 @@ pub(super) fn remote_routes()->Router<ControlHost>{
 
 pub(super) fn routes()->Router<ControlHost> {
     Router::new()
+        .route("/api/local/claude/manage/config/{operation}",post(host_config_intent))
         .route("/api/local/claude/control/mcp/{action}",post(mcp_route))
         .route("/api/local/claude/control/catalog/{kind}",post(plugin_catalog))
         .route("/api/local/claude/control/plugins/{action}",post(plugin_route))
@@ -465,6 +488,24 @@ pub(super) fn routes()->Router<ControlHost> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_and_remote_forms_resolve_the_same_native_intent() {
+        let plan=||Plan::new(vec!["/bin/claude".into()],PathBuf::from("/tmp"),BTreeMap::new());
+        let (action,req)=mcp_intent(plan(),"mcp-add",&json!({"name":"demo","command":"node","args":["index.js"],"env":{"TOKEN":"value"}})).unwrap();
+        assert_eq!(action,"add");assert_eq!(req.scope,"user");
+        assert_eq!(req.config,json!({"type":"stdio","command":"node","args":["index.js"],"env":{"TOKEN":"value"}}).into());
+        assert!(mcp_config(req.config.as_ref().unwrap()).is_ok());
+        let (_,req)=mcp_intent(plan(),"mcp-add",&json!({"name":"web","scope":"project","transport":"http","url":"https://example.org"})).unwrap();
+        assert_eq!(req.config.unwrap()["headers"],json!({}));
+        let (action,req)=mcp_intent(plan(),"mcp-remove",&json!({"name":"demo"})).unwrap();
+        assert_eq!(action,"remove");assert!(req.config.is_none());assert!(req.scope.is_empty());
+        let (action,req)=plugin_intent(plan(),&json!({"action":"uninstall","body":{"plugin":"demo@market","scope":"user"}})).unwrap();
+        assert_eq!(plugin_args(&action,&req).unwrap(),vec!["plugin","uninstall","demo@market","--scope","user","--keep-data"]);
+        let (action,req)=plugin_intent(plan(),&json!({"action":"marketplace-update","body":{"name":"market"}})).unwrap();
+        assert_eq!(plugin_args(&action,&req).unwrap(),vec!["plugin","marketplace","update","market"]);
+        assert!(plugin_intent(plan(),&json!({"action":"install"})).is_err());
+    }
+
     #[test]
     fn desired_settings_revision_and_native_receipt() {
         let dir=tempfile::tempdir().unwrap();

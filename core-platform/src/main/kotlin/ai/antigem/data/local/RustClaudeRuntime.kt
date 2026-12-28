@@ -524,24 +524,10 @@ object RustClaudeRuntime {
                         val marketplaces = control("/api/local/claude/control/catalog/marketplaces", 70)
                         plugins.put("marketplaces", marketplaces.getJSONArray("marketplaces"))
                     }
-                    "plugin" -> {
-                        val action = args.getString("action")
-                        require(action in setOf("install", "uninstall", "enable", "disable", "update", "marketplace-add", "marketplace-remove", "marketplace-update"))
-                        control("/api/local/claude/control/plugins/$action", 320) { args.getJSONObject("body").put("plan", it) }
-                    }
-                    "mcp-add", "mcp-remove" -> {
-                        val scope = args.optString("scope").ifBlank { if (operation == "mcp-add") "user" else "" }
-                        val body = JSONObject().put("name", args.getString("name")).put("scope", scope)
-                        if (operation == "mcp-add") {
-                            val transport = args.optString("transport", "stdio")
-                            val value = JSONObject().put("type", transport)
-                            if (transport == "stdio") value.put("command", args.getString("command"))
-                                .put("args", args.optJSONArray("args") ?: JSONArray()).put("env", args.optJSONObject("env") ?: JSONObject())
-                            else value.put("url", args.getString("url")).put("headers", args.optJSONObject("headers") ?: JSONObject())
-                            body.put("config", value)
+                    "plugin", "mcp-add", "mcp-remove" -> {
+                        control("/api/local/claude/manage/config/$operation", if (operation == "plugin") 320 else 80) {
+                            JSONObject().put("plan", it).put("args", args)
                         }
-                        val action = if (operation == "mcp-add") "add" else "remove"
-                        control("/api/local/claude/control/mcp/$action", 80) { body.put("plan", it) }
                     }
                     "memory", "save-memory" -> {
                         val scope = args.getString("scope")
@@ -577,44 +563,35 @@ object RustClaudeRuntime {
                         }
                     }
                     "auto-memory", "delete-auto-memory" -> {
-                        // Native auto memory is shared by a repository, not by
-                        // each worktree. Refuse ambiguous worktree/custom mappings
-                        // instead of deleting a guessed file in another project.
                         val dir = workspace()
-                        val repo = generateSequence(dir) { it.parentFile }.takeWhile { candidate ->
-                            linux == null || runCatching { RustClaudeLinux.guestForHost(context, linux, candidate) }.isSuccess
-                        }.firstOrNull { File(it, ".git").exists() }
-                        check(repo == null || File(repo, ".git").isDirectory) { "该工作树需要 Claude 原生记忆目录解析。" }
-                        val project = repo ?: dir
-                        val settingsFiles = listOf(File(config, "settings.json"), File(project, ".claude/settings.json"),
-                            File(project, ".claude/settings.local.json"), File(dir, ".claude/settings.json"),
-                            File(dir, ".claude/settings.local.json"))
-                        check(settingsFiles.none { it.isFile && JSONObject(it.readText()).has("autoMemoryDirectory") }) {
-                            "自定义自动记忆目录请通过 Claude 原生 /memory 管理。"
+                        // Host reports actual path mappings only; native project detection,
+                        // config interpretation and memory identity belong to Rust.
+                        val mapped = JSONObject()
+                        for (candidate in generateSequence(dir) { it.parentFile }) {
+                            val guest = if (linux == null) candidate.absolutePath else
+                                runCatching { RustClaudeLinux.guestForHost(context, linux, candidate) }.getOrNull() ?: break
+                            mapped.put(candidate.absolutePath, guest)
                         }
                         val environment = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
-                        val managedConfigDir = guestClaudeConfigDir(context, runtime)
-                        val configuredDir = environment["CLAUDE_CONFIG_DIR"]
-                        check((configuredDir.isNullOrBlank() || configuredDir == managedConfigDir) && environment["CLAUDE_CODE_PROJECT_DIR_NAME"].isNullOrBlank()) {
-                            "自定义 Claude 配置映射需要原生目录解析。"
-                        }
-                        val mapped = if (linux != null) RustClaudeLinux.guestForHost(context, linux, project) else project.absolutePath
-                        val encoded = mapped.replace(Regex("[^A-Za-z0-9]"), "-")
-                        check(encoded.length <= 200) { "长项目路径需要 Claude 原生记忆目录解析。" }
-                        val memory = File(config, "projects/" + encoded + "/memory")
-                        check(memory.canonicalFile == memory.absoluteFile)
-                        val body = JSONObject().put("directory", memory.absolutePath)
-                        val key = "auto-memory:" + memory.absolutePath
+                        val mapping = JSONObject().put("config_dir", config.absolutePath)
+                            .put("workspace", dir.absolutePath).put("mapped_ancestors", mapped)
+                            .put("managed_config_dir", guestClaudeConfigDir(context, runtime))
+                            .put("configured_dir", environment["CLAUDE_CONFIG_DIR"] ?: JSONObject.NULL)
+                            .put("project_dir_override", environment["CLAUDE_CODE_PROJECT_DIR_NAME"] ?: JSONObject.NULL)
+                        val body = JSONObject().put("mapping", mapping)
+                        val key = "auto-memory:" + dir.absolutePath
                         if (operation == "auto-memory") remember(key, host.call("/api/local/claude/storage/auto-memory", body))
                         else {
                             val name = args.getString("name")
-                            val files = prior(key).getJSONArray("files")
+                            val previous = prior(key)
+                            val files = previous.getJSONArray("files")
                             val row = (0 until files.length()).map { files.getJSONObject(it) }.singleOrNull { it.optString("name") == name }
                                 ?: error("记忆文件已变化，请刷新。")
                             check(!row.isNull("revision")) { "请使用 Claude 原生文件管理删除大文件。" }
-                            host.call("/api/local/claude/storage/auto-memory/delete", body.put("name", name)
+                            host.call("/api/local/claude/storage/auto-memory/delete", JSONObject().put("mapping", mapping)
+                                .put("directory", previous.getString("dir")).put("name", name)
                                 .put("expected_revision", row.getString("revision"))).also {
-                                remember(key, host.call("/api/local/claude/storage/auto-memory", JSONObject().put("directory", memory.absolutePath)))
+                                remember(key, host.call("/api/local/claude/storage/auto-memory", body))
                             }
                         }
                     }
