@@ -195,8 +195,12 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
         }
         com.agclio.theme.ThemeManager.init(this)
         com.agclio.data.local.LocalAgentLifecycleSignal.install(this)
+        com.agclio.data.agent.AgentApprovalNotification.install(this)
         // Non-UI-blocking startup initialization runs sequentially off the main thread.
         applicationScope.launch {
+            runStartupStep("ExitReasonRecorder") {
+                com.agclio.crash.ExitReasonRecorder.collect(applicationContext)
+            }
             runStartupStep("LinuxMaintenanceRecovery") {
                 com.agclio.data.local.LinuxEnvironmentManager.recoverInterruptedOnStartup(applicationContext)
             }

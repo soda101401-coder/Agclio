@@ -150,6 +150,8 @@ internal fun BackupsSettingsScreen(
                 onClick = { showProjectsBackupRestoreDialog = true }
             )
         }
+
+        RemoteBackupSettingsSection(cardBg = cardBg)
     }
 
     when (chatArchiveForm?.takeUnless { isAnyServerRunning }) {

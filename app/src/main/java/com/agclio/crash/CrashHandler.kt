@@ -30,6 +30,7 @@ object CrashHandler {
         if (isCrashProcess(app)) return
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             val shown = runCatching {
+                ExitReasonRecorder.markJavaCrash(app)
                 reportFile(app).apply { parentFile?.mkdirs() }.writeText(buildReport(app, thread, error))
                 app.startActivity(
                     Intent(app, CrashActivity::class.java)

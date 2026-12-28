@@ -1565,6 +1565,7 @@ class RustAgentChatBackend(
         _sessionUsage.value = SessionUsageSummary.EMPTY
         _acpControls.value = null
         _pendingApprovals.value = emptyList()
+        PendingApprovalNotificationBridge.publish(provider.wire, emptyList())
         _pendingRequests.value = emptyList()
         closeStream()
     }
@@ -1851,6 +1852,50 @@ class RustAgentChatBackend(
         respondCurrentApproval(conversationId, pending, result, error, onFailure = { store.conversationError.value = it })
     }
 
+    private fun publishPendingApprovalsToNotification(
+        conversationId: String,
+        approvals: List<ApprovalItem>,
+    ) {
+        val entries = approvals.mapNotNull { approval ->
+            if (approval.nonBlockingInteraction || approval.requestId.isBlank()) return@mapNotNull null
+            val allowId = approval.options.firstOrNull { opt ->
+                opt.kind?.contains("allow_once", ignoreCase = true) == true ||
+                    opt.id.contains("allow_once", ignoreCase = true)
+            }?.id ?: approval.options.firstOrNull { opt ->
+                opt.kind?.contains("allow", ignoreCase = true) == true ||
+                    opt.id.contains("allow", ignoreCase = true) ||
+                    opt.id.equals("approve", ignoreCase = true)
+            }?.id ?: if (!policy.useAcpPermissionReply) "allow_once" else null
+            val rejectId = approval.options.firstOrNull { opt ->
+                opt.kind?.contains("reject_once", ignoreCase = true) == true ||
+                    opt.id.contains("reject_once", ignoreCase = true)
+            }?.id ?: approval.options.firstOrNull { opt ->
+                opt.kind?.contains("reject", ignoreCase = true) == true ||
+                    opt.kind?.contains("deny", ignoreCase = true) == true ||
+                    opt.id.contains("reject", ignoreCase = true) ||
+                    opt.id.contains("deny", ignoreCase = true)
+            }?.id
+            if (allowId == null) return@mapNotNull null
+            PendingApprovalNotificationBridge.PendingApprovalEntry(
+                conversationId = conversationId,
+                requestId = approval.requestId,
+                title = approval.title,
+                preview = approval.preview,
+                allowChoiceId = allowId,
+                rejectChoiceId = rejectId,
+                resolve = { decision ->
+                    val chosen = when (decision) {
+                        PendingApprovalNotificationBridge.Decision.ALLOW_ONCE -> allowId
+                        PendingApprovalNotificationBridge.Decision.REJECT -> rejectId
+                    }
+                    answerApproval(conversationId, approval.requestId, chosen)
+                    true
+                },
+            )
+        }
+        PendingApprovalNotificationBridge.publish(provider.wire, entries)
+    }
+
     // --- AgentMessageDeliveryBackend ---
 
     private val localDelivery = NativeSendDelivery(::isCurrentRoute)
@@ -2111,6 +2156,7 @@ class RustAgentChatBackend(
         if (approvalsChanged) {
             if (!sameApprovalScope) _pendingApprovals.value = emptyList()
             _pendingApprovals.value = snap.pendingApprovals
+            publishPendingApprovalsToNotification(snap.key.conversationId, snap.pendingApprovals)
         }
         if (approvalsChanged || nativeExtChanged) {
             val prior = if (sameApprovalScope) _pendingRequests.value else emptyList()
@@ -2173,6 +2219,7 @@ class RustAgentChatBackend(
         _contextState.value = ContextWindowState.EMPTY
         _sessionUsage.value = SessionUsageSummary.EMPTY
         _pendingApprovals.value = emptyList()
+        PendingApprovalNotificationBridge.publish(provider.wire, emptyList())
         _pendingRequests.value = emptyList()
         _configOptions.value = emptyList()
         _planModeActive.value = false
