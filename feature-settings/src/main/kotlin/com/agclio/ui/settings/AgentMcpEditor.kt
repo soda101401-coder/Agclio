@@ -332,6 +332,7 @@ internal fun SharedMcpAddContent(manager:SharedMcpManager,initial:McpDraft=McpDr
             visualTransformation=if(visible||!raw.trimStart().startsWith("{"))VisualTransformation.None else PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
         if(raw.trimStart().startsWith("{"))DsButton(text=stringResource(if(visible)R.string.agclio_dsh_models_hide_key else R.string.agclio_dsh_models_show_key),onClick={visible=!visible},kind=DsButtonKind.TEXT,enabled=!busy)
         if(raw.isNotBlank()&&parsed==null)SettingsSectionFooter(stringResource(R.string.extension_import_invalid))
+        if(parsed!=null&&raw.trimStart().startsWith("{"))SettingsSectionFooter(stringResource(R.string.extension_import_connection_only))
         parsed?.forEach{entry->
             Text(entry.name,style=MaterialTheme.typography.titleSmall)
             SettingsSectionFooter(if(entry.remote)entry.url.substringBefore('?') else stringResource(R.string.extension_import_command,entry.command.first(),entry.command.size-1))

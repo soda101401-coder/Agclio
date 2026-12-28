@@ -23,4 +23,5 @@
     <string name="extension_import_skill_folder">导入技能文件夹</string>
     <string name="extension_import_skill_local">本地文件</string>
     <string name="extension_local_import_failed">无法读取该技能，请检查文件或文件夹。</string>
+    <string name="extension_import_connection_only">仅导入连接配置，已禁用的服务和工具自动批准设置不导入。</string>
 </resources>

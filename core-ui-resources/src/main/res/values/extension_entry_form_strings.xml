@@ -23,4 +23,5 @@
     <string name="extension_import_skill_folder">Import skill folder</string>
     <string name="extension_import_skill_local">Local files</string>
     <string name="extension_local_import_failed">Could not read the selected skill. Check the file or folder.</string>
+    <string name="extension_import_connection_only">Only connection settings are imported. Disabled servers and automatic tool approvals are not imported.</string>
 </resources>
