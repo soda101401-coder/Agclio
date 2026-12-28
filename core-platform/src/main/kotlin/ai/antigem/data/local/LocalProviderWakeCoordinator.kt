@@ -19,9 +19,8 @@ import org.json.JSONObject
  * Unifies boot staggered startup, model-switch / typing prewarm, settings-page
  * focus wakes, explicit user reconnect, and Rust-triggered `prepare` fallbacks
  * into one deduplicated `(profile, runtimeId, provider)` flight so:
- * 1. Frontend-originated local wakes execute directly in Android without a
- *    redundant `APP -> Rust /api/v2/providers/prewarm -> HostRequest(prepare) -> APP`
- *    round-trip.
+ * 1. Frontend-originated local wakes execute directly in Android, without
+ *    sending a round-trip prepare request through the bridge.
  * 2. Concurrent wake callers share the same in-flight launch instead of racing
  *    to spawn duplicate processes.
  * 3. A failed launch permits one short, scope-valid transient retry; a later

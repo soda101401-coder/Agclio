@@ -26,7 +26,7 @@ Rust CLI 核心不扩展为 Android 系统服务；APP 控制系统进程与设�
 
 > 单一生命周期主权模型：APP 统一决定 Linux 运行环境、Rust Bridge 与下挂 CLI 三者的存活与回收时机 → Rust Bridge 作为常驻控制与状态引擎负责协议连接、会话状态、休眠按需 `prepare` 唤醒兜底与原子忙检安全停机 → UI 消费接口。
 
-- **APP 拥有全部生命周期主权**：Android APP 是 Linux 环境、Rust Bridge 与本地 CLI 启停/休眠策略的唯一所有者（包括启用模型开关、启动错峰预热、切模型/打字预热、焦点与管理页租约、以及前后台/内存压力回收触发）；Rust 在 Android 上**不运行独立的 CLI 空闲回收定时器**。宿主侧通过统一的 `ManagedCliLifecycleRegistry` 协调各受管本地 CLI 的恢复、退出清理、环境切换与 `prepare` 分派，并通过 `RustHostProcessLease` 复用统一的进程执行租约与启动日志脱敏链路，避免在 `LocalServerRustHost` 中按 CLI 散落硬编码分支。
+- **APP 拥有全部生命周期主权**：Android APP 是 Linux 环境、Rust Bridge 与本地 CLI 启停/休眠策略的唯一所有者（包括启用模型开关、启动错峰预热、切模型/打字预热、焦点与管理页租约、以及前后台/内存压力回收触发）；Rust 在 Android 上**不运行独立的 CLI 空闲回收定时器**。宿主侧通过统一的 `ManagedCliLifecycleRegistry` 协调各受管本地 CLI 的恢复、退出清理、环境切换与 `prepare` 分派，并通过 `RustHostProcessLease` 复用统一的进程执行租约与启动日志脱敏链路，避免在 `LocalServerRustHost` 中按 CLI 散落硬编码分支。APP 发起的预热直接使用同一宿主协调器，旧 Bridge 预热路由已退役。
 - **Rust 负责控制面、状态面与安全阀**：Rust Bridge 随本地模式常驻（不自杀）；当业务请求命中已休眠的 CLI 时，Rust 通过 `HostRequest { kind: "prepare" }` 回调 APP 拉起进程后继续执行（静态读盘接口保持直读不拉起）；当 APP 按自身策略决定回收某闲置 CLI 时，调用 Rust `POST /api/local/cli/stop-idle`，由 Rust 原子校验无活跃回合、WS/mux、登录/OAuth 及存储锁后再安全停机（忙则返回 `busy: true` 拒绝停机）。
 - 不添加仅用于预判启动的额外试跑或白名单。真实环境准备错误和原生进程错误照实反馈，不自动循环重试、不伪造已连接。
 - 用户显式启停、重启及原生终态由实际所有者处理；取消回复只取消对应回合。共享进程、外部连接、远端服务与已绑定会话遵守自身原生所有权。
