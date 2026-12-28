@@ -304,7 +304,14 @@ internal fun projectComposerControlGroups(
     // A tier can be a native model selection. Keep the original control for binding and writes.
     val display = localize(raw.withModelTiers())
     val pending = pendingOf(raw)
-    val transition = pending?.transition?.takeUnless { it.state == AgentControlWriteState.Accepted } ?: raw.transition
+    val local = pending?.transition?.takeUnless { it.state == AgentControlWriteState.Accepted }
+    val nativeRejection = raw.transition?.takeIf { it.state is AgentControlWriteState.Rejected }
+    // A native rejection settles the matching deferred intent; a newly dispatched
+    // retry (or different choice) must not pick up an older refusal.
+    val transition = if (pending?.inFlight == null && local != null &&
+        nativeRejection?.targetId == local.targetId &&
+        (local.state == AgentControlWriteState.PreparedForNextTurn || local.state == AgentControlWriteState.Unconfirmed)
+    ) nativeRejection else local ?: raw.transition
     ComposerOptionGroup(
         category = display.semantic,
         sessionKey = acpSessionKey,

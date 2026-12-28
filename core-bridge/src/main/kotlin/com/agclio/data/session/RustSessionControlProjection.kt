@@ -4,6 +4,9 @@ import com.agclio.data.agent.AgentChatControls
 import com.agclio.data.agent.AgentConnection
 import com.agclio.data.agent.AgentContextUsage
 import com.agclio.data.agent.AgentControlCategory
+import com.agclio.data.agent.AgentControl
+import com.agclio.data.agent.AgentControlTransition
+import com.agclio.data.agent.AgentControlWriteState
 import com.agclio.data.agent.AgentControlChoice
 import com.agclio.domain.model.AiModel
 import kotlinx.serialization.json.JsonElement
@@ -66,6 +69,40 @@ fun AgentChatControls?.offersAcpContextCompact(conversationId: String): Boolean 
         ?.commands?.singleOrNull { it.id.equals("compact", ignoreCase = true) }
         ?.argumentHint?.isBlank() == true
 
+/** Native Claude deferred intent and explicit refusal, never an observed selection. */
+private fun SessionSnapshot.projectClaudeControl(option: ConfigOption): AgentControl {
+    val control = option.toAgentControl()
+    val subtype = when (option.id) {
+        "model" -> "set_model"
+        "permission_mode" -> "set_permission_mode"
+        "thinking_budget" -> "set_max_thinking_tokens"
+        "effort", "fast_mode" -> "apply_flag_settings"
+        else -> return control
+    }
+    val ext = nativeExt as? JsonObject ?: return control
+    fun target(request: JsonObject?): String? {
+        val value = when (option.id) {
+            "model" -> request?.get("model")
+            "permission_mode" -> request?.get("mode")
+            "thinking_budget" -> request?.get("max_thinking_tokens")
+            "effort" -> (request?.get("settings") as? JsonObject)?.get("effortLevel")
+            "fast_mode" -> ((request?.get("settings") as? JsonObject)?.get("fastMode") as? JsonPrimitive)
+                ?.booleanOrNull?.let { JsonPrimitive(if (it) "on" else "off") }
+            else -> null
+        } ?: return null
+        return control.choices.firstOrNull { option.nativeComposerChoiceValue(it.id) == value }?.id
+            ?: (value as? JsonPrimitive)?.contentOrNull
+    }
+    val pending = (ext["pendingConfig"] as? JsonObject)?.get(subtype) as? JsonObject
+    target(pending)?.let {
+        return control.copy(transition = AgentControlTransition(it, AgentControlWriteState.PreparedForNextTurn))
+    }
+    val rejected = (ext["pendingConfigRejected"] as? JsonObject)?.get(subtype) as? JsonObject
+    val rejectedTarget = target(rejected?.get("request") as? JsonObject) ?: return control
+    val reason = (rejected?.get("error") as? JsonPrimitive)?.contentOrNull ?: return control
+    return control.copy(transition = AgentControlTransition(rejectedTarget, AgentControlWriteState.Rejected(reason)))
+}
+
 internal fun SessionSnapshot.projectChatControls(
     connection: AgentConnection,
     models: List<AiModel>,
@@ -115,8 +152,11 @@ internal fun SessionSnapshot.projectChatControls(
         connection = connection,
         models = models,
         modelId = selectedModelId,
-        options = if (provider == ProviderId.ACP) acpSessionOptions().map { it.control }
-            else configOptions.map { it.toAgentControl() },
+        options = when (provider) {
+            ProviderId.ACP -> acpSessionOptions().map { it.control }
+            ProviderId.CLAUDE -> configOptions.map { projectClaudeControl(it) }
+            else -> configOptions.map { it.toAgentControl() }
+        },
         context = ctx,
         commands = commands,
         approval = if (provider == ProviderId.ACP) pendingApprovals.firstNotNullOfOrNull { it.toAcpPermission() }

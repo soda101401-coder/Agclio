@@ -468,3 +468,28 @@ async fn context_and_revert_inspection_share_native_owner_and_keep_review_blocks
     assert!(driver.native_action(&stale, &key, "revert_status", json!({})).await.is_err());
     assert!(!calls.lock().unwrap().iter().any(|(m,p,_)| m == "POST" && p.ends_with("/compact")));
 }
+
+
+#[tokio::test]
+async fn deferred_runtime_config_replays_the_same_native_writes_and_reload() {
+    let (driver, recorded) = spawn_mock_opencode().await;
+    let ctx = DriverContext { profile:"default".into(), runtime_id:Some("linux-runtime-a".into()), ..Default::default() };
+    let key = SessionKey::validated("default", ProviderId::Opencode, "ses-1").unwrap();
+    let patch = json!({"runtimeConfig":{"theme":"dark"},"reload":true});
+    driver.set_config(&ctx, &key, patch.clone()).await.unwrap();
+    let config_writes = |calls: &[(String,String,Value)]| calls.iter().filter(|(_,path,_)| {
+        path == "/api/config" || path == "/api/location/reload"
+    }).cloned().collect::<Vec<_>>();
+    let expected = config_writes(&recorded.lock().unwrap());
+    assert_eq!(expected.iter().map(|(m,p,_)|(m.as_str(),p.as_str())).collect::<Vec<_>>(),
+        vec![("PATCH","/api/config"),("POST","/api/location/reload")]);
+    let (port,_,_,_) = driver.proxy.resolve_upstream_auth(Some("gen-1")).unwrap();
+    driver.proxy.unpublish("gen-1");
+    let deferred = driver.set_config(&ctx, &key, patch).await.unwrap();
+    assert_eq!(deferred["deferred"], true);
+    assert_eq!(deferred["pendingConfig"]["reload"], true);
+    recorded.lock().unwrap().clear();
+    driver.proxy.publish_for_runtime("linux-runtime-a", port, "secret", "gen-2").unwrap();
+    driver.send_turn(&ctx,&key,json!("Check image"),vec![],json!({}),None).await.unwrap();
+    assert_eq!(config_writes(&recorded.lock().unwrap()),expected);
+}

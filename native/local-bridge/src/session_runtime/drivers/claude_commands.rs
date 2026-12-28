@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "claude_config.rs"]
+mod config;
+
 impl ClaudeDriver {
     fn scoped_host_runtime(&self, ctx: &DriverContext, key: Option<&SessionKey>) -> Result<Option<String>, DriverError> {
         if let Some(key) = key {
@@ -63,87 +66,7 @@ impl ClaudeDriver {
         Ok(())
     }
 
-    fn stage_offline_config(&self, key: &SessionKey, requests: &[Value]) -> Value {
-        let mut pending = self
-            .store
-            .snapshot(key)
-            .and_then(|s| s.native_ext.get("pendingConfig").cloned())
-            .and_then(|v| v.as_object().cloned())
-            .unwrap_or_default();
-        let previous_mode = self.store.snapshot(key).and_then(|snap| {
-            snap.config_options
-                .into_iter()
-                .find(|opt| opt.id == "permission_mode")
-                .and_then(|opt| opt.value.as_str().map(str::to_owned))
-        });
-        for req in requests {
-            if let Some(sub) = req["subtype"].as_str().filter(|s| !s.is_empty()) {
-                pending.insert(sub.to_owned(), req.clone());
-            }
-            if req["subtype"] == "set_permission_mode" {
-                let new_mode = req["mode"].as_str().filter(|mode| *mode != "plan");
-                let prev = previous_mode.as_deref().filter(|mode| *mode != "plan");
-                if let Some(mode) = new_mode.or(prev) {
-                    self.store.apply_delta(
-                        key,
-                        SessionDelta::NativeExtPatched {
-                            patch: json!({ "previousPermissionMode": mode }),
-                        },
-                    );
-                }
-            }
-        }
-        let merged = Value::Object(pending);
-        apply_config_patch_to_store(&self.store, key, requests);
-        self.store.apply_delta(
-            key,
-            SessionDelta::NativeExtPatched {
-                patch: json!({ "pendingConfig": merged.clone() }),
-            },
-        );
-        merged
-    }
 
-    async fn flush_pending_config(&self, key: &SessionKey, generation: Option<u64>) {
-        let Some(pending) = self
-            .store
-            .snapshot(key)
-            .and_then(|s| s.native_ext.get("pendingConfig").cloned())
-            .and_then(|v| v.as_object().cloned())
-            .filter(|m| !m.is_empty())
-        else {
-            return;
-        };
-        let mut all_ok = true;
-        let mut confirmed_all = Vec::new();
-        for (_sub, req) in pending {
-            match self
-                .host()
-                .session_control_at(&key.conversation_id, generation, req.clone(), Duration::from_secs(15))
-                .await
-            {
-                Ok(resp) => {
-                    if let Ok(confirmed) = acknowledged_claude_control(&req, &resp) {
-                        confirmed_all.push(confirmed);
-                    }
-                }
-                Err(_) => {
-                    all_ok = false;
-                }
-            }
-        }
-        if !confirmed_all.is_empty() {
-            apply_config_patch_to_store(&self.store, key, &confirmed_all);
-        }
-        if all_ok {
-            self.store.apply_delta(
-                key,
-                SessionDelta::NativeExtPatched {
-                    patch: json!({ "pendingConfig": Value::Null }),
-                },
-            );
-        }
-    }
 }
 
 impl ProviderDriver for ClaudeDriver {
@@ -746,16 +669,11 @@ impl ProviderDriver for ClaudeDriver {
                     Err(err) => return Err(err),
                 };
                 let confirmed = acknowledged_claude_control(req, &resp)?;
-                if confirmed["subtype"] == "set_permission_mode" {
-                    let new_mode = confirmed["mode"].as_str().filter(|mode| *mode != "plan");
-                    let previous = previous_mode.as_deref().filter(|mode| *mode != "plan");
-                    if let Some(mode) = new_mode.or(previous) {
-                        self.store.apply_delta(key, SessionDelta::NativeExtPatched {
-                            patch: json!({ "previousPermissionMode": mode }),
-                        });
-                    }
+                self.project_confirmed_config(key, confirmed, previous_mode.as_deref());
+                if let Some(sub)=req["subtype"].as_str() {
+                    self.store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"pendingConfigRejected":{(sub):Value::Null}})},
+                        |snap|snap.is_some_and(|s|!s.native_ext["pendingConfigRejected"][sub].is_null()));
                 }
-                apply_config_patch_to_store(&self.store, key, &[confirmed]);
                 responses.push(resp);
             }
             Ok(json!({

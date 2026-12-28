@@ -339,7 +339,7 @@ impl ClaudeDriver {
         }
         if let Some(old) = self.store.inspect_snapshot(key, |s| s.native_ext.clone()) {
             if !snap.native_ext.is_object(){snap.native_ext=json!({});}
-            for field in ["claudeOwner","cwd","runtimeIntent","hostPreparePending"]{if let Some(actual)=old.get(field){snap.native_ext[field]=actual.clone();}}
+            for field in ["claudeOwner","cwd","runtimeIntent","hostPreparePending","pendingConfig","pendingConfigRejected","previousPermissionMode"]{if let Some(actual)=old.get(field){snap.native_ext[field]=actual.clone();}}
         }
         self.store.replace_snapshot_at_revision(snap, Some(revision)).unwrap_or_else(|| self.store.snapshot_or_empty(key))
     }

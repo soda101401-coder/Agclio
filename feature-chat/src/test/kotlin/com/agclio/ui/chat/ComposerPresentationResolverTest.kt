@@ -452,4 +452,22 @@ class ComposerPresentationResolverTest {
         assertTrue(dshColdStart.isAuth)
         assertTrue(dshColdStart.controlsReady)
     }
+
+    @Test fun nativeRejectionSettlesDeferredChoiceButNotANewWrite() {
+        val control = AgentControl("speed","Speed","standard",
+            listOf(AgentControlChoice("standard","Standard"),AgentControlChoice("fast","Fast")),category="speed")
+        val binding = AgentControlBinding("owner",control.scope,"a","native","/work/a","model")
+        val request = AgentControlRequest(binding,control.id,"fast",control.semantic)
+        val pending = AgentControlMutation.begin(request).complete(request,AgentControlWriteState.PreparedForNextTurn)
+        val refusal = AgentControlTransition("fast",AgentControlWriteState.Rejected("not allowed"))
+        fun project(change:AgentControlMutation) = projectComposerControlGroups(
+            listOf(control.copy(transition=refusal)),{it},pendingOf={change},onSelect={_,_->}
+        ).single()
+        assertEquals(refusal,project(pending).transition)
+        assertEquals("standard",project(pending).options.single{it.selected}.id)
+        val retry = AgentControlMutation.begin(request.copy(operationId=java.util.UUID.randomUUID()))
+        assertEquals(AgentControlWriteState.AwaitingNative,project(retry).transition?.state)
+        val different = AgentControlMutation.begin(request.copy(choiceId="standard",operationId=java.util.UUID.randomUUID()))
+        assertEquals("standard",project(different).transition?.targetId)
+    }
 }

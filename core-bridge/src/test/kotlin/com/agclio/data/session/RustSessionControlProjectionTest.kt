@@ -143,4 +143,21 @@ class RustSessionControlProjectionTest {
         val option=ConfigOption(id="test",category="mode",label="Native",choices=listOf(row("default",nullValue),row("false",boolValue),row("full",objectValue)))
         assertEquals(nullValue,option.nativeComposerChoiceValue("default"));assertEquals(boolValue,option.nativeComposerChoiceValue("false"));assertEquals(objectValue,option.nativeComposerChoiceValue("full"));org.junit.Assert.assertNull(option.nativeComposerChoiceValue("not-advertised"));assertEquals(boolValue,ConfigOption(id="bool",category="mode",label="Native",controlType="boolean").nativeComposerChoiceValue("false"))
     }
+    @Test fun claudeDeferredAndRejectedControlsDoNotReplaceNativeSelection() {
+        val opts=listOf(ConfigOption(id="permission_mode",category="permission",label="Permission",
+            value=JsonPrimitive("acceptEdits"),choices=listOf(JsonPrimitive("acceptEdits"),JsonPrimitive("plan"))))
+        fun project(provider:ProviderId, ext:String) = runningSnapshot(
+            provider,nativeExt=kotlinx.serialization.json.Json.parseToJsonElement(ext)
+        ).copy(configOptions=opts).projectChatControls(AgentConnection.READY,emptyList(),"").options.single()
+        val pending=project(ProviderId.CLAUDE,"""{"pendingConfig":{"set_permission_mode":{"subtype":"set_permission_mode","mode":"plan"}}}""")
+        assertEquals("acceptEdits",pending.selectedId)
+        assertEquals("plan",pending.transition?.targetId)
+        assertEquals(com.agclio.data.agent.AgentControlWriteState.PreparedForNextTurn,pending.transition?.state)
+        val rejection="""{"pendingConfigRejected":{"set_permission_mode":{"request":{"subtype":"set_permission_mode","mode":"plan"},"error":"not allowed"}}}"""
+        val rejected=project(ProviderId.CLAUDE,rejection)
+        assertEquals("acceptEdits",rejected.selectedId)
+        assertEquals("plan",rejected.transition?.targetId)
+        assertEquals(com.agclio.data.agent.AgentControlWriteState.Rejected("not allowed"),rejected.transition?.state)
+        org.junit.Assert.assertNull(project(ProviderId.CODEX,rejection).transition)
+    }
 }

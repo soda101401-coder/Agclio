@@ -489,3 +489,49 @@ fn claude_projects_todowrite_and_task_lifecycle_into_typed_plans() {
     let snap = store.snapshot(&key).unwrap();
     assert!(snap.plans.iter().all(|p| p.plan_id != "claude-tasks"));
 }
+
+
+#[tokio::test]
+async fn deferred_control_keeps_native_rejection_and_does_not_repeat_it() {
+    let (_tx, rx) = watch::channel(false);
+    let host = claude_stdio::Host::new_for_test(rx);
+    let sid = "73333333-6666-4666-8666-666666666667";
+    let store = SessionStore::new();
+    let driver = ClaudeDriver::new(host.clone(), store.clone());
+    let ctx = DriverContext { profile:"default".into(), ..Default::default() };
+    let key = SessionKey::validated("default", ProviderId::Claude, sid).unwrap();
+    project_claude_stream_event(&store,&key,&json!({"type":"system","subtype":"init",
+        "model":"claude","permissionMode":"acceptEdits"}));
+    let staged = driver.set_config(&ctx,&key,json!({"model":"claude-opus-4-6","permissionMode":"plan"})).await.unwrap();
+    assert_eq!(staged["deferred"],true);
+    let mode = || store.snapshot(&key).unwrap().config_options.iter()
+        .find(|o|o.id=="permission_mode").unwrap().value.clone();
+    assert_eq!(mode(),"acceptEdits");
+    let (mut written_rx, inject_tx) = host.insert_test_session(sid).await.unwrap();
+    let (sent, ()) = tokio::join!(
+        driver.send_turn(&ctx,&key,json!("hello"),vec![],json!({}),None),
+        async {
+            for _ in 0..2 {
+                let frame = written_rx.recv().await.unwrap();
+                assert_eq!(frame["type"],"control_request");
+                let response = if frame["request"]["subtype"] == "set_permission_mode" {
+                    json!({"request_id":frame["request_id"],"subtype":"error","error":"not allowed"})
+                } else {
+                    assert_eq!(frame["request"]["subtype"],"set_model");
+                    json!({"request_id":frame["request_id"],"subtype":"success","response":{}})
+                };
+                inject_tx.send(json!({"type":"control_response","response":response})).await.unwrap();
+            }
+        },
+    );
+    sent.unwrap();
+    assert_eq!(written_rx.recv().await.unwrap()["type"],"user");
+    let ext = store.snapshot(&key).unwrap().native_ext;
+    assert!(ext["pendingConfig"]["set_model"].is_null());
+    assert!(ext["pendingConfig"]["set_permission_mode"].is_null());
+    assert_eq!(ext["pendingConfigRejected"]["set_permission_mode"]["error"],"not allowed");
+    assert_eq!(ext["pendingConfigRejected"]["set_permission_mode"]["request"]["mode"],"plan");
+    assert_eq!(mode(),"acceptEdits");
+    driver.send_turn(&ctx,&key,json!("next"),vec![],json!({}),None).await.unwrap();
+    assert_eq!(written_rx.recv().await.unwrap()["type"],"user");
+}
