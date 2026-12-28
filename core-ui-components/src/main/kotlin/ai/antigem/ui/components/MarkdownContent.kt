@@ -485,14 +485,17 @@ fun MarkdownAlertView(
             .padding(vertical = 5.dp),
         shape = RoundedCornerShape(AgclioDesign.radii.sm),
         color = if (isDark) style.darkBg else style.lightBg,
-        border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        border = BorderStroke(
+            AgclioDesign.borders.hairline,
+            MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.09f)
+        )
     ) {
         Row(modifier = Modifier.height(IntrinsicSize.Min)) {
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
                     .width(AgclioDesign.borders.strong)
-                    .background(MaterialTheme.colorScheme.outlineVariant)
+                    .background(style.accentColor)
             )
             Column(
                 modifier = Modifier

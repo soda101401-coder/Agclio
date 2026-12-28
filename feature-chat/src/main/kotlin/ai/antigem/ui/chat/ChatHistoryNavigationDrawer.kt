@@ -116,7 +116,7 @@ internal fun rememberHistoryPagerEdgeHandoff(
             direction = direction,
             flingThreshold = flingThreshold,
             // Match Material's positional threshold (half the actual closed drawer travel).
-            distanceThreshold = { -drawer.currentOffset * 0.5f },
+            distanceThreshold = { abs(drawer.currentOffset) * 0.5f },
             open = { scope.launch(start = CoroutineStart.UNDISPATCHED) { drawer.open() } },
         )
     }

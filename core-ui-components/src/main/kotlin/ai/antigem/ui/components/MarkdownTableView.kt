@@ -6,6 +6,7 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import androidx.compose.foundation.BorderStroke
@@ -200,8 +201,8 @@ fun MarkdownTableView(
         }
 
         val scrollState = rememberScrollState()
-        val dividerColor = scheme.outlineVariant.copy(alpha = if (grid) 0.50f else 0.38f)
-        val rowDividerColor = scheme.outlineVariant.copy(alpha = if (grid) 0.34f else 0.24f)
+        val dividerColor = scheme.onSurface.copy(alpha = if (isDark) (if (grid) 0.14f else 0.12f) else (if (grid) 0.11f else 0.09f))
+        val rowDividerColor = scheme.onSurface.copy(alpha = if (isDark) (if (grid) 0.10f else 0.08f) else (if (grid) 0.08f else 0.06f))
         val headerFillAlpha = style?.tableHeaderFill ?: 0f
         val stripeAlpha = style?.tableStripe ?: 0f
         val cellFontSize = if (grid) 12.8.sp else 13.5.sp
@@ -212,6 +213,42 @@ fun MarkdownTableView(
             modifier = Modifier.fillMaxWidth(),
             color = surfaceColor
         ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (grid) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                if (headerFillAlpha > 0f) scheme.surfaceVariant.copy(alpha = headerFillAlpha)
+                                else Color.Transparent
+                            )
+                            .padding(start = 12.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${table.headers.size} × ${table.rows.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                        )
+                        DsIconButton(
+                            onClick = {
+                                copyTableToClipboard(tableContext, table, label = "Table")
+                                tableCopied = true
+                                AppToastHelper.showToast(
+                                    tableContext.getString(R.string.code_block_copied),
+                                    ChatToastType.SUCCESS
+                                )
+                            },
+                            label = stringResource(R.string.copy_text),
+                            icon = if (tableCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
+                            tint = if (tableCopied) QuotaGreen else scheme.onSurfaceVariant.copy(alpha = 0.78f),
+                            iconSize = AgclioDesign.iconSizes.xs,
+                        )
+                    }
+                    DsHairlineDivider(color = dividerColor)
+                }
             Box(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
@@ -355,32 +392,7 @@ fun MarkdownTableView(
                     )
                 }
 
-                if (grid) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(4.dp)
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(surfaceColor.copy(alpha = 0.85f))
-                            .clickable {
-                                copyTableToClipboard(tableContext, table, label = "Table")
-                                tableCopied = true
-                                AppToastHelper.showToast(
-                                    tableContext.getString(R.string.code_block_copied),
-                                    ChatToastType.SUCCESS
-                                )
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (tableCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
-                            contentDescription = stringResource(R.string.copy_text),
-                            tint = if (tableCopied) QuotaGreen else scheme.onSurfaceVariant.copy(alpha = 0.72f),
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
+            }
             }
         }
         }

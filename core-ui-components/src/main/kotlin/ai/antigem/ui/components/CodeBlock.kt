@@ -459,7 +459,7 @@ fun CodeBlock(
 
             DsPageFrame(
                 containerColor = MaterialTheme.colorScheme.background,
-                overlayHeader = true,
+                overlayHeader = !(isPreviewable && selectedTab == 1),
                 header = {
                     DsTopBar(
                         title = if (selectedTab == 1 && isPreviewable) {

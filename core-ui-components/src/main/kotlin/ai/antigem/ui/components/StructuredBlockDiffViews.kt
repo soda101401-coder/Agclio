@@ -19,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -436,7 +437,9 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
             ) {
                 Column(
                     modifier = Modifier
+                        .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
+                        .width(IntrinsicSize.Max)
                         .padding(8.dp)
                 ) {
                     val diffLines = remember(entry.diffPreview) { entry.diffPreview.lines().take(60) }
@@ -453,10 +456,16 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
                                 AppColors.editorInfoBg to AppColors.editorInfoText
                             else -> Color.Transparent to AppColors.editorText
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(bg),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             if (sourceLine != null) Text(
                                 text = sourceLine.toString(),
                                 fontSize = 11.sp,
+                                lineHeight = 16.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = AppColors.editorInfoText,
                                 modifier = Modifier.widthIn(min = 36.dp).clickable { links.onOpenFile("${entry.path}:$sourceLine") }.padding(end = 6.dp)
@@ -467,7 +476,8 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
                                 lineHeight = 16.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = fg,
-                                modifier = Modifier.background(bg).padding(horizontal = 4.dp)
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 4.dp)
                             )
                         }
                     }

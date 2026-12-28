@@ -265,24 +265,34 @@ internal class GroupChatRouter(
             text = nudgeText,
             timestampMs = System.currentTimeMillis(),
         )
-        scope.launch {
-            dispatch.withLock {
-                _running.value = true
+        val job = synchronized(stateLock) {
+            if (runningRoom == roomId && turn != null) return
+            turn?.cancel()
+            pendingWaves.clear()
+            runningRoom = roomId
+            _running.value = true
+            scope.launch(start = CoroutineStart.LAZY) {
+                val self = currentCoroutineContext()[Job]
                 try {
-                    runMember(
-                        roomId = roomId,
-                        user = syntheticUser,
-                        member = member,
-                        members = members,
-                        config = loadGroupData(roomId, config),
-                        policy = GroupRoutingPolicy.MENTION_ONLY,
-                        personalUserTurn = false,
-                    )
+                    dispatch.withLock {
+                        runMember(
+                            roomId = roomId,
+                            user = syntheticUser,
+                            member = member,
+                            members = members,
+                            config = loadGroupData(roomId, config),
+                            policy = GroupRoutingPolicy.MENTION_ONLY,
+                            personalUserTurn = false,
+                        )
+                    }
                 } finally {
-                    _running.value = false
+                    synchronized(stateLock) {
+                        if (turn === self) finishRunLocked()
+                    }
                 }
-            }
+            }.also { turn = it }
         }
+        job.start()
     }
 
     fun pause(roomId: String? = null) {

@@ -175,7 +175,7 @@ internal fun TeamDotComposerFooter(
     }
     val showMentionCard = inGroup && members.isNotEmpty() && mentionQuery != null && (
         filterMentionMembers(members, mentionQuery).isNotEmpty() ||
-            (members.size >= 2 && (mentionQuery.isEmpty() || "all".contains(mentionQuery.lowercase()) || "所有人".contains(mentionQuery)))
+            (members.size >= 2 && (mentionQuery.isEmpty() || "all".contains(mentionQuery.lowercase()) || "所有人".contains(mentionQuery) || "全体".contains(mentionQuery)))
     )
 
     Column(

@@ -295,6 +295,23 @@ internal fun ChatTimeline(
                                 // iOS-style vertical bounce at the top and bottom (also for a short chat that cannot scroll);
                                 // only this list: code blocks and other sideways scrollers keep Android's own edge effect
                                 val chatBounce = pullUpState.rememberChatBounce(listState)
+                                val visibleIndexSnapshot = remember(listState, previewRouteVisible) {
+                                    derivedStateOf {
+                                        if (!previewRouteVisible) {
+                                            emptySet<Int>() to false
+                                        } else {
+                                            val layout = listState.layoutInfo
+                                            val visible = buildSet(layout.visibleItemsInfo.size) {
+                                                layout.visibleItemsInfo.forEach { item ->
+                                                    if (item.offset < layout.viewportEndOffset && item.offset + item.size > layout.viewportStartOffset) {
+                                                        add(item.index)
+                                                    }
+                                                }
+                                            }
+                                            visible to listState.isScrollInProgress
+                                        }
+                                    }
+                                }
                                 LazyColumn(
                                     state = listState,
                                     modifier = Modifier.fillMaxSize().then(chatBounce.modifier),
@@ -307,15 +324,17 @@ internal fun ChatTimeline(
                                         key = { _, item -> item.key },
                                         contentType = { _, item -> item.contentType }
                                     ) { index, feedItem ->
-                                        val previewWindow = remember(listState, index, feedItem.key, previewRouteVisible) {
+                                        val previewWindow = remember(visibleIndexSnapshot, index, previewRouteVisible) {
                                             derivedStateOf {
                                                 if (!previewRouteVisible) return@derivedStateOf ai.antigem.ui.components.ChatPreviewWindow(false, false)
-                                                val layout = listState.layoutInfo
-                                                val visible = layout.visibleItemsInfo.filter { item ->
-                                                    item.offset < layout.viewportEndOffset && item.offset + item.size > layout.viewportStartOffset
-                                                }.map { it.index }.toSet()
-                                                ai.antigem.ui.components.previewWindow(index, visible.minOrNull(), visible.maxOrNull(),
-                                                    visible, listState.isScrollInProgress)
+                                                val (visible, scrolling) = visibleIndexSnapshot.value
+                                                ai.antigem.ui.components.previewWindow(
+                                                    index,
+                                                    visible.minOrNull(),
+                                                    visible.maxOrNull(),
+                                                    visible,
+                                                    scrolling,
+                                                )
                                             }
                                         }
                                         CompositionLocalProvider(ai.antigem.ui.components.LocalChatPreviewWindow provides previewWindow) {
@@ -389,7 +408,8 @@ internal fun ChatTimeline(
                                                 ThinkingAccordion(
                                                     thoughtText = feedItem.thoughtText,
                                                     durationMs = feedItem.durationMs,
-                                                    isStreaming = feedItem.isStreaming
+                                                    isStreaming = feedItem.isStreaming,
+                                                    stateKey = feedItem.key,
                                                 )
                                             }
                                         }

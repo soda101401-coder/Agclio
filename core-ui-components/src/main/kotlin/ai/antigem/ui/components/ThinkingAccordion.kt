@@ -15,10 +15,11 @@ fun ThinkingAccordion(
     thoughtText: String,
     durationMs: Long?,
     isStreaming: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    stateKey: Any? = null,
 ) {
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
-    var expanded by rememberSaveable(detailed) { mutableStateOf(detailed) }
+    var expanded by rememberSaveable(stateKey, detailed) { mutableStateOf(detailed) }
     val title = if (isStreaming) {
         stringResource(R.string.thinking_accordion_thinking)
     } else {

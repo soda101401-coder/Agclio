@@ -432,21 +432,12 @@ internal fun ChatTopBar(
                             contentColor = MaterialTheme.colorScheme.onSurface,
                         )
                         if (teamDotActiveCount > 0) {
-                            Box(
+                            ChatTopBarCountBadge(
+                                count = teamDotActiveCount,
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .offset(x = 2.dp, y = (-2).dp)
-                                    .size(16.dp)
-                                    .clip(CircleShape)
-                                    .background(AppColors.warning),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = if (teamDotActiveCount > 9) "9+" else teamDotActiveCount.toString(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                )
-                            }
+                                    .offset(x = 2.dp, y = (-2).dp),
+                            )
                         }
                     }
                 }
@@ -547,27 +538,36 @@ private fun NeedsYouDrawerBadge(
         exit = AppMotion.Transitions.badgePopExit(reducedMotion),
         modifier = modifier,
     ) {
-        val badgeColor = AppColors.warning
-        val badgeLabel = if (needsYouCount > 9) "9+" else needsYouCount.toString()
-        Box(
-            modifier = Modifier
-                .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                .background(badgeColor, CircleShape)
-                .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
-                .padding(horizontal = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = badgeLabel,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = dsReadableForeground(badgeColor, Color.White),
-                maxLines = 1,
-            )
-        }
+        ChatTopBarCountBadge(count = needsYouCount)
+    }
+}
+
+@Composable
+private fun ChatTopBarCountBadge(
+    count: Int,
+    modifier: Modifier = Modifier,
+) {
+    val badgeColor = AppColors.warning
+    val badgeLabel = if (count > 9) "9+" else count.toString()
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+            .background(badgeColor, CircleShape)
+            .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = badgeLabel,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            color = dsReadableForeground(badgeColor, Color.White),
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 

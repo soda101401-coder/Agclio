@@ -20,6 +20,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -342,16 +343,9 @@ private fun FileDiffPreviewSheet(
                     }
                     val lineNumbers = remember(diffLines) { diffNewLineNumbers(diffLines) }
                     val prefixes = remember(diffLines) { diffContentPrefixes(diffLines) }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .horizontalScroll(rememberScrollState())
-                            .padding(vertical = 8.dp),
-                    ) {
-                        diffLines.forEachIndexed { index, line ->
-                            val sourceLine = lineNumbers[index]?.takeIf { canOpenFile }
-                            val (bg, fg) = when {
+                    val lineStyles = remember(diffLines, prefixes) {
+                        diffLines.mapIndexed { index, line ->
+                            when {
                                 prefixes[index] == '+' ->
                                     AppColors.editorAddedBg to AppColors.editorAddedText
                                 prefixes[index] == '-' ->
@@ -360,37 +354,65 @@ private fun FileDiffPreviewSheet(
                                     AppColors.editorInfoBg to AppColors.editorInfoText
                                 else -> Color.Transparent to AppColors.editorText
                             }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(bg)
-                                    .padding(end = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (sourceLine != null) {
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 8.dp),
+                    ) {
+                        Column(modifier = Modifier.width(38.dp)) {
+                            diffLines.forEachIndexed { index, _ ->
+                                val sourceLine = lineNumbers[index]?.takeIf { canOpenFile }
+                                val bg = lineStyles[index].first
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(bg)
+                                        .then(
+                                            if (sourceLine != null) {
+                                                Modifier.clickable {
+                                                    onDismiss()
+                                                    links.onOpenFile("${entry.path}:$sourceLine")
+                                                }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .padding(start = 8.dp, end = 6.dp),
+                                    contentAlignment = Alignment.CenterEnd,
+                                ) {
                                     Text(
-                                        text = sourceLine.toString(),
+                                        text = sourceLine?.toString() ?: " ",
                                         fontSize = 10.5.sp,
+                                        lineHeight = 17.sp,
                                         fontFamily = FontFamily.Monospace,
                                         color = AppColors.editorInfoText.copy(alpha = 0.72f),
-                                        modifier = Modifier
-                                            .widthIn(min = 38.dp)
-                                            .clickable {
-                                                onDismiss()
-                                                links.onOpenFile("${entry.path}:$sourceLine")
-                                            }
-                                            .padding(start = 8.dp, end = 8.dp),
+                                        maxLines = 1,
                                     )
-                                } else {
-                                    Spacer(Modifier.width(38.dp))
                                 }
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState())
+                                .width(IntrinsicSize.Max),
+                        ) {
+                            diffLines.forEachIndexed { index, line ->
+                                val (bg, fg) = lineStyles[index]
                                 Text(
                                     text = line.ifEmpty { " " },
                                     fontSize = 11.sp,
                                     lineHeight = 17.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = fg,
-                                    modifier = Modifier.padding(horizontal = 2.dp),
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(bg)
+                                        .padding(start = 4.dp, end = 12.dp),
                                 )
                             }
                         }

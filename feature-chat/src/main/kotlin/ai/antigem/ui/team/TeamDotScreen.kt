@@ -393,9 +393,13 @@ internal fun TeamDotConversation(
                 members = members,
                 pendingAttachments = state.pendingAttachments,
                 onOpenHub = {
-                    hubReturnPage = TeamDotScreenPage.CHAT
-                    hubInitialPage = DotHubPage.SETTINGS
-                    activePage = TeamDotScreenPage.HUB
+                    if (inGroup) {
+                        activePage = TeamDotScreenPage.GROUP_INFO
+                    } else {
+                        hubReturnPage = TeamDotScreenPage.CHAT
+                        hubInitialPage = DotHubPage.SETTINGS
+                        activePage = TeamDotScreenPage.HUB
+                    }
                 },
                 isAttachmentMenuOpen = showAttachPicker,
                 attachmentMenuTrigger = attachmentMenuTrigger,

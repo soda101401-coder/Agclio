@@ -259,8 +259,7 @@ internal fun TeamDotTimelineHost(
     } else {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize()
-                .teamDotReplyBackdrop(active = replyFromSwipe),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = headerHeight + AgclioDesign.spacing.md,
                 bottom = footerHeight + AgclioDesign.spacing.md,
