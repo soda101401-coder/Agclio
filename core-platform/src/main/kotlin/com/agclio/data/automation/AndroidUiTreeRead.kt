@@ -37,7 +37,7 @@ internal class AndroidUiTreeRead {
             "finishMs=${(end - walkEnd) / 1_000_000} childCalls=$childCalls rows=$rows truncated=$truncated")
     }
 
-    private companion object {
+    companion object {
         // Keep Android's hybrid order, but return each bounded batch with the requested node
         // before the next getChild can interrupt prefetch. No application-level node cache.
         const val PREFETCH = AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_HYBRID or

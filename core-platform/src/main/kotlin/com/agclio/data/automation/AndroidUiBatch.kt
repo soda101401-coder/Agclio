@@ -29,9 +29,9 @@ internal class AndroidUiBatch(
         }
     }
 
-    private fun activeRoot(): AccessibilityNodeInfo {
+    private fun activeRoot(prefetch: Int = 0): AccessibilityNodeInfo {
         checkAccess()
-        return service.rootInActiveWindow ?: throw GuiBatchStop("No active window.")
+        return service.getRootInActiveWindow(prefetch) ?: throw GuiBatchStop("No active window.")
     }
 
     private val origin = activeRoot()
@@ -44,7 +44,7 @@ internal class AndroidUiBatch(
     private fun sameScreen(root: AccessibilityNodeInfo) =
         root.windowId == window && root.packageName?.toString() == pkg && root == origin
 
-    private fun checkedRoot() = activeRoot().also {
+    private fun checkedRoot(prefetch: Int = 0) = activeRoot(prefetch).also {
         if (!sameScreen(it)) throw GuiBatchStop("Window changed. Request a new snapshot.")
     }
 
@@ -200,7 +200,7 @@ internal class AndroidUiBatch(
         }
         val result = try {
             runGuiBatch(steps.size, { checkedRoot() }, { perform(steps[it]) },
-                if (readRequested) ({ readTree(checkedRoot()) }) else null)
+                if (readRequested) ({ readTree(checkedRoot(AndroidUiTreeRead.PREFETCH)) }) else null)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             AndroidAutomation.forgetElements()
             throw cancelled

@@ -13,6 +13,28 @@ import org.junit.Test
 class PhoneControlOptimizationTest {
 
     @Test
+    fun changeDuringLookupRechecksTextWithoutTreatingEventAsSuccess() = runBlocking {
+        val signals = MutableStateFlow(0L)
+        var reads = 0
+        var checks = 0
+        val matched = awaitGuiCondition(signals, 2000L, { checks++ }) {
+            reads++
+            if (reads < 3) signals.value++
+            reads == 3
+        }
+        assertTrue(matched)
+        assertEquals(3, reads)
+        assertEquals(4, checks)
+    }
+
+    @Test
+    fun silentWindowStillRechecksCondition() = runBlocking {
+        var reads = 0
+        assertTrue(awaitGuiCondition(MutableStateFlow(0L), 2000L, {}) { ++reads == 2 })
+        assertEquals(2, reads)
+    }
+
+    @Test
     fun awaitUiIdleReturnsQuicklyWhenNoEventsArrive() = runBlocking {
         val signals = MutableStateFlow(0L)
         val start = System.currentTimeMillis()

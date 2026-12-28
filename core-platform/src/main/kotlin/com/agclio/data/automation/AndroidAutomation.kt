@@ -18,7 +18,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import com.agclio.data.adb.AdbConnectManager
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -161,7 +160,7 @@ object AndroidAutomation {
         val svc = AutomationAccessibilityService.instance ?: return error(notReadyMessage(context) ?: "Accessibility service not running")
         if (currentAutomaticRead != null && name != "android_get_ui_tree") return error("Read capability only.")
         return try {
-            AutomationControl.execute(svc, name, args, admitted) {
+            AutomationControl.execute(svc, name, args, admitted) { checkActive ->
                 fun revoked() = error("Automatic foreground UI access is no longer authorized. Unlock the phone and check Phone Control. Do not retry here.")
                 if (currentAutomaticRead != null) {
                     if (!currentAutomaticRead()) return@execute revoked()
@@ -177,6 +176,8 @@ object AndroidAutomation {
                 val observeEpoch = if (observe) AutomationControl.foregroundReadGeneration(svc) else null
                 val result = if (name == "android_get_ui_tree") {
                     text(uiTree(svc, args, compact))
+                } else if (name == "android_wait_for") {
+                    waitFor(svc, args, checkActive)
                 } else if (name == "android_screenshot") {
                     phoneScreenshot(context, svc, args, binaryImage)
                 } else dispatch(context, svc, name, args)
@@ -188,7 +189,7 @@ object AndroidAutomation {
                 val expected = args.optString("expected_text")
                 if (result.optBoolean("isError")) return@execute result
                 if (expected.isNotBlank() && name in AutomationTools.verifiable) {
-                    val verification = waitFor(svc, JSONObject().put("text", expected))
+                    val verification = waitFor(svc, JSONObject().put("text", expected), checkActive)
                     if (verification.optBoolean("isError")) {
                         return@execute error("Action dispatched, expected text not observed. Inspect the screen before retrying.")
                     }
@@ -238,7 +239,6 @@ object AndroidAutomation {
             "android_list_apps" -> listApps(context, args.optString("filter"))
             "android_launch_app" -> launchApp(context, svc, args)
             "android_open_intent" -> openIntent(svc, args)
-            "android_wait_for" -> waitFor(svc, args)
             "android_press_key" -> pressKey(svc, args.getString("key"))
             "android_install_apk" -> {
                 val path = args.getString("path")
@@ -283,7 +283,7 @@ object AndroidAutomation {
     }
 
     internal fun foreground(svc: AutomationAccessibilityService): String {
-        val pkg = svc.rootInActiveWindow?.packageName ?: svc.foregroundPackage
+        val pkg = svc.getRootInActiveWindow(0)?.packageName ?: svc.foregroundPackage
         return "In front: ${pkg ?: "unknown"}"
     }
 
@@ -298,7 +298,7 @@ object AndroidAutomation {
             put("screen_px", "${w}x$h")
             put("screen_on", power.isInteractive)
             put("locked", keyguard.isKeyguardLocked)
-            put("foreground_package", svc.rootInActiveWindow?.packageName ?: svc.foregroundPackage ?: JSONObject.NULL)
+            put("foreground_package", svc.getRootInActiveWindow(0)?.packageName ?: svc.foregroundPackage ?: JSONObject.NULL)
             put("foreground_activity", svc.foregroundClass ?: JSONObject.NULL)
             put("screenshots", if (canTakeScreenshots()) "yes" else if (adb != null) "via ADB" else "no (needs Android 11+, Shizuku or ADB)")
             put("adb", adb?.serial ?: "not connected")
@@ -731,7 +731,7 @@ object AndroidAutomation {
         }
     }
 
-    private suspend fun waitFor(svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
+    private suspend fun waitFor(svc: AutomationAccessibilityService, args: JSONObject, checkActive: () -> Unit): JSONObject {
         val timeout = args.optLong("timeout_ms", 5_000).coerceIn(100, 30_000)
         val wanted = args.optString("text").ifBlank { null }
         if (wanted == null) {
@@ -739,13 +739,14 @@ object AndroidAutomation {
             return text("The screen is idle. ${foreground(svc)}")
         }
         val gone = args.optBoolean("gone")
-        val end = System.currentTimeMillis() + timeout
-        while (System.currentTimeMillis() < end) {
-            val found = svc.windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(svc.rootInActiveWindow) }
+        val matched = awaitGuiCondition(svc.uiChanges, timeout, checkActive) {
+            // Text search runs in the target app. Fetch roots lazily and skip descendant prefetch.
+            val found = svc.windows.asSequence().mapNotNull { it.getRoot(0) }
+                .ifEmpty { sequenceOf(svc.getRootInActiveWindow(0)).filterNotNull() }
                 .any { root -> root.findAccessibilityNodeInfosByText(wanted).any { it.isVisibleToUser } }
-            if (found != gone) return text(if (gone) "\"$wanted\" is gone." else "\"$wanted\" is on screen.")
-            delay(300)
+            found != gone
         }
+        if (matched) return text(if (gone) "\"$wanted\" is gone." else "\"$wanted\" is on screen.")
         return error("Timed out after ${timeout}ms: \"$wanted\" ${if (gone) "is still on screen" else "never appeared"}.")
     }
 

@@ -81,7 +81,7 @@ object AutomationControl {
     }
 
     internal suspend fun execute(svc: AutomationAccessibilityService, tool: String, args: JSONObject,
-                                 admitted: (() -> Boolean)? = null, action: suspend () -> JSONObject): JSONObject {
+                                 admitted: (() -> Boolean)? = null, action: suspend (checkActive: () -> Unit) -> JSONObject): JSONObject {
         initialize(svc)
         val epoch = generation
         return calls.withLock {
@@ -104,7 +104,7 @@ object AutomationControl {
                 // state and native owner determine admission, not the action or UI label.
                 checkActive()
                 dispatched = true
-                batch?.execute(afterReview = false) ?: action()
+                batch?.execute(afterReview = false) ?: action(::checkActive)
             } finally {
                 synchronized(this) {
                     if (epoch == generation) {
